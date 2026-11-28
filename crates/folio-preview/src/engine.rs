@@ -1697,8 +1697,11 @@ fn check(
     let mut fonts_changed = redraw || !fonts.same_faces(&fonts_before);
     if !others.is_empty() {
         // The previewed version's pages go first, as first pages that are
-        // all of them; the diagnostics of every version follow.
-        if !lists.is_empty() || fonts_changed {
+        // all of them; the diagnostics of every version follow. Pages kept
+        // beyond them may name fonts by ids that now name others: then
+        // every page waits for the other versions.
+        let keeps_pages = published.pages.len() > pages.pages.len();
+        if (!lists.is_empty() || fonts_changed) && !(fonts_changed && keeps_pages) {
             first(First {
                 revision: 0,
                 variant: name.clone(),
