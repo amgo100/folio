@@ -407,8 +407,11 @@ impl Found {
             "text that {} does not show is in its PDF: \u{201c}{words}\u{201d}",
             self.variant
         );
-        self.diagnostics
-            .push(Diagnostic::error(at, message).with_code(LEAK_TEXT));
+        self.diagnostics.push(
+            Diagnostic::error(at, message)
+                .with_code(LEAK_TEXT)
+                .with_hint("if this text may appear, add it to `[leaks] allow` in folio.toml"),
+        );
     }
 }
 
