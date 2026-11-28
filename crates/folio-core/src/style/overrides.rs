@@ -148,15 +148,15 @@ pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
         // each is listed, the n-th of a label with the n-th selector that
         // names it.
         let nth = seen.entry((rule.span, label.clone())).or_default();
-        let subject = squeeze(&selector_text(db, build, rule.span, &label, *nth));
+        let (subject, scope) = id_rule_text(db, build, rule.span, &label, *nth);
         *nth += 1;
         out.push(Override {
             form: OverrideForm::IdRule,
             span: rule.span,
-            subject,
+            subject: squeeze(&subject),
             label: Some(label),
             properties,
-            scope: None,
+            scope,
         });
     }
     let project = build.project(db);
@@ -282,42 +282,63 @@ impl Collector {
     }
 }
 
-/// The selector of an id rule as written: the `nth` selector of the rule
-/// at `span` that names `label`, or `#{label}` when it cannot be found.
-fn selector_text(db: &dyn Db, build: Build<'_>, span: Span, label: &str, nth: usize) -> EcoString {
+/// An id rule as written: the `nth` selector of the rule at `span` that
+/// names `label`, or `#{label}` when it cannot be found, and the scopes of
+/// the `@variant` and `@target` blocks around the rule (`variant
+/// markscheme`), if any. Selectors with syntax errors are skipped, as the
+/// cascade skips them.
+fn id_rule_text(
+    db: &dyn Db,
+    build: Build<'_>,
+    span: Span,
+    label: &str,
+    nth: usize,
+) -> (EcoString, Option<EcoString>) {
     let fallback = || eco_format!("#{{{label}}}");
     let project = build.project(db);
-    let Some(id) = span.id() else {
-        return fallback();
-    };
-    let Some(source) = project
-        .sources(db)
-        .values()
-        .map(|file| file.source(db))
-        .find(|source| source.id() == id)
-    else {
-        return fallback();
+    let Some(source) = span.id().and_then(|id| {
+        project
+            .sources(db)
+            .values()
+            .map(|file| file.source(db))
+            .find(|source| source.id() == id)
+    }) else {
+        return (fallback(), None);
     };
     let Some(node) = source.find(span) else {
-        return fallback();
+        return (fallback(), None);
     };
-    let Some(selectors) = node
+    // The blocks around the rule, outermost first.
+    let mut scopes = Vec::new();
+    let mut parent = node.parent();
+    while let Some(ancestor) = parent {
+        if let Some(overlay) = ancestor.get().cast::<ast::Overlay<'_>>() {
+            for scope in overlay.scopes().rev() {
+                let names: Vec<&str> = scope.names().map(|n| n.get().as_str()).collect();
+                scopes.push(eco_format!("{} {}", scope.kind(), names.join(", ")));
+            }
+        }
+        parent = ancestor.parent();
+    }
+    scopes.reverse();
+    let scope = (!scopes.is_empty()).then(|| scopes.join(" ").into());
+    let text = node
         .get()
         .children()
         .find(|c| c.kind() == SyntaxKind::SelectorList)
-    else {
-        return fallback();
-    };
-    selectors
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::Selector)
-        .map(|c| c.full_text())
-        .filter(|text| {
-            let bare: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-            bare.contains(&*eco_format!("#{{{label}}}"))
+        .and_then(|selectors| {
+            selectors
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::Selector && !c.diagnosis().errors)
+                .map(|c| c.full_text())
+                .filter(|text| {
+                    let bare: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+                    bare.contains(&*eco_format!("#{{{label}}}"))
+                })
+                .nth(nth)
         })
-        .nth(nth)
-        .unwrap_or_else(fallback)
+        .unwrap_or_else(fallback);
+    (text, scope)
 }
 
 /// Adds a field to the group of its scope.

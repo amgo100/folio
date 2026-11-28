@@ -433,3 +433,64 @@ fn a_label_in_two_selectors_of_a_list_is_listed_twice() {
     subjects.sort();
     assert_eq!(subjects, ["#{fig:a}", "#{fig:a} > caption"]);
 }
+
+/// An id rule in an `@variant` or `@target` block of the overrides sheet
+/// is listed with that block's scope.
+#[test]
+fn id_rules_keep_their_block_scope() {
+    let sheet =
+        "@variant markscheme {\n  #{fig:a} { indent: 0pt; }\n}\n#{fig:a} { space-after: 2pt; }\n";
+    let world = world(
+        "#figure[][A] <fig:a>\n",
+        &[("styles/overrides.fsty", sheet)],
+    );
+    let mut rows: Vec<_> = folio::overrides(&world, builds())
+        .unwrap()
+        .iter()
+        .filter(|o| o.form == OverrideForm::IdRule)
+        .map(|o| {
+            (
+                o.properties[0].to_string(),
+                o.scope.as_ref().map(ToString::to_string),
+            )
+        })
+        .collect();
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("indent".to_string(), Some("variant markscheme".to_string())),
+            ("space-after".to_string(), None),
+        ]
+    );
+}
+
+/// A selector with a syntax error is left out of the rule, so it does not
+/// shift the text listed for the selectors after it.
+#[test]
+fn a_broken_selector_does_not_shift_the_text() {
+    let sheet = "#{fig:a} >, #{fig:a} > caption { indent: 0pt; }\n";
+    let world = world(
+        "#figure[][A] <fig:a>\n",
+        &[("styles/overrides.fsty", sheet)],
+    );
+    let subjects: Vec<String> = folio::overrides(&world, builds())
+        .unwrap()
+        .iter()
+        .filter(|o| o.form == OverrideForm::IdRule)
+        .map(|o| o.subject.to_string())
+        .collect();
+    assert_eq!(subjects, ["#{fig:a} > caption"]);
+}
+
+/// A universal field of `styled` that is not a property, such as `class`,
+/// is refused with the message any element gives.
+#[test]
+fn scoped_universal_fields_of_styled() {
+    let found = diagnostics(&world("#styled(class@markscheme: \"x\")[Text]\n", &[]));
+    assert!(
+        found.iter().any(|(s, _, m)| s == "error"
+            && m == "field `class` of `styled` cannot be limited to a variant or target"),
+        "{found:?}"
+    );
+}

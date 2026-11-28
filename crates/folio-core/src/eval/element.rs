@@ -23,7 +23,7 @@ use super::value::{Angle, Arg, Args, Array, Dict, Duration, Fraction, Func, Leng
 use super::vm::Vm;
 use crate::db::{FileKind, data_file, report_read};
 use crate::model::{self, schema};
-use crate::style::STYLED;
+use crate::style::{STYLED, is_style_field};
 
 /// The universal fields whose value may be written as a bare keyword, as a
 /// stylesheet writes it: `placement: wrap`, `handout: keep`. An identifier
@@ -252,9 +252,10 @@ impl Vm<'_> {
         scope: &str,
         span: Span,
     ) -> EvalResult<()> {
-        // No field of `styled` can: its properties, its hints and its
-        // `override` alike (SPEC §5.4).
-        if is_builtin(element, STYLED) {
+        // No property of `styled` can, its hints and its `override` alike
+        // (SPEC §5.4); its other universal fields are refused below, as on
+        // any element.
+        if is_builtin(element, STYLED) && (field == "override" || is_style_field(field)) {
             return Err(EvalError::new(
                 span,
                 eco_format!("a property of `styled` cannot be limited to a variant or target"),
