@@ -474,6 +474,8 @@ fn the_lint_suggests_mechanisms_one_and_two() {
          Text #{ if variant == \"markscheme\" [p\n\nq] } more.\n\n\
          #if variant == \"markscheme\" [A.\n\nB.] // a note\n\n\
          + a\n\n#if variant == \"markscheme\" [P.\n\nQ.]\n\n+ b\n\n\
+         + a\n\n#if variant == \"markscheme\" [inline]\n\n+ b\n\n\
+         #if variant == \"markscheme\" [#include \"other.fol\"]\n\n\
          Text #if variant == \"markscheme\" [#figure[X]] more.\n\n\
          #if variant == \"exam\" [$ a = b <eq:x> $] else [$ c = d <eq:x> $]\n\n\
          The answer #if variant == \"markscheme\" [is $ x = 2 $] here.\n\n\

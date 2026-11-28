@@ -673,20 +673,28 @@ fn holds_blocks(content: &Content) -> bool {
     })
 }
 
-/// Content without the spaces and paragraph breaks at its start and end.
+/// Content without the blank lines it starts or ends with: a run of
+/// spaces and paragraph breaks at either end that holds a break goes; any
+/// other space there stays.
 fn trim_breaks(content: &Content) -> Content {
     let nodes = content.nodes();
-    let filled = |node: &Node| !matches!(node, Node::Space(_) | Node::Parbreak(_));
-    match (
-        nodes.iter().position(filled),
-        nodes.iter().rposition(filled),
-    ) {
-        (Some(first), Some(last)) if first > 0 || last + 1 < nodes.len() => {
-            nodes[first..=last].iter().cloned().collect()
-        }
-        (Some(_), Some(_)) => content.clone(),
-        _ => Content::new(),
+    let blank = |node: &Node| matches!(node, Node::Space(_) | Node::Parbreak(_));
+    let lead = nodes.iter().take_while(|n| blank(n)).count();
+    let trail = nodes.iter().rev().take_while(|n| blank(n)).count();
+    let breaks = |run: &[Node]| run.iter().any(|n| matches!(n, Node::Parbreak(_)));
+    let start = if breaks(&nodes[..lead]) { lead } else { 0 };
+    let end = if breaks(&nodes[nodes.len() - trail..]) {
+        nodes.len() - trail
+    } else {
+        nodes.len()
+    };
+    if start == 0 && end == nodes.len() {
+        return content.clone();
     }
+    if start >= end {
+        return Content::new();
+    }
+    nodes[start..end].iter().cloned().collect()
 }
 
 /// Checks that content is inline: no paragraph breaks, and no blocks.

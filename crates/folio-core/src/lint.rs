@@ -106,7 +106,7 @@ fn walk_conditions(node: &SyntaxNode, top: bool, out: &mut EcoVec<Diagnostic>) {
             let before = children[..i].iter().rev().find(|n| !skip(n));
             let after = children[i + 1..].iter().find(|n| !skip(n));
             // A list goes on across paragraph breaks, so an `if` between
-            // two of its items is in the list, which a block would end.
+            // two of its items is in the list, which an element would end.
             let item = |n: &SyntaxNode| {
                 matches!(
                     n.kind(),
@@ -127,7 +127,9 @@ fn walk_conditions(node: &SyntaxNode, top: bool, out: &mut EcoVec<Diagnostic>) {
                     Some(n) => n.kind() == SyntaxKind::Parbreak,
                     None => top,
                 });
-            if let Some(conditional) = child.cast::<ast::Conditional<'_>>()
+            // Between two items of a list, any element would end it.
+            if !near_item
+                && let Some(conditional) = child.cast::<ast::Conditional<'_>>()
                 && let Some(diagnostic) = variant_condition(conditional, alone)
             {
                 out.push(diagnostic);
@@ -248,10 +250,18 @@ fn is_inline_markup(expr: Expr<'_>) -> bool {
     matches!(expr, Expr::ContentBlock(_)) && plain_markup(expr.to_untyped(), true)
 }
 
-/// Whether a node holds a label anywhere.
-fn holds_label(node: &SyntaxNode) -> bool {
-    node.children()
-        .any(|child| child.kind() == SyntaxKind::Label || holds_label(child))
+/// Whether a node holds a label, or code embedded in maths, anywhere.
+fn holds_code_or_label(node: &SyntaxNode) -> bool {
+    node.children().any(|child| {
+        matches!(
+            child.kind(),
+            SyntaxKind::Label
+                | SyntaxKind::FuncCall
+                | SyntaxKind::CodeBlock
+                | SyntaxKind::ContentBlock
+                | SyntaxKind::ModuleInclude
+        ) || holds_code_or_label(child)
+    })
 }
 
 /// Whether the content of a content block is plain markup, as
@@ -269,7 +279,9 @@ fn plain_markup(block: &SyntaxNode, inline: bool) -> bool {
                 | SyntaxKind::CodeBlock
                 | SyntaxKind::ContentBlock
                 | SyntaxKind::Ident
-                | SyntaxKind::FieldAccess => true,
+                | SyntaxKind::FieldAccess
+                | SyntaxKind::ModuleInclude
+                | SyntaxKind::ModuleImport => true,
                 SyntaxKind::Parbreak => inline,
                 SyntaxKind::Equation => {
                     inline && child.cast::<ast::Equation<'_>>().is_some_and(|e| e.block())
@@ -288,7 +300,7 @@ fn plain_markup(block: &SyntaxNode, inline: bool) -> bool {
             // Maths is plain but for the labels of its lines; markup is
             // walked.
             let inside = if matches!(child.kind(), SyntaxKind::Equation | SyntaxKind::TexEquation) {
-                !holds_label(child)
+                !holds_code_or_label(child)
             } else {
                 walk(child, inline)
             };
