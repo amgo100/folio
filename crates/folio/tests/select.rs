@@ -476,6 +476,8 @@ fn the_lint_suggests_mechanisms_one_and_two() {
          + a\n\n#if variant == \"markscheme\" [P.\n\nQ.]\n\n+ b\n\n\
          Text #if variant == \"markscheme\" [#figure[X]] more.\n\n\
          #if variant == \"exam\" [$ a = b <eq:x> $] else [$ c = d <eq:x> $]\n\n\
+         The answer #if variant == \"markscheme\" [is $ x = 2 $] here.\n\n\
+         #let note(b) = b\n\nText #note[#if variant == \"markscheme\" [A\n\nB]] more.\n\n\
          #if variant == \"markscheme\" { [Code.] }\n",
     );
     let found: Vec<_> = diagnostics(&world, "exam")

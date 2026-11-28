@@ -61,11 +61,13 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
 #[salsa::tracked(returns(ref))]
 fn variant_conditions(db: &dyn Db, file: SourceFile) -> EcoVec<Diagnostic> {
     let mut out = EcoVec::new();
-    walk_conditions(file.source(db).root(), &mut out);
+    walk_conditions(file.source(db).root(), true, &mut out);
     out
 }
 
-fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
+/// Walks a node for the lint; `top` for the file's own markup, whose edges
+/// are the edges of paragraphs.
+fn walk_conditions(node: &SyntaxNode, top: bool, out: &mut EcoVec<Diagnostic>) {
     match node.kind() {
         // Generated content: a loop or a closure repeats its body.
         SyntaxKind::ForLoop | SyntaxKind::WhileLoop | SyntaxKind::Closure => return,
@@ -82,15 +84,15 @@ fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
     }
     if node.kind() != SyntaxKind::Markup {
         for child in node.children() {
-            walk_conditions(child, out);
+            walk_conditions(child, false, out);
         }
         return;
     }
     let children = node.children().as_slice();
     for (i, child) in children.iter().enumerate() {
         // An `if` in markup stands alone when nothing but space and
-        // comments is between it and a paragraph break or the edge of the
-        // markup.
+        // comments is between it and a paragraph break, or the edge of the
+        // file's markup: the edge of a content block may be in a sentence.
         if child.kind() == SyntaxKind::Conditional {
             let skip = |n: &&SyntaxNode| {
                 matches!(
@@ -121,20 +123,21 @@ fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
                     .find(|n| !skip(n) && n.kind() != SyntaxKind::Parbreak)
                     .is_some_and(item);
             let alone = !near_item
-                && [before, after]
-                    .iter()
-                    .all(|n| n.is_none_or(|n| n.kind() == SyntaxKind::Parbreak));
+                && [before, after].iter().all(|n| match n {
+                    Some(n) => n.kind() == SyntaxKind::Parbreak,
+                    None => top,
+                });
             if let Some(conditional) = child.cast::<ast::Conditional<'_>>()
                 && let Some(diagnostic) = variant_condition(conditional, alone)
             {
                 out.push(diagnostic);
             }
             for grandchild in child.children() {
-                walk_conditions(grandchild, out);
+                walk_conditions(grandchild, false, out);
             }
             continue;
         }
-        walk_conditions(child, out);
+        walk_conditions(child, false, out);
     }
 }
 
@@ -242,7 +245,8 @@ fn is_markup(expr: Expr<'_>) -> bool {
             });
             // A label attached in markup or math, or given to an element as
             // `id`; a label passed as an argument only refers to one.
-            let label = (child.kind() == SyntaxKind::Label && node.kind() != SyntaxKind::Args)
+            let label = (child.kind() == SyntaxKind::Label
+                && matches!(node.kind(), SyntaxKind::Markup | SyntaxKind::Math))
                 || (node.kind() == SyntaxKind::Args
                     && child
                         .cast::<ast::Named<'_>>()
@@ -253,26 +257,27 @@ fn is_markup(expr: Expr<'_>) -> bool {
     matches!(expr, Expr::ContentBlock(_)) && plain(expr.to_untyped())
 }
 
-/// Whether an expression is a content block of inline markup: no
-/// paragraph break, heading, list item or figure, whose float would make
-/// `#in-variant` a block.
+/// Whether an expression is a content block of inline markup, which
+/// `#in-variant` keeps inline: no paragraph break, heading, list item,
+/// display equation or raw block, and no call, whose result may be a block
+/// or a float that would make `#in-variant` a block.
 fn is_inline_markup(expr: Expr<'_>) -> bool {
     fn inline(node: &SyntaxNode) -> bool {
         node.children().all(|child| {
-            let figure = child.cast::<ast::FuncCall<'_>>().is_some_and(
-                |call| matches!(call.callee(), Expr::Ident(ident) if ident.as_str() == "figure"),
-            );
-            !figure
-                && !matches!(
-                    child.kind(),
-                    SyntaxKind::Parbreak
-                        | SyntaxKind::Heading
-                        | SyntaxKind::ListItem
-                        | SyntaxKind::EnumItem
-                        | SyntaxKind::TermItem
-                )
-                && (!matches!(child.kind(), SyntaxKind::Markup | SyntaxKind::FuncCall)
-                    || inline(child))
+            let block = match child.kind() {
+                SyntaxKind::Parbreak
+                | SyntaxKind::Heading
+                | SyntaxKind::ListItem
+                | SyntaxKind::EnumItem
+                | SyntaxKind::TermItem
+                | SyntaxKind::FuncCall => true,
+                SyntaxKind::Equation => {
+                    child.cast::<ast::Equation<'_>>().is_some_and(|e| e.block())
+                }
+                SyntaxKind::Raw => child.cast::<ast::Raw<'_>>().is_some_and(|r| r.block()),
+                _ => false,
+            };
+            !block && (child.kind() != SyntaxKind::Markup || inline(child))
         })
     }
     matches!(expr, Expr::ContentBlock(_)) && inline(expr.to_untyped())
