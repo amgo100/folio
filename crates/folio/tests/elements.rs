@@ -481,6 +481,17 @@ fn a_component_element_keeps_its_name() {
     let found = diagnostics(&world);
     assert_eq!(
         found,
-        ["component `exam` already has an element `question` | give the element another name"]
+        [
+            "component `exam` already has an element `question` | give the element another \
+             name, or, if the project does not use the `exam` component, add `\"exam\"` to \
+             `disable` under `[components]` in folio.toml"
+        ]
     );
+
+    // As the hint says, a project that turns the component off declares
+    // its own `question`.
+    world
+        .set_manifest(&format!("{MANIFEST}\n[components]\ndisable = [\"exam\"]\n"))
+        .unwrap();
+    assert_eq!(diagnostics(&world), Vec::<String>::new());
 }
