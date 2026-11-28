@@ -76,7 +76,7 @@ pub struct World {
 /// query of the current revision said.
 #[derive(Debug, Default)]
 pub(crate) struct Kept {
-    builds: Mutex<HashMap<(Option<Name>, Target), Last>>,
+    builds: Mutex<HashMap<KeptBuild, Last>>,
     /// The revision of the first panic in a query recorded, and what it
     /// said: salsa tells the builds that waited for the query only that it
     /// panicked, so they name the cause from here.
@@ -84,6 +84,10 @@ pub(crate) struct Kept {
     /// Notified when a panic is recorded.
     panicked: Condvar,
 }
+
+/// The build [`Kept`] keeps what it gave: its variant, its version of a
+/// shuffled paper and its target.
+pub(crate) type KeptBuild = (Option<Name>, Option<Name>, Target);
 
 /// What the last compilation or check of a build that did not panic gave.
 #[derive(Debug, Clone, Default)]
@@ -100,19 +104,19 @@ pub(crate) struct Last {
 impl Kept {
     /// What the last compilation or check of a build that did not panic
     /// gave.
-    pub(crate) fn get(&self, build: &(Option<Name>, Target)) -> Last {
+    pub(crate) fn get(&self, build: &KeptBuild) -> Last {
         self.lock().get(build).cloned().unwrap_or_default()
     }
 
     /// Updates what is kept of a build, and forgets the builds of variants
-    /// that the manifest no longer declares, given the builds it declares
-    /// now. A build without a variant is kept, as is a target the manifest
-    /// does not declare, since a host may compile it all the same; there
-    /// are few of them.
+    /// and versions that the manifest no longer declares, given the builds
+    /// it declares now. A build without a variant or version is kept, as is
+    /// a target the manifest does not declare, since a host may compile it
+    /// all the same; there are few of them.
     pub(crate) fn update(
         &self,
-        build: (Option<Name>, Target),
-        builds: &[(Option<Name>, Target)],
+        build: KeptBuild,
+        builds: &[crate::BuildKey],
         f: impl FnOnce(&mut Last),
     ) {
         let mut kept = self.lock();
@@ -121,13 +125,13 @@ impl Kept {
         f(kept.entry(build).or_insert(last));
     }
 
-    /// Forgets the builds of variants that the manifest no longer
-    /// declares, given the builds it declares now.
-    pub(crate) fn forget(&self, builds: &[(Option<Name>, Target)]) {
+    /// Forgets the builds of variants and versions that the manifest no
+    /// longer declares, given the builds it declares now.
+    pub(crate) fn forget(&self, builds: &[crate::BuildKey]) {
         retain(&mut self.lock(), builds);
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<(Option<Name>, Target), Last>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<KeptBuild, Last>> {
         // Each update is one call that does not panic.
         self.builds.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -165,11 +169,12 @@ impl Kept {
     }
 }
 
-/// Keeps the builds without a variant and those of the variants among
+/// Keeps the builds whose variant and version are each none or among
 /// `builds`.
-fn retain(kept: &mut HashMap<(Option<Name>, Target), Last>, builds: &[(Option<Name>, Target)]) {
-    kept.retain(|(variant, _), _| {
-        variant.is_none() || builds.iter().any(|(declared, _)| declared == variant)
+fn retain(kept: &mut HashMap<KeptBuild, Last>, builds: &[crate::BuildKey]) {
+    kept.retain(|(variant, version, _), _| {
+        (variant.is_none() || builds.iter().any(|b| &b.variant == variant))
+            && (version.is_none() || builds.iter().any(|b| &b.version == version))
     });
 }
 
@@ -411,7 +416,7 @@ impl World {
                 .with_durability(Durability::MEDIUM)
                 .to(manifest);
             if let Some(kept) = &self.kept {
-                kept.forget(&self.builds());
+                kept.forget(&self.versioned_builds());
             }
         }
         Ok(())

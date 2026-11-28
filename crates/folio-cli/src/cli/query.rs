@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use clap::Args;
 use folio::diag::{self, Files, Resolved, TextFiles};
-use folio::query::{self, Match, Query};
+use folio::query::{self, Match, Query, QueryError};
 use folio::{BuildKey, Diagnostic, Failed, FontCache, World};
 use serde::Serialize;
 
@@ -100,8 +100,22 @@ fn report(
     }
 }
 
+/// Reports a selector that is not one: an error of the command line.
+fn usage(error: &QueryError) -> ExitCode {
+    errln!("error: {error}");
+    if let Some(hint) = &error.hint {
+        errln!("  = hint: {hint}");
+    }
+    ExitCode::from(USAGE)
+}
+
 fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> ExitCode {
     let project_args = &args.project;
+    // Its form first, whatever the project holds; its names once the
+    // project is read.
+    if let Err(e) = Query::check(&args.selector) {
+        return usage(&e);
+    }
     let fail = |document: &mut Document, message: String| {
         report(
             &mut document.diagnostics,
@@ -137,18 +151,6 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
             return ExitCode::from(FAILURE);
         }
     };
-    // The selector names elements of the project's components, so it is
-    // read once they are known; an error in it is one of the command line.
-    let query = match Query::new(&world, &args.selector) {
-        Ok(query) => query,
-        Err(e) => {
-            errln!("error: {e}");
-            if let Some(hint) = &e.hint {
-                errln!("  = hint: {hint}");
-            }
-            return ExitCode::from(USAGE);
-        }
-    };
     let builds = match select(world.manifest(), &world.versioned_builds(), project_args) {
         Ok(builds) => once_per_variant(builds),
         Err(error) => {
@@ -172,11 +174,23 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
     if let Some(today) = project_args.today {
         world.set_today(Some(today));
     }
+    // The selector names elements of the project's components and those
+    // the project declares with `#element`, so it is read once the
+    // project's files are; an error in it is one of the command line,
+    // unless the project's elements could not be hosted.
+    let query = match Query::new(&world, &args.selector) {
+        Ok(query) => Some(query),
+        Err(e) if e.project.is_empty() => return usage(&e),
+        Err(e) => {
+            diagnostics.extend(e.project);
+            None
+        }
+    };
     let mut failed = diagnostics.iter().any(Diagnostic::is_error);
     report(&mut document.diagnostics, &world, &diagnostics, json, color);
-    if failed {
+    let Some(query) = query.filter(|_| !failed) else {
         return ExitCode::from(FAILURE);
-    }
+    };
 
     // A diagnostic that several builds report is shown once on standard
     // error; each build's entry lists all of its own.

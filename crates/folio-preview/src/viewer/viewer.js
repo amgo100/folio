@@ -1136,7 +1136,8 @@ function apply({ update, frames }) {
   showDiagnostics(showOverlays());
   banner.hidden = !update.banner;
   banner.textContent = update.banner || "";
-  const what = update.variant ? `${update.variant} (${update.target})` : update.target;
+  const build = [update.variant, update.version && `version ${update.version}`].filter(Boolean);
+  const what = build.length ? `${build.join(", ")} (${update.target})` : update.target;
   statusLine.textContent = `${what}: ${update.pages} page${update.pages === 1 ? "" : "s"}, revision ${update.revision}`;
   redrawVisible();
   // After drawing, so that the visible pages have hashed their images.

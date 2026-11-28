@@ -2,6 +2,8 @@
 
 `folio query <selector>` prints the elements of a project's builds that a selector matches, with their fields and resolved numbers, as one JSON document on standard output (SPEC §12.1). Decision recorded: D-74-1 = A.
 
+The document is the whole of standard output. As for `docs/diagnostics-json.md`, some failures end before it is written, with a plain message on standard error and no document: a selector that is not one (status 2), and handing the command to the compiler version that `folio.toml` pins (SPEC §2.4) when that version cannot run or has no `folio query` (status 1, with a hint to use `--compiler current`).
+
 It reads the project as `folio check` does, and takes the same `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler`, `--color` and `--diagnostics` flags. It queries each chosen variant (and version) once, at the first of its targets that the flags leave, since a variant's elements and their numbers do not depend on the target. Diagnostics go to standard error with source excerpts, as `folio check` writes them; with `--diagnostics json` they are only in the document, and standard error holds nothing. The exit status is 0 when no build has errors, 1 when one has or the project cannot be read, and 2 when the selector is not one (then standard output is empty and standard error says why).
 
 ## The selector
