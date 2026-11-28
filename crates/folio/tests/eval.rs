@@ -475,11 +475,21 @@ fn a_label_below_an_items_first_line_is_an_error() {
         failed.contains("no element has the label `<f>`"),
         "{failed}"
     );
-    assert!(failed.contains("after a construct that failed"), "{failed}");
+    assert!(failed.contains("fix that construct first"), "{failed}");
     // A label ending a later line of text, with more after it.
     assert!(
         errors("+ A ball is thrown\n  upwards. <q1>\n  + Find its height. <q1a>\n")
             .contains("to label the item, write the label at the end of its first line")
+    );
+    // A second label after a labelled display.
+    assert_eq!(
+        messages("+ $ E = m c^2 $ <eq> <eq2>\n"),
+        ["error: this element already has a label"]
+    );
+    // A label in the middle of the first line, after text.
+    assert_eq!(
+        messages("+ Some <a> text\n"),
+        ["error: a label must follow an element"]
     );
     // The hint when a display took the first line's label.
     assert!(

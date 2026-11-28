@@ -105,10 +105,11 @@ pub(crate) struct Vm<'a> {
     /// make cells (SPEC §7.4). [`Vm::markup_labelled`] takes it, so the
     /// markup nested in it is not.
     pub(super) rows: bool,
-    /// The label that ends the first line of the list, enum or term item
-    /// whose body is evaluated next, which labels the item (SPEC §4.2,
-    /// D-348-1), and whether that body is an item's. [`Vm::markup_labelled`]
-    /// takes both, so the markup nested in the body is not.
+    /// The labels of the body of the list, enum or term item whose markup
+    /// is evaluated next ([`ItemBody`]): the one that ends its first line,
+    /// which labels the item (SPEC §4.2, D-348-1), and those below it.
+    /// [`Vm::markup_labelled`] takes it, so the markup nested in the body
+    /// does not see it.
     item_body: Option<ItemBody>,
     /// Whether a block that ends an item's first line took the label there
     /// ([`Vm::item_labelled`]).
@@ -442,7 +443,13 @@ impl<'a> Vm<'a> {
                     // The construct the label was for failed, and was
                     // reported; neither it nor the item takes the label.
                     let failed = last.is_some_and(is_marker);
-                    if body.first == Some(label.span()) {
+                    // A block that has a label already: the normal path says so.
+                    let labelled_block = last.is_some_and(|e| {
+                        crate::model::is_block(e.kind) && !is_item(e) && e.label.is_some()
+                    });
+                    if body.first == Some(label.span()) && labelled_block {
+                        self.item_label_taken = FirstLabel::Block;
+                    } else if body.first == Some(label.span()) {
                         self.item_label_taken = if failed {
                             FirstLabel::Failed
                         } else if block {
@@ -500,7 +507,10 @@ impl<'a> Vm<'a> {
                             return Ok((out, Some(label)));
                         }
                         // In an item, it ends text below the first line.
-                        if let Some(body) = &item_label {
+                        if let Some(body) = item_label
+                            .as_ref()
+                            .filter(|b| b.later.contains(&label.span()))
+                        {
                             self.tolerate(
                                 EvalError::new(
                                     label.span(),
@@ -2278,6 +2288,8 @@ pub(super) struct ItemBody {
     first: Option<Span>,
     /// The labels that stand on lines of their own below it.
     own_line: Vec<Span>,
+    /// The labels below the first line.
+    later: Vec<Span>,
 }
 
 /// Finds the labels of an item's body, in one pass over its nodes. The
@@ -2288,6 +2300,7 @@ pub(super) struct ItemBody {
 fn item_body(markup: ast::Markup<'_>) -> ItemBody {
     let mut first = None;
     let mut own_line = Vec::new();
+    let mut later = Vec::new();
     // The last node of the first line while it lasts, and whether the
     // first line has ended; then whether a line has only begun.
     let mut last: Option<&SyntaxNode> = None;
@@ -2318,6 +2331,9 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
             }
             continue;
         }
+        if kind == SyntaxKind::Label {
+            later.push(child.span());
+        }
         if ends_line(child) {
             // A label alone on the line that ends here.
             own_line.extend(pending.take());
@@ -2336,7 +2352,11 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
             .filter(|n| n.kind() == SyntaxKind::Label)
             .map(|n| n.span());
     }
-    ItemBody { first, own_line }
+    ItemBody {
+        first,
+        own_line,
+        later,
+    }
 }
 
 /// Where the label that ends an item's first line went.
@@ -2366,8 +2386,8 @@ fn item_hint(first: bool, went: FirstLabel) -> &'static str {
              to label the item, start its first line with text and end it with the label"
         }
         (true, FirstLabel::Failed) => {
-            "the item's first line ends with a label, after a construct that failed; fix \
-             it, and the label labels what it makes"
+            "the item's first line ends with a label, after a construct that failed and \
+             took the label with it; fix that construct first"
         }
         _ => "to label the item, write the label at the end of its first line",
     }
