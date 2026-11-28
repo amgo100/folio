@@ -1,0 +1,7 @@
+.wide {
+  space-before: 1pt;
+}
+
+.roomy {
+  space-after: 3pt;
+}

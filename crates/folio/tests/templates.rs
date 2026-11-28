@@ -815,3 +815,40 @@ $ y = 2 $
         count("math { numbering: \"(1)\"; }\n")
     );
 }
+
+/// The cells of a template's grid have columns, as a grid's do: they flow
+/// row by row across its `columns` (SPEC §5.3, §7.4).
+#[test]
+fn template_grid_cells_have_columns() {
+    let style = format!(
+        "{TEMPLATES}\n\
+         render example as table {{ body: grid(slot(statement), slot(solution), \"x\", columns: 2); }}\n\
+         example {{ template: table; }}\n\
+         cell:nth-col(2) {{ indent: 5pt; }}\n"
+    );
+    let content = format!("{CONTENT}\n#example[#statement[A] #solution[B]]\n");
+    let world = world(&style, &content);
+    let styled = styles(&world);
+    let example = styled
+        .nodes()
+        .into_iter()
+        .find(|n| matches!(&n.name, NodeName::Element(e) if e.to_string() == "project.example"))
+        .unwrap();
+    let body = example.template.as_ref().unwrap().body.as_ref().unwrap();
+    let folio::style::Piece::Block(grid) = &body[0] else {
+        panic!("{body:?}")
+    };
+    let indents: Vec<_> = grid
+        .children
+        .iter()
+        .map(|cell| match cell {
+            folio::style::Piece::Block(cell) => {
+                let props = &styled.properties;
+                cell.style.value(props, props.builtin("indent")).cloned()
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    let pt = |n| Some(folio_component::Value::Length(folio_component::Abs::pt(n)));
+    assert_eq!(indents, [pt(0.0), pt(5.0), pt(0.0)]);
+}

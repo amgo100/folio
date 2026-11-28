@@ -401,10 +401,63 @@ fn build_strict_and_strict_report() {
     );
 }
 
+/// `folio promote` moves an override into the overrides sheet and writes
+/// both files; a move it refuses writes nothing (SPEC §5.4).
+#[test]
+fn promote_writes_both_files() {
+    let manifest = format!(
+        "{MANIFEST}styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n"
+    );
+    let main = "= Forces\n\n#figure(placement: top)[A ball.] <fig:ball>\n";
+    let dir = project(&[
+        ("folio.toml", &manifest),
+        ("main.fol", main),
+        ("styles/main.fsty", "figure {\n  space-after: 4pt;\n}\n"),
+        ("styles/overrides.fsty", ""),
+    ]);
+    let output = folio(dir.path(), &["promote", "main.fol:3"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        fs::read_to_string(dir.path().join("main.fol")).unwrap(),
+        "= Forces\n\n#figure[A ball.] <fig:ball>\n"
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("styles/overrides.fsty")).unwrap(),
+        "#{fig:ball} {\n  placement: top;\n}\n"
+    );
+
+    // Nothing is left to promote there.
+    let output = folio(dir.path(), &["promote", "main.fol:3"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("no local override starts there"),
+        "{}",
+        stderr(&output)
+    );
+
+    // A class rule in the project's sheet.
+    fs::write(
+        dir.path().join("main.fol"),
+        "#figure(override: (space-before: 2pt))[A]\n",
+    )
+    .unwrap();
+    let output = folio(dir.path(), &["promote", "main.fol:1", "--class", "roomy"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        fs::read_to_string(dir.path().join("main.fol")).unwrap(),
+        "#figure(class: \"roomy\")[A]\n"
+    );
+    assert!(
+        fs::read_to_string(dir.path().join("styles/main.fsty"))
+            .unwrap()
+            .ends_with("\n\n.roomy {\n  space-before: 2pt;\n}\n")
+    );
+}
+
 #[test]
 fn rejects_what_is_not_supported_yet() {
     let dir = project(&[("folio.toml", MANIFEST), ("main.fol", "Text.\n")]);
-    for args in [&["build", "--strict-a11y"][..], &["present"], &["promote"]] {
+    for args in [&["build", "--strict-a11y"][..], &["present"]] {
         let output = folio(dir.path(), args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(

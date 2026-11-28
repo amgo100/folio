@@ -1,0 +1,3 @@
+#figure[Other.] <figure:1>
+
+#figure(override: (space-before: 5pt))[A ball.]

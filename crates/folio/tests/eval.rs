@@ -445,6 +445,38 @@ fn a_label_ending_an_items_first_line_labels_the_item() {
 }
 
 #[test]
+fn a_label_ending_a_headings_line_labels_the_heading() {
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    };
+    // After an inline element, as after an item's (SPEC §4.2, D-348-2).
+    assert_eq!(labels("= See *this* <a>\n"), pairs(&[("heading", "a")]));
+    assert_eq!(
+        labels("== Forces and _motion_ <sec:forces>\n"),
+        pairs(&[("heading", "sec:forces")])
+    );
+    assert_eq!(labels("= Plain <a>\n"), pairs(&[("heading", "a")]));
+    // Followed by a paragraph, and at the end of a file.
+    assert_eq!(
+        labels("= See *this* <a>\n\nText.\n"),
+        pairs(&[("heading", "a")])
+    );
+    assert_eq!(labels("= See $x$ <a>"), pairs(&[("heading", "a")]));
+    // A second label is an error, as after any element.
+    assert_eq!(
+        messages("= See *this* <a> <b>\n"),
+        ["error: this element already has a label"]
+    );
+    // The heading's body keeps its inline elements.
+    assert_eq!(
+        repr("= See *this* <a>\n"),
+        "[heading(level: 1, body: [\"See\", space, strong(body: [\"this\"])]) <a>, space]"
+    );
+}
+
+#[test]
 fn a_label_below_an_items_first_line_is_an_error() {
     // On a line of its own after the sub-items: it labelled the last
     // sub-item before.

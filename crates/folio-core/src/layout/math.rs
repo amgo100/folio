@@ -472,7 +472,7 @@ pub(crate) fn math_settings(
     props: &Properties,
 ) -> MathSettings {
     fn value<'a>(style: &'a ComputedStyle, props: &'a Properties, name: &str) -> Option<&'a Value> {
-        style.value(props, props.builtin(name))
+        style.value(props, super::builtin(props, name))
     }
     let value = |style: &'_ ComputedStyle, name: &str| value(style, props, name).cloned();
     let fill = match value(style, "color") {
