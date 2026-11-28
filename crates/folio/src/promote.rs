@@ -49,6 +49,26 @@ pub struct Promotion {
     pub label: Option<EcoString>,
     /// The rule written, as stylesheet text.
     pub rule: EcoString,
+    /// The element the rule is for, with the label and classes it has
+    /// after the move, and the properties it declares: what [`apply`]
+    /// looks for among the rules that could win over it. `None` for a
+    /// scoped rule, which styles what is inside the element.
+    pub target: Option<RuleTarget>,
+}
+
+/// The element an id or class rule is written for.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct RuleTarget {
+    /// The element.
+    pub element: QualifiedName,
+    /// Its label, if it has one.
+    pub label: Option<EcoString>,
+    /// Its classes.
+    pub classes: Vec<EcoString>,
+    /// The properties the rule declares.
+    pub properties: Vec<EcoString>,
+    /// The stylesheet the rule goes into, and where it starts there.
+    pub sheet: (EcoString, usize),
 }
 
 /// Why an override cannot be promoted.
@@ -76,8 +96,12 @@ pub enum PromoteError {
     BadClass(EcoString),
     /// Moving it would change what the builds show: the builds, as
     /// `variant/version/target`, whose pages differ or that would have
-    /// errors.
-    Changed(Vec<EcoString>),
+    /// errors, and the rules that would win over the moved declarations,
+    /// as `property (path:line)`.
+    Changed(Vec<EcoString>, Vec<EcoString>),
+    /// The project is strict and its overrides sheet may hold no id
+    /// rules (`allow-overrides-sheet = false`).
+    IdRulesForbidden,
     /// The compilation failed: cancelled, or a panic in a long-lived world.
     Failed(crate::Failed),
 }
@@ -118,11 +142,22 @@ impl Display for PromoteError {
                 write!(f, "`{path}` is not one of the project's stylesheets")
             }
             Self::BadClass(name) => write!(f, "`{name}` is not a class name"),
-            Self::Changed(builds) => write!(
+            Self::Changed(builds, winners) if winners.is_empty() => write!(
                 f,
                 "moving it would change the output of {}: a stylesheet rule ranks below a \
                  local override, so another rule wins over it; nothing was changed",
                 builds.join(", ")
+            ),
+            Self::Changed(builds, winners) => write!(
+                f,
+                "moving it would change the output of {}, as another rule would win over it: \
+                 {}; nothing was changed",
+                builds.join(", "),
+                winners.join(", ")
+            ),
+            Self::IdRulesForbidden => f.write_str(
+                "strict mode allows no id rules in the overrides sheet \
+                 (`allow-overrides-sheet = false`): promote to a class with `--class`",
             ),
             Self::Failed(failed) => write!(f, "{failed}"),
         }
@@ -278,6 +313,13 @@ fn promote_found(
     let mut added: Option<EcoString> = None;
     let (sheet, selector, label) = match to {
         PromoteTo::Id => {
+            let formatting = &manifest.formatting;
+            if formatting.overrides_sheet.is_some()
+                && !formatting.allow_overrides_sheet.v
+                && formatting.mode.v == crate::FormattingMode::Strict
+            {
+                return Err(PromoteError::IdRulesForbidden);
+            }
             let sheet = manifest
                 .formatting
                 .overrides_sheet
@@ -346,7 +388,33 @@ fn promote_found(
         unreachable!("a stylesheet is not a content file");
     }
     files.push((sheet, styles));
-    Ok(Promotion { files, label, rule })
+    let target = match (&found, &owner) {
+        (Found::Call { element, .. }, Some(call)) => {
+            let mut classes = written_classes(call);
+            if let PromoteTo::Class { name, .. } = to {
+                classes.push(name.clone());
+            }
+            let label = label.clone().or_else(|| label_written(call));
+            Some(RuleTarget {
+                element: element.clone(),
+                label,
+                classes,
+                properties: moved
+                    .blocks
+                    .iter()
+                    .flat_map(|(_, _, decls)| decls.iter().map(|d| d.property.clone()))
+                    .collect(),
+                sheet: (files[1].0.clone(), sheet_text.len()),
+            })
+        }
+        _ => None,
+    };
+    Ok(Promotion {
+        files,
+        label,
+        rule,
+        target,
+    })
 }
 
 impl Found<'_> {
@@ -634,33 +702,8 @@ fn label_of(
     call: &LinkedNode<'_>,
     edits: &mut Edits,
 ) -> (EcoString, bool, Option<EcoString>) {
-    // `id: "x"` or `id: <x>`.
-    if let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) {
-        for arg in args.children() {
-            if let Some(named) = arg.get().cast::<ast::Named<'_>>()
-                && named.name().get() == "id"
-            {
-                match named.expr() {
-                    ast::Expr::Str(s) => return (s.get(), false, None),
-                    ast::Expr::Label(l) => return (l.get().into(), false, None),
-                    _ => {}
-                }
-            }
-        }
-    }
-    // `#figure[..] <fig:ball>`: the label after the call, in markup.
-    let mut sibling = call.next_sibling();
-    while let Some(node) = sibling {
-        match node.kind() {
-            SyntaxKind::Label => {
-                if let Some(label) = node.get().cast::<ast::Label<'_>>() {
-                    return (label.get().into(), false, None);
-                }
-            }
-            SyntaxKind::Space if !node.get().leaf_text().contains('\n') => {}
-            _ => break,
-        }
-        sibling = node.next_sibling();
+    if let Some(label) = label_written(call) {
+        return (label, false, None);
     }
     let label = fresh_label(world, call);
     // In markup a label follows the call; in code it is the `id` field.
@@ -705,6 +748,70 @@ fn fresh_label(world: &World, call: &LinkedNode<'_>) -> EcoString {
                 .any(|t| t.contains(&written) || t.contains(&quoted))
         })
         .expect("a free number")
+}
+
+/// The label written for a call: after it in markup, or as its `id`.
+fn label_written(call: &LinkedNode<'_>) -> Option<EcoString> {
+    if let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) {
+        for arg in args.children() {
+            if let Some(named) = arg.get().cast::<ast::Named<'_>>()
+                && named.name().get() == "id"
+            {
+                match named.expr() {
+                    ast::Expr::Str(s) => return Some(s.get()),
+                    ast::Expr::Label(l) => return Some(l.get().into()),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let mut sibling = call.next_sibling();
+    while let Some(node) = sibling {
+        match node.kind() {
+            SyntaxKind::Label => {
+                return node.get().cast::<ast::Label<'_>>().map(|l| l.get().into());
+            }
+            SyntaxKind::Space if !node.get().leaf_text().contains('\n') => {}
+            _ => return None,
+        }
+        sibling = node.next_sibling();
+    }
+    None
+}
+
+/// The classes a call's `class` argument writes as a string.
+fn written_classes(call: &LinkedNode<'_>) -> Vec<EcoString> {
+    let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) else {
+        return Vec::new();
+    };
+    for arg in args.children() {
+        if let Some(named) = arg.get().cast::<ast::Named<'_>>()
+            && named.name().get() == "class"
+            && let ast::Expr::Str(text) = named.expr()
+        {
+            return text.get().split_whitespace().map(EcoString::from).collect();
+        }
+    }
+    Vec::new()
+}
+
+/// The first class of the element call around a byte of a content file, if
+/// its `class` argument names one: what strict mode's quick fix can move an
+/// override to without asking for a name.
+pub fn class_at(world: &World, path: &str, byte: usize) -> Option<EcoString> {
+    let source = content_source(world, path).ok()?;
+    let root = LinkedNode::new(source.root());
+    let mut found = Vec::new();
+    collect(world, &root, 0..source.text().len() + 1, &mut found);
+    let call = found
+        .into_iter()
+        .filter_map(|f| match f {
+            Found::Call { call, .. } => Some(call),
+            Found::Rule(_) => None,
+        })
+        .filter(|c| c.range().start <= byte && byte <= c.range().end)
+        .min_by_key(|c| c.range().len())?;
+    written_classes(&call).into_iter().next()
 }
 
 /// Adds the name to a call's class field, or answers the argument
@@ -930,6 +1037,18 @@ pub fn apply(
             .collect(),
         Err(_) => Vec::new(),
     };
+    let winners = match (&promotion.target, differ.first()) {
+        (Some(target), Some(_)) => {
+            let key = builds
+                .iter()
+                .zip(before.iter().zip(after.as_ref().expect("compared")))
+                .find(|(_, (b, a))| b.0 != a.0 || (a.1 && !b.1))
+                .map(|(key, _)| key.clone())
+                .expect("a build differs");
+            winners(world, &key, target)
+        }
+        _ => Vec::new(),
+    };
     if after.is_err() || !differ.is_empty() {
         for (path, text) in old {
             match text {
@@ -942,7 +1061,7 @@ pub fn apply(
             }
         }
         after?;
-        return Err(PromoteError::Changed(differ));
+        return Err(PromoteError::Changed(differ, winners));
     }
     Ok(new)
 }
@@ -1038,5 +1157,67 @@ pub fn add_fixes(world: &World, diagnostics: &mut [crate::Diagnostic]) {
         ) {
             diagnostic.fixes.push(fix);
         }
+        // And to a rule for the element's class, when it has one.
+        if let Some(class) = class_at(world, &location.path, location.bytes.start)
+            && let Ok(promotion) = promote_at(
+                world,
+                &location.path,
+                location.bytes.start,
+                &PromoteTo::Class {
+                    name: class.clone(),
+                    sheet: None,
+                },
+            )
+            && let Some(fix) = fix(
+                world,
+                &promotion,
+                &format!("Move to a rule for class `{class}`"),
+            )
+        {
+            diagnostic.fixes.push(fix);
+        }
     }
+}
+
+/// The rules of a build that would win over a moved declaration: for each
+/// property, the rule of the highest priority, other than the one written,
+/// that declares it and whose subject the element can be (its name,
+/// classes and label), as `property (path:line)`.
+fn winners(world: &World, key: &crate::BuildKey, target: &RuleTarget) -> Vec<EcoString> {
+    let db = world.db();
+    let build = folio_core::db::Build::versioned(
+        db,
+        world.project(),
+        key.target,
+        key.variant.clone(),
+        key.version.clone(),
+    );
+    let cascade = folio_core::style::cascade(db, build);
+    let written = world.id(&target.sheet.0);
+    let mut out = Vec::new();
+    for property in &target.properties {
+        let Some(name) = QualifiedName::new(property) else {
+            continue;
+        };
+        let Some(prop) = cascade.properties.find(&name) else {
+            continue;
+        };
+        let winner =
+            cascade.rules.iter().rev().find(|rule| {
+                let subject = rule.selector.subject();
+                let fits = subject.name.as_ref().is_none_or(|n| {
+                matches!(n, folio_core::style::NodeName::Element(e) if *e == target.element)
+            }) && subject.label.as_ref().is_none_or(|l| target.label.as_ref() == Some(l))
+                && subject.classes.iter().all(|c| target.classes.contains(c));
+                let ours = crate::diag::locate(world, rule.span.into())
+                    .is_some_and(|at| Some(at.id) == written && at.bytes.start >= target.sheet.1);
+                fits && !ours && rule.declarations.iter().any(|d| d.prop == prop)
+            });
+        if let Some(rule) = winner
+            && let Some(at) = crate::diag::locate(world, rule.span.into())
+        {
+            out.push(eco_format!("`{property}` ({}:{})", at.path, at.start.line));
+        }
+    }
+    out
 }

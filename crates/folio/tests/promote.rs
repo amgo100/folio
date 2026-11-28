@@ -206,10 +206,42 @@ fn a_move_that_changes_the_output_is_refused() {
     };
     let promotion = promote(&world, "main.fol", 1, None, &to).unwrap();
     let error = apply(&mut world, &promotion).unwrap_err();
+    assert_eq!(
+        error,
+        PromoteError::Changed(
+            vec!["pdf".into()],
+            vec!["`space-before` (styles/main.fsty:1)".into()]
+        )
+    );
     assert!(
-        matches!(error, PromoteError::Changed(ref builds) if builds == &["pdf"]),
-        "{error:?}"
+        error
+            .to_string()
+            .contains("`space-before` (styles/main.fsty:1)"),
+        "{error}"
     );
     assert_eq!(world.source("main.fol").unwrap().text(), main);
     assert_eq!(world.source("styles/main.fsty").unwrap().text(), sheet);
+}
+
+/// In a strict project whose overrides sheet may hold no id rules, an id
+/// rule is refused with a hint to promote to a class.
+#[test]
+fn id_rules_forbidden_by_strict_mode() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/main.fsty\"]\n\n[formatting]\nmode = \"strict\"\n\
+                    overrides-sheet = \"styles/overrides.fsty\"\nallow-overrides-sheet = false\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world
+        .set_source("main.fol", "#figure(placement: top)[A]\n")
+        .unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    world.set_source("styles/overrides.fsty", "").unwrap();
+    let error = promote(&world, "main.fol", 1, None, &PromoteTo::Id).unwrap_err();
+    assert_eq!(error, PromoteError::IdRulesForbidden);
+    assert!(error.to_string().contains("--class"));
+    let to = PromoteTo::Class {
+        name: "floating".into(),
+        sheet: None,
+    };
+    assert!(promote(&world, "main.fol", 1, None, &to).is_ok());
 }

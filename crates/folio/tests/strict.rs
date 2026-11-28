@@ -479,3 +479,37 @@ fn strict_errors_have_a_quick_fix() {
         "#{fig:a} {\n  placement: top;\n}\n"
     );
 }
+
+/// When the element has a class, strict mode's error also offers to move
+/// the override into a rule for that class.
+#[test]
+fn a_class_quick_fix_when_the_element_has_a_class() {
+    let world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "#figure(class: \"wide\", placement: top)[A] <fig:a>\n",
+        )],
+    );
+    let mut diagnostics: Vec<folio::Diagnostic> = folio::check(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("strict-mode"))
+        .collect();
+    folio::promote::add_fixes(&world, &mut diagnostics);
+    let titles: Vec<&str> = diagnostics[0]
+        .fixes
+        .iter()
+        .map(|f| f.title.as_str())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Move to an id rule in the overrides sheet",
+            "Move to a rule for class `wide`"
+        ]
+    );
+}
