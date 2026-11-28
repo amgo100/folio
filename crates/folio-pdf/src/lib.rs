@@ -731,7 +731,10 @@ pub fn write(document: &Document<'_>) -> Result<Written, Error> {
 ///
 /// The warnings of the result are those of `checked`, in their order,
 /// followed by any that only writing found: the reasons not to claim
-/// PDF/UA-1 that the check did not foresee, each once.
+/// PDF/UA-1 that the check did not foresee, each once. A file that the
+/// check expected to claim PDF/UA-1 and that is written again without the
+/// claim draws its PDF figures otherwise, so the warnings of its images
+/// are those of that writing, in place of the check's.
 pub fn write_checked(document: &Document<'_>, checked: &Preflight) -> Result<Written, Error> {
     write_checked_with(document, checked, &mut || {})
 }

@@ -355,9 +355,14 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
             let check = &mut || db.unwind_if_revision_cancelled();
             match folio_pdf::write_checked_with(&document, checked, check) {
                 Ok(written) => {
-                    // Those the check foresaw come first.
-                    for warning in written.warnings.iter().skip(checked.warnings.len()) {
-                        input.warn(db, warning);
+                    // Those the check foresaw were reported by it. A file
+                    // written again without the claim of PDF/UA-1 gives its
+                    // images' warnings anew, so they are told apart by
+                    // what they say, not by where they are.
+                    for warning in &written.warnings {
+                        if !checked.warnings.contains(warning) {
+                            input.warn(db, warning);
+                        }
                     }
                     Some(written.bytes.into())
                 }
