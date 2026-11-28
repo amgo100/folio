@@ -1007,7 +1007,7 @@ fn contains_content(ty: &FieldType) -> bool {
 /// turning it off: a first-party component, which a project uses unless it
 /// says not to, by adding it to `disable`, and a declared one by removing
 /// its declaration (SPEC §3.6, §13).
-fn clash_hint(component: &folio_component::ComponentName) -> EcoString {
+fn clash_hint(component: &ComponentName) -> EcoString {
     if crate::project::is_first_party(component) {
         eco_format!(
             "give the element another name, or, if the project does not use the `{component}` \
