@@ -258,19 +258,33 @@ fn width_on_other_elements() {
     assert!(width[0].message.contains("for `figure`"), "{width:#?}");
 }
 
-/// Text in an SVG image is not drawn, with a warning.
+/// Text in an SVG image is drawn, in the project's fonts (#293).
 #[test]
 fn text_in_svg() {
-    let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
-    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20">Hi</text></svg>"#;
-    world.set_file("t.svg", svg.to_vec()).unwrap();
-    let (_, diagnostics) = compile(&world);
-    assert!(
-        diagnostics
-            .iter()
-            .any(|d| d.message.contains("text of this SVG image is not drawn")),
-        "{diagnostics:#?}"
-    );
+    let svg = |text: &str| -> Vec<u8> {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="Source Sans 3">{text}</text></svg>"#
+        )
+        .into_bytes()
+    };
+    let pdf = |text: &str| {
+        let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+        world.set_file("t.svg", svg(text)).unwrap();
+        let (pdf, diagnostics) = compile(&world);
+        assert!(
+            !diagnostics.iter().any(|d| d.message.contains("SVG")),
+            "{diagnostics:#?}"
+        );
+        pdf
+    };
+    // The text is drawn as outlines, in the project's fonts: more of it
+    // draws more, and it is no text of the PDF.
+    let none = pdf("");
+    let short = pdf("Hi");
+    let long = pdf("Hello, forces and motion");
+    assert!(short.len() > none.len(), "{} {}", short.len(), none.len());
+    assert!(long.len() > short.len(), "{} {}", long.len(), short.len());
+    assert!(!String::from_utf8_lossy(&long).contains("forces"));
 }
 
 /// Changing an image's bytes at the same size changes its page's hash, so

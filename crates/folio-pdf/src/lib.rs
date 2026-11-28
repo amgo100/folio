@@ -54,9 +54,11 @@
 
 mod extract;
 mod image;
+mod svg_fonts;
 mod tags;
 
 pub use extract::{Extracted, extract_text};
+pub use svg_fonts::{SvgFonts, is_colour};
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};
@@ -106,6 +108,8 @@ pub struct Document<'a> {
     pub info: Info,
     /// Its destinations, links and page labels.
     pub navigation: &'a Navigation,
+    /// The fonts that text in its SVG images is set in.
+    pub svg_fonts: &'a SvgFonts,
 }
 
 impl Debug for Document<'_> {
@@ -115,6 +119,7 @@ impl Debug for Document<'_> {
             .field("structure", &self.structure)
             .field("info", &self.info)
             .field("navigation", &self.navigation)
+            .field("svg_fonts", &self.svg_fonts)
             .finish_non_exhaustive()
     }
 }
@@ -567,7 +572,8 @@ pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Prefl
 /// checks a document again after an edit can keep it
 /// ([`preflight_with_images`]).
 pub fn image_warning_message(image: &folio_component::Image, ua: bool) -> Option<EcoString> {
-    image_message(&image::prepare(image, !ua))
+    // What drawing gives does not depend on the fonts of SVG text.
+    image_message(&image::prepare(image, !ua, &SvgFonts::none()))
 }
 
 /// Checks a document as [`preflight_with`] does, finding the warning of
@@ -1034,6 +1040,8 @@ thread_local! {
 /// Pages being drawn.
 struct Writer<'a> {
     fonts: &'a dyn FontTable,
+    /// The fonts of text in SVG images.
+    svg_fonts: &'a SvgFonts,
     /// Each font krilla has been given, or `None` when it cannot be used.
     loaded: HashMap<FontId, Option<krilla::text::Font>>,
     /// The PostScript name of each font krilla has been given.
@@ -1366,6 +1374,7 @@ impl<'a> Writer<'a> {
     fn new(document: &Document<'a>, dry: bool) -> Self {
         Self {
             fonts: document.fonts,
+            svg_fonts: document.svg_fonts,
             loaded: HashMap::new(),
             names: Vec::new(),
             tagger: Tagger::new(document.structure),
@@ -1617,7 +1626,7 @@ impl Writer<'_> {
         let prepared = self
             .images
             .entry(image.image.clone())
-            .or_insert_with(|| image::prepare(&image.image, embed))
+            .or_insert_with(|| image::prepare(&image.image, embed, self.svg_fonts))
             .clone();
         if let Ok((drawable, _)) = &prepared
             && let Some(size) = Size::from_wh(pt(image.size.width), pt(image.size.height))
@@ -2012,6 +2021,8 @@ mod preflight_tests {
 
     use super::*;
 
+    static NO_SVG_FONTS: std::sync::LazyLock<SvgFonts> = std::sync::LazyLock::new(SvgFonts::none);
+
     /// Every id is the first bundled face.
     struct Fonts;
 
@@ -2117,6 +2128,7 @@ mod preflight_tests {
                 provenance: Vec::new(),
             },
             navigation: &Navigation::default(),
+            svg_fonts: &NO_SVG_FONTS,
         };
         let checked = preflight(&document);
         // What the validator finds, as the writer found it before the

@@ -128,6 +128,8 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
 pub(crate) struct PdfInput {
     pub(crate) structure: Tag,
     pub(crate) info: folio_pdf::Info,
+    /// The fonts of text in SVG images.
+    svg_fonts: folio_pdf::SvgFonts,
     navigation: Navigation,
     pub(crate) whole: DiagSpan,
 }
@@ -145,6 +147,7 @@ impl PdfInput {
             structure: &self.structure,
             info: self.info.clone(),
             navigation: &self.navigation,
+            svg_fonts: &self.svg_fonts,
         }
     }
 
@@ -223,9 +226,15 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     let navigation = resolution(db, build).map(navigation).unwrap_or_default();
     // Problems without a source of their own concern the document.
     let whole = document_span(db, build, root.span);
+    let svg_fonts = svg_fonts(
+        db,
+        SvgFontsKey::new(db, project, svg_family(db, build).clone()),
+    )
+    .clone();
     Some(PdfInput {
         structure,
         info,
+        svg_fonts,
         navigation,
         whole,
     })
@@ -295,6 +304,51 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
         }),
         None => {}
     }
+}
+
+/// The family that text in a build's SVG images falls back to: the first
+/// family of the document's `font` (SPEC §11.1).
+#[salsa::tracked(returns(ref))]
+fn svg_family(db: &dyn Db, build: Build<'_>) -> Option<EcoString> {
+    let styled = step_styled(db, build)?;
+    let props = &styled.properties;
+    match styled.root.style.value(props, props.builtin("font"))? {
+        folio_component::Value::Array(items) => items.iter().find_map(|item| match item {
+            folio_component::Value::Str(family) => Some(family.clone()),
+            _ => None,
+        }),
+        folio_component::Value::Str(family) => Some(family.clone()),
+        _ => None,
+    }
+}
+
+/// The fonts of a project for text in SVG images, with the family text
+/// falls back to.
+#[salsa::interned(debug)]
+struct SvgFontsKey<'db> {
+    #[returns(copy)]
+    project: folio_core::db::Project,
+    #[returns(ref)]
+    family: Option<EcoString>,
+}
+
+/// The fonts text in SVG images is set in ([`folio_pdf::SvgFonts`]): the
+/// faces the project pins (bundled, in its font directory, or locked),
+/// never a system font it does not lock, so that output does not depend on
+/// the machine (SPEC §2.4). A query of its own, so that an edit to the
+/// document does not build the font database again.
+#[salsa::tracked(returns(ref))]
+fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts {
+    let fonts = fonts(db, key.project(db));
+    let faces = fonts
+        .faces()
+        .iter()
+        .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
+        .filter_map(|face| {
+            let name = eco_format!("{} {:?}", face.postscript_name, face.origin);
+            Some((name, face.font()?))
+        });
+    folio_pdf::SvgFonts::new(faces, key.family(db).as_deref())
 }
 
 /// The PDF writer's check of a build ([`folio_pdf::preflight`]), which

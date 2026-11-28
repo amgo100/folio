@@ -29,9 +29,9 @@ pub struct LoadedImage {
     pub image: Image,
     /// Its natural size (see the module's documentation).
     pub size: Size,
-    /// Whether it is an SVG drawing with text, which is not drawn: no
-    /// fonts are given to SVG drawings, so that output does not depend on
-    /// the machine's fonts.
+    /// Whether it is an SVG drawing with text, which the PDF writer sets in
+    /// the fonts the project pins, never the machine's others, so that
+    /// output does not depend on the machine (SPEC §11.1, §2.4).
     pub text: bool,
 }
 
@@ -340,7 +340,7 @@ fn pdf_page_fits(page: &hayro_syntax::page::Page<'_>) -> Result<(), String> {
     svg_rasters_fit(&tree)
 }
 
-/// Whether an SVG drawing has a `text` element, which is not drawn.
+/// Whether an SVG drawing has a `text` element.
 fn svg_has_text(bytes: &[u8]) -> bool {
     const SVG: &str = "http://www.w3.org/2000/svg";
     let Ok(source) = std::str::from_utf8(bytes) else {

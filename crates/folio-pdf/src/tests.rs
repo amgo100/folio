@@ -133,6 +133,9 @@ fn info(title: Option<&str>) -> Info {
     }
 }
 
+/// No fonts for text in SVG images.
+static NO_SVG_FONTS: std::sync::LazyLock<SvgFonts> = std::sync::LazyLock::new(SvgFonts::none);
+
 /// No destinations, links or page labels.
 static NO_NAVIGATION: Navigation = Navigation {
     destinations: Vec::new(),
@@ -147,6 +150,7 @@ fn document<'a>(pages: &'a [Fragment], structure: &'a Tag) -> Document<'a> {
         structure,
         info: info(Some("Forces and motion")),
         navigation: &NO_NAVIGATION,
+        svg_fonts: &NO_SVG_FONTS,
     }
 }
 
