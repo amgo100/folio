@@ -48,18 +48,14 @@ pub(crate) fn build(args: &ProjectArgs, strict: Option<FormattingMode>) -> ExitC
     status
 }
 
-/// Runs `folio build` or `folio check`, showing the layout diagnostics
-/// that `layout` shows.
-pub(super) fn run_command(args: &ProjectArgs, mode: Mode, layout: LayoutDiagnostics) -> ExitCode {
-    run_command_then(args, mode, layout, None)
-}
-
 /// What a command does after its builds, with the world and the builds it
 /// chose, such as listing their local overrides (`folio check --report
 /// overrides`). It returns whether it failed.
 pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &mut Report) -> bool;
 
-/// [`run_command`], running `then` after the builds when they were run.
+/// Runs `folio build` or `folio check`, showing the layout diagnostics
+/// that `layout` shows, and running `then` after the builds when they were
+/// run.
 pub(super) fn run_command_then(
     args: &ProjectArgs,
     mode: Mode,
