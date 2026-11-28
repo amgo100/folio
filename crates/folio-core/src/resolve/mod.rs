@@ -516,10 +516,10 @@ pub fn resolve_tree(db: &dyn Db, build: Build<'_>, styled: &Styled) -> Resolutio
     // Numbers and labels are looked up as references resolve.
     walk.out.reindex();
     walk.references();
-    // Titles show the references' text.
+    walk.citations(&styled.root.style);
+    // Titles show the references' and citations' text.
     walk.out.reindex();
     walk.queries(root, &styled.root);
-    walk.citations(&styled.root.style);
     let mut out = walk.out;
     out.reindex();
     out
@@ -1338,8 +1338,16 @@ impl Walk<'_> {
             let result = match &q.kind {
                 query::Kind::List { drop_stop } => {
                     let resolution = &self.out;
-                    // A reference in a title shows the text Resolve gave it.
+                    // A reference or citation in a title shows the text
+                    // Resolve gave it.
                     let text = |element: &Element| {
+                        if is_builtin(&element.name, "cite") {
+                            return Some(
+                                resolution
+                                    .citation(element.location)
+                                    .map_or(UNRESOLVED.into(), |c| c.text.clone()),
+                            );
+                        }
                         is_builtin(&element.name, "ref").then(|| {
                             resolution
                                 .reference(element.location)

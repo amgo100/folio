@@ -352,3 +352,76 @@ fn at_keys_are_references() {
     );
     assert!(entries(&world, "exam").is_empty());
 }
+
+/// A citation in a heading or caption keeps its text in an outline or
+/// figure list.
+#[test]
+fn query_titles_show_citations() {
+    let text = "\
+#outline(heading)
+
+= Laws of motion #cite(<newton>)
+
+#bibliography(\"refs.bib\")
+";
+    let world = world(text);
+    let resolution = resolution(&world, "exam");
+    let folio::QueryResult::List(entries) = &resolution.queries[0].result else {
+        panic!("an outline lists");
+    };
+    assert_eq!(entries[0].title, "Laws of motion [1]");
+}
+
+/// A file that cannot be read is one error, not a warning for each
+/// citation as well.
+#[test]
+fn a_broken_file_does_not_also_warn_per_citation() {
+    let mut world = world("");
+    world
+        .set_file("bad.bib", b"@book{x, title = {".to_vec())
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "See #cite(<x>) and #cite(<y>).\n\n#bibliography(\"bad.bib\")\n",
+        )
+        .unwrap();
+    let diags = diagnostics(&world, "exam");
+    assert_eq!(diags.len(), 1, "{diags:?}");
+}
+
+/// SPEC §6.3: a citation in answer space is measured with the text it
+/// would have, and is in no bibliography.
+#[test]
+fn measured_citations_have_text_but_no_entry() {
+    let text = "\
+Newton #cite(<newton>).
+
+#figure(class: \"answer\")[Cite #cite(<feynman>) and #cite(<newton>).]
+
+#bibliography(\"refs.bib\")
+";
+    let world = world_with(
+        "en",
+        &format!("{STYLE}figure.answer {{ display: answer-space; }}\n"),
+        text,
+    );
+    assert_eq!(
+        citations(&world, "exam"),
+        [
+            ("newton".into(), "[1]".into()),
+            ("feynman".into(), "[1]".into()),
+            ("newton".into(), "[1]".into()),
+        ]
+    );
+    let keys: Vec<String> = entries(&world, "exam")
+        .into_iter()
+        .map(|(k, _)| k)
+        .collect();
+    assert_eq!(keys, ["newton"]);
+    assert!(
+        diagnostics(&world, "exam").is_empty(),
+        "{:?}",
+        diagnostics(&world, "exam")
+    );
+}

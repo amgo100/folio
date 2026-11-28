@@ -368,10 +368,12 @@ fn texts(rendered: Rendered) -> Run {
     (citations, entries)
 }
 
-/// Text with its runs of white space as single spaces, trimmed.
+/// Text with its runs of breakable white space as single spaces, trimmed.
+/// No-break spaces the style sets (`pp.\u{a0}891`) are kept.
 fn plain(text: &str) -> EcoString {
     let mut out = EcoString::new();
-    for word in text.split_whitespace() {
+    let breakable = |c: char| c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{202f}' | '\u{2007}');
+    for word in text.split(breakable).filter(|w| !w.is_empty()) {
         if !out.is_empty() {
             out.push(' ');
         }
@@ -393,6 +395,10 @@ pub(super) fn resolve(
         return Default::default();
     }
     let project = build.project(db);
+    // Bibliographies only measured (SPEC §6.3) report their files when no
+    // other is shown: then nothing else would.
+    let shown_bib = bibs.iter().any(|b| !b.quiet);
+    let reports = |bib: &PendingBib| !bib.quiet || !shown_bib;
 
     // The files, each once, in the order the bibliographies name them.
     let mut library: Option<Library> = None;
@@ -414,7 +420,7 @@ pub(super) fn resolve(
             let parsed = match Library::parse(source, file.bytes(db)) {
                 Ok(parsed) => parsed,
                 Err(err) => {
-                    if !bib.quiet {
+                    if reports(bib) {
                         let mut diagnostic = Diagnostic::error(
                             bib.span,
                             eco_format!("cannot read `{source}`: {}", err.message),
@@ -439,7 +445,7 @@ pub(super) fn resolve(
                     library = Some(empty);
                 }
                 Some(first) if first.format() != parsed.format() => {
-                    if !bib.quiet {
+                    if reports(bib) {
                         diag::report(
                             db,
                             Diagnostic::error(
@@ -467,7 +473,7 @@ pub(super) fn resolve(
     let style = archived(name).unwrap_or_else(|| {
         let span = bibs
             .iter()
-            .find(|b| !b.quiet)
+            .find(|b| reports(b))
             .map(|b| b.span)
             .or_else(|| cites.iter().find(|c| !c.quiet).map(|c| c.span));
         if let Some(span) = span {
@@ -490,9 +496,9 @@ pub(super) fn resolve(
     });
     let locale = LocaleCode(lang.as_str().into());
 
-    // The citations that are set: those with an entry.
+    // Unknown keys. With no file read, the file's error says enough.
     let main: Vec<&PendingCite> = cites.iter().filter(|c| !c.quiet).collect();
-    if bibs.is_empty() {
+    if !shown_bib {
         if let Some(first) = main.first() {
             diag::report(
                 db,
@@ -504,8 +510,12 @@ pub(super) fn resolve(
                 .with_hint("name the files with `#bibliography(\"refs.bib\")`"),
             );
         }
-    } else {
-        let known: Vec<&str> = keys.keys().map(EcoString::as_str).collect();
+    } else if library.is_some() {
+        // The keys in the files' order, so that a suggestion is the same
+        // in every run.
+        let mut known: Vec<(&str, usize)> = keys.iter().map(|(k, &i)| (k.as_str(), i)).collect();
+        known.sort_by_key(|&(_, i)| i);
+        let known: Vec<&str> = known.into_iter().map(|(k, _)| k).collect();
         for cite in main.iter().filter(|c| !keys.contains_key(&c.key)) {
             let diagnostic = Diagnostic::warning(
                 cite.span,
@@ -519,52 +529,80 @@ pub(super) fn resolve(
             diag::report(db, diagnostic);
         }
     }
+
+    // The citations that are shown and have an entry, set in order, then
+    // the keys that only measured citations cite, set alone: they show
+    // text of the width a citation takes, and are in no bibliography.
     let set: Vec<usize> = main
         .iter()
         .filter_map(|c| keys.get(&c.key).copied())
         .collect();
-    let (texts, entries) = match &library {
-        Some(Library::Bib(entries)) => run!(entries, &set, &style, locale),
-        Some(Library::Json(items)) => run!(items, &set, &style, locale),
+    let mut measured: Vec<usize> = Vec::new();
+    for cite in cites.iter().filter(|c| c.quiet) {
+        if let Some(&i) = keys.get(&cite.key)
+            && !set.contains(&i)
+            && !measured.contains(&i)
+        {
+            measured.push(i);
+        }
+    }
+    let ((texts, entries), (measured_texts, _)) = match &library {
+        Some(Library::Bib(list)) => (
+            run!(list, &set, &style, locale),
+            match measured.is_empty() {
+                true => Run::default(),
+                false => run!(list, &measured, &style, locale),
+            },
+        ),
+        Some(Library::Json(list)) => (
+            run!(list, &set, &style, locale),
+            match measured.is_empty() {
+                true => Run::default(),
+                false => run!(list, &measured, &style, locale),
+            },
+        ),
         None => Default::default(),
     };
 
-    // Each citation's text, in document order; a quiet one shows the text
-    // of the first citation of its key.
+    // Each citation's text, in document order; a measured one shows the
+    // text of the first shown citation of its key.
     let mut texts = texts.into_iter();
     let mut by_key: HashMap<&str, EcoString> = HashMap::new();
-    let mut shown = Vec::with_capacity(cites.len());
-    for cite in cites.iter().filter(|c| !c.quiet) {
-        let text = if keys.contains_key(&cite.key) {
-            texts.next().unwrap_or_else(|| UNRESOLVED.into())
-        } else {
-            UNRESOLVED.into()
+    let mut shown = Vec::with_capacity(main.len());
+    for cite in &main {
+        let text = match keys.contains_key(&cite.key) {
+            true => texts.next().unwrap_or_else(|| UNRESOLVED.into()),
+            false => UNRESOLVED.into(),
         };
         by_key
             .entry(cite.key.as_str())
             .or_insert_with(|| text.clone());
-        shown.push((cite.location, text));
+        shown.push(text);
     }
-    let mut citations = EcoVec::with_capacity(cites.len());
+    let measured_text = |key: &str| {
+        let i = keys.get(key)?;
+        let at = measured.iter().position(|m| m == i)?;
+        measured_texts.get(at).cloned()
+    };
     let mut shown = shown.into_iter();
-    for cite in cites {
-        let text = if cite.quiet {
-            by_key
-                .get(cite.key.as_str())
-                .cloned()
-                .unwrap_or_else(|| UNRESOLVED.into())
-        } else {
-            shown
-                .next()
-                .map(|(_, t)| t)
-                .unwrap_or_else(|| UNRESOLVED.into())
-        };
-        citations.push(Citation {
-            location: cite.location,
-            key: cite.key.clone(),
-            text,
-        });
-    }
+    let citations = cites
+        .iter()
+        .map(|cite| {
+            let text = if cite.quiet {
+                by_key
+                    .get(cite.key.as_str())
+                    .cloned()
+                    .or_else(|| measured_text(&cite.key))
+            } else {
+                shown.next()
+            };
+            Citation {
+                location: cite.location,
+                key: cite.key.clone(),
+                text: text.unwrap_or_else(|| UNRESOLVED.into()),
+            }
+        })
+        .collect();
 
     let entries: EcoVec<BibEntry> = entries.into_iter().collect();
     let bibliographies = bibs
@@ -575,4 +613,17 @@ pub(super) fn resolve(
         })
         .collect();
     (citations, bibliographies)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_keeps_no_break_spaces() {
+        assert_eq!(
+            plain("  pp.\u{a0}891–921,\n  1905 "),
+            "pp.\u{a0}891–921, 1905"
+        );
+    }
 }

@@ -92,3 +92,17 @@ source.
   Copyright 2001-2021 The STIX Fonts Project Authors, with Reserved Font Name
   "TM Math". SIL Open Font License 1.1:
   crates/folio-fonts/bundled/licences/OFL-STIXTwo.txt
+
+================================================================================
+Citation Style Language styles and locales
+https://citationstyles.org/
+Licensed under Creative Commons Attribution-ShareAlike 3.0 Unported:
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Folio sets citations and bibliographies (SPEC §4.5) through the `hayagriva`
+crate (MIT or Apache-2.0), whose `archive` feature builds into Folio a
+collection of CSL styles and the CSL locales from the Citation Style Language
+project. The collection is under CC BY-SA 3.0, not hayagriva's licence. Each
+style's authors and contributors are recorded in the style itself (its
+`<info>` block), which hayagriva's `ArchivedStyle::get` returns; hayagriva's
+own NOTICE lists the same terms.
