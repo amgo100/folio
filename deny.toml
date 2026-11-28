@@ -58,8 +58,9 @@ unused-allowed-license = "allow"
 exceptions = [
     { name = "libfuzzer-sys", allow = ["NCSA"] },
     { name = "notify", allow = ["CC0-1.0"] },
-    # D-61-1: hayagriva's Roman numerals, "0BSD OR CC0-1.0" (#61).
-    { name = "roman-numerals-rs", allow = ["CC0-1.0"] },
+    # D-61-5 = B: hayagriva's Roman numerals, "0BSD OR CC0-1.0"; Folio
+    # takes it under 0BSD (#61).
+    { name = "roman-numerals-rs", allow = ["0BSD"] },
 ]
 
 [licenses.private]
