@@ -513,20 +513,15 @@ fn the_lint_suggests_mechanisms_one_and_two() {
                     .to_string()
             ),
             // Blocks, which `#in-variant` holds too (#424), but not those
-            // with a heading or a label, nor blocks in running text.
+            // with a heading, a list item or a label, nor blocks in running
+            // text, nor any code, which may make either.
             (
                 Severity::Warning,
                 "this `if` only tests whether the variant is \"markscheme\", which the content \
                  can say without a script"
                     .to_string()
             ),
-            // A label referred to, not attached.
-            (
-                Severity::Warning,
-                "this `if` only tests whether the variant is \"markscheme\", which the content \
-                 can say without a script"
-                    .to_string()
-            ), // Blocks alone on their lines, with a comment after them.
+            // Blocks alone on their lines, with a comment after them.
             (
                 Severity::Warning,
                 "this `if` only tests whether the variant is \"markscheme\", which the content \
