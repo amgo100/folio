@@ -259,7 +259,7 @@ impl Value {
     pub(crate) fn shallow_size(&self) -> u64 {
         let (len, size) = match self {
             Self::Str(s) => return s.len() as u64,
-            Self::Array(a) => (a.len(), ITEM),
+            Self::Array(a) | Self::Call(_, a) => (a.len(), ITEM),
             Self::Dict(d) => (d.len(), NODE),
             Self::Content(c) => (c.len(), NODE),
             Self::Args(a) => (a.items.len(), NODE),
