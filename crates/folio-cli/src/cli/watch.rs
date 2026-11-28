@@ -34,8 +34,10 @@ pub(crate) struct WatchArgs {
     variant: Option<String>,
 
     /// The version of a shuffled paper to preview [default: the first the
-    /// manifest declares]; the diagnostics shown are those of every version
-    #[arg(long, value_name = "VERSION")]
+    /// manifest declares]; the diagnostics shown are those of every version.
+    /// Plural, as for `folio build`, since `--version` prints the compiler's
+    /// version
+    #[arg(long = "versions", value_name = "VERSION")]
     version: Option<String>,
 
     /// The project directory, which holds folio.toml [default: the current
