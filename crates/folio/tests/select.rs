@@ -464,11 +464,15 @@ fn the_lint_suggests_mechanisms_one_and_two() {
          #let note(body) = if variant == \"markscheme\" { body }\n\n\
          #if variant == \"exam\" and true [Mixed.]\n\n\
          #if variant == \"markscheme\" [= Mark scheme\n\nBlocks.]\n\n\
-         #if variant == \"markscheme\" [Notes.\n\n- one\n- two]\n\n\
+         #if variant == \"markscheme\" [Notes.\n\nMore notes.]\n\n\
          #if variant == \"exam\" [Answer @x.] else [Label <x>]\n\n\
          Text #if variant == \"markscheme\" [a\n\nb] more.\n\n\
          #if variant == \"markscheme\" [#heading[X]\n\nB.]\n\n\
          #if variant == \"markscheme\" [See #ref(<x>).]\n\n\
+         + a\n\n#if variant == \"markscheme\" [+ b]\n\n+ c\n\n\
+         #if variant == \"markscheme\" [#figure(id: <fig:ms>)[X]]\n\n\
+         Text #{ if variant == \"markscheme\" [p\n\nq] } more.\n\n\
+         #if variant == \"markscheme\" [A.\n\nB.] // a note\n\n\
          #if variant == \"markscheme\" { [Code.] }\n",
     );
     let found: Vec<_> = diagnostics(&world, "exam")
@@ -512,6 +516,12 @@ fn the_lint_suggests_mechanisms_one_and_two() {
                     .to_string()
             ),
             // A label referred to, not attached.
+            (
+                Severity::Warning,
+                "this `if` only tests whether the variant is \"markscheme\", which the content \
+                 can say without a script"
+                    .to_string()
+            ), // Blocks alone on their lines, with a comment after them.
             (
                 Severity::Warning,
                 "this `if` only tests whether the variant is \"markscheme\", which the content \

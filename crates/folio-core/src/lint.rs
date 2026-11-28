@@ -52,10 +52,12 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
 
 /// The lint `variant-condition` over a content file (SPEC §6.2): a warning
 /// at each `if` whose condition only compares `variant` with names and
-/// whose branches are markup, inline or blocks without headings or labels,
-/// which `#in-variant` and `#except-variant` could hold, written in markup or in code that a loop
-/// or closure does not repeat. Content that a loop or a function generates
-/// is what scripts are for, so `if` there is left alone.
+/// whose branches are markup that `#in-variant` and `#except-variant`
+/// could hold as it is: inline markup, or blocks without headings, list
+/// items or labels where the `if` stands alone between paragraph breaks.
+/// It is written in markup or in code that a loop or closure does not
+/// repeat. Content that a loop or a function generates is what scripts
+/// are for, so `if` there is left alone.
 #[salsa::tracked(returns(ref))]
 fn variant_conditions(db: &dyn Db, file: SourceFile) -> EcoVec<Diagnostic> {
     let mut out = EcoVec::new();
@@ -68,26 +70,42 @@ fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
         // Generated content: a loop or a closure repeats its body.
         SyntaxKind::ForLoop | SyntaxKind::WhileLoop | SyntaxKind::Closure => return,
         SyntaxKind::Conditional => {
+            // In code, or the `else if` arm of an `if`: where its value
+            // lands is not known, so only inline branches are flagged.
             if let Some(conditional) = node.cast::<ast::Conditional<'_>>()
-                && let Some(diagnostic) = variant_condition(conditional, true)
+                && let Some(diagnostic) = variant_condition(conditional, false)
             {
                 out.push(diagnostic);
             }
         }
         _ => {}
     }
-    let children: Vec<&SyntaxNode> = node.children().collect();
+    if node.kind() != SyntaxKind::Markup {
+        for child in node.children() {
+            walk_conditions(child, out);
+        }
+        return;
+    }
+    let children = node.children().as_slice();
     for (i, child) in children.iter().enumerate() {
-        // An `if` in markup stands alone when nothing but space is between
-        // it and a paragraph break or the edge of the markup.
-        if node.kind() == SyntaxKind::Markup && child.kind() == SyntaxKind::Conditional {
-            let apart = |mut nodes: Box<dyn Iterator<Item = &&SyntaxNode> + '_>| {
-                nodes
-                    .find(|n| !matches!(n.kind(), SyntaxKind::Space | SyntaxKind::Hash))
-                    .is_none_or(|n| n.kind() == SyntaxKind::Parbreak)
+        // An `if` in markup stands alone when nothing but space and
+        // comments is between it and a paragraph break or the edge of the
+        // markup.
+        if child.kind() == SyntaxKind::Conditional {
+            let skip = |n: &&SyntaxNode| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::Space
+                        | SyntaxKind::Hash
+                        | SyntaxKind::LineComment
+                        | SyntaxKind::BlockComment
+                )
             };
-            let alone = apart(Box::new(children[..i].iter().rev()))
-                && apart(Box::new(children[i + 1..].iter()));
+            let before = children[..i].iter().rev().find(|n| !skip(n));
+            let after = children[i + 1..].iter().find(|n| !skip(n));
+            let alone = [before, after]
+                .iter()
+                .all(|n| n.is_none_or(|n| n.kind() == SyntaxKind::Parbreak));
             if let Some(conditional) = child.cast::<ast::Conditional<'_>>()
                 && let Some(diagnostic) = variant_condition(conditional, alone)
             {
@@ -185,18 +203,31 @@ fn variant_condition(conditional: ast::Conditional<'_>, alone: bool) -> Option<D
 }
 
 /// Whether an expression is a content block of markup that `#in-variant`
-/// can hold as it is: inline or blocks, but no headings, whose sections
-/// would stay inside the element (SPEC §4.2), and no labels attached to
-/// its markup, which one document tree holds once for every variant.
+/// can hold as it is: inline or blocks, but no headings or sections, whose
+/// sections would stay inside the element (SPEC §4.2), no list items,
+/// whose list the element would end, and no labels, attached in markup or
+/// given as `id`, which one document tree holds once for every variant.
 fn is_markup(expr: Expr<'_>) -> bool {
     fn plain(node: &SyntaxNode) -> bool {
         node.children().all(|child| {
-            let heading = child.kind() == SyntaxKind::Heading
-                || child.cast::<ast::FuncCall<'_>>().is_some_and(|call| {
-                    matches!(call.callee(), Expr::Ident(ident) if ident.as_str() == "heading")
-                });
-            let label = child.kind() == SyntaxKind::Label && node.kind() == SyntaxKind::Markup;
-            !heading && !label && plain(child)
+            // Structure that would change inside the element: sections,
+            // and lists, which a block ends.
+            let structure = matches!(
+                child.kind(),
+                SyntaxKind::Heading
+                    | SyntaxKind::ListItem
+                    | SyntaxKind::EnumItem
+                    | SyntaxKind::TermItem
+            ) || child.cast::<ast::FuncCall<'_>>().is_some_and(|call| {
+                matches!(call.callee(), Expr::Ident(ident)
+                    if matches!(ident.as_str(), "heading" | "section" | "list-item" | "enum-item" | "terms-item"))
+            });
+            // A label attached in markup, or given as `id`.
+            let label = (child.kind() == SyntaxKind::Label && node.kind() == SyntaxKind::Markup)
+                || child
+                    .cast::<ast::Named<'_>>()
+                    .is_some_and(|named| named.name().as_str() == "id");
+            !structure && !label && plain(child)
         })
     }
     matches!(expr, Expr::ContentBlock(_)) && plain(expr.to_untyped())
