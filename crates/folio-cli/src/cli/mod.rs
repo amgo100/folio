@@ -10,6 +10,7 @@ mod out;
 mod build;
 mod check;
 mod fmt;
+mod fonts;
 mod lsp;
 mod new;
 mod project;
@@ -69,6 +70,8 @@ enum Command {
     Lsp(lsp::LspArgs),
     /// Manage the compiler versions that projects pin
     Toolchain(toolchain::ToolchainArgs),
+    /// Lock the fonts a project uses (`folio fonts lock`)
+    Fonts(fonts::FontsArgs),
 }
 
 impl Command {
@@ -81,6 +84,7 @@ impl Command {
             | Self::Fmt(_)
             | Self::Lsp(_)
             | Self::Toolchain(_)
+            | Self::Fonts(_)
             | Self::New(_)
             | Self::Promote(_)
             | Self::Query(_) => return None,
@@ -328,6 +332,7 @@ pub(crate) fn run() -> ExitCode {
         Command::New(args) => new::new(&args),
         Command::Lsp(args) => lsp::lsp(&args),
         Command::Toolchain(args) => toolchain::toolchain(&args),
+        Command::Fonts(args) => fonts::fonts(&args),
         _ => unreachable!("every other command is rejected above"),
     }
 }

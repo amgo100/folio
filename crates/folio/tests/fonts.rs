@@ -190,7 +190,8 @@ fn a_missing_locked_font_fails() {
         )),
         "{messages:?}"
     );
-    // The hint says where the file goes, and names no command (#328).
+    // The hint says where the file goes, and the command that puts it
+    // there (#328, #396).
     let error = compiled
         .diagnostics
         .iter()
@@ -201,7 +202,8 @@ fn a_missing_locked_font_fails() {
         [format!(
             "put its file in the project's `fonts` directory, or copy it into the font cache \
              as `fonts/{}` in Folio's cache directory (`$FOLIO_CACHE_DIR`, by default `folio` \
-             in the user's cache directory)",
+             in the user's cache directory); `folio fonts lock`, run on a machine that has \
+             the font, stores it there",
             FontHash::of(b"gone").hex()
         )]
     );
@@ -373,10 +375,11 @@ fn system_fonts_depend_on_the_build_mode() {
             diagnostic.hints[..],
             [
                 format!(
-                    "the system font `{}` is not locked: lock it with a `[[font]]` entry \
-                     in `folio.lock` (family `Source Serif 4`, postscript-name \
-                     `SourceSerif4-Regular` and the `sha256:` hash of its file), or put \
-                     the file in the project's `fonts` directory",
+                    "the system font `{}` is not locked: `folio fonts lock` locks it in \
+                     `folio.lock` (family `Source Serif 4`, postscript-name \
+                     `SourceSerif4-Regular` and the `sha256:` hash of its file) and stores \
+                     the file in the font cache; or put the file in the project's `fonts` \
+                     directory",
                     system.path
                 ),
                 "a locked font is found among the system fonts, or, on a machine that does \
