@@ -103,7 +103,7 @@ pub(crate) fn new(args: &NewArgs) -> ExitCode {
                 "created {} in {}: build it with `folio build --root {}`",
                 template.what,
                 dir.display(),
-                dir.display()
+                shell_word(&dir.display().to_string())
             );
             ExitCode::SUCCESS
         }
@@ -111,6 +111,20 @@ pub(crate) fn new(args: &NewArgs) -> ExitCode {
             errln!("error: {message}");
             ExitCode::from(FAILURE)
         }
+    }
+}
+
+/// A path as a shell reads it as one word: as it is when it needs no
+/// quoting, and else in single quotes.
+fn shell_word(text: &str) -> String {
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'));
+    if plain {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', r"'\''"))
     }
 }
 
@@ -134,6 +148,26 @@ fn create(template: &Template, dir: &Path) -> Result<(), String> {
         .map(|(path, _)| *path)
         .filter(|path| fs::symlink_metadata(dir.join(path)).is_ok())
         .collect();
+    // A directory on the way must be one, not a file or a link, so that
+    // every file is written, inside `dir`, or none.
+    for (path, _) in template.files {
+        let mut walked = PathBuf::new();
+        let parents: Vec<_> = Path::new(path).components().collect();
+        for component in &parents[..parents.len().saturating_sub(1)] {
+            walked.push(component);
+            match fs::symlink_metadata(dir.join(&walked)) {
+                Ok(meta) if meta.is_dir() => {}
+                Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+                _ => {
+                    return Err(format!(
+                        "`{}` is not a directory, so no project was created in `{}`",
+                        dir.join(&walked).display(),
+                        dir.display()
+                    ));
+                }
+            }
+        }
+    }
     if !taken.is_empty() {
         let listed: Vec<_> = taken.iter().map(|p| format!("`{p}`")).collect();
         return Err(format!(
@@ -174,6 +208,23 @@ mod tests {
                 template.name
             );
         }
+    }
+
+    #[test]
+    fn quotes_paths_for_the_shell() {
+        assert_eq!(shell_word("exam"), "exam");
+        assert_eq!(shell_word("../a/b-c_d.e"), "../a/b-c_d.e");
+        assert_eq!(shell_word("My Exam"), "'My Exam'");
+        assert_eq!(shell_word("it's"), r"'it'\''s'");
+    }
+
+    #[test]
+    fn writes_nothing_past_a_file_on_the_way() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("styles"), "a file").unwrap();
+        let error = create(&TEMPLATES[0], dir.path()).unwrap_err();
+        assert!(error.contains("is not a directory"), "{error}");
+        assert!(!dir.path().join("folio.toml").exists());
     }
 
     #[test]

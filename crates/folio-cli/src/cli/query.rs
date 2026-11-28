@@ -180,7 +180,7 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
 
     // A diagnostic that several builds report is shown once on standard
     // error; each build's entry lists all of its own.
-    let mut seen: HashSet<Diagnostic> = HashSet::new();
+    let mut seen: HashSet<Diagnostic> = diagnostics.iter().cloned().collect();
     for key in builds {
         let (status, found, elements) = match query::run(&world, &key, &query) {
             Ok(queried) => {

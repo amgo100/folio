@@ -101,6 +101,23 @@ fn numbers_parts_within_their_question() {
         ["1", "2"]
     );
     assert_eq!(numbers(&run(&world, "exam", "#{q:ball}")), ["1"]);
+    // A previous sibling is seen with its position and children.
+    assert_eq!(
+        numbers(&run(&world, "exam", "heading + question")),
+        ["1", "3"]
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "question:has(part) + question")),
+        ["2"]
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "part:first + part")),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        numbers(&run(&world, "exam", "part:nth(2) + part")),
+        ["(b)", "(b)", "(ii)"]
+    );
 }
 
 #[test]

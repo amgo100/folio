@@ -16,7 +16,7 @@ The selector is written as a stylesheet rule's selector (SPEC §5.1), and matche
 
 An attribute test compares with a literal: a number, a string, a boolean, `none`, a word (read as a string, as in stylesheets) or a length in `pt`, `mm`, `cm`, `in` or `em`, or a percentage. Decision recorded: D-74-4 = A. A query has no stylesheet whose tokens an expression could read. Selectors name elements, not parts or pages; `:nth-col(n)` and `:step(..)` are not taken.
 
-The query runs on the tree the build shows (SPEC §6.2), so it finds what that variant shows: a mark scheme's answers and mark codes in the mark scheme, not in the question paper.
+The selector matches on the document tree, as a stylesheet's does, so positions and previous siblings count elements that the variant hides too. The query reports only the elements the build shows (SPEC §6.2), as the build shows them: a mark scheme's answers and mark codes are found in the mark scheme, not in the question paper.
 
 ## Version 1
 
@@ -85,6 +85,6 @@ The query runs on the tree the build shows (SPEC §6.2), so it finds what that v
 | `number` | string or `null` | The number it shows, formatted by its `numbering`: `"1"`, `"(a)"`. `null` when it is not numbered, or is counted without a number shown. |
 | `counter` | string or `null` | The counter that numbers it: `"exam.question"`, `"heading"`. |
 | `values` | array of integers | The counter's values for it, as Resolve counted them: `[1, 2]` for heading 1.2. A counter that counts within another element starts again in each, so part (b) of any question has `[2]`. Empty when it is not numbered. A question in a numbering group has the group's number in each variant (SPEC §6.1). |
-| `fields` | object | Its fields other than the body and `class`, by name. Numbers, strings and booleans are JSON values; `none` is `null`; content is its plain text, as in `text`; arrays and dictionaries are JSON arrays and objects; any other value (a length, a colour, a date) is a string of its source form, such as `"12pt"`. A field that is not set is absent. |
-| `text` | string | The plain text of its body: its text, each formula as written (`$v = f lambda$`), and the text of the elements in it, with each run of whitespace one space. |
+| `fields` | object | Its fields other than the body and `class`, by name. Numbers, strings and booleans are JSON values; content is its plain text, as in `text`; arrays and dictionaries are JSON arrays and objects; any other value (a length, a colour, a date) is a string of its source form, such as `"12pt"`. A field that is not set, or is `none`, is absent, so a question without `marks` has none. |
+| `text` | string | The plain text of its body: its text, each formula as written (`$v = f lambda$`), and the text of the content fields of the elements in it, with one space between words, blocks and formulas. A string field of an element in it, such as a mark code, is in that element's `fields`, not here. |
 | `location` | location or `null` | Where it is written, as a diagnostic's location (`docs/diagnostics-json.md`); `null` when it comes from no file. |

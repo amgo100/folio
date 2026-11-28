@@ -152,7 +152,7 @@ fn project_pin(root: Option<&Path>) -> Result<Version, String> {
 
 /// Hands the command line (`args`, without the program name) to the
 /// compiler version that a project's manifest pins, when the command builds,
-/// checks, formats or watches a project, the pin is another version, it is
+/// checks, formats, queries or watches a project, the pin is another version, it is
 /// installed, and `--compiler current` was not given. Returns the exit
 /// status of the pinned version, or `None` when this version runs the
 /// command. A pinned version without `folio watch` is an error for `folio

@@ -15,13 +15,16 @@
 //! strings, as in stylesheets) and lengths in `pt`, `mm`, `cm`, `in` or
 //! `em`, or percentages. Selectors name elements, not parts.
 //!
-//! A query runs on the tree a build shows, after Select (SPEC §6.2), and
-//! reads the numbers that Resolve gave its elements, so a mark scheme's
-//! answers are found in the mark scheme only, and a question in a
-//! numbering group has the group's number.
+//! A query matches on the document tree, as the style stage does, so
+//! positions count elements a variant hides too, and reports the elements
+//! the build shows after Select (SPEC §6.2), with the numbers Resolve gave
+//! them: a mark scheme's answers are found in the mark scheme only, and a
+//! question in a numbering group has the group's number.
+
+use std::collections::HashMap;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, Em, Name, QualifiedName, Ratio, Scalar};
+use folio_component::{Abs, Em, Location as Location2, Name, QualifiedName, Ratio, Scalar};
 use folio_core::eval::{self, Content, Element, Length};
 use folio_core::resolve::Target as ResolveTarget;
 use folio_core::style::{
@@ -356,9 +359,9 @@ pub struct Match {
     /// again in each, so part (b) of any question has `[2]`. Empty when it
     /// is not numbered.
     pub values: Vec<u64>,
-    /// Its fields other than the body and `class`, as JSON: content as its
-    /// plain text, lengths and other values that JSON has no type for as
-    /// their source text (`"12pt"`).
+    /// Its fields other than the body, `class` and those that are `none`,
+    /// as JSON: content as its plain text, lengths and other values that
+    /// JSON has no type for as their source text (`"12pt"`).
     pub fields: serde_json::Map<String, serde_json::Value>,
     /// The plain text of its body.
     pub text: String,
@@ -416,15 +419,29 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             None => diagnostics.extend(crate::pairing(world, build.variant.as_ref())),
         }
         let matches = resolved.and_then(|resolved| {
-            let root = folio_core::pipeline::selected_root(db, key)?;
+            // Selectors match on the document tree, as the style stage
+            // matches them, so positions and previous siblings count what
+            // the variant hides too; what is reported is what it shows.
+            let full = folio_core::model::document(
+                db,
+                world.project(),
+                build.variant.clone(),
+                build.version.clone(),
+            )
+            .as_ref()?;
+            let shown_root = folio_core::pipeline::selected_root(db, key)?;
+            let mut shown = HashMap::new();
+            collect_shown(Child::Element(shown_root), &mut shown);
             let mut walk = Walk {
                 world,
                 query,
                 resolution: &resolved.resolution,
+                shown,
                 out: Vec::new(),
             };
-            let view = walk.view(&[Child::Element(root)], 0);
-            walk.visit(Child::Element(root), &mut vec![view]);
+            let root = Child::Element(&full.root);
+            let view = walk.view(&[root], 0);
+            walk.visit(root, &mut vec![view]);
             Some(walk.out)
         });
         Queried {
@@ -515,7 +532,19 @@ struct Walk<'a> {
     world: &'a World,
     query: &'a Query,
     resolution: &'a folio_core::resolve::Resolution,
+    /// The elements the build shows, after Select, by location.
+    shown: HashMap<Location2, &'a Element>,
     out: Vec<Match>,
+}
+
+/// Collects the elements of a tree by location.
+fn collect_shown<'a>(node: Child<'a>, out: &mut HashMap<Location2, &'a Element>) {
+    if let Child::Element(element) = node {
+        out.insert(element.location, element);
+    }
+    for child in node.children() {
+        collect_shown(child, out);
+    }
 }
 
 impl Walk<'_> {
@@ -524,8 +553,10 @@ impl Walk<'_> {
     fn visit(&mut self, node: Child<'_>, chain: &mut Vec<NodeView>) {
         if let Child::Element(element) = node {
             let views: Vec<&NodeView> = chain.iter().rev().collect();
-            if self.query.matches(&views) {
-                self.out.push(self.matched(element));
+            if self.query.matches(&views)
+                && let Some(shown) = self.shown.get(&element.location)
+            {
+                self.out.push(self.matched(shown));
             }
         }
         let children = node.children();
@@ -540,6 +571,12 @@ impl Walk<'_> {
     /// The view of child `i` of `siblings`: its position and previous
     /// siblings among the body's elements (SPEC §5.1), and its children.
     fn view(&self, siblings: &[Child<'_>], i: usize) -> NodeView {
+        self.view_with(siblings, i, true)
+    }
+
+    /// [`view`](Self::view), with previous siblings only if `prev`: as the
+    /// style stage sees them, those of a previous sibling are not seen.
+    fn view_with(&self, siblings: &[Child<'_>], i: usize, prev: bool) -> NodeView {
         let is_element = |c: &Child<'_>| matches!(c, Child::Element(_));
         let body = match siblings.iter().position(is_element) {
             Some(start) => {
@@ -558,14 +595,10 @@ impl Walk<'_> {
                 index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
                 column: 0,
             };
-            let prev = (1..=self.query.prev)
+            let count = if prev { self.query.prev } else { 0 };
+            let prev = (1..=count)
                 .filter_map(|k| i.checked_sub(k).filter(|&j| j >= body.start))
-                .map(|j| NodeView {
-                    subject: siblings[j].subject(),
-                    pos: Position::default(),
-                    prev: EcoVec::new(),
-                    children: EcoVec::new(),
-                })
+                .map(|j| self.view_with(siblings, j, false))
                 .collect();
             (pos, prev)
         } else {
@@ -596,7 +629,9 @@ impl Walk<'_> {
         let fields = element
             .fields
             .iter()
-            .filter(|(key, _)| !matches!(key.as_str(), "body" | "class"))
+            .filter(|(key, value)| {
+                !matches!(key.as_str(), "body" | "class") && **value != eval::Value::None
+            })
             .map(|(key, value)| (key.to_string(), self.json(value)))
             .collect();
         let text = match element.field("body") {
@@ -650,12 +685,12 @@ impl Walk<'_> {
     }
 
     /// The plain text of content: its text, each formula as it is written
-    /// (`$v = f lambda$`), and the text of the elements in it, with blocks
-    /// apart and every run of whitespace one space.
+    /// (`$v = f lambda$`), and the text of the content fields of the
+    /// elements in it, with one space between words, blocks and formulas.
     fn text(&self, content: &Content) -> String {
         let mut out = String::new();
         self.write_text(content, &mut out);
-        out.split_whitespace().collect::<Vec<_>>().join(" ")
+        out.trim_end_matches(' ').to_owned()
     }
 
     fn write_text(&self, content: &Content, out: &mut String) {
@@ -663,13 +698,13 @@ impl Walk<'_> {
             match node {
                 eval::Node::Text { text, .. } => out.push_str(text),
                 eval::Node::Space(_) | eval::Node::Linebreak(_) | eval::Node::Parbreak(_) => {
-                    out.push(' ');
+                    space(out);
                 }
                 eval::Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
                 eval::Node::Element(element) => {
                     let block = element.kind != folio_component::ElementKind::Inline;
                     if block {
-                        out.push(' ');
+                        space(out);
                     }
                     if element.name.namespace.is_none() && element.name.name.as_str() == "math" {
                         out.push_str(&self.source_text(element.span));
@@ -681,7 +716,7 @@ impl Walk<'_> {
                         }
                     }
                     if block {
-                        out.push(' ');
+                        space(out);
                     }
                 }
                 eval::Node::Slot(slot) => self.write_text(&slot.body, out),
@@ -689,7 +724,17 @@ impl Walk<'_> {
             }
         }
     }
+}
 
+/// Separates what follows in plain text by one space: none at the start,
+/// and none after a space already there.
+fn space(out: &mut String) {
+    if !out.is_empty() && !out.ends_with(' ') {
+        out.push(' ');
+    }
+}
+
+impl Walk<'_> {
     /// The source text a span covers, or nothing when it covers none.
     fn source_text(&self, span: folio_syntax::Span) -> String {
         let Some(location) = diag::locate(self.world, DiagSpan::from_span(span, None)) else {
