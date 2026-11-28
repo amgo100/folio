@@ -1620,7 +1620,7 @@ impl Builder<'_> {
         let breakable = matches!(
             block
                 .style
-                .value(self.props, self.props.builtin("row-breakable")),
+                .value(self.props, super::builtin(self.props, "row-breakable")),
             Some(Value::Bool(true))
         );
         let first = self.items.len();
@@ -1666,7 +1666,7 @@ impl Builder<'_> {
             let rule = if last_header {
                 block
                     .style
-                    .value(self.props, self.props.builtin("header-rule"))
+                    .value(self.props, super::builtin(self.props, "header-rule"))
                     .and_then(stroke)
                     .map(|s| (s, x, boxed.content().1))
             } else {
@@ -1888,7 +1888,7 @@ impl Builder<'_> {
                 let breakable = matches!(
                     block
                         .style
-                        .value(self.props, self.props.builtin("answer-breakable")),
+                        .value(self.props, super::builtin(self.props, "answer-breakable")),
                     Some(Value::Bool(true))
                 );
                 let rules = sized.rules.as_mut().expect("checked");
@@ -1897,7 +1897,11 @@ impl Builder<'_> {
                 (rules.spacing * rules.count as f64).max(sized.min_height.min(self.height))
             }
             SpaceKind::Answer => {
-                let value = |name: &str| block.style.value(self.props, self.props.builtin(name));
+                let value = |name: &str| {
+                    block
+                        .style
+                        .value(self.props, super::builtin(self.props, name))
+                };
                 let height = match value("answer-height") {
                     Some(Value::Length(height)) => *height,
                     _ => {
@@ -2172,7 +2176,10 @@ impl Builder<'_> {
                 None,
             )
         };
-        let count = |name: &str| match paragraph.style.value(self.props, self.props.builtin(name)) {
+        let count = |name: &str| match paragraph
+            .style
+            .value(self.props, super::builtin(self.props, name))
+        {
             Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0),
             _ => 0,
         };
@@ -2382,7 +2389,7 @@ fn paints(
 
 /// The paint of text in a style: its `color`.
 fn fill(style: &ComputedStyle, props: &Properties) -> Paint {
-    match style.value(props, props.builtin("color")) {
+    match style.value(props, super::builtin(props, "color")) {
         Some(Value::Color(color)) => Paint::Solid(*color),
         _ => Paint::Solid(Color::BLACK),
     }
