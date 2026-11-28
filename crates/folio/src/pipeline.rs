@@ -353,7 +353,7 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             Diagnostic::warning(at, message).with_hint(
                 "SVG text is set in the families it names that the project pins, else in \
                  the first family of the document's `font`, and falls back to faces that \
-                 have its characters; colour fonts are left out",
+                 have its characters; colour fonts and fonts that cannot be read are left out",
             ),
         );
     }

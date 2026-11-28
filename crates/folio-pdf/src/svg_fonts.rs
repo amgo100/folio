@@ -307,7 +307,7 @@ fn outside_quotes(text: &str, stop: impl Fn(char) -> bool) -> Option<usize> {
 fn strip_comments(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
-    while let Some(at) = rest.find("/*") {
+    while let Some(at) = comment_start(rest) {
         out.push_str(&rest[..at]);
         rest = rest[at + 2..]
             .split_once("*/")
@@ -315,6 +315,18 @@ fn strip_comments(css: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// The byte index of the first `/*` of CSS outside quotes.
+fn comment_start(css: &str) -> Option<usize> {
+    let mut from = 0;
+    loop {
+        let at = from + outside_quotes(&css[from..], |c| c == '/')?;
+        if css[at..].starts_with("/*") {
+            return Some(at);
+        }
+        from = at + 1;
+    }
 }
 
 /// Adds the families of a comma-separated list, where a quoted name may
@@ -557,7 +569,7 @@ mod tests {
             svg_families(
                 b"<!DOCTYPE svg><svg xmlns='http://www.w3.org/2000/svg'>\
                   <style>@font-face { font-family: W; src: url(w) }\
-                  @font-face { font-family: V; src: url('v}') }\
+                  @font-face { font-family: V; src: url('v}/*') }\
                   text { font-family: 'D, E' /* x */ ! Important; --my-font-family: Z }</style>\
                   <text font-family=\"'A B', serif\"/>\
                   <g style='fill: red; font-family: C'/>\
