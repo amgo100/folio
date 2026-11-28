@@ -512,3 +512,46 @@ fn each_selector_has_its_own_text() {
         .collect();
     assert_eq!(subjects, ["#{fig:a} > nosuch", "#{fig:a} > caption"]);
 }
+
+/// In a long-lived world, a panic while listing the overrides is
+/// `Failed::Internal` with the `internal-error` diagnostic, as for the
+/// stage functions (D-492-1); once the bug is gone they are listed.
+#[test]
+fn a_panic_while_listing_is_an_internal_error() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let armed = Arc::new(AtomicBool::new(false));
+    let hook = armed.clone();
+    let mut world = World::builder()
+        .long_lived(true)
+        .on_event(move |event| {
+            if let folio::Event::Execute { query } = event
+                && query == "local_overrides"
+                && hook.load(Ordering::SeqCst)
+            {
+                panic!("injected into `local_overrides`");
+            }
+        })
+        .build(MANIFEST, None)
+        .unwrap();
+    world
+        .set_source("main.fol", "#figure(override: (space-before: 2pt))[]\n")
+        .unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    world.set_source("styles/overrides.fsty", "").unwrap();
+    armed.store(true, Ordering::SeqCst);
+    match folio::overrides(&world, builds()) {
+        Err(folio::Failed::Internal(error)) => {
+            assert_eq!(error.code.as_deref(), Some("internal-error"));
+            assert!(
+                error.message.ends_with("injected into `local_overrides`"),
+                "{}",
+                error.message
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    armed.store(false, Ordering::SeqCst);
+    assert_eq!(folio::overrides(&world, builds()).unwrap().len(), 1);
+}

@@ -461,7 +461,7 @@ impl World {
             .with_durability(Durability::MEDIUM)
             .to(manifest);
         if let Some(kept) = &self.kept {
-            kept.forget(&self.builds());
+            kept.forget(&self.versioned_builds());
         }
     }
 

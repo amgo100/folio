@@ -20,7 +20,7 @@
 use std::process::ExitCode;
 
 use folio::diag::{Files, Location, locate};
-use folio::{BuildKey, LayoutDiagnostics, Override, OverrideForm, World};
+use folio::{BuildKey, Failed, LayoutDiagnostics, Override, OverrideForm, World};
 use folio_syntax::DiagSpan;
 
 use super::ProjectArgs;
@@ -45,11 +45,18 @@ pub(crate) fn check(args: &ProjectArgs, layout: bool, overrides: bool) -> ExitCo
 /// and otherwise on standard output, one per line:
 /// `main.fol:3:2: override @markscheme figure <fig:ball>: space-before`.
 fn report_overrides(world: &World, builds: &[BuildKey], report: &mut Report) -> bool {
-    let Ok(list) = folio::overrides(world, builds.iter().cloned()) else {
+    let list = match folio::overrides(world, builds.iter().cloned()) {
+        Ok(list) => list,
+        Err(Failed::Internal(error)) => {
+            report.diagnostics(world, &[error]);
+            return true;
+        }
         // Nothing edits the world of a command, so this does not happen.
-        let message = "listing the local overrides was cancelled".to_owned();
-        report.diagnostics(world, &[super::build::error(message)]);
-        return true;
+        Err(Failed::Cancelled) => {
+            let message = "listing the local overrides was cancelled".to_owned();
+            report.diagnostics(world, &[super::build::error(message)]);
+            return true;
+        }
     };
     let mut rows: Vec<(Option<Location>, &Override)> = list
         .iter()

@@ -1025,10 +1025,15 @@ impl Server<'_> {
                     root: &root,
                     open: &open,
                 };
-                let files = convert::diagnostics(&snapshot, &diagnostics, &uris, encoding);
                 let overrides = match overrides {
                     Ok(list) => convert::overrides(&snapshot, &list, &uris, encoding),
-                    Err(folio::Cancelled) => {
+                    // A panic is shown as the internal error it is, with
+                    // the check's diagnostics (D-492-1).
+                    Err(folio::Failed::Internal(error)) => {
+                        diagnostics.push(error);
+                        BTreeMap::new()
+                    }
+                    Err(folio::Failed::Cancelled) => {
                         let _ = tx.send(Done {
                             revision,
                             files: None,
@@ -1038,6 +1043,7 @@ impl Server<'_> {
                         return;
                     }
                 };
+                let files = convert::diagnostics(&snapshot, &diagnostics, &uris, encoding);
                 let _ = tx.send(Done {
                     revision,
                     files: Some(files),
