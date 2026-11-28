@@ -18,6 +18,11 @@ compiler = "0.0.0"
 /// A world whose `query` panics, a bug injected through the event hook,
 /// while the flag is set.
 fn panicking(long_lived: bool, query: &'static str) -> (World, Arc<AtomicBool>) {
+    panicking_in(MANIFEST, long_lived, query)
+}
+
+/// [`panicking`], with a manifest.
+fn panicking_in(manifest: &str, long_lived: bool, query: &'static str) -> (World, Arc<AtomicBool>) {
     let armed = Arc::new(AtomicBool::new(false));
     let hook_armed = armed.clone();
     let mut world = World::builder()
@@ -30,7 +35,7 @@ fn panicking(long_lived: bool, query: &'static str) -> (World, Arc<AtomicBool>) 
                 panic!("injected into `{query}`");
             }
         })
-        .build(MANIFEST, None)
+        .build(manifest, None)
         .unwrap();
     world
         .set_source("main.fol", "= Forces\n\nA ball is thrown.\n")
@@ -103,6 +108,31 @@ fn a_panic_in_a_stage_is_an_internal_error_in_a_long_lived_world() {
         armed.store(false, Ordering::SeqCst);
         assert_eq!(run(&world), Ok(()), "{stage}");
     }
+}
+
+/// The pages of a version of a shuffled paper, a build of its own (SPEC
+/// §6.4).
+#[test]
+fn a_panic_in_the_pages_of_a_version_is_an_internal_error() {
+    let manifest = format!("{MANIFEST}versions = [\"A\", \"B\"]\n");
+    let (world, armed) = panicking_in(&manifest, true, "pages");
+    let version = folio::Name::new("A").unwrap();
+    let run =
+        |world: &World| folio::pages_versioned(world, Target::Pdf, None, Some(&version)).map(drop);
+    armed.store(true, Ordering::SeqCst);
+    match run(&world) {
+        Err(Failed::Internal(error)) => {
+            assert_eq!(error.code.as_deref(), Some("internal-error"));
+            assert!(
+                error.message.ends_with("injected into `pages`"),
+                "{}",
+                error.message
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    armed.store(false, Ordering::SeqCst);
+    assert_eq!(run(&world), Ok(()));
 }
 
 #[test]
