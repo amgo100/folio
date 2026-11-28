@@ -1,6 +1,6 @@
 //! The commands of SPEC §12.1 and their arguments. `folio build`, `folio
-//! check`, `folio watch`, `folio fmt`, `folio lsp` and `folio toolchain
-//! install` are implemented; the other commands, and the flags of `folio
+//! check`, `folio watch`, `folio fmt`, `folio query`, `folio new`, `folio
+//! lsp` and `folio toolchain install` are implemented; the other commands, and the flags of `folio
 //! build` and `folio check` for later features, are parsed and rejected as
 //! not yet supported.
 
@@ -11,7 +11,9 @@ mod build;
 mod check;
 mod fmt;
 mod lsp;
+mod new;
 mod project;
+mod query;
 mod toolchain;
 mod watch;
 
@@ -44,8 +46,8 @@ enum Command {
     /// Build outputs: every variant and target the manifest declares, or
     /// those chosen
     Build(BuildArgs),
-    /// Create a project from a template or package (not yet supported)
-    New(Later),
+    /// Create a project from a template: `exam` or `notes`
+    New(new::NewArgs),
     /// Rebuild incrementally and serve the live preview
     Watch(watch::WatchArgs),
     /// Run the live presentation with presenter view (not yet supported)
@@ -57,8 +59,9 @@ enum Command {
     Fmt(FmtArgs),
     /// Move a local override into a stylesheet (not yet supported)
     Promote(Later),
-    /// Print elements as JSON (not yet supported)
-    Query(Later),
+    /// Print the elements a selector matches, with their fields and
+    /// numbers, as JSON
+    Query(query::QueryArgs),
     /// List the available components (not yet supported)
     Components(Later),
     /// Run the language server over standard input and output
@@ -76,11 +79,11 @@ impl Command {
             | Self::Watch(_)
             | Self::Fmt(_)
             | Self::Lsp(_)
-            | Self::Toolchain(_) => return None,
-            Self::New(_) => "new",
+            | Self::Toolchain(_)
+            | Self::New(_)
+            | Self::Query(_) => return None,
             Self::Present(_) => "present",
             Self::Promote(_) => "promote",
-            Self::Query(_) => "query",
             Self::Components(_) => "components",
         })
     }
@@ -312,6 +315,8 @@ pub(crate) fn run() -> ExitCode {
         Command::Check(args) => check::check(&args.project, args.layout, args.report.is_some()),
         Command::Watch(args) => watch::watch(&args),
         Command::Fmt(args) => fmt::fmt(&args),
+        Command::Query(args) => query::query(&args),
+        Command::New(args) => new::new(&args),
         Command::Lsp(args) => lsp::lsp(&args),
         Command::Toolchain(args) => toolchain::toolchain(&args),
         _ => unreachable!("every other command is rejected above"),

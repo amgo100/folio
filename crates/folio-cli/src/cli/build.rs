@@ -275,7 +275,7 @@ fn run(
 /// The builds that the arguments choose among those the manifest declares,
 /// in the manifest's order: all of them unless `--variant`, `--versions` or
 /// `--target` narrows them.
-fn select(
+pub(super) fn select(
     manifest: &Manifest,
     declared: &[BuildKey],
     args: &ProjectArgs,

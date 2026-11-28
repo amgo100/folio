@@ -1,0 +1,18 @@
+#doc(title: [Waves], subject: "Year 12 notes")
+
+= Progressive waves
+
+A progressive wave transfers energy, but not matter, from one place to another. Its speed $v$, frequency $f$ and wavelength $lambda$ are related by the wave equation:
+
+$ v = f lambda $
+
+== Measuring the speed of sound
+
++ Set up a loudspeaker and two microphones connected to an oscilloscope.
++ Move one microphone until the two traces are in phase again.
++ Multiply the distance moved, one wavelength, by the frequency.
+
+== Key terms
+
+- *Amplitude*: the greatest displacement from equilibrium.
+- *Period*: the time for one complete oscillation.
