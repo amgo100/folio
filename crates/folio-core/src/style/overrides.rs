@@ -7,7 +7,7 @@
 //! Each override is listed once, at the span it was written at, however
 //! many instances a loop or a function call made from it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, LAYOUT_HINTS, QualifiedName, UNIVERSAL_FIELDS};
@@ -123,6 +123,8 @@ pub struct Override {
 pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
     let mut out = Collector::default();
     let cascade = cascade(db, build);
+    // How many rules of each span and label are listed already.
+    let mut seen: HashMap<(Span, EcoString), usize> = HashMap::new();
     for rule in &cascade.rules {
         if rule.priority.origin != Origin::Overrides {
             continue;
@@ -143,8 +145,11 @@ pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
             .map(|decl| cascade.properties.get(decl.prop).name.to_string().into())
             .collect();
         // A rule with a selector list is a rule per selector, at one span:
-        // each is listed.
-        let subject = squeeze(&selector_text(db, build, rule.span, &label));
+        // each is listed, the n-th of a label with the n-th selector that
+        // names it.
+        let nth = seen.entry((rule.span, label.clone())).or_default();
+        let subject = squeeze(&selector_text(db, build, rule.span, &label, *nth));
+        *nth += 1;
         out.push(Override {
             form: OverrideForm::IdRule,
             span: rule.span,
@@ -210,10 +215,10 @@ impl Collector {
                         scope,
                     });
                 }
-            } else if LAYOUT_HINTS.contains(&field) {
-                add(&mut hints, scope, field);
             } else if styled && is_style_field(field) {
                 add(&mut styles, scope, field);
+            } else if LAYOUT_HINTS.contains(&field) {
+                add(&mut hints, scope, field);
             }
         }
         for (form, groups) in [(OverrideForm::Hint, hints), (OverrideForm::Styled, styles)] {
@@ -277,9 +282,9 @@ impl Collector {
     }
 }
 
-/// The selector of an id rule as written: the selector of the rule at
-/// `span` that names `label`, or `#{label}` when it cannot be found.
-fn selector_text(db: &dyn Db, build: Build<'_>, span: Span, label: &str) -> EcoString {
+/// The selector of an id rule as written: the `nth` selector of the rule
+/// at `span` that names `label`, or `#{label}` when it cannot be found.
+fn selector_text(db: &dyn Db, build: Build<'_>, span: Span, label: &str, nth: usize) -> EcoString {
     let fallback = || eco_format!("#{{{label}}}");
     let project = build.project(db);
     let Some(id) = span.id() else {
@@ -307,7 +312,11 @@ fn selector_text(db: &dyn Db, build: Build<'_>, span: Span, label: &str) -> EcoS
         .children()
         .filter(|c| c.kind() == SyntaxKind::Selector)
         .map(|c| c.full_text())
-        .find(|text| text.contains(&*eco_format!("#{{{label}}}")))
+        .filter(|text| {
+            let bare: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+            bare.contains(&*eco_format!("#{{{label}}}"))
+        })
+        .nth(nth)
         .unwrap_or_else(fallback)
 }
 
@@ -335,7 +344,10 @@ pub(crate) fn is_styled(name: &QualifiedName) -> bool {
 }
 
 /// Whether a field of a `styled` element names a style property: any but
-/// its body and the universal fields.
+/// its body, `override` and the universal fields that are not layout
+/// hints (`class`, `id`, `steps`, `handout`).
 pub(crate) fn is_style_field(field: &str) -> bool {
-    field != BODY && !UNIVERSAL_FIELDS.contains(&field)
+    field != BODY
+        && field != "override"
+        && (LAYOUT_HINTS.contains(&field) || !UNIVERSAL_FIELDS.contains(&field))
 }

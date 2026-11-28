@@ -322,10 +322,15 @@ pub(crate) fn overrides(
     encoding: Encoding,
 ) -> BTreeMap<String, Vec<serde_json::Value>> {
     let mut out: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    let located: Vec<_> = list
+    let mut located: Vec<_> = list
         .iter()
         .filter_map(|item| Some((item, diag::locate(files, item.span.into())?)))
         .collect();
+    // By file and position, then weakest form first, as `folio check
+    // --report overrides` lists them.
+    located.sort_by(|(x, a), (y, b)| {
+        (&a.path, a.bytes.start, x.form).cmp(&(&b.path, b.bytes.start, y.form))
+    });
     // Each file's text, and then its lines, once.
     let mut texts: HashMap<folio::FileId, String> = HashMap::new();
     for (_, location) in &located {

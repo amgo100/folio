@@ -252,15 +252,17 @@ impl Vm<'_> {
         scope: &str,
         span: Span,
     ) -> EvalResult<()> {
+        // No field of `styled` can: its properties, its hints and its
+        // `override` alike (SPEC §5.4).
+        if is_builtin(element, STYLED) {
+            return Err(EvalError::new(
+                span,
+                eco_format!("a property of `styled` cannot be limited to a variant or target"),
+            )
+            .with_hint("use a scoped rule instead: `#rule @variant markscheme strong { .. }`")
+            .into());
+        }
         if field != "override" && !LAYOUT_HINTS.contains(&field) {
-            if is_builtin(element, STYLED) {
-                return Err(EvalError::new(
-                    span,
-                    eco_format!("a property of `styled` cannot be limited to a variant or target"),
-                )
-                .with_hint("use a scoped rule instead: `#rule @variant markscheme strong { .. }`")
-                .into());
-            }
             return Err(EvalError::new(
                 span,
                 eco_format!("field `{field}` of `{element}` cannot be limited to a variant or target"),

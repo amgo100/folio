@@ -46,7 +46,9 @@ pub(crate) fn check(args: &ProjectArgs, layout: bool, overrides: bool) -> ExitCo
 /// `main.fol:3:2: override @markscheme figure <fig:ball>: space-before`.
 fn report_overrides(world: &World, builds: &[BuildKey], report: &mut Report) -> bool {
     let Ok(list) = folio::overrides(world, builds.iter().cloned()) else {
-        // Nothing edits the world of a command.
+        // Nothing edits the world of a command, so this does not happen.
+        let message = "listing the local overrides was cancelled".to_owned();
+        report.diagnostics(world, &[super::build::error(message)]);
         return true;
     };
     let mut rows: Vec<(Option<Location>, &Override)> = list

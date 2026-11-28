@@ -193,9 +193,10 @@ pub(crate) struct CheckArgs {
     #[arg(long)]
     pub(crate) leaks: bool,
 
-    /// Also list the local overrides of the checked builds on standard
-    /// output, one per line: the id rules of the overrides sheet, scoped
-    /// rules, layout hints, `override` fields and `styled` spans
+    /// Also list the local overrides of the checked builds: the id rules of
+    /// the overrides sheet, scoped rules, layout hints, `override` fields
+    /// and `styled` spans, on standard output one per line, or with
+    /// `--diagnostics json` as the document's `overrides`
     #[arg(long, value_name = "WHAT", value_parser = ["overrides"])]
     pub(crate) report: Option<String>,
 }

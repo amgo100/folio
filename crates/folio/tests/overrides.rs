@@ -382,3 +382,54 @@ fn id_rules_are_listed_per_selector() {
         ]
     );
 }
+
+/// Every field of `styled` is its own declaration, a hint's included: it
+/// wins over the `override` attribute, and none can be scoped.
+#[test]
+fn styled_hints_are_styled_declarations() {
+    let world = world(
+        "#styled(keep-with-next: true, override: (keep-with-next: false))[Text]\n",
+        &[],
+    );
+    let exam = styled(&world, "exam");
+    assert_eq!(
+        get(&exam, all(&exam, "styled")[0], "keep-with-next"),
+        Value::Bool(true)
+    );
+    let list = folio::overrides(&world, builds()).unwrap();
+    let styled: Vec<_> = list
+        .iter()
+        .filter(|o| o.form == OverrideForm::Styled)
+        .collect();
+    assert_eq!(styled.len(), 1);
+    assert_eq!(styled[0].properties.as_slice(), ["keep-with-next"]);
+    assert!(list.iter().all(|o| o.form != OverrideForm::Hint));
+    for main in [
+        "#styled(width@markscheme: 50%)[Text]\n",
+        "#styled(override@markscheme: (color: tok.red))[Text]\n",
+    ] {
+        let found = diagnostics(&self::world(main, &[]));
+        assert!(
+            found.iter().any(|(s, _, m)| s == "error"
+                && m == "a property of `styled` cannot be limited to a variant or target"),
+            "{main}: {found:?}"
+        );
+    }
+}
+
+#[test]
+fn a_label_in_two_selectors_of_a_list_is_listed_twice() {
+    let sheet = "#{fig:a} > caption, #{fig:a} { indent: 0pt; }\n";
+    let world = world(
+        "#figure[][A] <fig:a>\n",
+        &[("styles/overrides.fsty", sheet)],
+    );
+    let mut subjects: Vec<String> = folio::overrides(&world, builds())
+        .unwrap()
+        .iter()
+        .filter(|o| o.form == OverrideForm::IdRule)
+        .map(|o| o.subject.to_string())
+        .collect();
+    subjects.sort();
+    assert_eq!(subjects, ["#{fig:a}", "#{fig:a} > caption"]);
+}

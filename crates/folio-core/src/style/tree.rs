@@ -818,15 +818,16 @@ impl<'a> Walker<'a> {
                         }
                     }
                 }
+            } else if styled && is_style_field(field) {
+                // Every property of `styled`, a hint's included, is its
+                // own declaration, the strongest form.
+                if let Some(decl) = self.inline_decl(key, field, value, element.span) {
+                    ranked[4].push(decl);
+                }
             } else if LAYOUT_HINTS.contains(&field)
                 && let Some(decl) = self.inline_decl(key, field, value, element.span)
             {
                 ranked[scoped].push(decl);
-            } else if styled
-                && is_style_field(field)
-                && let Some(decl) = self.inline_decl(key, field, value, element.span)
-            {
-                ranked[4].push(decl);
             }
         }
         ranked.into_iter().flatten().collect()
