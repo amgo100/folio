@@ -25,7 +25,7 @@ use folio_syntax::DiagSpan;
 pub(crate) use self::de::suggest;
 pub use self::lock::{Binding, Bindings, LockedFont, LockedPackage, Lockfile};
 pub use self::manifest::{
-    ComponentDecl, ComponentSource, Components, Formatting, FormattingMode, Manifest,
+    ComponentDecl, ComponentSource, Components, Formatting, FormattingMode, Leaks, Manifest,
     NumberingGroup, Output, OutputPattern, Project, Variant,
 };
 pub use self::values::{

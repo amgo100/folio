@@ -16,6 +16,10 @@
 //! ([`folio::layout::DETAIL_CODES`]: underfull lines, relaxed widows,
 //! orphans, keeps and unbreakable blocks) unless `--layout` asks for them
 //! (SPEC §7.9).
+//!
+//! With `--leaks`, and for every project in strict mode, it also checks
+//! that what each variant does not show reaches none of its outputs (SPEC
+//! §6.4, [`folio::check_leaks`]); a leak is an error.
 
 use std::process::ExitCode;
 
@@ -27,15 +31,22 @@ use super::ProjectArgs;
 use super::build::{Mode, OverrideEntry, Report, run_command_then};
 
 /// Runs `folio check`, with every layout diagnostic when `layout` is set,
-/// and the list of local overrides when `overrides` is.
-pub(crate) fn check(args: &ProjectArgs, layout: bool, overrides: bool) -> ExitCode {
+/// the leak check when `leaks` is, and the list of local overrides when
+/// `overrides` is.
+pub(crate) fn check(args: &ProjectArgs, layout: bool, leaks: bool, overrides: bool) -> ExitCode {
     let layout = if layout {
         LayoutDiagnostics::All
     } else {
         LayoutDiagnostics::Serious
     };
     let report: super::build::Then<'_> = &report_overrides;
-    run_command_then(args, Mode::Check, layout, overrides.then_some(report))
+    run_command_then(
+        args,
+        Mode::Check,
+        layout,
+        leaks,
+        overrides.then_some(report),
+    )
 }
 
 // ---- `--report overrides` (SPEC §5.4) ----
