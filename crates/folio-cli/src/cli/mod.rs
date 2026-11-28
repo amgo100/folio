@@ -149,8 +149,9 @@ pub(crate) struct BuildArgs {
     #[command(flatten)]
     pub(crate) project: ProjectArgs,
 
-    /// Force strict mode for this build, or with `report` list violations
-    /// (not yet supported)
+    /// Force strict mode for this build: formatting in content is an
+    /// error; with `report`, the violations are listed as warnings and do
+    /// not fail the build
     #[arg(
         long,
         value_name = "report",
@@ -168,12 +169,21 @@ pub(crate) struct BuildArgs {
 impl BuildArgs {
     /// The first flag given that is not supported yet.
     fn later(&self) -> Option<&'static str> {
-        if self.strict.is_some() {
-            Some("--strict")
-        } else if self.strict_a11y {
+        if self.strict_a11y {
             Some("--strict-a11y")
         } else {
             None
+        }
+    }
+}
+
+impl BuildArgs {
+    /// The formatting mode `--strict` forces, if it is given.
+    fn strict_mode(&self) -> Option<folio::FormattingMode> {
+        match &self.strict {
+            None => None,
+            Some(None) => Some(folio::FormattingMode::Strict),
+            Some(Some(_)) => Some(folio::FormattingMode::Report),
         }
     }
 }
@@ -311,7 +321,7 @@ pub(crate) fn run() -> ExitCode {
         return ExitCode::from(USAGE);
     }
     match cli.command {
-        Command::Build(args) => build::build(&args.project),
+        Command::Build(args) => build::build(&args.project, args.strict_mode()),
         Command::Check(args) => check::check(&args.project, args.layout, args.report.is_some()),
         Command::Watch(args) => watch::watch(&args),
         Command::Fmt(args) => fmt::fmt(&args),
@@ -366,11 +376,16 @@ mod tests {
         assert!(parse(&["--compiler", "1.2.0"]).is_err());
         assert_eq!(parse(&["--compiler", "current"]).unwrap().later(), None);
 
-        assert_eq!(parse(&["--strict"]).unwrap().later(), Some("--strict"));
+        assert_eq!(parse(&["--strict"]).unwrap().later(), None);
         assert_eq!(
-            parse(&["--strict=report"]).unwrap().later(),
-            Some("--strict")
+            parse(&["--strict"]).unwrap().strict_mode(),
+            Some(folio::FormattingMode::Strict)
         );
+        assert_eq!(
+            parse(&["--strict=report"]).unwrap().strict_mode(),
+            Some(folio::FormattingMode::Report)
+        );
+        assert_eq!(parse(&[]).unwrap().strict_mode(), None);
         assert!(parse(&["--strict=lax"]).is_err());
         assert_eq!(
             parse(&["--strict-a11y"]).unwrap().later(),

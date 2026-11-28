@@ -60,7 +60,9 @@ pub use folio_core::layout;
 pub use folio_core::layout::{Line, LineRef, Lines, Page, PageMaster, Pages, ParagraphLayout};
 pub use folio_core::locate;
 pub use folio_core::model;
-pub use folio_core::project::{Date, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath};
+pub use folio_core::project::{
+    Date, FormattingMode, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath,
+};
 pub use folio_core::resolve::{
     Entry, Labelled, Marker, Number, Query, QueryResult, Reference, Resolution,
     Target as ResolveTarget,
@@ -1260,4 +1262,17 @@ pub fn overrides(
         return catch(world, now);
     }
     Ok(isolate(world, now)?.unwrap_or_default())
+}
+
+// ---- Strict mode (SPEC §5.5) ----
+
+pub use folio_core::lint::{PRESENTATIONAL_CLASS, STRICT_MODE};
+
+/// The formatting mode of the world's builds: the manifest's
+/// `formatting.mode`, or the mode [`World::set_formatting_mode`] forced, as
+/// `folio build --strict` does. Strict mode and its report mode are the one
+/// source of truth for what strict builds do, such as checking content for
+/// local overrides and leaks.
+pub fn strict_mode(world: &World) -> FormattingMode {
+    world.manifest().formatting.mode.v
 }

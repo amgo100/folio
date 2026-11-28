@@ -13,8 +13,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ecow::EcoVec;
 use folio::diag::{self, Files, Resolved, TextFiles};
 use folio::{
-    BuildKey, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache, LayoutDiagnostics,
-    Manifest, Name, ProjectPath, World, check_versioned_builds, compile_versioned_builds,
+    BuildKey, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache, FormattingMode,
+    LayoutDiagnostics, Manifest, Name, ProjectPath, World, check_versioned_builds,
+    compile_versioned_builds,
 };
 use folio_syntax::DiagSpan;
 use serde::Serialize;
@@ -31,9 +32,20 @@ pub(super) enum Mode {
     Check,
 }
 
-/// Runs `folio build`.
-pub(crate) fn build(args: &ProjectArgs) -> ExitCode {
-    run_command(args, Mode::Build, LayoutDiagnostics::Serious)
+/// Runs `folio build`, in the formatting mode `strict` forces, if any
+/// (`--strict`, `--strict=report`; SPEC §5.5).
+pub(crate) fn build(args: &ProjectArgs, strict: Option<FormattingMode>) -> ExitCode {
+    let mut report = Report::new(args);
+    let status = run(
+        args,
+        Mode::Build,
+        LayoutDiagnostics::Serious,
+        &mut report,
+        None,
+        strict,
+    );
+    report.finish();
+    status
 }
 
 /// Runs `folio build` or `folio check`, showing the layout diagnostics
@@ -55,7 +67,7 @@ pub(super) fn run_command_then(
     then: Option<Then<'_>>,
 ) -> ExitCode {
     let mut report = Report::new(args);
-    let status = run(args, mode, layout, &mut report, then);
+    let status = run(args, mode, layout, &mut report, then, None);
     report.finish();
     status
 }
@@ -84,6 +96,7 @@ fn run(
     layout: LayoutDiagnostics,
     report: &mut Report,
     then: Option<Then<'_>>,
+    strict: Option<FormattingMode>,
 ) -> ExitCode {
     let mut fail = |message: String| {
         report.diagnostics(&TextFiles::new(), &[error(message)]);
@@ -141,6 +154,9 @@ fn run(
     world.set_system_fonts(folio::system_fonts());
     if let Some(today) = args.today {
         world.set_today(Some(today));
+    }
+    if let Some(mode) = strict {
+        world.set_formatting_mode(mode);
     }
 
     let chosen = builds.clone();

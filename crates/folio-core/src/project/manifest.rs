@@ -153,6 +153,9 @@ pub enum FormattingMode {
     Local,
     /// Stylesheets are the only source of formatting.
     Strict,
+    /// Strict mode's violations are reported as warnings, not errors:
+    /// `folio build --strict=report`. `folio.toml` cannot ask for it.
+    Report,
 }
 
 /// `[output]`: where outputs are written (SPEC §6.4).
@@ -440,10 +443,9 @@ impl Manifest {
     }
 
     /// Warnings, for a build of `variant`, about keys that this compiler
-    /// reads but does not act on yet, at each one that is given: strict
-    /// mode, which checks no overrides yet (SPEC §5.5), the other keys of
-    /// strict mode (`strict-paths` at its first path, as an empty list means
-    /// the same as none). None depends on the variant any more, which the
+    /// reads but does not act on yet, at each one that is given:
+    /// `allow-local-packages`, as components and packages declare no
+    /// formatting mode yet (SPEC §5.5). None depends on the variant any more, which the
     /// signature keeps for its callers. A declared component that cannot be
     /// hosted is reported with the components
     /// ([`crate::component::unhosted`]).
@@ -451,28 +453,11 @@ impl Manifest {
         let given = |span: DiagSpan| !matches!(span.get(), DiagSpanKind::Detached);
         let mut out = Vec::new();
         let formatting = &self.formatting;
-        if formatting.mode.v == FormattingMode::Strict && given(formatting.mode.span) {
-            out.push(
-                Diagnostic::warning(
-                    formatting.mode.span,
-                    "strict mode is not implemented yet, so overrides in content are not checked",
-                )
-                .with_hint(
-                    "until it is, strict mode only makes an unpinned system font and a \
-                     reference to content the variant does not show errors",
-                ),
-            );
-        }
-        if let Some(first) = formatting.strict_paths.first() {
-            out.push(unread(first.span, "strict-paths"));
-        }
-        for (key, value) in [
-            ("allow-overrides-sheet", &formatting.allow_overrides_sheet),
-            ("allow-local-packages", &formatting.allow_local_packages),
-        ] {
-            if given(value.span) {
-                out.push(unread(value.span, key));
-            }
+        if given(formatting.allow_local_packages.span) {
+            out.push(unread(
+                formatting.allow_local_packages.span,
+                "allow-local-packages",
+            ));
         }
         out
     }
@@ -1065,7 +1050,7 @@ fn unread(span: DiagSpan, key: &str) -> Diagnostic {
         span,
         eco_format!("`{key}` is not implemented yet, so it has no effect"),
     )
-    .with_hint("strict mode does not check content for overrides yet")
+    .with_hint("components and packages do not declare a formatting mode yet")
 }
 
 /// The manifest's file name, in the project directory.

@@ -7,13 +7,21 @@
 //! content files a build reads: an `#if` that tests only which variant is
 //! built, where content is written rather than generated, would be clearer
 //! as an element the variant's stylesheet hides or as `#in-variant`.
+//!
+//! Strict mode (SPEC §5.5) is checked here too, syntactically: in a strict
+//! file, a scoped rule, a `styled` span and an element call's `override`,
+//! layout hints and fields limited to a variant or target are errors (or
+//! warnings with `--strict=report`); so is an id rule in the overrides
+//! sheet when `allow-overrides-sheet = false`. The lint
+//! `presentational-class` warns, in strict mode, about class names that
+//! say how something looks, such as `.red`.
 
 use std::collections::HashMap;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    BODY, Body, ElementSchema, FieldType, Instance, InstanceTree, LintDiagnostic, Location, Name,
-    Part, Registered, Severity, Value as Plain,
+    BODY, Body, ElementSchema, FieldType, Instance, InstanceTree, LAYOUT_HINTS, LintDiagnostic,
+    Location, Name, Part, QualifiedName, Registered, Severity, Value as Plain,
 };
 use folio_syntax::ast::{self, AstNode, BinOp, Expr};
 use folio_syntax::{Span, SyntaxKind, SyntaxNode};
@@ -22,6 +30,7 @@ use crate::db::{Build, Db, Project, SourceFile, build_files, component_host};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::model::document;
+use crate::project::{FormattingMode, PathPattern, Spanned};
 
 /// Runs the lints of the components a build uses, over its variant's
 /// document tree, and reports what they find. The document tree is the same
@@ -36,6 +45,7 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
             }
         }
     }
+    check_strict(db, build);
     let project = build.project(db);
     let linted = component_host(db, project)
         .as_ref()
@@ -430,4 +440,365 @@ fn plain(value: &Value) -> Option<Plain> {
         ),
         _ => return None,
     })
+}
+
+// ---- Strict mode (SPEC §5.5) ----
+
+/// The code of a violation of strict mode: formatting in content, or an id
+/// rule in an overrides sheet that strict mode does not allow.
+pub const STRICT_MODE: &str = "strict-mode";
+
+/// The code of the lint that warns, in strict mode, about a class name that
+/// says how something looks rather than what it is (SPEC §5.5).
+pub const PRESENTATIONAL_CLASS: &str = "presentational-class";
+
+/// Reports the violations of strict mode in a build, when the project is
+/// strict: errors, or warnings under [`FormattingMode::Report`].
+fn check_strict(db: &dyn Db, build: Build<'_>) {
+    let project = build.project(db);
+    let manifest = project.manifest(db);
+    let formatting = &manifest.formatting;
+    let severity = match formatting.mode.v {
+        FormattingMode::Local => return,
+        FormattingMode::Strict => diag::Severity::Error,
+        FormattingMode::Report => diag::Severity::Warning,
+    };
+    let sheet = formatting.overrides_sheet.is_some() && formatting.allow_overrides_sheet.v;
+    for &file in build_files(db, build) {
+        let path = file.path(db);
+        match path.extension() {
+            Some("fol") if in_strict_paths(&formatting.strict_paths, path.as_str()) => {
+                for found in content_formatting(db, file) {
+                    if let Some(diagnostic) = violation(db, project, found, severity, sheet) {
+                        diag::report(db, diagnostic);
+                    }
+                }
+                for (span, name) in content_classes(db, file) {
+                    diag::report(db, presentational(*span, name));
+                }
+            }
+            Some("fsty") => {
+                for (span, name) in content_classes(db, file) {
+                    diag::report(db, presentational(*span, name));
+                }
+            }
+            _ => {}
+        }
+    }
+    if !formatting.allow_overrides_sheet.v {
+        for item in crate::style::local_overrides(db, build) {
+            if item.form != crate::style::OverrideForm::IdRule {
+                continue;
+            }
+            diag::report(
+                db,
+                Diagnostic::new(
+                    severity,
+                    item.span,
+                    eco_format!(
+                        "an id rule in the overrides sheet is a local override, which strict mode \
+                         does not allow here (`allow-overrides-sheet = false`)"
+                    ),
+                )
+                .with_code(STRICT_MODE)
+                .with_hint("give the element a class, and style the class in a stylesheet"),
+            );
+        }
+    }
+}
+
+/// Whether a file is strict: every file when `strict-paths` is empty, or
+/// one that a pattern matches.
+fn in_strict_paths(patterns: &[Spanned<PathPattern>], path: &str) -> bool {
+    patterns.is_empty() || patterns.iter().any(|p| glob(p.v.as_str(), path))
+}
+
+/// Whether a glob pattern matches a project path: `**` matches any number
+/// of segments, `*` any characters within a segment, `?` one character,
+/// and `[...]` one of a set (`[!...]` one not in it, `a-z` a range).
+fn glob(pattern: &str, path: &str) -> bool {
+    let pattern: Vec<&str> = pattern.split('/').collect();
+    let path: Vec<&str> = path.split('/').collect();
+    glob_segments(&pattern, &path)
+}
+
+fn glob_segments(pattern: &[&str], path: &[&str]) -> bool {
+    match pattern.split_first() {
+        None => path.is_empty(),
+        Some((&"**", rest)) => (0..=path.len()).any(|i| glob_segments(rest, &path[i..])),
+        Some((first, rest)) => match path.split_first() {
+            Some((segment, tail)) => {
+                let p: Vec<char> = first.chars().collect();
+                let s: Vec<char> = segment.chars().collect();
+                glob_segment(&p, &s) && glob_segments(rest, tail)
+            }
+            None => false,
+        },
+    }
+}
+
+fn glob_segment(pattern: &[char], text: &[char]) -> bool {
+    match pattern.split_first() {
+        None => text.is_empty(),
+        Some(('*', rest)) => (0..=text.len()).any(|i| glob_segment(rest, &text[i..])),
+        Some(('?', rest)) => !text.is_empty() && glob_segment(rest, &text[1..]),
+        Some(('[', rest)) => {
+            let Some(end) = rest.iter().position(|&c| c == ']') else {
+                return text.first() == Some(&'[') && glob_segment(rest, &text[1..]);
+            };
+            let Some(&c) = text.first() else {
+                return false;
+            };
+            let (negate, set) = match rest[..end].split_first() {
+                Some(('!', set)) => (true, set),
+                _ => (false, &rest[..end]),
+            };
+            let mut hit = false;
+            let mut i = 0;
+            while i < set.len() {
+                if i + 2 < set.len() && set[i + 1] == '-' {
+                    hit |= set[i] <= c && c <= set[i + 2];
+                    i += 3;
+                } else {
+                    hit |= set[i] == c;
+                    i += 1;
+                }
+            }
+            hit != negate && glob_segment(&rest[end + 1..], &text[1..])
+        }
+        Some((&p, rest)) => text.first() == Some(&p) && glob_segment(rest, &text[1..]),
+    }
+}
+
+/// Formatting written in content, found by its syntax (SPEC §5.5).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+enum Formatting {
+    /// A scoped rule: `#rule question { .. }`.
+    Rule(Span),
+    /// A named argument of a call that is formatting if the callee is an
+    /// element: `override`, a layout hint, or any field limited to a
+    /// variant or target. The callee as written, the field, and the
+    /// argument.
+    Field(EcoString, EcoString, Span),
+    /// A call of the callee, which is formatting if it is `styled`.
+    Call(EcoString, Span),
+}
+
+/// The formatting a content file writes, by its syntax: what may be a local
+/// override, before its callee is resolved.
+#[salsa::tracked(returns(ref))]
+fn content_formatting(db: &dyn Db, file: SourceFile) -> EcoVec<Formatting> {
+    fn walk(node: &SyntaxNode, out: &mut EcoVec<Formatting>) {
+        match node.kind() {
+            SyntaxKind::ScopedRule => {
+                out.push(Formatting::Rule(node.span()));
+                return;
+            }
+            SyntaxKind::FuncCall => {
+                if let Some(call) = node.cast::<ast::FuncCall<'_>>()
+                    && let Some(callee) = callee_name(call.callee())
+                {
+                    out.push(Formatting::Call(callee.clone(), node.span()));
+                    for arg in call.args().items() {
+                        let ast::Arg::Named(named) = arg else {
+                            continue;
+                        };
+                        let field = named.name().get().clone();
+                        if field == "override"
+                            || LAYOUT_HINTS.contains(&field.as_str())
+                            || named.scope().is_some()
+                        {
+                            out.push(Formatting::Field(
+                                callee.clone(),
+                                field,
+                                named.to_untyped().span(),
+                            ));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        for child in node.children() {
+            walk(child, out);
+        }
+    }
+    let mut out = EcoVec::new();
+    walk(file.source(db).root(), &mut out);
+    out
+}
+
+/// A callee as written, when it may name an element: `figure`,
+/// `exam.question`.
+fn callee_name(callee: Expr<'_>) -> Option<EcoString> {
+    match callee {
+        Expr::Ident(ident) => Some(ident.get().clone()),
+        Expr::FieldAccess(access) => match access.target() {
+            Expr::Ident(namespace) => {
+                Some(eco_format!("{}.{}", namespace.get(), access.field().get()))
+            }
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The diagnostic for formatting in a strict file, if what was found is a
+/// local override: its callee is an element. `sheet` says whether the
+/// project's overrides sheet may hold id rules.
+fn violation(
+    db: &dyn Db,
+    project: Project,
+    found: &Formatting,
+    severity: diag::Severity,
+    sheet: bool,
+) -> Option<Diagnostic> {
+    let element = |callee: &str| {
+        QualifiedName::new(callee).filter(|name| crate::model::schema(db, project, name).is_some())
+    };
+    let move_hint: EcoString = if sheet {
+        "move it to a stylesheet: a rule for a class the element is given, or an id rule \
+         (`#{label} { .. }`) in the overrides sheet"
+            .into()
+    } else {
+        "move it to a stylesheet, as a rule for a class the element is given".into()
+    };
+    let (span, message) = match found {
+        Formatting::Rule(span) => (
+            *span,
+            EcoString::from("a scoped rule is a local override, which strict mode does not allow"),
+        ),
+        Formatting::Call(callee, span) => {
+            let name = element(callee)?;
+            if !crate::style::is_styled(&name) {
+                return None;
+            }
+            (
+                *span,
+                EcoString::from("`styled` is a local override, which strict mode does not allow"),
+            )
+        }
+        Formatting::Field(callee, field, span) => {
+            let name = element(callee)?;
+            // A styled span is reported whole.
+            if crate::style::is_styled(&name) {
+                return None;
+            }
+            let what = if field == "override" {
+                eco_format!("`override` of `{name}`")
+            } else if LAYOUT_HINTS.contains(&field.as_str()) {
+                eco_format!("the layout hint `{field}` of `{name}`")
+            } else {
+                eco_format!("`{field}` of `{name}`, limited to a variant or target,")
+            };
+            (
+                *span,
+                eco_format!("{what} is a local override, which strict mode does not allow"),
+            )
+        }
+    };
+    let hint = match found {
+        Formatting::Rule(_) => EcoString::from(
+            "move the rule to a stylesheet; give the elements it styles a class, if it should \
+             not style every one",
+        ),
+        Formatting::Call(..) => {
+            EcoString::from("give the content an element or a class, and style it in a stylesheet")
+        }
+        Formatting::Field(..) => move_hint,
+    };
+    Some(
+        Diagnostic::new(severity, span, message)
+            .with_code(STRICT_MODE)
+            .with_hint(hint),
+    )
+}
+
+/// The class names a file writes that say how something looks, with the
+/// spans they are written at: class arguments of calls in content
+/// (`class: "red"`), class selectors in a stylesheet (`.red`).
+#[salsa::tracked(returns(ref))]
+fn content_classes(db: &dyn Db, file: SourceFile) -> EcoVec<(Span, EcoString)> {
+    fn walk(node: &SyntaxNode, out: &mut EcoVec<(Span, EcoString)>) {
+        match node.kind() {
+            SyntaxKind::Named => {
+                if let Some(named) = node.cast::<ast::Named<'_>>()
+                    && named.name().get() == "class"
+                    && let Expr::Str(text) = named.expr()
+                {
+                    for name in text.get().split_whitespace() {
+                        out.push((named.expr().to_untyped().span(), name.into()));
+                    }
+                }
+            }
+            SyntaxKind::ClassSelector => {
+                let name: String = node
+                    .children()
+                    .filter(|c| c.kind() == SyntaxKind::Ident)
+                    .map(|c| c.leaf_text().to_string())
+                    .collect();
+                if !name.is_empty() {
+                    out.push((node.span(), name.into()));
+                }
+            }
+            _ => {}
+        }
+        for child in node.children() {
+            walk(child, out);
+        }
+    }
+    let mut all = EcoVec::new();
+    walk(file.source(db).root(), &mut all);
+    all.into_iter()
+        .filter(|(_, name)| is_presentational(name))
+        .collect()
+}
+
+/// Words that say how something looks: colours, weights, styles and sizes.
+const PRESENTATIONAL: &[&str] = &[
+    "red",
+    "green",
+    "blue",
+    "yellow",
+    "orange",
+    "purple",
+    "pink",
+    "black",
+    "white",
+    "grey",
+    "gray",
+    "brown",
+    "bold",
+    "italic",
+    "underline",
+    "underlined",
+    "big",
+    "bigger",
+    "small",
+    "smaller",
+    "large",
+    "larger",
+    "tiny",
+    "huge",
+    "centered",
+    "centred",
+    "center",
+    "centre",
+    "uppercase",
+];
+
+/// Whether a class name says how something looks: it is, or has as a part
+/// between hyphens or underscores, a word such as `red` or `bold`.
+fn is_presentational(name: &str) -> bool {
+    name.split(['-', '_'])
+        .any(|part| PRESENTATIONAL.contains(&part.to_ascii_lowercase().as_str()))
+}
+
+fn presentational(span: Span, name: &str) -> Diagnostic {
+    Diagnostic::warning(
+        span,
+        eco_format!("the class name `{name}` says how something looks, not what it is"),
+    )
+    .with_code(PRESENTATIONAL_CLASS)
+    .with_hint("name the class after what the content is, such as `warning` or `key-term`")
 }

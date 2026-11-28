@@ -16,7 +16,9 @@ use folio_core::db::{
     BuildMode, Bytes, DataFile, Durability, FileContent, FileRead, Project, SourceFile, Unreadable,
 };
 use folio_core::eval::Limits;
-use folio_core::project::{Date, Lockfile, Manifest, ProjectError, ProjectPath};
+use folio_core::project::{
+    Date, FormattingMode, Lockfile, Manifest, ProjectError, ProjectPath, Spanned,
+};
 use folio_fonts::{FontCache, FontFile, FontHash, SystemFont};
 use folio_syntax::{FileId, Lines, NodeId, NodeIds, Source, Span};
 use salsa::Setter;
@@ -432,6 +434,25 @@ impl World {
                 .to(lockfile);
         }
         Ok(())
+    }
+
+    /// Forces a formatting mode for this world's builds, as `folio build
+    /// --strict` does (SPEC §5.5): it replaces the manifest's
+    /// `formatting.mode`, with no source location, until the manifest is
+    /// set again.
+    pub fn set_formatting_mode(&mut self, mode: FormattingMode) {
+        if self.manifest().formatting.mode.v == mode {
+            return;
+        }
+        let mut manifest = self.manifest().clone();
+        manifest.formatting.mode = Spanned::detached(mode);
+        self.project
+            .set_manifest(&mut self.db)
+            .with_durability(Durability::MEDIUM)
+            .to(manifest);
+        if let Some(kept) = &self.kept {
+            kept.forget(&self.builds());
+        }
     }
 
     /// Sets the date scripts see as `today`, as `folio build --today` does,
