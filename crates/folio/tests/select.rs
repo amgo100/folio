@@ -466,6 +466,9 @@ fn the_lint_suggests_mechanisms_one_and_two() {
          #if variant == \"markscheme\" [= Mark scheme\n\nBlocks.]\n\n\
          #if variant == \"markscheme\" [Notes.\n\n- one\n- two]\n\n\
          #if variant == \"exam\" [Answer @x.] else [Label <x>]\n\n\
+         Text #if variant == \"markscheme\" [a\n\nb] more.\n\n\
+         #if variant == \"markscheme\" [#heading[X]\n\nB.]\n\n\
+         #if variant == \"markscheme\" [See #ref(<x>).]\n\n\
          #if variant == \"markscheme\" { [Code.] }\n",
     );
     let found: Vec<_> = diagnostics(&world, "exam")
@@ -501,7 +504,14 @@ fn the_lint_suggests_mechanisms_one_and_two() {
                     .to_string()
             ),
             // Blocks, which `#in-variant` holds too (#424), but not those
-            // with a heading or a label.
+            // with a heading or a label, nor blocks in running text.
+            (
+                Severity::Warning,
+                "this `if` only tests whether the variant is \"markscheme\", which the content \
+                 can say without a script"
+                    .to_string()
+            ),
+            // A label referred to, not attached.
             (
                 Severity::Warning,
                 "this `if` only tests whether the variant is \"markscheme\", which the content \
@@ -592,15 +602,28 @@ fn a_block_in_variant_mid_sentence_splits_the_paragraph() {
     );
 }
 
-/// A figure is a float, anchored in its line (SPEC §7.5): one in a
-/// sentence leaves `#in-variant` inline, so the paragraph is not split.
+/// A figure makes it a block, as one alone on its line; blank lines at the
+/// start and end of its body do not.
 #[test]
-fn a_figure_in_variant_mid_sentence_stays_in_its_paragraph() {
-    let world = world(
+fn what_makes_in_variant_a_block() {
+    let shown = world(
         "",
         "",
-        "Text #in-variant(\"markscheme\")[#figure[Shown.]] more.\n",
+        "#in-variant(\"markscheme\")[#figure[Shown.]]\n\n\
+         The answer #in-variant(\"markscheme\")[\n\n7.3 m\n\n] is given.\n",
     );
-    assert_eq!(paragraphs(&world, "exam"), ["Text more."]);
-    assert_eq!(paragraphs(&world, "markscheme")[0], "Text \u{fffc} more.");
+    assert_eq!(paragraphs(&shown, "exam"), ["The answer is given."]);
+    assert_eq!(
+        paragraphs(&shown, "markscheme"),
+        ["Shown.", "The answer 7.3 m is given."]
+    );
+    // A block in a heading is an error, as any block is.
+    let heading = world("", "", "= Title #in-variant(\"markscheme\")[#figure[X]]\n");
+    assert!(
+        diagnostics(&heading, "exam")
+            .iter()
+            .any(|(s, _, m)| *s == Severity::Error && m.contains("is a block")),
+        "{:?}",
+        diagnostics(&heading, "exam")
+    );
 }

@@ -175,7 +175,16 @@ impl Vm<'_> {
             }
         }
 
-        let fields = canonical_fields(schema, fields);
+        let mut fields = canonical_fields(schema, fields);
+        // Content for some variants that is inline drops the blank lines a
+        // body written on lines of its own starts and ends with.
+        if (is_builtin(name, "in-variant") || is_builtin(name, "except-variant"))
+            && let Some(Value::Content(body)) = fields.get(BODY)
+            && !holds_blocks(body)
+        {
+            let trimmed = trim_breaks(body);
+            fields.insert(BODY.into(), Value::Content(trimmed));
+        }
         let block = matches!(fields.get("block"), Some(Value::Bool(true)));
         let kind = match name.name.as_str() {
             "raw" | "math" if name.namespace.is_none() && block => ElementKind::Block,
@@ -645,17 +654,36 @@ fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }
 
-/// Whether content holds blocks: a paragraph break or a block element. A
-/// float is anchored in the line it is written in (SPEC §7.5), so it does
-/// not count.
+/// Whether content holds blocks: a block element (a float too), or a
+/// paragraph break between two pieces of content. Breaks at its start or
+/// end, as a body written on lines of its own has, do not count.
 fn holds_blocks(content: &Content) -> bool {
-    content.nodes().iter().any(|node| match node {
+    let nodes = content.nodes();
+    let filled = |node: &Node| !matches!(node, Node::Space(_) | Node::Parbreak(_));
+    let (Some(first), Some(last)) = (
+        nodes.iter().position(filled),
+        nodes.iter().rposition(filled),
+    ) else {
+        return false;
+    };
+    nodes[first..=last].iter().any(|node| match node {
         Node::Parbreak(_) => true,
-        Node::Element(element) => {
-            matches!(element.kind, ElementKind::Block | ElementKind::Slide)
-        }
+        Node::Element(element) => model::is_block(element.kind),
         _ => false,
     })
+}
+
+/// Content without the spaces and paragraph breaks at its start and end.
+fn trim_breaks(content: &Content) -> Content {
+    let nodes = content.nodes();
+    let filled = |node: &Node| !matches!(node, Node::Space(_) | Node::Parbreak(_));
+    match (nodes.iter().position(filled), nodes.iter().rposition(filled)) {
+        (Some(first), Some(last)) if first > 0 || last + 1 < nodes.len() => {
+            nodes[first..=last].iter().cloned().collect()
+        }
+        (Some(_), Some(_)) => content.clone(),
+        _ => Content::new(),
+    }
 }
 
 /// Checks that content is inline: no paragraph breaks, and no blocks.

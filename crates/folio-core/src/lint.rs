@@ -69,14 +69,35 @@ fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
         SyntaxKind::ForLoop | SyntaxKind::WhileLoop | SyntaxKind::Closure => return,
         SyntaxKind::Conditional => {
             if let Some(conditional) = node.cast::<ast::Conditional<'_>>()
-                && let Some(diagnostic) = variant_condition(conditional)
+                && let Some(diagnostic) = variant_condition(conditional, true)
             {
                 out.push(diagnostic);
             }
         }
         _ => {}
     }
-    for child in node.children() {
+    let children: Vec<&SyntaxNode> = node.children().collect();
+    for (i, child) in children.iter().enumerate() {
+        // An `if` in markup stands alone when nothing but space is between
+        // it and a paragraph break or the edge of the markup.
+        if node.kind() == SyntaxKind::Markup && child.kind() == SyntaxKind::Conditional {
+            let apart = |mut nodes: Box<dyn Iterator<Item = &&SyntaxNode> + '_>| {
+                nodes
+                    .find(|n| !matches!(n.kind(), SyntaxKind::Space | SyntaxKind::Hash))
+                    .is_none_or(|n| n.kind() == SyntaxKind::Parbreak)
+            };
+            let alone = apart(Box::new(children[..i].iter().rev()))
+                && apart(Box::new(children[i + 1..].iter()));
+            if let Some(conditional) = child.cast::<ast::Conditional<'_>>()
+                && let Some(diagnostic) = variant_condition(conditional, alone)
+            {
+                out.push(diagnostic);
+            }
+            for grandchild in child.children() {
+                walk_conditions(grandchild, out);
+            }
+            continue;
+        }
         walk_conditions(child, out);
     }
 }
@@ -84,12 +105,13 @@ fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
 /// The warning for an `if` that tests only the variant: `variant == "a"`,
 /// `variant != "a"`, `variant in ("a", "b")` or `variant not in (..)`,
 /// either way round.
-fn variant_condition(conditional: ast::Conditional<'_>) -> Option<Diagnostic> {
+fn variant_condition(conditional: ast::Conditional<'_>, alone: bool) -> Option<Diagnostic> {
     // `#in-variant` holds markup, inline or blocks, so an `if` that
-    // chooses such markup could be written with it.
-    if !is_markup(conditional.if_body())
-        || conditional.else_body().is_some_and(|body| !is_markup(body))
-    {
+    // chooses such markup could be written with it. Blocks in running text
+    // would split its paragraph in every variant, so an `if` there is left
+    // alone unless its branches are inline.
+    let fits = |body: Expr<'_>| is_markup(body) && (alone || is_inline_markup(body));
+    if !fits(conditional.if_body()) || conditional.else_body().is_some_and(|body| !fits(body)) {
         return None;
     }
     let mut condition = conditional.condition();
@@ -164,15 +186,38 @@ fn variant_condition(conditional: ast::Conditional<'_>) -> Option<Diagnostic> {
 
 /// Whether an expression is a content block of markup that `#in-variant`
 /// can hold as it is: inline or blocks, but no headings, whose sections
-/// would stay inside the element (SPEC §4.2), and no labels, which one
-/// document tree holds once for every variant.
+/// would stay inside the element (SPEC §4.2), and no labels attached to
+/// its markup, which one document tree holds once for every variant.
 fn is_markup(expr: Expr<'_>) -> bool {
     fn plain(node: &SyntaxNode) -> bool {
         node.children().all(|child| {
-            !matches!(child.kind(), SyntaxKind::Heading | SyntaxKind::Label) && plain(child)
+            let heading = child.kind() == SyntaxKind::Heading
+                || child.cast::<ast::FuncCall<'_>>().is_some_and(|call| {
+                    matches!(call.callee(), Expr::Ident(ident) if ident.as_str() == "heading")
+                });
+            let label = child.kind() == SyntaxKind::Label && node.kind() == SyntaxKind::Markup;
+            !heading && !label && plain(child)
         })
     }
     matches!(expr, Expr::ContentBlock(_)) && plain(expr.to_untyped())
+}
+
+/// Whether an expression is a content block of inline markup: no
+/// paragraph break, heading or list item.
+fn is_inline_markup(expr: Expr<'_>) -> bool {
+    fn inline(node: &SyntaxNode) -> bool {
+        node.children().all(|child| {
+            !matches!(
+                child.kind(),
+                SyntaxKind::Parbreak
+                    | SyntaxKind::Heading
+                    | SyntaxKind::ListItem
+                    | SyntaxKind::EnumItem
+                    | SyntaxKind::TermItem
+            ) && (child.kind() != SyntaxKind::Markup || inline(child))
+        })
+    }
+    matches!(expr, Expr::ContentBlock(_)) && inline(expr.to_untyped())
 }
 
 /// Whether a component has elements whose lints can run: the project's
