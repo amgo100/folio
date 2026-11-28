@@ -487,6 +487,14 @@ impl<'a> Vm<'a> {
                     )?;
                     continue;
                 }
+                // A heading's line ends at its label: text after the label
+                // on the same line is not the heading's (D-521-1).
+                if let Some(rest) = after_heading_label(&items, i) {
+                    self.tolerate(
+                        EvalError::new(rest, "a heading ends at its label")
+                            .with_hint("move the label to the end of the heading's line"),
+                    )?;
+                }
                 match out.last_element_mut() {
                     // The construct the label was for failed, and was
                     // reported; a reference to the label must not find its
@@ -2573,6 +2581,31 @@ fn pattern_name(pattern: ast::Pattern<'_>) -> EcoString {
     match pattern {
         ast::Pattern::Normal(ast::Expr::Ident(ident)) => ident.get().clone(),
         _ => pattern.to_untyped().full_text(),
+    }
+}
+
+/// Where the label at `items[i]` follows a heading on its line and other
+/// content follows the label on that line, the span of the first of that
+/// content: the parser ends a heading's line at its label, so the content
+/// falls out of the heading (SPEC §4.2, D-521-1).
+fn after_heading_label(items: &[ast::MarkupItem<'_>], i: usize) -> Option<Span> {
+    let same_line = |item: &ast::MarkupItem<'_>| match item {
+        ast::MarkupItem::Expr(ast::Expr::Space(space)) => {
+            !space.to_untyped().leaf_text().contains('\n')
+        }
+        _ => false,
+    };
+    let before = items[..i].iter().rev().find(|item| !same_line(item))?;
+    if !matches!(before, ast::MarkupItem::Expr(ast::Expr::Heading(_))) {
+        return None;
+    }
+    let after = items[i + 1..].iter().find(|item| {
+        !same_line(item) && !matches!(item, ast::MarkupItem::Expr(ast::Expr::Label(_)))
+    })?;
+    match after {
+        ast::MarkupItem::Expr(ast::Expr::Space(_) | ast::Expr::Parbreak(_)) => None,
+        ast::MarkupItem::Expr(expr) => Some(expr.span()),
+        ast::MarkupItem::Error(node) => Some(node.span()),
     }
 }
 

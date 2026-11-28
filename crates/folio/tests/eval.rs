@@ -476,6 +476,31 @@ fn a_label_ending_a_headings_line_labels_the_heading() {
     );
 }
 
+/// SPEC §4.2, D-521-1: a heading's line ends at its label, so text after
+/// the label on that line is an error.
+#[test]
+fn text_after_a_headings_label_is_an_error() {
+    let error = "error: a heading ends at its label";
+    assert_eq!(messages("= Forces <f> and motion\n"), [error]);
+    assert_eq!(messages("= Forces <f> *and* motion\n"), [error]);
+    assert_eq!(messages("== Forces <f> $x$\n\nText.\n"), [error]);
+    // A label at the end of the line, before a comment or spaces, or
+    // followed by text on the next line, is no error.
+    for ok in [
+        "= Forces <f>\n",
+        "= Forces <f>   \n",
+        "= Forces <f> // note\n",
+        "= Forces <f>",
+        "= Forces <f>\nText.\n",
+        "= Forces <f>\n\nText.\n",
+    ] {
+        // `repr` fails on any diagnostic.
+        repr(ok);
+    }
+    // A label after another element in running text is unaffected.
+    repr("*A* <a> text\n");
+}
+
 #[test]
 fn a_label_below_an_items_first_line_is_an_error() {
     // On a line of its own after the sub-items: it labelled the last
