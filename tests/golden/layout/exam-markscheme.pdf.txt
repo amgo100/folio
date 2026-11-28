@@ -78,7 +78,7 @@ page 1 595.28 × 841.89, 33 line(s)
 page 2 595.28 × 841.89, 30 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 7.62..569.36
     box (0.00, 0.00) 481.89 × 571.74 main.fol:1:2 baselines 7.62..569.36
-      box (0.00, 0.00) 481.89 × 427.75 main.fol:18:1 baselines 7.62..422.12
+      box (0.00, 0.00) 481.89 × 571.74 main.fol:18:1 baselines 7.62..569.36
         box (0.00, 0.00) 481.89 × 46.25 main.fol:32:1 baselines 7.62..40.62
           text (0.00, 7.62) STIXTwoText-Regular 10.00 w 481.89 110 glyph(s) "A uniform ladder of length 4.0 m and weight 210 N rests against a smooth vertical wall, with its foot on rough"
           text (0.00, 24.12) STIXTwoText-Regular 10.00 w 481.89 119 glyph(s) "horizontal ground. Draw a free-body diagram of the ladder and find the least coefficient of friction that stops it from"
@@ -111,25 +111,26 @@ page 2 595.28 × 841.89, 30 line(s)
           text (0.00, 10.87) STIXTwoText-Regular 10.00 w 481.89 110 glyph(s) "A uniform ladder of length 5.0 m and weight 280 N rests against a smooth vertical wall, with its foot on rough"
           text (0.00, 27.37) STIXTwoText-Regular 10.00 w 481.89 119 glyph(s) "horizontal ground. Draw a free-body diagram of the ladder and find the least coefficient of friction that stops it from"
           text (0.00, 43.87) STIXTwoText-Regular 10.00 w 36.17 9 glyph(s) "slipping."
-      box (0.00, 439.75) 481.89 × 131.99 main.fol:51:3 baselines 16.25..129.61
-        box (0.00, 0.00) 481.89 × 23.74 main.fol:51:3 baselines 16.25..16.25 keep penalty 10000
-          text (0.00, 16.25) SourceSans3-Bold 13.00 w 75.52 11 glyph(s) "Mark scheme"
-        box (0.00, 29.74) 481.89 × 84.00 main.fol:53:3 baselines 10.87..78.37
-          box (15.00, 0.00) 466.89 × 16.50 main.fol:53:3 baselines 10.87..10.87
-            box (0.00, 0.00) 466.89 × 16.50 main.fol:53:5 baselines 10.87..10.87
-              text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "1.\u{a0}"
-              text (9.75, 10.87) STIXTwoText-Regular 10.00 w 439.61 105 glyph(s) "Time to reach the sea: 3.98 s; speed: 27.1 m/s. Award one mark for each, and one for using g = 9.81 m/s²."
-          box (15.00, 22.50) 466.89 × 16.50 main.fol:54:3 baselines 10.87..10.87
-            box (0.00, 0.00) 466.89 × 16.50 main.fol:54:5 baselines 10.87..10.87
-              text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "2.\u{a0}"
-              text (9.75, 10.87) STIXTwoText-Regular 10.00 w 135.63 33 glyph(s) "Force: 0.75 N; work done: 6.75 J."
-          box (15.00, 45.00) 466.89 × 16.50 main.fol:55:3 baselines 10.87..10.87
-            box (0.00, 0.00) 466.89 × 16.50 main.fol:55:5 baselines 10.87..10.87
-              text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "3.\u{a0}"
-              text (9.75, 10.87) STIXTwoText-Regular 10.00 w 386.48 92 glyph(s) "Award one mark for the statement and one for noting that the forces act on different bodies."
-          box (15.00, 67.50) 466.89 × 16.50 main.fol:56:3 baselines 10.87..10.87
-            box (0.00, 0.00) 466.89 × 16.50 main.fol:56:5 baselines 10.87..10.87
-              text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "4.\u{a0}"
-              text (9.75, 10.87) STIXTwoText-Regular 10.00 w 233.51 56 glyph(s) "Resultant force: 5400 N, towards the centre of the bend."
-        box (0.00, 118.74) 481.89 × 13.25 main.fol:58:3 baselines 10.87..10.87
-          text (0.00, 10.87) STIXTwoText-Regular 10.00 w 368.55 90 glyph(s) "Section B, first projectile: range 6.55 m, maximum height 0.596 m, time of flight 0.697 s."
+        box (0.00, 439.75) 481.89 × 131.99 main.fol:48:2 baselines 16.25..129.61
+          box (0.00, 0.00) 481.89 × 131.99 main.fol:51:3 baselines 16.25..129.61
+            box (0.00, 0.00) 481.89 × 23.74 main.fol:51:3 baselines 16.25..16.25 keep penalty 10000
+              text (0.00, 16.25) SourceSans3-Bold 13.00 w 75.52 11 glyph(s) "Mark scheme"
+            box (0.00, 29.74) 481.89 × 84.00 main.fol:53:3 baselines 10.87..78.37
+              box (15.00, 0.00) 466.89 × 16.50 main.fol:53:3 baselines 10.87..10.87
+                box (0.00, 0.00) 466.89 × 16.50 main.fol:53:5 baselines 10.87..10.87
+                  text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "1.\u{a0}"
+                  text (9.75, 10.87) STIXTwoText-Regular 10.00 w 439.61 105 glyph(s) "Time to reach the sea: 3.98 s; speed: 27.1 m/s. Award one mark for each, and one for using g = 9.81 m/s²."
+              box (15.00, 22.50) 466.89 × 16.50 main.fol:54:3 baselines 10.87..10.87
+                box (0.00, 0.00) 466.89 × 16.50 main.fol:54:5 baselines 10.87..10.87
+                  text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "2.\u{a0}"
+                  text (9.75, 10.87) STIXTwoText-Regular 10.00 w 135.63 33 glyph(s) "Force: 0.75 N; work done: 6.75 J."
+              box (15.00, 45.00) 466.89 × 16.50 main.fol:55:3 baselines 10.87..10.87
+                box (0.00, 0.00) 466.89 × 16.50 main.fol:55:5 baselines 10.87..10.87
+                  text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "3.\u{a0}"
+                  text (9.75, 10.87) STIXTwoText-Regular 10.00 w 386.48 92 glyph(s) "Award one mark for the statement and one for noting that the forces act on different bodies."
+              box (15.00, 67.50) 466.89 × 16.50 main.fol:56:3 baselines 10.87..10.87
+                box (0.00, 0.00) 466.89 × 16.50 main.fol:56:5 baselines 10.87..10.87
+                  text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "4.\u{a0}"
+                  text (9.75, 10.87) STIXTwoText-Regular 10.00 w 233.51 56 glyph(s) "Resultant force: 5400 N, towards the centre of the bend."
+            box (0.00, 118.74) 481.89 × 13.25 main.fol:58:3 baselines 10.87..10.87
+              text (0.00, 10.87) STIXTwoText-Regular 10.00 w 368.55 90 glyph(s) "Section B, first projectile: range 6.55 m, maximum height 0.596 m, time of flight 0.697 s."
