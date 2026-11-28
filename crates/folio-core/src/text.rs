@@ -1488,7 +1488,9 @@ impl Collector<'_> {
                 // A space next to a forced line break would start or end a
                 // line, so it is dropped.
                 Node::Space(own) | Node::Parbreak(own) => {
-                    if !out.text.ends_with('\u{2028}') && !after_left_out {
+                    let doubled =
+                        after_left_out && (out.text.is_empty() || out.text.ends_with(' '));
+                    if !out.text.ends_with('\u{2028}') && !doubled {
                         out.push_implied(" ", style, own.or(span));
                     }
                 }

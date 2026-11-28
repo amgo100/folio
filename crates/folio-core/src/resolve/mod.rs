@@ -254,6 +254,7 @@ struct Index {
     labels: HashMap<EcoString, usize>,
     references: HashMap<Location, usize>,
     queries: HashMap<Location, usize>,
+    left_out: HashSet<Location>,
 }
 
 impl PartialEq for Resolution {
@@ -290,7 +291,7 @@ impl Hash for Resolution {
 impl Resolution {
     /// Whether a footnote is left out (SPEC §7.8, D-350-1).
     pub fn is_left_out(&self, location: Location) -> bool {
-        self.left_out.contains(&location)
+        self.index.left_out.contains(&location)
     }
 
     /// The number of an element instance or equation line. An equation
@@ -467,6 +468,7 @@ impl Resolution {
         for (i, q) in self.queries.iter().enumerate() {
             index.queries.entry(q.location).or_insert(i);
         }
+        index.left_out = self.left_out.iter().copied().collect();
         self.index = index;
     }
 }
@@ -752,9 +754,11 @@ struct Walk<'a> {
     /// Whether the walk is in a reference's supplement, whose footnotes are
     /// left out (SPEC §7.8, D-350-1).
     in_supplement: bool,
-    /// The labels of the footnotes left out, which references find nothing
+    /// The labels in the footnotes left out, which references find nothing
     /// for.
     left_out_labels: HashSet<EcoString>,
+    /// The footnotes empty as written, found when first needed.
+    written_empty: Option<HashSet<Location>>,
 }
 
 /// The elements of the components' aggregates (D-72-1), by qualified
@@ -881,6 +885,7 @@ impl<'a> Walk<'a> {
             aggregates: aggregate_elements(db, build),
             in_supplement: false,
             left_out_labels: HashSet::new(),
+            written_empty: None,
         }
     }
 
@@ -925,12 +930,9 @@ impl Walk<'_> {
                     eco_format!("footnote-left-out:{:?}", element.location),
                     Diagnostic::warning(element.span, message).with_hint(hint),
                 );
-                if !self.measuring {
-                    self.out.left_out.push(element.location);
-                }
-                if let Some(label) = &element.label {
-                    self.left_out_labels.insert(label.clone());
-                }
+                // Measured content is laid out for its space too.
+                self.out.left_out.push(element.location);
+                collect_labels(element, &mut self.left_out_labels);
                 return;
             }
         }
@@ -1733,8 +1735,8 @@ impl Walk<'_> {
                 Diagnostic::warning(
                     r.span,
                     eco_format!(
-                        "`<{}>` names a footnote that is left out, so the reference has nothing \
-                         to refer to",
+                        "`<{}>` is in a footnote that is left out, so the reference has nothing to \
+                         refer to",
                         r.label
                     ),
                 )
@@ -1812,33 +1814,42 @@ impl Walk<'_> {
         find(&doc.root, label)
     }
 
-    /// Whether the element instance at `location` is empty as written, in
-    /// the document tree before the variant's selection (SPEC §6.2). Asked
-    /// only of footnotes that are empty after it, which are rare.
-    fn written_empty(&self, location: Location) -> bool {
-        fn find(element: &Element, location: Location) -> Option<&Element> {
-            if element.location == location {
-                return Some(element);
+    /// Whether the footnote at `location` is empty as written, in the
+    /// document tree before the variant's selection (SPEC §6.2). The
+    /// footnotes empty as written are found once per walk.
+    fn written_empty(&mut self, location: Location) -> bool {
+        fn find(element: &Element, out: &mut HashSet<Location>) {
+            if is_builtin(&element.name, "footnote") && empty_footnote(element) {
+                out.insert(element.location);
             }
-            element.fields.iter().find_map(|(_, value)| match value {
-                Value::Content(content) => content.nodes().iter().find_map(|node| match node {
-                    Node::Element(child) => find(child, location),
-                    _ => None,
-                }),
-                _ => None,
-            })
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    for node in content.nodes() {
+                        if let Node::Element(child) = node {
+                            find(child, out);
+                        }
+                    }
+                }
+            }
         }
-        let project = self.build.project(self.db);
-        let Some(doc) = document(
-            self.db,
-            project,
-            self.build.variant(self.db).clone(),
-            self.build.version(self.db).clone(),
-        )
-        .as_ref() else {
-            return true;
-        };
-        find(&doc.root, location).is_none_or(empty_footnote)
+        if self.written_empty.is_none() {
+            let project = self.build.project(self.db);
+            let mut empty = HashSet::new();
+            if let Some(doc) = document(
+                self.db,
+                project,
+                self.build.variant(self.db).clone(),
+                self.build.version(self.db).clone(),
+            )
+            .as_ref()
+            {
+                find(&doc.root, &mut empty);
+            }
+            self.written_empty = Some(empty);
+        }
+        self.written_empty
+            .as_ref()
+            .is_some_and(|empty| empty.contains(&location))
     }
 
     /// The reference word of an element in a language, and whether its
@@ -1937,11 +1948,43 @@ fn shows_nothing(content: &Content) -> bool {
 }
 
 /// The text of a reference's supplement, as `Content::plain_text` gives it,
-/// without the footnotes in it, which are left out (D-350-1).
+/// without the footnotes in it, which are left out (D-350-1), and with the
+/// spaces around them made one.
 fn text_without_notes(content: &Content) -> EcoString {
+    let mut raw = EcoString::new();
+    write_without_notes(content, &mut raw);
     let mut out = EcoString::new();
-    write_without_notes(content, &mut out);
+    for c in raw.chars() {
+        if c == ' ' && out.ends_with(' ') {
+            continue;
+        }
+        out.push(c);
+    }
     out
+}
+
+/// The labels of an element and of every element inside it.
+fn collect_labels(element: &Element, out: &mut HashSet<EcoString>) {
+    if let Some(label) = &element.label {
+        out.insert(label.clone());
+    }
+    for (_, value) in element.fields.iter() {
+        if let Value::Content(content) = value {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(child) => collect_labels(child, out),
+                    Node::Slot(slot) => {
+                        for node in slot.body.nodes() {
+                            if let Node::Element(child) = node {
+                                collect_labels(child, out);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
 }
 
 fn write_without_notes(content: &Content, out: &mut EcoString) {

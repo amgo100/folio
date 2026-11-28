@@ -675,7 +675,7 @@ fn an_empty_footnote_is_left_out_with_a_warning() {
 }
 
 #[test]
-fn a_footnote_another_variant_fills_is_left_out_without_a_warning() {
+fn a_footnote_another_variant_fills_is_kept_without_a_warning() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
                     [variants.exam]\ntargets = [\"pdf\"]\n\n\
@@ -700,6 +700,12 @@ fn a_footnote_another_variant_fills_is_left_out_without_a_warning() {
         !messages.iter().any(|m| m.contains("empty footnote")),
         "{messages:?}"
     );
+    // It is numbered as the variant that fills it numbers it.
+    let resolution = folio::resolve(&world, Target::Pdf, Some(&exam))
+        .unwrap()
+        .unwrap();
+    assert_eq!(resolution.footnotes.len(), 3);
+    assert!(resolution.left_out.is_empty());
 }
 
 #[test]
@@ -733,7 +739,33 @@ fn a_reference_to_a_footnote_left_out_says_so() {
         messages,
         [
             "an empty footnote is left out",
-            "`<n>` names a footnote that is left out, so the reference has nothing to refer to"
+            "`<n>` is in a footnote that is left out, so the reference has nothing to refer to"
         ]
     );
+}
+
+#[test]
+fn a_label_inside_a_footnote_left_out_and_the_supplements_spaces() {
+    let world = world(
+        "",
+        "= Heading <h>\n\nSee #ref(<h>, [Sec. #footnote[See $x$ <e>] A]). And @e.\n",
+    );
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages.contains(
+            &"`<e>` is in a footnote that is left out, so the reference has nothing to refer to"
+                .to_string()
+        ),
+        "{messages:?}"
+    );
+    assert!(
+        !messages.iter().any(|m| m.contains("does not show")),
+        "{messages:?}"
+    );
+    let shown = shown_text(&world);
+    assert!(shown.contains("Sec. A"), "{shown}");
+    assert!(!shown.contains("Sec.  A"), "{shown}");
 }
