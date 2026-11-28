@@ -197,8 +197,17 @@ impl Properties {
     /// A built-in property by its name. Panics if there is none: for
     /// names the code knows.
     pub fn builtin(&self, name: &str) -> PropId {
-        let name = Name::new(name).expect("built-in property names are identifiers");
-        self.find(&QualifiedName::unqualified(name))
+        // Unqualified names sort first (`None` before `Some`), by their
+        // text, so this finds the property without making a `Name` of
+        // `name`: layout asks for built-in properties by name for every
+        // block and paragraph it lays out, and the check that a `Name` is
+        // an identifier cost a quarter of a typing edit's work (#409).
+        self.by_name
+            .binary_search_by(|(n, _)| match n.namespace {
+                Some(_) => std::cmp::Ordering::Greater,
+                None => n.name.as_str().cmp(name),
+            })
+            .map(|i| self.by_name[i].1)
             .expect("a built-in property")
     }
 

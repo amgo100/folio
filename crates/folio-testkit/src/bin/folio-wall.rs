@@ -565,7 +565,12 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Keeps a value until [`bury`] drops it, outside the timing.
+/// Keeps a value until [`bury`] drops it, outside the timing. The edit
+/// scenarios hand their world here: dropping the database of a laid-out
+/// document takes some 15 ms for the reference document, which the
+/// long-lived world of `folio watch` or the language server never pays
+/// after an edit (#409). The fresh compiles keep their drop, which
+/// `folio build` pays.
 fn defer_drop(value: Box<dyn std::any::Any>) {
     GRAVEYARD.with(|graveyard| graveyard.borrow_mut().push(value));
 }
@@ -633,6 +638,7 @@ fn recompile_after_edit(prepared: Prepared) -> usize {
     };
     apply(&edit, &mut world);
     let compiled = folio::compile(&world, Target::Pdf, None).expect("not cancelled");
+    defer_drop(Box::new(world));
     compiled.output.map_or(0, |bytes| bytes.len())
 }
 
@@ -642,7 +648,9 @@ fn preview_after_edit(prepared: Prepared) -> usize {
         unreachable!("set up as a compiled world")
     };
     apply(&edit, &mut world);
-    preview(&world)
+    let pages = preview(&world);
+    defer_drop(Box::new(world));
+    pages
 }
 
 /// Edits a world and checks it again ([`folio::check`]): every stage
@@ -654,6 +662,7 @@ fn check_after_edit(prepared: Prepared) -> usize {
     };
     apply(&edit, &mut world);
     let checked = folio::check(&world, Target::Pdf, None).expect("not cancelled");
+    defer_drop(Box::new(world));
     checked.diagnostics.len()
 }
 
