@@ -255,7 +255,14 @@ fn updates_follow_the_disk() {
         .unreadable_sources()
         .map(|(path, why)| (path.as_str(), why.clone()))
         .collect();
-    assert_eq!(unreadable, [("main.fol", folio::Unreadable::NotUtf8)]);
+    // The output a project without variants writes is marked too.
+    assert_eq!(
+        unreadable,
+        [
+            ("main.fol", folio::Unreadable::NotUtf8),
+            ("out/main.pdf", folio::Unreadable::Output("pdf".into()))
+        ]
+    );
     assert!(warnings.is_empty());
 }
 
@@ -278,7 +285,12 @@ fn updates_the_manifest() {
         .update(&mut world, [root.join("folio.toml")], &mut Vec::new())
         .unwrap();
     assert_eq!(world.manifest().variants.len(), 1);
-    assert_eq!(changed(&update), ["folio.toml", "out/main-exam.pdf"]);
+    // The variant's output is marked and no longer read; the document's
+    // output is no longer one.
+    assert_eq!(
+        changed(&update),
+        ["folio.toml", "out/main-exam.pdf", "out/main.pdf"]
+    );
     assert!(world.file("out/main-exam.pdf").is_none());
 
     // An event for the project directory reads the fonts again too.
@@ -313,7 +325,10 @@ fn updates_the_manifest() {
     // An event for the project directory reads the manifest again too.
     write(root, "folio.toml", MANIFEST);
     let update = loader.update(&mut world, [root], &mut Vec::new()).unwrap();
-    assert_eq!(changed(&update), ["folio.toml", "out/main-exam.pdf"]);
+    assert_eq!(
+        changed(&update),
+        ["folio.toml", "out/main-exam.pdf", "out/main.pdf"]
+    );
     assert!(world.manifest().variants.is_empty());
     assert!(world.file("out/main-exam.pdf").is_some());
 
@@ -504,7 +519,8 @@ fn loads_many_files() {
     let mut loader = Loader::new(dir.path()).unwrap();
     let mut world = loader.world(World::builder()).unwrap();
     let changed = loader.load(&mut world, &mut Vec::new()).unwrap();
-    assert_eq!(changed.len(), 5_001);
+    // The files and the mark of the output (`out/main.pdf`).
+    assert_eq!(changed.len(), 5_002);
     let checked = folio::check(&world, Target::Pdf, None).unwrap();
     assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
 }
@@ -563,4 +579,60 @@ fn the_outputs_of_versions_are_not_read() {
     // The paper in source order is not written, so a file at its path is
     // the project's.
     assert!(world.file("out/main-exam.pdf").is_some());
+}
+
+/// Every output path is marked as one no build can read (SPEC §12.1): a
+/// build that names it says so, a write of an output changes nothing, and
+/// a path that is no longer an output is read again.
+#[test]
+fn marks_outputs_as_unreadable() {
+    let manifest = format!("{MANIFEST}[variants.exam]\ntargets = [\"pdf\"]\n");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "folio.toml", &manifest);
+    write(
+        root,
+        "main.fol",
+        "= Forces\n\n#let data = read(\"out/main-exam.pdf\")\n",
+    );
+    write(root, "out/main-exam.pdf", "%PDF- by hand");
+    let mut loader = Loader::new(root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let checked = folio::check(&world, Target::Pdf, Some(&exam)).unwrap();
+    let messages: Vec<_> = checked
+        .diagnostics
+        .iter()
+        .map(|d| d.message.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        ["`out/main-exam.pdf` is an output of this project (exam, pdf), so no build can read it"]
+    );
+
+    // Writing the output, as a build or `folio watch` does, changes nothing.
+    write(root, "out/main-exam.pdf", "%PDF- by Folio");
+    let update = loader
+        .update(
+            &mut world,
+            [root.join("out/main-exam.pdf"), root.join("out")],
+            &mut Vec::new(),
+        )
+        .unwrap();
+    assert_eq!(changed(&update), Vec::<&str>::new());
+
+    // Once the manifest writes elsewhere, the file is the project's again.
+    write(
+        root,
+        "folio.toml",
+        &format!("{manifest}\n[output]\npath = \"build/{{stem}}-{{variant}}.{{ext}}\"\n"),
+    );
+    let update = loader
+        .update(&mut world, [root.join("folio.toml")], &mut Vec::new())
+        .unwrap();
+    assert!(update.errors.is_none(), "{:?}", update.errors);
+    assert!(world.file("out/main-exam.pdf").is_some());
+    let checked = folio::check(&world, Target::Pdf, Some(&exam)).unwrap();
+    assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
 }

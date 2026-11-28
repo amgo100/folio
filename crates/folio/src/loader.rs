@@ -195,6 +195,9 @@ pub struct Loader {
     canonical: PathBuf,
     /// The project paths of the files the builds write.
     outputs: BTreeSet<String>,
+    /// The build that writes each of them, as messages name it:
+    /// `markscheme, pdf`.
+    output_builds: BTreeMap<String, ecow::EcoString>,
     /// The links found by the last reads, by project path, with the
     /// canonical paths they lead to.
     links: BTreeMap<String, PathBuf>,
@@ -213,6 +216,7 @@ impl Loader {
             root: root.to_path_buf(),
             canonical,
             outputs: BTreeSet::new(),
+            output_builds: BTreeMap::new(),
             links: BTreeMap::new(),
             font_cache: None,
         })
@@ -274,19 +278,51 @@ impl Loader {
     /// ([`World::versioned_builds`]). [`Self::world`] and [`Self::update`]
     /// do this for their worlds' manifests.
     pub fn set_outputs(&mut self, world: &World) {
-        self.outputs = world
+        self.output_builds = world
             .versioned_builds()
             .iter()
             .filter_map(|build| {
-                world.manifest().versioned_output_path(
+                let path = world.manifest().versioned_output_path(
                     build.variant.as_ref(),
                     build.version.as_ref(),
                     build.target,
-                )
+                )?;
+                let path = ProjectPath::new(&path)?;
+                let mut name: Vec<String> = Vec::new();
+                name.extend(build.variant.as_ref().map(|v| v.as_str().to_owned()));
+                name.extend(build.version.as_ref().map(|v| format!("version {v}")));
+                name.push(build.target.as_str().to_owned());
+                Some((path.as_str().to_owned(), name.join(", ").into()))
             })
-            .filter_map(|path| ProjectPath::new(&path))
-            .map(|path| path.as_str().to_owned())
             .collect();
+        self.outputs = self.output_builds.keys().cloned().collect();
+    }
+
+    /// Marks every output path in the world as one no build can read
+    /// ([`Unreadable::Output`], SPEC §12.1), so that a build that names it
+    /// says it is an output rather than that it is missing, and drops the
+    /// mark of a path that is no longer an output. Returns the paths whose
+    /// mark changed.
+    fn mark_outputs(&self, world: &mut World) -> Vec<String> {
+        let mut changed = Vec::new();
+        let stale: Vec<String> = world
+            .unreadable_sources()
+            .filter(|(path, why)| {
+                matches!(why, Unreadable::Output(_)) && !self.outputs.contains(path.as_str())
+            })
+            .map(|(path, _)| path.as_str().to_owned())
+            .collect();
+        for path in stale {
+            if world.set_unreadable(&path, None) {
+                changed.push(path);
+            }
+        }
+        for (path, build) in &self.output_builds {
+            if world.set_unreadable(path, Some(Unreadable::Output(build.clone()))) {
+                changed.push(path.clone());
+            }
+        }
+        changed
     }
 
     /// Finds the files of the project, in path order, and reads its
@@ -339,6 +375,7 @@ impl Loader {
             }
         }
         set_all(world, files, &mut changed, &self.canonical)?;
+        changed.extend(self.mark_outputs(world));
         Ok(changed)
     }
 
@@ -397,6 +434,7 @@ impl Loader {
             self.refresh(world, &rel, &mut update, warnings)?;
             done.push(rel);
         }
+        update.changed.extend(self.mark_outputs(world));
         Ok(update)
     }
 
@@ -965,7 +1003,12 @@ fn set_data(
 fn remove(world: &mut World, path: &str) -> bool {
     let source = world.remove_source(path);
     let file = world.remove_file(path);
-    let unreadable = world.set_unreadable(path, None);
+    // An output's mark is the loader's to keep ([`Loader::mark_outputs`]),
+    // whatever happens on disk at its path.
+    let output = world
+        .unreadable_sources()
+        .any(|(p, why)| p.as_str() == path && matches!(why, Unreadable::Output(_)));
+    let unreadable = !output && world.set_unreadable(path, None);
     source || file || unreadable
 }
 
