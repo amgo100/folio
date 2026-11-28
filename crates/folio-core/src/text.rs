@@ -1843,6 +1843,11 @@ impl Collector<'_> {
         span: Span,
         location: Location,
     ) {
+        // A paragraph that ends at a footnote left out after a space ends
+        // without the space.
+        if std::mem::take(&mut self.left_out_note) {
+            builder.trim_space();
+        }
         builder.flush_quote(None);
         if builder.text.is_empty() {
             return;

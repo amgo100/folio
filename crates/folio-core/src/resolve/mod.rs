@@ -2001,9 +2001,14 @@ fn write_without_notes(content: &Content, out: &mut EcoString, after_note: &mut 
             Node::Element(element) if is_builtin(&element.name, "footnote") => {
                 *after_note = out.is_empty() || out.ends_with(' ');
             }
-            Node::Space(_) if after && (out.is_empty() || out.ends_with(' ')) => {}
-            Node::Slot(slot) => write_without_notes(&slot.body, out, after_note),
+            Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_)
+                if after && (out.is_empty() || out.ends_with(' ')) => {}
+            Node::Slot(slot) => {
+                *after_note = after;
+                write_without_notes(&slot.body, out, after_note);
+            }
             Node::Element(element) => {
+                *after_note = after;
                 for (_, value) in element.fields.iter() {
                     if let Value::Content(body) = value {
                         write_without_notes(body, out, after_note);

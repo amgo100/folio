@@ -716,6 +716,8 @@ fn footnotes_that_show_nothing_are_left_out() {
         ("B#footnote[#\"\"]C\n", "BC"),
         // The spaces around a footnote left out make one.
         ("B #footnote[] C\n", "B C"),
+        // A paragraph that ends at one ends without the space before it.
+        ("B #footnote[]\n", "B"),
     ] {
         let world = world("", source);
         assert_eq!(shown_text(&world), shown, "{source}");
