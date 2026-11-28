@@ -659,6 +659,9 @@ impl Loader {
                     update.changed.insert(MANIFEST.into());
                     let outputs = self.outputs.clone();
                     self.set_outputs(world);
+                    // At once, so that the marks follow the outputs even if
+                    // a later step of the update fails.
+                    update.changed.extend(self.mark_outputs(world));
                     // A file that was an output may be an input now, and
                     // the other way round.
                     for path in outputs.symmetric_difference(&self.outputs.clone()) {
