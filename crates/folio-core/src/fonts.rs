@@ -260,7 +260,7 @@ impl Fonts {
 /// ([`Fonts::resolve_cached`]), shared by every handle of the database.
 /// Resolving is a pure function of its key, so the cache holds no state
 /// that queries could observe besides its results. Runs not asked for in
-/// the last [`RUN_MAX_AGE`] calls of [`RunCache::tick`] are forgotten.
+/// the last 32 calls of [`RunCache::tick`] are forgotten.
 #[derive(Debug, Default)]
 pub struct RunCache {
     entries: Mutex<HashMap<RunKey, (RunsAt, u64)>>,
