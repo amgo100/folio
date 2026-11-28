@@ -85,7 +85,11 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     }
     // A source the loader could not take is not formatted. A build that
     // names it reports why; this command runs none, so it says so itself.
-    for (path, why) in world.unreadable_sources() {
+    // An output is no source of the project: nothing to say of it.
+    for (path, why) in world
+        .unreadable_sources()
+        .filter(|(_, why)| !matches!(why, folio::Unreadable::Output(_)))
+    {
         let mut warning = Diagnostic::warning(
             DiagSpan::detached(),
             format!("cannot read `{}`: {why}", path.as_str()),

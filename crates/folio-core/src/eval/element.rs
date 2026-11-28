@@ -21,7 +21,7 @@ use super::error::{EvalError, EvalResult, StrResult, bail};
 use super::ops::a_type;
 use super::value::{Angle, Arg, Args, Array, Dict, Duration, Fraction, Func, Length, Value};
 use super::vm::Vm;
-use crate::db::{FileKind, data_file, report_read};
+use crate::db::{FileKind, data_file, missing_source, report_read};
 use crate::model::{self, schema};
 use crate::style::{STYLED, is_style_field};
 
@@ -456,6 +456,16 @@ impl Vm<'_> {
         };
         report_read(self.db, path.clone(), FileKind::Image);
         if data_file(self.db, self.project, path.clone()).is_none() {
+            // A file the host found but could not take, an output among
+            // them: say why.
+            if self.project.unreadable(self.db).contains_key(&path) {
+                let (message, hint) = missing_source(self.db, self.project, &path);
+                let mut error = EvalError::new(span, message);
+                if let Some(hint) = hint {
+                    error = error.with_hint(hint);
+                }
+                return Err(error.into());
+            }
             bail!(span, "file `{}` not found", path.as_str());
         }
         Ok(Value::Str(path.as_str().into()))

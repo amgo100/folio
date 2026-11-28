@@ -479,6 +479,10 @@ pub enum Unreadable {
     LinkOutOfProject,
     /// It could not be read; the system's reason.
     Io(EcoString),
+    /// It is the output of a build of the project, which the build names
+    /// (`markscheme, pdf`): no build reads a file that a build writes
+    /// over (SPEC §12.1).
+    Output(EcoString),
 }
 
 impl Unreadable {
@@ -488,6 +492,10 @@ impl Unreadable {
             Self::NotUtf8 => Some("save the file as UTF-8; Folio reads sources only in UTF-8"),
             Self::LinkOutOfProject => Some("Folio reads files only inside the project directory"),
             Self::Io(_) => None,
+            Self::Output(_) => Some(
+                "the project's builds write that file, replacing it each time: keep the file \
+                 a build reads elsewhere, or change `[output] path` in folio.toml",
+            ),
         }
     }
 }
@@ -498,6 +506,7 @@ impl fmt::Display for Unreadable {
             Self::NotUtf8 => f.write_str("it is not UTF-8 text"),
             Self::LinkOutOfProject => f.write_str("it is a link that leads out of the project"),
             Self::Io(why) => f.write_str(why),
+            Self::Output(build) => write!(f, "it is an output of this project ({build})"),
         }
     }
 }
@@ -516,10 +525,14 @@ pub fn missing_source(
             Some("Folio reads `.fol` and `.fsty` files inside the project"),
         );
     };
-    (
-        eco_format!("cannot read `{}`: {why}", path.as_str()),
-        why.hint(),
-    )
+    let message = match why {
+        Unreadable::Output(build) => eco_format!(
+            "`{}` is an output of this project ({build}), so no build can read it",
+            path.as_str()
+        ),
+        _ => eco_format!("cannot read `{}`: {why}", path.as_str()),
+    };
+    (message, why.hint())
 }
 
 /// The source file at a path, if the project has one.
