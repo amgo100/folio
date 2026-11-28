@@ -515,11 +515,12 @@ impl Gather<'_> {
             match *item {
                 // The host rejects a component sheet that imports.
                 StyleItem::Import(_) if self.component.is_some() => {}
-                // An import stands at the top level (SPEC §5.1); one in a
-                // block is a syntax error, and would bring nothing into a
-                // build the block does not apply to.
+                // An import stands at the top level (SPEC §5.1): the parser
+                // makes one in a block a syntax error, so it is never in a
+                // block here.
                 StyleItem::Import(import) => {
-                    if applies && let Some(imported) = import_path(path, import) {
+                    debug_assert!(applies, "imports stand at the top level");
+                    if let Some(imported) = import_path(path, import) {
                         // Imports bring in themes, whatever imports them.
                         self.file(&imported, Origin::Theme);
                     }

@@ -183,7 +183,7 @@ fn variant_heading_size(
         world.set_source(path, text).unwrap();
     }
     let variant = Name::new(variant).unwrap();
-    let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).unwrap();
+    let compiled = folio::compile(&world, target, Some(&variant)).unwrap();
     let errors = compiled
         .diagnostics
         .iter()
@@ -202,8 +202,9 @@ fn variant_heading_size(
 }
 
 /// An import stands at the top level of a stylesheet: one in an overlay
-/// block is a syntax error and brings nothing into any build, so a mark
-/// scheme's styling cannot reach the exam through it (SPEC §5.1, #363).
+/// block is a syntax error (the parser's) and brings nothing into any
+/// build, so a mark scheme's styling cannot reach the exam through it
+/// (SPEC §5.1, #363).
 #[test]
 fn an_import_in_an_overlay_is_an_error_and_brings_nothing() {
     let sheets = [
