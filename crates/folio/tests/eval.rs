@@ -330,6 +330,190 @@ fn labels_attach_to_the_element_before_them() {
     );
 }
 
+/// The labels of the elements in a content tree, by element name, in
+/// document order.
+fn labels(main: &str) -> Vec<(String, String)> {
+    fn walk(content: &Content, out: &mut Vec<(String, String)>) {
+        for node in content.nodes() {
+            if let folio_core::eval::Node::Element(element) = node {
+                if let Some(label) = &element.label {
+                    out.push((element.name.to_string(), label.to_string()));
+                }
+                for (_, value) in element.fields.iter() {
+                    if let Value::Content(body) = value {
+                        walk(body, out);
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(
+        &Logged::new(MANIFEST, &[("main.fol", main)]).content(None),
+        &mut out,
+    );
+    out
+}
+
+#[test]
+fn a_label_ending_an_items_first_line_labels_the_item() {
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    };
+    // With sub-items.
+    let text =
+        "+ A ball is thrown upwards. <q1>\n  + Find its height. <q1a>\n  + Find the time. <q1b>\n";
+    assert_eq!(
+        labels(text),
+        pairs(&[
+            ("enum-item", "q1"),
+            ("enum-item", "q1a"),
+            ("enum-item", "q1b")
+        ])
+    );
+    // With a second paragraph.
+    let text = "+ Fourth <q4>\n\n  More about it.\n";
+    assert_eq!(labels(text), pairs(&[("enum-item", "q4")]));
+    // After an inline element, as a heading's label.
+    assert_eq!(labels("+ See *this* <a>\n"), pairs(&[("enum-item", "a")]));
+    assert_eq!(labels("- See *this* <a>\n"), pairs(&[("list-item", "a")]));
+    assert_eq!(
+        labels("/ Term: See *this* <a>\n"),
+        pairs(&[("terms-item", "a")])
+    );
+    // An item that ends with its marks (#366), and one with a nested list.
+    assert_eq!(
+        labels("+ Calculate the current. *[2]* <wire:i>\n"),
+        pairs(&[("enum-item", "wire:i")])
+    );
+    assert_eq!(
+        labels(
+            "+ A wire carries a current. <wire>\n  - Its length is 2 m.\n  - Its area is 1 mm².\n"
+        ),
+        pairs(&[("enum-item", "wire")])
+    );
+    // A label within the line still labels the element before it.
+    assert_eq!(labels("+ See *this* <a> here\n"), pairs(&[("strong", "a")]));
+    // A description that starts on the line after its term.
+    assert_eq!(
+        labels("/ Velocity:\n  The rate of change of position. <def:v>\n"),
+        pairs(&[("terms-item", "def:v")])
+    );
+    // A display keeps a label after it, on the first line or below.
+    assert_eq!(labels("+ $ E = m c^2 $ <eq>\n"), pairs(&[("math", "eq")]));
+    assert_eq!(
+        labels("+ The energy is\n  $ E = m c^2 $\n  <eq>\n"),
+        pairs(&[("math", "eq")])
+    );
+    // With sub-items after it, the display keeps it alone.
+    assert_eq!(
+        labels("+ $ E = m c^2 $ <eq>\n  + Sub <s>\n"),
+        pairs(&[("math", "eq"), ("enum-item", "s")])
+    );
+    // A figure, which floats, keeps it too.
+    assert_eq!(labels("+ #figure[Body] <f>\n"), pairs(&[("figure", "f")]));
+    assert_eq!(
+        labels("+ Text\n  #figure[Body]\n  <f>\n"),
+        pairs(&[("figure", "f")])
+    );
+    // A footnote or sidenote does not take it.
+    assert_eq!(
+        labels("+ Air resistance is negligible.#footnote[Take g.] <c>\n"),
+        pairs(&[("enum-item", "c")])
+    );
+    // Comments do not end or take the first line.
+    assert_eq!(
+        labels("+ // TODO marks\n  A ball is thrown upwards. <q1>\n"),
+        pairs(&[("enum-item", "q1")])
+    );
+    assert_eq!(
+        labels("+ Find its height. <q1a> /* 2 marks */\n"),
+        pairs(&[("enum-item", "q1a")])
+    );
+    // An inline element over two lines does not end the first line.
+    assert_eq!(
+        labels("+ *bold\n  text* <a>\n"),
+        pairs(&[("enum-item", "a")])
+    );
+    // Below another element, on a line of its own, it labels that element.
+    assert_eq!(
+        labels("+ Text\n  #footnote[x]\n  <c>\n"),
+        pairs(&[("footnote", "c")])
+    );
+}
+
+#[test]
+fn a_label_below_an_items_first_line_is_an_error() {
+    // On a line of its own after the sub-items: it labelled the last
+    // sub-item before.
+    let text = "+ First\n  + Sub a\n  <q1>\n";
+    assert_eq!(
+        messages(text),
+        ["error: a label on a line of its own in an item labels nothing"]
+    );
+    // At the end of a later line of text.
+    assert_eq!(
+        messages("+ First\n  more text <q1>\n"),
+        ["error: only a label that ends an item's first line labels it"]
+    );
+    // A statement's line is the first line.
+    assert_eq!(
+        messages("+ #let g = 9.81\n  A ball falls. <q1>\n"),
+        ["error: only a label that ends an item's first line labels it"]
+    );
+    // A second label, with the item labelled already.
+    assert!(
+        errors("+ Q <a>\n  more text <b>\n")
+            .contains("the item has its label already, on its first line")
+    );
+    // Below a sub-item, on a line of its own; after other text too.
+    assert_eq!(
+        messages("+ Text\n  more text\n  <c>\n"),
+        ["error: a label on a line of its own in an item labels nothing"]
+    );
+    // A label that starts a line with more after it is not on a line of
+    // its own.
+    assert_eq!(
+        messages("+ First\n  <d> more text\n"),
+        ["error: only a label that ends an item's first line labels it"]
+    );
+    // After a construct that failed, nothing takes it: a reference to it
+    // finds no element.
+    let failed = errors("+ #figure(bad: 1)[x] <f>\n  more text <g>\n\nSee @f.\n");
+    assert!(
+        failed.contains("no element has the label `<f>`"),
+        "{failed}"
+    );
+    assert!(failed.contains("fix that construct first"), "{failed}");
+    // A label ending a later line of text, with more after it.
+    assert!(
+        errors("+ A ball is thrown\n  upwards. <q1>\n  + Find its height. <q1a>\n")
+            .contains("to label the item, write the label at the end of its first line")
+    );
+    // A second label after a labelled display.
+    assert_eq!(
+        messages("+ $ E = m c^2 $ <eq> <eq2>\n"),
+        ["error: this element already has a label"]
+    );
+    // A label in the middle of the first line, after text.
+    assert_eq!(
+        messages("+ Some <a> text\n"),
+        ["error: a label must follow an element"]
+    );
+    // The hint when a display took the first line's label.
+    assert!(
+        errors("+ $ x $ <a>\n  more text <b>\n")
+            .contains("went to the display or figure before it")
+    );
+    // A label at the end of an element on a later line still labels it.
+    assert_eq!(
+        labels("+ First\n  more *text* <t>\n"),
+        vec![("strong".to_string(), "t".to_string())]
+    );
+}
+
 #[test]
 fn modules_import_and_include() {
     let logged = Logged::new(
