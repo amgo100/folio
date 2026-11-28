@@ -106,13 +106,25 @@ pub fn compile(
     target: Target,
     variant: Option<&Name>,
 ) -> Result<Compiled, Cancelled> {
+    kept_compile(world, (variant.cloned(), None, target), || {
+        compile_now(world, target, variant)
+    })
+}
+
+/// Runs `now`, a compilation of `build`: in a long-lived world, keeps what
+/// it gave, or answers a panic in a query with what was kept, as
+/// [`compile`] says.
+fn kept_compile(
+    world: &World,
+    build: world::KeptBuild,
+    now: impl FnOnce() -> Compiled,
+) -> Result<Compiled, Cancelled> {
     let Some(kept) = world.kept() else {
-        return catch(world, || compile_now(world, target, variant));
+        return catch(world, now);
     };
-    let build = (variant.cloned(), target);
-    match isolate(world, || compile_now(world, target, variant))? {
+    match isolate(world, now)? {
         Ok(compiled) => {
-            kept.update(build, &world.builds(), |last| {
+            kept.update(build, &world.versioned_builds(), |last| {
                 last.sources = compiled.sources.clone();
                 last.files = compiled.files.clone();
                 if compiled.output.is_some() {
@@ -179,13 +191,25 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
 /// A panic in a query unwinds out of it, or in a long-lived world is an
 /// error with the code `internal-error`, as [`compile`] says.
 pub fn check(world: &World, target: Target, variant: Option<&Name>) -> Result<Checked, Cancelled> {
+    kept_check(world, (variant.cloned(), None, target), || {
+        check_now(world, target, variant)
+    })
+}
+
+/// Runs `now`, a check of `build`: in a long-lived world, keeps what it
+/// gave, or answers a panic in a query with what was kept, as [`check`]
+/// says.
+fn kept_check(
+    world: &World,
+    build: world::KeptBuild,
+    now: impl FnOnce() -> Checked,
+) -> Result<Checked, Cancelled> {
     let Some(kept) = world.kept() else {
-        return catch(world, || check_now(world, target, variant));
+        return catch(world, now);
     };
-    let build = (variant.cloned(), target);
-    match isolate(world, || check_now(world, target, variant))? {
+    match isolate(world, now)? {
         Ok(checked) => {
-            kept.update(build, &world.builds(), |last| {
+            kept.update(build, &world.versioned_builds(), |last| {
                 last.sources = checked.sources.clone();
                 last.files = checked.files.clone();
             });
@@ -516,13 +540,14 @@ pub fn styles(
 /// project that declares no variants.
 ///
 /// The problems found are diagnostics that [`compile`] reports for the
-/// build. Fails only when an edit to the world cancels it.
+/// build. Fails when an edit to the world cancels it, or a query panics in
+/// a long-lived world ([`Failed`]).
 pub fn select(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<model::Document>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<model::Document>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::pipeline::selected_root(db, build)
@@ -535,15 +560,15 @@ pub fn select(
 /// computed over the numbering group's common tree when the variant is in
 /// a group, and over the variant's own tree otherwise; or `None` when the
 /// component or aggregate is unknown, the document could not be styled,
-/// or the component gives no value. Fails only when an edit to the world
-/// cancels it.
+/// or the component gives no value. Fails when an edit to the world cancels
+/// it, or a query panics in a long-lived world ([`Failed`]).
 pub fn aggregate(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     name: &str,
-) -> Result<Option<folio_component::Value>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<folio_component::Value>, Failed> {
+    stage(world, || {
         let db = world.db();
         let (Some(namespace), Some(name)) = name
             .split_once('.')
@@ -566,13 +591,14 @@ pub fn aggregate(
 ///
 /// The problems found (references that do not resolve, counters that do
 /// not exist) are diagnostics that [`compile`] reports for the build. Fails
-/// only when an edit to the world cancels it.
+/// when an edit to the world cancels it, or a query panics in a long-lived
+/// world ([`Failed`]).
 pub fn resolve(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<Resolution>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Resolution>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::pipeline::resolution(db, build).cloned()
@@ -683,11 +709,43 @@ pub fn pages_through(
     })
 }
 
-/// Compiles every variant and target the manifest declares
-/// ([`World::builds`]), in parallel, each on its own handle of the world.
-/// Queries that do not read the variant or target run once and are shared.
+/// [`pages_through`] for a version of a shuffled paper (SPEC §6.4): the
+/// first pages that [`pages_versioned`] gives. Without a version it is
+/// [`pages_through`].
+pub fn pages_through_versioned(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+    last: usize,
+) -> Result<Option<layout::FirstPages>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        layout::pages_through(db, build, last)
+    })
+}
+
+/// Compiles every build the manifest declares, each variant and target in
+/// each version of a shuffled paper ([`World::versioned_builds`]), in
+/// parallel, each on its own handle of the world. Queries that do not read
+/// the variant, version or target run once and are shared.
 pub fn compile_all(world: &World) -> Vec<Output> {
-    compile_builds(world, world.builds())
+    compile_versioned_builds(world, world.versioned_builds())
+        .into_iter()
+        .map(|output| Output {
+            variant: output.build.variant,
+            version: output.build.version,
+            target: output.build.target,
+            result: output.result,
+        })
+        .collect()
 }
 
 /// Compiles builds of the world's document, each a variant (`None` only
@@ -728,6 +786,7 @@ fn run_builds<T: Send>(
             let result = run(&world, target, variant.as_ref());
             Output {
                 variant,
+                version: None,
                 target,
                 result,
             }
@@ -741,6 +800,10 @@ fn run_builds<T: Send>(
 pub struct Output<T = Compiled> {
     /// The variant, or `None` for a project without variants.
     pub variant: Option<Name>,
+    /// The version of a shuffled paper: `None` for a project without
+    /// versions, and for every build of [`compile_builds`] and
+    /// [`check_builds`], which keep the source order.
+    pub version: Option<Name>,
     /// The target.
     pub target: Target,
     /// What compiling or checking it produced.
@@ -761,15 +824,14 @@ impl Display for Cancelled {
 impl std::error::Error for Cancelled {}
 
 /// Why a stage function ([`evaluate`], [`document`], [`styles`],
-/// [`fonts`], [`text`], [`lines`], [`pages`], [`pages_through`]) gave no
-/// result.
+/// [`select`], [`aggregate`], [`resolve`], [`fonts`], [`text`],
+/// [`lines`], [`pages`], [`pages_through`], [`pages_versioned`], and
+/// [`query::run`]) gave no result.
 ///
 /// A panic in a query, a bug in the compiler, unwinds out of a stage
 /// function, as out of [`compile`]; in a long-lived world
 /// ([`WorldBuilder::long_lived`]) it is [`Failed::Internal`] instead, so
 /// that a language server or a preview that asks for one stage stays up.
-/// [`select`], [`resolve`], [`aggregate`] and [`pages_versioned`] still
-/// unwind.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum Failed {
     /// An edit to the world cancelled it, as [`Cancelled`] says: run it
@@ -829,7 +891,8 @@ pub struct VersionedOutput<T = Compiled> {
 /// as [`compile`] compiles a variant: the build sees `version` as the
 /// version, and shares numbering only with the same version's variants.
 /// Without a version it is [`compile`]. In a long-lived world, a panic in
-/// a query is an `internal-error` without a kept output.
+/// a query is an `internal-error` with the version's last output, as
+/// [`compile`] says.
 pub fn compile_versioned(
     world: &World,
     target: Target,
@@ -866,18 +929,11 @@ pub fn compile_versioned(
             diagnostics,
         }
     };
-    if world.kept().is_none() {
-        return catch(world, now);
-    }
-    Ok(isolate(world, now)?.unwrap_or_else(|panic| {
-        let (sources, files) = watched(world, EcoVec::new(), EcoVec::new());
-        Compiled {
-            sources,
-            files,
-            output: None,
-            diagnostics: EcoVec::from([internal_error(&panic, None)]),
-        }
-    }))
+    kept_compile(
+        world,
+        (variant.cloned(), Some(version.clone()), target),
+        now,
+    )
 }
 
 /// Checks a version of a variant of the world's document for a target
@@ -918,18 +974,11 @@ pub fn check_versioned(
             diagnostics,
         }
     };
-    if world.kept().is_none() {
-        return catch(world, now);
-    }
-    Ok(isolate(world, now)?.unwrap_or_else(|panic| {
-        let (sources, files) = watched(world, EcoVec::new(), EcoVec::new());
-        Checked {
-            sources,
-            files,
-            writes: false,
-            diagnostics: EcoVec::from([internal_error(&panic, None)]),
-        }
-    }))
+    kept_check(
+        world,
+        (variant.cloned(), Some(version.clone()), target),
+        now,
+    )
 }
 
 /// Compiles builds with their versions, as [`compile_builds`] does: in
@@ -1082,15 +1131,15 @@ fn leak_reads<'db>(
 }
 
 /// The pages of a version of a variant of the world's document for a
-/// target, as [`pages`] lays out a variant. Without a version it is
-/// [`pages`].
+/// target, as [`pages`] lays out a variant, and fails as it does. Without
+/// a version it is [`pages`].
 pub fn pages_versioned(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     version: Option<&Name>,
-) -> Result<Option<Pages>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Pages>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::versioned(
             db,

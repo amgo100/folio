@@ -457,5 +457,10 @@ mod tests {
         assert!(Cli::try_parse_from(["folio", "watch", "--target", "pdf"]).is_err());
         assert!(Cli::try_parse_from(["folio", "watch", "--compiler", "current"]).is_ok());
         assert!(Cli::try_parse_from(["folio", "watch", "--compiler", "1.2.0"]).is_err());
+        assert!(Cli::try_parse_from(["folio", "watch", "--versions", "B"]).is_ok());
+        // One version: the preview shows one.
+        assert!(
+            Cli::try_parse_from(["folio", "watch", "--versions", "A", "--versions", "B"]).is_err()
+        );
     }
 }

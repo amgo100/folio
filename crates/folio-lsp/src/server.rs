@@ -414,6 +414,12 @@ impl Server<'_> {
         {
             options = options.variant(variant);
         }
+        if let Some(version) = argument
+            .and_then(|a| a.get("version"))
+            .and_then(|v| v.as_str())
+        {
+            options = options.version(version);
+        }
         let clicks = self.clicks.clone();
         options = options.on_event(move |event| {
             if let folio_preview::Event::Clicked(source) = event {
@@ -849,10 +855,15 @@ impl Server<'_> {
         // one stays unless it is dropped here.
         let hidden = path.split('/').any(|part| part.starts_with('.'));
         if let Some(world) = self.world_mut() {
-            let output = world.builds().iter().any(|(variant, target)| {
+            // The files every build writes, each version's among them.
+            let output = world.versioned_builds().iter().any(|build| {
                 world
                     .manifest()
-                    .output_path(variant.as_ref(), *target)
+                    .versioned_output_path(
+                        build.variant.as_ref(),
+                        build.version.as_ref(),
+                        build.target,
+                    )
                     .is_some_and(|out| out.as_str() == path)
             });
             if (hidden || output) && world.remove_source(&path) {
@@ -969,7 +980,10 @@ impl Server<'_> {
         };
         let handle = world.clone();
         let snapshot = world.snapshot();
-        let builds = world.builds();
+        // Every build, in each version of a shuffled paper, as `folio
+        // check` checks them: a diagnostic one version gives reaches the
+        // editor too.
+        let builds = world.versioned_builds();
         let root = project.root.clone();
         let open: HashMap<String, Uri> = self
             .docs
@@ -984,17 +998,10 @@ impl Server<'_> {
         let spawned = thread::Builder::new()
             .name("folio-lsp-check".into())
             .spawn(move || {
-                let keys: Vec<folio::BuildKey> = builds
-                    .iter()
-                    .map(|(variant, target)| folio::BuildKey {
-                        variant: variant.clone(),
-                        version: None,
-                        target: *target,
-                    })
-                    .collect();
-                let outputs = folio::check_builds(&handle, builds);
-                // The overrides of the same revision: its checks found them.
-                let overrides = folio::overrides(&handle, keys);
+                let outputs = folio::check_versioned_builds(&handle, builds.clone());
+                // The overrides of the same revision: its checks found them,
+                // in every version.
+                let overrides = folio::overrides(&handle, builds);
                 // The next edit waits for every handle to go.
                 drop(handle);
                 let mut diagnostics = Vec::new();

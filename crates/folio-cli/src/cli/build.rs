@@ -406,7 +406,11 @@ fn build_name(build: &BuildKey) -> String {
 }
 
 /// [`build_name`] of a variant, version and target given by name.
-fn build_name_text(variant: Option<&str>, version: Option<&str>, target: &str) -> String {
+pub(super) fn build_name_text(
+    variant: Option<&str>,
+    version: Option<&str>,
+    target: &str,
+) -> String {
     let variant = variant.unwrap_or("the document");
     match version {
         Some(version) => format!("{variant}, version {version} ({target})"),
