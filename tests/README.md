@@ -285,3 +285,27 @@ M1 close, 27 November 2026, at `7c53648`; 4 cores of an Intel Xeon at
 | typing, 40 characters, edit to pages | 66.1 / 70.7 ms | **82.4 / 110.2 ms** (max 89.7 / 113.3) | | 80 ms | **over the limit** in both runs |
 
 Emit took 124 ms (median) of the 229 ms full build in run 1.
+
+After #409, 28 November 2026, at `32a2667`, on the same machine; the
+reference document had 98 pages. #409 removed the world's drop from the
+edit scenarios' timing, made built-in property lookups cheap, and
+memoised font runs. Run 1 / run 2:
+
+| Scenario | Median | p95 | Target | Limit | Status |
+| --- | --- | --- | --- | --- | --- |
+| `m0-exit` | 24.7 / 23.9 ms | 26.3 / 31.7 ms | | 200 ms | ok |
+| `reference-full` | 216.0 / 219.1 ms | 248.9 / 252.0 ms | 400 ms | 1,000 ms | ok |
+| `reference-edit` | 148.6 / 146.8 ms | 155.5 / 185.5 ms | | 600 ms | ok |
+| `preview-edit` | 40.9 / 39.9 ms | 46.9 / 58.9 ms | | 80 ms | ok |
+| `watch-edit` (M1 exit check) | 19.7 / 19.3 ms | 24.3 / 21.4 ms | | 80 ms | ok |
+| `watch-paint` | 26.2 / 25.3 ms | 29.5 / 28.2 ms | | 80 ms | ok |
+| `watch-image` | 12.4 / 12.3 ms | 12.9 / 13.2 ms | | 80 ms | ok |
+| `check-edit` | 50.2 / 49.1 ms | 52.3 / 54.5 ms | | | reported |
+| `stylesheet-edit` | 169.7 / 163.5 ms | 182.5 / 181.6 ms | 400 ms | 1,000 ms | ok |
+| three variants against one (p95) | | 1.53× / 1.20× | 1.3× | 2× | over the target in run 1, within the limit |
+| typing, 40 characters, edit to pages | 45.5 / 49.0 ms | 66.2 / 55.1 ms (max 71.1 / 56.7) | | 80 ms | ok |
+
+The typing session pauses 100 ms between keystrokes, and on this machine an
+edit after a pause takes 10–15 ms longer than the same edit back to back,
+with the same instruction count: the machine's caches or clock go cold
+while it idles. Its figures carry that.

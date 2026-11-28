@@ -487,6 +487,8 @@ impl World {
                 .set_fonts(&mut self.db)
                 .with_durability(Durability::MEDIUM)
                 .to(fonts);
+            // Runs keyed by the old faces would only hold their files.
+            self.db.font_runs = Arc::default();
         }
     }
 
@@ -532,6 +534,7 @@ impl World {
             // No other handle is left, and every query that read a face
             // re-runs.
             self.db.system_faces = Arc::default();
+            self.db.font_runs = Arc::default();
         }
     }
 
@@ -1263,6 +1266,8 @@ pub(crate) struct Database {
     /// Shared by every handle of the world, and replaced when the system
     /// fonts are.
     system_faces: Arc<folio_core::fonts::SystemFaces>,
+    /// Shared by every handle of the world.
+    font_runs: Arc<folio_core::fonts::RunCache>,
 }
 
 impl Database {
@@ -1291,6 +1296,7 @@ impl Database {
             layout: Arc::default(),
             pages: Arc::default(),
             system_faces: Arc::default(),
+            font_runs: Arc::default(),
         }
     }
 }
@@ -1314,5 +1320,9 @@ impl folio_core::db::Db for Database {
 
     fn system_faces(&self) -> &folio_core::fonts::SystemFaces {
         &self.system_faces
+    }
+
+    fn font_runs(&self) -> &folio_core::fonts::RunCache {
+        &self.font_runs
     }
 }

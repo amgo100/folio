@@ -437,3 +437,79 @@ fn a_forced_strict_mode_checks_for_leaks() {
     world.set_formatting_mode(FormattingMode::Strict, false);
     assert!(folio::checks_leaks_by_default(&world));
 }
+
+/// Strict mode's error at an override in content comes with the quick fix
+/// that moves it into the overrides sheet; making its edits leaves the
+/// file strict-clean.
+#[test]
+fn strict_errors_have_a_quick_fix() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[("main.fol", "#figure(placement: top)[A] <fig:a>\n")],
+    );
+    let mut diagnostics: Vec<folio::Diagnostic> = folio::check(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("strict-mode"))
+        .collect();
+    assert_eq!(diagnostics.len(), 1);
+    folio::promote::add_fixes(&world, &mut diagnostics);
+    let fix = &diagnostics[0].fixes[0];
+    assert_eq!(fix.title, "Move to an id rule in the overrides sheet");
+    // Make the edits, by file.
+    for path in ["main.fol", "styles/overrides.fsty"] {
+        let id = world.id(path).unwrap();
+        let text = world.source(path).unwrap().text().to_owned();
+        let mut edits = folio_syntax::fmt::Edits::new();
+        for edit in &fix.edits {
+            if let folio_syntax::DiagSpanKind::Range { id: file, range } = edit.span.get()
+                && file == id
+            {
+                edits.replace(range, edit.replacement.clone());
+            }
+        }
+        world.set_source(path, &edits.apply(&text)).unwrap();
+    }
+    assert!(coded(&world).is_empty(), "{:?}", coded(&world));
+    assert_eq!(
+        world.source("styles/overrides.fsty").unwrap().text(),
+        "#{fig:a} {\n  placement: top;\n}\n"
+    );
+}
+
+/// When the element has a class, strict mode's error also offers to move
+/// the override into a rule for that class.
+#[test]
+fn a_class_quick_fix_when_the_element_has_a_class() {
+    let world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "#figure(class: \"wide\", placement: top)[A] <fig:a>\n",
+        )],
+    );
+    let mut diagnostics: Vec<folio::Diagnostic> = folio::check(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("strict-mode"))
+        .collect();
+    folio::promote::add_fixes(&world, &mut diagnostics);
+    let titles: Vec<&str> = diagnostics[0]
+        .fixes
+        .iter()
+        .map(|f| f.title.as_str())
+        .collect();
+    assert_eq!(
+        titles,
+        [
+            "Move to an id rule in the overrides sheet",
+            "Move to a rule for class `wide`"
+        ]
+    );
+}

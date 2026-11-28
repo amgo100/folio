@@ -404,6 +404,63 @@ fn overrides_are_listed() {
     client.shut_down();
 }
 
+/// At a local override, the server offers to move it into an id rule of
+/// the overrides sheet (SPEC §5.4): edits of the content file and the
+/// sheet.
+#[test]
+fn a_code_action_promotes_an_override() {
+    let manifest = format!(
+        "{}styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n",
+        manifest(folio::VERSION)
+    );
+    let main = "#figure(placement: top)[A] <fig:a>\n";
+    let dir = project(&manifest, main);
+    fs::create_dir_all(dir.path().join("styles")).unwrap();
+    fs::write(dir.path().join("styles/main.fsty"), "").unwrap();
+    fs::write(dir.path().join("styles/overrides.fsty"), "").unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let sheet_uri = uri(&dir.path().join("styles/overrides.fsty"));
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    let response = client.request(
+        "textDocument/codeAction",
+        json!({
+            "textDocument": { "uri": main_uri },
+            "range": { "start": { "line": 0, "character": 10 }, "end": { "line": 0, "character": 10 } },
+            "context": { "diagnostics": [] },
+        }),
+    );
+    let actions = response.response_result.expect("an answer");
+    assert_eq!(
+        actions[0]["title"],
+        "Move to an id rule in the overrides sheet"
+    );
+    assert_eq!(actions[0]["kind"], "refactor.rewrite");
+    let changes = &actions[0]["edit"]["changes"];
+    assert_eq!(
+        changes[&main_uri],
+        json!([{
+            "range": { "start": { "line": 0, "character": 7 }, "end": { "line": 0, "character": 23 } },
+            "newText": "",
+        }])
+    );
+    assert_eq!(
+        changes[&sheet_uri][0]["newText"],
+        "#{fig:a} {\n  placement: top;\n}\n"
+    );
+    // Elsewhere, nothing.
+    let response = client.request(
+        "textDocument/codeAction",
+        json!({
+            "textDocument": { "uri": main_uri },
+            "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 0 } },
+            "context": { "diagnostics": [] },
+        }),
+    );
+    assert_eq!(response.response_result.unwrap(), json!([]));
+    client.shut_down();
+}
+
 /// A gate that holds the first query to run after it is armed until an
 /// edit asks the running queries to stop.
 #[derive(Default)]

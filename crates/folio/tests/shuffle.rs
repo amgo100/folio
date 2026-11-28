@@ -118,6 +118,94 @@ fn a_body_reorders_its_elements() {
     assert_eq!(text(&w, None), "Three Two F.");
 }
 
+/// Content for some variants that holds blocks travels with the item
+/// before it, or with the first item when it comes first, and does not
+/// change the order of the items (SPEC §6.4, D-424-1).
+#[test]
+fn content_for_some_variants_travels_with_its_item() {
+    let items = |note: &str, lead: &str| {
+        format!("#shuffle(seed: \"A\")[\n{lead}= One\n\n{note}= Two\n\n= Three\n\n= Four\n]\n")
+    };
+    let note = "#in-variant(\"markscheme\")[Note one.\n\nMore.]\n\n";
+    let w = world(GROUPED, &items("", ""));
+    assert_eq!(text(&w, None), "Four Two Three One");
+    // After One, it moves with One.
+    let w = world(GROUPED, &items(note, ""));
+    assert_eq!(text(&w, None), "Four Two Three One Note one. More.");
+    assert_eq!(
+        paragraphs(&w, "markscheme"),
+        [
+            "1. Four",
+            "2. Two",
+            "3. Three",
+            "4. One",
+            "Note one.",
+            "More."
+        ]
+    );
+    assert_eq!(
+        paragraphs(&w, "exam"),
+        ["1. Four", "2. Two", "3. Three", "4. One"]
+    );
+    // Before every item, it moves with the first.
+    let w = world(GROUPED, &items("", note));
+    assert_eq!(text(&w, None), "Four Two Three Note one. More. One");
+    // Two in a row, `#except-variant` too, stay together after their item.
+    let notes =
+        "#in-variant(\"markscheme\")[A.\n\nB.]\n\n#except-variant(\"markscheme\")[C.\n\nD.]\n\n";
+    let w = world(GROUPED, &items(notes, ""));
+    assert_eq!(text(&w, None), "Four Two Three One A. B. C. D.");
+    // A note of one paragraph is inline, and moves with its item too, in
+    // both variants' numbering.
+    let w = world(
+        GROUPED,
+        &items("#in-variant(\"markscheme\")[Accept 3 m.]\n\n", ""),
+    );
+    assert_eq!(
+        paragraphs(&w, "markscheme"),
+        ["1. Four", "2. Two", "3. Three", "4. One", "Accept 3 m."]
+    );
+    assert_eq!(
+        paragraphs(&w, "exam"),
+        ["1. Four", "2. Two", "3. Three", "4. One"]
+    );
+    // A leading note moves with the first item in every variant.
+    let w = world(
+        GROUPED,
+        &items("", "#in-variant(\"markscheme\")[Accept 3 m.]\n\n"),
+    );
+    assert_eq!(
+        paragraphs(&w, "markscheme"),
+        ["1. Four", "2. Two", "3. Three", "Accept 3 m.", "4. One"]
+    );
+    assert_eq!(
+        paragraphs(&w, "exam"),
+        ["1. Four", "2. Two", "3. Three", "4. One"]
+    );
+    // Text between an item and its note belongs to the item, and moves
+    // with it.
+    let w = world(
+        GROUPED,
+        &items(&format!("Show your working.\n\n{note}"), ""),
+    );
+    assert_eq!(
+        text(&w, None),
+        "Four Two Three One Show your working. Note one. More."
+    );
+    // A body of notes alone has no items, and keeps its order.
+    let w = world(
+        GROUPED,
+        "#shuffle(seed: \"A\")[\n#in-variant(\"markscheme\")[A.]\n\n#except-variant(\"markscheme\")[B.]\n]\n",
+    );
+    assert_eq!(text(&w, None), "A. B.");
+    // Inline content for some variants stays with the text around it.
+    let w = world(
+        GROUPED,
+        &items("Read #in-variant(\"markscheme\")[this].\n\n", ""),
+    );
+    assert_eq!(text(&w, None), "Four Read this. Two Three One");
+}
+
 /// SPEC §6.4: questions shuffled with one seed are numbered in printed
 /// order, and the exam and its mark scheme, which share the seed, agree.
 #[test]

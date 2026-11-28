@@ -10,9 +10,11 @@ mod out;
 mod build;
 mod check;
 mod fmt;
+mod fonts;
 mod lsp;
 mod new;
 mod project;
+mod promote;
 mod query;
 mod toolchain;
 mod watch;
@@ -57,8 +59,8 @@ enum Command {
     Check(CheckArgs),
     /// Format the project's `.fol` and `.fsty` files canonically
     Fmt(FmtArgs),
-    /// Move a local override into a stylesheet (not yet supported)
-    Promote(Later),
+    /// Move a local override into a stylesheet
+    Promote(promote::PromoteArgs),
     /// Print the elements a selector matches, with their fields and
     /// numbers, as JSON
     Query(query::QueryArgs),
@@ -68,6 +70,8 @@ enum Command {
     Lsp(lsp::LspArgs),
     /// Manage the compiler versions that projects pin
     Toolchain(toolchain::ToolchainArgs),
+    /// Lock the fonts a project uses (`folio fonts lock`)
+    Fonts(fonts::FontsArgs),
 }
 
 impl Command {
@@ -80,10 +84,11 @@ impl Command {
             | Self::Fmt(_)
             | Self::Lsp(_)
             | Self::Toolchain(_)
+            | Self::Fonts(_)
             | Self::New(_)
+            | Self::Promote(_)
             | Self::Query(_) => return None,
             Self::Present(_) => "present",
-            Self::Promote(_) => "promote",
             Self::Components(_) => "components",
         })
     }
@@ -322,10 +327,12 @@ pub(crate) fn run() -> ExitCode {
         ),
         Command::Watch(args) => watch::watch(&args),
         Command::Fmt(args) => fmt::fmt(&args),
+        Command::Promote(args) => promote::promote_command(&args),
         Command::Query(args) => query::query(&args),
         Command::New(args) => new::new(&args),
         Command::Lsp(args) => lsp::lsp(&args),
         Command::Toolchain(args) => toolchain::toolchain(&args),
+        Command::Fonts(args) => fonts::fonts(&args),
         _ => unreachable!("every other command is rejected above"),
     }
 }

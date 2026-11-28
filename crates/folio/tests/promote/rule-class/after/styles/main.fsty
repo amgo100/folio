@@ -1,0 +1,3 @@
+.plain strong {
+  font-weight: 400;
+}

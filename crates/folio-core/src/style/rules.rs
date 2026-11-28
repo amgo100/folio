@@ -290,7 +290,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             .node
             .cast::<ast::StyleRule<'_>>()
             .expect("a style rule");
-        let values = Values::new(cx.values, pending.file.clone());
+        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
         cx.applies.set(pending.applies);
         *cx.own.borrow_mut() = pending.component.clone();
         let compiled = cx.compile_rule(
@@ -315,7 +315,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             .node
             .cast::<ast::RenderBlock<'_>>()
             .expect("a render block");
-        let values = Values::new(cx.values, pending.file.clone());
+        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
         cx.applies.set(pending.applies);
         *cx.own.borrow_mut() = pending.component.clone();
         let compiled = cx.compile_template(
@@ -1111,14 +1111,7 @@ impl<'a> Compiler<'a> {
                         "first" => out.pseudos.push(Pseudo::First),
                         "last" => out.pseudos.push(Pseudo::Last),
                         "nth" => out.pseudos.push(Pseudo::Nth(position("nth")?)),
-                        "nth-col" => {
-                            out.pseudos.push(Pseudo::NthCol(position("nth-col")?));
-                            self.warn(
-                                span,
-                                "`:nth-col(n)` styles table cells, and there are no tables yet; \
-                                 the rule matches nothing",
-                            );
-                        }
+                        "nth-col" => out.pseudos.push(Pseudo::NthCol(position("nth-col")?)),
                         "has" => {
                             let Some(inner) = pseudo.has() else {
                                 self.error(

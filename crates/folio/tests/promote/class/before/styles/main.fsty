@@ -1,0 +1,3 @@
+.wide {
+  space-before: 1pt;
+}

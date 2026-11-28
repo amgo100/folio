@@ -152,7 +152,7 @@ fn project_pin(root: Option<&Path>) -> Result<Version, String> {
 
 /// Hands the command line (`args`, without the program name) to the
 /// compiler version that a project's manifest pins, when the command builds,
-/// checks, formats, queries or watches a project, the pin is another version, it is
+/// checks, formats, queries, locks the fonts of or watches a project, the pin is another version, it is
 /// installed, and `--compiler current` was not given. Returns the exit
 /// status of the pinned version, or `None` when this version runs the
 /// command. A pinned version without `folio watch`, `folio query` or
@@ -167,7 +167,7 @@ fn project_pin(root: Option<&Path>) -> Result<Version, String> {
 pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     if !matches!(
         args.first()?.to_str()?,
-        "build" | "check" | "fmt" | "query" | "watch"
+        "build" | "check" | "fmt" | "fonts" | "promote" | "query" | "watch"
     ) {
         return None;
     }
@@ -277,6 +277,8 @@ enum Feature {
     Query,
     /// `folio check --report overrides`.
     ReportOverrides,
+    /// `folio fonts lock`.
+    FontsLock,
 }
 
 impl Feature {
@@ -286,6 +288,7 @@ impl Feature {
         match args.first()?.to_str()? {
             "watch" => Some(Self::Watch),
             "query" => Some(Self::Query),
+            "fonts" => Some(Self::FontsLock),
             "check" if asks_for_report(&args[1..]) => Some(Self::ReportOverrides),
             _ => None,
         }
@@ -297,6 +300,7 @@ impl Feature {
             Self::Watch => "watch",
             Self::Query => "query",
             Self::ReportOverrides => "check --report overrides",
+            Self::FontsLock => "fonts lock",
         }
     }
 
@@ -306,6 +310,7 @@ impl Feature {
             Self::Watch => "watch",
             Self::Query => "query <selector>",
             Self::ReportOverrides => "check --report overrides",
+            Self::FontsLock => "fonts lock",
         }
     }
 
@@ -315,6 +320,7 @@ impl Feature {
             Self::Watch => "previews and writes the outputs",
             Self::Query => "queries the project",
             Self::ReportOverrides => "checks the project and lists its overrides",
+            Self::FontsLock => "locks the fonts the project uses",
         }
     }
 
@@ -324,6 +330,7 @@ impl Feature {
             Self::Watch => "they",
             Self::Query => "the numbers",
             Self::ReportOverrides => "the diagnostics",
+            Self::FontsLock => "the faces it locks",
         }
     }
 
@@ -345,6 +352,7 @@ impl Feature {
                 .map(|a| a.as_ref())
                 .to_vec(),
             Self::Query => ["query", "x", "--help"].map(|a| a.as_ref()).to_vec(),
+            Self::FontsLock => ["fonts", "lock", "--help"].map(|a| a.as_ref()).to_vec(),
             Self::ReportOverrides => {
                 missing = missing_dir();
                 vec![
@@ -357,7 +365,7 @@ impl Feature {
             }
         };
         let has = |status: std::process::ExitStatus| match self {
-            Self::Watch | Self::Query => status.success(),
+            Self::Watch | Self::Query | Self::FontsLock => status.success(),
             // Status 1: no project there, so the flag was taken. A version
             // without it says so with status 2; anything else is no
             // answer that it has it.
@@ -602,6 +610,7 @@ mod tests {
         let of = |args: &[&str]| Feature::of(&args.iter().map(OsString::from).collect::<Vec<_>>());
         assert_eq!(of(&["watch"]), Some(Feature::Watch));
         assert_eq!(of(&["query", "question"]), Some(Feature::Query));
+        assert_eq!(of(&["fonts", "lock"]), Some(Feature::FontsLock));
         assert_eq!(
             of(&["check", "--report", "overrides"]),
             Some(Feature::ReportOverrides)
