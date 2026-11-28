@@ -239,6 +239,23 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             ])
             .positional(["target", "field"])
             .build(),
+        // Citations and bibliographies (SPEC §4.5, D-61-2, D-61-4):
+        // `#cite(<key>)` cites an entry of the bibliography files that
+        // `#bibliography("refs.bib")` names, and where it stands prints the
+        // entries the variant cites, in the style `citation-style` names.
+        // `sources` holds the files' paths in the project, resolved against
+        // the file the call is written in.
+        element("cite", ElementKind::Inline, true)
+            .fields([FieldDecl::required(name("key"), FieldType::Ref)])
+            .positional(["key"])
+            .build(),
+        element("bibliography", Block, true)
+            .fields([FieldDecl::required(
+                name("sources"),
+                FieldType::Array(Box::new(FieldType::Str)),
+            )])
+            .positional(["sources"])
+            .build(),
     ]
 });
 

@@ -69,6 +69,7 @@
 //! the group's common tree ([`crate::variants::common`]), counted by the
 //! same walk without reporting anything ([`count_common`]).
 
+pub mod cite;
 mod numbering;
 pub mod page_refs;
 pub mod query;
@@ -84,6 +85,7 @@ use folio_component::{
 use folio_syntax::Span;
 use folio_text::Lang;
 
+pub use self::cite::{BibEntry, Bibliography, Citation};
 pub use self::numbering::Pattern;
 pub use self::page_refs::PageNumbers;
 pub use self::query::{Entry, Query, QueryResult};
@@ -225,6 +227,10 @@ pub struct Resolution {
     /// The footnotes left out (SPEC §7.8, D-350-1): empty as written, or in
     /// a reference's supplement. They have no number, marker or note.
     pub left_out: EcoVec<Location>,
+    /// The citations (SPEC §4.5), in document order.
+    pub citations: EcoVec<Citation>,
+    /// The bibliographies, in document order.
+    pub bibliographies: EcoVec<Bibliography>,
     index: Index,
 }
 
@@ -255,6 +261,8 @@ struct Index {
     references: HashMap<Location, usize>,
     queries: HashMap<Location, usize>,
     left_out: HashSet<Location>,
+    citations: HashMap<Location, usize>,
+    bibliographies: HashMap<Location, usize>,
 }
 
 impl PartialEq for Resolution {
@@ -269,6 +277,8 @@ impl PartialEq for Resolution {
             && self.footnotes_per_page == other.footnotes_per_page
             && self.queries == other.queries
             && self.left_out == other.left_out
+            && self.citations == other.citations
+            && self.bibliographies == other.bibliographies
     }
 }
 
@@ -285,6 +295,8 @@ impl Hash for Resolution {
         self.footnotes_per_page.hash(state);
         self.queries.hash(state);
         self.left_out.hash(state);
+        self.citations.hash(state);
+        self.bibliographies.hash(state);
     }
 }
 
@@ -320,6 +332,16 @@ impl Resolution {
     /// figure list.
     pub fn query(&self, location: Location) -> Option<&Query> {
         Some(&self.queries[*self.index.queries.get(&location)?])
+    }
+
+    /// The citation that a `cite` element instance is.
+    pub fn citation(&self, location: Location) -> Option<&Citation> {
+        Some(&self.citations[*self.index.citations.get(&location)?])
+    }
+
+    /// The bibliography that a `bibliography` element instance is.
+    pub fn bibliography(&self, location: Location) -> Option<&Bibliography> {
+        Some(&self.bibliographies[*self.index.bibliographies.get(&location)?])
     }
 
     /// The reference that a `ref` element instance is.
@@ -469,6 +491,12 @@ impl Resolution {
             index.queries.entry(q.location).or_insert(i);
         }
         index.left_out = self.left_out.iter().copied().collect();
+        for (i, c) in self.citations.iter().enumerate() {
+            index.citations.entry(c.location).or_insert(i);
+        }
+        for (i, b) in self.bibliographies.iter().enumerate() {
+            index.bibliographies.entry(b.location).or_insert(i);
+        }
         self.index = index;
     }
 }
@@ -488,7 +516,8 @@ pub fn resolve_tree(db: &dyn Db, build: Build<'_>, styled: &Styled) -> Resolutio
     // Numbers and labels are looked up as references resolve.
     walk.out.reindex();
     walk.references();
-    // Titles show the references' text.
+    walk.citations(&styled.root.style);
+    // Titles show the references' and citations' text.
     walk.out.reindex();
     walk.queries(root, &styled.root);
     let mut out = walk.out;
@@ -728,6 +757,9 @@ struct Walk<'a> {
     reported: HashSet<EcoString>,
     out: Resolution,
     refs: Vec<PendingRef>,
+    /// The citations and bibliographies, set once the tree is walked.
+    cites: Vec<cite::PendingCite>,
+    bibs: Vec<cite::PendingBib>,
     /// The style of each target, for its `ref-format`.
     styles: HashMap<Location, ComputedStyle>,
     /// The pattern each labelled element instance was numbered with, where
@@ -864,6 +896,8 @@ impl<'a> Walk<'a> {
             reported: HashSet::new(),
             out: Resolution::default(),
             refs: Vec::new(),
+            cites: Vec::new(),
+            bibs: Vec::new(),
             styles: HashMap::new(),
             patterns: HashMap::new(),
             shared: None,
@@ -996,11 +1030,13 @@ impl Walk<'_> {
         let counters = self.counters.clone();
         let lists = self.lists.clone();
         let seen = self.seen.clone();
-        let (labels, footnotes, refs, queries) = (
+        let (labels, footnotes, refs, queries, cites, bibs) = (
             self.out.labels.len(),
             self.out.footnotes.len(),
             self.refs.len(),
             self.pending_queries.len(),
+            self.cites.len(),
+            self.bibs.len(),
         );
         let measuring = std::mem::replace(&mut self.measuring, true);
         // The space's own element was counted where it stands; only what
@@ -1042,6 +1078,12 @@ impl Walk<'_> {
         self.pending_queries.truncate(queries);
         for r in &mut self.refs[refs..] {
             r.quiet = true;
+        }
+        for c in &mut self.cites[cites..] {
+            c.quiet = true;
+        }
+        for b in &mut self.bibs[bibs..] {
+            b.quiet = true;
         }
         self.counters = counters;
         self.lists = lists;
@@ -1178,6 +1220,8 @@ impl Walk<'_> {
 
         self.query(element, style);
 
+        self.cite(element);
+
         if is_builtin(&element.name, "ref")
             && let Some(Value::Label(label)) = element.field("target")
         {
@@ -1294,8 +1338,16 @@ impl Walk<'_> {
             let result = match &q.kind {
                 query::Kind::List { drop_stop } => {
                     let resolution = &self.out;
-                    // A reference in a title shows the text Resolve gave it.
+                    // A reference or citation in a title shows the text
+                    // Resolve gave it.
                     let text = |element: &Element| {
+                        if is_builtin(&element.name, "cite") {
+                            return Some(
+                                resolution
+                                    .citation(element.location)
+                                    .map_or(UNRESOLVED.into(), |c| c.text.clone()),
+                            );
+                        }
                         is_builtin(&element.name, "ref").then(|| {
                             resolution
                                 .reference(element.location)
@@ -1894,6 +1946,61 @@ impl Walk<'_> {
             }
             _ => self.default_lang.clone(),
         }
+    }
+
+    /// Takes a `cite` or `bibliography` element, to set once the whole
+    /// tree is walked.
+    fn cite(&mut self, element: &Element) {
+        if self.quiet {
+            return;
+        }
+        if is_builtin(&element.name, "cite")
+            && let Some(Value::Label(key)) = element.field("key")
+        {
+            self.cites.push(cite::PendingCite {
+                location: element.location,
+                key: key.clone(),
+                span: element.span,
+                quiet: self.measuring,
+            });
+        } else if is_builtin(&element.name, "bibliography") {
+            let sources = match element.field("sources") {
+                Some(Value::Array(items)) => items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Value::Str(path) => Some(path.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
+            self.bibs.push(cite::PendingBib {
+                location: element.location,
+                sources,
+                span: element.span,
+                quiet: self.measuring,
+            });
+        }
+    }
+
+    /// Sets the citations and bibliographies, in the style and language of
+    /// the document.
+    fn citations(&mut self, root: &ComputedStyle) {
+        let style = match root.value(self.props, self.props.builtin("citation-style")) {
+            Some(StyleValue::Str(name)) => Some(name.clone()),
+            _ => None,
+        };
+        let lang = self.lang(root);
+        let (citations, bibliographies) = cite::resolve(
+            self.db,
+            self.build,
+            style.as_deref(),
+            &lang,
+            &self.cites,
+            &self.bibs,
+        );
+        self.out.citations = citations;
+        self.out.bibliographies = bibliographies;
     }
 
     /// What the walk needs of an element's schema.

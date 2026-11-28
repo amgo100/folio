@@ -16,6 +16,15 @@ ignore = [
     # gives SVG drawings no fonts. Drop both when krilla allows it: #294.
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser, unused text path of krilla-svg (#294)" },
     { id = "RUSTSEC-2026-0206", reason = "rustybuzz, unused text path of krilla-svg (#294)" },
+    # D-61-1 = A: hayagriva, which sets citations and bibliographies (SPEC
+    # §4.5), needs these whatever its features. Folio reads BibTeX and
+    # CSL-JSON, never hayagriva's YAML, and uses only its bundled style
+    # archive, never a user's CSL file, so no untrusted XML reaches
+    # quick-xml. Drop them when hayagriva allows it: #516.
+    { id = "RUSTSEC-2024-0436", reason = "paste, unmaintained proc-macro of hayagriva (#516)" },
+    { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml, hayagriva's YAML format, never read (#516)" },
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml, parses CSL XML, which Folio never reads (#516)" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml, parses CSL XML, which Folio never reads (#516)" },
 ]
 
 [licenses]
@@ -49,6 +58,9 @@ unused-allowed-license = "allow"
 exceptions = [
     { name = "libfuzzer-sys", allow = ["NCSA"] },
     { name = "notify", allow = ["CC0-1.0"] },
+    # D-61-5 = B: hayagriva's Roman numerals, "0BSD OR CC0-1.0"; Folio
+    # takes it under 0BSD (#61).
+    { name = "roman-numerals-rs", allow = ["0BSD"] },
 ]
 
 [licenses.private]

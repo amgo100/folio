@@ -1,0 +1,14 @@
+#doc(title: [Fields and motion: further reading], subject: "Year 13 physics")
+
+= Further reading
+
+Newton's laws of motion and his law of gravitation were first set out together in the _Principia_ #cite(<newton1687>). Two centuries later, Maxwell showed that light is an electromagnetic wave #cite(<maxwell1865>), and Einstein's 1905 paper reconciled mechanics with electromagnetism #cite(<einstein1905>).
+
+For a modern treatment of both, the second volume of the Feynman lectures #cite(<feynman1964>) is still the best place to start; return to Newton #cite(<newton1687>) once you have.
+
+#let books = bib("refs.bib").filter(e => e.type == "book")
+The reading list holds #books.len() books, the oldest from #books.at(0).year.
+
+= References
+
+#bibliography("refs.bib")
