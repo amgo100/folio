@@ -433,3 +433,125 @@ fn a_label_in_two_selectors_of_a_list_is_listed_twice() {
     subjects.sort();
     assert_eq!(subjects, ["#{fig:a}", "#{fig:a} > caption"]);
 }
+
+/// An id rule in an `@variant` or `@target` block of the overrides sheet
+/// is listed with that block's scope.
+#[test]
+fn id_rules_keep_their_block_scope() {
+    let sheet =
+        "@variant markscheme {\n  #{fig:a} { indent: 0pt; }\n}\n#{fig:a} { space-after: 2pt; }\n";
+    let world = world(
+        "#figure[][A] <fig:a>\n",
+        &[("styles/overrides.fsty", sheet)],
+    );
+    let mut rows: Vec<_> = folio::overrides(&world, builds())
+        .unwrap()
+        .iter()
+        .filter(|o| o.form == OverrideForm::IdRule)
+        .map(|o| {
+            (
+                o.properties[0].to_string(),
+                o.scope.as_ref().map(ToString::to_string),
+            )
+        })
+        .collect();
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("indent".to_string(), Some("variant markscheme".to_string())),
+            ("space-after".to_string(), None),
+        ]
+    );
+}
+
+/// A selector with a syntax error is left out of the rule, so it does not
+/// shift the text listed for the selectors after it.
+#[test]
+fn a_broken_selector_does_not_shift_the_text() {
+    let sheet = "#{fig:a} >, #{fig:a} > caption { indent: 0pt; }\n";
+    let world = world(
+        "#figure[][A] <fig:a>\n",
+        &[("styles/overrides.fsty", sheet)],
+    );
+    let subjects: Vec<String> = folio::overrides(&world, builds())
+        .unwrap()
+        .iter()
+        .filter(|o| o.form == OverrideForm::IdRule)
+        .map(|o| o.subject.to_string())
+        .collect();
+    assert_eq!(subjects, ["#{fig:a} > caption"]);
+}
+
+/// A universal field of `styled` that is not a property, such as `class`,
+/// is refused with the message any element gives.
+#[test]
+fn scoped_universal_fields_of_styled() {
+    let found = diagnostics(&world("#styled(class@markscheme: \"x\")[Text]\n", &[]));
+    assert!(
+        found.iter().any(|(s, _, m)| s == "error"
+            && m == "field `class` of `styled` cannot be limited to a variant or target"),
+        "{found:?}"
+    );
+}
+
+/// Each selector of an id rule is listed with its own text: one with an
+/// unknown name (a warning; the rule matches nothing) and the one after it.
+#[test]
+fn each_selector_has_its_own_text() {
+    let sheet = "#{fig:a} > nosuch, #{fig:a} > caption { indent: 0pt; }\n";
+    let world = world(
+        "#figure[][A] <fig:a>\n",
+        &[("styles/overrides.fsty", sheet)],
+    );
+    let subjects: Vec<String> = folio::overrides(&world, builds())
+        .unwrap()
+        .iter()
+        .filter(|o| o.form == OverrideForm::IdRule)
+        .map(|o| o.subject.to_string())
+        .collect();
+    assert_eq!(subjects, ["#{fig:a} > nosuch", "#{fig:a} > caption"]);
+}
+
+/// In a long-lived world, a panic while listing the overrides is
+/// `Failed::Internal` with the `internal-error` diagnostic, as for the
+/// stage functions (D-492-1); once the bug is gone they are listed.
+#[test]
+fn a_panic_while_listing_is_an_internal_error() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let armed = Arc::new(AtomicBool::new(false));
+    let hook = armed.clone();
+    let mut world = World::builder()
+        .long_lived(true)
+        .on_event(move |event| {
+            if let folio::Event::Execute { query } = event
+                && query == "local_overrides"
+                && hook.load(Ordering::SeqCst)
+            {
+                panic!("injected into `local_overrides`");
+            }
+        })
+        .build(MANIFEST, None)
+        .unwrap();
+    world
+        .set_source("main.fol", "#figure(override: (space-before: 2pt))[]\n")
+        .unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    world.set_source("styles/overrides.fsty", "").unwrap();
+    armed.store(true, Ordering::SeqCst);
+    match folio::overrides(&world, builds()) {
+        Err(folio::Failed::Internal(error)) => {
+            assert_eq!(error.code.as_deref(), Some("internal-error"));
+            assert!(
+                error.message.ends_with("injected into `local_overrides`"),
+                "{}",
+                error.message
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    armed.store(false, Ordering::SeqCst);
+    assert_eq!(folio::overrides(&world, builds()).unwrap().len(), 1);
+}

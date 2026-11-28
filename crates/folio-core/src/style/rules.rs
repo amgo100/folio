@@ -73,6 +73,8 @@ pub struct Rule {
     pub declarations: EcoVec<Decl>,
     /// The rule in its stylesheet.
     pub span: Span,
+    /// Its selector in its stylesheet: one of the rule's selector list.
+    pub selector_span: Span,
 }
 
 /// A declaration: a property and its value.
@@ -765,6 +767,7 @@ impl<'a> Compiler<'a> {
             if selector.to_untyped().diagnosis().errors {
                 continue;
             }
+            let selector_span = selector.to_untyped().span();
             let Some((selector, steps)) = self.selector(values, selector) else {
                 continue;
             };
@@ -777,6 +780,7 @@ impl<'a> Compiler<'a> {
                 selector,
                 declarations: declarations.clone(),
                 span,
+                selector_span,
             };
             match steps {
                 Some(steps) => out.steps.push(StepRule { rule, steps }),
