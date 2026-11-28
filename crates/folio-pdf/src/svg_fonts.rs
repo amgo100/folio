@@ -29,8 +29,7 @@ pub struct SvgFonts {
     faces: Vec<Font>,
     /// The family that generic families and unnamed text resolve to.
     family: Option<EcoString>,
-    /// What tells this set of faces apart from another: their names, as the
-    /// caller gave them.
+    /// The names of the faces, as the caller gave them.
     names: Vec<EcoString>,
     /// The database of the faces, once built.
     db: Arc<OnceLock<Arc<fontdb::Database>>>,
@@ -97,6 +96,39 @@ impl SvgFonts {
         })
     }
 
+    /// The characters of an SVG drawing's text that no face has, in the
+    /// order of their first use: text that is not drawn. Whitespace and
+    /// control characters are left out.
+    pub fn missing(&self, svg: &[u8]) -> Vec<char> {
+        let mut missing = Vec::new();
+        let Ok(tree) = usvg::Tree::from_data(svg, &self.options()) else {
+            return missing;
+        };
+        fn walk(group: &usvg::Group, out: &mut Vec<String>) {
+            for node in group.children() {
+                match node {
+                    usvg::Node::Group(inner) => walk(inner, out),
+                    usvg::Node::Text(text) => {
+                        out.extend(text.chunks().iter().map(|c| c.text().to_owned()));
+                    }
+                    _ => {}
+                }
+                node.subroots(|sub| walk(sub, out));
+            }
+        }
+        let mut texts = Vec::new();
+        walk(tree.root(), &mut texts);
+        for c in texts.iter().flat_map(|t| t.chars()) {
+            if c.is_whitespace() || c.is_control() || missing.contains(&c) {
+                continue;
+            }
+            if !self.faces.iter().any(|font| font.has_char(c)) {
+                missing.push(c);
+            }
+        }
+        missing
+    }
+
     /// The options `usvg` parses an SVG drawing with: these fonts, and
     /// images read only from `data:` URLs (SPEC §14.3).
     pub(crate) fn options(&self) -> usvg::Options<'static> {
@@ -135,6 +167,9 @@ fn has_colour_table(data: &[u8], index: u32) -> Option<bool> {
     };
     // A collection lists the offset of each face's directory.
     let start = if data.get(0..4)? == b"ttcf" {
+        if index >= u32_at(8)? {
+            return None;
+        }
         usize::try_from(u32_at(12 + 4 * usize::try_from(index).ok()?)?).ok()?
     } else {
         0
@@ -158,9 +193,11 @@ impl Debug for SvgFonts {
     }
 }
 
+/// Fonts are equal when their faces are, file bytes included, so that a
+/// font file changed under the same name is another set of fonts.
 impl PartialEq for SvgFonts {
     fn eq(&self, other: &Self) -> bool {
-        self.family == other.family && self.names == other.names
+        self.family == other.family && self.names == other.names && self.faces == other.faces
     }
 }
 
@@ -170,6 +207,7 @@ impl Hash for SvgFonts {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.family.hash(state);
         self.names.hash(state);
+        self.faces.hash(state);
     }
 }
 
@@ -209,6 +247,7 @@ mod tests {
         let mut collection = b"ttcf\0\x01\0\0\0\0\0\x01\0\0\0\x10".to_vec();
         collection.extend(face);
         assert_eq!(has_colour_table(&collection, 0), Some(true));
+        assert_eq!(has_colour_table(&collection, 1), None);
     }
 
     #[test]
@@ -232,5 +271,21 @@ mod tests {
         assert_eq!(fonts, SvgFonts::new(faces.clone(), Some("Source Serif 4")));
         assert_ne!(fonts, SvgFonts::new(faces, Some("Source Sans 3")));
         assert!(SvgFonts::none().is_empty());
+        // Text no face has is found; text a face has is not.
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                   <text y='8'>F \u{529b}</text></svg>";
+        let fonts = SvgFonts::new(
+            bundled()
+                .iter()
+                .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+                .map(|font| (font.info().postscript_name.clone(), font)),
+            Some("Source Serif 4"),
+        );
+        assert_eq!(fonts.missing(svg.as_bytes()), ['\u{529b}']);
+        assert!(
+            fonts
+                .missing(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+                .is_empty()
+        );
     }
 }

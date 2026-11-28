@@ -322,7 +322,45 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
     }
     warn_colour_svg_fonts(db, build, text);
     let families = svg_families(db, build).clone();
-    svg_fonts(db, SvgFontsKey::new(db, build.project(db), families)).clone()
+    let key = SvgFontsKey::new(db, build.project(db), families);
+    // Text no face has is not drawn: a warning at each image that has some.
+    for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
+        let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
+            continue;
+        };
+        let missing = svg_missing(db, SvgImageText::new(db, image.loaded.image.clone(), key));
+        if missing.is_empty() {
+            continue;
+        }
+        let shown: String = missing.iter().take(8).collect();
+        let more = if missing.len() > 8 { "…" } else { "" };
+        let message = eco_format!(
+            "the text of this SVG image has characters no font of the project has: {shown}{more}"
+        );
+        diag::report(
+            db,
+            Diagnostic::warning(DiagSpan::from(span(source_ref(object.span))), message)
+                .with_hint("they are not drawn; add a font that has them to the project"),
+        );
+    }
+    svg_fonts(db, key).clone()
+}
+
+/// An SVG image with text, and the fonts it is set in.
+#[salsa::interned(debug)]
+struct SvgImageText<'db> {
+    #[returns(ref)]
+    image: folio_component::Image,
+    #[returns(copy)]
+    fonts: SvgFontsKey<'db>,
+}
+
+/// The characters of an SVG image's text that none of its fonts has
+/// ([`folio_pdf::SvgFonts::missing`]), kept across revisions so that an
+/// edit elsewhere does not parse the drawing again.
+#[salsa::tracked(returns(ref))]
+fn svg_missing<'db>(db: &'db dyn Db, key: SvgImageText<'db>) -> Vec<char> {
+    svg_fonts(db, key.fonts(db)).missing(key.image(db).bytes())
 }
 
 /// The families of the document's `font`, which text in a build's SVG
@@ -441,9 +479,12 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
     }
 }
 
-/// Whether `needle` occurs in `haystack`.
+/// Whether `needle` occurs in `haystack`, ignoring ASCII case.
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+    !needle.is_empty()
+        && haystack
+            .windows(needle.len())
+            .any(|w| w.eq_ignore_ascii_case(needle))
 }
 
 /// The PDF writer's check of a build ([`folio_pdf::preflight`]), which

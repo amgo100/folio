@@ -287,6 +287,30 @@ fn text_in_svg() {
     assert!(!String::from_utf8_lossy(&long).contains("forces"));
 }
 
+/// Characters of an SVG image's text that no font of the project has are
+/// not drawn, with a warning at the image (#293).
+#[test]
+fn svg_text_no_font_has_is_reported() {
+    let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"50\">\
+               <text x=\"0\" y=\"20\">Force \u{529b}</text></svg>";
+    world.set_file("t.svg", svg.as_bytes().to_vec()).unwrap();
+    let (_, diagnostics) = compile(&world);
+    let messages: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.message.contains("SVG"))
+        .map(|d| (d.severity, d.message.to_string()))
+        .collect();
+    assert_eq!(
+        messages,
+        [(
+            Severity::Warning,
+            "the text of this SVG image has characters no font of the project has: \u{529b}"
+                .to_owned()
+        )]
+    );
+}
+
 /// A colour font is left out of SVG text, with a warning at each SVG image
 /// whose text names it (#293).
 #[test]

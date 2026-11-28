@@ -251,8 +251,8 @@ pub(crate) fn draw(
 }
 
 /// The media type of an image in SVG output and its bytes: a PDF figure
-/// as the SVG it converts to, and an SVG drawing, when there are `fonts`
-/// for its text, as `usvg` reads it, with its text as outlines in them.
+/// as the SVG it converts to, and an SVG drawing with text, when there are
+/// `fonts` for it, as `usvg` reads it, with its text as outlines in them.
 pub(crate) fn data_uri(
     image: &Image,
     fonts: Option<Arc<usvg::fontdb::Database>>,
@@ -277,13 +277,13 @@ pub(crate) fn data_uri(
         }
         ImageFormat::Svg => {
             mime = "image/svg+xml";
-            match fonts {
-                Some(fonts) => {
-                    let tree = svg_tree(image.bytes(), Some(fonts))?;
+            // Only a drawing with text is written again.
+            match fonts.and_then(|fonts| svg_tree(image.bytes(), Some(fonts))) {
+                Some(tree) if tree.has_text_nodes() => {
                     converted = tree.to_string(&usvg::WriteOptions::default());
                     converted.as_bytes()
                 }
-                None => image.bytes(),
+                _ => image.bytes(),
             }
         }
         ImageFormat::Pdf => {
