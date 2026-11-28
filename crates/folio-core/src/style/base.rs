@@ -19,6 +19,9 @@ use super::props::Properties;
 use super::rules::{Decl, DeclValue, Origin, Priority, Rule};
 use super::selector::{AttrOp, AttrTest, Combinator, Compound, NodeName, Pseudo, Selector};
 use super::value::Declared;
+use crate::component::{ComponentHost, Reason};
+use crate::db::Db;
+use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Fraction, Length};
 
 #[path = "base_rules.rs"]
@@ -28,11 +31,15 @@ mod generated;
 /// list: the source order the rules after them continue from.
 pub(super) const ITEMS: u32 = generated::ITEMS;
 
-/// The base stylesheet's compiled rules, as compiling `base.fsty` gives
-/// them, with the properties of `props`.
-pub(super) fn rules(props: &Properties) -> Vec<Rule> {
+/// The base stylesheet's compiled rules, as compiling `base.fsty` with
+/// `host` gives them, with the properties of `props`. A name that is not a
+/// built-in element resolves through the components in use first, as in
+/// any project stylesheet, and only then names a part.
+pub(super) fn rules(db: &dyn Db, props: &Properties, host: Option<&ComponentHost>) -> Vec<Rule> {
     let mut builder = Builder {
+        db,
         props,
+        host,
         out: Vec::new(),
     };
     generated::rules(&mut builder);
@@ -41,14 +48,30 @@ pub(super) fn rules(props: &Properties) -> Vec<Rule> {
 
 /// What the generated code builds rules with.
 pub(super) struct Builder<'a> {
+    db: &'a dyn Db,
     props: &'a Properties,
+    host: Option<&'a ComponentHost>,
     out: Vec<Rule>,
 }
 
 impl Builder<'_> {
     /// A rule of source order `order`, with its declarations as property
     /// names and values.
-    pub(super) fn rule(&mut self, order: u32, selector: Selector, decls: Vec<(&str, Declared)>) {
+    pub(super) fn rule(
+        &mut self,
+        order: u32,
+        mut selector: Selector,
+        decls: Vec<(&str, Declared)>,
+    ) {
+        if let Some(host) = self.host {
+            let mut ignored = false;
+            for (_, compound) in selector.steps.make_mut() {
+                ignored |= !self.resolve(host, compound);
+            }
+            if ignored {
+                return;
+            }
+        }
         let declarations = decls
             .into_iter()
             .map(|(name, value)| Decl {
@@ -68,6 +91,45 @@ impl Builder<'_> {
             span: Span::detached(),
             selector_span: Span::detached(),
         });
+    }
+}
+
+impl Builder<'_> {
+    /// Resolves the part names of a compound through the components in
+    /// use, as compiling the sheet does: a component's element of that name
+    /// is the element; an ambiguous or unusable one ignores the rule, with
+    /// a warning. Answers whether the rule stays.
+    fn resolve(&self, host: &ComponentHost, compound: &mut Compound) -> bool {
+        let mut keep = true;
+        if let Some(NodeName::Part(name)) = &compound.name {
+            match host.element(&QualifiedName::unqualified(name.clone())) {
+                Ok(resolved) => {
+                    compound.name = Some(NodeName::Element(QualifiedName::qualified(
+                        resolved.component.manifest.namespace(),
+                        name.clone(),
+                    )));
+                }
+                Err(error) if error.reason != Reason::Unknown => {
+                    diag::report(
+                        self.db,
+                        Diagnostic::warning(
+                            Span::detached(),
+                            ecow::eco_format!(
+                                "{error} (in the base stylesheet); the rule is ignored"
+                            ),
+                        ),
+                    );
+                    keep = false;
+                }
+                Err(_) => {}
+            }
+        }
+        for pseudo in compound.pseudos.make_mut() {
+            if let Pseudo::Has(inner) = pseudo {
+                keep &= self.resolve(host, inner);
+            }
+        }
+        keep
     }
 }
 
@@ -154,9 +216,10 @@ fn name_of(text: &str) -> Name {
 }
 
 /// The Rust code of `base_rules.rs` for rules, in their order: what
-/// [`rules`] builds them from. A rule needs a value this cannot write yet
-/// (a colour, say) is written as a call of `unsupported`, which does not
-/// compile, so the test that writes the file shows it.
+/// [`rules`] builds them from. A rule that needs a value this cannot write
+/// yet (a colour, say) is written as a call of `unsupported`, which does
+/// not compile; the test that writes the file refuses to write such code,
+/// so the generator is extended first.
 pub fn rust_of_rules(rules: &[Rule], props: &Properties) -> String {
     let items = rules.iter().map(|r| r.priority.order).max().unwrap_or(0);
     let mut out = String::new();

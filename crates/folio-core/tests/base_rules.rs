@@ -28,7 +28,14 @@ fn base_rules_are_compiled_from_base_fsty() {
     let code = rust_of_rules(rules, &props);
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/style/base_rules.rs");
     if std::env::var_os("FOLIO_BLESS").is_some() {
+        // Code that does not compile would stop this test from building.
+        assert!(
+            !code.contains("unsupported("),
+            "base.fsty holds a value `rust_of_rules` cannot write yet:\n{code}"
+        );
         std::fs::write(&file, &code).unwrap();
+        // The cascade below still holds the rules this binary was built
+        // with; the next run without FOLIO_BLESS checks the new ones.
         return;
     }
     assert_eq!(

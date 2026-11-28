@@ -195,15 +195,17 @@ impl Cascade {
 
 /// The core's base stylesheet (SPEC §5.1): the lowest origin of every
 /// build's cascade, which gives the built-in elements a readable look.
-/// Every other stylesheet wins over it.
+/// Every other stylesheet wins over it. Builds take its rules compiled
+/// ahead of time (`base_rules.rs`, which the test `base_rules` keeps in
+/// step with this text), not this text.
 pub const BASE_STYLESHEET: &str = include_str!("base.fsty");
 
 /// The path that function calls in the base stylesheet would see as their
 /// file. It has none, so the path only has to be a valid one.
 const BASE_PATH: &str = "folio-base.fsty";
 
-/// The base stylesheet, parsed once per process. Its spans are detached:
-/// it is in no project, and it has nothing to report.
+/// The base stylesheet, parsed for [`base_from_source`]. Its spans are
+/// detached: it is in no project, and it has nothing to report.
 fn base_sheet() -> &'static Source {
     static BASE: LazyLock<Source> = LazyLock::new(|| Source::detached_stylesheet(BASE_STYLESHEET));
     &BASE
@@ -284,7 +286,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     };
 
     // The base stylesheet's rules, compiled ahead of time.
-    let mut rules = super::base::rules(&properties);
+    let mut rules = super::base::rules(db, &properties, host);
     let mut step_rules = Vec::new();
     for pending in &gather.rules {
         let rule = pending

@@ -314,3 +314,77 @@ fn a_component_sheet_may_name_variants_the_project_lacks() {
     let styled = styles(&world, "exam");
     assert_ne!(get(&styled, "exam.item", "indent"), pt(9.0));
 }
+
+/// A component with a block element `header`, the name of a part the
+/// base stylesheet styles.
+struct Header(&'static str);
+
+impl Component for Header {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new(self.0).unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut header = ElementSchema::new(name("header"), ElementKind::Block);
+        header.body = Body::Content(ContentKind::Blocks);
+        let mut declarations = Declarations::new();
+        declarations.elements = EcoVec::from([header]);
+        declarations
+    }
+}
+
+fn headers(namespaces: &[&'static str]) -> (World, Styled, Vec<String>) {
+    let mut registry = Registry::new();
+    for namespace in namespaces {
+        registry.register(Header(namespace)).unwrap();
+    }
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world
+        .set_source("main.fol", &format!("#{}.header[A]\n", namespaces[0]))
+        .unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    let variant = name("exam");
+    let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let warnings = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let styled = folio::styles(&world, Target::Pdf, Some(&variant))
+        .unwrap()
+        .unwrap();
+    (world, styled, warnings)
+}
+
+/// A name the base stylesheet uses for a part resolves through the
+/// components in use first, as in any stylesheet: a component's element
+/// `header` takes the base sheet's `header` rule, and when two components
+/// declare one the rule is ignored with a warning (#438).
+#[test]
+fn base_part_names_resolve_through_components() {
+    let (_world, styled, _) = headers(&["exam"]);
+    let Value::Length(size) = get(&styled, "exam.header", "font-size") else {
+        panic!("a font size");
+    };
+    assert_eq!(
+        get(&styled, "exam.header", "space-after"),
+        Value::Length(size * 0.4)
+    );
+
+    let (_world, styled, warnings) = headers(&["exam", "plot"]);
+    assert_eq!(get(&styled, "exam.header", "space-after"), pt(0.0));
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("header") && w.contains("the rule is ignored")),
+        "{warnings:?}"
+    );
+}
