@@ -96,6 +96,22 @@ fn golden_promotions() {
         let name = case.file_name().unwrap().to_str().unwrap().to_string();
         let before = files(&case.join("before"));
         let mut world = world(&before);
+        // A fixture builds without errors before the move.
+        for key in world.versioned_builds() {
+            let checked = folio::check_versioned(
+                &world,
+                key.target,
+                key.variant.as_ref(),
+                key.version.as_ref(),
+            )
+            .unwrap();
+            if checked.has_errors() {
+                failures.push(format!(
+                    "{name}: before/ has errors: {:?}",
+                    checked.diagnostics
+                ));
+            }
+        }
         let (path, line, column, to) =
             parse(&fs::read_to_string(case.join("promote.txt")).unwrap());
         let promotion = match promote(&world, &path, line, column, &to) {
@@ -172,6 +188,11 @@ fn refusals() {
             *e == PromoteError::NoOverride
         }),
         (
+            "#styled(font-weight: 700)[\n  #rule strong { color: red; }\n  *x*\n]\n",
+            "rule in styled",
+            &|e| *e == PromoteError::Styled,
+        ),
+        (
             "#figure(placement: top)[A] #figure(placement: top)[B]\n",
             "ambiguous",
             &|e| *e == PromoteError::Ambiguous(vec![2, 29]),
@@ -182,7 +203,10 @@ fn refusals() {
         world.set_source("main.fol", main).unwrap();
         world.set_source("styles/main.fsty", "").unwrap();
         world.set_source("styles/overrides.fsty", "").unwrap();
-        let line = if *what == "variable" { 2 } else { 1 };
+        let line = match *what {
+            "variable" | "rule in styled" => 2,
+            _ => 1,
+        };
         let error = promote(&world, "main.fol", line, None, &PromoteTo::Id).unwrap_err();
         assert!(expected(&error), "{what}: {error:?}");
     }

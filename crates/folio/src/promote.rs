@@ -226,7 +226,16 @@ pub fn promote(
     let mut found = Vec::new();
     collect(world, &root, start..end, &mut found);
     if let Some(at) = at {
-        found.retain(|f| f.node().range().start == at);
+        // The column of the call itself, or of the `#` before it.
+        let after_hash = if text[at..].starts_with('#') {
+            at + 1
+        } else {
+            at
+        };
+        found.retain(|f| {
+            let start = f.node().range().start;
+            start == at || start == after_hash
+        });
     }
     let found = match found.len() {
         0 => return Err(PromoteError::NoOverride),
@@ -301,6 +310,16 @@ fn promote_found(
         }
         Found::Rule(rule) => {
             let moved = scoped_rule(rule);
+            // A `styled` span cannot carry a class or a label for it.
+            if let Some(call) = enclosing_call(world, rule)
+                && call
+                    .get()
+                    .cast::<ast::FuncCall<'_>>()
+                    .and_then(|c| element_of(world, c.callee()))
+                    .is_some_and(|e| is_styled(&e))
+            {
+                return Err(PromoteError::Styled);
+            }
             // The rule, and the line it stands on when nothing else does.
             content.delete(whole_lines(text, rule.range()));
             (enclosing_call(world, rule), moved)
@@ -372,8 +391,15 @@ fn promote_found(
         }
     };
 
-    if let Found::Call { call, args, .. } = &found {
-        rewrite_args(&mut content, call, args, added.as_deref(), text);
+    match (&found, &owner) {
+        (Found::Call { call, args, .. }, _) => {
+            rewrite_args(&mut content, call, args, added.as_deref(), text);
+        }
+        // The element around a scoped rule gets its class or label.
+        (Found::Rule(_), Some(call)) if added.is_some() => {
+            rewrite_args(&mut content, call, &[], added.as_deref(), text);
+        }
+        _ => {}
     }
     let rule = write_rules(&moved, selector.as_deref());
     let sheet_text = world
@@ -653,7 +679,8 @@ fn scoped_rule(node: &LinkedNode<'_>) -> Moved {
             eco_format!("{} {}", scope.kind(), names.join(", "))
         })
         .collect();
-    let scope = (!scopes.is_empty()).then(|| scopes.join(" ").into());
+    // Several scopes nest, one block each.
+    let scope = (!scopes.is_empty()).then(|| scopes.join(";").into());
     let selectors: Vec<EcoString> = rule
         .selectors()
         .to_untyped()
@@ -898,7 +925,14 @@ fn rewrite_args(
         edits.delete(range);
     }
     if let Some(added) = added {
-        let trailing_comma = text[last_kept..close.range().start].trim().starts_with(',');
+        // A trailing comma after the last argument stays after the one
+        // added; when moved arguments follow the last one kept, what is
+        // after it is deleted, so the argument goes right after it.
+        let moved_after = inside
+            .last()
+            .is_some_and(|last| last.range().end > last_kept);
+        let trailing_comma =
+            !moved_after && text[last_kept..close.range().start].trim().starts_with(',');
         let at = if trailing_comma {
             last_kept + text[last_kept..].find(',').map_or(0, |i| i + 1)
         } else {
@@ -959,23 +993,34 @@ fn write_rules(moved: &Moved, selector: Option<&str>) -> EcoString {
             (Some(own), false) => selectors.iter().map(|s| eco_format!("{own} {s}")).collect(),
             (None, _) => selectors.clone(),
         };
-        let indent = if scope.is_some() { "  " } else { "" };
-        let mut rule = eco_format!("{indent}{} {{\n", selectors.join(", "));
+        // The blocks of the scopes, outermost first: `variant markscheme`.
+        let scopes: Vec<&str> = scope
+            .as_deref()
+            .map_or(Vec::new(), |s| s.split(';').collect());
+        let indent = |depth: usize| "  ".repeat(depth);
+        let depth = scopes.len();
+        let mut rule = EcoString::new();
+        for (i, scope) in scopes.iter().enumerate() {
+            let (kind, names) = scope.split_once(' ').unwrap_or((scope, ""));
+            rule.push_str(&eco_format!("{}@{kind} {names} {{\n", indent(i)));
+        }
+        rule.push_str(&eco_format!(
+            "{}{} {{\n",
+            indent(depth),
+            selectors.join(", ")
+        ));
         for decl in declarations {
             rule.push_str(&eco_format!(
-                "{indent}  {}: {};\n",
+                "{}{}: {};\n",
+                indent(depth + 1),
                 decl.property,
                 decl.value
             ));
         }
-        rule.push_str(&eco_format!("{indent}}}\n"));
-        let rule = match scope {
-            Some(scope) => {
-                let (kind, names) = scope.split_once(' ').unwrap_or((scope, ""));
-                eco_format!("@{kind} {names} {{\n{rule}}}\n")
-            }
-            None => rule,
-        };
+        rule.push_str(&eco_format!("{}}}\n", indent(depth)));
+        for i in (0..depth).rev() {
+            rule.push_str(&eco_format!("{}}}\n", indent(i)));
+        }
         rules.push(rule);
     }
     rules.join("\n").into()
@@ -1032,7 +1077,7 @@ pub fn apply(
         Ok(after) => builds
             .iter()
             .zip(before.iter().zip(after))
-            .filter(|(_, (b, a))| b.0 != a.0 || (a.1 && !b.1))
+            .filter(|(_, (b, a))| b.0 != a.0 || a.1 > b.1)
             .map(|(key, _)| build_name(key))
             .collect(),
         Err(_) => Vec::new(),
@@ -1042,7 +1087,7 @@ pub fn apply(
             let key = builds
                 .iter()
                 .zip(before.iter().zip(after.as_ref().expect("compared")))
-                .find(|(_, (b, a))| b.0 != a.0 || (a.1 && !b.1))
+                .find(|(_, (b, a))| b.0 != a.0 || a.1 > b.1)
                 .map(|(key, _)| key.clone())
                 .expect("a build differs");
             winners(world, &key, target)
@@ -1067,8 +1112,9 @@ pub fn apply(
 }
 
 /// What a build shows: the content hashes of its pages, if it has them,
-/// and whether it has errors.
-type Outcome = (Option<Vec<u64>>, bool);
+/// and how many errors it has other than strict mode's, which a move out of
+/// content fixes.
+type Outcome = (Option<Vec<u64>>, usize);
 
 /// What each build shows.
 fn outcomes(world: &World, builds: &[crate::BuildKey]) -> Result<Vec<Outcome>, PromoteError> {
@@ -1089,10 +1135,12 @@ fn outcomes(world: &World, builds: &[crate::BuildKey]) -> Result<Vec<Outcome>, P
                 key.version.as_ref(),
             )
             .map_err(|cancelled| PromoteError::Failed(cancelled.into()))?;
-            Ok((
-                pages.map(|p| p.hashes.iter().copied().collect()),
-                checked.has_errors(),
-            ))
+            let errors = checked
+                .diagnostics
+                .iter()
+                .filter(|d| d.is_error() && d.code.as_deref() != Some(crate::STRICT_MODE))
+                .count();
+            Ok((pages.map(|p| p.hashes.iter().copied().collect()), errors))
         })
         .collect()
 }

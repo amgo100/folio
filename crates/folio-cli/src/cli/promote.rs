@@ -157,17 +157,31 @@ fn run(args: &PromoteArgs, report: &mut Report) -> bool {
         Ok(path) => path,
         Err(e) => return fail(report, format!("cannot read the project directory: {e}")),
     };
-    for ((file, text), (_, old)) in changed.iter().zip(&old) {
+    // The stylesheet first, then the content: if the content cannot be
+    // written, the stylesheet is put back, so the output never changes.
+    let mut written: Vec<(&str, &Option<String>, &str)> = Vec::new();
+    let mut order: Vec<usize> = (0..changed.len()).collect();
+    order.sort_by_key(|&i| changed[i].0.ends_with(".fol"));
+    for i in order {
+        let (file, text) = &changed[i];
+        let old = &old[i].1;
         let on_disk = root.join(file.as_str());
-        let written = match old {
-            Some(old) => super::fmt::write(&canonical, &on_disk, old, text),
-            // The overrides sheet may not exist yet.
-            None => super::build::replace(&canonical, &on_disk, text.as_bytes(), None)
-                .map_err(|e| e.to_string()),
-        };
-        if let Err(e) = written {
-            return fail(report, format!("cannot write `{file}`: {e}"));
+        if let Err(e) = write_file(&canonical, &on_disk, old.as_deref(), text) {
+            for (file, old, new) in written.into_iter().rev() {
+                let on_disk = root.join(file);
+                let _ = match old {
+                    Some(old) => write_file(&canonical, &on_disk, Some(new), old),
+                    None => std::fs::remove_file(&on_disk).map_err(|e| e.to_string()),
+                };
+            }
+            return fail(
+                report,
+                format!("cannot write `{file}`: {e}; nothing was changed"),
+            );
         }
+        written.push((file.as_str(), old, text.as_str()));
+    }
+    for (file, _) in &changed {
         errln!("wrote {file}");
     }
     if let Some(label) = &promotion.label {
@@ -176,10 +190,23 @@ fn run(args: &PromoteArgs, report: &mut Report) -> bool {
     false
 }
 
+/// Writes a file that held `old`, or a new one where `old` is `None`.
+fn write_file(root: &Path, file: &Path, old: Option<&str>, text: &str) -> Result<(), String> {
+    match old {
+        Some(old) => super::fmt::write(root, file, old, text),
+        // The overrides sheet may not exist yet.
+        None => super::build::replace(root, file, text.as_bytes(), None).map_err(|e| e.to_string()),
+    }
+}
+
 /// A path given on the command line as the project names it: relative to
 /// the project directory, with `/` between directories.
 fn project_path(root: &Path, given: &str) -> String {
-    let path = Path::new(given);
+    // Compared as written and resolved, so a relative `--root` works too.
+    let root = &root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let path = &Path::new(given)
+        .canonicalize()
+        .unwrap_or_else(|_| Path::new(given).to_path_buf());
     let relative = if path.is_absolute() {
         path.strip_prefix(root).unwrap_or(path)
     } else {
