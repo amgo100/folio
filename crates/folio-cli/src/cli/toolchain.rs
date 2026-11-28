@@ -339,15 +339,6 @@ impl Feature {
     /// rejects the flag as not yet supported (status 2) before it looks for
     /// the project, and one with it fails to find the project (status 1).
     fn probe(self, binary: &Path) -> Result<(), Option<std::io::Error>> {
-        // A directory made empty for the probe, so the project it names
-        // inside is surely missing; removed when the probe ends.
-        struct Empty(PathBuf);
-        impl Drop for Empty {
-            fn drop(&mut self) {
-                let _ = fs::remove_dir(&self.0);
-            }
-        }
-        let empty;
         let missing;
         let args: Vec<&std::ffi::OsStr> = match self {
             Self::Watch => ["watch", "--port", "0", "--help"]
@@ -355,8 +346,7 @@ impl Feature {
                 .to_vec(),
             Self::Query => ["query", "x", "--help"].map(|a| a.as_ref()).to_vec(),
             Self::ReportOverrides => {
-                empty = Empty(empty_dir().map_err(Some)?);
-                missing = empty.0.join("nowhere");
+                missing = missing_dir();
                 vec![
                     "check".as_ref(),
                     "--report".as_ref(),
@@ -410,17 +400,6 @@ impl Feature {
 /// Whether the arguments of `folio check` ask for `--report`: as a flag,
 /// not as the value of another flag (`--root --report`).
 fn asks_for_report(args: &[OsString]) -> bool {
-    /// The flags of `folio check` that take a value as the next argument.
-    const VALUED: &[&str] = &[
-        "--variant",
-        "--versions",
-        "--target",
-        "--today",
-        "--root",
-        "--compiler",
-        "--color",
-        "--diagnostics",
-    ];
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let arg = arg.to_string_lossy();
@@ -430,23 +409,42 @@ fn asks_for_report(args: &[OsString]) -> bool {
         if arg == "--report" || arg.starts_with("--report=") {
             return true;
         }
-        if VALUED.contains(&arg.as_ref()) {
+        if CHECK_VALUED.contains(&arg.as_ref()) {
             rest.next();
         }
     }
     false
 }
 
-/// A new empty directory in the temporary directory.
-fn empty_dir() -> std::io::Result<PathBuf> {
+/// The flags of `folio check` that take a value as the next argument,
+/// other than `--report` (a test keeps them in step with the command line).
+const CHECK_VALUED: &[&str] = &[
+    "--variant",
+    "--versions",
+    "--target",
+    "--today",
+    "--root",
+    "--compiler",
+    "--color",
+    "--diagnostics",
+];
+
+/// A path in the temporary directory where nothing is: no project can be
+/// found there. Nothing is created, so a temporary directory that cannot
+/// be written to does not matter.
+fn missing_dir() -> PathBuf {
     let mut n = 0u32;
     loop {
-        let dir = std::env::temp_dir().join(format!("folio-probe-{}-{n}", std::process::id()));
-        match fs::create_dir(&dir) {
-            Ok(()) => return Ok(dir),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
-            Err(e) => return Err(e),
+        let dir =
+            std::env::temp_dir().join(format!("folio-probe-{}-{n}/nowhere", std::process::id()));
+        if n >= 1000
+            || dir
+                .parent()
+                .is_some_and(|p| fs::symlink_metadata(p).is_err())
+        {
+            return dir;
         }
+        n += 1;
     }
 }
 
@@ -581,6 +579,23 @@ fn unfixed(span: DiagSpan, pinned: &Version, floor: &Version) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_flags_of_check_that_take_values() {
+        use clap::CommandFactory;
+        let cli = super::super::Cli::command();
+        let check = cli.find_subcommand("check").unwrap();
+        let mut valued: Vec<String> = check
+            .get_arguments()
+            .filter(|a| a.get_action().takes_values() && a.get_long().is_some())
+            .map(|a| format!("--{}", a.get_long().unwrap()))
+            .filter(|a| a != "--report")
+            .collect();
+        valued.sort();
+        let mut known: Vec<String> = CHECK_VALUED.iter().map(|a| a.to_string()).collect();
+        known.sort();
+        assert_eq!(valued, known);
+    }
 
     #[test]
     fn finds_the_features_a_pin_may_lack() {

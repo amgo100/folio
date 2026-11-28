@@ -174,17 +174,22 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
     if let Some(today) = project_args.today {
         world.set_today(Some(today));
     }
-    let mut failed = diagnostics.iter().any(Diagnostic::is_error);
-    report(&mut document.diagnostics, &world, &diagnostics, json, color);
-    if failed {
-        return ExitCode::from(FAILURE);
-    }
     // The selector names elements of the project's components and those
     // the project declares with `#element`, so it is read once the
-    // project's files are; an error in it is one of the command line.
+    // project's files are; an error in it is one of the command line,
+    // unless the project's elements could not be hosted.
     let query = match Query::new(&world, &args.selector) {
-        Ok(query) => query,
-        Err(e) => return usage(&e),
+        Ok(query) => Some(query),
+        Err(e) if e.project.is_empty() => return usage(&e),
+        Err(e) => {
+            diagnostics.extend(e.project);
+            None
+        }
+    };
+    let mut failed = diagnostics.iter().any(Diagnostic::is_error);
+    report(&mut document.diagnostics, &world, &diagnostics, json, color);
+    let Some(query) = query.filter(|_| !failed) else {
+        return ExitCode::from(FAILURE);
     };
 
     // A diagnostic that several builds report is shown once on standard

@@ -54,6 +54,10 @@ pub struct QueryError {
     pub message: EcoString,
     /// How to fix it, if there is a hint.
     pub hint: Option<EcoString>,
+    /// The errors found hosting the project's components and the elements
+    /// it declares, when there are any: they may be why a name is unknown,
+    /// so the problem is the project's, not the query's.
+    pub project: Vec<Diagnostic>,
 }
 
 impl QueryError {
@@ -61,6 +65,7 @@ impl QueryError {
         Self {
             message: message.into(),
             hint: None,
+            project: Vec::new(),
         }
     }
 
@@ -82,8 +87,24 @@ impl Query {
     /// Compiles a query for the elements of `world`'s project: its
     /// built-in elements, those of its components and those it declares
     /// with `#element`, so the project's files are loaded first.
+    ///
+    /// When a name does not resolve and hosting the project's components
+    /// or its own elements reported errors, those are in
+    /// [`QueryError::project`].
     pub fn new(world: &World, text: &str) -> Result<Self, QueryError> {
-        Self::compile(Some(world), text)
+        Self::compile(Some(world), text).map_err(|mut error| {
+            let db = world.db();
+            error.project =
+                folio_core::db::component_host::accumulated::<folio_core::diag::Reported>(
+                    db,
+                    world.project(),
+                )
+                .into_iter()
+                .map(|reported| reported.0.clone())
+                .filter(Diagnostic::is_error)
+                .collect();
+            error
+        })
     }
 
     /// Checks a query's form without a project: everything [`Query::new`]
