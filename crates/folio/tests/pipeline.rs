@@ -106,7 +106,7 @@ fn counts(items: &[(&str, usize)]) -> BTreeMap<String, usize> {
 /// queries around them; `lint_variant` makes the view of the first-party
 /// components' instances that their lints read.
 const STAGES: &str = "styles select lint_variant sequence resolve_counters resolve step_style collect_text \
-                      text lines pages pdf_input pdf_check emit";
+                      text lines pages build_svg_fonts pdf_input pdf_check emit";
 
 #[test]
 fn compiles_end_to_end_to_pdf() {

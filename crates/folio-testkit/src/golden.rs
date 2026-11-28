@@ -144,13 +144,16 @@ pub const TOLERANCE: u8 = 2;
 /// The fonts of a build, by the ids that glyph runs name them by, for
 /// `folio-render`.
 #[derive(Debug)]
-pub struct FontTable(Vec<Option<folio_fonts::Font>>);
+pub struct FontTable(Vec<Option<folio_fonts::Font>>, folio::SvgFonts);
 
 impl FontTable {
-    /// The faces of a world's fonts.
+    /// The faces of a world's fonts, with the fonts of text in the SVG
+    /// images of its default build for PDF (none if it fails).
     pub fn new(world: &World) -> Self {
         let fonts = folio::fonts(world).expect("nothing cancels the build");
-        Self(fonts.faces().iter().map(|face| face.font()).collect())
+        let svg =
+            folio::svg_fonts(world, Target::Pdf, None).unwrap_or_else(|_| folio::SvgFonts::none());
+        Self(fonts.faces().iter().map(|face| face.font()).collect(), svg)
     }
 }
 
@@ -161,6 +164,10 @@ impl folio_render::Fonts for FontTable {
             data: font.data(),
             index: font.index(),
         })
+    }
+
+    fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
+        (!self.1.is_empty()).then(|| self.1.database())
     }
 }
 

@@ -1,0 +1,615 @@
+//! The fonts that text in SVG images is set in (SPEC §11.1).
+//!
+//! An SVG drawing names its fonts by family, and `usvg` lays its text out
+//! with the faces of a font database. That database holds only the faces a
+//! project pins (bundled, in its font directory, or locked in `folio.lock`),
+//! never the machine's other fonts, so that output does not depend on the
+//! machine (SPEC §2.4). A drawing's text is set in the families it names
+//! where the project has them, else in the document's font: every generic
+//! family (`serif`, `sans-serif`, …) and a drawing that names no family
+//! resolve to the first family of the document's `font`. A character no
+//! such face has falls back to the first face, in the order given, that
+//! has it. The text is drawn as outlines, as the figure's alt text carries
+//! its meaning.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::{self, Debug, Formatter};
+use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+
+use ecow::EcoString;
+use folio_fonts::Font;
+use usvg::fontdb;
+
+/// The fonts that text in SVG images is set in. The font database is
+/// built the first time an SVG drawing is parsed with it, so a document
+/// without SVG images pays nothing for it.
+#[derive(Clone)]
+pub struct SvgFonts {
+    /// The faces, in the order fallback tries them.
+    faces: Vec<Font>,
+    /// The family that generic families and unnamed text resolve to.
+    family: Option<EcoString>,
+    /// The names of the faces, as the caller gave them.
+    names: Vec<EcoString>,
+    /// The database of the faces, once built.
+    db: Arc<OnceLock<Built>>,
+}
+
+/// The font database of a set of faces, and the faces it could read.
+struct Built {
+    db: Arc<fontdb::Database>,
+    loaded: Vec<Font>,
+}
+
+impl SvgFonts {
+    /// No fonts: text in SVG images is not drawn.
+    pub fn none() -> Self {
+        Self::new([], None)
+    }
+
+    /// The fonts of a project: `faces` are the faces it pins, each with a
+    /// name that identifies it (such as its PostScript name and where its
+    /// file is), in the order fallback tries them, and `family` is the first
+    /// family of the document's `font`. Colour fonts are left out (see
+    /// [`is_colour`]).
+    pub fn new(faces: impl IntoIterator<Item = (EcoString, Font)>, family: Option<&str>) -> Self {
+        let (names, faces) = faces
+            .into_iter()
+            .filter(|(_, font)| !is_colour(font))
+            .unzip();
+        Self {
+            faces,
+            family: family.map(EcoString::from),
+            names,
+            db: Arc::default(),
+        }
+    }
+
+    /// Whether it has no faces that could be read, so that no text can be
+    /// drawn.
+    pub fn is_empty(&self) -> bool {
+        self.faces.is_empty() || self.built().loaded.is_empty()
+    }
+
+    /// The font database of the faces, with every generic family set to
+    /// the family of the document's `font`, for a renderer that draws SVG
+    /// drawings as this writer does (`folio_render::Fonts::svg_fonts`).
+    pub fn database(&self) -> Arc<fontdb::Database> {
+        self.db().clone()
+    }
+
+    /// The font database of the faces.
+    fn db(&self) -> &Arc<fontdb::Database> {
+        &self.built().db
+    }
+
+    /// The font database of the faces and the faces it could read.
+    fn built(&self) -> &Built {
+        self.db.get_or_init(|| {
+            let mut db = fontdb::Database::new();
+            let mut others = Vec::new();
+            let mut loaded = Vec::new();
+            for font in &self.faces {
+                let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
+                let ids = db.load_font_source(fontdb::Source::Binary(data));
+                // A collection loads every face; only the one given is kept.
+                let (kept, rest): (Vec<_>, Vec<_>) = ids
+                    .into_iter()
+                    .partition(|&id| db.face(id).is_some_and(|face| face.index == font.index()));
+                if !kept.is_empty() {
+                    loaded.push(font.clone());
+                }
+                others.extend(rest);
+            }
+            // Removed only once every face is in, so that no face takes the
+            // place of a removed one and the faces keep their order.
+            for id in others {
+                db.remove_face(id);
+            }
+            if let Some(family) = &self.family {
+                db.set_serif_family(family.as_str());
+                db.set_sans_serif_family(family.as_str());
+                db.set_cursive_family(family.as_str());
+                db.set_fantasy_family(family.as_str());
+                db.set_monospace_family(family.as_str());
+            }
+            Built {
+                db: Arc::new(db),
+                loaded,
+            }
+        })
+    }
+
+    /// The characters of an SVG drawing's text that are not drawn, in the
+    /// order of their first use. A text that finds no face to be set in
+    /// (none of its families and not the document's `font` is among the
+    /// faces) is not drawn: the drawing is then laid out a second time with
+    /// such text set in the first face, which tells the text `usvg` would
+    /// lay out. A character is missing when the drawing lays it out fewer
+    /// times than that layout does (its text found no face), or when it
+    /// shows it with a missing glyph and no face has it. Whitespace,
+    /// control characters and characters that are drawn as nothing
+    /// (Unicode's default ignorable code points) are left out.
+    pub fn missing(&self, svg: &[u8]) -> Vec<char> {
+        let Some(first) = self.db().faces().next().map(|face| face.id) else {
+            return Vec::new();
+        };
+        // Whether some text found no face.
+        let unset = Arc::new(AtomicBool::new(false));
+        let mut options = self.options();
+        let flag = unset.clone();
+        options.font_resolver.select_font = Box::new(move |font, db| {
+            let found = usvg::FontResolver::default_font_selector()(font, db);
+            if found.is_none() {
+                flag.store(true, Ordering::Relaxed);
+            }
+            found
+        });
+        let Ok(drawn) = usvg::Tree::from_data(svg, &options) else {
+            return Vec::new();
+        };
+        let mut shown = Glyphs::default();
+        shown.read(drawn.root());
+        let laid = if unset.load(Ordering::Relaxed) {
+            let mut options = self.options();
+            options.font_resolver.select_font = Box::new(move |font, db| {
+                usvg::FontResolver::default_font_selector()(font, db).or(Some(first))
+            });
+            let Ok(tree) = usvg::Tree::from_data(svg, &options) else {
+                return Vec::new();
+            };
+            let mut laid = Glyphs::default();
+            laid.read(tree.root());
+            laid
+        } else {
+            shown.clone()
+        };
+        let mut missing = Vec::new();
+        for &c in &laid.order {
+            let count = |glyphs: &Glyphs| glyphs.all.get(&c).copied().unwrap_or(0);
+            let lost = count(&shown) < count(&laid)
+                || (shown.notdef.contains(&c)
+                    && !self.built().loaded.iter().any(|f| f.has_char(c)));
+            if lost {
+                missing.push(c);
+            }
+        }
+        missing
+    }
+
+    /// The options `usvg` parses an SVG drawing with: these fonts, and
+    /// images read only from `data:` URLs (SPEC §14.3).
+    pub(crate) fn options(&self) -> usvg::Options<'static> {
+        usvg::Options {
+            image_href_resolver: usvg::ImageHrefResolver {
+                resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
+                resolve_string: Box::new(|_, _| None),
+            },
+            font_family: self
+                .family
+                .as_deref()
+                .map_or_else(|| usvg::Options::default().font_family, str::to_owned),
+            fontdb: self.db().clone(),
+            ..usvg::Options::default()
+        }
+    }
+}
+
+/// The font families an SVG drawing names, in the order they appear:
+/// in `font-family` attributes, and in the `font-family` declarations of
+/// `style` attributes and `<style>` sheets, without quotes, comments or
+/// `!important`. Families named only in a `font` shorthand are not found.
+pub fn svg_families(svg: &[u8]) -> Vec<String> {
+    let options = usvg::roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..usvg::roxmltree::ParsingOptions::default()
+    };
+    let Some(document) = std::str::from_utf8(svg)
+        .ok()
+        .and_then(|svg| usvg::roxmltree::Document::parse_with_options(svg, options).ok())
+    else {
+        return Vec::new();
+    };
+    let mut families = Vec::new();
+    for node in document.descendants().filter(|node| node.is_element()) {
+        if let Some(list) = node.attribute("font-family") {
+            family_list(list, &mut families);
+        }
+        if let Some(style) = node.attribute("style") {
+            declared_families(style, &mut families);
+        }
+        if node.tag_name().name() == "style" {
+            for text in node.descendants().filter_map(|n| n.text()) {
+                declared_families(text, &mut families);
+            }
+        }
+    }
+    families
+}
+
+/// Adds the families of the `font-family` declarations in CSS.
+fn declared_families(css: &str, out: &mut Vec<String>) {
+    let css = without_font_faces(&strip_comments(css));
+    let lower = css.to_ascii_lowercase();
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("font-family") {
+        let begin = from + at;
+        let start = begin + "font-family".len();
+        from = start;
+        // Only a declaration's own name, not part of another's.
+        let starts = lower[..begin]
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_whitespace() || c == ';' || c == '{');
+        let Some(value) = css[start..]
+            .trim_start()
+            .strip_prefix(':')
+            .filter(|_| starts)
+        else {
+            continue;
+        };
+        let end = outside_quotes(value, |c| c == ';' || c == '}').unwrap_or(value.len());
+        let mut value = value[..end].trim();
+        if let Some(bang) = value.rfind('!')
+            && value[bang + 1..].trim().eq_ignore_ascii_case("important")
+        {
+            value = value[..bang].trim_end();
+        }
+        family_list(value, out);
+    }
+}
+
+/// CSS without its `@font-face` rules, whose `font-family` names a web
+/// font rather than a family text is set in.
+fn without_font_faces(css: &str) -> String {
+    let lower = css.to_ascii_lowercase();
+    let mut out = String::with_capacity(css.len());
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("@font-face") {
+        let at = from + at;
+        out.push_str(&css[from..at]);
+        from = match outside_quotes(&css[at..], |c| c == '}') {
+            Some(end) => at + end + 1,
+            None => css.len(),
+        };
+    }
+    out.push_str(&css[from..]);
+    out
+}
+
+/// The byte index of the first character of `text` outside quotes that
+/// `stop` accepts. A backslash escapes the character after it, and a quote
+/// left open ends at the end of its line, as in CSS.
+fn outside_quotes(text: &str, stop: impl Fn(char) -> bool) -> Option<usize> {
+    let mut quote = None;
+    let mut escaped = false;
+    for (i, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match quote {
+            _ if c == '\\' => escaped = true,
+            Some(_) if c == '\n' => quote = None,
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if stop(c) => return Some(i),
+            None => {}
+        }
+    }
+    None
+}
+
+/// CSS with its `/* … */` comments taken out.
+fn strip_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(at) = comment_start(rest) {
+        out.push_str(&rest[..at]);
+        rest = rest[at + 2..]
+            .split_once("*/")
+            .map_or("", |(_, after)| after);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The byte index of the first `/*` of CSS outside quotes.
+fn comment_start(css: &str) -> Option<usize> {
+    let mut from = 0;
+    loop {
+        let at = from + outside_quotes(&css[from..], |c| c == '/')?;
+        if css[at..].starts_with("/*") {
+            return Some(at);
+        }
+        from = at + 1;
+    }
+}
+
+/// Adds the families of a comma-separated list, where a quoted name may
+/// hold commas.
+fn family_list(list: &str, out: &mut Vec<String>) {
+    let mut names = Vec::new();
+    let mut name = String::new();
+    let mut quote = None;
+    let mut chars = list.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            name.extend(chars.next());
+            continue;
+        }
+        match (quote, c) {
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(q), _) if c == q => quote = None,
+            (None, ',') => names.push(std::mem::take(&mut name)),
+            _ => name.push(c),
+        }
+    }
+    names.push(name);
+    for name in names {
+        let name = name.trim();
+        if !name.is_empty() && !out.iter().any(|f| f == name) {
+            out.push(name.to_owned());
+        }
+    }
+}
+
+/// The characters of a drawing's laid-out glyphs: how many times each is
+/// laid out by some glyph, those shown by a missing glyph, and their order
+/// of first use. Whitespace, control characters and default ignorable code
+/// points are left out.
+#[derive(Debug, Default, Clone)]
+struct Glyphs {
+    all: BTreeMap<char, usize>,
+    notdef: BTreeSet<char>,
+    order: Vec<char>,
+}
+
+impl Glyphs {
+    /// Reads the glyphs of a group, its nested drawings included.
+    fn read(&mut self, group: &usvg::Group) {
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(inner) => self.read(inner),
+                usvg::Node::Text(text) => {
+                    for span in text.layouted() {
+                        for glyph in &span.positioned_glyphs {
+                            self.glyph(glyph.id.0 != 0, &glyph.text);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            node.subroots(|sub| self.read(sub));
+        }
+    }
+
+    /// Notes the characters of a glyph's cluster.
+    fn glyph(&mut self, drawn: bool, text: &str) {
+        for c in text.chars() {
+            if c.is_whitespace() || c.is_control() || ignorable(c) {
+                continue;
+            }
+            let all = self.all.entry(c).or_insert(0);
+            if *all == 0 {
+                self.order.push(c);
+            }
+            *all += 1;
+            if !drawn {
+                self.notdef.insert(c);
+            }
+        }
+    }
+}
+
+/// Whether a character is a default ignorable code point of Unicode,
+/// which a font draws as nothing: soft hyphens, joiners, bidi controls,
+/// variation selectors, tags and their reserved neighbours.
+fn ignorable(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0xAD | 0x34F
+            | 0x61C
+            | 0x115F..=0x1160
+            | 0x17B4..=0x17B5
+            | 0x180B..=0x180F
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x206F
+            | 0x3164
+            | 0xFE00..=0xFE0F
+            | 0xFEFF
+            | 0xFFA0
+            | 0xFFF0..=0xFFF8
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0000..=0xE0FFF
+    )
+}
+
+/// Whether a face can draw glyphs in colour: it has a `COLR`, `CBDT`,
+/// `sbix` or `SVG ` table. Such faces are left out of SVG text: drawing a COLR v1 glyph
+/// turns it with the platform's trigonometry (`ttf-parser`), so its
+/// outlines could differ between platforms (SPEC §2.4).
+pub fn is_colour(font: &Font) -> bool {
+    has_colour_table(font.data(), font.index()).unwrap_or(false)
+}
+
+/// Whether the face at `index` of a font file has a colour table, read
+/// from the file's table directory; `None` when the file is not readable
+/// as one.
+fn has_colour_table(data: &[u8], index: u32) -> Option<bool> {
+    let u32_at = |at: usize| -> Option<u32> {
+        Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
+    };
+    let u16_at = |at: usize| -> Option<u16> {
+        Some(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?))
+    };
+    // A collection lists the offset of each face's directory.
+    let start = if data.get(0..4)? == b"ttcf" {
+        if index >= u32_at(8)? {
+            return None;
+        }
+        usize::try_from(u32_at(12 + 4 * usize::try_from(index).ok()?)?).ok()?
+    } else {
+        0
+    };
+    let tables = usize::from(u16_at(start + 4)?);
+    Some((0..tables).any(|i| {
+        let at = start + 12 + 16 * i;
+        matches!(
+            data.get(at..at + 4),
+            Some(b"COLR" | b"CBDT" | b"sbix" | b"SVG ")
+        )
+    }))
+}
+
+impl Debug for SvgFonts {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SvgFonts")
+            .field("family", &self.family)
+            .field("faces", &self.names)
+            .finish()
+    }
+}
+
+/// Fonts are equal when their faces are, file bytes included, so that a
+/// font file changed under the same name is another set of fonts.
+impl PartialEq for SvgFonts {
+    fn eq(&self, other: &Self) -> bool {
+        self.family == other.family && self.names == other.names && self.faces == other.faces
+    }
+}
+
+impl Eq for SvgFonts {}
+
+impl Hash for SvgFonts {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.family.hash(state);
+        self.names.hash(state);
+        self.faces.hash(state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use folio_fonts::bundled;
+
+    use super::*;
+
+    /// A font file's table directory naming `tags`, with no tables behind
+    /// them.
+    fn directory(tags: &[&[u8; 4]]) -> Vec<u8> {
+        let mut out = vec![0, 1, 0, 0];
+        out.extend(u16::try_from(tags.len()).unwrap().to_be_bytes());
+        out.extend([0; 6]);
+        for tag in tags {
+            out.extend(*tag);
+            out.extend([0; 12]);
+        }
+        out
+    }
+
+    #[test]
+    fn colour_tables_are_found() {
+        assert_eq!(
+            has_colour_table(&directory(&[b"cmap", b"glyf"]), 0),
+            Some(false)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"cmap", b"COLR"]), 0),
+            Some(true)
+        );
+        assert_eq!(has_colour_table(&directory(&[b"SVG "]), 0), Some(true));
+        assert_eq!(has_colour_table(b"no", 0), None);
+        // A collection names each face's directory.
+        let face = directory(&[b"sbix"]);
+        let mut collection = b"ttcf\0\x01\0\0\0\0\0\x01\0\0\0\x10".to_vec();
+        collection.extend(face);
+        assert_eq!(has_colour_table(&collection, 0), Some(true));
+        assert_eq!(has_colour_table(&collection, 1), None);
+    }
+
+    #[test]
+    fn bundled_faces_set_svg_text() {
+        let faces: Vec<(EcoString, Font)> = bundled()
+            .iter()
+            .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+            .map(|font| (font.info().postscript_name.clone(), font))
+            .collect();
+        assert!(faces.iter().all(|(_, font)| !is_colour(font)));
+        let fonts = SvgFonts::new(faces.clone(), Some("Source Serif 4"));
+        assert!(!fonts.is_empty());
+        assert_eq!(fonts.db().len(), faces.len());
+        let options = fonts.options();
+        assert_eq!(options.font_family, "Source Serif 4");
+        assert_eq!(
+            fonts.db().family_name(&fontdb::Family::SansSerif),
+            "Source Serif 4"
+        );
+        // Equal sets of faces are equal; another family is not.
+        assert_eq!(fonts, SvgFonts::new(faces.clone(), Some("Source Serif 4")));
+        assert_ne!(fonts, SvgFonts::new(faces, Some("Source Sans 3")));
+        assert!(SvgFonts::none().is_empty());
+        // Text no face has is found; text a face has is not.
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                   <text y='8'>F \u{529b}</text></svg>";
+        let fonts = SvgFonts::new(
+            bundled()
+                .iter()
+                .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+                .map(|font| (font.info().postscript_name.clone(), font)),
+            Some("Source Serif 4"),
+        );
+        assert_eq!(fonts.missing(svg.as_bytes()), ['\u{529b}']);
+        assert_eq!(
+            svg_families(
+                b"<!DOCTYPE svg><svg xmlns='http://www.w3.org/2000/svg'>\
+                  <style>@font-face { font-family: W; src: url(w) }\
+                  @font-face { font-family: V; src: url('v}/*') }\
+                  text { font-family: 'D, E' /* x */ ! Important; --my-font-family: Z }</style>\
+                  <text font-family=\"'A B', serif\"/>\
+                  <g style='fill: red; font-family: C'/>\
+                  <g style=\"font-family: 'X;Y', serif\"/>\
+                  <g style=\"font-family: 'It\\'s'; fill: red\"/></svg>"
+            ),
+            ["D, E", "A B", "serif", "C", "X;Y", "It's"]
+        );
+        // Text in a branch of a switch that is not drawn is not missing;
+        // a family the project lacks falls back to the document's.
+        let switch = "<svg xmlns='http://www.w3.org/2000/svg'><switch><g/>\
+                      <text>\u{529b}</text></switch><text font-family='Nope'>Fx</text></svg>";
+        assert!(fonts.missing(switch.as_bytes()).is_empty());
+        // Text whose families and the document's are not among the faces
+        // is not drawn.
+        let elsewhere = SvgFonts::new(
+            bundled()
+                .iter()
+                .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+                .map(|font| (font.info().postscript_name.clone(), font)),
+            Some("Nope"),
+        );
+        assert_eq!(elsewhere.missing(switch.as_bytes()), ['F', 'x']);
+        // Text drawn in one place does not stand for the same text not
+        // drawn in another.
+        let twice = "<svg xmlns='http://www.w3.org/2000/svg'>\
+                     <text font-family=\"'Source Sans 3'\">Fx</text><text>Fx</text></svg>";
+        assert_eq!(elsewhere.missing(twice.as_bytes()), ['F', 'x']);
+        let named = "<svg xmlns='http://www.w3.org/2000/svg'>\
+                     <text font-family=\"'Source Sans 3'\">Fx</text></svg>";
+        assert_eq!(elsewhere.missing(named.as_bytes()), Vec::<char>::new());
+        // A soft hyphen draws nothing, so it is not missing.
+        let soft = "<svg xmlns='http://www.w3.org/2000/svg'><text y='8'>a\u{ad}b</text></svg>";
+        assert!(fonts.missing(soft.as_bytes()).is_empty());
+        // Without faces nothing is missing, as nothing is laid out.
+        assert!(SvgFonts::none().missing(svg.as_bytes()).is_empty());
+        assert!(
+            fonts
+                .missing(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+                .is_empty()
+        );
+    }
+}

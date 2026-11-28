@@ -2,8 +2,11 @@
 //! or a vector drawing, and drawn scaled to their boxes. JPEG, PNG, WebP
 //! and GIF (its first frame) are decoded to pixels; SVG is drawn by
 //! `resvg`, and a PDF figure's first page is converted to SVG first, as
-//! the PDF writer converts it under PDF/UA. Text in SVG is not set: no
-//! fonts are given to `usvg`, as in PDF output.
+//! the PDF writer converts it under PDF/UA. Text in SVG is set in the
+//! fonts the font table gives for it ([`Fonts::svg_fonts`]), as the PDF
+//! writer sets it (SPEC §11.1), and not drawn without them.
+//!
+//! [`Fonts::svg_fonts`]: crate::Fonts::svg_fonts
 
 use std::fmt::Write;
 use std::sync::Arc;
@@ -28,16 +31,18 @@ impl std::fmt::Debug for Decoded {
     }
 }
 
-/// Decodes an image, or `None` when its file is broken.
-pub(crate) fn decode(image: &Image) -> Option<Decoded> {
+/// Decodes an image, or `None` when its file is broken; the text of an
+/// SVG drawing is set in `fonts`.
+pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) -> Option<Decoded> {
     let bytes: &[u8] = image.bytes();
     match image.format() {
         ImageFormat::Png => pixels(png_rgba(bytes)?),
         ImageFormat::Jpeg => pixels(jpeg_rgba(bytes)?),
         ImageFormat::Webp => pixels(webp_rgba(bytes)?),
         ImageFormat::Gif => pixels(gif_rgba(bytes)?),
-        ImageFormat::Svg => svg_tree(bytes).map(Decoded::Vector),
-        ImageFormat::Pdf => svg_tree(pdf_svg(image)?.as_bytes()).map(Decoded::Vector),
+        ImageFormat::Svg => svg_tree(bytes, fonts).map(Decoded::Vector),
+        // A converted PDF figure draws its text as outlines.
+        ImageFormat::Pdf => svg_tree(pdf_svg(image)?.as_bytes(), None).map(Decoded::Vector),
     }
 }
 
@@ -192,8 +197,8 @@ fn gif_rgba(bytes: &[u8]) -> Option<Rgba> {
     })
 }
 
-fn svg_tree(bytes: &[u8]) -> Option<Arc<usvg::Tree>> {
-    usvg::Tree::from_data(bytes, &svg_options())
+fn svg_tree(bytes: &[u8], fonts: Option<Arc<usvg::fontdb::Database>>) -> Option<Arc<usvg::Tree>> {
+    usvg::Tree::from_data(bytes, &svg_options(fonts))
         .ok()
         .map(Arc::new)
 }
@@ -246,8 +251,12 @@ pub(crate) fn draw(
 }
 
 /// The media type of an image in SVG output and its bytes: a PDF figure
-/// as the SVG it converts to.
-pub(crate) fn data_uri(image: &Image) -> Option<String> {
+/// as the SVG it converts to, and an SVG drawing with text, when there are
+/// `fonts` for it, as `usvg` reads it, with its text as outlines in them.
+pub(crate) fn data_uri(
+    image: &Image,
+    fonts: Option<Arc<usvg::fontdb::Database>>,
+) -> Option<String> {
     let (mime, converted);
     let bytes: &[u8] = match image.format() {
         ImageFormat::Jpeg => {
@@ -268,7 +277,16 @@ pub(crate) fn data_uri(image: &Image) -> Option<String> {
         }
         ImageFormat::Svg => {
             mime = "image/svg+xml";
-            image.bytes()
+            // A drawing that cannot be read is left out, as it is when
+            // drawn; only one with text, set in `fonts`, is written again.
+            let has_fonts = fonts.is_some();
+            let tree = svg_tree(image.bytes(), fonts)?;
+            if has_fonts && tree.has_text_nodes() {
+                converted = tree.to_string(&usvg::WriteOptions::default());
+                converted.as_bytes()
+            } else {
+                image.bytes()
+            }
         }
         ImageFormat::Pdf => {
             mime = "image/svg+xml";
@@ -302,22 +320,31 @@ fn base64(bytes: &[u8], out: &mut String) {
     }
 }
 
-/// How SVG is parsed, as the core parses it
-/// (`folio_core::image::svg_options`): without fonts, and with images only
-/// from `data:` URLs, so that a drawing reads no file.
-fn svg_options() -> usvg::Options<'static> {
-    usvg::Options {
+/// How SVG is parsed, as the PDF writer parses it
+/// (`folio_pdf::SvgFonts`): its text set in `fonts`, with text that names
+/// no family in the family every generic family is set to, or without
+/// text when there are none; and with images only from `data:` URLs, so
+/// that a drawing reads no file.
+fn svg_options(fonts: Option<Arc<usvg::fontdb::Database>>) -> usvg::Options<'static> {
+    let mut options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
             resolve_string: Box::new(|_, _| None),
         },
         ..usvg::Options::default()
+    };
+    if let Some(fonts) = fonts {
+        options.font_family = fonts.family_name(&usvg::fontdb::Family::Serif).to_owned();
+        options.fontdb = fonts;
     }
+    options
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{base64, decode, gif_rgba};
+    use std::sync::Arc;
+
+    use super::{Decoded, base64, decode, gif_rgba};
     use folio_component::{Image, ImageFormat};
 
     /// A GIF whose screen is 65535 × 65535 is not decoded, rather than
@@ -337,7 +364,37 @@ mod tests {
     fn a_form_that_draws_itself_ends() {
         let bytes = include_bytes!("../../folio-core/tests/untrusted/form-cycle.pdf");
         let image = Image::new(bytes.as_slice().into(), ImageFormat::Pdf);
-        assert!(decode(&image).is_some());
+        assert!(decode(&image, None).is_some());
+    }
+
+    /// The text of an SVG drawing is drawn in the fonts given for it, as
+    /// outlines, and not without them (#293).
+    #[test]
+    fn svg_text_is_set_in_the_fonts_given() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20"><text x="0" y="15" font-family="serif">Forces</text></svg>"#;
+        let image = Image::new(svg.as_slice().into(), ImageFormat::Svg);
+        let mut db = usvg::fontdb::Database::new();
+        for family in folio_fonts::bundled() {
+            for font in family.faces().map(<[_]>::to_vec).unwrap_or_default() {
+                let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
+                db.load_font_source(usvg::fontdb::Source::Binary(data));
+            }
+        }
+        db.set_serif_family("Source Serif 4");
+        let text = |fonts| match decode(&image, fonts) {
+            Some(Decoded::Vector(tree)) => tree.has_text_nodes(),
+            _ => panic!("the drawing decodes"),
+        };
+        let db = Arc::new(db);
+        assert!(text(Some(db.clone())));
+        assert!(!text(None));
+        // SVG output embeds the drawing with its text as outlines.
+        let uri = super::data_uri(&image, Some(db)).unwrap();
+        let embedded = uri.strip_prefix("data:image/svg+xml;base64,").unwrap();
+        let mut original = String::new();
+        base64(svg, &mut original);
+        assert_ne!(embedded, original);
+        assert!(super::data_uri(&image, None).unwrap().ends_with(&original));
     }
 
     #[test]

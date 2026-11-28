@@ -258,19 +258,120 @@ fn width_on_other_elements() {
     assert!(width[0].message.contains("for `figure`"), "{width:#?}");
 }
 
-/// Text in an SVG image is not drawn, with a warning.
+/// Text in an SVG image is drawn, in the project's fonts (#293).
 #[test]
 fn text_in_svg() {
+    let svg = |text: &str| -> Vec<u8> {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="Source Sans 3">{text}</text></svg>"#
+        )
+        .into_bytes()
+    };
+    let pdf = |text: &str| {
+        let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+        world.set_file("t.svg", svg(text)).unwrap();
+        let (pdf, diagnostics) = compile(&world);
+        assert!(
+            !diagnostics.iter().any(|d| d.message.contains("SVG")),
+            "{diagnostics:#?}"
+        );
+        pdf
+    };
+    // The text is drawn as outlines, in the project's fonts: more of it
+    // draws more, and it is no text of the PDF.
+    let none = pdf("");
+    let short = pdf("Hi");
+    let long = pdf("Hello, forces and motion");
+    assert!(short.len() > none.len(), "{} {}", short.len(), none.len());
+    assert!(long.len() > short.len(), "{} {}", long.len(), short.len());
+    assert!(!String::from_utf8_lossy(&long).contains("forces"));
+}
+
+/// Characters of an SVG image's text that no font of the project has are
+/// not drawn, with a warning at the image (#293).
+#[test]
+fn svg_text_no_font_has_is_reported() {
     let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
-    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20">Hi</text></svg>"#;
-    world.set_file("t.svg", svg.to_vec()).unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"50\">\
+               <text x=\"0\" y=\"20\">Force \u{529b}</text></svg>";
+    world.set_file("t.svg", svg.as_bytes().to_vec()).unwrap();
     let (_, diagnostics) = compile(&world);
-    assert!(
-        diagnostics
-            .iter()
-            .any(|d| d.message.contains("text of this SVG image is not drawn")),
-        "{diagnostics:#?}"
+    let messages: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.message.contains("SVG"))
+        .map(|d| (d.severity, d.message.to_string()))
+        .collect();
+    assert_eq!(
+        messages,
+        [(
+            Severity::Warning,
+            "the text of this SVG image has characters that are not drawn: \u{529b}".to_owned()
+        )]
     );
+}
+
+/// SVG text that names no family the project pins falls back to the
+/// document's font; when that is not pinned either, it is not drawn, with
+/// a warning at the image naming its characters (#293).
+#[test]
+fn svg_text_without_a_fallback_is_reported() {
+    let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{PAGE}doc {{ font: \"Nope\"; font-size: 10pt; }}\n"),
+        )
+        .unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"50\">\
+               <text x=\"0\" y=\"20\">Force</text></svg>";
+    world.set_file("t.svg", svg.as_bytes().to_vec()).unwrap();
+    let (_, diagnostics) = compile(&world);
+    let messages: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.message.contains("SVG"))
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        ["the text of this SVG image has characters that are not drawn: Force"]
+    );
+}
+
+/// A colour font is left out of SVG text, with a warning at each SVG image
+/// whose text names it (#293).
+#[test]
+fn colour_fonts_are_left_out_of_svg_text() {
+    // Fira Math with a `COLR` entry in its table directory, in the place
+    // of its `FFTM` table, so that the directory stays in order.
+    let mut font = include_bytes!("../../folio-math/tests/fonts/FiraMath-Regular.otf").to_vec();
+    let at = font.windows(4).position(|w| w == b"FFTM").unwrap();
+    font[at..at + 4].copy_from_slice(b"COLR");
+    let svg = |family: &str| -> Vec<u8> {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="{family}">Hi</text></svg>"#
+        )
+        .into_bytes()
+    };
+    let warnings = |family: &str| {
+        let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+        world.set_fonts([folio::FontFile::new(
+            folio::FontOrigin::Project("fonts/FiraMath.otf".into()),
+            font.clone(),
+        )]);
+        world.set_file("t.svg", svg(family)).unwrap();
+        let (pdf, diagnostics) = compile(&world);
+        assert!(!pdf.is_empty());
+        diagnostics
+            .into_iter()
+            .filter(|d| d.message.contains("colour font"))
+            .map(|d| d.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warnings("Fira Math"),
+        ["the text of this SVG image is not set in `Fira Math`, a colour font"]
+    );
+    assert!(warnings("Source Sans 3").is_empty());
 }
 
 /// Changing an image's bytes at the same size changes its page's hash, so

@@ -143,6 +143,13 @@ impl Vm<'_> {
                     )
                     .into());
                 }
+                // A bibliography's sources: one path, or an array of them.
+                let value = match value {
+                    Value::Str(path) if is_builtin(name, "bibliography") && field == "sources" => {
+                        Value::Array([Value::Str(path)].into_iter().collect())
+                    }
+                    other => other,
+                };
                 let value = coerce(&decl.ty, value, arg_span)
                     .map_err(|message| field_error(name, &field, message, arg_span))?;
                 if is_builtin(name, "heading")
@@ -153,6 +160,8 @@ impl Vm<'_> {
                 }
                 if is_builtin(name, "image") && field == "path" {
                     fields.insert(key, self.image_path(value, arg_span)?);
+                } else if is_builtin(name, "bibliography") && field == "sources" {
+                    fields.insert(key, self.bibliography_sources(value, arg_span)?);
                 } else {
                     fields.insert(key, value);
                 }
@@ -439,6 +448,34 @@ impl Vm<'_> {
             // their properties.
             (_, value) => value,
         }))
+    }
+
+    /// Resolves the paths of a bibliography's files against the file the
+    /// call is written in, and checks that each exists (SPEC §4.5).
+    fn bibliography_sources(&self, value: Value, span: Span) -> EvalResult<Value> {
+        let Value::Array(items) = value else {
+            return Ok(value);
+        };
+        let mut out = Array::new();
+        for item in items.iter() {
+            let Value::Str(text) = item else {
+                continue;
+            };
+            let Some(path) = self.file.join(text) else {
+                return Err(EvalError::new(
+                    span,
+                    eco_format!("`{text}` is not a path in the project"),
+                )
+                .with_hint("Folio reads files only inside the project directory")
+                .into());
+            };
+            report_read(self.db, path.clone(), FileKind::Data);
+            if data_file(self.db, self.project, path.clone()).is_none() {
+                bail!(span, "file `{}` not found", path.as_str());
+            }
+            out.push(Value::Str(path.as_str().into()));
+        }
+        Ok(Value::Array(out))
     }
 
     /// Resolves an image's path against the file it is written in, and

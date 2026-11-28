@@ -487,6 +487,14 @@ impl<'a> Vm<'a> {
                     )?;
                     continue;
                 }
+                // A heading's line ends at its label: text after the label
+                // on the same line is not the heading's (D-521-1).
+                if let Some(rest) = after_heading_label(markup.to_untyped(), label.span()) {
+                    self.tolerate(
+                        EvalError::new(rest, "a heading ends at its label")
+                            .with_hint("move the label to the end of the heading's line"),
+                    )?;
+                }
                 match out.last_element_mut() {
                     // The construct the label was for failed, and was
                     // reported; a reference to the label must not find its
@@ -2573,6 +2581,37 @@ fn pattern_name(pattern: ast::Pattern<'_>) -> EcoString {
     match pattern {
         ast::Pattern::Normal(ast::Expr::Ident(ident)) => ident.get().clone(),
         _ => pattern.to_untyped().full_text(),
+    }
+}
+
+/// Where the label `label` among the children of `markup` follows a
+/// heading on its line and content follows the label on that line, the
+/// span of the first of that content: the parser ends a heading's line at
+/// its label, so the content falls out of the heading (SPEC §4.2,
+/// D-521-1). Comments count as the line breaks they hold; a node that does
+/// not parse is reported already, and a `let` or an import makes no content.
+fn after_heading_label(markup: &SyntaxNode, label: Span) -> Option<Span> {
+    let children = markup.children().as_slice();
+    let at = children.iter().position(|child| child.span() == label)?;
+    // Spaces and comments within the line.
+    let within = |node: &SyntaxNode| {
+        !ends_line(node)
+            && matches!(
+                node.kind(),
+                SyntaxKind::Space | SyntaxKind::BlockComment | SyntaxKind::LineComment
+            )
+    };
+    let before = children[..at].iter().rev().find(|n| !within(n))?;
+    if before.kind() != SyntaxKind::Heading {
+        return None;
+    }
+    let after = children[at + 1..]
+        .iter()
+        .find(|n| !within(n) && !matches!(n.kind(), SyntaxKind::Label | SyntaxKind::Hash))?;
+    match after.kind() {
+        _ if ends_line(after) => None,
+        SyntaxKind::Error | SyntaxKind::LetBinding | SyntaxKind::ModuleImport => None,
+        _ => Some(after.span()),
     }
 }
 

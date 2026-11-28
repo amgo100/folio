@@ -64,7 +64,7 @@ use folio_component::{BODY, ElementKind, Location, Name, QualifiedName, Target, 
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
-use crate::db::{Build, Db, Project, data_file};
+use crate::db::{Build, Db, FileKind, Project, data_file, missing_source, report_read};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Content, Element, Node};
 use crate::fonts::{Fonts, Request, fonts};
@@ -1191,25 +1191,30 @@ impl Collector<'_> {
             );
             return None;
         };
-        let Some(file) = data_file(self.db, self.project, project_path) else {
+        // Recorded as an `image` element's file is, so that no build of the
+        // same run writes over it.
+        report_read(self.db, project_path.clone(), FileKind::Image);
+        let Some(file) = data_file(self.db, self.project, project_path.clone()) else {
+            // A file the host found but could not take, an output among
+            // them: say why, as an `image` element does.
+            if self.project.unreadable(self.db).contains_key(&project_path) {
+                let (message, hint) = missing_source(self.db, self.project, &project_path);
+                let mut diagnostic = Diagnostic::error(span, message.clone());
+                if let Some(hint) = hint {
+                    diagnostic = diagnostic.with_hint(hint);
+                }
+                self.report_once(eco_format!("template-image:{span:?}:{message}"), diagnostic);
+                return None;
+            }
             report(self, eco_format!("the image `{path}` does not exist"), true);
             return None;
         };
         match load_image(self.db, file) {
-            Ok(loaded) => {
-                if loaded.text {
-                    report(
-                        self,
-                        "the text of this SVG image is not drawn: Folio does not set text in SVG images yet".into(),
-                        false,
-                    );
-                }
-                Some(TextImage {
-                    loaded: loaded.clone(),
-                    width: width.clone(),
-                    alt: alt.clone(),
-                })
-            }
+            Ok(loaded) => Some(TextImage {
+                loaded: loaded.clone(),
+                width: width.clone(),
+                alt: alt.clone(),
+            }),
             Err(message) => {
                 report(self, message.clone(), true);
                 None
@@ -1281,6 +1286,24 @@ impl Collector<'_> {
                         let mut builder = self.builder();
                         builder.push_part(
                             &entry.text(),
+                            &node.style,
+                            element.span,
+                            TextSource::WHOLE,
+                            false,
+                        );
+                        self.finish(builder, &node.style, element);
+                    }
+                }
+                return;
+            }
+            // A bibliography (SPEC §4.5): a paragraph for each entry the
+            // variant cites, as Resolve set it.
+            if is_builtin(&element.name, "bibliography") {
+                if let Some(bibliography) = self.resolution.bibliography(element.location) {
+                    for entry in &bibliography.entries {
+                        let mut builder = self.builder();
+                        builder.push_part(
+                            &entry.text,
                             &node.style,
                             element.span,
                             TextSource::WHOLE,
@@ -1663,6 +1686,15 @@ impl Collector<'_> {
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }
+        // A citation shows the text Resolve set (SPEC §4.5).
+        if is_builtin(&element.name, "cite") {
+            let text = self
+                .resolution
+                .citation(element.location)
+                .map_or(UNRESOLVED, |c| c.text.as_str());
+            out.push_part(text, style, element.span, TextSource::WHOLE, false);
+            return;
+        }
         if is_builtin(&element.name, "link")
             && let Some(eval::Value::Str(dest)) = element.field("dest")
         {
@@ -1712,17 +1744,6 @@ impl Collector<'_> {
         let path = crate::project::ProjectPath::new(path.as_str())?;
         let file = data_file(self.db, self.project, path)?;
         match load_image(self.db, file) {
-            Ok(loaded) if loaded.text && self.laid_out => {
-                diag::report(
-                    self.db,
-                    Diagnostic::warning(
-                        element.span,
-                        "the text of this SVG image is not drawn: Folio does not set text in SVG images yet",
-                    )
-                    .with_hint("convert the text to paths (outlines) in the program that made the image"),
-                );
-                Some(self.text_image(loaded, element, node))
-            }
             Ok(loaded) => Some(self.text_image(loaded, element, node)),
             Err(message) => {
                 if self.laid_out {

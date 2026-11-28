@@ -7,6 +7,7 @@
 //! same pixels on every platform (SPEC §2.4).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use folio_component::{Color, FillRule, FontId, LineCap, LineJoin};
 use skrifa::instance::{LocationRef, Size};
@@ -21,6 +22,15 @@ pub trait Fonts {
     /// The bytes of the font file that holds the font with an id, and the
     /// font's index in it, or `None` when there is no such font.
     fn font(&self, id: FontId) -> Option<FontBytes<'_>>;
+
+    /// The fonts that text in SVG images is set in: a database of the faces
+    /// the project pins, with every generic family set to the family text
+    /// that names none falls back to, as the PDF writer sets it
+    /// (`folio_pdf::SvgFonts::database`, SPEC §11.1); or `None`, the
+    /// default, to draw no text in SVG images.
+    fn svg_fonts(&self) -> Option<Arc<usvg::fontdb::Database>> {
+        None
+    }
 }
 
 /// A font as bytes: a font file and the index of the font in it.
@@ -41,8 +51,9 @@ impl Fonts for Vec<FontBytes<'_>> {
 /// The outlines of glyphs, in font units with `y` pointing up, read once
 /// per glyph and kept for every later rendering.
 ///
-/// The cache is keyed by font id, so it belongs to one font table: use a
-/// new one when the ids name other fonts.
+/// The cache is keyed by font id, and keeps SVG images drawn with the
+/// table's fonts for SVG text, so it belongs to one font table: use a new
+/// one when the ids name other fonts or the fonts for SVG text change.
 #[derive(Debug, Default)]
 pub struct Outlines {
     fonts: HashMap<FontId, Option<f32>>,
@@ -256,7 +267,7 @@ pub fn render(
                 let decoded = outlines
                     .images
                     .entry(image.clone())
-                    .or_insert_with(|| crate::image::decode(image));
+                    .or_insert_with(|| crate::image::decode(image, fonts.svg_fonts()));
                 if let Some(decoded) = decoded {
                     let r = item.rect;
                     let place = (r.x * scale, r.y * scale, r.width * scale, r.height * scale);

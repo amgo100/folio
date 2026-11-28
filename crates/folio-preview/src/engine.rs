@@ -243,17 +243,21 @@ pub(crate) struct PageEntry {
 #[derive(Debug, Default)]
 pub(crate) struct FontTable {
     faces: Vec<(folio::Face, OnceLock<Option<folio_fonts::Font>>)>,
+    /// The fonts of text in the build's SVG images (SPEC §11.1).
+    svg: Option<folio::SvgFonts>,
 }
 
 impl FontTable {
-    /// The table of a build's fonts.
-    fn new(fonts: &folio::Fonts) -> Self {
+    /// The table of a build's fonts, with the fonts of text in its SVG
+    /// images.
+    fn new(fonts: &folio::Fonts, svg: folio::SvgFonts) -> Self {
         Self {
             faces: fonts
                 .faces()
                 .iter()
                 .map(|face| (face.clone(), OnceLock::new()))
                 .collect(),
+            svg: (!svg.is_empty()).then_some(svg),
         }
     }
 
@@ -277,6 +281,10 @@ impl folio_render::Fonts for FontTable {
             data: font.data(),
             index: font.index(),
         })
+    }
+
+    fn svg_fonts(&self) -> Option<Arc<folio_render::fontdb::Database>> {
+        self.svg.as_ref().map(folio::SvgFonts::database)
     }
 }
 
@@ -1586,7 +1594,10 @@ fn check(
         && !laid.complete
     {
         let pages = laid.pages;
-        let fonts = Arc::new(FontTable::new(&folio::fonts(world).ok()?));
+        let fonts = Arc::new(FontTable::new(
+            &folio::fonts(world).ok()?,
+            folio::svg_fonts_versioned(world, target, variant.as_ref(), version.as_ref()).ok()?,
+        ));
         let fonts_changed = redraw || !fonts.same_faces(&fonts_before);
         let count = pages.pages.len();
         // Pages kept beyond the first may name fonts by ids that now name
@@ -1682,7 +1693,10 @@ fn check(
             fonts_changed: false,
         });
     };
-    let fonts = Arc::new(FontTable::new(&folio::fonts(world).ok()?));
+    let fonts = Arc::new(FontTable::new(
+        &folio::fonts(world).ok()?,
+        folio::svg_fonts_versioned(world, target, variant.as_ref(), version.as_ref()).ok()?,
+    ));
     let (changed, remapped) = match &before {
         Some(before) => (pages.changed(before), pages.remapped(before)),
         None => ((0..pages.pages.len()).collect(), Vec::new()),
