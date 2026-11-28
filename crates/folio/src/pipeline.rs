@@ -329,6 +329,15 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             continue;
         };
         let at = DiagSpan::from(span(source_ref(object.span)));
+        if svg_fonts(db, key).is_empty() {
+            diag::report(
+                db,
+                Diagnostic::warning(at, "the text of this SVG image is not drawn").with_hint(
+                    "the project pins no font that can set it; colour fonts are left out",
+                ),
+            );
+            continue;
+        }
         let missing = svg_missing(db, SvgImageText::new(db, image.loaded.image.clone(), key));
         if missing.is_empty() {
             continue;
