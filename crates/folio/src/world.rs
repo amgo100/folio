@@ -1237,6 +1237,8 @@ pub(crate) struct Database {
     /// Shared by every handle of the world, and replaced when the system
     /// fonts are.
     system_faces: Arc<folio_core::fonts::SystemFaces>,
+    /// Shared by every handle of the world.
+    font_runs: Arc<folio_core::fonts::RunCache>,
 }
 
 impl Database {
@@ -1265,6 +1267,7 @@ impl Database {
             layout: Arc::default(),
             pages: Arc::default(),
             system_faces: Arc::default(),
+            font_runs: Arc::default(),
         }
     }
 }
@@ -1288,5 +1291,9 @@ impl folio_core::db::Db for Database {
 
     fn system_faces(&self) -> &folio_core::fonts::SystemFaces {
         &self.system_faces
+    }
+
+    fn font_runs(&self) -> &folio_core::fonts::RunCache {
+        &self.font_runs
     }
 }

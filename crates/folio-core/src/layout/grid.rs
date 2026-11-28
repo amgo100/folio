@@ -501,7 +501,11 @@ impl Measurer<'_> {
     fn lay_out(&mut self, grid: &TextBlock, width: Abs) -> GridLayout {
         let props = self.props;
         let font_size = length(&grid.style, props, "font-size");
-        let value = |name: &str| grid.style.value(props, props.builtin(name)).cloned();
+        let value = |name: &str| {
+            grid.style
+                .value(props, super::builtin(props, name))
+                .cloned()
+        };
         let given = value("column-tracks")
             .and_then(|v| parse_tracks(&v, font_size, width))
             .unwrap_or_default();
@@ -596,7 +600,7 @@ impl Measurer<'_> {
             let font_size = length(&block.style, self.props, "font-size");
             let tracks = block
                 .style
-                .value(self.props, self.props.builtin("column-tracks"))
+                .value(self.props, super::builtin(self.props, "column-tracks"))
                 // A ratio of the cell's width needs no width of its own.
                 .and_then(|v| parse_tracks(v, font_size, Abs::zero()))
                 .unwrap_or_default();

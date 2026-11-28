@@ -30,6 +30,7 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -220,47 +221,134 @@ impl Fonts {
     /// formatting characters need no glyph.
     pub fn resolve(&self, chain: &[usize], text: &str) -> Vec<FontRun> {
         let fonts: Vec<Option<Font>> = chain.iter().map(|&i| self.faces[i].font()).collect();
-        let has = |k: usize, c: char| fonts[k].as_ref().is_some_and(|f| f.has_char(c));
-        let mut out: Vec<FontRun> = Vec::new();
-        let mut push = |range: Range<usize>, face: Option<usize>| match out.last_mut() {
-            Some(last) if last.face == face && last.range.end == range.start => {
-                last.range.end = range.end;
-            }
-            _ => out.push(FontRun { range, face }),
+        runs_in(&fonts, text)
+            .into_iter()
+            .map(|(range, k)| FontRun {
+                range,
+                face: k.map(|k| chain[k]),
+            })
+            .collect()
+    }
+
+    /// [`Self::resolve`], memoised in `cache` by the fonts of the chain and
+    /// the text: an edit resolves again only the text it changed (#409).
+    pub fn resolve_cached(&self, cache: &RunCache, chain: &[usize], text: &str) -> Vec<FontRun> {
+        let key = RunKey {
+            fonts: chain.iter().map(|&i| self.faces[i].font()).collect(),
+            text: text.into(),
         };
-        for run in script_runs(text) {
-            let chars = || {
-                text[run.clone()]
-                    .char_indices()
-                    .filter(|&(_, c)| !ignorable(c))
-            };
-            if let Some(k) = (0..chain.len()).find(|&k| chars().all(|(_, c)| has(k, c))) {
-                push(run, Some(chain[k]));
+        let now = cache.clock.load(Ordering::Relaxed);
+        let found = lock(&cache.entries).get_mut(&key).map(|(runs, used)| {
+            *used = now;
+            runs.clone()
+        });
+        let runs = found.unwrap_or_else(|| {
+            let runs: Arc<[(Range<usize>, Option<usize>)]> = runs_in(&key.fonts, text).into();
+            lock(&cache.entries).insert(key, (runs.clone(), now));
+            runs
+        });
+        runs.iter()
+            .map(|(range, k)| FontRun {
+                range: range.clone(),
+                face: k.map(|k| chain[k]),
+            })
+            .collect()
+    }
+}
+
+/// Font runs memoised by the fonts they choose among and the text
+/// ([`Fonts::resolve_cached`]), shared by every handle of the database.
+/// Resolving is a pure function of its key, so the cache holds no state
+/// that queries could observe besides its results. Runs not asked for in
+/// the last [`RUN_MAX_AGE`] calls of [`RunCache::tick`] are forgotten.
+#[derive(Debug, Default)]
+pub struct RunCache {
+    entries: Mutex<HashMap<RunKey, (RunsAt, u64)>>,
+    clock: AtomicU64,
+}
+
+/// Runs by their byte range and the position in the chain of their font.
+type RunsAt = Arc<[(Range<usize>, Option<usize>)]>;
+
+/// How many ticks a run may go unused before the cache forgets it.
+const RUN_MAX_AGE: u64 = 32;
+
+/// The key of [`RunCache`]: the fonts of a chain, in order, and the text.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct RunKey {
+    fonts: Vec<Option<Font>>,
+    text: EcoString,
+}
+
+impl RunCache {
+    /// Advances the cache's clock, once for each collection of a build's
+    /// text, and every eighth tick forgets the runs not asked for lately.
+    pub fn tick(&self) {
+        let now = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
+        if now.is_multiple_of(8) {
+            lock(&self.entries).retain(|_, (_, used)| *used + RUN_MAX_AGE >= now);
+        }
+    }
+
+    /// The number of texts it holds runs for.
+    pub fn len(&self) -> usize {
+        lock(&self.entries).len()
+    }
+
+    /// Whether it holds no runs.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Splits text into runs set in one font each, as [`Fonts::resolve`]
+/// does, with each run's font as its position in `fonts`.
+fn runs_in(fonts: &[Option<Font>], text: &str) -> Vec<(Range<usize>, Option<usize>)> {
+    let chain = 0..fonts.len();
+    let has = |k: usize, c: char| fonts[k].as_ref().is_some_and(|f| f.has_char(c));
+    let mut out: Vec<(Range<usize>, Option<usize>)> = Vec::new();
+    let mut push = |range: Range<usize>, face: Option<usize>| match out.last_mut() {
+        Some((last, at)) if *at == face && last.end == range.start => {
+            last.end = range.end;
+        }
+        _ => out.push((range, face)),
+    };
+    for run in script_runs(text) {
+        let chars = || {
+            text[run.clone()]
+                .char_indices()
+                .filter(|&(_, c)| !ignorable(c))
+        };
+        if let Some(k) = chain.clone().find(|&k| chars().all(|(_, c)| has(k, c))) {
+            push(run, Some(k));
+            continue;
+        }
+        // Character by character; ignorable ones join the run before.
+        // Ignorable characters join the run before them, or the
+        // first run when they lead.
+        let mut start = run.start;
+        let mut face = None;
+        let mut first = true;
+        for (i, c) in text[run.clone()].char_indices() {
+            let i = run.start + i;
+            if ignorable(c) {
                 continue;
             }
-            // Character by character; ignorable ones join the run before.
-            // Ignorable characters join the run before them, or the
-            // first run when they lead.
-            let mut start = run.start;
-            let mut face = None;
-            let mut first = true;
-            for (i, c) in text[run.clone()].char_indices() {
-                let i = run.start + i;
-                if ignorable(c) {
-                    continue;
-                }
-                let here = (0..chain.len()).find(|&k| has(k, c)).map(|k| chain[k]);
-                if !first && here != face {
-                    push(start..i, face);
-                    start = i;
-                }
-                first = false;
-                face = here;
+            let here = chain.clone().find(|&k| has(k, c));
+            if !first && here != face {
+                push(start..i, face);
+                start = i;
             }
-            push(start..run.end, face);
+            first = false;
+            face = here;
         }
-        out
+        push(start..run.end, face);
     }
+    out
 }
 
 /// Splits text into runs of one script, as shaping does.
@@ -476,7 +564,7 @@ pub(crate) struct Request {
 
 impl Request {
     pub(crate) fn of(style: &ComputedStyle, props: &Properties) -> Self {
-        let families = match style.value(props, props.builtin("font")) {
+        let families = match style.value(props, crate::layout::builtin(props, "font")) {
             Some(Value::Array(items)) => items
                 .iter()
                 .filter_map(|v| match v {
@@ -487,12 +575,12 @@ impl Request {
             Some(Value::Str(s)) => EcoVec::from([s.clone()]),
             _ => EcoVec::new(),
         };
-        let weight = match style.value(props, props.builtin("font-weight")) {
+        let weight = match style.value(props, crate::layout::builtin(props, "font-weight")) {
             Some(Value::Int(n)) => u16::try_from((*n).clamp(1, 1000)).unwrap_or(400),
             Some(Value::Keyword(k)) if k.as_str() == "bold" => 700,
             _ => 400,
         };
-        let style = match style.value(props, props.builtin("font-style")) {
+        let style = match style.value(props, crate::layout::builtin(props, "font-style")) {
             Some(Value::Keyword(k)) if k.as_str() == "italic" => FontStyle::Italic,
             Some(Value::Keyword(k)) if k.as_str() == "oblique" => FontStyle::Oblique,
             _ => FontStyle::Normal,
