@@ -17,7 +17,7 @@ use semver::Version;
 
 use super::build::{error, print};
 use super::project::{self, MANIFEST};
-use super::{Color, FAILURE, USAGE};
+use super::{Color, FAILURE};
 
 /// The environment variable that a `folio` that hands a build to the
 /// pinned version sets, to its own version. The pinned version then does
@@ -286,14 +286,7 @@ impl Feature {
         match args.first()?.to_str()? {
             "watch" => Some(Self::Watch),
             "query" => Some(Self::Query),
-            "check"
-                if args[1..]
-                    .iter()
-                    .take_while(|a| *a != "--")
-                    .any(|a| a == "--report" || a.to_string_lossy().starts_with("--report=")) =>
-            {
-                Some(Self::ReportOverrides)
-            }
+            "check" if asks_for_report(&args[1..]) => Some(Self::ReportOverrides),
             _ => None,
         }
     }
@@ -346,6 +339,15 @@ impl Feature {
     /// rejects the flag as not yet supported (status 2) before it looks for
     /// the project, and one with it fails to find the project (status 1).
     fn probe(self, binary: &Path) -> Result<(), Option<std::io::Error>> {
+        // A directory made empty for the probe, so the project it names
+        // inside is surely missing; removed when the probe ends.
+        struct Empty(PathBuf);
+        impl Drop for Empty {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir(&self.0);
+            }
+        }
+        let empty;
         let missing;
         let args: Vec<&std::ffi::OsStr> = match self {
             Self::Watch => ["watch", "--port", "0", "--help"]
@@ -353,10 +355,8 @@ impl Feature {
                 .to_vec(),
             Self::Query => ["query", "x", "--help"].map(|a| a.as_ref()).to_vec(),
             Self::ReportOverrides => {
-                missing = std::env::temp_dir().join(format!(
-                    "folio-probe-{}-missing/nowhere",
-                    std::process::id()
-                ));
+                empty = Empty(empty_dir().map_err(Some)?);
+                missing = empty.0.join("nowhere");
                 vec![
                     "check".as_ref(),
                     "--report".as_ref(),
@@ -368,7 +368,10 @@ impl Feature {
         };
         let has = |status: std::process::ExitStatus| match self {
             Self::Watch | Self::Query => status.success(),
-            Self::ReportOverrides => status.code() != Some(i32::from(USAGE)),
+            // Status 1: no project there, so the flag was taken. A version
+            // without it says so with status 2; anything else is no
+            // answer that it has it.
+            Self::ReportOverrides => status.code() == Some(i32::from(FAILURE)),
         };
         let mut child = Command::new(binary)
             .args(&args)
@@ -400,6 +403,49 @@ impl Feature {
             let _ = child.kill();
             let _ = child.wait();
             return Err(Some(why));
+        }
+    }
+}
+
+/// Whether the arguments of `folio check` ask for `--report`: as a flag,
+/// not as the value of another flag (`--root --report`).
+fn asks_for_report(args: &[OsString]) -> bool {
+    /// The flags of `folio check` that take a value as the next argument.
+    const VALUED: &[&str] = &[
+        "--variant",
+        "--versions",
+        "--target",
+        "--today",
+        "--root",
+        "--compiler",
+        "--color",
+        "--diagnostics",
+    ];
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let arg = arg.to_string_lossy();
+        if arg == "--" {
+            return false;
+        }
+        if arg == "--report" || arg.starts_with("--report=") {
+            return true;
+        }
+        if VALUED.contains(&arg.as_ref()) {
+            rest.next();
+        }
+    }
+    false
+}
+
+/// A new empty directory in the temporary directory.
+fn empty_dir() -> std::io::Result<PathBuf> {
+    let mut n = 0u32;
+    loop {
+        let dir = std::env::temp_dir().join(format!("folio-probe-{}-{n}", std::process::id()));
+        match fs::create_dir(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
+            Err(e) => return Err(e),
         }
     }
 }
@@ -535,6 +581,27 @@ fn unfixed(span: DiagSpan, pinned: &Version, floor: &Version) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_features_a_pin_may_lack() {
+        let of = |args: &[&str]| Feature::of(&args.iter().map(OsString::from).collect::<Vec<_>>());
+        assert_eq!(of(&["watch"]), Some(Feature::Watch));
+        assert_eq!(of(&["query", "question"]), Some(Feature::Query));
+        assert_eq!(
+            of(&["check", "--report", "overrides"]),
+            Some(Feature::ReportOverrides)
+        );
+        assert_eq!(
+            of(&["check", "--layout", "--report=overrides"]),
+            Some(Feature::ReportOverrides)
+        );
+        assert_eq!(of(&["check"]), None);
+        // The value of another flag, or an argument after `--`, is not the flag.
+        assert_eq!(of(&["check", "--root", "--report"]), None);
+        assert_eq!(of(&["check", "--variant", "--report", "--layout"]), None);
+        assert_eq!(of(&["check", "--", "--report"]), None);
+        assert_eq!(of(&["build", "--report"]), None);
+    }
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
         compiler = \"0.0.0\"\n";

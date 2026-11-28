@@ -16,7 +16,7 @@ use std::process::ExitCode;
 
 use clap::Args;
 use folio::diag::{self, Files, Resolved, TextFiles};
-use folio::query::{self, Match, Query};
+use folio::query::{self, Match, Query, QueryError};
 use folio::{BuildKey, Diagnostic, Failed, FontCache, World};
 use serde::Serialize;
 
@@ -100,8 +100,22 @@ fn report(
     }
 }
 
+/// Reports a selector that is not one: an error of the command line.
+fn usage(error: &QueryError) -> ExitCode {
+    errln!("error: {error}");
+    if let Some(hint) = &error.hint {
+        errln!("  = hint: {hint}");
+    }
+    ExitCode::from(USAGE)
+}
+
 fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> ExitCode {
     let project_args = &args.project;
+    // Its form first, whatever the project holds; its names once the
+    // project is read.
+    if let Err(e) = Query::check(&args.selector) {
+        return usage(&e);
+    }
     let fail = |document: &mut Document, message: String| {
         report(
             &mut document.diagnostics,
@@ -170,13 +184,7 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
     // project's files are; an error in it is one of the command line.
     let query = match Query::new(&world, &args.selector) {
         Ok(query) => query,
-        Err(e) => {
-            errln!("error: {e}");
-            if let Some(hint) = &e.hint {
-                errln!("  = hint: {hint}");
-            }
-            return ExitCode::from(USAGE);
-        }
+        Err(e) => return usage(&e),
     };
 
     // A diagnostic that several builds report is shown once on standard

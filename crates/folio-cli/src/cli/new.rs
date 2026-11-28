@@ -209,7 +209,9 @@ fn write_all(
             let mut missing: Vec<&Path> = file
                 .ancestors()
                 .skip(1)
-                .take_while(|d| fs::symlink_metadata(d).is_err())
+                // A relative `dir` ends in the empty path, the current
+                // directory.
+                .take_while(|d| !d.as_os_str().is_empty() && fs::symlink_metadata(d).is_err())
                 .collect();
             missing.reverse();
             for d in missing {
