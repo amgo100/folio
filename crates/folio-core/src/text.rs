@@ -64,7 +64,7 @@ use folio_component::{BODY, ElementKind, Location, Name, QualifiedName, Target, 
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
-use crate::db::{Build, Db, Project, data_file};
+use crate::db::{Build, Db, Project, data_file, missing_source};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Content, Element, Node};
 use crate::fonts::{Fonts, Request, fonts};
@@ -1191,7 +1191,18 @@ impl Collector<'_> {
             );
             return None;
         };
-        let Some(file) = data_file(self.db, self.project, project_path) else {
+        let Some(file) = data_file(self.db, self.project, project_path.clone()) else {
+            // A file the host found but could not take, an output among
+            // them: say why, as an `image` element does.
+            if self.project.unreadable(self.db).contains_key(&project_path) {
+                let (message, hint) = missing_source(self.db, self.project, &project_path);
+                let mut diagnostic = Diagnostic::error(span, message.clone());
+                if let Some(hint) = hint {
+                    diagnostic = diagnostic.with_hint(hint);
+                }
+                self.report_once(eco_format!("template-image:{span:?}:{message}"), diagnostic);
+                return None;
+            }
             report(self, eco_format!("the image `{path}` does not exist"), true);
             return None;
         };

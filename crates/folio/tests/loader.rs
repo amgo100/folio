@@ -636,3 +636,173 @@ fn marks_outputs_as_unreadable() {
     let checked = folio::check(&world, Target::Pdf, Some(&exam)).unwrap();
     assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
 }
+
+/// The diagnostics of a check of the exam build.
+fn exam_messages(world: &World) -> Vec<String> {
+    let exam = folio::Name::new("exam").unwrap();
+    folio::check(world, Target::Pdf, Some(&exam))
+        .unwrap()
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect()
+}
+
+/// A path under a link to the output directory names the output too,
+/// whether or not the build has written it yet (#524).
+#[cfg(unix)]
+#[test]
+fn marks_outputs_reached_through_a_link() {
+    use std::os::unix::fs::symlink;
+
+    let manifest = format!("{MANIFEST}[variants.exam]\ntargets = [\"pdf\"]\n");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "folio.toml", &manifest);
+    write(
+        root,
+        "main.fol",
+        "= Forces\n\n#let data = read(\"link/main-exam.pdf\")\n",
+    );
+    fs::create_dir(root.join("out")).unwrap();
+    symlink(root.join("out"), root.join("link")).unwrap();
+    let mut loader = Loader::new(root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    let message =
+        "`link/main-exam.pdf` is an output of this project (exam, pdf), so no build can read it";
+    assert_eq!(exam_messages(&world), [message]);
+
+    // Once the build has written it, the link still does not read it.
+    write(root, "out/main-exam.pdf", "%PDF- by Folio");
+    loader
+        .update(&mut world, [root.join("out/main-exam.pdf")], &mut Vec::new())
+        .unwrap();
+    assert!(world.file("link/main-exam.pdf").is_none());
+    assert_eq!(exam_messages(&world), [message]);
+    // Nor does a read of the whole project.
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    assert_eq!(exam_messages(&world), [message]);
+
+    // A link to the file itself, made after the project was read.
+    symlink(root.join("out/main-exam.pdf"), root.join("copy.pdf")).unwrap();
+    write(
+        root,
+        "main.fol",
+        "= Forces\n\n#let data = read(\"copy.pdf\")\n",
+    );
+    loader
+        .update(
+            &mut world,
+            [root.join("copy.pdf"), root.join("main.fol")],
+            &mut Vec::new(),
+        )
+        .unwrap();
+    assert_eq!(
+        exam_messages(&world),
+        ["`copy.pdf` is an output of this project (exam, pdf), so no build can read it"]
+    );
+
+    // Without the link, the paths under it are no longer marked.
+    fs::remove_file(root.join("link")).unwrap();
+    write(
+        root,
+        "main.fol",
+        "= Forces\n\n#let data = read(\"link/main-exam.pdf\")\n",
+    );
+    loader
+        .update(
+            &mut world,
+            [root.join("link"), root.join("main.fol")],
+            &mut Vec::new(),
+        )
+        .unwrap();
+    assert_eq!(exam_messages(&world), ["file `link/main-exam.pdf` not found"]);
+}
+
+/// Whether the file system that holds `dir` takes paths that differ only
+/// in letter case for one file.
+fn ignores_case(dir: &Path) -> bool {
+    write(dir, "probe", "");
+    let ignores = dir.join("PROBE").exists();
+    fs::remove_file(dir.join("probe")).unwrap();
+    ignores
+}
+
+/// An output whose file has another letter case on disk than the manifest
+/// gives it is an output under that name too where the file system ignores
+/// case; where it does not, a file of that name is another file (#524).
+#[test]
+fn marks_outputs_in_another_letter_case() {
+    let manifest = format!("{MANIFEST}[variants.exam]\ntargets = [\"pdf\"]\n");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "folio.toml", &manifest);
+    write(
+        root,
+        "main.fol",
+        "= Forces\n\n#let data = read(\"out/Main-Exam.pdf\")\n",
+    );
+    write(root, "out/Main-Exam.pdf", "%PDF- by Folio");
+    let mut loader = Loader::new(root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    if ignores_case(root) {
+        assert!(world.file("out/Main-Exam.pdf").is_none());
+        assert_eq!(
+            exam_messages(&world),
+            ["`out/Main-Exam.pdf` is an output of this project (exam, pdf), so no build can \
+              read it"]
+        );
+    } else {
+        // Two files, of which only the one the build writes is an output.
+        write(root, "out/main-exam.pdf", "%PDF- by Folio");
+        loader.load(&mut world, &mut Vec::new()).unwrap();
+        assert!(world.file("out/Main-Exam.pdf").is_some());
+        assert!(world.file("out/main-exam.pdf").is_none());
+        assert_eq!(exam_messages(&world), Vec::<String>::new());
+    }
+}
+
+/// An image a render template names is not read from an output (#524).
+#[test]
+fn a_render_template_does_not_read_an_output() {
+    let manifest = format!(
+        "{MANIFEST}styles = [\"main.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n"
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "folio.toml", &manifest);
+    write(
+        root,
+        "main.fol",
+        "#element card() {\n  kind: block\n  body: slots(statement: blocks)\n}\n\n\
+         #card[#statement[A ball is dropped.]]\n",
+    );
+    write(
+        root,
+        "main.fsty",
+        "render card { body: image(\"out/main-exam.pdf\") slot(statement); }\n",
+    );
+    write(root, "out/main-exam.pdf", "%PDF- by Folio");
+    let mut loader = Loader::new(root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let checked = folio::check(&world, Target::Pdf, Some(&exam)).unwrap();
+    let found: Vec<_> = checked
+        .diagnostics
+        .iter()
+        .map(|d| (d.message.as_str(), d.hints.first().map(|h| h.as_str())))
+        .collect();
+    assert_eq!(
+        found,
+        [(
+            "`out/main-exam.pdf` is an output of this project (exam, pdf), so no build can read it",
+            Some(
+                "the project's builds write that file, replacing it each time: keep the file \
+                 a build reads elsewhere, or change `[output] path` in folio.toml"
+            )
+        )]
+    );
+}
