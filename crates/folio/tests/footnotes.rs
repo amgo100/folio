@@ -704,19 +704,36 @@ fn a_footnote_another_variant_fills_is_left_out_without_a_warning() {
 
 #[test]
 fn footnotes_that_show_nothing_are_left_out() {
-    for text in [
-        "B#footnote()C\n",
-        "B#footnote[\\ ]C\n",
-        "B#footnote[#\"\"]C\n",
+    for (source, shown) in [
+        ("B#footnote()C\n", "BC"),
+        ("B#footnote[\\ ]C\n", "BC"),
+        ("B#footnote[#\"\"]C\n", "BC"),
+        // The spaces around a footnote left out make one.
+        ("B #footnote[] C\n", "B C"),
     ] {
-        let world = world("", text);
-        let shown = shown_text(&world);
-        assert_eq!(shown, "BC", "{text}");
-        assert!(text(&world).notes.is_empty(), "{text}");
+        let world = world("", source);
+        assert_eq!(shown_text(&world), shown, "{source}");
+        assert!(text(&world).notes.is_empty(), "{source}");
         let messages: Vec<String> = diagnostics(&world)
             .iter()
             .map(|d| d.message.to_string())
             .collect();
-        assert_eq!(messages, ["an empty footnote is left out"], "{text}");
+        assert_eq!(messages, ["an empty footnote is left out"], "{source}");
     }
+}
+
+#[test]
+fn a_reference_to_a_footnote_left_out_says_so() {
+    let world = world("", "A#footnote[] <n> see @n.\n");
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "an empty footnote is left out",
+            "`<n>` names a footnote that is left out, so the reference has nothing to refer to"
+        ]
+    );
 }

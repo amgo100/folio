@@ -222,6 +222,9 @@ pub struct Resolution {
     /// The queries: totals, outlines and figure lists (SPEC §4.5), in
     /// document order.
     pub queries: EcoVec<Query>,
+    /// The footnotes left out (SPEC §7.8, D-350-1): empty as written, or in
+    /// a reference's supplement. They have no number, marker or note.
+    pub left_out: EcoVec<Location>,
     index: Index,
 }
 
@@ -264,6 +267,7 @@ impl PartialEq for Resolution {
             && self.footnotes == other.footnotes
             && self.footnotes_per_page == other.footnotes_per_page
             && self.queries == other.queries
+            && self.left_out == other.left_out
     }
 }
 
@@ -279,10 +283,16 @@ impl Hash for Resolution {
         self.footnotes.hash(state);
         self.footnotes_per_page.hash(state);
         self.queries.hash(state);
+        self.left_out.hash(state);
     }
 }
 
 impl Resolution {
+    /// Whether a footnote is left out (SPEC §7.8, D-350-1).
+    pub fn is_left_out(&self, location: Location) -> bool {
+        self.left_out.contains(&location)
+    }
+
     /// The number of an element instance or equation line. An equation
     /// numbered by line answers for itself with its first numbered line.
     pub fn number(&self, target: Target) -> Option<&Number> {
@@ -742,6 +752,9 @@ struct Walk<'a> {
     /// Whether the walk is in a reference's supplement, whose footnotes are
     /// left out (SPEC §7.8, D-350-1).
     in_supplement: bool,
+    /// The labels of the footnotes left out, which references find nothing
+    /// for.
+    left_out_labels: HashSet<EcoString>,
 }
 
 /// The elements of the components' aggregates (D-72-1), by qualified
@@ -867,6 +880,7 @@ impl<'a> Walk<'a> {
             measured_labels: Vec::new(),
             aggregates: aggregate_elements(db, build),
             in_supplement: false,
+            left_out_labels: HashSet::new(),
         }
     }
 
@@ -890,27 +904,32 @@ impl Walk<'_> {
         // reference's supplement, is left out with a warning, and takes no
         // number (SPEC §7.8, D-350-1).
         if is_builtin(&element.name, "footnote") {
-            // A footnote that the variant's selection emptied (its text is
-            // for another variant) is left out without a word.
-            let warning = if self.in_supplement {
-                Some(Some((
+            // A footnote emptied only by the variant's selection (its text
+            // is for another variant) is not left out: it is empty as the
+            // variant shows it, not as written.
+            let why = if self.in_supplement {
+                Some((
                     "a footnote in a reference's supplement is left out",
                     "put the footnote after the reference",
-                )))
-            } else if empty_footnote(element) {
-                Some(self.written_empty(element.location).then_some((
+                ))
+            } else if empty_footnote(element) && self.written_empty(element.location) {
+                Some((
                     "an empty footnote is left out",
                     "write its text in it, or remove it",
-                )))
+                ))
             } else {
                 None
             };
-            if let Some(warning) = warning {
-                if let Some((message, hint)) = warning {
-                    self.report_once(
-                        eco_format!("footnote-left-out:{:?}", element.location),
-                        Diagnostic::warning(element.span, message).with_hint(hint),
-                    );
+            if let Some((message, hint)) = why {
+                self.report_once(
+                    eco_format!("footnote-left-out:{:?}", element.location),
+                    Diagnostic::warning(element.span, message).with_hint(hint),
+                );
+                if !self.measuring {
+                    self.out.left_out.push(element.location);
+                }
+                if let Some(label) = &element.label {
+                    self.left_out_labels.insert(label.clone());
                 }
                 return;
             }
@@ -1708,6 +1727,21 @@ impl Walk<'_> {
 
     /// Reports a reference to a label that no element of the build has.
     fn missing(&mut self, r: &PendingRef) {
+        if self.left_out_labels.contains(&r.label) {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    r.span,
+                    eco_format!(
+                        "`<{}>` names a footnote that is left out, so the reference has nothing \
+                         to refer to",
+                        r.label
+                    ),
+                )
+                .with_hint("give the footnote its text, or remove the reference"),
+            );
+            return;
+        }
         if let Some(hidden) = self.hidden(&r.label) {
             let project = self.build.project(self.db);
             let strict = project.manifest(self.db).formatting.mode.v
@@ -1891,6 +1925,7 @@ fn shows_nothing(content: &Content) -> bool {
     content.nodes().iter().all(|node| match node {
         Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => true,
         Node::Text { text, .. } => text.trim().is_empty(),
+        Node::Slot(slot) => shows_nothing(&slot.body),
         Node::Element(element) if is_builtin(&element.name, "paragraph") => {
             match element.field(folio_component::BODY) {
                 Some(Value::Content(body)) => shows_nothing(body),
