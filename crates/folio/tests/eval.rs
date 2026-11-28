@@ -421,8 +421,16 @@ fn a_label_ending_an_items_first_line_labels_the_item() {
         labels("+ Find its height. <q1a> /* 2 marks */\n"),
         pairs(&[("enum-item", "q1a")])
     );
-    // Strong text over two lines ends the first line in it.
-    assert_eq!(labels("+ *bold\n  text* <a>\n"), pairs(&[("strong", "a")]));
+    // An inline element over two lines does not end the first line.
+    assert_eq!(
+        labels("+ *bold\n  text* <a>\n"),
+        pairs(&[("enum-item", "a")])
+    );
+    // Below another element, on a line of its own, it labels that element.
+    assert_eq!(
+        labels("+ Text\n  #footnote[x]\n  <c>\n"),
+        pairs(&[("footnote", "c")])
+    );
 }
 
 #[test]
@@ -449,9 +457,9 @@ fn a_label_below_an_items_first_line_is_an_error() {
         errors("+ Q <a>\n  more text <b>\n")
             .contains("the item has its label already, on its first line")
     );
-    // Below a footnote, on a line of its own.
+    // Below a sub-item, on a line of its own; after other text too.
     assert_eq!(
-        messages("+ Text\n  #footnote[x]\n  <c>\n"),
+        messages("+ Text\n  more text\n  <c>\n"),
         ["error: a label on a line of its own in an item labels nothing"]
     );
     // A label that starts a line with more after it is not on a line of

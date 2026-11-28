@@ -201,7 +201,7 @@ impl<'a> Vm<'a> {
             origin: Origin::ROOT,
             rows: false,
             item_body: None,
-            item_label_taken: FirstLabel::Item,
+            item_label_taken: FirstLabel::Unreached,
             header_line: None,
             grid_call: false,
         }
@@ -433,26 +433,33 @@ impl<'a> Vm<'a> {
                 // the item's, and one on a line of its own below is an
                 // error that says where to write it (D-348-1).
                 if let Some(body) = &item_label {
+                    let last = last_element(&out);
                     // A block before the label keeps it, as a figure or a
                     // display does in a cell (SPEC §7.4).
-                    let block = out.last_element_mut().is_some_and(|e| {
+                    let block = last.is_some_and(|e| {
                         crate::model::is_block(e.kind) && !is_item(e) && e.label.is_none()
                     });
                     // The construct the label was for failed, and was
                     // reported; neither it nor the item takes the label.
-                    let failed = out.last_element_mut().is_some_and(|e| is_marker(e));
+                    let failed = last.is_some_and(is_marker);
                     if body.first == Some(label.span()) {
-                        if failed {
-                            self.item_label_taken = FirstLabel::Failed;
+                        self.item_label_taken = if failed {
+                            FirstLabel::Failed
                         } else if block {
                             if let Some(element) = out.last_element_mut() {
                                 element.label = Some(label.get().into());
                             }
-                            self.item_label_taken = FirstLabel::Block;
-                        }
+                            FirstLabel::Block
+                        } else {
+                            FirstLabel::Item
+                        };
                         continue;
                     }
-                    if body.own_line.contains(&label.span()) && !block && !failed {
+                    // On a line of its own after a sub-item or text, it
+                    // labels nothing; after another element, it labels that
+                    // element, as anywhere.
+                    let after_item = last.is_none_or(is_item);
+                    if body.own_line.contains(&label.span()) && after_item {
                         let hint = item_hint(body.first.is_some(), self.item_label_taken);
                         self.tolerate(
                             EvalError::new(
@@ -559,7 +566,7 @@ impl<'a> Vm<'a> {
         });
         self.item_body = Some(body);
         // Nested items keep their own record of it.
-        let outer = std::mem::replace(&mut self.item_label_taken, FirstLabel::Item);
+        let outer = std::mem::replace(&mut self.item_label_taken, FirstLabel::Unreached);
         let result = self.markup_labelled(markup);
         let taken = std::mem::replace(&mut self.item_label_taken, outer);
         let (content, trailing) = result?;
@@ -567,6 +574,7 @@ impl<'a> Vm<'a> {
         // before it failed.
         let had_first = first.is_some();
         let first = first.filter(|_| taken == FirstLabel::Item);
+        let had_first = had_first && taken != FirstLabel::Unreached;
         // A label that ends a later line of the body, after text, labels
         // nothing: only the first line's labels the item.
         if let Some(label) = trailing {
@@ -2273,9 +2281,10 @@ pub(super) struct ItemBody {
 }
 
 /// Finds the labels of an item's body, in one pass over its nodes. The
-/// first line ends at the first line break after the first content, read
-/// from all of the body's nodes, so a break after a statement, inside a
-/// comment or inside an element over lines (`*bold\n text*`) counts.
+/// first line ends at the first line break between the body's nodes after
+/// the first content, read from all of them, so a break after a statement
+/// or in a comment counts; one inside an element over lines does not end
+/// it, so a label after the element still ends the item's first line.
 fn item_body(markup: ast::Markup<'_>) -> ItemBody {
     let mut first = None;
     let mut own_line = Vec::new();
@@ -2306,11 +2315,6 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
             }
             if !space {
                 last = Some(child);
-                if child.children().len() > 0
-                    && child.full_text().chars().any(folio_syntax::is_newline)
-                {
-                    first_done = true;
-                }
             }
             continue;
         }
@@ -2338,7 +2342,10 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
 /// Where the label that ends an item's first line went.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub(super) enum FirstLabel {
-    /// To the item, or there is none.
+    /// Evaluation has not reached it: a `break`, `continue` or `return`
+    /// stopped the body before it, or there is none.
+    Unreached,
+    /// To the item.
     Item,
     /// To the display or figure before it.
     Block,
@@ -2351,7 +2358,9 @@ pub(super) enum FirstLabel {
 /// label went.
 fn item_hint(first: bool, went: FirstLabel) -> &'static str {
     match (first, went) {
-        (true, FirstLabel::Item) => "the item has its label already, on its first line",
+        (true, FirstLabel::Item | FirstLabel::Unreached) => {
+            "the item has its label already, on its first line"
+        }
         (true, FirstLabel::Block) => {
             "the label on the item's first line went to the display or figure before it; \
              to label the item, start its first line with text and end it with the label"
@@ -2361,6 +2370,20 @@ fn item_hint(first: bool, went: FirstLabel) -> &'static str {
              it, and the label labels what it makes"
         }
         _ => "to label the item, write the label at the end of its first line",
+    }
+}
+
+/// The last element of content, skipping spaces, as
+/// `Content::last_element_mut` finds it, to read.
+fn last_element(content: &Content) -> Option<&super::content::Element> {
+    match content
+        .nodes()
+        .iter()
+        .rev()
+        .find(|node| !matches!(node, Node::Space(_)))?
+    {
+        Node::Element(element) => Some(element),
+        _ => None,
     }
 }
 
