@@ -558,6 +558,28 @@ pub fn preflight(document: &Document<'_>) -> Preflight {
 /// cancelled does (SPEC §2.3), to stop checking a document that an edit
 /// has made stale.
 pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Preflight {
+    preflight_with_images(document, check, &mut image_warning_message)
+}
+
+/// The message of the warning that drawing an image gives, if any, in a
+/// file that claims PDF/UA-1 (`ua`) or not: what [`preflight()`] finds for
+/// each image. It depends only on the image and `ua`, so a caller that
+/// checks a document again after an edit can keep it
+/// ([`preflight_with_images`]).
+pub fn image_warning_message(image: &folio_component::Image, ua: bool) -> Option<EcoString> {
+    image_message(&image::prepare(image, !ua))
+}
+
+/// Checks a document as [`preflight_with`] does, finding the warning of
+/// each image through `prepare`, which gives what
+/// [`image_warning_message`] gives: a caller that keeps those across
+/// edits does no work proportional to the size of an image that has not
+/// changed.
+pub fn preflight_with_images(
+    document: &Document<'_>,
+    check: &mut dyn FnMut(),
+    prepare: &mut dyn FnMut(&folio_component::Image, bool) -> Option<EcoString>,
+) -> Preflight {
     // The tagger needs the ids of marked content, which only a surface
     // gives: they come from one page of a document that is never written.
     let settings = SerializeSettings {
@@ -590,7 +612,7 @@ pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Prefl
     if document.info.title.is_none() {
         return Preflight {
             pdf_ua: false,
-            warnings: with_images(&warnings, &met, false, check),
+            warnings: with_images(&warnings, &met, false, check, prepare),
             walked: warnings,
             met,
         };
@@ -611,7 +633,7 @@ pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Prefl
     // structure. It decides how PDF figures are drawn (embedded, or
     // converted to vector paths), so their warnings are found after it.
     let pdf_ua = why.is_empty();
-    let mut all = with_images(&warnings, &met, pdf_ua, check);
+    let mut all = with_images(&warnings, &met, pdf_ua, check, prepare);
     all.extend(why);
     Preflight {
         pdf_ua,
@@ -624,26 +646,30 @@ pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Prefl
 /// The check's warnings with those of the images it met, each where the
 /// image was met, as the writer gives them when the file claims PDF/UA-1
 /// (`ua`) or not. An image's warning is given once, as the writer gives
-/// it; the others are kept as they are. `check` is called before each
+/// it; the others are kept as they are. `prepare` gives an image's
+/// message ([`image_warning_message`]); `check` is called before each
 /// image is prepared, as preparing one can take long.
 fn with_images(
     warnings: &[Warning],
     met: &[Met],
     ua: bool,
     check: &mut dyn FnMut(),
+    prepare: &mut dyn FnMut(&folio_component::Image, bool) -> Option<EcoString>,
 ) -> Vec<Warning> {
+    type Prepare<'p> = dyn FnMut(&folio_component::Image, bool) -> Option<EcoString> + 'p;
     fn image<'m>(
         out: &mut Vec<Warning>,
         prepared: &mut HashMap<&'m folio_component::Image, Option<EcoString>>,
         (_, image, source): &'m Met,
         ua: bool,
         check: &mut dyn FnMut(),
+        prepare: &mut Prepare<'_>,
     ) {
         let message = match prepared.get(image) {
             Some(message) => message.clone(),
             None => {
                 check();
-                let message = image_message(&image::prepare(image, !ua));
+                let message = prepare(image, ua);
                 prepared.insert(image, message.clone());
                 message
             }
@@ -657,12 +683,12 @@ fn with_images(
     let mut met = met.iter().peekable();
     for (index, warning) in warnings.iter().enumerate() {
         while let Some(found) = met.next_if(|(at, ..)| *at == index) {
-            image(&mut out, &mut prepared, found, ua, check);
+            image(&mut out, &mut prepared, found, ua, check, prepare);
         }
         out.push(warning.clone());
     }
     for found in met {
-        image(&mut out, &mut prepared, found, ua, check);
+        image(&mut out, &mut prepared, found, ua, check, prepare);
     }
     out
 }
@@ -705,7 +731,10 @@ pub fn write(document: &Document<'_>) -> Result<Written, Error> {
 ///
 /// The warnings of the result are those of `checked`, in their order,
 /// followed by any that only writing found: the reasons not to claim
-/// PDF/UA-1 that the check did not foresee, each once.
+/// PDF/UA-1 that the check did not foresee, each once. A file that the
+/// check expected to claim PDF/UA-1 and that is written again without the
+/// claim draws its PDF figures otherwise, so the warnings of its images
+/// are those of that writing, in place of the check's.
 pub fn write_checked(document: &Document<'_>, checked: &Preflight) -> Result<Written, Error> {
     write_checked_with(document, checked, &mut || {})
 }
@@ -742,7 +771,13 @@ pub fn write_checked_with(
             // again, without the claim, which draws PDF figures otherwise.
             let errors: Vec<_> = errors.into_iter().map(|(error, _)| error).collect();
             let why = reasons(&errors, &first.missing, &first.names);
-            warnings = with_images(&checked.walked, &checked.met, false, check);
+            warnings = with_images(
+                &checked.walked,
+                &checked.met,
+                false,
+                check,
+                &mut image_warning_message,
+            );
             for warning in why {
                 if !warnings.contains(&warning) {
                     warnings.push(warning);
