@@ -91,7 +91,7 @@ pub use self::query::{Entry, Query, QueryResult};
 use crate::component::Reason;
 use crate::db::{Build, Db, component_host};
 use crate::diag::{self, Diagnostic};
-use crate::eval::{Element, Value};
+use crate::eval::{Content, Element, Node, Value};
 use crate::locale;
 use crate::locate::StyledChildren;
 use crate::model::{document, schema};
@@ -222,6 +222,9 @@ pub struct Resolution {
     /// The queries: totals, outlines and figure lists (SPEC §4.5), in
     /// document order.
     pub queries: EcoVec<Query>,
+    /// The footnotes left out (SPEC §7.8, D-350-1): empty as written, or in
+    /// a reference's supplement. They have no number, marker or note.
+    pub left_out: EcoVec<Location>,
     index: Index,
 }
 
@@ -251,6 +254,7 @@ struct Index {
     labels: HashMap<EcoString, usize>,
     references: HashMap<Location, usize>,
     queries: HashMap<Location, usize>,
+    left_out: HashSet<Location>,
 }
 
 impl PartialEq for Resolution {
@@ -264,6 +268,7 @@ impl PartialEq for Resolution {
             && self.footnotes == other.footnotes
             && self.footnotes_per_page == other.footnotes_per_page
             && self.queries == other.queries
+            && self.left_out == other.left_out
     }
 }
 
@@ -279,10 +284,16 @@ impl Hash for Resolution {
         self.footnotes.hash(state);
         self.footnotes_per_page.hash(state);
         self.queries.hash(state);
+        self.left_out.hash(state);
     }
 }
 
 impl Resolution {
+    /// Whether a footnote is left out (SPEC §7.8, D-350-1).
+    pub fn is_left_out(&self, location: Location) -> bool {
+        self.index.left_out.contains(&location)
+    }
+
     /// The number of an element instance or equation line. An equation
     /// numbered by line answers for itself with its first numbered line.
     pub fn number(&self, target: Target) -> Option<&Number> {
@@ -457,6 +468,7 @@ impl Resolution {
         for (i, q) in self.queries.iter().enumerate() {
             index.queries.entry(q.location).or_insert(i);
         }
+        index.left_out = self.left_out.iter().copied().collect();
         self.index = index;
     }
 }
@@ -739,6 +751,14 @@ struct Walk<'a> {
     measured_labels: Vec<Labelled>,
     /// The elements of components' aggregates (D-72-1), by qualified name.
     aggregates: HashSet<QualifiedName>,
+    /// Whether the walk is in a reference's supplement, whose footnotes are
+    /// left out (SPEC §7.8, D-350-1).
+    in_supplement: bool,
+    /// The labels in the footnotes left out, which references find nothing
+    /// for.
+    left_out_labels: HashSet<EcoString>,
+    /// The footnotes empty as written, found when first needed.
+    written_empty: Option<HashSet<Location>>,
 }
 
 /// The elements of the components' aggregates (D-72-1), by qualified
@@ -863,6 +883,9 @@ impl<'a> Walk<'a> {
             measuring: false,
             measured_labels: Vec::new(),
             aggregates: aggregate_elements(db, build),
+            in_supplement: false,
+            left_out_labels: HashSet::new(),
+            written_empty: None,
         }
     }
 
@@ -882,6 +905,41 @@ impl<'a> Walk<'a> {
 
 impl Walk<'_> {
     fn element(&mut self, element: &Element, node: &StyledNode) {
+        // A footnote that would show nothing, or that stands in a
+        // reference's supplement, is left out with a warning, and takes no
+        // number (SPEC §7.8, D-350-1).
+        if is_builtin(&element.name, "footnote") {
+            // A footnote emptied only by the variant's selection (its text
+            // is for another variant) is not left out: it is empty as the
+            // variant shows it, not as written.
+            let why = if self.in_supplement {
+                Some((
+                    "a footnote in a reference's supplement is left out",
+                    "put the footnote after the reference",
+                ))
+            } else if empty_footnote(element) && self.written_empty(element.location) {
+                Some((
+                    "an empty footnote is left out",
+                    "write its text in it, or remove it",
+                ))
+            } else {
+                None
+            };
+            if let Some((message, hint)) = why {
+                self.report_once(
+                    eco_format!("footnote-left-out:{:?}", element.location),
+                    Diagnostic::warning(element.span, message).with_hint(hint),
+                );
+                // Measured content is laid out for its space too.
+                self.out.left_out.push(element.location);
+                // Labels in measured content are hidden by the variant,
+                // which `missing` says.
+                if !self.measuring {
+                    collect_labels(element, &mut self.left_out_labels);
+                }
+                return;
+            }
+        }
         self.visit(element, node);
         let scoped = self.open_scopes(element);
         let list = is_builtin(&element.name, "enum");
@@ -893,12 +951,16 @@ impl Walk<'_> {
             match child {
                 Child::Element(child) => self.element(child, child_node),
                 Child::Part(name, content) => {
+                    let supplement = is_builtin(&element.name, "ref") && name == "supplement";
+                    let outer = self.in_supplement;
+                    self.in_supplement = outer || supplement;
                     let mut kids = StyledChildren::new(child_node);
                     for child in content_elements(content) {
                         if let Some(child_node) = kids.element(child) {
                             self.element(child, child_node);
                         }
                     }
+                    self.in_supplement = outer;
                     self.measured(element.location, Name::new(name));
                 }
             }
@@ -1120,7 +1182,7 @@ impl Walk<'_> {
             && let Some(Value::Label(label)) = element.field("target")
         {
             let supplement = match element.field("supplement") {
-                Some(Value::Content(content)) => Some(content.plain_text().trim().into()),
+                Some(Value::Content(content)) => Some(text_without_notes(content).trim().into()),
                 _ => None,
             };
             self.refs.push(PendingRef {
@@ -1671,6 +1733,21 @@ impl Walk<'_> {
 
     /// Reports a reference to a label that no element of the build has.
     fn missing(&mut self, r: &PendingRef) {
+        if self.left_out_labels.contains(&r.label) {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    r.span,
+                    eco_format!(
+                        "`<{}>` is in a footnote that is left out, so the reference has nothing to \
+                         refer to",
+                        r.label
+                    ),
+                )
+                .with_hint("give the footnote its text, or remove the reference"),
+            );
+            return;
+        }
         if let Some(hidden) = self.hidden(&r.label) {
             let project = self.build.project(self.db);
             let strict = project.manifest(self.db).formatting.mode.v
@@ -1724,7 +1801,7 @@ impl Walk<'_> {
             }
             element.fields.iter().find_map(|(_, value)| match value {
                 Value::Content(content) => content.nodes().iter().find_map(|node| match node {
-                    crate::eval::Node::Element(child) => find(child, label),
+                    Node::Element(child) => find(child, label),
                     _ => None,
                 }),
                 _ => None,
@@ -1739,6 +1816,44 @@ impl Walk<'_> {
         )
         .as_ref()?;
         find(&doc.root, label)
+    }
+
+    /// Whether the footnote at `location` is empty as written, in the
+    /// document tree before the variant's selection (SPEC §6.2). The
+    /// footnotes empty as written are found once per walk.
+    fn written_empty(&mut self, location: Location) -> bool {
+        fn find(element: &Element, out: &mut HashSet<Location>) {
+            if is_builtin(&element.name, "footnote") && empty_footnote(element) {
+                out.insert(element.location);
+            }
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    for node in content.nodes() {
+                        if let Node::Element(child) = node {
+                            find(child, out);
+                        }
+                    }
+                }
+            }
+        }
+        if self.written_empty.is_none() {
+            let project = self.build.project(self.db);
+            let mut empty = HashSet::new();
+            if let Some(doc) = document(
+                self.db,
+                project,
+                self.build.variant(self.db).clone(),
+                self.build.version(self.db).clone(),
+            )
+            .as_ref()
+            {
+                find(&doc.root, &mut empty);
+            }
+            self.written_empty = Some(empty);
+        }
+        self.written_empty
+            .as_ref()
+            .is_some_and(|empty| empty.contains(&location))
     }
 
     /// The reference word of an element in a language, and whether its
@@ -1804,6 +1919,103 @@ impl Walk<'_> {
     fn report_once(&mut self, key: EcoString, diagnostic: Diagnostic) {
         if !self.quiet && !self.measuring && self.reported.insert(key) {
             diag::report(self.db, diagnostic);
+        }
+    }
+}
+
+/// Whether a footnote holds nothing to show: no body, or one of spaces,
+/// breaks and empty text only, in paragraphs or not (SPEC §7.8, D-350-1).
+/// Such a footnote is left out: it takes no number, and the text stage
+/// sets no marker for it.
+pub(crate) fn empty_footnote(element: &Element) -> bool {
+    match element.field(folio_component::BODY) {
+        Some(Value::Content(body)) => shows_nothing(body),
+        _ => true,
+    }
+}
+
+/// Whether content shows nothing: spaces, breaks, text of white space, and
+/// paragraphs of those.
+fn shows_nothing(content: &Content) -> bool {
+    content.nodes().iter().all(|node| match node {
+        Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => true,
+        Node::Text { text, .. } => text.trim().is_empty(),
+        Node::Slot(slot) => shows_nothing(&slot.body),
+        Node::Rule(_) => true,
+        Node::Element(element) if is_builtin(&element.name, "paragraph") => {
+            match element.field(folio_component::BODY) {
+                Some(Value::Content(body)) => shows_nothing(body),
+                _ => true,
+            }
+        }
+        _ => false,
+    })
+}
+
+/// The text of a reference's supplement, as `Content::plain_text` gives it,
+/// without the footnotes in it, which are left out (D-350-1). A space right
+/// after a footnote left out after a space is dropped, so that the spaces
+/// around it make one.
+fn text_without_notes(content: &Content) -> EcoString {
+    let mut out = EcoString::new();
+    write_without_notes(content, &mut out, &mut false);
+    out
+}
+
+/// The labels of an element and of every element inside it.
+fn collect_labels(element: &Element, out: &mut HashSet<EcoString>) {
+    if let Some(label) = &element.label {
+        out.insert(label.clone());
+    }
+    // The labels of a display's lines.
+    if let Some(Value::Math(formula)) = element.field("tree") {
+        for line in formula.lines() {
+            if let Some(label) = &line.label {
+                out.insert(label.name.clone());
+            }
+        }
+    }
+    for (_, value) in element.fields.iter() {
+        if let Value::Content(content) = value {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(child) => collect_labels(child, out),
+                    Node::Slot(slot) => {
+                        for node in slot.body.nodes() {
+                            if let Node::Element(child) = node {
+                                collect_labels(child, out);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn write_without_notes(content: &Content, out: &mut EcoString, after_note: &mut bool) {
+    for node in content.nodes() {
+        let after = std::mem::take(after_note);
+        match node {
+            Node::Element(element) if is_builtin(&element.name, "footnote") => {
+                *after_note = out.is_empty() || out.ends_with(' ');
+            }
+            Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_)
+                if after && (out.is_empty() || out.ends_with(' ')) => {}
+            Node::Slot(slot) => {
+                *after_note = after;
+                write_without_notes(&slot.body, out, after_note);
+            }
+            Node::Element(element) => {
+                *after_note = after;
+                for (_, value) in element.fields.iter() {
+                    if let Value::Content(body) = value {
+                        write_without_notes(body, out, after_note);
+                    }
+                }
+            }
+            other => out.push_str(&Content::node(other.clone()).plain_text()),
         }
     }
 }
