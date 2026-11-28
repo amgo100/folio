@@ -388,3 +388,22 @@ fn base_part_names_resolve_through_components() {
         "{warnings:?}"
     );
 }
+
+/// Every first-party component's default stylesheet is compiled ahead of
+/// time (#438): `folio-core`'s test `component_rules` compiles the sheets
+/// of the same components, and has to be blessed when one changes or a
+/// component is added to the first-party ones.
+#[test]
+fn first_party_sheets_are_precompiled() {
+    let registry = folio::WorldBuilder::first_party();
+    for component in registry.components() {
+        if let Some(text) = &component.declarations.stylesheet {
+            assert!(
+                folio::style::is_precompiled(text),
+                "the default sheet of `{}` is not compiled ahead of time: add the component \
+                 to folio-core's tests/component_rules.rs and run it with FOLIO_BLESS=1",
+                component.name()
+            );
+        }
+    }
+}

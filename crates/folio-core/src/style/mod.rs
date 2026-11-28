@@ -41,14 +41,15 @@ mod template;
 mod tree;
 mod value;
 
-pub use self::base::rust_of_rules;
+pub(crate) use self::base::{Precompiled, precompiled};
+pub use self::base::{is_precompiled, rust_of_component_sheets, rust_of_rules};
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
 pub use self::props::{GroupId, PropId, Properties, Property};
 pub use self::rules::{
-    BASE_STYLESHEET, Cascade, Decl, DeclValue, Origin, Priority, Rule, StepRule, Steps,
-    base_from_source, cascade,
+    BASE_STYLESHEET, Block, Cascade, Decl, DeclValue, Origin, Priority, Rule, SheetRules, StepRule,
+    Steps, base_from_source, cascade, component_sheets_from_source,
 };
 pub use self::selector::{
     Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName, NodeView,
