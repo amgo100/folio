@@ -118,7 +118,11 @@ fn id_rules_in_the_overrides_sheet() {
         if mode.is_some() && !allow {
             assert_eq!(found.len(), 1, "{found:?}");
             assert_eq!(found[0].0, Severity::Error);
-            assert!(found[0].2.starts_with("an id rule in the overrides sheet"));
+            assert!(
+                found[0]
+                    .2
+                    .starts_with("the id rule `#{fig:ball}` in the overrides sheet")
+            );
         } else {
             assert!(found.is_empty(), "{mode:?} {allow}: {found:?}");
         }
@@ -288,8 +292,8 @@ fn strict_keys_are_implemented() {
 }
 
 /// The hints that size an instance, `width` and `column-tracks`, are
-/// allowed in every mode (D-70-2 = B), scoped or not; the overrides report
-/// still lists them.
+/// allowed in every mode (D-70-2 = B); limited to a variant or target they
+/// are not. The overrides report lists them all.
 #[test]
 fn sizing_hints_are_allowed() {
     let main = "#figure(width: 60%)[][A]\n\
@@ -297,7 +301,15 @@ fn sizing_hints_are_allowed() {
     for (mode, allow) in COLUMNS {
         let world = world(mode, allow, "", &[("main.fol", main)]);
         let found = coded(&world);
-        assert!(found.is_empty(), "{mode:?} {allow}: {found:?}");
+        let expected: Vec<_> = match mode {
+            None => vec![],
+            Some(_) => vec![(
+                Severity::Error,
+                "strict-mode".to_string(),
+                "`width` of `grid`, limited to a variant or target, is a local override, which strict mode does not allow".to_string(),
+            )],
+        };
+        assert_eq!(found, expected, "{mode:?} {allow}");
         let builds = world.versioned_builds();
         let hints = folio::overrides(&world, builds)
             .unwrap()
@@ -352,7 +364,63 @@ fn the_overrides_sheet_and_class_arrays() {
         [
             "presentational-class: the class name `blue` says how something looks, not what it is",
             "presentational-class: the class name `red` says how something looks, not what it is",
-            "strict-mode: an id rule in the overrides sheet is a local override, which strict mode does not allow here (`allow-overrides-sheet = false`)",
+            "strict-mode: the id rule `#{fig:a}:step(2)` in the overrides sheet is a local override, which strict mode does not allow here (`allow-overrides-sheet = false`)",
         ]
+    );
+}
+
+/// A component's element, called by its plain name as content usually
+/// calls it, is checked like a built-in one; a dictionary's `class` key is
+/// not a class.
+#[test]
+fn component_elements_by_their_plain_names() {
+    use folio::Registry;
+    use folio_component::{
+        Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
+        ElementSchema,
+    };
+
+    struct Exam;
+    impl Component for Exam {
+        fn manifest(&self) -> ComponentManifest {
+            ComponentManifest::new(
+                ComponentName::new("exam").unwrap(),
+                semver::Version::new(0, 0, 0),
+                [Target::Pdf],
+            )
+        }
+        fn declarations(&self) -> Declarations {
+            let mut question =
+                ElementSchema::new(folio::Name::new("question").unwrap(), ElementKind::Block);
+            question.body = Body::Content(ContentKind::Blocks);
+            let mut declarations = Declarations::new();
+            declarations.elements = ecow::EcoVec::from([question]);
+            declarations
+        }
+    }
+
+    let mut registry = Registry::new();
+    registry.register(Exam).unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+                    [formatting]\nmode = \"strict\"\n";
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#let opts = (class: \"red\")\n#question(override: (space-before: 2pt))[Text]\n",
+        )
+        .unwrap();
+    let found = coded(&world);
+    assert_eq!(
+        found,
+        [(
+            Severity::Error,
+            "strict-mode".to_string(),
+            "`override` of `exam.question` is a local override, which strict mode does not allow"
+                .to_string(),
+        )]
     );
 }

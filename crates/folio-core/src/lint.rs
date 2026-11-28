@@ -516,8 +516,9 @@ fn check_strict(db: &dyn Db, build: Build<'_>) {
                     severity,
                     item.span,
                     eco_format!(
-                        "an id rule in the overrides sheet is a local override, which strict mode \
-                         does not allow here (`allow-overrides-sheet = false`)"
+                        "the id rule `{}` in the overrides sheet is a local override, which \
+                         strict mode does not allow here (`allow-overrides-sheet = false`)",
+                        item.subject
                     ),
                 )
                 .with_code(STRICT_MODE)
@@ -639,10 +640,13 @@ fn content_formatting(db: &dyn Db, file: SourceFile) -> EcoVec<Formatting> {
                             continue;
                         };
                         let field = named.name().get().clone();
+                        // A sizing hint is allowed as the instance's own
+                        // size; limited to a variant or target, it is
+                        // formatting that differs by build.
                         let sizing = SIZING_HINTS.contains(&field.as_str());
                         if field == "override"
                             || (LAYOUT_HINTS.contains(&field.as_str()) && !sizing)
-                            || (named.scope().is_some() && !sizing)
+                            || named.scope().is_some()
                         {
                             out.push(Formatting::Field(
                                 callee.clone(),
@@ -689,8 +693,20 @@ fn violation(
     severity: diag::Severity,
     sheet: bool,
 ) -> Option<Diagnostic> {
+    // The element a callee names, as the evaluator's global scope finds
+    // it: a built-in or qualified element, or a component's element by its
+    // plain name, through the lockfile's bindings (SPEC §3.6).
     let element = |callee: &str| {
-        QualifiedName::new(callee).filter(|name| crate::model::schema(db, project, name).is_some())
+        let name = QualifiedName::new(callee)?;
+        if crate::model::schema(db, project, &name).is_some() {
+            return Some(name);
+        }
+        let host = component_host(db, project).as_ref()?;
+        let resolved = host.element(&name).ok()?;
+        Some(QualifiedName::qualified(
+            resolved.component.manifest.namespace(),
+            name.name.clone(),
+        ))
     };
     let move_hint: EcoString = if sheet {
         "move it to a stylesheet: a rule for a class the element is given, or an id rule \
@@ -722,6 +738,8 @@ fn violation(
             }
             let what = if field == "override" {
                 eco_format!("`override` of `{name}`")
+            } else if SIZING_HINTS.contains(&field.as_str()) {
+                eco_format!("`{field}` of `{name}`, limited to a variant or target,")
             } else if LAYOUT_HINTS.contains(&field.as_str()) {
                 eco_format!("the layout hint `{field}` of `{name}`")
             } else {
@@ -757,10 +775,13 @@ fn violation(
 fn content_classes(db: &dyn Db, file: SourceFile) -> EcoVec<(Span, EcoString)> {
     fn walk(node: &SyntaxNode, out: &mut EcoVec<(Span, EcoString)>) {
         match node.kind() {
-            SyntaxKind::Named => {
-                if let Some(named) = node.cast::<ast::Named<'_>>()
-                    && named.name().get() == "class"
-                {
+            // A class field of a call; a dictionary's `class` key is no
+            // class.
+            SyntaxKind::Args => {
+                for named in node.children().filter_map(|c| c.cast::<ast::Named<'_>>()) {
+                    if named.name().get() != "class" {
+                        continue;
+                    }
                     // A string of names, or an array of them.
                     let strings: Vec<ast::Str<'_>> = match named.expr() {
                         Expr::Str(text) => vec![text],
