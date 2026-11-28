@@ -1210,20 +1210,11 @@ impl Collector<'_> {
             return None;
         };
         match load_image(self.db, file) {
-            Ok(loaded) => {
-                if loaded.text {
-                    report(
-                        self,
-                        "the text of this SVG image is not drawn: Folio does not set text in SVG images yet".into(),
-                        false,
-                    );
-                }
-                Some(TextImage {
-                    loaded: loaded.clone(),
-                    width: width.clone(),
-                    alt: alt.clone(),
-                })
-            }
+            Ok(loaded) => Some(TextImage {
+                loaded: loaded.clone(),
+                width: width.clone(),
+                alt: alt.clone(),
+            }),
             Err(message) => {
                 report(self, message.clone(), true);
                 None
@@ -1753,17 +1744,6 @@ impl Collector<'_> {
         let path = crate::project::ProjectPath::new(path.as_str())?;
         let file = data_file(self.db, self.project, path)?;
         match load_image(self.db, file) {
-            Ok(loaded) if loaded.text && self.laid_out => {
-                diag::report(
-                    self.db,
-                    Diagnostic::warning(
-                        element.span,
-                        "the text of this SVG image is not drawn: Folio does not set text in SVG images yet",
-                    )
-                    .with_hint("convert the text to paths (outlines) in the program that made the image"),
-                );
-                Some(self.text_image(loaded, element, node))
-            }
             Ok(loaded) => Some(self.text_image(loaded, element, node)),
             Err(message) => {
                 if self.laid_out {

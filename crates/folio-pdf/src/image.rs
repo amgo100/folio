@@ -15,6 +15,8 @@ use krilla::pdf::{Pdf, PdfDocument};
 use krilla::surface::Surface;
 use krilla_svg::{SurfaceExt, SvgSettings};
 
+use crate::svg_fonts::SvgFonts;
+
 /// An image as krilla draws it.
 #[derive(Clone)]
 pub(crate) enum Drawable {
@@ -50,7 +52,7 @@ fn data(image: &Image) -> Data {
 /// may be embedded as it is; else it is converted to vector paths. A PDF
 /// figure of a version newer than the output's (PDF 1.7) is converted too,
 /// with a warning, the second value (SPEC §11.1).
-pub(crate) fn prepare(image: &Image, embed: bool) -> Prepared {
+pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared {
     let broken = |why: &dyn std::fmt::Display| -> EcoString {
         eco_format!(
             "this {} image cannot be drawn: {why}",
@@ -72,7 +74,7 @@ pub(crate) fn prepare(image: &Image, embed: bool) -> Prepared {
             .map_err(|e| broken(&e));
     }
     if image.format() == ImageFormat::Svg {
-        return svg(image.bytes())
+        return svg(image.bytes(), fonts)
             .map(|d| (d, None))
             .map_err(|e| broken(&e));
     }
@@ -98,15 +100,16 @@ pub(crate) fn prepare(image: &Image, embed: bool) -> Prepared {
         &hayro_svg::hayro_interpret::InterpreterSettings::default(),
         &hayro_svg::SvgRenderSettings::default(),
     );
-    svg(converted.as_bytes())
+    // A converted PDF figure has its text as outlines already.
+    svg(converted.as_bytes(), &SvgFonts::none())
         .map(|d| (d, note))
         .map_err(|e| broken(&e))
 }
 
-/// An SVG drawing parsed. Text in it is not set: no fonts are given to
-/// `usvg`, so that output does not depend on the fonts of the machine.
-fn svg(bytes: &[u8]) -> Result<Drawable, usvg::Error> {
-    let tree = usvg::Tree::from_data(bytes, &svg_options())?;
+/// An SVG drawing parsed, with its text set in `fonts` (see
+/// [`SvgFonts`]): text no face can set is not drawn.
+fn svg(bytes: &[u8], fonts: &SvgFonts) -> Result<Drawable, usvg::Error> {
+    let tree = usvg::Tree::from_data(bytes, &fonts.options())?;
     Ok(Drawable::Svg(Arc::new(tree)))
 }
 
@@ -128,19 +131,6 @@ pub(crate) fn draw(surface: &mut Surface<'_>, drawable: &Drawable, x: f32, y: f3
     surface.pop();
 }
 
-/// How SVG is parsed, as the core parses it
-/// (`folio_core::image::svg_options`): without fonts, and with images only
-/// from `data:` URLs, so that a drawing reads no file.
-fn svg_options() -> usvg::Options<'static> {
-    usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: usvg::ImageHrefResolver::default_data_resolver(),
-            resolve_string: Box::new(|_, _| None),
-        },
-        ..usvg::Options::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,7 +142,7 @@ mod tests {
     fn a_form_that_draws_itself_ends() {
         let bytes = include_bytes!("../../folio-core/tests/untrusted/form-cycle.pdf");
         let image = Image::new(bytes.as_slice().into(), ImageFormat::Pdf);
-        let (drawable, _) = prepare(&image, false).unwrap();
+        let (drawable, _) = prepare(&image, false, &SvgFonts::none()).unwrap();
         assert!(matches!(drawable, Drawable::Svg(_)));
     }
 }
