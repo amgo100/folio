@@ -440,3 +440,58 @@ fn auto_width_leaves_room_for_the_indent() {
         "{diagnostics:#?}"
     );
 }
+
+/// The check of a revision reuses what drawing each image gives while the
+/// image is the same (#474): after an edit to the text, no image is
+/// prepared again, so the check does no work proportional to an image's
+/// size.
+#[test]
+fn an_edit_to_the_text_prepares_no_image_again() {
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Mutex};
+    let counts: Arc<Mutex<BTreeMap<String, usize>>> = Arc::default();
+    let sink = counts.clone();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::builder()
+        .on_event(move |event| {
+            if let folio::Event::Execute { query } = event {
+                *sink.lock().unwrap().entry(query.to_string()).or_default() += 1;
+            }
+        })
+        .build(manifest, None)
+        .unwrap();
+    for (path, bytes) in [("a.png", PNG), ("a.jpg", JPEG), ("a.pdf", PDF)] {
+        world.set_file(path, bytes.to_vec()).unwrap();
+    }
+    let text = |word: &str| {
+        format!(
+            "#doc(title: [Images])\n\n{word} #image(\"a.png\", alt: \"w\") \
+             #image(\"a.jpg\", alt: \"p\") #image(\"a.pdf\", alt: \"f\")\n"
+        )
+    };
+    let prepared = |counts: &Arc<Mutex<BTreeMap<String, usize>>>| -> usize {
+        counts
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(query, _)| query.contains("image_warning"))
+            .map(|(_, n)| n)
+            .sum()
+    };
+    world.set_source("main.fol", &text("Waves.")).unwrap();
+    folio::check(&world, Target::Pdf, None).unwrap();
+    assert_eq!(prepared(&counts), 3, "{:?}", counts.lock().unwrap());
+    counts.lock().unwrap().clear();
+    world.set_source("main.fol", &text("Ripples.")).unwrap();
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
+    assert!(
+        counts
+            .lock()
+            .unwrap()
+            .keys()
+            .any(|q| q.contains("pdf_check")),
+        "the check ran again"
+    );
+    assert_eq!(prepared(&counts), 0, "{:?}", counts.lock().unwrap());
+}

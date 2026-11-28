@@ -725,7 +725,7 @@ impl<'a> Walker<'a> {
         // Values are evaluated in the file that holds the rule, which
         // function calls see as theirs.
         let file = self.file_of(node.span());
-        let values = Values::new(self.compiler.values, file);
+        let values = Values::new(self.compiler.values, file).applying(applies);
         self.order += 1;
         self.compiler.applies.set(applies);
         let compiled = self.compiler.compile_rule(
