@@ -14,32 +14,32 @@
 
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use ecow::EcoString;
 use folio_fonts::Font;
 use usvg::fontdb;
 
-/// The fonts that text in SVG images is set in.
+/// The fonts that text in SVG images is set in. The font database is
+/// built the first time an SVG drawing is parsed with it, so a document
+/// without SVG images pays nothing for it.
 #[derive(Clone)]
 pub struct SvgFonts {
-    /// The faces, in the order given.
-    db: Arc<fontdb::Database>,
+    /// The faces, in the order fallback tries them.
+    faces: Vec<Font>,
     /// The family that generic families and unnamed text resolve to.
     family: Option<EcoString>,
     /// What tells this set of faces apart from another: their names, as the
     /// caller gave them.
     names: Vec<EcoString>,
+    /// The database of the faces, once built.
+    db: Arc<OnceLock<Arc<fontdb::Database>>>,
 }
 
 impl SvgFonts {
     /// No fonts: text in SVG images is not drawn.
     pub fn none() -> Self {
-        Self {
-            db: Arc::new(fontdb::Database::new()),
-            family: None,
-            names: Vec::new(),
-        }
+        Self::new([], None)
     }
 
     /// The fonts of a project: `faces` are the faces it pins, each with a
@@ -48,39 +48,46 @@ impl SvgFonts {
     /// family of the document's `font`. Colour fonts are left out (see
     /// [`is_colour`]).
     pub fn new(faces: impl IntoIterator<Item = (EcoString, Font)>, family: Option<&str>) -> Self {
-        let mut db = fontdb::Database::new();
-        let mut names = Vec::new();
-        for (name, font) in faces {
-            if is_colour(&font) {
-                continue;
-            }
-            let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
-            let ids = db.load_font_source(fontdb::Source::Binary(data));
-            // A collection loads every face; only the one given is kept.
-            for id in ids {
-                if db.face(id).is_some_and(|face| face.index != font.index()) {
-                    db.remove_face(id);
-                }
-            }
-            names.push(name);
-        }
-        if let Some(family) = family {
-            db.set_serif_family(family);
-            db.set_sans_serif_family(family);
-            db.set_cursive_family(family);
-            db.set_fantasy_family(family);
-            db.set_monospace_family(family);
-        }
+        let (names, faces) = faces
+            .into_iter()
+            .filter(|(_, font)| !is_colour(font))
+            .unzip();
         Self {
-            db: Arc::new(db),
+            faces,
             family: family.map(EcoString::from),
             names,
+            db: Arc::default(),
         }
     }
 
     /// Whether it has no faces, so that no text can be drawn.
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
+    }
+
+    /// The font database of the faces.
+    fn db(&self) -> &Arc<fontdb::Database> {
+        self.db.get_or_init(|| {
+            let mut db = fontdb::Database::new();
+            for font in &self.faces {
+                let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
+                let ids = db.load_font_source(fontdb::Source::Binary(data));
+                // A collection loads every face; only the one given is kept.
+                for id in ids {
+                    if db.face(id).is_some_and(|face| face.index != font.index()) {
+                        db.remove_face(id);
+                    }
+                }
+            }
+            if let Some(family) = &self.family {
+                db.set_serif_family(family.as_str());
+                db.set_sans_serif_family(family.as_str());
+                db.set_cursive_family(family.as_str());
+                db.set_fantasy_family(family.as_str());
+                db.set_monospace_family(family.as_str());
+            }
+            Arc::new(db)
+        })
     }
 
     /// The options `usvg` parses an SVG drawing with: these fonts, and
@@ -95,7 +102,7 @@ impl SvgFonts {
                 .family
                 .as_deref()
                 .map_or_else(|| usvg::Options::default().font_family, str::to_owned),
-            fontdb: self.db.clone(),
+            fontdb: self.db().clone(),
             ..usvg::Options::default()
         }
     }
@@ -180,8 +187,14 @@ mod tests {
 
     #[test]
     fn colour_tables_are_found() {
-        assert_eq!(has_colour_table(&directory(&[b"cmap", b"glyf"]), 0), Some(false));
-        assert_eq!(has_colour_table(&directory(&[b"cmap", b"COLR"]), 0), Some(true));
+        assert_eq!(
+            has_colour_table(&directory(&[b"cmap", b"glyf"]), 0),
+            Some(false)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"cmap", b"COLR"]), 0),
+            Some(true)
+        );
         assert_eq!(has_colour_table(&directory(&[b"SVG "]), 0), Some(true));
         assert_eq!(has_colour_table(b"no", 0), None);
         // A collection names each face's directory.
@@ -201,10 +214,13 @@ mod tests {
         assert!(faces.iter().all(|(_, font)| !is_colour(font)));
         let fonts = SvgFonts::new(faces.clone(), Some("Source Serif 4"));
         assert!(!fonts.is_empty());
-        assert_eq!(fonts.db.len(), faces.len());
+        assert_eq!(fonts.db().len(), faces.len());
         let options = fonts.options();
         assert_eq!(options.font_family, "Source Serif 4");
-        assert_eq!(fonts.db.family_name(&fontdb::Family::SansSerif), "Source Serif 4");
+        assert_eq!(
+            fonts.db().family_name(&fontdb::Family::SansSerif),
+            "Source Serif 4"
+        );
         // Equal sets of faces are equal; another family is not.
         assert_eq!(fonts, SvgFonts::new(faces.clone(), Some("Source Serif 4")));
         assert_ne!(fonts, SvgFonts::new(faces, Some("Source Sans 3")));
