@@ -673,3 +673,50 @@ fn an_empty_footnote_is_left_out_with_a_warning() {
     let shown = shown_text(&world);
     assert!(shown.contains("B2"), "{shown}");
 }
+
+#[test]
+fn a_footnote_another_variant_fills_is_left_out_without_a_warning() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", PAGE).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "A#footnote[One.] B#footnote[#in-variant(\"markscheme\")[Accept 7.2.]] \
+             C#footnote[Two.]\n",
+        )
+        .unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&exam)).unwrap();
+    let messages: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        !messages.iter().any(|m| m.contains("empty footnote")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn footnotes_that_show_nothing_are_left_out() {
+    for text in [
+        "B#footnote()C\n",
+        "B#footnote[\\ ]C\n",
+        "B#footnote[#\"\"]C\n",
+    ] {
+        let world = world("", text);
+        let shown = shown_text(&world);
+        assert_eq!(shown, "BC", "{text}");
+        assert!(text(&world).notes.is_empty(), "{text}");
+        let messages: Vec<String> = diagnostics(&world)
+            .iter()
+            .map(|d| d.message.to_string())
+            .collect();
+        assert_eq!(messages, ["an empty footnote is left out"], "{text}");
+    }
+}

@@ -1567,7 +1567,10 @@ impl Collector<'_> {
             // (SPEC §7.8, D-350-1; Resolve warns).
             ElementKind::Note
                 if is_builtin(&element.name, "footnote")
-                    && crate::resolve::empty_footnote(element) => {}
+                    && crate::resolve::empty_footnote(element) =>
+            {
+                return;
+            }
             ElementKind::Note if is_builtin(&element.name, "footnote") => {
                 if self.in_note {
                     self.report_once(

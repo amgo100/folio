@@ -890,24 +890,28 @@ impl Walk<'_> {
         // reference's supplement, is left out with a warning, and takes no
         // number (SPEC §7.8, D-350-1).
         if is_builtin(&element.name, "footnote") {
-            let why = if self.in_supplement {
-                Some((
+            // A footnote that the variant's selection emptied (its text is
+            // for another variant) is left out without a word.
+            let warning = if self.in_supplement {
+                Some(Some((
                     "a footnote in a reference's supplement is left out",
                     "put the footnote after the reference",
-                ))
+                )))
             } else if empty_footnote(element) {
-                Some((
+                Some(self.written_empty(element.location).then_some((
                     "an empty footnote is left out",
                     "write its text in it, or remove it",
-                ))
+                )))
             } else {
                 None
             };
-            if let Some((message, hint)) = why {
-                self.report_once(
-                    eco_format!("footnote-left-out:{:?}", element.location),
-                    Diagnostic::warning(element.span, message).with_hint(hint),
-                );
+            if let Some(warning) = warning {
+                if let Some((message, hint)) = warning {
+                    self.report_once(
+                        eco_format!("footnote-left-out:{:?}", element.location),
+                        Diagnostic::warning(element.span, message).with_hint(hint),
+                    );
+                }
                 return;
             }
         }
@@ -1774,6 +1778,35 @@ impl Walk<'_> {
         find(&doc.root, label)
     }
 
+    /// Whether the element instance at `location` is empty as written, in
+    /// the document tree before the variant's selection (SPEC §6.2). Asked
+    /// only of footnotes that are empty after it, which are rare.
+    fn written_empty(&self, location: Location) -> bool {
+        fn find(element: &Element, location: Location) -> Option<&Element> {
+            if element.location == location {
+                return Some(element);
+            }
+            element.fields.iter().find_map(|(_, value)| match value {
+                Value::Content(content) => content.nodes().iter().find_map(|node| match node {
+                    Node::Element(child) => find(child, location),
+                    _ => None,
+                }),
+                _ => None,
+            })
+        }
+        let project = self.build.project(self.db);
+        let Some(doc) = document(
+            self.db,
+            project,
+            self.build.variant(self.db).clone(),
+            self.build.version(self.db).clone(),
+        )
+        .as_ref() else {
+            return true;
+        };
+        find(&doc.root, location).is_none_or(empty_footnote)
+    }
+
     /// The reference word of an element in a language, and whether its
     /// number is set in brackets, or `None` if it has
     /// no reference key.
@@ -1841,19 +1874,31 @@ impl Walk<'_> {
     }
 }
 
-/// Whether a footnote holds nothing to show: no body, or one of spaces and
-/// breaks only (SPEC §7.8, D-350-1). Such a footnote is left out: it takes
-/// no number, and the text stage sets no marker for it.
+/// Whether a footnote holds nothing to show: no body, or one of spaces,
+/// breaks and empty text only, in paragraphs or not (SPEC §7.8, D-350-1).
+/// Such a footnote is left out: it takes no number, and the text stage
+/// sets no marker for it.
 pub(crate) fn empty_footnote(element: &Element) -> bool {
     match element.field(folio_component::BODY) {
-        Some(Value::Content(body)) => body.nodes().iter().all(|node| {
-            matches!(
-                node,
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_)
-            )
-        }),
+        Some(Value::Content(body)) => shows_nothing(body),
         _ => true,
     }
+}
+
+/// Whether content shows nothing: spaces, breaks, text of white space, and
+/// paragraphs of those.
+fn shows_nothing(content: &Content) -> bool {
+    content.nodes().iter().all(|node| match node {
+        Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => true,
+        Node::Text { text, .. } => text.trim().is_empty(),
+        Node::Element(element) if is_builtin(&element.name, "paragraph") => {
+            match element.field(folio_component::BODY) {
+                Some(Value::Content(body)) => shows_nothing(body),
+                _ => true,
+            }
+        }
+        _ => false,
+    })
 }
 
 /// The text of a reference's supplement, as `Content::plain_text` gives it,
@@ -1868,6 +1913,7 @@ fn write_without_notes(content: &Content, out: &mut EcoString) {
     for node in content.nodes() {
         match node {
             Node::Element(element) if is_builtin(&element.name, "footnote") => {}
+            Node::Slot(slot) => write_without_notes(&slot.body, out),
             Node::Element(element) => {
                 for (_, value) in element.fields.iter() {
                     if let Value::Content(body) = value {
