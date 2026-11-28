@@ -199,3 +199,26 @@ fn allowed_phrases_are_not_reported() {
     let found = leaks(&with("\"nineteen point six\""), "exam");
     assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
 }
+
+#[test]
+fn a_long_lived_world_checks_what_it_compiles_but_not_every_edit() {
+    let manifest = format!("{MANIFEST}\n[formatting]\nmode = \"strict\"\n");
+    let mut world = World::builder()
+        .long_lived(true)
+        .build(&manifest, None)
+        .unwrap();
+    world.set_source("paper.fsty", STYLE).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            &format!(
+                "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n#figure(class: \"answer\")[{ANSWER}.]\n"
+            ),
+        )
+        .unwrap();
+    let exam = Name::new("exam").unwrap();
+    let checked = folio::check(&world, Target::Pdf, Some(&exam)).unwrap();
+    assert_eq!(leak_codes(&checked.diagnostics), Vec::<&str>::new());
+    let compiled = folio::compile(&world, Target::Pdf, Some(&exam)).unwrap();
+    assert_eq!(leak_codes(&compiled.diagnostics), [LEAK_TEXT]);
+}

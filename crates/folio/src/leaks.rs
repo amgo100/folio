@@ -142,6 +142,9 @@ type Seen = HashSet<(Location, Span, EcoString)>;
 struct Kept {
     locations: HashSet<Location>,
     sources: HashSet<SourceRef>,
+    /// The fields a built-in element shows other than as content
+    /// ([`shown_fields`]) that the selected tree keeps, by instance.
+    fields: HashSet<(Location, &'static str)>,
 }
 
 impl Hidden {
@@ -211,6 +214,20 @@ impl Hidden {
             }
             return;
         }
+        // Fields that a placeholder, `hidden` or `answer-space` left out of
+        // a shown element, such as a formula's.
+        let mut removed = String::new();
+        for &field in shown_field_names(element) {
+            if element.field(field).is_some() && !kept.fields.contains(&(element.location, field)) {
+                shown_field(element.field(field), &mut removed);
+            }
+        }
+        if !removed.trim().is_empty() {
+            let removed: EcoString = removed.into();
+            if seen.insert((element.location, element.span, removed.clone())) {
+                self.passages.push((element.span, removed));
+            }
+        }
         for (_, value) in element.fields.iter() {
             if let Value::Content(content) = value {
                 self.content(content, kept, seen);
@@ -218,8 +235,8 @@ impl Hidden {
         }
     }
 
-    /// Notes the hidden nodes of content of a shown element: hidden
-    /// elements as passages of their own, and runs of hidden text.
+    /// Notes the hidden nodes of content of a shown element: runs of hidden
+    /// text and hidden elements, each run a passage.
     fn content(&mut self, content: &Content, kept: &Kept, seen: &mut Seen) {
         let mut run: Option<(Span, String)> = None;
         fn flush(run: &mut Option<(Span, String)>, hidden: &mut Hidden, seen: &mut Seen) {
@@ -241,10 +258,23 @@ impl Hidden {
                         .1
                         .push_str(text);
                 }
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => {
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) | Node::Quote { .. } => {
                     if let Some((_, text)) = &mut run {
                         text.push(' ');
                     }
+                }
+                // A hidden element joins the run of hidden text around it,
+                // so that a sentence with emphasis or a formula in it is
+                // searched whole.
+                Node::Element(element)
+                    if element.location != Location::DETACHED
+                        && !kept.locations.contains(&element.location) =>
+                {
+                    self.locations.insert(element.location);
+                    let (_, text) = run.get_or_insert_with(|| (element.span, String::new()));
+                    text.push(' ');
+                    self.all(element, kept, text);
+                    text.push(' ');
                 }
                 Node::Element(element) => {
                     flush(&mut run, self, seen);
@@ -303,6 +333,11 @@ impl Hidden {
 fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
     kept.locations.insert(element.location);
     kept.sources.insert(source_ref(element.span));
+    for &field in shown_field_names(element) {
+        if element.field(field).is_some() {
+            kept.fields.insert((element.location, field));
+        }
+    }
     shown_fields(element, text);
     for (_, value) in element.fields.iter() {
         if let Value::Content(content) = value {
@@ -330,14 +365,34 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
     }
 }
 
-/// Writes the text of the fields a built-in element shows other than as
-/// content: a code block's text, a formula's reading and LaTeX source, an
-/// image's description, a link's address.
-fn shown_fields(element: &Element, text: &mut String) {
+/// The fields a built-in element shows other than as content, as Select
+/// replaces them ([`folio_core::variants::select`]): a code block's text, a
+/// formula's tree and LaTeX source, an image's description, a link's
+/// address.
+fn shown_field_names(element: &Element) -> &'static [&'static str] {
     if element.name.namespace.is_some() {
-        return;
+        return &[];
     }
-    let mut push = |value: Option<&Value>| match value {
+    match element.name.name.as_str() {
+        "raw" => &["text"],
+        "math" => &["tree", "tex"],
+        "image" => &["alt"],
+        "link" => &["dest"],
+        _ => &[],
+    }
+}
+
+/// Writes the text of the fields an element shows other than as content
+/// ([`shown_field_names`]): a formula as its reading.
+fn shown_fields(element: &Element, text: &mut String) {
+    for &field in shown_field_names(element) {
+        shown_field(element.field(field), text);
+    }
+}
+
+/// Writes the text of one such field.
+fn shown_field(value: Option<&Value>, text: &mut String) {
+    match value {
         Some(Value::Str(s)) => {
             text.push(' ');
             text.push_str(s);
@@ -348,17 +403,6 @@ fn shown_fields(element: &Element, text: &mut String) {
             text.push_str(&formula.reading(&Default::default()));
             text.push(' ');
         }
-        _ => {}
-    };
-    // As Select replaces them ([`folio_core::variants::select`]).
-    match element.name.name.as_str() {
-        "raw" => push(element.field("text")),
-        "math" => {
-            push(element.field("tree"));
-            push(element.field("tex"));
-        }
-        "image" => push(element.field("alt")),
-        "link" => push(element.field("dest")),
         _ => {}
     }
 }
@@ -915,6 +959,41 @@ mod tests {
         let text: Vec<&str> = hidden.passages.iter().map(|(_, t)| t.as_str()).collect();
         assert!(text.iter().any(|t| t.contains("alpha")), "{text:?}");
         assert!(text.iter().any(|t| t.contains("one two")), "{text:?}");
+    }
+
+    /// The hidden passages of the exam build of a paper.
+    fn passages(style: &str, main: &str) -> Vec<EcoString> {
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("paper.fsty", style).unwrap();
+        world.set_source("main.fol", main).unwrap();
+        let db = world.db();
+        let build = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, build).unwrap();
+        hidden.passages.into_iter().map(|(_, text)| text).collect()
+    }
+
+    #[test]
+    fn a_hidden_sentence_is_one_passage_whatever_it_holds() {
+        let found = passages(
+            "",
+            "Find the speed. #if variant == \"markscheme\" [The answer is *nineteen point six* \"metres\" per second.]\n",
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(words(&found[0]).len(), 9, "{found:?}");
+    }
+
+    #[test]
+    fn fields_a_placeholder_leaves_out_are_hidden() {
+        let found = passages(
+            "math { display: placeholder(\"[2 marks]\"); }\n",
+            "The speed is $v = 19.6 + 42 + 7$.\n",
+        );
+        assert!(found.iter().any(|p| p.contains("19.6")), "{found:?}");
     }
 
     #[test]

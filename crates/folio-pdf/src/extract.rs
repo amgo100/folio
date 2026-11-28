@@ -129,9 +129,12 @@ fn xml_text(data: &[u8]) -> String {
                 // An entity ends at `;` within a few characters; an `&`
                 // that starts none is text.
                 let rest: String = chars.clone().take(ENTITY).collect();
-                match rest.find(';') {
-                    Some(end) => {
-                        out.extend(entity_char(&rest[..end]));
+                match rest
+                    .find(';')
+                    .and_then(|end| Some((end, entity_char(&rest[..end])?)))
+                {
+                    Some((end, c)) => {
+                        out.push(c);
                         for _ in rest[..=end].chars() {
                             chars.next();
                         }
@@ -218,8 +221,8 @@ mod tests {
     #[test]
     fn xml_text_decodes_entities_and_keeps_stray_ampersands() {
         assert_eq!(
-            xml_text(b"<a x='1'>AT&amp;T &#x41;&#66;</a><b>R&D notes and more</b>").trim(),
-            "AT&T AB  R&D notes and more"
+            xml_text(b"<a x='1'>AT&amp;T &#x41;&#66;</a><b>R&D notes; more</b>").trim(),
+            "AT&T AB  R&D notes; more"
         );
     }
 

@@ -278,12 +278,14 @@ fn check_for_leaks(world: &World, outputs: &mut [(BuildKey, Outcome)]) {
         let Some((_, outcome)) = outputs.iter_mut().find(|(key, _)| *key == found.build) else {
             continue;
         };
+        // A check that was cancelled keeps what the build found, and
+        // fails it.
         let leaks = match found.result {
             Ok(leaks) => leaks,
-            Err(cancelled) => {
-                *outcome = Err(cancelled);
-                continue;
-            }
+            Err(cancelled) => EcoVec::from([error(format!(
+                "the leak check of {} failed: {cancelled}",
+                build_name(&found.build)
+            ))]),
         };
         if leaks.is_empty() {
             continue;

@@ -1029,9 +1029,10 @@ pub fn check_leaks_builds(
 /// in strict mode (`[formatting] mode = "strict"`, SPEC §5.5). Then
 /// [`compile`] and its kin add the leaks of each build ([`check_leaks`])
 /// to its diagnostics, so a build that leaks has errors and its output is
-/// not written; [`check`] and its kin do too, except in watch mode, where
-/// checks run on every edit and the outputs that `folio watch` writes are
-/// checked when they are compiled. Other builds are checked when `folio
+/// not written; [`check`] and its kin do too, except in watch mode and in
+/// a long-lived world ([`WorldBuilder::long_lived`]), where checks run on
+/// every edit; the outputs that `folio watch` writes are checked when they
+/// are compiled. Other builds are checked when `folio
 /// check --leaks` asks.
 pub fn checks_leaks_by_default(world: &World) -> bool {
     let db = world.db();
@@ -1049,8 +1050,10 @@ fn default_leaks(
     emitting: bool,
 ) -> EcoVec<Diagnostic> {
     let db = world.db();
-    let watch = *world.project().mode(db) == BuildMode::Watch;
-    if !checks_leaks_by_default(world) || (watch && !emitting) {
+    // A check on every edit, as watch mode and a long-lived world such as
+    // the language server's make, does not write the PDF to search it.
+    let per_edit = *world.project().mode(db) == BuildMode::Watch || world.kept().is_some();
+    if !checks_leaks_by_default(world) || (per_edit && !emitting) {
         return EcoVec::new();
     }
     leaks::leaks(db, build).clone()
