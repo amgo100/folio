@@ -1563,6 +1563,11 @@ impl Collector<'_> {
             ElementKind::Inline => {}
             // A footnote: its marker here, its blocks at the foot of the
             // page.
+            // An empty footnote is left out: no marker, no note, no number
+            // (SPEC §7.8, D-350-1; Resolve warns).
+            ElementKind::Note
+                if is_builtin(&element.name, "footnote")
+                    && crate::resolve::empty_footnote(element) => {}
             ElementKind::Note if is_builtin(&element.name, "footnote") => {
                 if self.in_note {
                     self.report_once(

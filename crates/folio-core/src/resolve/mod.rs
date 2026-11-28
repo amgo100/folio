@@ -91,7 +91,7 @@ pub use self::query::{Entry, Query, QueryResult};
 use crate::component::Reason;
 use crate::db::{Build, Db, component_host};
 use crate::diag::{self, Diagnostic};
-use crate::eval::{Element, Value};
+use crate::eval::{Content, Element, Node, Value};
 use crate::locale;
 use crate::locate::StyledChildren;
 use crate::model::{document, schema};
@@ -739,6 +739,9 @@ struct Walk<'a> {
     measured_labels: Vec<Labelled>,
     /// The elements of components' aggregates (D-72-1), by qualified name.
     aggregates: HashSet<QualifiedName>,
+    /// Whether the walk is in a reference's supplement, whose footnotes are
+    /// left out (SPEC §7.8, D-350-1).
+    in_supplement: bool,
 }
 
 /// The elements of the components' aggregates (D-72-1), by qualified
@@ -863,6 +866,7 @@ impl<'a> Walk<'a> {
             measuring: false,
             measured_labels: Vec::new(),
             aggregates: aggregate_elements(db, build),
+            in_supplement: false,
         }
     }
 
@@ -882,6 +886,31 @@ impl<'a> Walk<'a> {
 
 impl Walk<'_> {
     fn element(&mut self, element: &Element, node: &StyledNode) {
+        // A footnote that would show nothing, or that stands in a
+        // reference's supplement, is left out with a warning, and takes no
+        // number (SPEC §7.8, D-350-1).
+        if is_builtin(&element.name, "footnote") {
+            let why = if self.in_supplement {
+                Some((
+                    "a footnote in a reference's supplement is left out",
+                    "put the footnote after the reference",
+                ))
+            } else if empty_footnote(element) {
+                Some((
+                    "an empty footnote is left out",
+                    "write its text in it, or remove it",
+                ))
+            } else {
+                None
+            };
+            if let Some((message, hint)) = why {
+                self.report_once(
+                    eco_format!("footnote-left-out:{:?}", element.location),
+                    Diagnostic::warning(element.span, message).with_hint(hint),
+                );
+                return;
+            }
+        }
         self.visit(element, node);
         let scoped = self.open_scopes(element);
         let list = is_builtin(&element.name, "enum");
@@ -893,12 +922,16 @@ impl Walk<'_> {
             match child {
                 Child::Element(child) => self.element(child, child_node),
                 Child::Part(name, content) => {
+                    let supplement = is_builtin(&element.name, "ref") && name == "supplement";
+                    let outer = self.in_supplement;
+                    self.in_supplement = outer || supplement;
                     let mut kids = StyledChildren::new(child_node);
                     for child in content_elements(content) {
                         if let Some(child_node) = kids.element(child) {
                             self.element(child, child_node);
                         }
                     }
+                    self.in_supplement = outer;
                     self.measured(element.location, Name::new(name));
                 }
             }
@@ -1120,7 +1153,7 @@ impl Walk<'_> {
             && let Some(Value::Label(label)) = element.field("target")
         {
             let supplement = match element.field("supplement") {
-                Some(Value::Content(content)) => Some(content.plain_text().trim().into()),
+                Some(Value::Content(content)) => Some(text_without_notes(content).trim().into()),
                 _ => None,
             };
             self.refs.push(PendingRef {
@@ -1724,7 +1757,7 @@ impl Walk<'_> {
             }
             element.fields.iter().find_map(|(_, value)| match value {
                 Value::Content(content) => content.nodes().iter().find_map(|node| match node {
-                    crate::eval::Node::Element(child) => find(child, label),
+                    Node::Element(child) => find(child, label),
                     _ => None,
                 }),
                 _ => None,
@@ -1804,6 +1837,45 @@ impl Walk<'_> {
     fn report_once(&mut self, key: EcoString, diagnostic: Diagnostic) {
         if !self.quiet && !self.measuring && self.reported.insert(key) {
             diag::report(self.db, diagnostic);
+        }
+    }
+}
+
+/// Whether a footnote holds nothing to show: no body, or one of spaces and
+/// breaks only (SPEC §7.8, D-350-1). Such a footnote is left out: it takes
+/// no number, and the text stage sets no marker for it.
+pub(crate) fn empty_footnote(element: &Element) -> bool {
+    match element.field(folio_component::BODY) {
+        Some(Value::Content(body)) => body.nodes().iter().all(|node| {
+            matches!(
+                node,
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_)
+            )
+        }),
+        _ => true,
+    }
+}
+
+/// The text of a reference's supplement, as `Content::plain_text` gives it,
+/// without the footnotes in it, which are left out (D-350-1).
+fn text_without_notes(content: &Content) -> EcoString {
+    let mut out = EcoString::new();
+    write_without_notes(content, &mut out);
+    out
+}
+
+fn write_without_notes(content: &Content, out: &mut EcoString) {
+    for node in content.nodes() {
+        match node {
+            Node::Element(element) if is_builtin(&element.name, "footnote") => {}
+            Node::Element(element) => {
+                for (_, value) in element.fields.iter() {
+                    if let Value::Content(body) = value {
+                        write_without_notes(body, out);
+                    }
+                }
+            }
+            other => out.push_str(&Content::node(other.clone()).plain_text()),
         }
     }
 }

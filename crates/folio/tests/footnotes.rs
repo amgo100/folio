@@ -614,3 +614,62 @@ fn a_note_with_a_heading_is_set_at_the_note_size() {
     let sectioned = size_of("Text.#footnote[= Aside\n\nSome text.] Done.\n", "Some text");
     assert!((plain - sectioned).abs() < 1e-6, "{plain} vs {sectioned}");
 }
+
+/// The text of a build's paragraphs, joined.
+fn shown_text(world: &World) -> String {
+    text(world)
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.paragraph.text.to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_footnote_in_a_supplement_is_left_out_with_a_warning() {
+    let world = world(
+        "",
+        "= Heading <h>\n\nA#footnote[One.] See #ref(<h>, [Sec#footnote[In supplement.]]). \
+         B#footnote[Two.]\n",
+    );
+    // No gap in the numbers, and the note's text is not in the reference.
+    assert_eq!(numbers(&world), ["1", "2"]);
+    let shown = shown_text(&world);
+    assert!(!shown.contains("In supplement"), "{shown}");
+    assert!(shown.contains("See Sec"), "{shown}");
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages.contains(&"a footnote in a reference's supplement is left out".to_string()),
+        "{messages:?}"
+    );
+    // Its anchors are the two notes'.
+    assert_eq!(text(&world).notes.len(), 2);
+}
+
+#[test]
+fn an_empty_footnote_is_left_out_with_a_warning() {
+    let world = world(
+        "",
+        "A#footnote[One.] B#footnote[]#footnote[ ]#footnote[Two.]\n",
+    );
+    assert_eq!(numbers(&world), ["1", "2"]);
+    assert_eq!(text(&world).notes.len(), 2);
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| *m == "an empty footnote is left out")
+            .count(),
+        2,
+        "{messages:?}"
+    );
+    // The marker of the second note follows `B` directly.
+    let shown = shown_text(&world);
+    assert!(shown.contains("B2"), "{shown}");
+}
