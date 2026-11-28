@@ -90,7 +90,7 @@ impl Logged {
 /// and Emit, which reads the pages; and the view of the first-party
 /// components' instances that their lints read.
 const EVAL: &str = "eval_file evaluate document styles select lint_variant sequence resolve_counters resolve \
-                    step_style check_fonts collect_text text lines pages pdf_input pdf_check emit";
+                    step_style check_fonts collect_text text lines pages build_svg_fonts pdf_input pdf_check emit";
 
 /// A set of query names; an item may hold several, separated by spaces.
 fn set(names: &[&str]) -> BTreeSet<String> {
