@@ -1,4 +1,4 @@
-//! The stage functions (`folio::evaluate` … `folio::pages_through`) in a
+//! The stage functions (`folio::evaluate` … `folio::pages_versioned`) in a
 //! long-lived world: a panic in a query is `Failed::Internal` with the
 //! `internal-error` diagnostic, not an unwind (SPEC §2.3).
 
@@ -53,6 +53,15 @@ fn stages() -> Vec<(&'static str, &'static str, Stage)> {
         ("styles", "styles", |w| {
             folio::styles(w, Target::Pdf, None).map(drop)
         }),
+        ("select", "select", |w| {
+            folio::select(w, Target::Pdf, None).map(drop)
+        }),
+        ("aggregate", "aggregate", |w| {
+            folio::aggregate(w, Target::Pdf, None, "exam.total-marks").map(drop)
+        }),
+        ("resolve", "resolve", |w| {
+            folio::resolve(w, Target::Pdf, None).map(drop)
+        }),
         ("fonts", "fonts", |w| folio::fonts(w).map(drop)),
         ("text", "text", |w| {
             folio::text(w, Target::Pdf, None).map(drop)
@@ -65,6 +74,9 @@ fn stages() -> Vec<(&'static str, &'static str, Stage)> {
         }),
         ("pages_through", "lines", |w| {
             folio::pages_through(w, Target::Pdf, None, 0).map(drop)
+        }),
+        ("pages_versioned", "pages", |w| {
+            folio::pages_versioned(w, Target::Pdf, None, None).map(drop)
         }),
     ]
 }

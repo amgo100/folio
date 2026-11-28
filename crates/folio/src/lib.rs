@@ -510,13 +510,14 @@ pub fn styles(
 /// project that declares no variants.
 ///
 /// The problems found are diagnostics that [`compile`] reports for the
-/// build. Fails only when an edit to the world cancels it.
+/// build. Fails when an edit to the world cancels it, or a query panics in
+/// a long-lived world ([`Failed`]).
 pub fn select(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<model::Document>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<model::Document>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::pipeline::selected_root(db, build)
@@ -529,15 +530,15 @@ pub fn select(
 /// computed over the numbering group's common tree when the variant is in
 /// a group, and over the variant's own tree otherwise; or `None` when the
 /// component or aggregate is unknown, the document could not be styled,
-/// or the component gives no value. Fails only when an edit to the world
-/// cancels it.
+/// or the component gives no value. Fails when an edit to the world cancels
+/// it, or a query panics in a long-lived world ([`Failed`]).
 pub fn aggregate(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     name: &str,
-) -> Result<Option<folio_component::Value>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<folio_component::Value>, Failed> {
+    stage(world, || {
         let db = world.db();
         let (Some(namespace), Some(name)) = name
             .split_once('.')
@@ -560,13 +561,14 @@ pub fn aggregate(
 ///
 /// The problems found (references that do not resolve, counters that do
 /// not exist) are diagnostics that [`compile`] reports for the build. Fails
-/// only when an edit to the world cancels it.
+/// when an edit to the world cancels it, or a query panics in a long-lived
+/// world ([`Failed`]).
 pub fn resolve(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<Resolution>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Resolution>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::pipeline::resolution(db, build).cloned()
@@ -755,15 +757,14 @@ impl Display for Cancelled {
 impl std::error::Error for Cancelled {}
 
 /// Why a stage function ([`evaluate`], [`document`], [`styles`],
-/// [`fonts`], [`text`], [`lines`], [`pages`], [`pages_through`]) gave no
-/// result.
+/// [`select`], [`aggregate`], [`resolve`], [`fonts`], [`text`],
+/// [`lines`], [`pages`], [`pages_through`], [`pages_versioned`], and
+/// [`query::run`]) gave no result.
 ///
 /// A panic in a query, a bug in the compiler, unwinds out of a stage
 /// function, as out of [`compile`]; in a long-lived world
 /// ([`WorldBuilder::long_lived`]) it is [`Failed::Internal`] instead, so
 /// that a language server or a preview that asks for one stage stays up.
-/// [`select`], [`resolve`], [`aggregate`] and [`pages_versioned`] still
-/// unwind.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum Failed {
     /// An edit to the world cancelled it, as [`Cancelled`] says: run it
@@ -971,15 +972,15 @@ fn run_versioned_builds<T: Send>(
 }
 
 /// The pages of a version of a variant of the world's document for a
-/// target, as [`pages`] lays out a variant. Without a version it is
-/// [`pages`].
+/// target, as [`pages`] lays out a variant, and fails as it does. Without
+/// a version it is [`pages`].
 pub fn pages_versioned(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     version: Option<&Name>,
-) -> Result<Option<Pages>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Pages>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::versioned(
             db,
