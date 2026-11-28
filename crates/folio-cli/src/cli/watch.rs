@@ -35,8 +35,7 @@ pub(crate) struct WatchArgs {
 
     /// The version of a shuffled paper to preview [default: the first the
     /// manifest declares]; the diagnostics shown are those of every version.
-    /// Plural, as for `folio build`, since `--version` prints the compiler's
-    /// version
+    /// Spelled as for `folio build` and `folio check`
     #[arg(long = "versions", value_name = "VERSION")]
     version: Option<String>,
 
