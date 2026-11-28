@@ -305,8 +305,7 @@ fn svg_text_no_font_has_is_reported() {
         messages,
         [(
             Severity::Warning,
-            "the text of this SVG image has characters no font of the project has: \u{529b}"
-                .to_owned()
+            "the text of this SVG image has characters that are not drawn: \u{529b}".to_owned()
         )]
     );
 }

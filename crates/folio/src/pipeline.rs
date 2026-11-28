@@ -323,7 +323,7 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
     warn_colour_svg_fonts(db, build, text);
     let families = svg_families(db, build).clone();
     let key = SvgFontsKey::new(db, build.project(db), families);
-    // Text no face has is not drawn: a warning at each image that has some.
+    // Text that is not drawn: a warning at each image that has some.
     for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
         let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
             continue;
@@ -335,12 +335,14 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
         let shown: String = missing.iter().take(8).collect();
         let more = if missing.len() > 8 { "…" } else { "" };
         let message = eco_format!(
-            "the text of this SVG image has characters no font of the project has: {shown}{more}"
+            "the text of this SVG image has characters that are not drawn: {shown}{more}"
         );
         diag::report(
             db,
-            Diagnostic::warning(DiagSpan::from(span(source_ref(object.span))), message)
-                .with_hint("they are not drawn; add a font that has them to the project"),
+            Diagnostic::warning(DiagSpan::from(span(source_ref(object.span))), message).with_hint(
+                "no font the project pins, other than colour fonts, sets them; \
+                     add one that has them",
+            ),
         );
     }
     svg_fonts(db, key).clone()
@@ -355,7 +357,7 @@ struct SvgImageText<'db> {
     fonts: SvgFontsKey<'db>,
 }
 
-/// The characters of an SVG image's text that none of its fonts has
+/// The characters of an SVG image's text that are not drawn in its fonts
 /// ([`folio_pdf::SvgFonts::missing`]), kept across revisions so that an
 /// edit elsewhere does not parse the drawing again.
 #[salsa::tracked(returns(ref))]
@@ -458,10 +460,13 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
         let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
             continue;
         };
-        let bytes: &[u8] = image.loaded.image.bytes();
+        let named_in_svg = folio_pdf::svg_families(image.loaded.image.bytes());
         for family in &colour {
-            let named = families.iter().any(|f| f.eq_ignore_ascii_case(family))
-                || contains(bytes, family.as_bytes());
+            let named = families
+                .iter()
+                .map(EcoString::as_str)
+                .chain(named_in_svg.iter().map(String::as_str))
+                .any(|f| f.eq_ignore_ascii_case(family));
             if named {
                 let message = eco_format!(
                     "the text of this SVG image is not set in `{family}`, a colour font"
@@ -477,14 +482,6 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
             }
         }
     }
-}
-
-/// Whether `needle` occurs in `haystack`, ignoring ASCII case.
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    !needle.is_empty()
-        && haystack
-            .windows(needle.len())
-            .any(|w| w.eq_ignore_ascii_case(needle))
 }
 
 /// The PDF writer's check of a build ([`folio_pdf::preflight`]), which

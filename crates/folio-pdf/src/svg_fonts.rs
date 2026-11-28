@@ -12,6 +12,7 @@
 //! has it. The text is drawn as outlines, as the figure's alt text carries
 //! its meaning.
 
+use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, OnceLock};
@@ -96,33 +97,55 @@ impl SvgFonts {
         })
     }
 
-    /// The characters of an SVG drawing's text that no face has, in the
-    /// order of their first use: text that is not drawn. Whitespace and
-    /// control characters are left out.
+    /// The characters of an SVG drawing's text that are not drawn, in the
+    /// order of their first use: those of its `text` elements that `usvg`
+    /// lays out with no glyph, because no face has them or it found no face
+    /// to set them in. Whitespace, control characters and characters that
+    /// are drawn as nothing (Unicode's default ignorable code points) are
+    /// left out.
     pub fn missing(&self, svg: &[u8]) -> Vec<char> {
-        let mut missing = Vec::new();
         let Ok(tree) = usvg::Tree::from_data(svg, &self.options()) else {
-            return missing;
+            return Vec::new();
         };
-        fn walk(group: &usvg::Group, out: &mut Vec<String>) {
+        let Some(source) = std::str::from_utf8(svg)
+            .ok()
+            .and_then(|svg| usvg::roxmltree::Document::parse(svg).ok())
+        else {
+            return Vec::new();
+        };
+        // The characters some glyph draws.
+        fn drawn(group: &usvg::Group, out: &mut BTreeSet<char>) {
             for node in group.children() {
                 match node {
-                    usvg::Node::Group(inner) => walk(inner, out),
+                    usvg::Node::Group(inner) => drawn(inner, out),
                     usvg::Node::Text(text) => {
-                        out.extend(text.chunks().iter().map(|c| c.text().to_owned()));
+                        for span in text.layouted() {
+                            for glyph in &span.positioned_glyphs {
+                                if glyph.id.0 != 0 {
+                                    out.extend(glyph.text.chars());
+                                }
+                            }
+                        }
                     }
                     _ => {}
                 }
-                node.subroots(|sub| walk(sub, out));
+                node.subroots(|sub| drawn(sub, out));
             }
         }
-        let mut texts = Vec::new();
-        walk(tree.root(), &mut texts);
-        for c in texts.iter().flat_map(|t| t.chars()) {
-            if c.is_whitespace() || c.is_control() || missing.contains(&c) {
+        let mut shown = BTreeSet::new();
+        drawn(tree.root(), &mut shown);
+        let mut missing = Vec::new();
+        let mut seen = BTreeSet::new();
+        let texts = source
+            .descendants()
+            .filter(|node| node.tag_name().name() == "text")
+            .flat_map(|node| node.descendants())
+            .filter_map(|node| node.text());
+        for c in texts.flat_map(str::chars) {
+            if c.is_whitespace() || c.is_control() || ignorable(c) || shown.contains(&c) {
                 continue;
             }
-            if !self.faces.iter().any(|font| font.has_char(c)) {
+            if seen.insert(c) {
                 missing.push(c);
             }
         }
@@ -145,6 +168,67 @@ impl SvgFonts {
             ..usvg::Options::default()
         }
     }
+}
+
+/// The font families an SVG drawing names in `font-family` attributes and
+/// in the `font-family` of `style` attributes, without quotes, in the
+/// order they appear. Families named only in a `<style>` sheet are not
+/// found.
+pub fn svg_families(svg: &[u8]) -> Vec<String> {
+    let Some(document) = std::str::from_utf8(svg)
+        .ok()
+        .and_then(|svg| usvg::roxmltree::Document::parse(svg).ok())
+    else {
+        return Vec::new();
+    };
+    let mut families = Vec::new();
+    let mut add = |list: &str| {
+        for family in list.split(',') {
+            let family = family.trim().trim_matches(['"', '\'']).trim();
+            if !family.is_empty() && !families.iter().any(|f: &String| f == family) {
+                families.push(family.to_owned());
+            }
+        }
+    };
+    for node in document.descendants().filter(|node| node.is_element()) {
+        if let Some(list) = node.attribute("font-family") {
+            add(list);
+        }
+        let declarations = node.attribute("style").unwrap_or_default().split(';');
+        for declaration in declarations {
+            if let Some((name, value)) = declaration.split_once(':')
+                && name.trim().eq_ignore_ascii_case("font-family")
+            {
+                add(value);
+            }
+        }
+    }
+    families
+}
+
+/// Whether a character is a default ignorable code point of Unicode,
+/// which a font draws as nothing: soft hyphens, joiners, bidi controls,
+/// variation selectors, tags and their reserved neighbours.
+fn ignorable(c: char) -> bool {
+    matches!(
+        u32::from(c),
+        0xAD | 0x34F
+            | 0x61C
+            | 0x115F..=0x1160
+            | 0x17B4..=0x17B5
+            | 0x180B..=0x180F
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x206F
+            | 0x3164
+            | 0xFE00..=0xFE0F
+            | 0xFEFF
+            | 0xFFA0
+            | 0xFFF0..=0xFFF8
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0000..=0xE0FFF
+    )
 }
 
 /// Whether a face can draw glyphs in colour: it has a `COLR`, `CBDT`,
@@ -282,6 +366,19 @@ mod tests {
             Some("Source Serif 4"),
         );
         assert_eq!(fonts.missing(svg.as_bytes()), ['\u{529b}']);
+        assert_eq!(
+            svg_families(
+                b"<svg xmlns='http://www.w3.org/2000/svg'><text font-family=\"'A B', serif\"/>\
+                  <g style='fill: red; font-family: C'/></svg>"
+            ),
+            ["A B", "serif", "C"]
+        );
+        // A soft hyphen draws nothing, so it is not missing.
+        let soft = "<svg xmlns='http://www.w3.org/2000/svg'><text y='8'>a\u{ad}b</text></svg>";
+        assert!(fonts.missing(soft.as_bytes()).is_empty());
+        // Without a face to set it in, all of the text is missing.
+        let none = SvgFonts::none();
+        assert_eq!(none.missing(svg.as_bytes()), ['F', '\u{529b}']);
         assert!(
             fonts
                 .missing(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
