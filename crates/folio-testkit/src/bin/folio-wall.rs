@@ -565,10 +565,12 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Keeps a value until [`bury`] drops it, outside the timing. Every
-/// scenario hands its world here: dropping the database of a laid-out
-/// document takes some 15 ms for the reference document, which no edit,
-/// compile or preview pays (#409).
+/// Keeps a value until [`bury`] drops it, outside the timing. The edit
+/// scenarios hand their world here: dropping the database of a laid-out
+/// document takes some 15 ms for the reference document, which the
+/// long-lived world of `folio watch` or the language server never pays
+/// after an edit (#409). The fresh compiles keep their drop, which
+/// `folio build` pays.
 fn defer_drop(value: Box<dyn std::any::Any>) {
     GRAVEYARD.with(|graveyard| graveyard.borrow_mut().push(value));
 }
@@ -626,7 +628,6 @@ fn compile_fresh(prepared: Prepared) -> usize {
     };
     let world = project.world(BuildMode::Build);
     let compiled = folio::compile(&world, Target::Pdf, None).expect("not cancelled");
-    defer_drop(Box::new(world));
     compiled.output.map_or(0, |bytes| bytes.len())
 }
 
@@ -677,7 +678,6 @@ fn compile_one_variant(prepared: Prepared) -> usize {
     let world = project.world(BuildMode::Build);
     let variant = Name::new(ONE_VARIANT).expect("a name");
     let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
-    defer_drop(Box::new(world));
     compiled.output.map_or(0, |bytes| bytes.len())
 }
 
@@ -687,9 +687,7 @@ fn compile_variants(prepared: Prepared) -> usize {
         unreachable!("set up as a project")
     };
     let world = project.world(BuildMode::Build);
-    let outputs = folio::compile_all(&world);
-    defer_drop(Box::new(world));
-    outputs
+    folio::compile_all(&world)
         .into_iter()
         .map(|output| {
             output
