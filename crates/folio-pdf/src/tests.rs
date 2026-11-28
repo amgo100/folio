@@ -1496,3 +1496,74 @@ fn a_repeated_hyphen_after_a_note_keeps_its_link() {
     // `ab-`, `-` and `cd` are link a, on three lines; `ef` link b.
     assert_eq!((count("a"), count("b")), (3, 1), "{found:?}");
 }
+
+/// The bytes of a PDF figure, with the version of its header replaced.
+fn pdf_figure(version: &[u8]) -> folio_component::Image {
+    let field: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/field.pdf");
+    let bytes = [version, &field[8..]].concat();
+    folio_component::Image::new(bytes.into(), folio_component::ImageFormat::Pdf)
+}
+
+/// A page whose image (of node 5) shows `image`, in a document that
+/// cannot claim PDF/UA-1 for a heading without text, and its structure.
+fn figure_page(image: folio_component::Image) -> (Vec<Fragment>, Tag) {
+    let figure = FragmentItem::Image(ImageBox {
+        size: Size::new(Abs::pt(100.0), Abs::pt(50.0)),
+        image,
+        location: at(5),
+    });
+    let structure = tag(
+        Role::Document,
+        1,
+        vec![tag(Role::Section, 2, vec![tag(Role::Heading, 2, vec![])])],
+    );
+    let pages = vec![page(vec![boxed(
+        1,
+        vec![boxed(2, vec![boxed(2, vec![run("\u{a0}", 12)])]), figure],
+    )])];
+    (pages, structure)
+}
+
+/// The warnings of drawing a document's images, as the writer gives them
+/// when it does not claim PDF/UA-1.
+fn drawn(document: &Document<'_>) -> Vec<Warning> {
+    let rendered = render(document, false, &mut || {});
+    assert!(rendered.result.is_ok());
+    rendered.warnings
+}
+
+/// A titled document that cannot claim PDF/UA-1 (a heading without text)
+/// is written without the claim, which draws a PDF 2.0 figure by
+/// converting it: the check gives the writer's warning for it, before the
+/// reason not to claim PDF/UA-1 (#354).
+#[test]
+fn the_check_prepares_figures_as_the_writer_draws_them() {
+    let (pages, root) = figure_page(pdf_figure(b"%PDF-2.0"));
+    let document = document(&pages, &root);
+    let checked = preflight(&document);
+    assert!(!checked.pdf_ua);
+    let drawn = drawn(&document);
+    assert_eq!(drawn.len(), 1, "{drawn:?}");
+    assert!(drawn[0].message.contains("newer PDF version"), "{drawn:?}");
+    assert_eq!(checked.warnings[0], drawn[0], "{:?}", checked.warnings);
+    assert!(
+        checked.warnings[1].message.contains("heading has no text"),
+        "{:?}",
+        checked.warnings
+    );
+    let written = write_checked(&document, &checked).unwrap();
+    assert!(!written.pdf_ua);
+    assert_eq!(written.warnings, checked.warnings);
+}
+
+/// A PDF 1.x figure of such a document is embedded, as the writer does,
+/// with no warning.
+#[test]
+fn a_figure_is_embedded_when_the_claim_fails() {
+    let (pages, root) = figure_page(pdf_figure(b"%PDF-1.7"));
+    let document = document(&pages, &root);
+    let checked = preflight(&document);
+    assert!(drawn(&document).is_empty());
+    assert_eq!(checked.warnings.len(), 1, "{:?}", checked.warnings);
+    assert!(checked.warnings[0].message.contains("heading has no text"));
+}
