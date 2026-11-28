@@ -370,6 +370,33 @@ fn a_newer_pdf_figure_is_converted() {
     );
 }
 
+/// A titled document that cannot claim PDF/UA-1 (an image without alt
+/// text) draws PDF figures as an untitled one does, and the check gives the
+/// writer's warnings for them (#354): a PDF 2.0 figure is converted with
+/// its warning, as the claim does not convert it anyway.
+#[test]
+fn the_check_prepares_figures_as_the_writer_draws_them() {
+    let mut world = world(true, "#image(\"new.pdf\")\n");
+    let newer = [b"%PDF-2.0".as_slice(), &PDF[8..]].concat();
+    world.set_file("new.pdf", newer).unwrap();
+    let (_, written) = compile(&world);
+    let checked = folio::check(&world, Target::Pdf, None).unwrap().diagnostics;
+    let messages = |diagnostics: &[Diagnostic]| -> Vec<String> {
+        diagnostics.iter().map(|d| d.message.to_string()).collect()
+    };
+    assert!(
+        messages(&written)
+            .iter()
+            .any(|m| m.contains("newer PDF version")),
+        "{written:#?}"
+    );
+    assert!(
+        messages(&written).iter().any(|m| m.contains("no alt text")),
+        "{written:#?}"
+    );
+    assert_eq!(messages(&checked), messages(&written));
+}
+
 /// An image whose natural size is past the longest length Folio lays out
 /// is an error at the image.
 #[test]
