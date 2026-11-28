@@ -4,9 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{
-    Abs, BODY, Body, ElementKind, Em, Name, QualifiedName, Ratio, Scalar, UNIVERSAL_FIELDS,
-};
+use folio_component::{Abs, BODY, Body, Em, Name, QualifiedName, Ratio, Scalar, UNIVERSAL_FIELDS};
 use folio_syntax::ast::{self, AstNode, Unit};
 use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 use indexmap::IndexSet;
@@ -438,10 +436,15 @@ impl<'a> Vm<'a> {
                     // A block before the label keeps it, as a figure or a
                     // display does in a cell (SPEC §7.4).
                     let block = out.last_element_mut().is_some_and(|e| {
-                        e.kind != ElementKind::Inline && !is_item(e) && e.label.is_none()
+                        crate::model::is_block(e.kind) && !is_item(e) && e.label.is_none()
                     });
+                    // The construct the label was for failed, and was
+                    // reported; neither it nor the item takes the label.
+                    let failed = out.last_element_mut().is_some_and(|e| is_marker(e));
                     if body.first == Some(label.span()) {
-                        if block {
+                        if failed {
+                            self.item_label_taken = true;
+                        } else if block {
                             if let Some(element) = out.last_element_mut() {
                                 element.label = Some(label.get().into());
                             }
@@ -449,7 +452,7 @@ impl<'a> Vm<'a> {
                         }
                         continue;
                     }
-                    if body.own_line.contains(&label.span()) && !block {
+                    if body.own_line.contains(&label.span()) && !block && !failed {
                         let hint = item_hint(body.first.is_some(), self.item_label_taken);
                         self.tolerate(
                             EvalError::new(
@@ -2269,6 +2272,7 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
     let mut last: Option<&SyntaxNode> = None;
     let mut first_done = false;
     let mut line_start = false;
+    let mut pending: Option<Span> = None;
     for child in markup.to_untyped().children() {
         let kind = child.kind();
         let space = matches!(kind, SyntaxKind::Space | SyntaxKind::Parbreak);
@@ -2295,14 +2299,18 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
             continue;
         }
         if ends_line(child) {
+            // A label alone on the line that ends here.
+            own_line.extend(pending.take());
             line_start = true;
         } else if kind == SyntaxKind::Label && line_start {
-            own_line.push(child.span());
+            pending = Some(child.span());
             line_start = false;
         } else if kind != SyntaxKind::Space {
+            pending = None;
             line_start = false;
         }
     }
+    own_line.extend(pending);
     if !first_done {
         first = last
             .filter(|n| n.kind() == SyntaxKind::Label)

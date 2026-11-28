@@ -407,6 +407,11 @@ fn a_label_ending_an_items_first_line_labels_the_item() {
         labels("+ Text\n  #figure[Body]\n  <f>\n"),
         pairs(&[("figure", "f")])
     );
+    // A footnote or sidenote does not take it.
+    assert_eq!(
+        labels("+ Air resistance is negligible.#footnote[Take g.] <c>\n"),
+        pairs(&[("enum-item", "c")])
+    );
     // Strong text over two lines ends the first line in it.
     assert_eq!(labels("+ *bold\n  text* <a>\n"), pairs(&[("strong", "a")]));
 }
@@ -435,6 +440,20 @@ fn a_label_below_an_items_first_line_is_an_error() {
         errors("+ Q <a>\n  more text <b>\n")
             .contains("the item has its label already, on its first line")
     );
+    // Below a footnote, on a line of its own.
+    assert_eq!(
+        messages("+ Text\n  #footnote[x]\n  <c>\n"),
+        ["error: a label on a line of its own in an item labels nothing"]
+    );
+    // A label that starts a line with more after it is not on a line of
+    // its own.
+    assert_eq!(
+        messages("+ First\n  <d> more text\n"),
+        ["error: a label must follow an element"]
+    );
+    // After a construct that failed, nothing takes it.
+    let failed = errors("+ #figure(bad: 1)[x] <f>\n\nSee @f.\n");
+    assert!(!failed.contains("Question"), "{failed}");
     // The hint when a display took the first line's label.
     assert!(
         errors("+ $ x $ <a>\n  more text <b>\n")
