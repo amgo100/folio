@@ -170,6 +170,122 @@ impl Lockfile {
     pub fn package(&self, name: &str) -> Option<&LockedPackage> {
         self.packages.iter().find(|p| p.name.v.as_str() == name)
     }
+
+    /// The lock of a font face, by its PostScript name.
+    pub fn font(&self, postscript_name: &str) -> Option<&LockedFont> {
+        self.fonts
+            .iter()
+            .find(|f| f.postscript_name.v.as_str() == postscript_name)
+    }
+
+    /// Locks a font face by the SHA-256 hash of its file: replaces the lock
+    /// of a face of that PostScript name, or adds one.
+    pub fn set_font(&mut self, family: &str, postscript_name: &str, hash: [u8; 32]) {
+        let font = LockedFont::new(family.into(), postscript_name.into(), Sha256(hash));
+        match self
+            .fonts
+            .iter_mut()
+            .find(|f| f.postscript_name.v.as_str() == postscript_name)
+        {
+            Some(old) => *old = font,
+            None => self.fonts.push(font),
+        }
+    }
+
+    /// The text of the lockfile, as Folio writes it (SPEC §4.1): the format,
+    /// then the fonts sorted by family and PostScript name, the components
+    /// and the packages sorted by name, and the bindings sorted by name.
+    /// Writing it from the model keeps every entry and its values, but not
+    /// comments or the order a file was written in; [`Lockfile::parse`]
+    /// reads it back to an equal model, spans apart.
+    pub fn to_text(&self) -> String {
+        use std::fmt::Write;
+
+        let mut out = format!("version = {}\n", Self::FORMAT);
+        let mut fonts: Vec<&LockedFont> = self.fonts.iter().collect();
+        fonts.sort_by(|a, b| {
+            (a.family.v.as_str(), a.postscript_name.v.as_str())
+                .cmp(&(b.family.v.as_str(), b.postscript_name.v.as_str()))
+        });
+        for font in fonts {
+            let _ = write!(
+                out,
+                "\n[[font]]\nfamily = {}\npostscript-name = {}\nhash = \"{}\"\n",
+                quote(&font.family.v),
+                quote(&font.postscript_name.v),
+                font.hash.v
+            );
+        }
+        for (key, list) in [("component", &self.components), ("package", &self.packages)] {
+            let mut list: Vec<&LockedPackage> = list.iter().collect();
+            list.sort_by(|a, b| a.name.v.as_str().cmp(b.name.v.as_str()));
+            for item in list {
+                let _ = write!(
+                    out,
+                    "\n[[{key}]]\nname = {}\nversion = \"{}\"\nhash = \"{}\"\n",
+                    quote(item.name.v.as_str()),
+                    item.version.v,
+                    item.hash.v
+                );
+            }
+        }
+        for (key, list) in [
+            ("elements", &self.bindings.elements),
+            ("properties", &self.bindings.properties),
+        ] {
+            if list.is_empty() {
+                continue;
+            }
+            let mut list: Vec<&Binding> = list.iter().collect();
+            list.sort_by(|a, b| a.name.v.as_str().cmp(b.name.v.as_str()));
+            let _ = write!(out, "\n[bindings.{key}]\n");
+            for binding in list {
+                let _ = writeln!(
+                    out,
+                    "{} = {}",
+                    binding.name.v.as_str(),
+                    quote(binding.component.v.as_str())
+                );
+            }
+        }
+        out
+    }
+}
+
+impl LockedFont {
+    /// The lock of a font face that no file says where it is written:
+    /// one about to be written.
+    pub fn new(family: EcoString, postscript_name: EcoString, hash: Sha256) -> Self {
+        let detached = folio_syntax::DiagSpan::detached();
+        Self {
+            family: Spanned::new(family, detached),
+            postscript_name: Spanned::new(postscript_name, detached),
+            hash: Spanned::new(hash, detached),
+        }
+    }
+}
+
+/// A TOML basic string of a text: in quotes, with quotes, backslashes and
+/// control characters escaped.
+fn quote(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            c if c.is_control() => {
+                let _ =
+                    std::fmt::Write::write_fmt(&mut out, format_args!("\\u{:04X}", u32::from(c)));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 fn read_fonts(cx: &mut Cx, tables: &[Table<'_>]) -> Vec<LockedFont> {

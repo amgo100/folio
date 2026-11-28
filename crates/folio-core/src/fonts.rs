@@ -444,7 +444,8 @@ fn check_locked(
                 folio_fonts::FontHash(want).hex()
             )
         } else {
-            "the file changed since it was locked: restore the locked file, or lock the new one"
+            "the file changed since it was locked: restore the locked file, or lock the \
+             installed one with `folio fonts lock --update`"
                 .into()
         }),
         None => Diagnostic::error(
@@ -456,7 +457,8 @@ fn check_locked(
         )
         .with_hint(eco_format!(
             "put its file in the project's `fonts` directory, or copy it into the font cache \
-             as `fonts/{}` in {CACHE_DIR}",
+             as `fonts/{}` in {CACHE_DIR}; `folio fonts lock`, run on a machine that has the \
+             font, stores it there",
             folio_fonts::FontHash(locked.hash.v.0).hex()
         )),
     };
@@ -765,9 +767,10 @@ fn check_face(db: &dyn Db, face: &Face, span: Span, mode: BuildMode, strict: boo
             db,
             diagnostic
                 .with_hint(eco_format!(
-                    "{} is not locked: lock it with a `[[font]]` entry in `folio.lock` \
-                     (family `{}`, postscript-name `{}` and the `sha256:` hash of its file), \
-                     or put the file in the project's `fonts` directory",
+                    "{} is not locked: `folio fonts lock` locks it in `folio.lock` (family \
+                     `{}`, postscript-name `{}` and the `sha256:` hash of its file) and stores \
+                     the file in the font cache; or put the file in the project's `fonts` \
+                     directory",
                     face.origin,
                     face.family,
                     face.postscript_name

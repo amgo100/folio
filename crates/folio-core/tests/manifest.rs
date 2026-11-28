@@ -933,3 +933,41 @@ fn leak_allowlist() {
     let text = format!("{PROJECT}\n[leaks]\nallowed = []\n");
     assert!(errors(&text).contains("allowed"), "{}", errors(&text));
 }
+
+/// Folio writes `folio.lock` in one form (SPEC §4.1): read back, it is the
+/// same model, and writing that again gives the same text.
+#[test]
+fn writes_the_lockfile_canonically() {
+    let text = "version = 1\n\n\
+        [[font]]\nfamily = \"Zapf \\\"Quoted\\\"\"\npostscript-name = \"Zapf-Regular\"\n\
+        hash = \"sha256:1111111111111111111111111111111111111111111111111111111111111111\"\n\n\
+        [[font]]\nfamily = \"Calibri\"\npostscript-name = \"Calibri-Bold\"\n\
+        hash = \"sha256:2222222222222222222222222222222222222222222222222222222222222222\"\n\n\
+        [[component]]\nname = \"circuits\"\nversion = \"0.3.2\"\n\
+        hash = \"sha256:3333333333333333333333333333333333333333333333333333333333333333\"\n\n\
+        [bindings.elements]\nquestion = \"exam\"\ncircuit = \"circuits\"\n";
+    let lock = Lockfile::parse(text, file()).unwrap();
+    let written = lock.to_text();
+    // Sorted: fonts by family, bindings by name.
+    assert!(
+        written.find("Calibri-Bold").unwrap() < written.find("Zapf-Regular").unwrap(),
+        "{written}"
+    );
+    assert!(
+        written.find("circuit = ").unwrap() < written.find("question = ").unwrap(),
+        "{written}"
+    );
+    let again = Lockfile::parse(&written, file()).unwrap();
+    assert_eq!(again.to_text(), written);
+    assert_eq!(again.fonts.len(), 2);
+    assert_eq!(
+        again.font("Zapf-Regular").unwrap().family.v,
+        "Zapf \"Quoted\""
+    );
+    assert_eq!(again.components[0].version.v.to_string(), "0.3.2");
+    assert_eq!(
+        again.bindings.element("circuit").map(|c| c.as_str()),
+        Some("circuits")
+    );
+    assert_eq!(Lockfile::default().to_text(), "version = 1\n");
+}
