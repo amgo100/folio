@@ -305,7 +305,6 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
         files: files({
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
             read.extend(leak_reads(world, build, false));
-            read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
             read
         }),
@@ -966,6 +965,7 @@ pub fn check_versioned(
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, false));
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
+        read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));
         Checked {
             sources: checked.sources.clone(),
