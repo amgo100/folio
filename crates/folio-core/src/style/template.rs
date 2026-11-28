@@ -1397,13 +1397,20 @@ impl<R: Restyle> Expander<'_, '_, R> {
         };
         let (style, cx) = self.restyle.restyle(name, at.cx, &at.block, extra);
         // A template's cells flow row by row across the grid's columns: as
-        // many as its `columns` give, or one.
-        let count = match columns {
-            Some(Declared::List(tracks)) => tracks.len().max(1),
-            // `columns: 3`, a number of `auto` tracks.
-            Some(Declared::Value(eval::Value::Int(n))) => usize::try_from(*n).unwrap_or(1).max(1),
-            _ => 1,
-        };
+        // many tracks as its computed `column-tracks` give, `repeat(..)`
+        // counted out, or one. Only their number matters here.
+        let props = self.restyle.props();
+        let count = style
+            .value(props, props.builtin("column-tracks"))
+            .and_then(|v| {
+                crate::layout::parse_tracks(
+                    v,
+                    folio_component::Abs::pt(10.0),
+                    folio_component::Abs::zero(),
+                )
+            })
+            .map_or(1, |tracks| tracks.len())
+            .clamp(1, crate::text::MAX_TRACKS);
         let children = shown
             .iter()
             .enumerate()

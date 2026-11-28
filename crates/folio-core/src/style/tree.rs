@@ -1119,7 +1119,10 @@ impl<'a> Restyle for Walker<'a> {
         let name = NodeName::Element(QualifiedName::unqualified(
             Name::new("cell").expect("an identifier"),
         ));
-        let need = self.cascade.needs.of(&name).need(Role::Subject).column;
+        // The column counts where a rule's subject or context needs it:
+        // `cell:nth-col(2)` and `cell:nth-col(2) > x` (#429).
+        let needs = self.cascade.needs.of(&name);
+        let need = needs.need(Role::Subject).column || needs.need(Role::Context).column;
         let view = NodeView {
             subject: Subject {
                 name,
