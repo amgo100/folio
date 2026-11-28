@@ -383,6 +383,17 @@ fn a_label_ending_an_items_first_line_labels_the_item() {
         labels("/ Term: See *this* <a>\n"),
         pairs(&[("terms-item", "a")])
     );
+    // An item that ends with its marks (#366), and one with a nested list.
+    assert_eq!(
+        labels("+ Calculate the current. *[2]* <wire:i>\n"),
+        pairs(&[("enum-item", "wire:i")])
+    );
+    assert_eq!(
+        labels(
+            "+ A wire carries a current. <wire>\n  - Its length is 2 m.\n  - Its area is 1 mm².\n"
+        ),
+        pairs(&[("enum-item", "wire")])
+    );
     // A label within the line still labels the element before it.
     assert_eq!(labels("+ See *this* <a> here\n"), pairs(&[("strong", "a")]));
     // A description that starts on the line after its term.
