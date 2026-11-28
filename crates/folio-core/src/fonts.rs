@@ -260,7 +260,10 @@ impl Fonts {
 /// ([`Fonts::resolve_cached`]), shared by every handle of the database.
 /// Resolving is a pure function of its key, so the cache holds no state
 /// that queries could observe besides its results. Runs not asked for in
-/// the last 32 calls of [`RunCache::tick`] are forgotten.
+/// 256 calls of [`RunCache::tick`], one for each build's collection of
+/// text, are forgotten at the next check, every 32 calls: a project of
+/// many variants and targets collects its text several dozen times per
+/// edit.
 #[derive(Debug, Default)]
 pub struct RunCache {
     entries: Mutex<HashMap<RunKey, (RunsAt, u64)>>,
@@ -271,7 +274,7 @@ pub struct RunCache {
 type RunsAt = Arc<[(Range<usize>, Option<usize>)]>;
 
 /// How many ticks a run may go unused before the cache forgets it.
-const RUN_MAX_AGE: u64 = 32;
+const RUN_MAX_AGE: u64 = 256;
 
 /// The key of [`RunCache`]: the fonts of a chain, in order, and the text.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -282,10 +285,10 @@ struct RunKey {
 
 impl RunCache {
     /// Advances the cache's clock, once for each collection of a build's
-    /// text, and every eighth tick forgets the runs not asked for lately.
+    /// text, and every 32nd tick forgets the runs not asked for lately.
     pub fn tick(&self) {
         let now = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
-        if now.is_multiple_of(8) {
+        if now.is_multiple_of(32) {
             lock(&self.entries).retain(|_, (_, used)| *used + RUN_MAX_AGE >= now);
         }
     }
@@ -327,9 +330,8 @@ fn runs_in(fonts: &[Option<Font>], text: &str) -> Vec<(Range<usize>, Option<usiz
             push(run, Some(k));
             continue;
         }
-        // Character by character; ignorable ones join the run before.
-        // Ignorable characters join the run before them, or the
-        // first run when they lead.
+        // Character by character. Ignorable characters join the run
+        // before them, or the first run when they lead.
         let mut start = run.start;
         let mut face = None;
         let mut first = true;
@@ -934,8 +936,8 @@ mod tests {
             );
         }
         assert_eq!(cache.len(), 2);
-        // Runs not asked for in 32 ticks are forgotten.
-        for _ in 0..40 {
+        // Runs not asked for in 256 ticks are forgotten at the next check.
+        for _ in 0..288 {
             cache.tick();
         }
         assert!(cache.is_empty());
