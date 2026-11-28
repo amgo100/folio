@@ -195,15 +195,17 @@ impl Cascade {
 
 /// The core's base stylesheet (SPEC §5.1): the lowest origin of every
 /// build's cascade, which gives the built-in elements a readable look.
-/// Every other stylesheet wins over it.
+/// Every other stylesheet wins over it. Builds take its rules compiled
+/// ahead of time (`base_rules.rs`, which the test `base_rules` keeps in
+/// step with this text), not this text.
 pub const BASE_STYLESHEET: &str = include_str!("base.fsty");
 
 /// The path that function calls in the base stylesheet would see as their
 /// file. It has none, so the path only has to be a valid one.
 const BASE_PATH: &str = "folio-base.fsty";
 
-/// The base stylesheet, parsed once per process. Its spans are detached:
-/// it is in no project, and it has nothing to report.
+/// The base stylesheet, parsed for [`base_from_source`]. Its spans are
+/// detached: it is in no project, and it has nothing to report.
 fn base_sheet() -> &'static Source {
     static BASE: LazyLock<Source> = LazyLock::new(|| Source::detached_stylesheet(BASE_STYLESHEET));
     &BASE
@@ -283,7 +285,8 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         own: RefCell::new(None),
     };
 
-    let mut rules = Vec::new();
+    // The base stylesheet's rules, compiled ahead of time.
+    let mut rules = super::base::rules(db, &properties, host);
     let mut step_rules = Vec::new();
     for pending in &gather.rules {
         let rule = pending
@@ -371,6 +374,71 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     }
 }
 
+/// The base stylesheet's rules as compiling `base.fsty` gives them, with
+/// the built-in properties: what `base_rules.rs` is written from
+/// ([`super::base::rust_of_rules`]). Its diagnostics are reported, so a
+/// test can check that the sheet has none.
+#[doc(hidden)]
+#[salsa::tracked(returns(ref))]
+pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
+    let properties = Properties::new(None, std::iter::empty());
+    let parts = part_names(None);
+    let tokens = Tokens::new(std::iter::empty());
+    let cx = Compiler {
+        db,
+        host: None,
+        properties: &properties,
+        parts: &parts,
+        values: ValuesCx {
+            db,
+            project,
+            tokens: &tokens,
+        },
+        applies: Cell::new(true),
+        own: RefCell::new(None),
+    };
+    let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
+    let values = Values::new(cx.values, path);
+    let sheet = base_sheet()
+        .root()
+        .cast::<ast::Stylesheet<'_>>()
+        .expect("the base stylesheet is a stylesheet");
+    let mut out = EcoVec::new();
+    let mut order = 0;
+    for item in sheet.items() {
+        match item {
+            StyleItem::Rule(rule) => {
+                order += 1;
+                let compiled = cx.compile_rule(
+                    &values,
+                    rule.selectors(),
+                    rule.declarations(),
+                    Origin::Base,
+                    order,
+                    Span::detached(),
+                );
+                cx.lint_rule(&compiled);
+                debug_assert!(
+                    compiled.steps.is_empty(),
+                    "the base sheet has no step rules"
+                );
+                out.extend(compiled.rules.into_iter().map(|mut rule| {
+                    rule.selector_span = Span::detached();
+                    rule
+                }));
+            }
+            other => diag::report(
+                db,
+                Diagnostic::error(
+                    other.to_untyped().span(),
+                    "the base stylesheet holds rules only",
+                ),
+            ),
+        }
+    }
+    out
+}
+
 /// A rule found while gathering, not yet compiled.
 struct Pending {
     node: SyntaxNode,
@@ -405,21 +473,11 @@ struct Gather<'a> {
 }
 
 impl Gather<'_> {
-    /// Gathers the base stylesheet, first.
+    /// Gathers the base stylesheet, first: its rules are compiled ahead of
+    /// time ([`super::base`]), and [`cascade`] takes them; here they only
+    /// take their place in source order.
     fn base(&mut self) {
-        let sheet = base_sheet()
-            .root()
-            .cast::<ast::Stylesheet<'_>>()
-            .expect("the base stylesheet is a stylesheet");
-        let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
-        let items: Vec<_> = sheet.items().collect();
-        // Imports are gathered where `reach` recorded them, and it does not
-        // walk the base sheet.
-        debug_assert!(
-            !items.iter().any(|i| matches!(i, StyleItem::Import(_))),
-            "the base stylesheet imports nothing"
-        );
-        self.items(&path, &items, Origin::Base, true);
+        self.order += super::base::ITEMS;
     }
 
     /// Gathers the default stylesheets of the components in use, in the

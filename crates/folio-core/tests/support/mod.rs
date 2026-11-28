@@ -58,9 +58,9 @@ edition = \"2027\"
 compiler = \"0.0.0\"
 ";
 
-/// Evaluates `script` as a project's entry file within `limits`, and
-/// returns the messages of the errors it reports.
-pub(crate) fn evaluate(script: &str, limits: Limits) -> Vec<String> {
+/// A database with a project whose entry file is `script`.
+#[allow(dead_code, reason = "not every test here needs a project")]
+pub(crate) fn project(script: &str, limits: Limits) -> (impl Db, Project) {
     let db = Database::default();
     let manifest = Manifest::parse(MANIFEST, FileId::from_raw(NonZeroU16::MIN)).unwrap();
     let path = ProjectPath::new("main.fol").unwrap();
@@ -81,6 +81,14 @@ pub(crate) fn evaluate(script: &str, limits: Limits) -> Vec<String> {
         None,
         limits,
     );
+    (db, project)
+}
+
+/// Evaluates `script` as a project's entry file within `limits`, and
+/// returns the messages of the errors it reports.
+#[allow(dead_code, reason = "not every test here evaluates")]
+pub(crate) fn evaluate(script: &str, limits: Limits) -> Vec<String> {
+    let (db, project) = project(script, limits);
     let _ = evaluate_project(&db, project, None, None);
     evaluate_project::accumulated::<Reported>(&db, project, None, None)
         .into_iter()
