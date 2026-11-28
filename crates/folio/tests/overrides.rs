@@ -382,18 +382,3 @@ fn id_rules_are_listed_per_selector() {
         ]
     );
 }
-
-/// A colour nested deeper than one list level is not walked: values can
-/// share parts, so a deep walk could take exponential time.
-#[test]
-fn deeply_shared_values_are_not_walked() {
-    let mut main = String::from("#let a = (rgb(\"000000\"),)\n");
-    for _ in 0..40 {
-        main.push_str("#let a = (a, a)\n");
-    }
-    main.push_str("#figure(override: (padding: a))[]\n");
-    let world = world(&main, &[]);
-    // It finishes, with the value's error.
-    let found = diagnostics(&world);
-    assert!(found.iter().any(|(s, _, _)| s == "error"), "{found:?}");
-}

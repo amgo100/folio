@@ -1136,7 +1136,12 @@ pub fn overrides(
                 key.version.clone(),
             );
             for item in style::local_overrides(db, build) {
-                if seen.insert((item.form, item.span, item.scope.clone())) {
+                if seen.insert((
+                    item.form,
+                    item.span,
+                    item.scope.clone(),
+                    item.subject.clone(),
+                )) {
                     out.push(item.clone());
                 }
             }
