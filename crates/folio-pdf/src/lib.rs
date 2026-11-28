@@ -557,9 +557,6 @@ pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Prefl
     };
     let mut scratch = krilla::Document::new_with(settings);
     let mut writer = Writer::new(document, true);
-    // PDF figures are prepared as the file is expected to be written: a
-    // title lets it claim PDF/UA-1, which converts them.
-    writer.ua = document.info.title.is_some();
     {
         let size = Size::from_wh(1.0, 1.0).expect("a page of one point is valid");
         let mut kpage = scratch.start_page_with(PageSettings::new(size));
@@ -574,15 +571,16 @@ pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Prefl
     }
     let Writer {
         tagger,
-        mut warnings,
+        warnings,
         names,
         dry,
+        met,
         ..
     } = writer;
     if document.info.title.is_none() {
         return Preflight {
             pdf_ua: false,
-            warnings,
+            warnings: with_images(warnings, &met, false),
         };
     }
     let missing = tagger.finish(document.info.lang.as_deref()).missing;
@@ -596,9 +594,72 @@ pub fn preflight_with(document: &Document<'_>, check: &mut dyn FnMut()) -> Prefl
         errors.push(ValidationError::MissingAltText(None));
     }
     let why = reasons(&errors, &missing, &names);
+    // Whether the file claims PDF/UA-1 does not depend on its images: a
+    // figure that cannot be drawn is left out of the content, not the
+    // structure. It decides how PDF figures are drawn (embedded, or
+    // converted to vector paths), so their warnings are found after it.
     let pdf_ua = why.is_empty();
+    let mut warnings = with_images(warnings, &met, pdf_ua);
     warnings.extend(why);
     Preflight { pdf_ua, warnings }
+}
+
+/// The check's warnings with those of the images it met, each where the
+/// image was met, as the writer gives them when the file claims PDF/UA-1
+/// (`ua`) or not.
+fn with_images(
+    warnings: Vec<Warning>,
+    met: &[(usize, folio_component::Image, SourceRef)],
+    ua: bool,
+) -> Vec<Warning> {
+    let mut prepared: HashMap<&folio_component::Image, Option<EcoString>> = HashMap::new();
+    let mut out: Vec<Warning> = Vec::with_capacity(warnings.len());
+    let mut met = met.iter().peekable();
+    for (index, warning) in warnings.into_iter().enumerate() {
+        while let Some((_, image, source)) = met.next_if(|(at, ..)| *at == index) {
+            push_image_warning(&mut out, &mut prepared, image, *source, ua);
+        }
+        if !out.contains(&warning) {
+            out.push(warning);
+        }
+    }
+    for (_, image, source) in met {
+        push_image_warning(&mut out, &mut prepared, image, *source, ua);
+    }
+    out
+}
+
+/// Adds the warning that drawing an image gives, as [`Writer`] words it,
+/// unless it is there already.
+fn push_image_warning<'a>(
+    out: &mut Vec<Warning>,
+    prepared: &mut HashMap<&'a folio_component::Image, Option<EcoString>>,
+    image: &'a folio_component::Image,
+    source: SourceRef,
+    ua: bool,
+) {
+    let message = prepared
+        .entry(image)
+        .or_insert_with(|| image_warning(image::prepare(image, !ua)))
+        .clone();
+    if let Some(message) = message {
+        let warning = Warning {
+            source,
+            message,
+            hint: None,
+        };
+        if !out.contains(&warning) {
+            out.push(warning);
+        }
+    }
+}
+
+/// The message of the warning that drawing a prepared image gives, if any.
+fn image_warning(prepared: image::Prepared) -> Option<EcoString> {
+    match prepared {
+        Ok((_, note)) => note,
+        Err(message) => Some(eco(format!("{message}, so it is left out"))),
+    }
 }
 
 /// Writes a document as a tagged PDF 1.7, conforming to PDF/UA-1 where
@@ -916,6 +977,11 @@ struct Writer<'a> {
     ua: bool,
     /// Each image prepared, with the warning drawing it gives.
     images: HashMap<folio_component::Image, image::Prepared>,
+    /// For [`preflight()`]: the images met, each with its source and where
+    /// its warning would go among [`Writer::warnings`], prepared once the
+    /// check knows whether the file claims PDF/UA-1, which decides how a
+    /// PDF figure is drawn.
+    met: Vec<(usize, folio_component::Image, SourceRef)>,
     /// The boxes of footnotes met on the page being drawn, each with where
     /// it is and its structure node, drawn after the rest of the page.
     deferred: Vec<(Fragment, Point, usize)>,
@@ -1236,6 +1302,7 @@ impl<'a> Writer<'a> {
             }),
             ua: false,
             images: HashMap::new(),
+            met: Vec::new(),
             deferred: Vec::new(),
             in_feet: false,
             in_artifact: 0,
@@ -1443,7 +1510,8 @@ impl Writer<'_> {
 
     /// Draws an image with its top-left corner at `at`, as content of the
     /// structure node `node`, its `Figure`. An image that cannot be drawn
-    /// is left out, with a warning; the check does not read images.
+    /// is left out, with a warning, which the check foresees once it knows
+    /// how the file draws PDF figures ([`with_images`]).
     fn image(&mut self, surface: &mut Surface<'_>, image: &ImageBox, at: Point, node: usize) {
         self.tagger.advance();
         let artifact = self.in_artifact > 0;
@@ -1452,30 +1520,37 @@ impl Writer<'_> {
         } else {
             ContentTag::Other
         });
-        // The check prepares images too, so that it foresees their
-        // warnings; it expects the claim of PDF/UA-1 a title allows.
+        // The check notes the image, and prepares it once it knows whether
+        // the file claims PDF/UA-1, so that it foresees the warning the
+        // writer gives.
+        if self.dry.is_some() {
+            self.met.push((
+                self.warnings.len(),
+                image.image.clone(),
+                image.location.source,
+            ));
+            surface.end_tagged();
+            if !artifact {
+                self.tagger.content(node, id, None);
+            }
+            return;
+        }
         let embed = !self.ua;
         let prepared = self
             .images
             .entry(image.image.clone())
             .or_insert_with(|| image::prepare(&image.image, embed))
             .clone();
-        let warning = match prepared {
-            Ok((drawable, note)) => {
-                if self.dry.is_none()
-                    && let Some(size) = Size::from_wh(pt(image.size.width), pt(image.size.height))
-                {
-                    image::draw(surface, &drawable, pt(at.x), pt(at.y), size);
-                }
-                note.map(|message| (message, None))
-            }
-            Err(message) => Some((eco(format!("{message}, so it is left out")), None)),
-        };
-        if let Some((message, hint)) = warning {
+        if let Ok((drawable, _)) = &prepared
+            && let Some(size) = Size::from_wh(pt(image.size.width), pt(image.size.height))
+        {
+            image::draw(surface, drawable, pt(at.x), pt(at.y), size);
+        }
+        if let Some(message) = image_warning(prepared) {
             let warning = Warning {
                 source: image.location.source,
                 message,
-                hint,
+                hint: None,
             };
             if !self.warnings.contains(&warning) {
                 self.warnings.push(warning);
