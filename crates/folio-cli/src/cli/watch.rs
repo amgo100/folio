@@ -33,6 +33,11 @@ pub(crate) struct WatchArgs {
     #[arg(long, value_name = "VARIANT")]
     variant: Option<String>,
 
+    /// The version of a shuffled paper to preview [default: the first the
+    /// manifest declares]; the diagnostics shown are those of every version
+    #[arg(long, value_name = "VERSION")]
+    version: Option<String>,
+
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
     #[arg(long, value_name = "DIR")]
@@ -106,6 +111,9 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
         });
     if let Some(variant) = &args.variant {
         options = options.variant(variant);
+    }
+    if let Some(version) = &args.version {
+        options = options.version(version);
     }
     let preview = match Preview::start(options) {
         Ok(preview) => preview,
@@ -218,8 +226,22 @@ fn updated(event: &Event, shown: &Mutex<Option<Shown>>, color: bool) {
     *shown = Some((update.diagnostics.clone(), update.banner.clone()));
 }
 
+/// The name of a build in messages: its variant and version, if any, and
+/// its target.
+fn name(output: &folio::Output) -> String {
+    let mut parts = Vec::new();
+    if let Some(variant) = &output.variant {
+        parts.push(variant.as_str().to_owned());
+    }
+    if let Some(version) = &output.version {
+        parts.push(format!("version {}", version.as_str()));
+    }
+    parts.push(output.target.as_str().to_owned());
+    parts.join(", ")
+}
+
 /// Writes the outputs of a quiet revision, as `folio build` does: only
-/// those of builds without errors.
+/// those of builds without errors; it says which it did not write.
 fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
     // No output replaces a file that any of the builds reads.
     let read: Vec<FileRead> = outputs
@@ -234,7 +256,12 @@ fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
         };
         match write(root, path.as_deref(), compiled, &read) {
             Ok(Written::File(path)) => errln!("wrote {path}"),
-            Ok(Written::Nothing | Written::Skipped(_)) => {}
+            // A build other than the one previewed, such as another
+            // version, has errors the preview may not show.
+            Ok(Written::Skipped(path)) => {
+                errln!("did not write {path}: the build of {} has errors", name(output));
+            }
+            Ok(Written::Nothing) => {}
             Err(message) => print(&*outputs.files, &[error(message)], color),
         }
     }

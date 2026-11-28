@@ -933,3 +933,55 @@ fn compile_all_builds_every_version() {
         assert_eq!(compiled.output, alone.output);
     }
 }
+
+/// In a long-lived world, a version of a shuffled paper whose compilation
+/// panics answers with that version's last output (SPEC §6.4, §12.2).
+#[test]
+fn a_panic_in_a_version_keeps_its_last_output() {
+    let armed = Arc::new(AtomicBool::new(false));
+    let hook_armed = armed.clone();
+    let manifest = MANIFEST.replace(
+        "styles = [\"styles/exam.fsty\"]",
+        "styles = [\"styles/exam.fsty\"]\nversions = [\"A\", \"B\"]",
+    );
+    let mut world = World::builder()
+        .long_lived(true)
+        .on_event(move |event| {
+            if let Event::Execute { query } = event
+                && query == "lines"
+                && hook_armed.load(Ordering::SeqCst)
+            {
+                panic!("injected into `lines`");
+            }
+        })
+        .build(&manifest, None)
+        .unwrap();
+    world.set_source("main.fol", MAIN).unwrap();
+    world
+        .set_source("questions/q1.fol", "A question.\n")
+        .unwrap();
+    for path in ["styles/exam.fsty", "styles/markscheme.fsty"] {
+        world.set_source(path, "").unwrap();
+    }
+    let exam = Name::new("exam").unwrap();
+    let a = Name::new("A").unwrap();
+    let b = Name::new("B").unwrap();
+    let good_a = folio::compile_versioned(&world, Target::Pdf, Some(&exam), Some(&a)).unwrap();
+    let good_b = folio::compile_versioned(&world, Target::Pdf, Some(&exam), Some(&b)).unwrap();
+    assert!(good_a.output.is_some() && good_b.output.is_some());
+
+    world.set_source("main.fol", "= Energy\n").unwrap();
+    armed.store(true, Ordering::SeqCst);
+    for (version, good) in [(&a, &good_a), (&b, &good_b)] {
+        let failed =
+            folio::compile_versioned(&world, Target::Pdf, Some(&exam), Some(version)).unwrap();
+        assert_eq!(
+            failed.diagnostics[0].code.as_deref(),
+            Some("internal-error")
+        );
+        assert_eq!(failed.output, good.output, "version {version:?}");
+        let checked =
+            folio::check_versioned(&world, Target::Pdf, Some(&exam), Some(version)).unwrap();
+        assert!(checked.writes, "version {version:?}");
+    }
+}

@@ -125,6 +125,8 @@ pub(crate) struct Published {
     pub(crate) revision: u64,
     /// The previewed variant.
     pub(crate) variant: Option<String>,
+    /// The previewed version of a shuffled paper.
+    pub(crate) version: Option<String>,
     /// The previewed target.
     pub(crate) target: &'static str,
     /// The pages.
@@ -283,6 +285,7 @@ impl folio_render::Fonts for FontTable {
 struct First {
     revision: u64,
     variant: Option<String>,
+    version: Option<String>,
     target: &'static str,
     /// The pages laid out, followed by the pages sent before beyond them:
     /// what the clients have once these are sent.
@@ -347,6 +350,7 @@ struct Done {
 /// A checked revision, ready to send.
 struct Frame {
     variant: Option<String>,
+    version: Option<String>,
     target: &'static str,
     /// The pages, or `None` when the build could not be laid out.
     pages: Option<Pages>,
@@ -373,6 +377,7 @@ struct Indexed {
 #[derive(Clone)]
 struct Settings {
     variant: Option<String>,
+    version: Option<String>,
     system_fonts: bool,
     debounce: Duration,
     idle: Duration,
@@ -395,6 +400,7 @@ impl Settings {
 pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> {
     let settings = Settings {
         variant: options.variant.clone(),
+        version: options.version.clone(),
         system_fonts: options.system_fonts,
         debounce: options.debounce,
         idle: options.idle,
@@ -1112,6 +1118,7 @@ impl Engine {
             diagnostics.extend(warnings);
             let frame = Frame {
                 variant: self.settings.variant.clone(),
+                version: self.settings.version.clone(),
                 target: Target::Pdf.as_str(),
                 pages: None,
                 lists: Vec::new(),
@@ -1137,7 +1144,11 @@ impl Engine {
         };
         let handle = world.clone();
         let snapshot = world.snapshot();
-        let build = choose(world, self.settings.variant.as_deref());
+        let build = choose(
+            world,
+            self.settings.variant.as_deref(),
+            self.settings.version.as_deref(),
+        );
         let before = if self.redraw { None } else { self.last.clone() };
         let published = self.publish.borrow().clone();
         let current = self.current.clone();
@@ -1259,6 +1270,7 @@ impl Engine {
         self.publish.send_replace(Arc::new(Published {
             revision,
             variant: frame.variant,
+            version: frame.version,
             target: frame.target,
             pages,
             banner: frame.banner.clone(),
@@ -1353,6 +1365,7 @@ impl Engine {
         self.publish.send_replace(Arc::new(Published {
             revision,
             variant: first.variant,
+            version: first.version,
             target: first.target,
             pages,
             banner: first.banner,
@@ -1465,9 +1478,18 @@ impl Engine {
     }
 }
 
+/// A build the preview shows: a variant, a version of a shuffled paper
+/// and a target.
+type Previewed = (Option<Name>, Option<Name>, Target);
+
 /// The build to preview (SPEC §12.2): the chosen variant, or else the
-/// first the manifest declares, for PDF.
-fn choose(world: &World, variant: Option<&str>) -> Result<(Option<Name>, Target), String> {
+/// first the manifest declares, for PDF; in the chosen version, or else
+/// the first the manifest declares (SPEC §6.4).
+fn choose(
+    world: &World,
+    variant: Option<&str>,
+    version: Option<&str>,
+) -> Result<Previewed, String> {
     let builds = world.builds();
     if let Some(want) = variant
         && !builds
@@ -1476,12 +1498,22 @@ fn choose(world: &World, variant: Option<&str>) -> Result<(Option<Name>, Target)
     {
         return Err(format!("the manifest declares no variant `{want}`"));
     }
+    let versions = world.manifest().version_keys();
+    let version = match version {
+        Some(want) => versions
+            .iter()
+            .find(|v| v.as_ref().is_some_and(|v| v.as_str() == want))
+            .cloned()
+            .ok_or_else(|| format!("the manifest declares no version `{want}`"))?,
+        None => versions.into_iter().next().flatten(),
+    };
     builds
         .into_iter()
         .find(|(v, target)| {
             *target == Target::Pdf
                 && variant.is_none_or(|want| v.as_ref().is_some_and(|v| v.as_str() == want))
         })
+        .map(|(variant, target)| (variant, version, target))
         .ok_or_else(|| match variant {
             Some(v) => format!("the variant `{v}` is not built for PDF, which the preview shows"),
             None => "no variant is built for PDF, which the preview shows".into(),
@@ -1501,7 +1533,7 @@ fn choose(world: &World, variant: Option<&str>) -> Result<(Option<Name>, Target)
 #[allow(clippy::too_many_arguments)]
 fn check(
     world: &World,
-    build: Result<(Option<Name>, Target), String>,
+    build: Result<Previewed, String>,
     mut before: Option<Pages>,
     published: &Published,
     files: Arc<dyn Files + Send + Sync>,
@@ -1510,12 +1542,13 @@ fn check(
     visible: Option<usize>,
     first: &mut dyn FnMut(First),
 ) -> Option<Frame> {
-    let (variant, target) = match build {
+    let (variant, version, target) = match build {
         Ok(build) => build,
         Err(message) => {
             diagnostics.push(error(message.clone()));
             return Some(Frame {
                 variant: None,
+                version: None,
                 target: Target::Pdf.as_str(),
                 pages: None,
                 lists: Vec::new(),
@@ -1528,6 +1561,7 @@ fn check(
         }
     };
     let name = variant.as_ref().map(|v| v.as_str().to_owned());
+    let version_name = version.as_ref().map(|v| v.as_str().to_owned());
     let banner = project_errors.then(|| {
         "folio.toml or folio.lock has errors: the pages follow their last valid version".into()
     });
@@ -1538,7 +1572,13 @@ fn check(
     // these most likely: laying them out first would only add work.
     if let Some(last) = visible
         && last < published.pages.len().saturating_sub(1)
-        && let Some(laid) = match folio::pages_through(world, target, variant.as_ref(), last) {
+        && let Some(laid) = match folio::pages_through_versioned(
+            world,
+            target,
+            variant.as_ref(),
+            version.as_ref(),
+            last,
+        ) {
             Err(folio::Failed::Cancelled) => return None,
             // A panic: the check reports it.
             laid => laid.ok().flatten(),
@@ -1571,6 +1611,7 @@ fn check(
                 first(First {
                     revision: 0,
                     variant: name.clone(),
+                    version: version_name.clone(),
                     target: target.as_str(),
                     pages: merged.clone(),
                     laid: count,
@@ -1586,21 +1627,37 @@ fn check(
             }
         }
     }
-    let checked = folio::check(world, target, variant.as_ref()).ok()?;
+    let checked = folio::check_versioned(world, target, variant.as_ref(), version.as_ref()).ok()?;
     let panicked = checked
         .diagnostics
         .iter()
         .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR));
     diagnostics.extend(checked.diagnostics.iter().cloned());
+    // The variant's other versions, whose diagnostics are shown with these,
+    // as `folio check` merges them (SPEC §6.4): an error only one version
+    // gives is seen whichever is previewed.
+    for other in world.manifest().version_keys() {
+        if other.is_none() || other == version {
+            continue;
+        }
+        let checked =
+            folio::check_versioned(world, target, variant.as_ref(), other.as_ref()).ok()?;
+        for diagnostic in checked.diagnostics.iter() {
+            if !diagnostics.contains(diagnostic) {
+                diagnostics.push(diagnostic.clone());
+            }
+        }
+    }
     // A check that panicked did not lay the pages out, and laying them
     // out now would panic again.
     let pages = match panicked {
         true => None,
-        false => folio::pages(world, target, variant.as_ref()).ok()?,
+        false => folio::pages_versioned(world, target, variant.as_ref(), version.as_ref()).ok()?,
     };
     let Some(pages) = pages else {
         return Some(Frame {
             variant: name,
+            version: version_name,
             target: target.as_str(),
             pages: None,
             lists: Vec::new(),
@@ -1629,6 +1686,7 @@ fn check(
     let fonts_changed = redraw || !fonts.same_faces(&fonts_before);
     Some(Frame {
         variant: name,
+        version: version_name,
         target: target.as_str(),
         pages: Some(pages),
         lists,

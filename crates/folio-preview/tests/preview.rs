@@ -1660,3 +1660,53 @@ fn a_source_emptied_on_purpose_is_shown_empty() {
     assert_eq!(emptied.pages, 1);
     preview.stop();
 }
+
+/// A small project with two versions whose version B has an error.
+fn versioned_project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en\"\nversions = [\"A\", \"B\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("main.fol"),
+        "= Forces\n\nVersion #version.\n\n#if version == \"B\" [#nope]\n",
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn the_first_version_is_previewed_with_every_versions_diagnostics() {
+    // SPEC §6.4, §12.2: the preview shows the first version declared, and
+    // the diagnostics of every version, so an error only B gives is seen.
+    let dir = versioned_project();
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let first = updated(&events, |u| u.pages > 0);
+    assert!(
+        first.diagnostics.iter().any(|d| d.is_error()),
+        "{:?}",
+        first.diagnostics
+    );
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    assert_eq!(received.update["version"], "A");
+    preview.stop();
+
+    // Another version is chosen by name; an unknown one is an error.
+    let (preview, events) = start(dir.path(), |o| o.watch(false).version("B"));
+    let first = updated(&events, |u| u.pages > 0);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    assert_eq!(receive_from(&mut ws, first.revision).update["version"], "B");
+    preview.stop();
+    let (preview, events) = start(dir.path(), |o| o.watch(false).version("C"));
+    let failed = updated(&events, |u| u.banner.is_some());
+    assert!(
+        failed.banner.as_deref().unwrap().contains("no version `C`"),
+        "{:?}",
+        failed.banner
+    );
+    preview.stop();
+}

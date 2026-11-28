@@ -462,5 +462,6 @@ mod tests {
         assert!(Cli::try_parse_from(["folio", "watch", "--target", "pdf"]).is_err());
         assert!(Cli::try_parse_from(["folio", "watch", "--compiler", "current"]).is_ok());
         assert!(Cli::try_parse_from(["folio", "watch", "--compiler", "1.2.0"]).is_err());
+        assert!(Cli::try_parse_from(["folio", "watch", "--version", "B"]).is_ok());
     }
 }
