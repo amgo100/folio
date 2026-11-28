@@ -203,6 +203,10 @@ fn write_file(root: &Path, file: &Path, old: Option<&str>, text: &str) -> Result
 /// the project directory, with `/` between directories.
 fn project_path(root: &Path, given: &str) -> String {
     // Compared as written and resolved, so a relative `--root` works too.
+    // A path that names a file of the project as given is that file.
+    if Path::new(given).is_relative() && root.join(given).is_file() {
+        return slashes(Path::new(given));
+    }
     let root = &root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let path = &Path::new(given)
         .canonicalize()
