@@ -19,6 +19,7 @@ use folio_syntax::{Span, SyntaxNode};
 use folio_text::Lang;
 
 use super::computed::{ComputedStyle, Styler};
+use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
 use super::rules::{Cascade, Compiler, Decl, DeclValue, Origin, Rule, StepRule, cascade};
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
@@ -610,9 +611,11 @@ impl<'a> Walker<'a> {
             return None;
         };
         let chosen = chosen.clone();
+        let (removed, spaces) = hidden_parts(props, style, children, element);
         let fields = template::Fields {
             element,
-            hidden: hidden_parts(props, style, children),
+            hidden: removed,
+            spaces,
         };
         // The element as its parts see it.
         let view = self.view(siblings, i, Role::Context, &cascade.needs);
@@ -738,6 +741,19 @@ impl<'a> Walker<'a> {
             return;
         }
         self.compiler.lint_rule(&compiled);
+        for literal in literal_colours(rule) {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    literal.span(),
+                    eco_format!("a raw colour, `{}`, in a scoped rule", literal.full_text()),
+                )
+                .with_code(OVERRIDE_LITERAL)
+                .with_hint(
+                    "define a token for it in a stylesheet (`$warn: #d62728;`) and write `$warn` here",
+                ),
+            );
+        }
         for rule in &compiled.rules {
             self.scoped_needs.add(&rule.selector);
         }
@@ -778,8 +794,9 @@ impl<'a> Walker<'a> {
     /// `override`, then scoped `override@…`.
     fn inline(&self, element: &Element) -> Vec<Decl> {
         // One list per form, in rank order: [hint, scoped hint, override,
-        // scoped override].
-        let mut ranked: [Vec<Decl>; 4] = Default::default();
+        // scoped override, the fields of `styled`].
+        let mut ranked: [Vec<Decl>; 5] = Default::default();
+        let styled = is_styled(&element.name);
         for (key, value) in element.fields.iter() {
             let (field, scope) = match key.split_once('@') {
                 Some((field, scope)) => (field, Some(scope)),
@@ -801,6 +818,12 @@ impl<'a> Walker<'a> {
                         }
                     }
                 }
+            } else if styled && is_style_field(field) {
+                // Every property of `styled`, a hint's included, is its
+                // own declaration, the strongest form.
+                if let Some(decl) = self.inline_decl(key, field, value, element.span) {
+                    ranked[4].push(decl);
+                }
             } else if LAYOUT_HINTS.contains(&field)
                 && let Some(decl) = self.inline_decl(key, field, value, element.span)
             {
@@ -818,6 +841,19 @@ impl<'a> Walker<'a> {
         let prop = self.compiler.property_named(name, span)?;
         let property = self.cascade.properties.get(prop);
         let declared = self.resolve_tokens(value, span)?;
+        if holds_colour(value) {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    span,
+                    eco_format!("a raw colour for `{}` in `{key}`", property.name),
+                )
+                .with_code(OVERRIDE_LITERAL)
+                .with_hint(
+                    "define a token for it in a stylesheet (`$warn: #d62728;`) and name it here as `tok.warn`",
+                ),
+            );
+        }
         if let Err(message) = check(&declared, &property.ty, true) {
             diag::report(
                 self.db,
@@ -966,11 +1002,18 @@ impl<'a> Restyle for Walker<'a> {
     }
 }
 
-/// The parts of an element that the variant hides, which its template
-/// reads as unset: those whose `display` leaves their content out (`none`,
-/// `hidden`, `answer-space`), and, where the element has `show-only`, those
-/// it does not name (SPEC §6.2, §6.3).
-fn hidden_parts(props: &Properties, style: &ComputedStyle, children: &[StyledNode]) -> Vec<Name> {
+/// The parts of an element that the variant removes, which its template
+/// reads as unset, and those it shows as a space with their blocks kept,
+/// which its template places but its conditions read as unset (see
+/// `template::Fields`). Removed: those with `display: none`, those
+/// `show-only` does not keep (SPEC §6.2), and those shown as `hidden` or
+/// `answer-space` of an element that keeps no block for them (§6.3).
+fn hidden_parts(
+    props: &Properties,
+    style: &ComputedStyle,
+    children: &[StyledNode],
+    element: &Element,
+) -> (Vec<Name>, Vec<Name>) {
     use folio_component::Value as V;
     let display = props.builtin("display");
     let kept: Option<Vec<EcoString>> = match style.value(props, props.builtin("show-only")) {
@@ -978,27 +1021,37 @@ fn hidden_parts(props: &Properties, style: &ComputedStyle, children: &[StyledNod
         Some(V::Array(items)) => Some(items.iter().filter_map(word).collect()),
         Some(other) => Some(word(other).into_iter().collect()),
     };
-    children
-        .iter()
-        .filter_map(|child| match &child.name {
-            NodeName::Part(name) => Some((name, child)),
-            _ => None,
-        })
-        .filter(|(name, child)| {
-            let left_out = match child.style.value(props, display) {
-                Some(V::None) => true,
-                Some(V::Keyword(k)) => matches!(k.as_str(), "hidden" | "answer-space"),
-                _ => false,
-            };
-            // `show-only` keeps the children it names and, condensed, those
-            // that hold one.
-            left_out
-                || kept
-                    .as_ref()
-                    .is_some_and(|kept| !holds_kept(name, child, kept))
-        })
-        .map(|(name, _)| name.clone())
-        .collect()
+    // Only a block keeps the block of a part shown as `hidden` or
+    // `answer-space`; elsewhere Select leaves the part out.
+    let block = crate::variants::select::is_block(element);
+    let mut removed = Vec::new();
+    let mut spaces = Vec::new();
+    for child in children {
+        let NodeName::Part(name) = &child.name else {
+            continue;
+        };
+        // `show-only` keeps the children it names and, condensed, those
+        // that hold one.
+        if kept
+            .as_ref()
+            .is_some_and(|kept| !holds_kept(name, child, kept))
+        {
+            removed.push(name.clone());
+            continue;
+        }
+        match child.style.value(props, display) {
+            Some(V::None) => removed.push(name.clone()),
+            Some(V::Keyword(k)) if matches!(k.as_str(), "hidden" | "answer-space") => {
+                if block {
+                    spaces.push(name.clone());
+                } else {
+                    removed.push(name.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    (removed, spaces)
 }
 
 /// Whether a part is named in `kept`, or holds a node that is.
@@ -1020,6 +1073,18 @@ fn word(value: &folio_component::Value) -> Option<EcoString> {
         folio_component::Value::Keyword(k) => Some(k.as_str().into()),
         folio_component::Value::Str(s) => Some(s.clone()),
         _ => None,
+    }
+}
+
+/// Whether a value of content is a colour written as a literal, such as
+/// `rgb("d62728")`, rather than a token reference, or a list with one as
+/// an item: the lint `override-literal` (SPEC §5.4). Like
+/// [`holds_token`], it looks one level deep only.
+fn holds_colour(value: &Value) -> bool {
+    match value {
+        Value::Color(_) => true,
+        Value::Array(items) => items.iter().any(|v| matches!(v, Value::Color(_))),
+        _ => false,
     }
 }
 

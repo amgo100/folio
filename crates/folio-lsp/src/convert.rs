@@ -311,6 +311,63 @@ pub(crate) fn diagnostics(
     out
 }
 
+/// The local overrides of a check (SPEC §5.4), as the request
+/// `folio/overrides` answers them, by the project path of the file they
+/// are written in: each with its URI, range, form, subject, label,
+/// properties and scope.
+pub(crate) fn overrides(
+    files: &dyn Files,
+    list: &[folio::Override],
+    uris: &Uris<'_>,
+    encoding: Encoding,
+) -> BTreeMap<String, Vec<serde_json::Value>> {
+    let mut out: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
+    let mut located: Vec<_> = list
+        .iter()
+        .filter_map(|item| Some((item, diag::locate(files, item.span.into())?)))
+        .collect();
+    // By file and position, then weakest form first, as `folio check
+    // --report overrides` lists them.
+    located.sort_by(|(x, a), (y, b)| {
+        (&a.path, a.bytes.start, x.form).cmp(&(&b.path, b.bytes.start, y.form))
+    });
+    // Each file's text, and then its lines, once.
+    let mut texts: HashMap<folio::FileId, String> = HashMap::new();
+    for (_, location) in &located {
+        if !texts.contains_key(&location.id)
+            && let Some(lines) = files.lines(location.id)
+        {
+            texts.insert(location.id, lines.text().to_owned());
+        }
+    }
+    let indexes: HashMap<folio::FileId, LineIndex<'_>> = texts
+        .iter()
+        .map(|(id, text)| (*id, LineIndex::new(text)))
+        .collect();
+    for (item, location) in located {
+        let Some(uri) = uris.get(&location.path) else {
+            continue;
+        };
+        let range = indexes
+            .get(&location.id)
+            .map_or_else(lsp::Range::default, |index| {
+                index.range(location.bytes.clone(), encoding)
+            });
+        out.entry(location.path.to_string())
+            .or_default()
+            .push(serde_json::json!({
+                "uri": uri,
+                "range": range,
+                "form": item.form.name(),
+                "subject": item.subject,
+                "label": item.label,
+                "properties": item.properties,
+                "scope": item.scope,
+            }));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

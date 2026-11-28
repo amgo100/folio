@@ -1,0 +1,9 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "{compiler}"
+lang = "en-GB"
+styles = ["styles/notes.fsty"]
+
+[variants.notes]
+targets = ["pdf"]

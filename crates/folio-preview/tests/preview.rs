@@ -1556,3 +1556,157 @@ fn images_are_sent_once_to_clients_that_keep_them() {
 fn raw_frames_revision(read: &[(u64, Vec<Vec<u8>>)]) -> u64 {
     read.last().map_or(0, |(revision, _)| *revision)
 }
+
+#[test]
+fn every_version_is_written() {
+    // A shuffled paper writes each variant in each version (SPEC §6.4),
+    // never the paper in source order.
+    let dir = project("versions");
+    // Each output's path, and whether it compiled to a file.
+    type Written = Vec<(Option<String>, bool)>;
+    let written: Arc<Mutex<Written>> = Arc::default();
+    let sink = written.clone();
+    let (_preview, events) = start(dir.path(), |o| {
+        o.watch(false)
+            .idle(Duration::from_millis(200))
+            .on_outputs(move |outputs: &Outputs| {
+                // Asserted on the test's thread, not the writer's.
+                let mut sink = sink.lock().unwrap();
+                sink.clear();
+                for (output, path) in &outputs.outputs {
+                    let compiled = output.result.as_ref().is_ok_and(|c| c.output.is_some());
+                    sink.push((path.clone(), compiled));
+                }
+            })
+    });
+    updated(&events, |u| u.pages > 0);
+    let deadline = Instant::now() + TIMEOUT;
+    loop {
+        match events.recv_deadline(deadline) {
+            Ok(Event::Written { .. }) => break,
+            Ok(_) => {}
+            Err(_) => panic!("nothing was written"),
+        }
+    }
+    let written = written.lock().unwrap().clone();
+    assert!(written.iter().all(|(_, compiled)| *compiled), "{written:?}");
+    let paths: Vec<_> = written.into_iter().filter_map(|(path, _)| path).collect();
+    assert_eq!(
+        paths,
+        [
+            "out/main-exam-A.pdf",
+            "out/main-markscheme-A.pdf",
+            "out/main-exam-B.pdf",
+            "out/main-markscheme-B.pdf"
+        ]
+    );
+}
+
+// A file reached through a link inside the project is read under both
+// paths, and the watcher names it by one of them (here the link's, which
+// is why the document includes it by the other): while it is truncated
+// and still open, the whole project is read again, as after lost events,
+// and the document must not show it empty.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_file_read_through_a_link_while_written_is_not_shown() {
+    let dir = long_project(6);
+    let root = dir.path();
+    std::fs::create_dir(root.join("shared")).unwrap();
+    let text = std::fs::read_to_string(root.join("main.fol")).unwrap();
+    std::fs::write(root.join("shared/a.fol"), &text).unwrap();
+    std::os::unix::fs::symlink("shared", root.join("chapters")).unwrap();
+    std::fs::write(root.join("main.fol"), "#include \"shared/a.fol\"\n").unwrap();
+    let (preview, events) = start(root, |o| o);
+    let first = updated(&events, |u| u.pages > 0);
+    assert!(first.pages >= 2, "{} pages", first.pages);
+
+    let file = root.join("shared/a.fol");
+    let mut handle = std::fs::File::create(&file).unwrap();
+    // The truncate's event is handled: the file is held. Both waits are
+    // well inside its hold of half a second.
+    let mut counts = page_counts(&events, Instant::now() + Duration::from_millis(100));
+    preview.changed([root]);
+    counts.extend(page_counts(
+        &events,
+        Instant::now() + Duration::from_millis(150),
+    ));
+    assert!(
+        counts.iter().all(|&(_, pages)| pages == first.pages),
+        "{} pages, then {counts:?} while the file was written",
+        first.pages
+    );
+    // The save, twice as long, is shown once it is closed.
+    handle
+        .write_all(format!("{text}{text}").as_bytes())
+        .unwrap();
+    drop(handle);
+    let saved = updated(&events, |u| u.pages > first.pages);
+    assert!(saved.pages > first.pages);
+    preview.stop();
+}
+
+// A source emptied on purpose is held as if caught mid-save, and shown
+// empty once its hold runs out.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_source_emptied_on_purpose_is_shown_empty() {
+    let dir = long_project(6);
+    let (preview, events) = start(dir.path(), |o| o);
+    let first = updated(&events, |u| u.pages > 0);
+    assert!(first.pages >= 2, "{} pages", first.pages);
+    std::fs::write(dir.path().join("main.fol"), "").unwrap();
+    let emptied = updated(&events, |u| u.pages < first.pages);
+    assert_eq!(emptied.pages, 1);
+    preview.stop();
+}
+
+/// A small project with two versions whose version B has an error.
+fn versioned_project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en\"\nversions = [\"A\", \"B\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("main.fol"),
+        "= Forces\n\nVersion #version.\n\n#if version == \"B\" [#nope]\n",
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn the_first_version_is_previewed_with_every_versions_diagnostics() {
+    // SPEC §6.4, §12.2: the preview shows the first version declared, and
+    // the diagnostics of every version, so an error only B gives is seen.
+    let dir = versioned_project();
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let first = updated(&events, |u| u.pages > 0);
+    assert!(
+        first.diagnostics.iter().any(|d| d.is_error()),
+        "{:?}",
+        first.diagnostics
+    );
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    assert_eq!(received.update["version"], "A");
+    preview.stop();
+
+    // Another version is chosen by name; an unknown one is an error.
+    let (preview, events) = start(dir.path(), |o| o.watch(false).version("B"));
+    let first = updated(&events, |u| u.pages > 0);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    assert_eq!(receive_from(&mut ws, first.revision).update["version"], "B");
+    preview.stop();
+    let (preview, events) = start(dir.path(), |o| o.watch(false).version("C"));
+    let failed = updated(&events, |u| u.banner.is_some());
+    assert!(
+        failed.banner.as_deref().unwrap().contains("no version `C`"),
+        "{:?}",
+        failed.banner
+    );
+    preview.stop();
+}

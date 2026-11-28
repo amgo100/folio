@@ -23,6 +23,7 @@ use super::value::{Angle, Arg, Args, Array, Dict, Duration, Fraction, Func, Leng
 use super::vm::Vm;
 use crate::db::{FileKind, data_file, report_read};
 use crate::model::{self, schema};
+use crate::style::STYLED;
 
 /// The universal fields whose value may be written as a bare keyword, as a
 /// stylesheet writes it: `placement: wrap`, `handout: keep`. An identifier
@@ -67,6 +68,12 @@ impl Vm<'_> {
     ) -> EvalResult<Content> {
         let Some(schema) = schema(self.db, self.project, name) else {
             bail!(span, "unknown element `{name}`");
+        };
+        // A grid's data rows are cells before its body's (SPEC §7.4).
+        let args = if super::grid::is_grid(name) {
+            self.grid_rows(args, span)?
+        } else {
+            args
         };
 
         // Name every argument.
@@ -149,6 +156,11 @@ impl Vm<'_> {
                 } else {
                     fields.insert(key, value);
                 }
+            } else if is_builtin(name, STYLED) {
+                // The fields of `styled` are style properties (SPEC §4.2,
+                // §5.4, D-341-3): stored as given, and checked against
+                // their properties by the style stage, as `override` is.
+                fields.insert(key, value);
             } else {
                 return Err(unknown_field(name, schema, &field, arg_span).into());
             }
@@ -180,7 +192,7 @@ impl Vm<'_> {
         // body written on lines of its own starts and ends with.
         if (is_builtin(name, "in-variant") || is_builtin(name, "except-variant"))
             && let Some(Value::Content(body)) = fields.get(BODY)
-            && !holds_blocks(body)
+            && !body_holds_blocks(body)
         {
             let trimmed = trim_breaks(body);
             fields.insert(BODY.into(), Value::Content(trimmed));
@@ -188,11 +200,14 @@ impl Vm<'_> {
         let block = matches!(fields.get("block"), Some(Value::Bool(true)));
         let kind = match name.name.as_str() {
             "raw" | "math" if name.namespace.is_none() && block => ElementKind::Block,
+            // A styled span is inline; content with blocks makes it a
+            // styled block (SPEC §5.4).
+            STYLED if name.namespace.is_none() && holds_blocks(&fields) => ElementKind::Block,
             // Content for some variants is a block where it holds blocks,
             // and inline otherwise (SPEC §6.2).
             "in-variant" | "except-variant"
                 if name.namespace.is_none()
-                    && matches!(fields.get(BODY), Some(Value::Content(body)) if holds_blocks(body)) =>
+                    && matches!(fields.get(BODY), Some(Value::Content(body)) if body_holds_blocks(body)) =>
             {
                 ElementKind::Block
             }
@@ -254,6 +269,16 @@ impl Vm<'_> {
         scope: &str,
         span: Span,
     ) -> EvalResult<()> {
+        // No field of `styled` can: its properties, its hints and its
+        // `override` alike (SPEC §5.4).
+        if is_builtin(element, STYLED) {
+            return Err(EvalError::new(
+                span,
+                eco_format!("a property of `styled` cannot be limited to a variant or target"),
+            )
+            .with_hint("use a scoped rule instead: `#rule @variant markscheme strong { .. }`")
+            .into());
+        }
         if field != "override" && !LAYOUT_HINTS.contains(&field) {
             return Err(EvalError::new(
                 span,
@@ -314,8 +339,11 @@ impl Vm<'_> {
                 .into()),
             Body::Content(kind) => {
                 check_slots(&content)?;
-                // `#in-variant` and `#except-variant` hold blocks too.
-                let either = is_builtin(name, "in-variant") || is_builtin(name, "except-variant");
+                // `styled`, `#in-variant` and `#except-variant` hold blocks
+                // too.
+                let either = is_builtin(name, STYLED)
+                    || is_builtin(name, "in-variant")
+                    || is_builtin(name, "except-variant");
                 if *kind == ContentKind::Inline && !either {
                     check_inline(&content, || eco_format!("the body of `{name}`"), span)?;
                 }
@@ -654,10 +682,23 @@ fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }
 
+/// Whether the body among an instance's fields holds blocks: a paragraph
+/// break or a block element.
+fn holds_blocks(fields: &Dict) -> bool {
+    let Some(Value::Content(body)) = fields.get(BODY) else {
+        return false;
+    };
+    body.nodes().iter().any(|node| match node {
+        Node::Parbreak(_) => true,
+        Node::Element(element) => model::is_block(element.kind),
+        _ => false,
+    })
+}
+
 /// Whether content holds blocks: a block element (a float too), or a
 /// paragraph break between two pieces of content. Breaks at its start or
 /// end, as a body written on lines of its own has, do not count.
-fn holds_blocks(content: &Content) -> bool {
+fn body_holds_blocks(content: &Content) -> bool {
     let nodes = content.nodes();
     let filled = |node: &Node| !matches!(node, Node::Space(_) | Node::Parbreak(_));
     let (Some(first), Some(last)) = (

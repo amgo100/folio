@@ -507,6 +507,7 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
         maths: Vec::new(),
         notes: Vec::new(),
         in_note: false,
+        left_out_note: false,
         continued: Vec::new(),
         template_grids: 0,
         placed: Vec::new(),
@@ -574,6 +575,10 @@ struct Collector<'a> {
     notes: Vec<Option<TextBlock>>,
     /// Whether it collects a footnote's blocks.
     in_note: bool,
+    /// Whether the inline content just set ended at a footnote Resolve left
+    /// out, after a space or at the start of the text, so that a space
+    /// right after it is dropped.
+    left_out_note: bool,
     /// The paragraph of each footnote's continuation mark, as
     /// [`Text::continued`].
     continued: Vec<Option<usize>>,
@@ -849,7 +854,36 @@ impl Collector<'_> {
             self.close();
         }
         match &expansion.body {
-            Some(body) => self.pieces(element, node, body, &node.style),
+            Some(body) => {
+                self.pieces(element, node, body, &node.style);
+                // A part shown as a space that the template does not place
+                // as blocks (it shows it only in a line, with `field`, or a
+                // condition leaves it out) keeps its block after the body,
+                // so that no answer space is lost and a hidden part takes
+                // its room (SPEC §6.3).
+                // In the order of the element's fields.
+                let unplaced: Vec<Name> = if self.spaces.is_empty() {
+                    Vec::new()
+                } else {
+                    element
+                        .fields
+                        .iter()
+                        .filter_map(|(key, _)| Name::new(key))
+                        .filter(|name| {
+                            self.spaces
+                                .contains_key(&(element.location, Some(name.clone())))
+                        })
+                        .filter(|name| !self.placed.contains(name))
+                        .collect()
+                };
+                for name in unplaced {
+                    if let Some(eval::Value::Content(content)) = element.field(name.as_str())
+                        && self.place(&name)
+                    {
+                        self.slot(element, node, &name, content);
+                    }
+                }
+            }
             None => self.element_content(element, node),
         }
     }
@@ -879,12 +913,23 @@ impl Collector<'_> {
                     }
                 }
                 TemplatePiece::Field { name, style } => {
-                    if !self.place(name) {
-                        continue;
-                    }
                     let Some(eval::Value::Content(content)) = element.field(name.as_str()) else {
                         continue;
                     };
+                    // A field in a line shows its content there; one whose
+                    // content a space replaced shows nothing in the line,
+                    // and its space stands where a `slot` places it, or
+                    // after the body.
+                    if content.is_empty()
+                        && self
+                            .spaces
+                            .contains_key(&(element.location, Some(name.clone())))
+                    {
+                        continue;
+                    }
+                    if !self.place(name) || content.is_empty() {
+                        continue;
+                    }
                     let Some(part) = part_node(node, name) else {
                         continue;
                     };
@@ -1432,6 +1477,7 @@ impl Collector<'_> {
         anchored: &mut Vec<Anchored<'a>>,
     ) {
         for node in content.nodes() {
+            let after_left_out = std::mem::take(&mut self.left_out_note);
             match node {
                 // Text that records no node, such as a string joined to
                 // content, stands for the whole element that holds it.
@@ -1442,7 +1488,9 @@ impl Collector<'_> {
                 // A space next to a forced line break would start or end a
                 // line, so it is dropped.
                 Node::Space(own) | Node::Parbreak(own) => {
-                    if !out.text.ends_with('\u{2028}') {
+                    let doubled =
+                        after_left_out && (out.text.is_empty() || out.text.ends_with(' '));
+                    if !out.text.ends_with('\u{2028}') && !doubled {
                         out.push_implied(" ", style, own.or(span));
                     }
                 }
@@ -1523,6 +1571,16 @@ impl Collector<'_> {
             ElementKind::Inline => {}
             // A footnote: its marker here, its blocks at the foot of the
             // page.
+            // A footnote Resolve left out has no marker, note or number
+            // (SPEC §7.8, D-350-1); the space after it goes, so that the
+            // spaces around it make one.
+            ElementKind::Note
+                if is_builtin(&element.name, "footnote")
+                    && self.resolution.is_left_out(element.location) =>
+            {
+                self.left_out_note = out.text.is_empty() || out.text.ends_with(' ');
+                return;
+            }
             ElementKind::Note if is_builtin(&element.name, "footnote") => {
                 if self.in_note {
                     self.report_once(
@@ -1785,6 +1843,11 @@ impl Collector<'_> {
         span: Span,
         location: Location,
     ) {
+        // A paragraph that ends at a footnote left out after a space ends
+        // without the space.
+        if std::mem::take(&mut self.left_out_note) {
+            builder.trim_space();
+        }
         builder.flush_quote(None);
         if builder.text.is_empty() {
             return;
@@ -2123,7 +2186,7 @@ fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
 /// Whether content is inline: it has text, or an inline element or a note.
 /// Content of blocks has neither: the document model groups inline content
 /// between blocks into paragraphs.
-fn is_inline(content: &Content) -> bool {
+pub(crate) fn is_inline(content: &Content) -> bool {
     content.nodes().iter().any(|node| match node {
         Node::Text { .. } | Node::Space(_) | Node::Linebreak(_) | Node::Quote { .. } => true,
         Node::Element(element) => matches!(element.kind, ElementKind::Inline | ElementKind::Note),

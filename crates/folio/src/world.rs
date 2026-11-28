@@ -7,7 +7,8 @@ use std::io;
 use std::num::NonZeroU16;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{Name, Registry, Target};
@@ -69,9 +70,22 @@ pub struct World {
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
-/// to answer with when compiling it panics.
+/// to answer with when compiling it panics, and what the first panic in a
+/// query of the current revision said.
 #[derive(Debug, Default)]
-pub(crate) struct Kept(Mutex<HashMap<(Option<Name>, Target), Last>>);
+pub(crate) struct Kept {
+    builds: Mutex<HashMap<KeptBuild, Last>>,
+    /// The revision of the first panic in a query recorded, and what it
+    /// said: salsa tells the builds that waited for the query only that it
+    /// panicked, so they name the cause from here.
+    panic: Mutex<Option<(salsa::Revision, EcoString)>>,
+    /// Notified when a panic is recorded.
+    panicked: Condvar,
+}
+
+/// The build [`Kept`] keeps what it gave: its variant, its version of a
+/// shuffled paper and its target.
+pub(crate) type KeptBuild = (Option<Name>, Option<Name>, Target);
 
 /// What the last compilation or check of a build that did not panic gave.
 #[derive(Debug, Clone, Default)]
@@ -88,19 +102,19 @@ pub(crate) struct Last {
 impl Kept {
     /// What the last compilation or check of a build that did not panic
     /// gave.
-    pub(crate) fn get(&self, build: &(Option<Name>, Target)) -> Last {
+    pub(crate) fn get(&self, build: &KeptBuild) -> Last {
         self.lock().get(build).cloned().unwrap_or_default()
     }
 
     /// Updates what is kept of a build, and forgets the builds of variants
-    /// that the manifest no longer declares, given the builds it declares
-    /// now. A build without a variant is kept, as is a target the manifest
-    /// does not declare, since a host may compile it all the same; there
-    /// are few of them.
+    /// and versions that the manifest no longer declares, given the builds
+    /// it declares now. A build without a variant or version is kept, as is
+    /// a target the manifest does not declare, since a host may compile it
+    /// all the same; there are few of them.
     pub(crate) fn update(
         &self,
-        build: (Option<Name>, Target),
-        builds: &[(Option<Name>, Target)],
+        build: KeptBuild,
+        builds: &[crate::BuildKey],
         f: impl FnOnce(&mut Last),
     ) {
         let mut kept = self.lock();
@@ -109,23 +123,56 @@ impl Kept {
         f(kept.entry(build).or_insert(last));
     }
 
-    /// Forgets the builds of variants that the manifest no longer
-    /// declares, given the builds it declares now.
-    pub(crate) fn forget(&self, builds: &[(Option<Name>, Target)]) {
+    /// Forgets the builds of variants and versions that the manifest no
+    /// longer declares, given the builds it declares now.
+    pub(crate) fn forget(&self, builds: &[crate::BuildKey]) {
         retain(&mut self.lock(), builds);
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<(Option<Name>, Target), Last>> {
+    fn lock(&self) -> MutexGuard<'_, HashMap<KeptBuild, Last>> {
         // Each update is one call that does not panic.
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.builds.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Records what a panic in a query of a revision said, unless a panic
+    /// of that revision was recorded already.
+    pub(crate) fn record_panic(&self, revision: salsa::Revision, message: &str) {
+        let mut panic = self.panic.lock().unwrap_or_else(|e| e.into_inner());
+        if panic.as_ref().is_none_or(|(r, _)| *r != revision) {
+            *panic = Some((revision, message.into()));
+            self.panicked.notify_all();
+        }
+    }
+
+    /// What the first panic recorded for a revision said, waiting up to
+    /// `timeout` for one to be recorded. A build that waited for a query
+    /// that panicked can get there before the build that ran it, which
+    /// records it once it has unwound.
+    pub(crate) fn panic_of(
+        &self,
+        revision: salsa::Revision,
+        timeout: Duration,
+    ) -> Option<EcoString> {
+        let panic = self.panic.lock().unwrap_or_else(|e| e.into_inner());
+        let (panic, _) = self
+            .panicked
+            .wait_timeout_while(panic, timeout, |p| {
+                p.as_ref().is_none_or(|(r, _)| *r != revision)
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        panic
+            .as_ref()
+            .filter(|(r, _)| *r == revision)
+            .map(|(_, message)| message.clone())
     }
 }
 
-/// Keeps the builds without a variant and those of the variants among
+/// Keeps the builds whose variant and version are each none or among
 /// `builds`.
-fn retain(kept: &mut HashMap<(Option<Name>, Target), Last>, builds: &[(Option<Name>, Target)]) {
-    kept.retain(|(variant, _), _| {
-        variant.is_none() || builds.iter().any(|(declared, _)| declared == variant)
+fn retain(kept: &mut HashMap<KeptBuild, Last>, builds: &[crate::BuildKey]) {
+    kept.retain(|(variant, version, _), _| {
+        (variant.is_none() || builds.iter().any(|b| &b.variant == variant))
+            && (version.is_none() || builds.iter().any(|b| &b.version == version))
     });
 }
 
@@ -158,12 +205,13 @@ pub struct WorldBuilder {
     long_lived: bool,
 }
 
-/// No components, the bundled fonts ([`folio_fonts::bundled`]), a build
-/// that writes output, and the default limits.
+/// The first-party components ([`WorldBuilder::first_party`]), the bundled
+/// fonts ([`folio_fonts::bundled`]), a build that writes output, and the
+/// default limits.
 impl Default for WorldBuilder {
     fn default() -> Self {
         Self {
-            components: Registry::default(),
+            components: Self::first_party(),
             bundled_fonts: folio_fonts::bundled(),
             mode: BuildMode::default(),
             limits: Limits::default(),
@@ -174,7 +222,20 @@ impl Default for WorldBuilder {
 }
 
 impl WorldBuilder {
-    /// The components the compiler hosts. Marked as rarely changing.
+    /// The first-party components (SPEC §13), registered in the order
+    /// their default stylesheets apply: those that exist so far, the exam
+    /// (`folio-component-exam`). A project uses each of them unless its
+    /// `[components]` disables it (SPEC §3.6).
+    pub fn first_party() -> Registry {
+        let mut registry = Registry::new();
+        registry
+            .register(folio_component_exam::Exam::new())
+            .expect("the first-party components register cleanly");
+        registry
+    }
+
+    /// The components the compiler hosts, in place of the first-party
+    /// ones. Marked as rarely changing.
     pub fn components(mut self, registry: Registry) -> Self {
         self.components = registry;
         self
@@ -318,8 +379,8 @@ impl World {
         WorldBuilder::default()
     }
 
-    /// A world with no components, the bundled fonts and no lockfile, from
-    /// the text of `folio.toml`.
+    /// A world with the first-party components, the bundled fonts and no
+    /// lockfile, from the text of `folio.toml`.
     pub fn new(manifest: &str) -> Result<Self, Vec<ProjectError>> {
         Self::builder().build(manifest, None)
     }
@@ -353,7 +414,7 @@ impl World {
                 .with_durability(Durability::MEDIUM)
                 .to(manifest);
             if let Some(kept) = &self.kept {
-                kept.forget(&self.builds());
+                kept.forget(&self.versioned_builds());
             }
         }
         Ok(())

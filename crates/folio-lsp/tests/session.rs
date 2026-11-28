@@ -355,6 +355,55 @@ fn diagnostics_follow_typing() {
     client.shut_down();
 }
 
+/// `folio/overrides` answers the local overrides of the last check, with
+/// their ranges, and follows the editor's buffer (SPEC §5.4, §12.3).
+#[test]
+fn overrides_are_listed() {
+    let dir = project(&manifest(folio::VERSION), VALID);
+    let main = uri(&dir.path().join("main.fol"));
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    let response = client.request("folio/overrides", json!({}));
+    assert_eq!(response.response_result.unwrap(), json!([]));
+
+    client.open(&main, VALID);
+    // A check per batch: the change is checked after the open's.
+    client.settle();
+    client.change(
+        &main,
+        2,
+        [2, 17, 2, 17],
+        "\n#figure(override: (space-before: 2pt))[]",
+    );
+    client.settle();
+    let response = client.request(
+        "folio/overrides",
+        json!({ "textDocument": { "uri": main } }),
+    );
+    let list = response.response_result.expect("an answer");
+    assert_eq!(
+        list,
+        json!([{
+            "uri": main,
+            "range": {
+                "start": { "line": 3, "character": 1 },
+                "end": { "line": 3, "character": 40 },
+            },
+            "form": "override",
+            "subject": "figure",
+            "label": null,
+            "properties": ["space-before"],
+            "scope": null,
+        }])
+    );
+    let response = client.request(
+        "folio/overrides",
+        json!({ "textDocument": { "uri": "file:///elsewhere/main.fol" } }),
+    );
+    assert!(response.response_result.is_err());
+    client.shut_down();
+}
+
 /// A gate that holds the first query to run after it is armed until an
 /// edit asks the running queries to stop.
 #[derive(Default)]
@@ -694,5 +743,26 @@ fn preview_round_trip(prefix: &str, at: usize, line: u32, character: u32) {
         })
     );
     drop(ws);
+    client.shut_down();
+}
+
+/// Every version of a shuffled paper is checked (SPEC §6.4): an error that
+/// only one version gives reaches the editor.
+#[test]
+fn every_version_is_checked() {
+    let manifest = format!("{}versions = [\"A\", \"B\"]\n", manifest(folio::VERSION));
+    let dir = project(&manifest, "= Forces\n\n#if version == \"B\" [#nope]\n");
+    let main = uri(&dir.path().join("main.fol"));
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    let found = client
+        .diagnostics(&main)
+        .expect("diagnostics are published");
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0]["severity"], 1);
+    assert_eq!(
+        found[0]["range"]["start"],
+        json!({ "line": 2, "character": 21 })
+    );
     client.shut_down();
 }

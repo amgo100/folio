@@ -32,6 +32,7 @@
 pub mod diag;
 pub mod loader;
 mod pipeline;
+pub mod query;
 pub mod span_map;
 pub mod toolchain;
 mod world;
@@ -40,6 +41,7 @@ use std::any::Any;
 use std::collections::HashSet;
 use std::fmt::{self, Display, Formatter};
 use std::panic::{self, AssertUnwindSafe};
+use std::time::Duration;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_core::db::Read;
@@ -103,13 +105,25 @@ pub fn compile(
     target: Target,
     variant: Option<&Name>,
 ) -> Result<Compiled, Cancelled> {
+    kept_compile(world, (variant.cloned(), None, target), || {
+        compile_now(world, target, variant)
+    })
+}
+
+/// Runs `now`, a compilation of `build`: in a long-lived world, keeps what
+/// it gave, or answers a panic in a query with what was kept, as
+/// [`compile`] says.
+fn kept_compile(
+    world: &World,
+    build: world::KeptBuild,
+    now: impl FnOnce() -> Compiled,
+) -> Result<Compiled, Cancelled> {
     let Some(kept) = world.kept() else {
-        return catch(world, || compile_now(world, target, variant));
+        return catch(world, now);
     };
-    let build = (variant.cloned(), target);
-    match isolate(world, || compile_now(world, target, variant))? {
+    match isolate(world, now)? {
         Ok(compiled) => {
-            kept.update(build, &world.builds(), |last| {
+            kept.update(build, &world.versioned_builds(), |last| {
                 last.sources = compiled.sources.clone();
                 last.files = compiled.files.clone();
                 if compiled.output.is_some() {
@@ -174,13 +188,25 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
 /// A panic in a query unwinds out of it, or in a long-lived world is an
 /// error with the code `internal-error`, as [`compile`] says.
 pub fn check(world: &World, target: Target, variant: Option<&Name>) -> Result<Checked, Cancelled> {
+    kept_check(world, (variant.cloned(), None, target), || {
+        check_now(world, target, variant)
+    })
+}
+
+/// Runs `now`, a check of `build`: in a long-lived world, keeps what it
+/// gave, or answers a panic in a query with what was kept, as [`check`]
+/// says.
+fn kept_check(
+    world: &World,
+    build: world::KeptBuild,
+    now: impl FnOnce() -> Checked,
+) -> Result<Checked, Cancelled> {
     let Some(kept) = world.kept() else {
-        return catch(world, || check_now(world, target, variant));
+        return catch(world, now);
     };
-    let build = (variant.cloned(), target);
-    match isolate(world, || check_now(world, target, variant))? {
+    match isolate(world, now)? {
         Ok(checked) => {
-            kept.update(build, &world.builds(), |last| {
+            kept.update(build, &world.versioned_builds(), |last| {
                 last.sources = checked.sources.clone();
                 last.files = checked.files.clone();
             });
@@ -457,9 +483,10 @@ impl Compiled {
 ///
 /// The problems found are the diagnostics that [`compile`] reports for the
 /// variant. Evaluation does not depend on the target, so every target of a
-/// variant shares it. Fails only when an edit to the world cancels it.
-pub fn evaluate(world: &World, variant: Option<&Name>) -> Result<Option<eval::Content>, Cancelled> {
-    catch(world, || {
+/// variant shares it. Fails when an edit to the world cancels it, or a query
+/// panics in a long-lived world ([`Failed`]).
+pub fn evaluate(world: &World, variant: Option<&Name>) -> Result<Option<eval::Content>, Failed> {
+    stage(world, || {
         eval::evaluate(world.db(), world.project(), variant.cloned(), None).clone()
     })
 }
@@ -469,13 +496,11 @@ pub fn evaluate(world: &World, variant: Option<&Name>) -> Result<Option<eval::Co
 /// only for a project that declares no variants.
 ///
 /// The problems found are the diagnostics that [`compile`] reports for the
-/// variant. Like evaluation, it does not depend on the target. Fails only
-/// when an edit to the world cancels it.
-pub fn document(
-    world: &World,
-    variant: Option<&Name>,
-) -> Result<Option<model::Document>, Cancelled> {
-    catch(world, || {
+/// variant. Like evaluation, it does not depend on the target. Fails
+/// when an edit to the world cancels it, or a query
+/// panics in a long-lived world ([`Failed`]).
+pub fn document(world: &World, variant: Option<&Name>) -> Result<Option<model::Document>, Failed> {
+    stage(world, || {
         model::document(world.db(), world.project(), variant.cloned(), None).clone()
     })
 }
@@ -486,13 +511,14 @@ pub fn document(
 /// project that declares no variants.
 ///
 /// The problems found are the diagnostics that [`compile`] reports for the
-/// build. Fails only when an edit to the world cancels it.
+/// build. Fails when an edit to the world cancels it, or a query
+/// panics in a long-lived world ([`Failed`]).
 pub fn styles(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<style::Styled>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<style::Styled>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         style::styles(db, build).clone()
@@ -508,13 +534,14 @@ pub fn styles(
 /// project that declares no variants.
 ///
 /// The problems found are diagnostics that [`compile`] reports for the
-/// build. Fails only when an edit to the world cancels it.
+/// build. Fails when an edit to the world cancels it, or a query panics in
+/// a long-lived world ([`Failed`]).
 pub fn select(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<model::Document>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<model::Document>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::pipeline::selected_root(db, build)
@@ -527,15 +554,15 @@ pub fn select(
 /// computed over the numbering group's common tree when the variant is in
 /// a group, and over the variant's own tree otherwise; or `None` when the
 /// component or aggregate is unknown, the document could not be styled,
-/// or the component gives no value. Fails only when an edit to the world
-/// cancels it.
+/// or the component gives no value. Fails when an edit to the world cancels
+/// it, or a query panics in a long-lived world ([`Failed`]).
 pub fn aggregate(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     name: &str,
-) -> Result<Option<folio_component::Value>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<folio_component::Value>, Failed> {
+    stage(world, || {
         let db = world.db();
         let (Some(namespace), Some(name)) = name
             .split_once('.')
@@ -558,13 +585,14 @@ pub fn aggregate(
 ///
 /// The problems found (references that do not resolve, counters that do
 /// not exist) are diagnostics that [`compile`] reports for the build. Fails
-/// only when an edit to the world cancels it.
+/// when an edit to the world cancels it, or a query panics in a long-lived
+/// world ([`Failed`]).
 pub fn resolve(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<Resolution>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Resolution>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::pipeline::resolution(db, build).cloned()
@@ -576,10 +604,11 @@ pub fn resolve(
 /// what pins it.
 ///
 /// The problems found (files that hold no font, locked fonts that are
-/// missing or changed) are diagnostics that [`compile`] reports. Fails only
-/// when an edit to the world cancels it.
-pub fn fonts(world: &World) -> Result<Fonts, Cancelled> {
-    catch(world, || {
+/// missing or changed) are diagnostics that [`compile`] reports. Fails
+/// when an edit to the world cancels it, or a query
+/// panics in a long-lived world ([`Failed`]).
+pub fn fonts(world: &World) -> Result<Fonts, Failed> {
+    stage(world, || {
         folio_core::fonts::fonts(world.db(), world.project()).clone()
     })
 }
@@ -592,14 +621,11 @@ pub fn fonts(world: &World) -> Result<Fonts, Cancelled> {
 ///
 /// Paragraphs equal to ones shaped before in this world share their shaped
 /// form, so after an edit only the changed paragraphs are shaped again. The
-/// problems found are diagnostics that [`compile`] reports. Fails only when
-/// an edit to the world cancels it.
-pub fn text(
-    world: &World,
-    target: Target,
-    variant: Option<&Name>,
-) -> Result<Option<Text>, Cancelled> {
-    catch(world, || {
+/// problems found are diagnostics that [`compile`] reports. Fails when
+/// an edit to the world cancels it, or a query
+/// panics in a long-lived world ([`Failed`]).
+pub fn text(world: &World, target: Target, variant: Option<&Name>) -> Result<Option<Text>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::text::text(db, build).clone()
@@ -615,14 +641,15 @@ pub fn text(
 /// Paragraphs whose content, style and widths are equal to ones broken
 /// before in this world share their lines, so after an edit only the
 /// changed paragraphs are broken again. Overfull and underfull lines are
-/// diagnostics that [`compile`] reports. Fails only when an edit to the
-/// world cancels it.
+/// diagnostics that [`compile`] reports. Fails when an edit to the
+/// world cancels it, or a query
+/// panics in a long-lived world ([`Failed`]).
 pub fn lines(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<Lines>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Lines>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         layout::lines(db, build).clone()
@@ -640,14 +667,15 @@ pub fn lines(
 /// Pages whose content is equal to pages laid out before in this world are
 /// taken from the page cache. Constraints that a page break had to relax
 /// (widows, orphans, keeps) and content that does not fit on a page are
-/// diagnostics that [`compile`] reports. Fails only when an edit to the
-/// world cancels it.
+/// diagnostics that [`compile`] reports. Fails when an edit to the
+/// world cancels it, or a query
+/// panics in a long-lived world ([`Failed`]).
 pub fn pages(
     world: &World,
     target: Target,
     variant: Option<&Name>,
-) -> Result<Option<Pages>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Pages>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         layout::pages(db, build).clone()
@@ -659,32 +687,59 @@ pub fn pages(
 /// more ([`layout::pages_through`]): what the preview shows first (SPEC
 /// §12.2). Each page is the page [`pages`] gives, and [`pages`] finds the
 /// pages laid out here in the page cache afterwards. `None` when the
-/// document could not be styled, or, in a long-lived world
-/// ([`WorldBuilder::long_lived`]), when a query panicked, which
-/// [`check`] then reports. It reports no diagnostics. Fails only when an
-/// edit to the world cancels it.
+/// document could not be styled. It reports no diagnostics. Fails when an
+/// edit to the world cancels it, or as the other stage functions fail
+/// ([`Failed`]).
 pub fn pages_through(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     last: usize,
-) -> Result<Option<layout::FirstPages>, Cancelled> {
-    let run = || {
+) -> Result<Option<layout::FirstPages>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         layout::pages_through(db, build, last)
-    };
-    match world.kept() {
-        None => catch(world, run),
-        Some(_) => Ok(isolate(world, run)?.ok().flatten()),
-    }
+    })
 }
 
-/// Compiles every variant and target the manifest declares
-/// ([`World::builds`]), in parallel, each on its own handle of the world.
-/// Queries that do not read the variant or target run once and are shared.
+/// [`pages_through`] for a version of a shuffled paper (SPEC §6.4): the
+/// first pages that [`pages_versioned`] gives. Without a version it is
+/// [`pages_through`].
+pub fn pages_through_versioned(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+    last: usize,
+) -> Result<Option<layout::FirstPages>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        layout::pages_through(db, build, last)
+    })
+}
+
+/// Compiles every build the manifest declares, each variant and target in
+/// each version of a shuffled paper ([`World::versioned_builds`]), in
+/// parallel, each on its own handle of the world. Queries that do not read
+/// the variant, version or target run once and are shared.
 pub fn compile_all(world: &World) -> Vec<Output> {
-    compile_builds(world, world.builds())
+    compile_versioned_builds(world, world.versioned_builds())
+        .into_iter()
+        .map(|output| Output {
+            variant: output.build.variant,
+            version: output.build.version,
+            target: output.build.target,
+            result: output.result,
+        })
+        .collect()
 }
 
 /// Compiles builds of the world's document, each a variant (`None` only
@@ -725,6 +780,7 @@ fn run_builds<T: Send>(
             let result = run(&world, target, variant.as_ref());
             Output {
                 variant,
+                version: None,
                 target,
                 result,
             }
@@ -738,6 +794,10 @@ fn run_builds<T: Send>(
 pub struct Output<T = Compiled> {
     /// The variant, or `None` for a project without variants.
     pub variant: Option<Name>,
+    /// The version of a shuffled paper: `None` for a project without
+    /// versions, and for every build of [`compile_builds`] and
+    /// [`check_builds`], which keep the source order.
+    pub version: Option<Name>,
     /// The target.
     pub target: Target,
     /// What compiling or checking it produced.
@@ -756,6 +816,45 @@ impl Display for Cancelled {
 }
 
 impl std::error::Error for Cancelled {}
+
+/// Why a stage function ([`evaluate`], [`document`], [`styles`],
+/// [`select`], [`aggregate`], [`resolve`], [`fonts`], [`text`],
+/// [`lines`], [`pages`], [`pages_through`], [`pages_versioned`], and
+/// [`query::run`]) gave no result.
+///
+/// A panic in a query, a bug in the compiler, unwinds out of a stage
+/// function, as out of [`compile`]; in a long-lived world
+/// ([`WorldBuilder::long_lived`]) it is [`Failed::Internal`] instead, so
+/// that a language server or a preview that asks for one stage stays up.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum Failed {
+    /// An edit to the world cancelled it, as [`Cancelled`] says: run it
+    /// again for a current result.
+    Cancelled,
+    /// In a long-lived world, a query panicked. The diagnostic is the
+    /// `internal-error` that [`compile`] reports for it, naming what the
+    /// panic said. When the query panicked in another build that this one
+    /// waited for, salsa does not say which query it was, so the diagnostic
+    /// names the first panic of the world's revision.
+    Internal(Diagnostic),
+}
+
+impl From<Cancelled> for Failed {
+    fn from(Cancelled: Cancelled) -> Self {
+        Self::Cancelled
+    }
+}
+
+impl Display for Failed {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Cancelled => Display::fmt(&Cancelled, f),
+            Self::Internal(diagnostic) => f.write_str(&diagnostic.message),
+        }
+    }
+}
+
+impl std::error::Error for Failed {}
 
 // ---- Versions of a shuffled paper (SPEC §6.4) ----
 
@@ -786,7 +885,8 @@ pub struct VersionedOutput<T = Compiled> {
 /// as [`compile`] compiles a variant: the build sees `version` as the
 /// version, and shares numbering only with the same version's variants.
 /// Without a version it is [`compile`]. In a long-lived world, a panic in
-/// a query is an `internal-error` without a kept output.
+/// a query is an `internal-error` with the version's last output, as
+/// [`compile`] says.
 pub fn compile_versioned(
     world: &World,
     target: Target,
@@ -821,18 +921,11 @@ pub fn compile_versioned(
             diagnostics,
         }
     };
-    if world.kept().is_none() {
-        return catch(world, now);
-    }
-    Ok(isolate(world, now)?.unwrap_or_else(|panic| {
-        let (sources, files) = watched(world, EcoVec::new(), EcoVec::new());
-        Compiled {
-            sources,
-            files,
-            output: None,
-            diagnostics: EcoVec::from([internal_error(&panic, None)]),
-        }
-    }))
+    kept_compile(
+        world,
+        (variant.cloned(), Some(version.clone()), target),
+        now,
+    )
 }
 
 /// Checks a version of a variant of the world's document for a target
@@ -872,18 +965,11 @@ pub fn check_versioned(
             diagnostics,
         }
     };
-    if world.kept().is_none() {
-        return catch(world, now);
-    }
-    Ok(isolate(world, now)?.unwrap_or_else(|panic| {
-        let (sources, files) = watched(world, EcoVec::new(), EcoVec::new());
-        Checked {
-            sources,
-            files,
-            writes: false,
-            diagnostics: EcoVec::from([internal_error(&panic, None)]),
-        }
-    }))
+    kept_check(
+        world,
+        (variant.cloned(), Some(version.clone()), target),
+        now,
+    )
 }
 
 /// Compiles builds with their versions, as [`compile_builds`] does: in
@@ -934,15 +1020,15 @@ fn run_versioned_builds<T: Send>(
 }
 
 /// The pages of a version of a variant of the world's document for a
-/// target, as [`pages`] lays out a variant. Without a version it is
-/// [`pages`].
+/// target, as [`pages`] lays out a variant, and fails as it does. Without
+/// a version it is [`pages`].
 pub fn pages_versioned(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     version: Option<&Name>,
-) -> Result<Option<Pages>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Pages>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::versioned(
             db,
@@ -980,15 +1066,36 @@ fn version_pairing_reads<'a>(
     )
 }
 
+/// Runs the queries of a stage function: as [`catch`] does, or, in a
+/// long-lived world, as [`isolate`] does, with a panic as
+/// [`Failed::Internal`].
+fn stage<T>(world: &World, f: impl FnOnce() -> T) -> Result<T, Failed> {
+    if world.kept().is_none() {
+        return Ok(catch(world, f)?);
+    }
+    isolate(world, f)?.map_err(|panic| Failed::Internal(internal_error(&panic, None)))
+}
+
 /// Runs queries, turning salsa's cancellation unwind into [`Cancelled`].
-/// A panic in a query unwinds on.
+/// A panic in a query unwinds on, recorded first in a long-lived world
+/// ([`record_panic`]).
 fn catch<T>(world: &World, f: impl FnOnce() -> T) -> Result<T, Cancelled> {
-    salsa::Cancelled::catch(AssertUnwindSafe(f)).map_err(|cancelled| match cancelled {
-        salsa::Cancelled::PropagatedPanic if !cancelled_by_edit(world) => {
-            panic!("a query panicked earlier or on another thread")
-        }
-        _ => Cancelled,
-    })
+    match panic::catch_unwind(AssertUnwindSafe(f)) {
+        Ok(value) => Ok(value),
+        Err(payload) => match payload.downcast::<salsa::Cancelled>() {
+            Ok(cancelled) => match *cancelled {
+                salsa::Cancelled::PropagatedPanic => {
+                    let message = propagated_panic(world)?;
+                    panic!("{message}")
+                }
+                _ => Err(Cancelled),
+            },
+            Err(payload) => {
+                record_panic(world, &panic_message(&*payload));
+                panic::resume_unwind(payload)
+            }
+        },
+    }
 }
 
 /// Whether an edit has cancelled the world's revision.
@@ -1014,13 +1121,63 @@ fn isolate<T>(world: &World, f: impl FnOnce() -> T) -> Result<Result<T, EcoStrin
         Ok(value) => Ok(Ok(value)),
         Err(payload) => match payload.downcast::<salsa::Cancelled>() {
             Ok(cancelled) => match *cancelled {
-                salsa::Cancelled::PropagatedPanic if !cancelled_by_edit(world) => {
-                    Ok(Err("a query panicked earlier or on another thread".into()))
-                }
+                salsa::Cancelled::PropagatedPanic => Ok(Err(propagated_panic(world)?)),
                 _ => Err(Cancelled),
             },
-            Err(payload) => Ok(Err(panic_message(&*payload))),
+            Err(payload) => {
+                let message = panic_message(&*payload);
+                record_panic(world, &message);
+                Ok(Err(message))
+            }
         },
+    }
+}
+
+/// In a long-lived world, records what a panic in a query of the current
+/// revision said, for the builds that waited for the query
+/// ([`propagated_panic`]).
+fn record_panic(world: &World, message: &str) {
+    if let Some(kept) = world.kept() {
+        kept.record_panic(salsa::plumbing::current_revision(world.db()), message);
+    }
+}
+
+/// How long a build that waited for a query that panicked waits, at most,
+/// for the build that ran it to record what the panic said. That build
+/// records it once it has unwound, which takes no longer than the parallel
+/// work it waits for on the way, such as shaping the paragraphs in hand.
+const PANIC_WAIT: Duration = Duration::from_secs(2);
+
+/// What a query that this thread waited for and that panicked said: salsa
+/// gives the waiting thread no payload, so it is the first panic recorded
+/// in the current revision ([`record_panic`]), when there is one in time,
+/// or else a message that says only that a query panicked. Fails when an
+/// edit has cancelled the revision, since a query that an edit stopped
+/// gives up its claim as a panicking one does ([`cancelled_by_edit`]).
+fn propagated_panic(world: &World) -> Result<EcoString, Cancelled> {
+    const UNKNOWN: &str = "a query panicked earlier or on another thread";
+    let Some(kept) = world.kept() else {
+        return if cancelled_by_edit(world) {
+            Err(Cancelled)
+        } else {
+            Ok(UNKNOWN.into())
+        };
+    };
+    let revision = salsa::plumbing::current_revision(world.db());
+    // In slices, so that an edit that waits for this handle waits little.
+    const SLICE: Duration = Duration::from_millis(10);
+    let mut waited = Duration::ZERO;
+    loop {
+        if cancelled_by_edit(world) {
+            return Err(Cancelled);
+        }
+        if let Some(message) = kept.panic_of(revision, SLICE) {
+            return Ok(message);
+        }
+        waited += SLICE;
+        if waited >= PANIC_WAIT {
+            return Ok(UNKNOWN.into());
+        }
     }
 }
 
@@ -1101,4 +1258,55 @@ fn internal_error(message: &str, kept: Option<&str>) -> Diagnostic {
     );
     error.hints.extend(kept.map(EcoString::from));
     error
+}
+
+// ---- Local overrides (SPEC §5.4) ----
+
+pub use folio_core::style::{OVERRIDE_LITERAL, Override, OverrideForm};
+
+/// The local overrides that builds of the world's document read (SPEC
+/// §5.4), for `folio check --report overrides` and the language server:
+/// the id rules of the overrides stylesheet, and the scoped rules, layout
+/// hints, `override` fields and `styled` spans of the content each build
+/// evaluates. Each override is listed once, however many builds read it,
+/// in the order of the builds and then of the document, the id rules of a
+/// build first.
+///
+/// What evaluating and styling the builds finds is reported by [`check`]
+/// and [`compile`], not here. Fails only when an edit to the world cancels
+/// it; in a long-lived world, a panic in a query lists nothing.
+pub fn overrides(
+    world: &World,
+    builds: impl IntoIterator<Item = BuildKey>,
+) -> Result<Vec<Override>, Cancelled> {
+    let builds: Vec<BuildKey> = builds.into_iter().collect();
+    let now = || {
+        let db = world.db();
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for key in &builds {
+            let build = folio_core::db::Build::versioned(
+                db,
+                world.project(),
+                key.target,
+                key.variant.clone(),
+                key.version.clone(),
+            );
+            for item in style::local_overrides(db, build) {
+                if seen.insert((
+                    item.form,
+                    item.span,
+                    item.scope.clone(),
+                    item.subject.clone(),
+                )) {
+                    out.push(item.clone());
+                }
+            }
+        }
+        out
+    };
+    if world.kept().is_none() {
+        return catch(world, now);
+    }
+    Ok(isolate(world, now)?.unwrap_or_default())
 }

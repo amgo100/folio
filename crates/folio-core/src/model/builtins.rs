@@ -164,6 +164,13 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([FieldDecl::required(name("message"), FieldType::Str)])
             .body(content(Inline))
             .build(),
+        // A styled span or block (SPEC §5.4): a local override whose
+        // fields are style properties (D-341-3), so it declares none of
+        // its own. The evaluator makes an instance whose body holds blocks
+        // a block.
+        element("styled", ElementKind::Inline, true)
+            .body(content(Inline))
+            .build(),
         // Content for one variant, or for all but one (SPEC §6.2):
         // `#in-variant("markscheme")[Accept 7.2 to 7.4 m.]`. The Select
         // stage leaves it out of the variants it is not for; elsewhere it
@@ -187,11 +194,18 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         // row. The tracks are the layout hint and property
         // `column-tracks`, and the property `row-tracks`.
         element("grid", Block, true)
-            .fields([FieldDecl::with_default(
-                name("header-rows"),
-                FieldType::Int,
-                Value::Int(0),
-            )])
+            .fields([
+                FieldDecl::with_default(name("header-rows"), FieldType::Int, Value::Int(0)),
+                // Data rows (SPEC §7.4): an array of rows, each an array of
+                // cells, and a header row, or `auto` for the first row of
+                // `rows`. Evaluation turns them into cells before the
+                // body's (`eval::grid`), so no instance keeps them.
+                optional(
+                    "rows",
+                    FieldType::Array(Box::new(FieldType::Array(Box::new(FieldType::Content)))),
+                ),
+                optional("header", FieldType::Array(Box::new(FieldType::Content))),
+            ])
             .body(content(Blocks))
             .build(),
         // A cell of a grid: it spans `colspan` columns and `rowspan` rows,

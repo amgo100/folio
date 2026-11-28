@@ -87,9 +87,10 @@ impl Logged {
 /// their text, in its two queries, the collection of the paragraphs and
 /// their shaping (memoised apart per paragraph); the check of the fonts the
 /// collected text is set in; line and page breaking, which read the text;
-/// and Emit, which reads the pages.
-const EVAL: &str = "eval_file evaluate document styles select sequence resolve_counters resolve step_style \
-                    check_fonts collect_text text lines pages pdf_input pdf_check emit";
+/// and Emit, which reads the pages; and the view of the first-party
+/// components' instances that their lints read.
+const EVAL: &str = "eval_file evaluate document styles select lint_variant sequence resolve_counters resolve \
+                    step_style check_fonts collect_text text lines pages pdf_input pdf_check emit";
 
 /// A set of query names; an item may hold several, separated by spaces.
 fn set(names: &[&str]) -> BTreeSet<String> {
@@ -488,8 +489,15 @@ fn a_panic_in_a_query_is_a_diagnostic_in_a_long_lived_world() {
 #[test]
 fn a_panic_in_a_shared_query_is_a_diagnostic_in_every_parallel_build() {
     // Every build reads the files' dependencies, whichever thread runs
-    // them first: the others wait for it, and see its panic.
-    let (world, armed) = panicking(true, "dependencies");
+    // them first: the others wait for it, and see its panic. Each names
+    // its cause, whichever build ran the query; several worlds, since
+    // which build that is depends on scheduling.
+    for _ in 0..10 {
+        a_panic_in_a_shared_query(panicking(true, "dependencies"));
+    }
+}
+
+fn a_panic_in_a_shared_query((world, armed): (World, Arc<AtomicBool>)) {
     armed.store(true, Ordering::SeqCst);
     let outputs = folio::compile_all(&world);
     assert_eq!(outputs.len(), 3);
@@ -499,6 +507,10 @@ fn a_panic_in_a_shared_query_is_a_diagnostic_in_every_parallel_build() {
         assert_eq!(
             compiled.diagnostics[0].code.as_deref(),
             Some("internal-error")
+        );
+        assert_eq!(
+            compiled.diagnostics[0].message,
+            "internal error: the compiler panicked: injected into `dependencies`"
         );
         // Nothing compiled before, so there is no output to keep; a watcher
         // watches every file of the world, so the edit that works around
@@ -879,4 +891,97 @@ fn text_data_files_have_ids() {
     assert!(world.remove_file("data/bank.yaml"));
     assert!(world.id("data/bank.yaml").is_none());
     assert_eq!(world.path(id), None);
+}
+
+/// `compile_all` builds every variant in every version of a shuffled
+/// paper, each as `compile_versioned` builds it (SPEC §6.4).
+#[test]
+fn compile_all_builds_every_version() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/versions");
+    let mut loader = folio::loader::Loader::new(&root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    let outputs = folio::compile_all(&world);
+    let builds: Vec<(Option<&str>, Option<&str>)> = outputs
+        .iter()
+        .map(|o| {
+            (
+                o.variant.as_ref().map(Name::as_str),
+                o.version.as_ref().map(Name::as_str),
+            )
+        })
+        .collect();
+    assert_eq!(
+        builds,
+        [
+            (Some("exam"), Some("A")),
+            (Some("markscheme"), Some("A")),
+            (Some("exam"), Some("B")),
+            (Some("markscheme"), Some("B")),
+        ]
+    );
+    for output in outputs {
+        let compiled = output.result.unwrap();
+        assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+        let alone = folio::compile_versioned(
+            &world,
+            output.target,
+            output.variant.as_ref(),
+            output.version.as_ref(),
+        )
+        .unwrap();
+        assert_eq!(compiled.output, alone.output);
+    }
+}
+
+/// In a long-lived world, a version of a shuffled paper whose compilation
+/// panics answers with that version's last output (SPEC §6.4, §12.2).
+#[test]
+fn a_panic_in_a_version_keeps_its_last_output() {
+    let armed = Arc::new(AtomicBool::new(false));
+    let hook_armed = armed.clone();
+    let manifest = MANIFEST.replace(
+        "styles = [\"styles/exam.fsty\"]",
+        "styles = [\"styles/exam.fsty\"]\nversions = [\"A\", \"B\"]",
+    );
+    let mut world = World::builder()
+        .long_lived(true)
+        .on_event(move |event| {
+            if let Event::Execute { query } = event
+                && query == "lines"
+                && hook_armed.load(Ordering::SeqCst)
+            {
+                panic!("injected into `lines`");
+            }
+        })
+        .build(&manifest, None)
+        .unwrap();
+    world.set_source("main.fol", MAIN).unwrap();
+    world
+        .set_source("questions/q1.fol", "A question.\n")
+        .unwrap();
+    for path in ["styles/exam.fsty", "styles/markscheme.fsty"] {
+        world.set_source(path, "").unwrap();
+    }
+    let exam = Name::new("exam").unwrap();
+    let a = Name::new("A").unwrap();
+    let b = Name::new("B").unwrap();
+    let good_a = folio::compile_versioned(&world, Target::Pdf, Some(&exam), Some(&a)).unwrap();
+    let good_b = folio::compile_versioned(&world, Target::Pdf, Some(&exam), Some(&b)).unwrap();
+    assert!(good_a.output.is_some() && good_b.output.is_some());
+
+    world.set_source("main.fol", "= Energy\n").unwrap();
+    armed.store(true, Ordering::SeqCst);
+    for (version, good) in [(&a, &good_a), (&b, &good_b)] {
+        let failed =
+            folio::compile_versioned(&world, Target::Pdf, Some(&exam), Some(version)).unwrap();
+        assert_eq!(
+            failed.diagnostics[0].code.as_deref(),
+            Some("internal-error")
+        );
+        assert_eq!(failed.output, good.output, "version {version:?}");
+        let checked =
+            folio::check_versioned(&world, Target::Pdf, Some(&exam), Some(version)).unwrap();
+        assert!(checked.writes, "version {version:?}");
+    }
 }
