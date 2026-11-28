@@ -464,6 +464,11 @@ fn a_label_ending_a_headings_line_labels_the_heading() {
         pairs(&[("heading", "a")])
     );
     assert_eq!(labels("= See $x$ <a>"), pairs(&[("heading", "a")]));
+    // A second label is an error, as after any element.
+    assert_eq!(
+        messages("= See *this* <a> <b>\n"),
+        ["error: this element already has a label"]
+    );
     // The heading's body keeps its inline elements.
     assert_eq!(
         repr("= See *this* <a>\n"),
