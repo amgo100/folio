@@ -357,15 +357,7 @@ fn system_fonts_depend_on_the_build_mode() {
             .map(|s| (s, message.to_string()))
             .into_iter()
             .collect();
-        let mut found = messages(&compiled);
-        // Strict mode also warns that it checks no overrides yet (#330).
-        if extra == STRICT {
-            let at = found
-                .iter()
-                .position(|(_, m)| m.starts_with("strict mode is not implemented yet"))
-                .expect("the strict-mode warning");
-            assert_eq!(found.remove(at).0, Severity::Warning);
-        }
+        let found = messages(&compiled);
         assert_eq!(found, expected, "{mode:?} {extra}");
         // The hints say what to put in `folio.lock` and where the file
         // goes, and name no command (#328).

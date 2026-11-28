@@ -18,9 +18,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ecow::EcoVec;
 use folio::diag::{self, Files, Resolved, TextFiles};
 use folio::{
-    BuildKey, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache, LayoutDiagnostics,
-    Manifest, Name, ProjectPath, World, check_leaks_builds, check_versioned_builds,
-    checks_leaks_by_default, compile_versioned_builds,
+    BuildKey, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache, FormattingMode,
+    LayoutDiagnostics, Manifest, Name, ProjectPath, World, check_leaks_builds,
+    check_versioned_builds, checks_leaks_by_default, compile_versioned_builds,
 };
 use folio_syntax::DiagSpan;
 use serde::Serialize;
@@ -37,21 +37,32 @@ pub(super) enum Mode {
     Check,
 }
 
-/// Runs `folio build`.
-pub(crate) fn build(args: &ProjectArgs) -> ExitCode {
-    run_command(args, Mode::Build, LayoutDiagnostics::Serious, false)
+/// What `folio build --strict` asks for (SPEC §5.5).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(crate) enum Strict {
+    /// `--strict`: strict mode for this build.
+    Enforce,
+    /// `--strict=report`: strict mode's violations listed as warnings, in
+    /// the project's own mode.
+    Report,
 }
 
-/// Runs `folio build` or `folio check`, showing the layout diagnostics
-/// that `layout` shows, and checking for leaks when `leaks` is set (in
-/// strict mode compiling and checking already do).
-pub(super) fn run_command(
-    args: &ProjectArgs,
-    mode: Mode,
-    layout: LayoutDiagnostics,
-    leaks: bool,
-) -> ExitCode {
-    run_command_then(args, mode, layout, leaks, None)
+/// Runs `folio build`, in the formatting mode `strict` forces, if any
+/// (`--strict`, `--strict=report`; SPEC §5.5). A forced strict mode
+/// checks for leaks as the project's own does.
+pub(crate) fn build(args: &ProjectArgs, strict: Option<Strict>) -> ExitCode {
+    let mut report = Report::new(args);
+    let status = run(
+        args,
+        Mode::Build,
+        LayoutDiagnostics::Serious,
+        false,
+        &mut report,
+        None,
+        strict,
+    );
+    report.finish();
+    status
 }
 
 /// What a command does after its builds, with the world and the builds it
@@ -59,7 +70,10 @@ pub(super) fn run_command(
 /// overrides`). It returns whether it failed.
 pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &mut Report) -> bool;
 
-/// [`run_command`], running `then` after the builds when they were run.
+/// Runs `folio build` or `folio check`, showing the layout diagnostics
+/// that `layout` shows, checking for leaks when `leaks` is set (in strict
+/// mode compiling and checking already do), and running `then` after the
+/// builds when they were run.
 pub(super) fn run_command_then(
     args: &ProjectArgs,
     mode: Mode,
@@ -68,7 +82,7 @@ pub(super) fn run_command_then(
     then: Option<Then<'_>>,
 ) -> ExitCode {
     let mut report = Report::new(args);
-    let status = run(args, mode, layout, leaks, &mut report, then);
+    let status = run(args, mode, layout, leaks, &mut report, then, None);
     report.finish();
     status
 }
@@ -98,6 +112,7 @@ fn run(
     leaks: bool,
     report: &mut Report,
     then: Option<Then<'_>>,
+    strict: Option<Strict>,
 ) -> ExitCode {
     let mut fail = |message: String| {
         report.diagnostics(&TextFiles::new(), &[error(message)]);
@@ -155,6 +170,14 @@ fn run(
     world.set_system_fonts(folio::system_fonts());
     if let Some(today) = args.today {
         world.set_today(Some(today));
+    }
+    match strict {
+        Some(Strict::Enforce) => world.set_formatting_mode(FormattingMode::Strict, false),
+        Some(Strict::Report) => {
+            let mode = world.manifest().formatting.mode.v;
+            world.set_formatting_mode(mode, true);
+        }
+        None => {}
     }
 
     let chosen = builds.clone();

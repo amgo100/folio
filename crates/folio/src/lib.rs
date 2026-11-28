@@ -61,7 +61,9 @@ pub use folio_core::layout;
 pub use folio_core::layout::{Line, LineRef, Lines, Page, PageMaster, Pages, ParagraphLayout};
 pub use folio_core::locate;
 pub use folio_core::model;
-pub use folio_core::project::{Date, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath};
+pub use folio_core::project::{
+    Date, FormattingMode, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath,
+};
 pub use folio_core::resolve::{
     Entry, Labelled, Marker, Number, Query, QueryResult, Reference, Resolution,
     Target as ResolveTarget,
@@ -1091,8 +1093,9 @@ pub fn check_leaks_builds(
 pub fn checks_leaks_by_default(world: &World) -> bool {
     let db = world.db();
     let project = world.project();
-    *project.mode(db) == BuildMode::Ci
-        || project.manifest(db).formatting.mode.v == folio_core::project::FormattingMode::Strict
+    // Strict mode as the manifest sets it or the command line forces it
+    // (`folio build --strict`): one source of truth (SPEC §5.5).
+    *project.mode(db) == BuildMode::Ci || strict_mode(world) == FormattingMode::Strict
 }
 
 /// Whether a build of the world is checked for leaks without being asked
@@ -1384,12 +1387,13 @@ pub use folio_core::style::{OVERRIDE_LITERAL, Override, OverrideForm};
 /// build first.
 ///
 /// What evaluating and styling the builds finds is reported by [`check`]
-/// and [`compile`], not here. Fails only when an edit to the world cancels
-/// it; in a long-lived world, a panic in a query lists nothing.
+/// and [`compile`], not here. Fails when an edit to the world cancels it,
+/// and, in a long-lived world, when a query panics: then with the
+/// `internal-error` diagnostic, as the stage functions fail (D-492-1).
 pub fn overrides(
     world: &World,
     builds: impl IntoIterator<Item = BuildKey>,
-) -> Result<Vec<Override>, Cancelled> {
+) -> Result<Vec<Override>, Failed> {
     let builds: Vec<BuildKey> = builds.into_iter().collect();
     let now = || {
         let db = world.db();
@@ -1416,8 +1420,25 @@ pub fn overrides(
         }
         out
     };
-    if world.kept().is_none() {
-        return catch(world, now);
-    }
-    Ok(isolate(world, now)?.unwrap_or_default())
+    stage(world, now)
+}
+
+// ---- Strict mode (SPEC §5.5) ----
+
+pub use folio_core::lint::{PRESENTATIONAL_CLASS, STRICT_MODE};
+
+/// The formatting mode of the world's builds: the manifest's
+/// `formatting.mode`, or the mode [`World::set_formatting_mode`] forced, as
+/// `folio build --strict` does. It is the one source of truth for what
+/// strict builds do, such as checking content for local overrides and
+/// leaks. `--strict=report` leaves it as it is and only lists the
+/// violations ([`strict_report`]).
+pub fn strict_mode(world: &World) -> FormattingMode {
+    world.manifest().formatting.mode.v
+}
+
+/// Whether strict mode's violations are listed as warnings, whatever the
+/// mode: `folio build --strict=report` (SPEC §5.5).
+pub fn strict_report(world: &World) -> bool {
+    world.manifest().formatting.report
 }

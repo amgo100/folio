@@ -1,0 +1,439 @@
+//! Strict mode (SPEC §5.5): the behaviour table for `local`, `strict`, and
+//! `strict` without an overrides sheet; `strict-paths`; the report mode of
+//! `folio build --strict=report`; and the lint `presentational-class`.
+
+use folio::{FormattingMode, Severity, Target, World};
+
+/// A project in a formatting mode (`None`: not given), with an overrides
+/// sheet whose id rules are allowed or not, and more `[formatting]` keys.
+fn world(mode: Option<&str>, allow_sheet: bool, extra: &str, files: &[(&str, &str)]) -> World {
+    let mut manifest = String::from(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n",
+    );
+    if let Some(mode) = mode {
+        manifest.push_str(&format!("mode = \"{mode}\"\n"));
+    }
+    if !allow_sheet {
+        manifest.push_str("allow-overrides-sheet = false\n");
+    }
+    manifest.push_str(extra);
+    let mut world = World::builder().build(&manifest, None).unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    world.set_source("styles/overrides.fsty", "").unwrap();
+    for (path, text) in files {
+        world.set_source(path, text).unwrap();
+    }
+    world
+}
+
+/// The diagnostics with a code: severity, code and message.
+fn coded(world: &World) -> Vec<(Severity, String, String)> {
+    folio::check(world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter_map(|d| {
+            let code = d.code.as_ref()?.to_string();
+            (code == "strict-mode" || code == "presentational-class")
+                .then(|| (d.severity, code, d.message.to_string()))
+        })
+        .collect()
+}
+
+/// The three columns of the table: local, strict, strict without the
+/// overrides sheet's id rules.
+const COLUMNS: [(Option<&str>, bool); 3] = [
+    (None, true),
+    (Some("strict"), true),
+    (Some("strict"), false),
+];
+
+const CONTENT_OVERRIDES: &str = "#rule paragraph { indent: 0pt; }\n\
+     #figure(placement: wrap, override: (space-before: 2pt))[] <fig:ball>\n\n\
+     Read #styled(font-weight: 700)[carefully].\n";
+
+/// Row 1: overrides in content are allowed and tracked in local mode, and
+/// errors in strict mode, with a hint that names the overrides sheet only
+/// where its id rules are allowed.
+#[test]
+fn overrides_in_content() {
+    for (mode, allow) in COLUMNS {
+        let world = world(mode, allow, "", &[("main.fol", CONTENT_OVERRIDES)]);
+        let found = coded(&world);
+        if mode.is_none() {
+            assert!(found.is_empty(), "{found:?}");
+            // Tracked: listed by the overrides report.
+            let builds = world.versioned_builds();
+            assert_eq!(folio::overrides(&world, builds).unwrap().len(), 4);
+            continue;
+        }
+        let mut messages: Vec<&str> = found.iter().map(|(_, _, m)| m.as_str()).collect();
+        messages.sort_unstable();
+        assert_eq!(
+            messages,
+            [
+                "`override` of `figure` is a local override, which strict mode does not allow",
+                "`styled` is a local override, which strict mode does not allow",
+                "a scoped rule is a local override, which strict mode does not allow",
+                "the layout hint `placement` of `figure` is a local override, which strict mode does not allow",
+            ]
+        );
+        assert_eq!(found.len(), 4, "{found:?}");
+        assert!(
+            found
+                .iter()
+                .all(|(s, c, _)| *s == Severity::Error && c == "strict-mode")
+        );
+        let compiled = folio::check(&world, Target::Pdf, None).unwrap();
+        let hint = compiled
+            .diagnostics
+            .iter()
+            .find(|d| d.message.starts_with("`override` of"))
+            .unwrap()
+            .hints[0]
+            .to_string();
+        assert_eq!(hint.contains("overrides sheet"), allow, "{hint}");
+    }
+}
+
+/// Row 2: id rules in the overrides sheet are allowed unless strict mode
+/// does not allow the sheet's id rules.
+#[test]
+fn id_rules_in_the_overrides_sheet() {
+    for (mode, allow) in COLUMNS {
+        let world = world(
+            mode,
+            allow,
+            "",
+            &[
+                ("main.fol", "#figure[][A] <fig:ball>\n"),
+                (
+                    "styles/overrides.fsty",
+                    "#{fig:ball} { space-after: 4pt; }\n",
+                ),
+            ],
+        );
+        let found = coded(&world);
+        if mode.is_some() && !allow {
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert_eq!(found[0].0, Severity::Error);
+            assert!(
+                found[0]
+                    .2
+                    .starts_with("the id rule `#{fig:ball}` in the overrides sheet")
+            );
+        } else {
+            assert!(found.is_empty(), "{mode:?} {allow}: {found:?}");
+        }
+    }
+}
+
+/// Row 3: element and class rules are allowed in every mode, in the
+/// project's stylesheets and in the overrides sheet.
+#[test]
+fn element_and_class_rules() {
+    for (mode, allow) in COLUMNS {
+        let world = world(
+            mode,
+            allow,
+            "",
+            &[
+                ("main.fol", "#figure(class: \"wide\")[][A]\n\nText.\n"),
+                (
+                    "styles/main.fsty",
+                    "figure { space-after: 4pt; }\n.wide { space-before: 2pt; }\n",
+                ),
+                ("styles/overrides.fsty", "paragraph { indent: 0pt; }\n"),
+            ],
+        );
+        let compiled = folio::check(&world, Target::Pdf, None).unwrap();
+        assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+        assert!(coded(&world).is_empty());
+    }
+}
+
+/// `strict-paths` makes only the files it matches strict.
+#[test]
+fn strict_paths_limit_the_check() {
+    let world = world(
+        Some("strict"),
+        true,
+        "strict-paths = [\"questions/**\"]\n",
+        &[
+            (
+                "main.fol",
+                "#figure(placement: wrap)[]\n#include \"questions/q1.fol\"\n",
+            ),
+            ("questions/q1.fol", "#figure(placement: top)[]\n"),
+        ],
+    );
+    let compiled = folio::check(&world, Target::Pdf, None).unwrap();
+    let violations: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("strict-mode"))
+        .collect();
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    let location = folio::diag::locate(&world, violations[0].span).unwrap();
+    assert_eq!(location.path, "questions/q1.fol");
+}
+
+/// `folio build --strict` forces strict mode; `--strict=report` lists the
+/// violations as warnings, so the build does not fail.
+#[test]
+fn a_forced_mode_and_the_report_mode() {
+    let mut world = world(None, true, "", &[("main.fol", CONTENT_OVERRIDES)]);
+    assert_eq!(folio::strict_mode(&world), FormattingMode::Local);
+    assert!(coded(&world).is_empty());
+
+    world.set_formatting_mode(FormattingMode::Strict, false);
+    assert_eq!(folio::strict_mode(&world), FormattingMode::Strict);
+    let found = coded(&world);
+    assert_eq!(found.len(), 4);
+    assert!(found.iter().all(|(s, ..)| *s == Severity::Error));
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(compiled.has_errors());
+
+    // `--strict=report` on a local project: the project's own mode, with
+    // the violations listed.
+    world.set_formatting_mode(FormattingMode::Local, true);
+    assert_eq!(folio::strict_mode(&world), FormattingMode::Local);
+    assert!(folio::strict_report(&world));
+    let found = coded(&world);
+    assert_eq!(found.len(), 4);
+    assert!(found.iter().all(|(s, ..)| *s == Severity::Warning));
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+}
+
+/// `--strict=report` on a strict project keeps it strict: only the
+/// violations of formatting become warnings, and what strict mode makes an
+/// error elsewhere stays one.
+#[test]
+fn report_mode_keeps_a_strict_project_strict() {
+    let mut world = world(Some("strict"), true, "", &[("main.fol", CONTENT_OVERRIDES)]);
+    world.set_formatting_mode(FormattingMode::Strict, true);
+    assert_eq!(folio::strict_mode(&world), FormattingMode::Strict);
+    let found = coded(&world);
+    assert_eq!(found.len(), 4);
+    assert!(found.iter().all(|(s, ..)| *s == Severity::Warning));
+}
+
+/// Only calls of elements are checked: a function's named arguments are
+/// not formatting, and markup is never formatting.
+#[test]
+fn only_element_calls_are_checked() {
+    let world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "#let box(width: 1) = [#width]\n#box(width: 3)\n\n= A heading\n\n*Strong* text.\n",
+        )],
+    );
+    assert!(coded(&world).is_empty(), "{:?}", coded(&world));
+}
+
+/// The lint `presentational-class` warns, in strict mode, about class
+/// names that say how something looks.
+#[test]
+fn presentational_classes() {
+    let files: &[(&str, &str)] = &[
+        ("main.fol", "#figure(class: \"red wide\")[][A]\n"),
+        (
+            "styles/main.fsty",
+            ".big-text { font-size: 14pt; }\n.key-term { font-weight: 700; }\n",
+        ),
+    ];
+    let strict = world(Some("strict"), true, "", files);
+    let found = coded(&strict);
+    assert_eq!(
+        found,
+        [
+            (
+                Severity::Warning,
+                "presentational-class".to_string(),
+                "the class name `red` says how something looks, not what it is".to_string()
+            ),
+            (
+                Severity::Warning,
+                "presentational-class".to_string(),
+                "the class name `big-text` says how something looks, not what it is".to_string()
+            ),
+        ]
+    );
+    let local = world(None, true, "", files);
+    assert!(coded(&local).is_empty());
+}
+
+/// Strict mode no longer warns that it is not implemented; only
+/// `allow-local-packages` still does.
+#[test]
+fn strict_keys_are_implemented() {
+    let world = world(
+        Some("strict"),
+        false,
+        "strict-paths = [\"main.fol\"]\nallow-local-packages = true\n",
+        &[("main.fol", "Text.\n")],
+    );
+    let compiled = folio::check(&world, Target::Pdf, None).unwrap();
+    let not_implemented: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| m.contains("not implemented"))
+        .collect();
+    assert_eq!(
+        not_implemented,
+        ["`allow-local-packages` is not implemented yet, so it has no effect"]
+    );
+}
+
+/// The hints that size an instance, `width` and `column-tracks`, are
+/// allowed in every mode (D-70-2 = B); limited to a variant or target they
+/// are not. The overrides report lists them all.
+#[test]
+fn sizing_hints_are_allowed() {
+    let main = "#figure(width: 60%)[][A]\n\
+                #grid(column-tracks: (1fr, 2fr), width@pdf: 50%)[#cell[a] #cell[b]]\n";
+    for (mode, allow) in COLUMNS {
+        let world = world(mode, allow, "", &[("main.fol", main)]);
+        let found = coded(&world);
+        let expected: Vec<_> = match mode {
+            None => vec![],
+            Some(_) => vec![(
+                Severity::Error,
+                "strict-mode".to_string(),
+                "`width` of `grid`, limited to a variant or target, is a local override, which strict mode does not allow".to_string(),
+            )],
+        };
+        assert_eq!(found, expected, "{mode:?} {allow}");
+        let builds = world.versioned_builds();
+        let hints = folio::overrides(&world, builds)
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.form == folio::OverrideForm::Hint)
+            .count();
+        assert_eq!(hints, 3);
+    }
+}
+
+/// A pattern that names a directory makes what is in it strict.
+#[test]
+fn a_directory_pattern() {
+    let world = world(
+        Some("strict"),
+        true,
+        "strict-paths = [\"questions\"]\n",
+        &[
+            ("main.fol", "#include \"questions/q1.fol\"\n"),
+            ("questions/q1.fol", "#figure(placement: top)[]\n"),
+        ],
+    );
+    assert_eq!(coded(&world).len(), 1, "{:?}", coded(&world));
+}
+
+/// The overrides sheet's class selectors, arrays of classes in content,
+/// and step id rules in the overrides sheet are checked too.
+#[test]
+fn the_overrides_sheet_and_class_arrays() {
+    let world = world(
+        Some("strict"),
+        false,
+        "",
+        &[
+            (
+                "main.fol",
+                "#figure(class: (\"blue\", \"wide\"))[][A] <fig:a>\n",
+            ),
+            (
+                "styles/overrides.fsty",
+                ".red { space-after: 1pt; }\n#{fig:a}:step(2) { space-after: 2pt; }\n",
+            ),
+        ],
+    );
+    let mut found: Vec<String> = coded(&world)
+        .into_iter()
+        .map(|(_, c, m)| format!("{c}: {m}"))
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "presentational-class: the class name `blue` says how something looks, not what it is",
+            "presentational-class: the class name `red` says how something looks, not what it is",
+            "strict-mode: the id rule `#{fig:a}:step(2)` in the overrides sheet is a local override, which strict mode does not allow here (`allow-overrides-sheet = false`)",
+        ]
+    );
+}
+
+/// A component's element, called by its plain name as content usually
+/// calls it, is checked like a built-in one; a dictionary's `class` key is
+/// not a class.
+#[test]
+fn component_elements_by_their_plain_names() {
+    use folio::Registry;
+    use folio_component::{
+        Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
+        ElementSchema,
+    };
+
+    struct Exam;
+    impl Component for Exam {
+        fn manifest(&self) -> ComponentManifest {
+            ComponentManifest::new(
+                ComponentName::new("exam").unwrap(),
+                semver::Version::new(0, 0, 0),
+                [Target::Pdf],
+            )
+        }
+        fn declarations(&self) -> Declarations {
+            let mut question =
+                ElementSchema::new(folio::Name::new("question").unwrap(), ElementKind::Block);
+            question.body = Body::Content(ContentKind::Blocks);
+            let mut declarations = Declarations::new();
+            declarations.elements = ecow::EcoVec::from([question]);
+            declarations
+        }
+    }
+
+    let mut registry = Registry::new();
+    registry.register(Exam).unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+                    [formatting]\nmode = \"strict\"\n";
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#let opts = (class: \"red\")\n#question(override: (space-before: 2pt))[Text]\n",
+        )
+        .unwrap();
+    let found = coded(&world);
+    assert_eq!(
+        found,
+        [(
+            Severity::Error,
+            "strict-mode".to_string(),
+            "`override` of `exam.question` is a local override, which strict mode does not allow"
+                .to_string(),
+        )]
+    );
+}
+
+/// A strict mode forced for a build is the one the leak check reads, so
+/// `folio build --strict` checks for leaks by default (SPEC §6.4); the
+/// report mode leaves the project's mode, and so the default, as it is.
+#[test]
+fn a_forced_strict_mode_checks_for_leaks() {
+    let mut world = world(None, true, "", &[("main.fol", "Text.\n")]);
+    assert!(!folio::checks_leaks_by_default(&world));
+    world.set_formatting_mode(FormattingMode::Local, true);
+    assert!(!folio::checks_leaks_by_default(&world));
+    world.set_formatting_mode(FormattingMode::Strict, false);
+    assert!(folio::checks_leaks_by_default(&world));
+}
