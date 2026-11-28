@@ -367,6 +367,8 @@ fn overrides_are_listed() {
     assert_eq!(response.response_result.unwrap(), json!([]));
 
     client.open(&main, VALID);
+    // A check per batch: the change is checked after the open's.
+    client.settle();
     client.change(
         &main,
         2,
