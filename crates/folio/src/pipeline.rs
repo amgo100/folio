@@ -307,11 +307,35 @@ pub(crate) fn pdf_check(db: &dyn Db, build: Build<'_>) -> Option<Preflight> {
     let fonts = FontTable(fonts(db, build.project(db)));
     // An edit stops the query between pages (SPEC §2.3).
     let check = &mut || db.unwind_if_revision_cancelled();
-    let checked = folio_pdf::preflight_with(&input.document(pages, &fonts), check);
+    // What drawing each image gives is kept across revisions, so an edit
+    // that leaves an image alone does not decode it again.
+    let prepare = &mut |image: &folio_component::Image, ua: bool| {
+        image_warning(db, PdfImage::new(db, image.clone(), ua)).clone()
+    };
+    let checked = folio_pdf::preflight_with_images(&input.document(pages, &fonts), check, prepare);
     for warning in &checked.warnings {
         input.warn(db, warning);
     }
     Some(checked)
+}
+
+/// An image as the PDF writer draws it, in a file that claims PDF/UA-1 or
+/// not.
+#[salsa::interned(debug)]
+struct PdfImage<'db> {
+    #[returns(ref)]
+    image: folio_component::Image,
+    #[returns(copy)]
+    ua: bool,
+}
+
+/// The warning drawing an image in a PDF gives
+/// ([`folio_pdf::image_warning_message`]): a query of the image alone, so
+/// that the check of a revision reuses it while the image is the same
+/// (SPEC §2.3).
+#[salsa::tracked(returns(ref))]
+fn image_warning<'db>(db: &'db dyn Db, image: PdfImage<'db>) -> Option<EcoString> {
+    folio_pdf::image_warning_message(image.image(db), image.ua(db))
 }
 
 /// Emits a build (stage 9): the file its target writes, or `None` when the
