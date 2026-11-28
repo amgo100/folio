@@ -396,6 +396,19 @@ fn a_label_ending_an_items_first_line_labels_the_item() {
         labels("+ The energy is\n  $ E = m c^2 $\n  <eq>\n"),
         pairs(&[("math", "eq")])
     );
+    // With sub-items after it, the display keeps it alone.
+    assert_eq!(
+        labels("+ $ E = m c^2 $ <eq>\n  + Sub <s>\n"),
+        pairs(&[("math", "eq"), ("enum-item", "s")])
+    );
+    // A figure, which floats, keeps it too.
+    assert_eq!(labels("+ #figure[Body] <f>\n"), pairs(&[("figure", "f")]));
+    assert_eq!(
+        labels("+ Text\n  #figure[Body]\n  <f>\n"),
+        pairs(&[("figure", "f")])
+    );
+    // Strong text over two lines ends the first line in it.
+    assert_eq!(labels("+ *bold\n  text* <a>\n"), pairs(&[("strong", "a")]));
 }
 
 #[test]
@@ -421,6 +434,11 @@ fn a_label_below_an_items_first_line_is_an_error() {
     assert!(
         errors("+ Q <a>\n  more text <b>\n")
             .contains("the item has its label already, on its first line")
+    );
+    // The hint when a display took the first line's label.
+    assert!(
+        errors("+ $ x $ <a>\n  more text <b>\n")
+            .contains("went to the display or figure before it")
     );
     // A label at the end of an element on a later line still labels it.
     assert_eq!(

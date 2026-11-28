@@ -111,7 +111,7 @@ pub(crate) struct Vm<'a> {
     /// whose body is evaluated next, which labels the item (SPEC §4.2,
     /// D-348-1), and whether that body is an item's. [`Vm::markup_labelled`]
     /// takes both, so the markup nested in the body is not.
-    item_body: Option<Option<Span>>,
+    item_body: Option<ItemBody>,
     /// Whether a block that ends an item's first line took the label there
     /// ([`Vm::item_labelled`]).
     item_label_taken: bool,
@@ -434,13 +434,13 @@ impl<'a> Vm<'a> {
                 // In an item's body, the label that ends its first line is
                 // the item's, and one on a line of its own below is an
                 // error that says where to write it (D-348-1).
-                if let Some(first) = item_label {
+                if let Some(body) = &item_label {
                     // A block before the label keeps it, as a figure or a
                     // display does in a cell (SPEC §7.4).
                     let block = out.last_element_mut().is_some_and(|e| {
-                        e.kind == ElementKind::Block && !is_item(e) && e.label.is_none()
+                        e.kind != ElementKind::Inline && !is_item(e) && e.label.is_none()
                     });
-                    if first == Some(label.span()) {
+                    if body.first == Some(label.span()) {
                         if block {
                             if let Some(element) = out.last_element_mut() {
                                 element.label = Some(label.get().into());
@@ -449,12 +449,8 @@ impl<'a> Vm<'a> {
                         }
                         continue;
                     }
-                    if starts_line(markup, label.span()) && !block {
-                        let hint = if first.is_some() {
-                            "the item has its label already, on its first line"
-                        } else {
-                            "to label the item, write the label at the end of its first line"
-                        };
+                    if body.own_line.contains(&label.span()) && !block {
+                        let hint = item_hint(body.first.is_some(), self.item_label_taken);
                         self.tolerate(
                             EvalError::new(
                                 label.span(),
@@ -539,26 +535,32 @@ impl<'a> Vm<'a> {
         &mut self,
         markup: ast::Markup<'s>,
     ) -> EvalResult<(Content, Option<ast::Label<'s>>)> {
-        let first = first_line_label(markup);
-        self.item_body = Some(first.map(|label| label.span()));
-        self.item_label_taken = false;
-        let (content, trailing) = self.markup_labelled(markup)?;
+        let body = item_body(markup);
+        let first = body.first.and_then(|span| {
+            markup
+                .to_untyped()
+                .children()
+                .find(|child| child.span() == span)
+                .and_then(|child| child.cast::<ast::Label<'s>>())
+        });
+        self.item_body = Some(body);
+        // Nested items keep their own record of it.
+        let outer = std::mem::replace(&mut self.item_label_taken, false);
+        let result = self.markup_labelled(markup);
+        let taken = std::mem::replace(&mut self.item_label_taken, outer);
+        let (content, trailing) = result?;
         // A block that ends the first line took its label.
-        let first = first.filter(|_| !std::mem::take(&mut self.item_label_taken));
+        let had_first = first.is_some();
+        let first = first.filter(|_| !taken);
         // A label that ends a later line of the body, after text, labels
         // nothing: only the first line's labels the item.
         if let Some(label) = trailing {
-            let hint = if first.is_some() {
-                "the item has its label already, on its first line"
-            } else {
-                "move the label to the end of the item's first line"
-            };
             self.tolerate(
                 EvalError::new(
                     label.span(),
                     "only a label that ends an item's first line labels it",
                 )
-                .with_hint(hint),
+                .with_hint(item_hint(had_first, taken)),
             )?;
         }
         Ok((content, first))
@@ -2246,43 +2248,81 @@ fn descend<R>(
     }
 }
 
-/// The label that ends the first line of an item's body: the last node
-/// before the first line break, spaces and line breaks before the first
-/// content aside, when it is a label. Line breaks are read from all of the
-/// body's nodes, so a break after a statement or inside a comment counts.
-fn first_line_label<'s>(markup: ast::Markup<'s>) -> Option<ast::Label<'s>> {
-    let mut last = None;
+/// The labels of an item's body that its first line and its own lines
+/// hold ([`Vm::item_labelled`]).
+pub(super) struct ItemBody {
+    /// The label that ends the body's first line, which labels the item.
+    first: Option<Span>,
+    /// The labels that stand on lines of their own below it.
+    own_line: Vec<Span>,
+}
+
+/// Finds the labels of an item's body, in one pass over its nodes. The
+/// first line ends at the first line break after the first content, read
+/// from all of the body's nodes, so a break after a statement, inside a
+/// comment or inside an element over lines (`*bold\n text*`) counts.
+fn item_body(markup: ast::Markup<'_>) -> ItemBody {
+    let mut first = None;
+    let mut own_line = Vec::new();
+    // The last node of the first line while it lasts, and whether the
+    // first line has ended; then whether a line has only begun.
+    let mut last: Option<&SyntaxNode> = None;
+    let mut first_done = false;
+    let mut line_start = false;
     for child in markup.to_untyped().children() {
-        let space = matches!(child.kind(), SyntaxKind::Space | SyntaxKind::Parbreak);
-        if space && last.is_none() {
+        let kind = child.kind();
+        let space = matches!(kind, SyntaxKind::Space | SyntaxKind::Parbreak);
+        if !first_done {
+            if space && last.is_none() {
+                continue;
+            }
+            if ends_line(child) {
+                first = last
+                    .filter(|n| n.kind() == SyntaxKind::Label)
+                    .map(|n| n.span());
+                first_done = true;
+                line_start = true;
+                continue;
+            }
+            if !space {
+                last = Some(child);
+                if child.children().len() > 0
+                    && child.full_text().chars().any(folio_syntax::is_newline)
+                {
+                    first_done = true;
+                }
+            }
             continue;
         }
         if ends_line(child) {
-            break;
-        }
-        if !space {
-            last = Some(child);
+            line_start = true;
+        } else if kind == SyntaxKind::Label && line_start {
+            own_line.push(child.span());
+            line_start = false;
+        } else if kind != SyntaxKind::Space {
+            line_start = false;
         }
     }
-    last?.cast()
+    if !first_done {
+        first = last
+            .filter(|n| n.kind() == SyntaxKind::Label)
+            .map(|n| n.span());
+    }
+    ItemBody { first, own_line }
 }
 
-/// Whether the label at `span` starts its line in an item's body: only
-/// spaces stand between it and the line break before it.
-fn starts_line(markup: ast::Markup<'_>, span: Span) -> bool {
-    let children: Vec<&SyntaxNode> = markup.to_untyped().children().collect();
-    let Some(at) = children.iter().position(|child| child.span() == span) else {
-        return false;
-    };
-    for child in children[..at].iter().rev() {
-        if ends_line(child) {
-            return true;
+/// The hint for a label below an item's first line: where the item's label
+/// goes, given whether its first line ends with a label and whether a
+/// block there took it.
+fn item_hint(first: bool, taken: bool) -> &'static str {
+    match (first, taken) {
+        (true, false) => "the item has its label already, on its first line",
+        (true, true) => {
+            "the label on the item's first line went to the display or figure before it; \
+             to label the item, start its first line with text and end it with the label"
         }
-        if child.kind() != SyntaxKind::Space {
-            return false;
-        }
+        _ => "to label the item, write the label at the end of its first line",
     }
-    false
 }
 
 /// Whether an element is an item of a list, enum or term list.
