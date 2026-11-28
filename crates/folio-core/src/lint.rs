@@ -103,9 +103,27 @@ fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
             };
             let before = children[..i].iter().rev().find(|n| !skip(n));
             let after = children[i + 1..].iter().find(|n| !skip(n));
-            let alone = [before, after]
+            // A list goes on across paragraph breaks, so an `if` between
+            // two of its items is in the list, which a block would end.
+            let item = |n: &SyntaxNode| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
+                )
+            };
+            let near_item = children[..i]
                 .iter()
-                .all(|n| n.is_none_or(|n| n.kind() == SyntaxKind::Parbreak));
+                .rev()
+                .find(|n| !skip(n) && n.kind() != SyntaxKind::Parbreak)
+                .is_some_and(item)
+                && children[i + 1..]
+                    .iter()
+                    .find(|n| !skip(n) && n.kind() != SyntaxKind::Parbreak)
+                    .is_some_and(item);
+            let alone = !near_item
+                && [before, after]
+                    .iter()
+                    .all(|n| n.is_none_or(|n| n.kind() == SyntaxKind::Parbreak));
             if let Some(conditional) = child.cast::<ast::Conditional<'_>>()
                 && let Some(diagnostic) = variant_condition(conditional, alone)
             {
@@ -222,11 +240,13 @@ fn is_markup(expr: Expr<'_>) -> bool {
                 matches!(call.callee(), Expr::Ident(ident)
                     if matches!(ident.as_str(), "heading" | "section" | "list-item" | "enum-item" | "terms-item"))
             });
-            // A label attached in markup, or given as `id`.
-            let label = (child.kind() == SyntaxKind::Label && node.kind() == SyntaxKind::Markup)
-                || child
-                    .cast::<ast::Named<'_>>()
-                    .is_some_and(|named| named.name().as_str() == "id");
+            // A label attached in markup or math, or given to an element as
+            // `id`; a label passed as an argument only refers to one.
+            let label = (child.kind() == SyntaxKind::Label && node.kind() != SyntaxKind::Args)
+                || (node.kind() == SyntaxKind::Args
+                    && child
+                        .cast::<ast::Named<'_>>()
+                        .is_some_and(|named| named.name().as_str() == "id"));
             !structure && !label && plain(child)
         })
     }
@@ -234,18 +254,25 @@ fn is_markup(expr: Expr<'_>) -> bool {
 }
 
 /// Whether an expression is a content block of inline markup: no
-/// paragraph break, heading or list item.
+/// paragraph break, heading, list item or figure, whose float would make
+/// `#in-variant` a block.
 fn is_inline_markup(expr: Expr<'_>) -> bool {
     fn inline(node: &SyntaxNode) -> bool {
         node.children().all(|child| {
-            !matches!(
-                child.kind(),
-                SyntaxKind::Parbreak
-                    | SyntaxKind::Heading
-                    | SyntaxKind::ListItem
-                    | SyntaxKind::EnumItem
-                    | SyntaxKind::TermItem
-            ) && (child.kind() != SyntaxKind::Markup || inline(child))
+            let figure = child.cast::<ast::FuncCall<'_>>().is_some_and(
+                |call| matches!(call.callee(), Expr::Ident(ident) if ident.as_str() == "figure"),
+            );
+            !figure
+                && !matches!(
+                    child.kind(),
+                    SyntaxKind::Parbreak
+                        | SyntaxKind::Heading
+                        | SyntaxKind::ListItem
+                        | SyntaxKind::EnumItem
+                        | SyntaxKind::TermItem
+                )
+                && (!matches!(child.kind(), SyntaxKind::Markup | SyntaxKind::FuncCall)
+                    || inline(child))
         })
     }
     matches!(expr, Expr::ContentBlock(_)) && inline(expr.to_untyped())
