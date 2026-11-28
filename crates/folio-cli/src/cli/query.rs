@@ -137,18 +137,6 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
             return ExitCode::from(FAILURE);
         }
     };
-    // The selector names elements of the project's components, so it is
-    // read once they are known; an error in it is one of the command line.
-    let query = match Query::new(&world, &args.selector) {
-        Ok(query) => query,
-        Err(e) => {
-            errln!("error: {e}");
-            if let Some(hint) = &e.hint {
-                errln!("  = hint: {hint}");
-            }
-            return ExitCode::from(USAGE);
-        }
-    };
     let builds = match select(world.manifest(), &world.versioned_builds(), project_args) {
         Ok(builds) => once_per_variant(builds),
         Err(error) => {
@@ -177,6 +165,19 @@ fn run(args: &QueryArgs, document: &mut Document, json: bool, color: bool) -> Ex
     if failed {
         return ExitCode::from(FAILURE);
     }
+    // The selector names elements of the project's components and those
+    // the project declares with `#element`, so it is read once the
+    // project's files are; an error in it is one of the command line.
+    let query = match Query::new(&world, &args.selector) {
+        Ok(query) => query,
+        Err(e) => {
+            errln!("error: {e}");
+            if let Some(hint) = &e.hint {
+                errln!("  = hint: {hint}");
+            }
+            return ExitCode::from(USAGE);
+        }
+    };
 
     // A diagnostic that several builds report is shown once on standard
     // error; each build's entry lists all of its own.

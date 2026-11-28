@@ -176,22 +176,72 @@ fn create(template: &Template, dir: &Path) -> Result<(), String> {
             listed.join(", ")
         ));
     }
-    for (path, text) in template.files {
-        let file = dir.join(path);
-        let message = |e: io::Error| format!("cannot write `{}`: {e}", file.display());
-        if let Some(parent) = file.parent() {
-            fs::create_dir_all(parent).map_err(message)?;
-        }
-        let text = text.replace("{compiler}", folio::VERSION);
+    let files: Vec<(&str, String)> = template
+        .files
+        .iter()
+        .map(|(path, text)| (*path, text.replace("{compiler}", folio::VERSION)))
+        .collect();
+    write_all(dir, &files, |file, bytes| {
         // A file that appeared since the check is not replaced.
         let mut out = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(&file)
-            .map_err(message)?;
-        io::Write::write_all(&mut out, text.as_bytes()).map_err(message)?;
+            .open(file)?;
+        io::Write::write_all(&mut out, bytes)
+    })
+}
+
+/// Writes files into `dir` with `write`, creating the directories they
+/// need. When any write fails, removes what it created, the files and then
+/// the directories, so the files are written whole or not at all.
+fn write_all(
+    dir: &Path,
+    files: &[(&str, String)],
+    write: impl Fn(&Path, &[u8]) -> io::Result<()>,
+) -> Result<(), String> {
+    let mut created_dirs: Vec<PathBuf> = Vec::new();
+    let mut created_files: Vec<PathBuf> = Vec::new();
+    let result = (|| {
+        for (path, text) in files {
+            let file = dir.join(path);
+            let message = |e: io::Error| format!("cannot write `{}`: {e}", file.display());
+            // The directories on the way that are missing, outermost first.
+            let mut missing: Vec<&Path> = file
+                .ancestors()
+                .skip(1)
+                .take_while(|d| fs::symlink_metadata(d).is_err())
+                .collect();
+            missing.reverse();
+            for d in missing {
+                match fs::create_dir(d) {
+                    Ok(()) => created_dirs.push(d.to_owned()),
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(e) => return Err(message(e)),
+                }
+            }
+            match write(&file, text.as_bytes()) {
+                Ok(()) => created_files.push(file),
+                Err(e) => {
+                    // A file it created but could not fill is removed too;
+                    // one that was there already is not its to remove.
+                    if e.kind() != io::ErrorKind::AlreadyExists {
+                        created_files.push(file.clone());
+                    }
+                    return Err(message(e));
+                }
+            }
+        }
+        Ok(())
+    })();
+    if result.is_err() {
+        for file in created_files.iter().rev() {
+            let _ = fs::remove_file(file);
+        }
+        for d in created_dirs.iter().rev() {
+            let _ = fs::remove_dir(d);
+        }
     }
-    Ok(())
+    result
 }
 
 #[cfg(test)]
@@ -225,6 +275,39 @@ mod tests {
         let error = create(&TEMPLATES[0], dir.path()).unwrap_err();
         assert!(error.contains("is not a directory"), "{error}");
         assert!(!dir.path().join("folio.toml").exists());
+    }
+
+    #[test]
+    fn a_failed_write_leaves_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("plan.txt"), "mine").unwrap();
+        let project = dir.path().join("new/exam");
+        let files = [
+            ("folio.toml", "a".to_owned()),
+            ("main.fol", "b".to_owned()),
+            ("styles/exam.fsty", "c".to_owned()),
+        ];
+        // The third write fails, after the file was created.
+        let error = write_all(&project, &files, |file, bytes| {
+            fs::write(file, bytes)?;
+            if file.ends_with("exam.fsty") {
+                return Err(io::Error::other("the disk is full"));
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(error.contains("the disk is full"), "{error}");
+        let left: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(left, ["plan.txt"]);
+        // When every write succeeds, every file is there.
+        write_all(&project, &files, |file, bytes| fs::write(file, bytes)).unwrap();
+        assert_eq!(
+            fs::read_to_string(project.join("styles/exam.fsty")).unwrap(),
+            "c"
+        );
     }
 
     #[test]

@@ -17,7 +17,7 @@ use semver::Version;
 
 use super::build::{error, print};
 use super::project::{self, MANIFEST};
-use super::{Color, FAILURE};
+use super::{Color, FAILURE, USAGE};
 
 /// The environment variable that a `folio` that hands a build to the
 /// pinned version sets, to its own version. The pinned version then does
@@ -155,8 +155,9 @@ fn project_pin(root: Option<&Path>) -> Result<Version, String> {
 /// checks, formats, queries or watches a project, the pin is another version, it is
 /// installed, and `--compiler current` was not given. Returns the exit
 /// status of the pinned version, or `None` when this version runs the
-/// command. A pinned version without `folio watch` is an error for `folio
-/// watch`, which suggests `--compiler current`.
+/// command. A pinned version without `folio watch`, `folio query` or
+/// `folio check --report overrides` is an error for that command, which
+/// suggests `--compiler current` ([`Feature`]).
 ///
 /// It runs before the arguments are parsed and reads only `--root`,
 /// `--compiler` and `--color` from them, and only `project.compiler` from
@@ -231,8 +232,9 @@ fn dispatch_to_pin(
         files.insert(World::MANIFEST, MANIFEST, manifest.to_owned());
         print(&files, &[unfixed(pin.span, &pin.v, &floor)], color);
     }
-    let watch = args.first().is_some_and(|command| command == "watch");
-    if watch && let Err(why) = has_watch(&binary) {
+    if let Some(feature) = Feature::of(args)
+        && let Err(why) = feature.probe(&binary)
+    {
         if let Some(why) = why {
             return Some(cannot_run(&binary, &pin.v, &why, color));
         }
@@ -241,14 +243,18 @@ fn dispatch_to_pin(
         let error = Diagnostic::error(
             pin.span,
             format!(
-                "the project pins compiler {}, which has no `folio watch`",
-                pin.v
+                "the project pins compiler {}, which has no `folio {}`",
+                pin.v,
+                feature.name()
             ),
         )
         .with_hint(format!(
-            "`folio watch --compiler current` previews and writes the outputs with Folio {} \
-             instead; they may differ from what Folio {} builds",
+            "`folio {} --compiler current` {} with Folio {} instead; {} may differ from what \
+             Folio {} gives",
+            feature.command(),
+            feature.does(),
             folio::VERSION,
+            feature.differs(),
             pin.v
         ));
         print(&files, &[error], color);
@@ -259,43 +265,142 @@ fn dispatch_to_pin(
     Some(run(command, &binary, &pin.v, color))
 }
 
-/// Whether a compiler binary has `folio watch`: `Ok` when it has, `Err(None)`
-/// when it has not, and `Err(Some(_))` when it cannot be run or does not
-/// answer within ten seconds. Versions before the command either lack it or
-/// parse it with any arguments and reject it as not yet supported, so only
-/// one that has it shows the help of `watch --port 0`.
-fn has_watch(binary: &Path) -> Result<(), Option<std::io::Error>> {
-    let mut child = Command::new(binary)
-        .args(["watch", "--port", "0", "--help"])
-        .env(DISPATCHED, folio::VERSION)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(Some)?;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let why = match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            // Killed by a signal: a crash, not an answer.
-            Ok(Some(status)) if status.code().is_none() => {
-                return Err(Some(std::io::Error::other(format!(
-                    "`folio watch --help` ended with {status}"
-                ))));
+/// A command, or a flag of one, that a pinned version may predate. Versions
+/// before it parse it and reject it as not yet supported, so the pinned
+/// binary is asked first whether it has it, and a version without it is an
+/// error that suggests `--compiler current` (SPEC §2.4).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Feature {
+    /// `folio watch`.
+    Watch,
+    /// `folio query`.
+    Query,
+    /// `folio check --report overrides`.
+    ReportOverrides,
+}
+
+impl Feature {
+    /// The feature that a command line asks for, if it is one a pinned
+    /// version may lack.
+    fn of(args: &[OsString]) -> Option<Self> {
+        match args.first()?.to_str()? {
+            "watch" => Some(Self::Watch),
+            "query" => Some(Self::Query),
+            "check"
+                if args[1..]
+                    .iter()
+                    .take_while(|a| *a != "--")
+                    .any(|a| a == "--report" || a.to_string_lossy().starts_with("--report=")) =>
+            {
+                Some(Self::ReportOverrides)
             }
-            Ok(Some(_)) => return Err(None),
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(10));
-                continue;
+            _ => None,
+        }
+    }
+
+    /// What the error names: `folio query`.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Watch => "watch",
+            Self::Query => "query",
+            Self::ReportOverrides => "check --report overrides",
+        }
+    }
+
+    /// The command the hint names, before `--compiler current`.
+    fn command(self) -> &'static str {
+        match self {
+            Self::Watch => "watch",
+            Self::Query => "query <selector>",
+            Self::ReportOverrides => "check --report overrides",
+        }
+    }
+
+    /// What the command does, in the hint.
+    fn does(self) -> &'static str {
+        match self {
+            Self::Watch => "previews and writes the outputs",
+            Self::Query => "queries the project",
+            Self::ReportOverrides => "checks the project and lists its overrides",
+        }
+    }
+
+    /// What may differ, in the hint.
+    fn differs(self) -> &'static str {
+        match self {
+            Self::Watch => "they",
+            Self::Query => "the numbers",
+            Self::ReportOverrides => "the diagnostics",
+        }
+    }
+
+    /// Whether a compiler binary has the feature: `Ok` when it has,
+    /// `Err(None)` when it has not, and `Err(Some(_))` when it cannot be
+    /// run or does not answer within ten seconds.
+    ///
+    /// A version with `folio watch` or `folio query` shows the help of
+    /// `watch --port 0` or `query x`; one before parses them with any
+    /// arguments and rejects them. The help of `check` cannot tell, since
+    /// versions before `--report overrides` parse the flag, so the check is
+    /// run on a directory that does not exist: a version without it
+    /// rejects the flag as not yet supported (status 2) before it looks for
+    /// the project, and one with it fails to find the project (status 1).
+    fn probe(self, binary: &Path) -> Result<(), Option<std::io::Error>> {
+        let missing;
+        let args: Vec<&std::ffi::OsStr> = match self {
+            Self::Watch => ["watch", "--port", "0", "--help"]
+                .map(|a| a.as_ref())
+                .to_vec(),
+            Self::Query => ["query", "x", "--help"].map(|a| a.as_ref()).to_vec(),
+            Self::ReportOverrides => {
+                missing = std::env::temp_dir().join(format!(
+                    "folio-probe-{}-missing/nowhere",
+                    std::process::id()
+                ));
+                vec![
+                    "check".as_ref(),
+                    "--report".as_ref(),
+                    "overrides".as_ref(),
+                    "--root".as_ref(),
+                    missing.as_os_str(),
+                ]
             }
-            Ok(None) => {
-                std::io::Error::other("it did not answer `folio watch --help` within ten seconds")
-            }
-            Err(error) => error,
         };
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(Some(why));
+        let has = |status: std::process::ExitStatus| match self {
+            Self::Watch | Self::Query => status.success(),
+            Self::ReportOverrides => status.code() != Some(i32::from(USAGE)),
+        };
+        let mut child = Command::new(binary)
+            .args(&args)
+            .env(DISPATCHED, folio::VERSION)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(Some)?;
+        let asked = format!("`folio {}`", self.name());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let why = match child.try_wait() {
+                // Killed by a signal: a crash, not an answer.
+                Ok(Some(status)) if status.code().is_none() => std::io::Error::other(format!(
+                    "asked whether it has {asked}, it ended with {status}"
+                )),
+                Ok(Some(status)) if has(status) => return Ok(()),
+                Ok(Some(_)) => return Err(None),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Ok(None) => std::io::Error::other(format!(
+                    "it did not answer whether it has {asked} within ten seconds"
+                )),
+                Err(error) => error,
+            };
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Some(why));
+        }
     }
 }
 

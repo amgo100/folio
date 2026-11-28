@@ -875,3 +875,75 @@ fn watches_with_this_version_when_asked() {
     let text = stderr(&output);
     assert!(text.contains("not the pinned 78.0.0"), "{text}");
 }
+
+/// A compiler with `folio query` and `folio check --report overrides`: it
+/// shows the help of `query x --help`, fails to find the project of a check
+/// as one that has the flag does, and otherwise records how it was run as
+/// [`FAKE_COMPILER`] does.
+const FAKE_QUERIER: &[u8] = b"#!/bin/sh\n\
+    if [ \"$1 $3\" = 'query --help' ]; then exit 0; fi\n\
+    if [ \"$1 $2 $4\" = 'check --report --root' ]; then exit 1; fi\n\
+    printf '%s\\n' \"$FOLIO_DISPATCHED_BY\" \"$@\" > \"$FOLIO_FAKE_LOG\"\nexit 7\n";
+
+/// A compiler from before both: it rejects `query` and `check --report`
+/// as not yet supported, with status 2.
+const FAKE_OLD: &[u8] = b"#!/bin/sh\n\
+    case \"$1 $2\" in query*|'check --report') exit 2;; esac\n\
+    printf '%s\\n' \"$FOLIO_DISPATCHED_BY\" \"$@\" > \"$FOLIO_FAKE_LOG\"\nexit 7\n";
+
+#[cfg(unix)]
+#[test]
+fn queries_and_reports_with_the_pinned_version_only_if_it_can() {
+    let channel = FakeChannel::new("0.0.0");
+    channel.release("77.0.0", FAKE_QUERIER);
+    channel.release("76.0.0", FAKE_OLD);
+    let cache = tempfile::tempdir().unwrap();
+    let toolchains = Toolchains::new(cache.path().join("toolchains"));
+    install(&channel, "77.0.0", &toolchains).unwrap();
+    install(&channel, "76.0.0", &toolchains).unwrap();
+
+    // A version that has them runs them, with the same arguments.
+    let dir = project("77.0.0", "");
+    for args in [
+        &["query", "question", "--variant", "exam"][..],
+        &["check", "--report", "overrides"][..],
+    ] {
+        let output = folio(dir.path(), cache.path(), args);
+        assert_eq!(output.status.code(), Some(7), "{}", stderr(&output));
+        let log = fs::read_to_string(dir.path().join("fake.log")).unwrap();
+        let mut expected = format!("{}\n", folio::VERSION);
+        for arg in args {
+            expected.push_str(arg);
+            expected.push('\n');
+        }
+        assert_eq!(log, expected);
+        fs::remove_file(dir.path().join("fake.log")).unwrap();
+    }
+
+    // One from before them is not run, and the error names the pin and how
+    // to run the command with this version.
+    let dir = project("76.0.0", "");
+    for (args, name) in [
+        (&["query", "question"][..], "`folio query`"),
+        (
+            &["check", "--report", "overrides"][..],
+            "`folio check --report overrides`",
+        ),
+    ] {
+        let output = folio(dir.path(), cache.path(), args);
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        let text = stderr(&output);
+        assert!(
+            text.contains(&format!(
+                "the project pins compiler 76.0.0, which has no {name}"
+            )),
+            "{text}"
+        );
+        assert!(text.contains("--compiler current`"), "{text}");
+        assert!(text.contains("folio.toml:4"), "{text}");
+        assert!(!dir.path().join("fake.log").exists());
+    }
+    // A plain check is still handed over.
+    let output = folio(dir.path(), cache.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(7), "{}", stderr(&output));
+}
