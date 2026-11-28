@@ -494,3 +494,21 @@ fn scoped_universal_fields_of_styled() {
         "{found:?}"
     );
 }
+
+/// Each selector of an id rule is listed with its own text: one with an
+/// unknown name (a warning; the rule matches nothing) and the one after it.
+#[test]
+fn each_selector_has_its_own_text() {
+    let sheet = "#{fig:a} > nosuch, #{fig:a} > caption { indent: 0pt; }\n";
+    let world = world(
+        "#figure[][A] <fig:a>\n",
+        &[("styles/overrides.fsty", sheet)],
+    );
+    let subjects: Vec<String> = folio::overrides(&world, builds())
+        .unwrap()
+        .iter()
+        .filter(|o| o.form == OverrideForm::IdRule)
+        .map(|o| o.subject.to_string())
+        .collect();
+    assert_eq!(subjects, ["#{fig:a} > nosuch", "#{fig:a} > caption"]);
+}

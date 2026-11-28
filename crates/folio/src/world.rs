@@ -437,15 +437,20 @@ impl World {
     }
 
     /// Forces a formatting mode for this world's builds, as `folio build
-    /// --strict` does (SPEC §5.5): it replaces the manifest's
-    /// `formatting.mode`, with no source location, until the manifest is
-    /// set again.
-    pub fn set_formatting_mode(&mut self, mode: FormattingMode) {
-        if self.manifest().formatting.mode.v == mode {
+    /// --strict` does, and whether strict mode's violations are only listed,
+    /// as warnings, as `--strict=report` does (SPEC §5.5). It replaces the
+    /// manifest's `formatting.mode`, with no source location, until the
+    /// manifest is set again.
+    pub fn set_formatting_mode(&mut self, mode: FormattingMode, report: bool) {
+        let formatting = &self.manifest().formatting;
+        if formatting.mode.v == mode && formatting.report == report {
             return;
         }
         let mut manifest = self.manifest().clone();
-        manifest.formatting.mode = Spanned::detached(mode);
+        if manifest.formatting.mode.v != mode {
+            manifest.formatting.mode = Spanned::detached(mode);
+        }
+        manifest.formatting.report = report;
         self.project
             .set_manifest(&mut self.db)
             .with_durability(Durability::MEDIUM)

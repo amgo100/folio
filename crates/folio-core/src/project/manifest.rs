@@ -132,6 +132,10 @@ pub struct Formatting {
     /// Whether a strict project may use components and packages that rely
     /// on local overrides. False when not given.
     pub allow_local_packages: Spanned<bool>,
+    /// Whether strict mode's violations are listed as warnings rather than
+    /// errors, in any mode: `folio build --strict=report` (SPEC §5.5).
+    /// `folio.toml` cannot ask for it; it is false when parsed.
+    pub report: bool,
 }
 
 impl Default for Formatting {
@@ -142,6 +146,7 @@ impl Default for Formatting {
             overrides_sheet: None,
             allow_overrides_sheet: Spanned::detached(true),
             allow_local_packages: Spanned::detached(false),
+            report: false,
         }
     }
 }
@@ -153,9 +158,6 @@ pub enum FormattingMode {
     Local,
     /// Stylesheets are the only source of formatting.
     Strict,
-    /// Strict mode's violations are reported as warnings, not errors:
-    /// `folio build --strict=report`. `folio.toml` cannot ask for it.
-    Report,
 }
 
 /// `[output]`: where outputs are written (SPEC §6.4).

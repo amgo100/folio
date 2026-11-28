@@ -27,7 +27,7 @@ use folio_component::{
 use folio_syntax::ast::{self, AstNode, BinOp, Expr};
 use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 
-use crate::db::{Build, Db, Project, SourceFile, build_files, component_host};
+use crate::db::{Build, Db, Project, SourceFile, build_files, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::model::document;
@@ -459,16 +459,19 @@ pub const STRICT_MODE: &str = "strict-mode";
 /// says how something looks rather than what it is (SPEC §5.5).
 pub const PRESENTATIONAL_CLASS: &str = "presentational-class";
 
-/// Reports the violations of strict mode in a build, when the project is
-/// strict: errors, or warnings under [`FormattingMode::Report`].
+/// Reports the violations of strict mode in a build: errors when the
+/// project is strict, or warnings in any mode when they are only listed
+/// (`folio build --strict=report`, [`crate::project::Formatting::report`]).
 fn check_strict(db: &dyn Db, build: Build<'_>) {
     let project = build.project(db);
     let manifest = project.manifest(db);
     let formatting = &manifest.formatting;
-    let severity = match formatting.mode.v {
-        FormattingMode::Local => return,
-        FormattingMode::Strict => diag::Severity::Error,
-        FormattingMode::Report => diag::Severity::Warning,
+    let severity = if formatting.report {
+        diag::Severity::Warning
+    } else if formatting.mode.v == FormattingMode::Strict {
+        diag::Severity::Error
+    } else {
+        return;
     };
     let sheet = formatting.overrides_sheet.is_some() && formatting.allow_overrides_sheet.v;
     for &file in build_files(db, build) {
@@ -490,6 +493,16 @@ fn check_strict(db: &dyn Db, build: Build<'_>) {
                 }
             }
             _ => {}
+        }
+    }
+    // The overrides sheet is read by the cascade, not among the build's
+    // files; its class selectors are linted too.
+    if let Some(sheet) = &formatting.overrides_sheet
+        && let Some(file) = source_file(db, project, sheet.v.clone())
+        && !build_files(db, build).contains(&file)
+    {
+        for (span, name) in content_classes(db, file) {
+            diag::report(db, presentational(*span, name));
         }
     }
     if !formatting.allow_overrides_sheet.v {
@@ -517,12 +530,17 @@ fn check_strict(db: &dyn Db, build: Build<'_>) {
 /// Whether a file is strict: every file when `strict-paths` is empty, or
 /// one that a pattern matches.
 fn in_strict_paths(patterns: &[Spanned<PathPattern>], path: &str) -> bool {
-    patterns.is_empty() || patterns.iter().any(|p| glob(p.v.as_str(), path))
+    patterns.is_empty()
+        || patterns.iter().any(|p| {
+            // A pattern that names a directory names what is in it.
+            glob(p.v.as_str(), path) || glob(&format!("{}/**", p.v.as_str()), path)
+        })
 }
 
 /// Whether a glob pattern matches a project path: `**` matches any number
 /// of segments, `*` any characters within a segment, `?` one character,
-/// and `[...]` one of a set (`[!...]` one not in it, `a-z` a range).
+/// and `[...]` one of a set (`[!...]` one not in it, `a-z` a range; a `]`
+/// first in the set is one of it).
 fn glob(pattern: &str, path: &str) -> bool {
     let pattern: Vec<&str> = pattern.split('/').collect();
     let path: Vec<&str> = path.split('/').collect();
@@ -550,7 +568,17 @@ fn glob_segment(pattern: &[char], text: &[char]) -> bool {
         Some(('*', rest)) => (0..=text.len()).any(|i| glob_segment(rest, &text[i..])),
         Some(('?', rest)) => !text.is_empty() && glob_segment(rest, &text[1..]),
         Some(('[', rest)) => {
-            let Some(end) = rest.iter().position(|&c| c == ']') else {
+            // A `]` right after `[` or `[!` is a member, not the end.
+            let skip = match rest {
+                ['!', ']', ..] => 2,
+                [']', ..] | ['!', ..] => 1,
+                _ => 0,
+            };
+            let Some(end) = rest[skip..]
+                .iter()
+                .position(|&c| c == ']')
+                .map(|i| i + skip)
+            else {
                 return text.first() == Some(&'[') && glob_segment(rest, &text[1..]);
             };
             let Some(&c) = text.first() else {
@@ -732,10 +760,23 @@ fn content_classes(db: &dyn Db, file: SourceFile) -> EcoVec<(Span, EcoString)> {
             SyntaxKind::Named => {
                 if let Some(named) = node.cast::<ast::Named<'_>>()
                     && named.name().get() == "class"
-                    && let Expr::Str(text) = named.expr()
                 {
-                    for name in text.get().split_whitespace() {
-                        out.push((named.expr().to_untyped().span(), name.into()));
+                    // A string of names, or an array of them.
+                    let strings: Vec<ast::Str<'_>> = match named.expr() {
+                        Expr::Str(text) => vec![text],
+                        Expr::Array(array) => array
+                            .items()
+                            .filter_map(|item| match item {
+                                ast::ArrayItem::Pos(Expr::Str(text)) => Some(text),
+                                _ => None,
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    for text in strings {
+                        for name in text.get().split_whitespace() {
+                            out.push((text.to_untyped().span(), name.into()));
+                        }
                     }
                 }
             }
@@ -798,6 +839,11 @@ const PRESENTATIONAL: &[&str] = &[
 /// Whether a class name says how something looks: it is, or has as a part
 /// between hyphens or underscores, a word such as `red` or `bold`.
 fn is_presentational(name: &str) -> bool {
+    // Names of what text is, though their parts are words of looks.
+    const TERMS: &[&str] = &["small-caps", "white-space"];
+    if TERMS.contains(&name.to_ascii_lowercase().as_str()) {
+        return false;
+    }
     name.split(['-', '_'])
         .any(|part| PRESENTATIONAL.contains(&part.to_ascii_lowercase().as_str()))
 }
@@ -809,4 +855,44 @@ fn presentational(span: Span, name: &str) -> Diagnostic {
     )
     .with_code(PRESENTATIONAL_CLASS)
     .with_hint("name the class after what the content is, such as `warning` or `key-term`")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn globs() {
+        for (pattern, path, matches) in [
+            ("questions/**", "questions/q1.fol", true),
+            ("questions/**", "questions/a/b.fol", true),
+            ("questions/**", "main.fol", false),
+            ("questions/*.fol", "questions/q1.fol", true),
+            ("questions/*.fol", "questions/a/q1.fol", false),
+            ("q?.fol", "q1.fol", true),
+            ("q?.fol", "q12.fol", false),
+            ("q[0-9].fol", "q7.fol", true),
+            ("q[!0-9].fol", "q7.fol", false),
+            ("[]a]*.fol", "]x.fol", true),
+            ("[!]a]*.fol", "]x.fol", false),
+            ("[!]a]*.fol", "b.fol", true),
+        ] {
+            assert_eq!(glob(pattern, path), matches, "{pattern} {path}");
+        }
+    }
+
+    #[test]
+    fn presentational_names() {
+        for (name, presentational) in [
+            ("red", true),
+            ("big-text", true),
+            ("text_Bold", true),
+            ("warning", false),
+            ("key-term", false),
+            ("small-caps", false),
+            ("white-space", false),
+        ] {
+            assert_eq!(is_presentational(name), presentational, "{name}");
+        }
+    }
 }

@@ -179,11 +179,11 @@ impl BuildArgs {
 
 impl BuildArgs {
     /// The formatting mode `--strict` forces, if it is given.
-    fn strict_mode(&self) -> Option<folio::FormattingMode> {
+    fn strict_mode(&self) -> Option<build::Strict> {
         match &self.strict {
             None => None,
-            Some(None) => Some(folio::FormattingMode::Strict),
-            Some(Some(_)) => Some(folio::FormattingMode::Report),
+            Some(None) => Some(build::Strict::Enforce),
+            Some(Some(_)) => Some(build::Strict::Report),
         }
     }
 }
@@ -379,11 +379,11 @@ mod tests {
         assert_eq!(parse(&["--strict"]).unwrap().later(), None);
         assert_eq!(
             parse(&["--strict"]).unwrap().strict_mode(),
-            Some(folio::FormattingMode::Strict)
+            Some(build::Strict::Enforce)
         );
         assert_eq!(
             parse(&["--strict=report"]).unwrap().strict_mode(),
-            Some(folio::FormattingMode::Report)
+            Some(build::Strict::Report)
         );
         assert_eq!(parse(&[]).unwrap().strict_mode(), None);
         assert!(parse(&["--strict=lax"]).is_err());

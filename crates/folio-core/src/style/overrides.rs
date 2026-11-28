@@ -7,7 +7,7 @@
 //! Each override is listed once, at the span it was written at, however
 //! many instances a loop or a function call made from it.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, LAYOUT_HINTS, QualifiedName, UNIVERSAL_FIELDS};
@@ -123,9 +123,13 @@ pub struct Override {
 pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
     let mut out = Collector::default();
     let cascade = cascade(db, build);
-    // How many rules of each span and label are listed already.
-    let mut seen: HashMap<(Span, EcoString), usize> = HashMap::new();
-    for rule in &cascade.rules {
+    // The rules of the overrides sheet with a step, too: each selector of
+    // a rule is a rule of its own.
+    let rules = cascade
+        .rules
+        .iter()
+        .chain(cascade.step_rules.iter().map(|step| &step.rule));
+    for rule in rules {
         if rule.priority.origin != Origin::Overrides {
             continue;
         }
@@ -144,12 +148,7 @@ pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
             .iter()
             .map(|decl| cascade.properties.get(decl.prop).name.to_string().into())
             .collect();
-        // A rule with a selector list is a rule per selector, at one span:
-        // each is listed, the n-th of a label with the n-th selector that
-        // names it.
-        let nth = seen.entry((rule.span, label.clone())).or_default();
-        let (subject, scope) = id_rule_text(db, build, rule.span, &label, *nth);
-        *nth += 1;
+        let (subject, scope) = id_rule_text(db, build, rule.selector_span, &label);
         out.push(Override {
             form: OverrideForm::IdRule,
             span: rule.span,
@@ -282,21 +281,18 @@ impl Collector {
     }
 }
 
-/// An id rule as written: the `nth` selector of the rule at `span` that
-/// names `label`, or `#{label}` when it cannot be found, and the scopes of
-/// the `@variant` and `@target` blocks around the rule (`variant
-/// markscheme`), if any. Selectors with syntax errors are skipped, as the
-/// cascade skips them.
+/// An id rule as written: its selector, at `selector` (or `#{label}` when
+/// it cannot be found), and the scopes of the `@variant` and `@target`
+/// blocks around it (`variant markscheme`), if any.
 fn id_rule_text(
     db: &dyn Db,
     build: Build<'_>,
-    span: Span,
+    selector: Span,
     label: &str,
-    nth: usize,
 ) -> (EcoString, Option<EcoString>) {
     let fallback = || eco_format!("#{{{label}}}");
     let project = build.project(db);
-    let Some(source) = span.id().and_then(|id| {
+    let Some(source) = selector.id().and_then(|id| {
         project
             .sources(db)
             .values()
@@ -305,7 +301,7 @@ fn id_rule_text(
     }) else {
         return (fallback(), None);
     };
-    let Some(node) = source.find(span) else {
+    let Some(node) = source.find(selector) else {
         return (fallback(), None);
     };
     // The blocks around the rule, outermost first.
@@ -322,23 +318,7 @@ fn id_rule_text(
     }
     scopes.reverse();
     let scope = (!scopes.is_empty()).then(|| scopes.join(" ").into());
-    let text = node
-        .get()
-        .children()
-        .find(|c| c.kind() == SyntaxKind::SelectorList)
-        .and_then(|selectors| {
-            selectors
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::Selector && !c.diagnosis().errors)
-                .map(|c| c.full_text())
-                .filter(|text| {
-                    let bare: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-                    bare.contains(&*eco_format!("#{{{label}}}"))
-                })
-                .nth(nth)
-        })
-        .unwrap_or_else(fallback);
-    (text, scope)
+    (node.get().full_text(), scope)
 }
 
 /// Adds a field to the group of its scope.

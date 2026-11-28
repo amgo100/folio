@@ -183,7 +183,7 @@ fn a_forced_mode_and_the_report_mode() {
     assert_eq!(folio::strict_mode(&world), FormattingMode::Local);
     assert!(coded(&world).is_empty());
 
-    world.set_formatting_mode(FormattingMode::Strict);
+    world.set_formatting_mode(FormattingMode::Strict, false);
     assert_eq!(folio::strict_mode(&world), FormattingMode::Strict);
     let found = coded(&world);
     assert_eq!(found.len(), 4);
@@ -191,12 +191,29 @@ fn a_forced_mode_and_the_report_mode() {
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(compiled.has_errors());
 
-    world.set_formatting_mode(FormattingMode::Report);
+    // `--strict=report` on a local project: the project's own mode, with
+    // the violations listed.
+    world.set_formatting_mode(FormattingMode::Local, true);
+    assert_eq!(folio::strict_mode(&world), FormattingMode::Local);
+    assert!(folio::strict_report(&world));
     let found = coded(&world);
     assert_eq!(found.len(), 4);
     assert!(found.iter().all(|(s, ..)| *s == Severity::Warning));
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+}
+
+/// `--strict=report` on a strict project keeps it strict: only the
+/// violations of formatting become warnings, and what strict mode makes an
+/// error elsewhere stays one.
+#[test]
+fn report_mode_keeps_a_strict_project_strict() {
+    let mut world = world(Some("strict"), true, "", &[("main.fol", CONTENT_OVERRIDES)]);
+    world.set_formatting_mode(FormattingMode::Strict, true);
+    assert_eq!(folio::strict_mode(&world), FormattingMode::Strict);
+    let found = coded(&world);
+    assert_eq!(found.len(), 4);
+    assert!(found.iter().all(|(s, ..)| *s == Severity::Warning));
 }
 
 /// Only calls of elements are checked: a function's named arguments are
@@ -289,4 +306,53 @@ fn sizing_hints_are_allowed() {
             .count();
         assert_eq!(hints, 3);
     }
+}
+
+/// A pattern that names a directory makes what is in it strict.
+#[test]
+fn a_directory_pattern() {
+    let world = world(
+        Some("strict"),
+        true,
+        "strict-paths = [\"questions\"]\n",
+        &[
+            ("main.fol", "#include \"questions/q1.fol\"\n"),
+            ("questions/q1.fol", "#figure(placement: top)[]\n"),
+        ],
+    );
+    assert_eq!(coded(&world).len(), 1, "{:?}", coded(&world));
+}
+
+/// The overrides sheet's class selectors, arrays of classes in content,
+/// and step id rules in the overrides sheet are checked too.
+#[test]
+fn the_overrides_sheet_and_class_arrays() {
+    let world = world(
+        Some("strict"),
+        false,
+        "",
+        &[
+            (
+                "main.fol",
+                "#figure(class: (\"blue\", \"wide\"))[][A] <fig:a>\n",
+            ),
+            (
+                "styles/overrides.fsty",
+                ".red { space-after: 1pt; }\n#{fig:a}:step(2) { space-after: 2pt; }\n",
+            ),
+        ],
+    );
+    let mut found: Vec<String> = coded(&world)
+        .into_iter()
+        .map(|(_, c, m)| format!("{c}: {m}"))
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "presentational-class: the class name `blue` says how something looks, not what it is",
+            "presentational-class: the class name `red` says how something looks, not what it is",
+            "strict-mode: an id rule in the overrides sheet is a local override, which strict mode does not allow here (`allow-overrides-sheet = false`)",
+        ]
+    );
 }

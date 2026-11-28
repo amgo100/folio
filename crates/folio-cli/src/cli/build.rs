@@ -32,9 +32,19 @@ pub(super) enum Mode {
     Check,
 }
 
+/// What `folio build --strict` asks for (SPEC §5.5).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(crate) enum Strict {
+    /// `--strict`: strict mode for this build.
+    Enforce,
+    /// `--strict=report`: strict mode's violations listed as warnings, in
+    /// the project's own mode.
+    Report,
+}
+
 /// Runs `folio build`, in the formatting mode `strict` forces, if any
 /// (`--strict`, `--strict=report`; SPEC §5.5).
-pub(crate) fn build(args: &ProjectArgs, strict: Option<FormattingMode>) -> ExitCode {
+pub(crate) fn build(args: &ProjectArgs, strict: Option<Strict>) -> ExitCode {
     let mut report = Report::new(args);
     let status = run(
         args,
@@ -92,7 +102,7 @@ fn run(
     layout: LayoutDiagnostics,
     report: &mut Report,
     then: Option<Then<'_>>,
-    strict: Option<FormattingMode>,
+    strict: Option<Strict>,
 ) -> ExitCode {
     let mut fail = |message: String| {
         report.diagnostics(&TextFiles::new(), &[error(message)]);
@@ -151,8 +161,13 @@ fn run(
     if let Some(today) = args.today {
         world.set_today(Some(today));
     }
-    if let Some(mode) = strict {
-        world.set_formatting_mode(mode);
+    match strict {
+        Some(Strict::Enforce) => world.set_formatting_mode(FormattingMode::Strict, false),
+        Some(Strict::Report) => {
+            let mode = world.manifest().formatting.mode.v;
+            world.set_formatting_mode(mode, true);
+        }
+        None => {}
     }
 
     let chosen = builds.clone();

@@ -1270,9 +1270,16 @@ pub use folio_core::lint::{PRESENTATIONAL_CLASS, STRICT_MODE};
 
 /// The formatting mode of the world's builds: the manifest's
 /// `formatting.mode`, or the mode [`World::set_formatting_mode`] forced, as
-/// `folio build --strict` does. Strict mode and its report mode are the one
-/// source of truth for what strict builds do, such as checking content for
-/// local overrides and leaks.
+/// `folio build --strict` does. It is the one source of truth for what
+/// strict builds do, such as checking content for local overrides and
+/// leaks. `--strict=report` leaves it as it is and only lists the
+/// violations ([`strict_report`]).
 pub fn strict_mode(world: &World) -> FormattingMode {
     world.manifest().formatting.mode.v
+}
+
+/// Whether strict mode's violations are listed as warnings, whatever the
+/// mode: `folio build --strict=report` (SPEC §5.5).
+pub fn strict_report(world: &World) -> bool {
+    world.manifest().formatting.report
 }
