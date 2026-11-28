@@ -897,4 +897,47 @@ mod tests {
         assert_eq!(script_runs("1, 2").collect::<Vec<_>>(), vec![0..4]);
         assert_eq!(script_runs("").count(), 0);
     }
+
+    /// Bundled faces, in the order the files give them.
+    fn bundled_fonts() -> Fonts {
+        let faces = folio_fonts::bundled()
+            .iter()
+            .flat_map(|file| file.faces().expect("bundled fonts parse").to_vec())
+            .map(|font| Face {
+                origin: FontOrigin::Bundled("test".into()),
+                family: "test".into(),
+                postscript_name: "test".into(),
+                pin: Pin::Bundled,
+                source: Source::Loaded(font),
+            })
+            .collect();
+        Fonts {
+            faces,
+            ..Fonts::default()
+        }
+    }
+
+    #[test]
+    fn cached_runs_are_resolved_runs() {
+        let fonts = bundled_fonts();
+        let count = fonts.faces().len();
+        assert!(count >= 3, "{count} bundled faces");
+        let cache = RunCache::default();
+        let text = "Abc, αβγ. Def ∫ 中文 \u{10FFFD}";
+        // A chain in another order, then the first again, from the cache.
+        let chains: [&[usize]; 3] = [&[0, 1, 2], &[2, 0, 1], &[0, 1, 2]];
+        for chain in chains {
+            assert_eq!(
+                fonts.resolve_cached(&cache, chain, text),
+                fonts.resolve(chain, text),
+                "{chain:?}"
+            );
+        }
+        assert_eq!(cache.len(), 2);
+        // Runs not asked for in 32 ticks are forgotten.
+        for _ in 0..40 {
+            cache.tick();
+        }
+        assert!(cache.is_empty());
+    }
 }

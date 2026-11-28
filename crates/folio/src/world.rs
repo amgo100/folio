@@ -461,6 +461,8 @@ impl World {
                 .set_fonts(&mut self.db)
                 .with_durability(Durability::MEDIUM)
                 .to(fonts);
+            // Runs keyed by the old faces would only hold their files.
+            self.db.font_runs = Arc::default();
         }
     }
 
@@ -506,6 +508,7 @@ impl World {
             // No other handle is left, and every query that read a face
             // re-runs.
             self.db.system_faces = Arc::default();
+            self.db.font_runs = Arc::default();
         }
     }
 

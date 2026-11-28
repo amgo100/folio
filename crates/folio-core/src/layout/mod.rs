@@ -506,8 +506,9 @@ use self::master::length;
 
 /// The id of a built-in property, as [`Properties::builtin`] finds it, from
 /// a table made once. Every registry registers the built-in properties
-/// first and in one order, so their ids are the same in all of them (debug
-/// builds check this on every call). Layout, the text stage and font
+/// first and in one order, so their ids are the same in all of them; an id
+/// whose property in `props` has another name is looked up in `props`
+/// instead. Layout, the text stage and font
 /// selection look built-in properties up by name for every block, paragraph
 /// and segment, some 500,000 times per edit of the reference document, and
 /// a hash of the name costs less than the registry's search (#409).
@@ -519,12 +520,16 @@ pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
             .map(|(id, property)| (property.name.to_string(), id))
             .collect()
     });
-    let id = IDS
-        .get(name)
-        .copied()
-        .unwrap_or_else(|| props.builtin(name));
-    debug_assert_eq!(id, props.builtin(name), "built-in property `{name}`");
-    id
+    // Every registry holds every built-in property, so `id` is in range.
+    match IDS.get(name) {
+        Some(&id) if is_named(props.get(id), name) => id,
+        _ => props.builtin(name),
+    }
+}
+
+/// Whether a property is the built-in one of a name.
+fn is_named(property: &crate::style::Property, name: &str) -> bool {
+    property.name.namespace.is_none() && property.name.name.as_str() == name
 }
 
 /// The codes of the layout diagnostics (SPEC §7.9,
