@@ -243,7 +243,7 @@ impl Lockfile {
                 let _ = writeln!(
                     out,
                     "{} = {}",
-                    binding.name.v.as_str(),
+                    quote(binding.name.v.as_str()),
                     quote(binding.component.v.as_str())
                 );
             }

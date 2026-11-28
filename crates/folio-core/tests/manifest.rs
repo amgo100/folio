@@ -954,7 +954,7 @@ fn writes_the_lockfile_canonically() {
         "{written}"
     );
     assert!(
-        written.find("circuit = ").unwrap() < written.find("question = ").unwrap(),
+        written.find("\"circuit\" = ").unwrap() < written.find("\"question\" = ").unwrap(),
         "{written}"
     );
     let again = Lockfile::parse(&written, file()).unwrap();
