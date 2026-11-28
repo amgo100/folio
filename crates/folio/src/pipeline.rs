@@ -333,7 +333,8 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             diag::report(
                 db,
                 Diagnostic::warning(at, "text in this SVG image cannot be drawn").with_hint(
-                    "the project pins no font that can set it; colour fonts are left out",
+                    "the project pins no font that can set it: colour fonts are left out, and so are \
+                     fonts that cannot be read",
                 ),
             );
             continue;

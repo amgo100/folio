@@ -34,7 +34,13 @@ pub struct SvgFonts {
     /// The names of the faces, as the caller gave them.
     names: Vec<EcoString>,
     /// The database of the faces, once built.
-    db: Arc<OnceLock<Arc<fontdb::Database>>>,
+    db: Arc<OnceLock<Built>>,
+}
+
+/// The font database of a set of faces, and the faces it could read.
+struct Built {
+    db: Arc<fontdb::Database>,
+    loaded: Vec<Font>,
 }
 
 impl SvgFonts {
@@ -64,7 +70,7 @@ impl SvgFonts {
     /// Whether it has no faces that could be read, so that no text can be
     /// drawn.
     pub fn is_empty(&self) -> bool {
-        self.faces.is_empty() || self.db().len() == 0
+        self.faces.is_empty() || self.built().loaded.is_empty()
     }
 
     /// The font database of the faces, with every generic family set to
@@ -76,17 +82,31 @@ impl SvgFonts {
 
     /// The font database of the faces.
     fn db(&self) -> &Arc<fontdb::Database> {
+        &self.built().db
+    }
+
+    /// The font database of the faces and the faces it could read.
+    fn built(&self) -> &Built {
         self.db.get_or_init(|| {
             let mut db = fontdb::Database::new();
+            let mut others = Vec::new();
+            let mut loaded = Vec::new();
             for font in &self.faces {
                 let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
                 let ids = db.load_font_source(fontdb::Source::Binary(data));
                 // A collection loads every face; only the one given is kept.
-                for id in ids {
-                    if db.face(id).is_some_and(|face| face.index != font.index()) {
-                        db.remove_face(id);
-                    }
+                let (kept, rest): (Vec<_>, Vec<_>) = ids
+                    .into_iter()
+                    .partition(|&id| db.face(id).is_some_and(|face| face.index == font.index()));
+                if !kept.is_empty() {
+                    loaded.push(font.clone());
                 }
+                others.extend(rest);
+            }
+            // Removed only once every face is in, so that no face takes the
+            // place of a removed one and the faces keep their order.
+            for id in others {
+                db.remove_face(id);
             }
             if let Some(family) = &self.family {
                 db.set_serif_family(family.as_str());
@@ -95,7 +115,10 @@ impl SvgFonts {
                 db.set_fantasy_family(family.as_str());
                 db.set_monospace_family(family.as_str());
             }
-            Arc::new(db)
+            Built {
+                db: Arc::new(db),
+                loaded,
+            }
         })
     }
 
@@ -106,9 +129,9 @@ impl SvgFonts {
     /// such text set in the first face, which tells the text `usvg` would
     /// lay out. A character is missing when the drawing lays it out fewer
     /// times than that layout does (its text found no face), or when it
-    /// shows it with a missing glyph and no face has it. Whitespace, control characters and
-    /// characters that are drawn as nothing (Unicode's default ignorable
-    /// code points) are left out.
+    /// shows it with a missing glyph and no face has it. Whitespace,
+    /// control characters and characters that are drawn as nothing
+    /// (Unicode's default ignorable code points) are left out.
     pub fn missing(&self, svg: &[u8]) -> Vec<char> {
         let Some(first) = self.db().faces().next().map(|face| face.id) else {
             return Vec::new();
@@ -147,7 +170,8 @@ impl SvgFonts {
         for &c in &laid.order {
             let count = |glyphs: &Glyphs| glyphs.all.get(&c).copied().unwrap_or(0);
             let lost = count(&shown) < count(&laid)
-                || (shown.notdef.contains(&c) && !self.faces.iter().any(|f| f.has_char(c)));
+                || (shown.notdef.contains(&c)
+                    && !self.built().loaded.iter().any(|f| f.has_char(c)));
             if lost {
                 missing.push(c);
             }
@@ -323,8 +347,8 @@ fn family_list(list: &str, out: &mut Vec<String>) {
 
 /// The characters of a drawing's laid-out glyphs: how many times each is
 /// laid out by some glyph, those shown by a missing glyph, and their order
-/// of first use. Whitespace,
-/// control characters and default ignorable code points are left out.
+/// of first use. Whitespace, control characters and default ignorable code
+/// points are left out.
 #[derive(Debug, Default, Clone)]
 struct Glyphs {
     all: BTreeMap<char, usize>,
@@ -533,6 +557,7 @@ mod tests {
             svg_families(
                 b"<!DOCTYPE svg><svg xmlns='http://www.w3.org/2000/svg'>\
                   <style>@font-face { font-family: W; src: url(w) }\
+                  @font-face { font-family: V; src: url('v}') }\
                   text { font-family: 'D, E' /* x */ ! Important; --my-font-family: Z }</style>\
                   <text font-family=\"'A B', serif\"/>\
                   <g style='fill: red; font-family: C'/>\
