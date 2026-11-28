@@ -376,6 +376,9 @@ impl Server<'_> {
     /// promote` does (SPEC §5.4); a quick fix of strict mode's error there
     /// (SPEC §5.5). Unlike `folio promote`, it does not check that the
     /// output stays the same.
+    // `WorkspaceEdit::changes` is keyed by `Uri`, whose parsed parts are
+    // cached inside it; the key is never changed while in the map.
+    #[allow(clippy::mutable_key_type)]
     fn code_action(&self, request: Request) -> Response {
         let id = request.id.clone();
         let params = match request.extract::<lsp::CodeActionParams>(req::CodeActionRequest::METHOD)
@@ -411,7 +414,7 @@ impl Server<'_> {
             .iter()
             .map(|(path, doc)| (path.clone(), doc.uri.clone()))
             .collect();
-        let uris = convert::Uris {
+        let uris = Uris {
             root: &project.root,
             open: &open,
         };

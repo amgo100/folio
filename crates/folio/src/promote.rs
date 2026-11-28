@@ -717,7 +717,10 @@ fn add_class(edits: &mut Edits, call: &LinkedNode<'_>, name: &str) -> Option<Eco
                 && let ast::Expr::Str(_) = named.expr()
             {
                 // The value's closing quote.
-                let value = arg.children().last().expect("a named argument has a value");
+                let value = arg
+                    .children()
+                    .next_back()
+                    .expect("a named argument has a value");
                 edits.insert(value.range().end - 1, eco_format!(" {name}"));
                 return None;
             }
@@ -944,12 +947,12 @@ pub fn apply(
     Ok(new)
 }
 
-/// What each build shows: the content hashes of its pages, and whether it
-/// has errors.
-fn outcomes(
-    world: &World,
-    builds: &[crate::BuildKey],
-) -> Result<Vec<(Option<Vec<u64>>, bool)>, PromoteError> {
+/// What a build shows: the content hashes of its pages, if it has them,
+/// and whether it has errors.
+type Outcome = (Option<Vec<u64>>, bool);
+
+/// What each build shows.
+fn outcomes(world: &World, builds: &[crate::BuildKey]) -> Result<Vec<Outcome>, PromoteError> {
     builds
         .iter()
         .map(|key| {

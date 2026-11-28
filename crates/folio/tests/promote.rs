@@ -150,13 +150,16 @@ fn golden_promotions() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// Whether an error is the one a case expects.
+type Expect = dyn Fn(&PromoteError) -> bool;
+
 /// What cannot be promoted is refused, and nothing changes.
 #[test]
 fn refusals() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
                     styles = [\"styles/main.fsty\"]\n\n[formatting]\n\
                     overrides-sheet = \"styles/overrides.fsty\"\n";
-    let cases: &[(&str, &str, &dyn Fn(&PromoteError) -> bool)] = &[
+    let cases: &[(&str, &str, &Expect)] = &[
         ("#styled(font-weight: 700)[Bold]\n", "styled", &|e| {
             *e == PromoteError::Styled
         }),
