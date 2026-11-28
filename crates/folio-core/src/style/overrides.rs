@@ -287,8 +287,8 @@ fn selector_text(db: &dyn Db, build: Build<'_>, span: Span, label: &str) -> EcoS
     };
     let Some(source) = project
         .sources(db)
-        .iter()
-        .map(|(_, file)| file.source(db))
+        .values()
+        .map(|file| file.source(db))
         .find(|source| source.id() == id)
     else {
         return fallback();
