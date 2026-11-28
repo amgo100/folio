@@ -226,11 +226,22 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     let navigation = resolution(db, build).map(navigation).unwrap_or_default();
     // Problems without a source of their own concern the document.
     let whole = document_span(db, build, root.span);
-    let svg_fonts = svg_fonts(
-        db,
-        SvgFontsKey::new(db, project, svg_family(db, build).clone()),
-    )
-    .clone();
+    // Only a document with text in an SVG image needs fonts for it.
+    let svg_text = text.paragraphs.iter().any(|paragraph| {
+        paragraph
+            .objects
+            .iter()
+            .any(|object| object.image.as_ref().is_some_and(|image| image.loaded.text))
+    });
+    let svg_fonts = if svg_text {
+        svg_fonts(
+            db,
+            SvgFontsKey::new(db, project, svg_family(db, build).clone()),
+        )
+        .clone()
+    } else {
+        folio_pdf::SvgFonts::none()
+    };
     Some(PdfInput {
         structure,
         info,
