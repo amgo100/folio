@@ -32,6 +32,7 @@
 pub mod diag;
 pub mod loader;
 mod pipeline;
+pub mod query;
 pub mod span_map;
 pub mod toolchain;
 mod world;

@@ -164,7 +164,10 @@ fn project_pin(root: Option<&Path>) -> Result<Version, String> {
 /// version knows still reach it. A pin this version cannot run is reported
 /// by [`check`] once the manifest is parsed.
 pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
-    if !matches!(args.first()?.to_str()?, "build" | "check" | "fmt" | "watch") {
+    if !matches!(
+        args.first()?.to_str()?,
+        "build" | "check" | "fmt" | "query" | "watch"
+    ) {
         return None;
     }
     let mut root = None;

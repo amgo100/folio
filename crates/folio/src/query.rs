@@ -1,0 +1,762 @@
+//! Querying the elements of a build (SPEC §12.1): the elements of a
+//! variant's document that a selector matches, with their fields and
+//! resolved numbers, as `folio query` prints them
+//! (`docs/query-json.md`).
+//!
+//! A query is written in the selector syntax of stylesheets (SPEC §5.1):
+//! element names, qualified (`exam.question`) or not, classes, labels
+//! (`#{q:ball}`), attribute tests (`[marks>=3]`), the pseudo-classes
+//! `:first`, `:last`, `:nth(n)` and `:has(..)`, the descendant, child and
+//! next-sibling combinators, and lists separated by commas. It matches as
+//! a stylesheet rule's selector would, through the same matcher. Attribute
+//! tests compare with literal values only, since a query has no
+//! stylesheet whose tokens an expression could read (decision recorded:
+//! D-74-4 = A): numbers, strings, booleans, `none`, words (read as
+//! strings, as in stylesheets) and lengths in `pt`, `mm`, `cm`, `in` or
+//! `em`, or percentages. Selectors name elements, not parts.
+//!
+//! A query runs on the tree a build shows, after Select (SPEC §6.2), and
+//! reads the numbers that Resolve gave its elements, so a mark scheme's
+//! answers are found in the mark scheme only, and a question in a
+//! numbering group has the group's number.
+
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::{Abs, Em, Name, QualifiedName, Ratio, Scalar};
+use folio_core::eval::{self, Content, Element, Length};
+use folio_core::resolve::Target as ResolveTarget;
+use folio_core::style::{
+    AttrTest, Combinator, Compound, NodeName, NodeView, Position, Pseudo, Selector, Subject,
+};
+use folio_syntax::DiagSpan;
+use folio_syntax::ast::{self, AstNode, StyleItem};
+use serde::Serialize;
+
+use crate::diag::{self, Files, Location};
+use crate::{BuildKey, Diagnostic, Failed, World};
+
+/// A compiled query: the selectors of `folio query <selector>`.
+#[derive(Debug, Clone)]
+pub struct Query {
+    text: EcoString,
+    selectors: Vec<Selector>,
+    /// How many previous siblings a selector looks back through (`+`).
+    prev: usize,
+}
+
+/// Why a query's text is not a query: an error in the command line, not
+/// in the document.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct QueryError {
+    /// What is wrong.
+    pub message: EcoString,
+    /// How to fix it, if there is a hint.
+    pub hint: Option<EcoString>,
+}
+
+impl QueryError {
+    fn new(message: impl Into<EcoString>) -> Self {
+        Self {
+            message: message.into(),
+            hint: None,
+        }
+    }
+
+    fn hint(mut self, hint: impl Into<EcoString>) -> Self {
+        self.hint = Some(hint.into());
+        self
+    }
+}
+
+impl std::fmt::Display for QueryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for QueryError {}
+
+impl Query {
+    /// Compiles a query for the elements of `world`'s project: its
+    /// built-in elements and those of its components.
+    pub fn new(world: &World, text: &str) -> Result<Self, QueryError> {
+        if text.trim().is_empty() {
+            return Err(QueryError::new("the query is empty")
+                .hint("name an element, such as `folio query question`"));
+        }
+        let root = folio_syntax::parse_stylesheet(&format!("{text} {{}}"));
+        let invalid = || {
+            QueryError::new(eco_format!("`{text}` is not a selector"))
+                .hint("write it as a stylesheet rule's selector, such as `exam.question:first`")
+        };
+        if root.diagnosis().errors {
+            return Err(invalid());
+        }
+        let sheet = root.cast::<ast::Stylesheet<'_>>().ok_or_else(invalid)?;
+        let mut items = sheet.items();
+        // One rule, with no declarations: the selector, and the braces
+        // added after it.
+        let (Some(StyleItem::Rule(rule)), None) = (items.next(), items.next()) else {
+            return Err(invalid());
+        };
+        if rule.declarations().next().is_some() {
+            return Err(invalid());
+        }
+        let compiler = Compiler { world };
+        let mut selectors = Vec::new();
+        let mut prev = 0;
+        for selector in rule.selectors().iter() {
+            let mut steps = EcoVec::new();
+            for (combinator, compound) in selector.steps() {
+                if combinator == Some(Combinator::NextSibling) {
+                    prev += 1;
+                }
+                steps.push((combinator, compiler.compound(compound)?));
+            }
+            if steps.is_empty() {
+                return Err(invalid());
+            }
+            selectors.push(Selector { steps });
+        }
+        if selectors.is_empty() {
+            return Err(invalid());
+        }
+        Ok(Self {
+            text: text.trim().into(),
+            selectors,
+            prev,
+        })
+    }
+
+    /// The query's text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Whether the query matches a node, whose view is `chain[0]`, with
+    /// the views of its ancestors after it, nearest first.
+    fn matches(&self, chain: &[&NodeView]) -> bool {
+        self.selectors.iter().any(|s| s.matches(chain))
+    }
+}
+
+/// Compiles the selectors of a query.
+struct Compiler<'a> {
+    world: &'a World,
+}
+
+impl Compiler<'_> {
+    fn host(&self) -> Option<&folio_core::component::ComponentHost> {
+        folio_core::db::component_host(self.world.db(), self.world.project()).as_ref()
+    }
+
+    fn compound(&self, compound: ast::CompoundSelector<'_>) -> Result<Compound, QueryError> {
+        let mut parts: Vec<ast::SimpleSelector<'_>> = compound.parts().collect();
+        let mut out = Compound::default();
+        if let Some(ident) = compound.element() {
+            let text = ident.get();
+            // `exam.question` is a qualified name when `exam` is the
+            // namespace of a component in use (SPEC §5.1).
+            let qualified = match parts.first() {
+                Some(ast::SimpleSelector::Class(class)) if self.is_namespace(text) => {
+                    Some(QualifiedName {
+                        namespace: Name::new(text),
+                        name: Name::new(class.name().get()).ok_or_else(|| {
+                            QueryError::new(eco_format!("`{}` is not a name", class.name().get()))
+                        })?,
+                    })
+                }
+                _ => None,
+            };
+            if qualified.is_some() {
+                parts.remove(0);
+            }
+            out.name = Some(NodeName::Element(self.name(text, qualified)?));
+        }
+        for part in parts {
+            match part {
+                ast::SimpleSelector::Class(class) => out.classes.push(class.name().get().clone()),
+                ast::SimpleSelector::Id(id) => out.label = Some(id.label().into()),
+                ast::SimpleSelector::Attr(attr) => out.attrs.push(self.attr(attr)?),
+                ast::SimpleSelector::Pseudo(pseudo) => out.pseudos.push(self.pseudo(pseudo)?),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether a name is the namespace of a component in use.
+    fn is_namespace(&self, name: &str) -> bool {
+        self.host().is_some_and(|h| {
+            h.components()
+                .any(|c| c.manifest.namespace().as_str() == name)
+        })
+    }
+
+    /// Resolves an element name, as a stylesheet's selector resolves it.
+    fn name(
+        &self,
+        text: &str,
+        qualified: Option<QualifiedName>,
+    ) -> Result<QualifiedName, QueryError> {
+        let unknown = |name: &dyn std::fmt::Display| {
+            QueryError::new(eco_format!("there is no element `{name}`")).hint(
+                "a query names elements, built-in (`heading`) or of a component in use \
+                 (`question`, `exam.question`)",
+            )
+        };
+        if let Some(qualified) = qualified {
+            return match self.host().map(|h| h.element(&qualified)) {
+                Some(Ok(_)) => Ok(qualified),
+                Some(Err(error)) => Err(QueryError::new(eco_format!("{error}"))),
+                None => Err(unknown(&qualified)),
+            };
+        }
+        if text == "page" {
+            return Err(QueryError::new(
+                "pages are not elements, so a query cannot find them",
+            ));
+        }
+        let name = Name::new(text).ok_or_else(|| unknown(&text))?;
+        if folio_core::model::builtin(text).is_some() {
+            return Ok(QualifiedName::unqualified(name));
+        }
+        match self
+            .host()
+            .map(|h| h.element(&QualifiedName::unqualified(name.clone())))
+        {
+            Some(Ok(resolved)) => Ok(QualifiedName::qualified(
+                resolved.component.manifest.namespace(),
+                name,
+            )),
+            Some(Err(error)) if error.reason != folio_core::component::Reason::Unknown => {
+                Err(QueryError::new(eco_format!("{error}"))
+                    .hint("qualify the name with its component's namespace, as `exam.question`"))
+            }
+            _ => Err(unknown(&text)),
+        }
+    }
+
+    fn attr(&self, attr: ast::AttrSelector<'_>) -> Result<AttrTest, QueryError> {
+        let field = attr.field().get().clone();
+        let test = match (attr.op(), attr.value()) {
+            (Some(op), Some(expr)) => Some((op, literal(expr)?)),
+            _ => None,
+        };
+        Ok(AttrTest { field, test })
+    }
+
+    fn pseudo(&self, pseudo: ast::PseudoClass<'_>) -> Result<Pseudo, QueryError> {
+        let name = pseudo.name().get().clone();
+        let position = || match pseudo.position().and_then(|n| u32::try_from(n).ok()) {
+            Some(n) if n >= 1 => Ok(n),
+            _ => Err(QueryError::new(eco_format!("`:{name}(n)` counts from 1"))),
+        };
+        Ok(match name.as_str() {
+            "first" => Pseudo::First,
+            "last" => Pseudo::Last,
+            "nth" => Pseudo::Nth(position()?),
+            "has" => {
+                let inner = pseudo.has().ok_or_else(|| {
+                    QueryError::new("`:has(..)` names a child, such as `:has(answer)`")
+                })?;
+                let inner = self.compound(inner)?;
+                if !inner.pseudos.is_empty() {
+                    return Err(QueryError::new(
+                        "the child in `:has(..)` cannot have pseudo-classes",
+                    ));
+                }
+                Pseudo::Has(Box::new(inner))
+            }
+            "nth-col" => {
+                return Err(QueryError::new(
+                    "`:nth-col(n)` finds table cells, and there are no tables yet",
+                ));
+            }
+            "step" => {
+                return Err(QueryError::new(
+                    "`:step(..)` belongs to slides, which a query does not step through",
+                ));
+            }
+            other => {
+                return Err(
+                    QueryError::new(eco_format!("unknown pseudo-class `:{other}`"))
+                        .hint("a query takes `:first`, `:last`, `:nth(n)` and `:has(..)`"),
+                );
+            }
+        })
+    }
+}
+
+/// The value of an attribute test: a literal (D-74-4).
+fn literal(expr: ast::Expr<'_>) -> Result<eval::Value, QueryError> {
+    let not_literal = || {
+        QueryError::new(eco_format!(
+            "`{}` is not a literal value, which an attribute test in a query compares with",
+            expr.to_untyped().full_text()
+        ))
+        .hint("compare with a number, a string, a boolean, `none`, a word or a length, as `[marks>=3]`")
+    };
+    Ok(match expr {
+        ast::Expr::None(_) => eval::Value::None,
+        ast::Expr::Bool(v) => eval::Value::Bool(v.get()),
+        ast::Expr::Int(v) => eval::Value::Int(v.get()),
+        ast::Expr::Float(v) => eval::Value::Float(Scalar::new(v.get())),
+        ast::Expr::Str(v) => eval::Value::Str(v.get()),
+        // `[difficulty=extension]` compares with a string, as in
+        // stylesheets.
+        ast::Expr::Ident(v) => eval::Value::Str(v.get().clone()),
+        ast::Expr::Numeric(v) => {
+            let (value, unit) = v.get();
+            numeric(value, unit).ok_or_else(not_literal)?
+        }
+        ast::Expr::Unary(unary) if unary.op() == ast::UnOp::Neg => match literal(unary.expr())? {
+            eval::Value::Int(v) => eval::Value::Int(v.checked_neg().ok_or_else(not_literal)?),
+            eval::Value::Float(v) => eval::Value::Float(Scalar::new(-v.get())),
+            eval::Value::Length(Length { abs, em }) => eval::Value::Length(Length {
+                abs: Abs::pt(-abs.to_pt()),
+                em: Em::new(-em.get()),
+            }),
+            eval::Value::Ratio(v) => eval::Value::Ratio(Ratio::new(-v.get())),
+            _ => return Err(not_literal()),
+        },
+        _ => return Err(not_literal()),
+    })
+}
+
+/// A length or a ratio, as the evaluator reads the literal.
+fn numeric(value: f64, unit: ast::Unit) -> Option<eval::Value> {
+    use ast::Unit;
+    Some(match unit {
+        Unit::Pt => eval::Value::Length(Length::abs(Abs::pt(value))),
+        Unit::Mm => eval::Value::Length(Length::abs(Abs::mm(value))),
+        Unit::Cm => eval::Value::Length(Length::abs(Abs::cm(value))),
+        Unit::In => eval::Value::Length(Length::abs(Abs::inches(value))),
+        Unit::Em => eval::Value::Length(Length::em(Em::new(value))),
+        Unit::Percent => eval::Value::Ratio(Ratio::new(value / 100.0)),
+        _ => return None,
+    })
+}
+
+/// An element that a query matched.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Match {
+    /// The element's name, qualified when a component provides it:
+    /// `exam.question`, `heading`.
+    pub element: String,
+    /// Its label, without angle brackets, if it has one.
+    pub label: Option<String>,
+    /// Its classes.
+    pub classes: Vec<String>,
+    /// The number it shows, formatted by its `numbering`, if it has one:
+    /// `"1"`, `"(a)"`.
+    pub number: Option<String>,
+    /// The counter that numbers it, if it is numbered: `exam.question`.
+    pub counter: Option<String>,
+    /// The counter's values for it, as Resolve counted them: `[1, 2]` for
+    /// heading 1.2. A counter that counts within another element starts
+    /// again in each, so part (b) of any question has `[2]`. Empty when it
+    /// is not numbered.
+    pub values: Vec<u64>,
+    /// Its fields other than the body and `class`, as JSON: content as its
+    /// plain text, lengths and other values that JSON has no type for as
+    /// their source text (`"12pt"`).
+    pub fields: serde_json::Map<String, serde_json::Value>,
+    /// The plain text of its body.
+    pub text: String,
+    /// Where it is written; `None` when it comes from no file, such as an
+    /// element a template made.
+    pub location: Option<Location>,
+}
+
+/// What a query found in a build.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Queried {
+    /// The elements matched, in document order; `None` when the document
+    /// could not be styled, as the diagnostics explain.
+    pub matches: Option<Vec<Match>>,
+    /// The problems found on the way to the build's resolved tree: those
+    /// that [`check`](crate::check) reports for the build up to Resolve.
+    pub diagnostics: EcoVec<Diagnostic>,
+}
+
+impl Queried {
+    /// Whether any diagnostic is an error.
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics.iter().any(Diagnostic::is_error)
+    }
+}
+
+/// Runs a query on a build of the world's document: the elements of the
+/// tree the build shows that `query` matches, with the numbers Resolve
+/// gave them. Fails as the stage functions fail ([`Failed`]): when an
+/// edit cancels it, or, in a long-lived world, when a query panics.
+pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Failed> {
+    crate::stage(world, || {
+        let db = world.db();
+        let key = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            build.target,
+            build.variant.clone(),
+            build.version.clone(),
+        );
+        let resolved = folio_core::pipeline::resolve_counters(db, key).as_ref();
+        let mut diagnostics = crate::own(
+            world,
+            key,
+            crate::collect(folio_core::pipeline::resolve_counters::accumulated::<
+                folio_core::diag::Reported,
+            >(db, key)),
+        );
+        match &build.version {
+            Some(version) => diagnostics.extend(crate::version_pairing(
+                world,
+                build.variant.as_ref(),
+                version,
+            )),
+            None => diagnostics.extend(crate::pairing(world, build.variant.as_ref())),
+        }
+        let matches = resolved.and_then(|resolved| {
+            let root = folio_core::pipeline::selected_root(db, key)?;
+            let mut walk = Walk {
+                world,
+                query,
+                resolution: &resolved.resolution,
+                out: Vec::new(),
+            };
+            let view = walk.view(&[Child::Element(root)], 0);
+            walk.visit(Child::Element(root), &mut vec![view]);
+            Some(walk.out)
+        });
+        Queried {
+            matches,
+            diagnostics,
+        }
+    })
+}
+
+/// A node of the tree a selector sees: an element, or a part (a content
+/// field other than the body) with the elements in it.
+#[derive(Copy, Clone)]
+enum Child<'a> {
+    Element(&'a Element),
+    Part(&'a str, &'a Content),
+}
+
+impl<'a> Child<'a> {
+    /// The children of a node: an element's body elements, and a part for
+    /// each of its other content fields, in the order of its fields, as
+    /// the style stage sees them.
+    fn children(self) -> Vec<Child<'a>> {
+        match self {
+            Self::Element(element) => {
+                let mut out = Vec::new();
+                for (key, value) in element.fields.iter() {
+                    let eval::Value::Content(content) = value else {
+                        continue;
+                    };
+                    if key == "body" {
+                        out.extend(elements(content).map(Child::Element));
+                    } else if Name::new(key).is_some() {
+                        out.push(Child::Part(key, content));
+                    }
+                }
+                out
+            }
+            Self::Part(_, content) => elements(content).map(Child::Element).collect(),
+        }
+    }
+
+    /// What selectors see of the node itself.
+    fn subject(self) -> Subject {
+        match self {
+            Self::Element(element) => {
+                let classes = match element.field("class") {
+                    Some(eval::Value::Array(items)) => items
+                        .iter()
+                        .filter_map(|v| match v {
+                            eval::Value::Str(s) => Some(s.clone()),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => EcoVec::new(),
+                };
+                let mut fields: Vec<_> = element
+                    .fields
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.clone(), folio_core::style::Attr::of(v)?)))
+                    .collect();
+                fields.sort_by(|a, b| a.0.cmp(&b.0));
+                Subject {
+                    name: NodeName::Element(element.name.clone()),
+                    classes,
+                    label: element.label.clone(),
+                    fields: fields.into_iter().collect(),
+                }
+            }
+            Self::Part(name, _) => Subject {
+                name: NodeName::Part(Name::new(name).expect("parts are named by identifiers")),
+                classes: EcoVec::new(),
+                label: None,
+                fields: EcoVec::new(),
+            },
+        }
+    }
+}
+
+fn elements(content: &Content) -> impl Iterator<Item = &Element> {
+    content.nodes().iter().filter_map(|node| match node {
+        eval::Node::Element(element) => Some(element),
+        _ => None,
+    })
+}
+
+/// A walk of a build's tree that collects the elements a query matches.
+struct Walk<'a> {
+    world: &'a World,
+    query: &'a Query,
+    resolution: &'a folio_core::resolve::Resolution,
+    out: Vec<Match>,
+}
+
+impl Walk<'_> {
+    /// Visits `node`, whose view is the first of `chain`, which holds the
+    /// views of its ancestors after it, outermost last, and its children.
+    fn visit(&mut self, node: Child<'_>, chain: &mut Vec<NodeView>) {
+        if let Child::Element(element) = node {
+            let views: Vec<&NodeView> = chain.iter().rev().collect();
+            if self.query.matches(&views) {
+                self.out.push(self.matched(element));
+            }
+        }
+        let children = node.children();
+        for i in 0..children.len() {
+            let view = self.view(&children, i);
+            chain.push(view);
+            self.visit(children[i], chain);
+            chain.pop();
+        }
+    }
+
+    /// The view of child `i` of `siblings`: its position and previous
+    /// siblings among the body's elements (SPEC §5.1), and its children.
+    fn view(&self, siblings: &[Child<'_>], i: usize) -> NodeView {
+        let is_element = |c: &Child<'_>| matches!(c, Child::Element(_));
+        let body = match siblings.iter().position(is_element) {
+            Some(start) => {
+                start
+                    ..siblings
+                        .iter()
+                        .rposition(is_element)
+                        .map_or(start, |e| e + 1)
+            }
+            None => 0..0,
+        };
+        let (pos, prev) = if body.contains(&i) {
+            let pos = Position {
+                first: i == body.start,
+                last: i + 1 == body.end,
+                index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
+                column: 0,
+            };
+            let prev = (1..=self.query.prev)
+                .filter_map(|k| i.checked_sub(k).filter(|&j| j >= body.start))
+                .map(|j| NodeView {
+                    subject: siblings[j].subject(),
+                    pos: Position::default(),
+                    prev: EcoVec::new(),
+                    children: EcoVec::new(),
+                })
+                .collect();
+            (pos, prev)
+        } else {
+            (Position::default(), EcoVec::new())
+        };
+        NodeView {
+            subject: siblings[i].subject(),
+            pos,
+            prev,
+            children: siblings[i].children().iter().map(|c| c.subject()).collect(),
+        }
+    }
+
+    fn matched(&self, element: &Element) -> Match {
+        let number = self
+            .resolution
+            .number(ResolveTarget::element(element.location));
+        let classes = match element.field("class") {
+            Some(eval::Value::Array(items)) => items
+                .iter()
+                .filter_map(|v| match v {
+                    eval::Value::Str(s) => Some(s.to_string()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let fields = element
+            .fields
+            .iter()
+            .filter(|(key, _)| !matches!(key.as_str(), "body" | "class"))
+            .map(|(key, value)| (key.to_string(), self.json(value)))
+            .collect();
+        let text = match element.field("body") {
+            Some(eval::Value::Content(content)) => self.text(content),
+            _ => String::new(),
+        };
+        let location = diag::locate(self.world, DiagSpan::from_span(element.span, None)).map(
+            |mut location| {
+                let start = self.world.text_start(location.id);
+                location.bytes = location.bytes.start + start..location.bytes.end + start;
+                location
+            },
+        );
+        Match {
+            element: element.name.to_string(),
+            label: element.label.as_ref().map(|l| l.to_string()),
+            classes,
+            number: number
+                .and_then(|n| n.number.as_ref())
+                .map(|n| n.to_string()),
+            counter: number.map(|n| n.counter.to_string()),
+            values: number.map(|n| n.values.to_vec()).unwrap_or_default(),
+            fields,
+            text,
+            location,
+        }
+    }
+}
+
+impl Walk<'_> {
+    /// A field's value as JSON (see [`Match::fields`]).
+    fn json(&self, value: &eval::Value) -> serde_json::Value {
+        use serde_json::Value as J;
+        match value {
+            eval::Value::None => J::Null,
+            eval::Value::Bool(v) => J::Bool(*v),
+            eval::Value::Int(v) => J::from(*v),
+            eval::Value::Float(v) => {
+                serde_json::Number::from_f64(v.get()).map_or(J::Null, J::Number)
+            }
+            eval::Value::Str(v) | eval::Value::Label(v) => J::String(v.to_string()),
+            eval::Value::Content(content) => J::String(self.text(content)),
+            eval::Value::Array(items) => J::Array(items.iter().map(|v| self.json(v)).collect()),
+            eval::Value::Dict(dict) => J::Object(
+                dict.iter()
+                    .map(|(k, v)| (k.to_string(), self.json(v)))
+                    .collect(),
+            ),
+            other => J::String(other.repr().to_string()),
+        }
+    }
+
+    /// The plain text of content: its text, each formula as it is written
+    /// (`$v = f lambda$`), and the text of the elements in it, with blocks
+    /// apart and every run of whitespace one space.
+    fn text(&self, content: &Content) -> String {
+        let mut out = String::new();
+        self.write_text(content, &mut out);
+        out.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    fn write_text(&self, content: &Content, out: &mut String) {
+        for node in content.nodes() {
+            match node {
+                eval::Node::Text { text, .. } => out.push_str(text),
+                eval::Node::Space(_) | eval::Node::Linebreak(_) | eval::Node::Parbreak(_) => {
+                    out.push(' ');
+                }
+                eval::Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
+                eval::Node::Element(element) => {
+                    let block = element.kind != folio_component::ElementKind::Inline;
+                    if block {
+                        out.push(' ');
+                    }
+                    if element.name.namespace.is_none() && element.name.name.as_str() == "math" {
+                        out.push_str(&self.source_text(element.span));
+                    } else {
+                        for (_, value) in element.fields.iter() {
+                            if let eval::Value::Content(inner) = value {
+                                self.write_text(inner, out);
+                            }
+                        }
+                    }
+                    if block {
+                        out.push(' ');
+                    }
+                }
+                eval::Node::Slot(slot) => self.write_text(&slot.body, out),
+                eval::Node::Rule(_) => {}
+            }
+        }
+    }
+
+    /// The source text a span covers, or nothing when it covers none.
+    fn source_text(&self, span: folio_syntax::Span) -> String {
+        let Some(location) = diag::locate(self.world, DiagSpan::from_span(span, None)) else {
+            return String::new();
+        };
+        Files::source(self.world, location.id)
+            .and_then(|source| source.text().get(location.bytes).map(str::to_owned))
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world() -> World {
+        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
+            .unwrap()
+    }
+
+    #[test]
+    fn rejects_what_is_not_a_selector() {
+        let world = world();
+        for text in [
+            "",
+            "  ",
+            "heading {}",
+            "heading { size: 1pt; } x",
+            "heading { size: 1pt;",
+            "heading; x",
+            "heading[",
+            "page",
+            "nothing",
+        ] {
+            assert!(Query::new(&world, text).is_err(), "{text:?}");
+        }
+        assert!(Query::new(&world, "heading:step(2)").is_err());
+        assert!(Query::new(&world, "heading:wobbly").is_err());
+    }
+
+    #[test]
+    fn takes_literals_only() {
+        let world = world();
+        for text in [
+            "heading[level=1]",
+            "heading[level>=-1]",
+            "heading[level!=none]",
+            "heading[title=\"Forces\"]",
+            "heading[kind=intro]",
+            "heading[size>12pt]",
+            "heading[ok=true]",
+            "heading[x=1.5]",
+            "heading[w=50%]",
+        ] {
+            assert!(Query::new(&world, text).is_ok(), "{text:?}");
+        }
+        let error = Query::new(&world, "heading[t=2s]").unwrap_err();
+        assert!(error.message.contains("`2s` is not a literal"), "{error}");
+        assert!(Query::new(&world, "heading[level=1+1]").is_err());
+    }
+
+    #[test]
+    fn resolves_component_elements() {
+        let world = world();
+        assert!(Query::new(&world, "question").is_ok());
+        assert!(Query::new(&world, "exam.question > exam.part:first").is_ok());
+        assert!(Query::new(&world, "exam.nothing").is_err());
+        assert!(Query::new(&world, "question, heading").is_ok());
+    }
+}
