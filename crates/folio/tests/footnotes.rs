@@ -614,3 +614,185 @@ fn a_note_with_a_heading_is_set_at_the_note_size() {
     let sectioned = size_of("Text.#footnote[= Aside\n\nSome text.] Done.\n", "Some text");
     assert!((plain - sectioned).abs() < 1e-6, "{plain} vs {sectioned}");
 }
+
+/// The text of a build's paragraphs, joined.
+fn shown_text(world: &World) -> String {
+    text(world)
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.paragraph.text.to_string())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn a_footnote_in_a_supplement_is_left_out_with_a_warning() {
+    let world = world(
+        "",
+        "= Heading <h>\n\nA#footnote[One.] See #ref(<h>, [Sec#footnote[In supplement.]]). \
+         B#footnote[Two.]\n",
+    );
+    // No gap in the numbers, and the note's text is not in the reference.
+    assert_eq!(numbers(&world), ["1", "2"]);
+    let shown = shown_text(&world);
+    assert!(!shown.contains("In supplement"), "{shown}");
+    assert!(shown.contains("See Sec"), "{shown}");
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages.contains(&"a footnote in a reference's supplement is left out".to_string()),
+        "{messages:?}"
+    );
+    // Its anchors are the two notes'.
+    assert_eq!(text(&world).notes.len(), 2);
+}
+
+#[test]
+fn an_empty_footnote_is_left_out_with_a_warning() {
+    let world = world(
+        "",
+        "A#footnote[One.] B#footnote[]#footnote[ ]#footnote[Two.]\n",
+    );
+    assert_eq!(numbers(&world), ["1", "2"]);
+    assert_eq!(text(&world).notes.len(), 2);
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|m| *m == "an empty footnote is left out")
+            .count(),
+        2,
+        "{messages:?}"
+    );
+    // The marker of the second note follows `B` directly.
+    let shown = shown_text(&world);
+    assert!(shown.contains("B2"), "{shown}");
+}
+
+#[test]
+fn a_footnote_another_variant_fills_is_kept_without_a_warning() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", PAGE).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "A#footnote[One.] B#footnote[#in-variant(\"markscheme\")[Accept 7.2.]] \
+             C#footnote[Two.]\n",
+        )
+        .unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&exam)).unwrap();
+    let messages: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        !messages.iter().any(|m| m.contains("empty footnote")),
+        "{messages:?}"
+    );
+    // It is numbered as the variant that fills it numbers it.
+    let resolution = folio::resolve(&world, Target::Pdf, Some(&exam))
+        .unwrap()
+        .unwrap();
+    assert_eq!(resolution.footnotes.len(), 3);
+    assert!(resolution.left_out.is_empty());
+}
+
+#[test]
+fn footnotes_that_show_nothing_are_left_out() {
+    for (source, shown) in [
+        ("B#footnote()C\n", "BC"),
+        ("B#footnote[\\ ]C\n", "BC"),
+        ("B#footnote[#\"\"]C\n", "BC"),
+        // The spaces around a footnote left out make one.
+        ("B #footnote[] C\n", "B C"),
+        // A paragraph that ends at one ends without the space before it.
+        ("B #footnote[]\n", "B"),
+    ] {
+        let world = world("", source);
+        assert_eq!(shown_text(&world), shown, "{source}");
+        assert!(text(&world).notes.is_empty(), "{source}");
+        let messages: Vec<String> = diagnostics(&world)
+            .iter()
+            .map(|d| d.message.to_string())
+            .collect();
+        assert_eq!(messages, ["an empty footnote is left out"], "{source}");
+    }
+}
+
+#[test]
+fn a_reference_to_a_footnote_left_out_says_so() {
+    let world = world("", "A#footnote[] <n> see @n.\n");
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "an empty footnote is left out",
+            "`<n>` is in a footnote that is left out, so the reference has nothing to refer to"
+        ]
+    );
+}
+
+#[test]
+fn a_label_inside_a_footnote_left_out_and_the_supplements_spaces() {
+    let world = world(
+        "",
+        "= Heading <h>\n\nSee #ref(<h>, [Sec. #footnote[See $x$ <e>] A]). And @e.\n",
+    );
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages.contains(
+            &"`<e>` is in a footnote that is left out, so the reference has nothing to refer to"
+                .to_string()
+        ),
+        "{messages:?}"
+    );
+    assert!(
+        !messages.iter().any(|m| m.contains("does not show")),
+        "{messages:?}"
+    );
+    let shown = shown_text(&world);
+    assert!(shown.contains("Sec. A"), "{shown}");
+    assert!(!shown.contains("Sec.  A"), "{shown}");
+}
+
+#[test]
+fn display_line_labels_and_rules_in_footnotes_left_out() {
+    let world = world(
+        "",
+        "= Heading <h>\n\nSee #ref(<h>, [Sec.#footnote[$ a \\ b <l> $]]) and @l.\n\n\
+         B#footnote[#rule paragraph { color: red; }]C\n",
+    );
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages.contains(
+            &"`<l>` is in a footnote that is left out, so the reference has nothing to refer to"
+                .to_string()
+        ),
+        "{messages:?}"
+    );
+    assert!(
+        messages.contains(&"an empty footnote is left out".to_string()),
+        "{messages:?}"
+    );
+    assert!(text(&world).notes.is_empty());
+}

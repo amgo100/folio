@@ -22,7 +22,7 @@ use folio::{Date, Diagnostic, FileRead, Manifest, World};
 use folio_preview::{Event, Options, Outputs, Preview};
 use semver::Version;
 
-use super::build::{Written, error, print, write};
+use super::build::{Written, build_name_text, error, print, write};
 use super::{Color, FAILURE, parse_date, project, toolchain};
 
 /// The arguments of `folio watch`.
@@ -32,6 +32,12 @@ pub(crate) struct WatchArgs {
     /// PDF]
     #[arg(long, value_name = "VARIANT")]
     variant: Option<String>,
+
+    /// The version of a shuffled paper to preview [default: the first the
+    /// manifest declares]; the diagnostics shown are those of every version.
+    /// Spelled as for `folio build` and `folio check`
+    #[arg(long = "versions", value_name = "VERSION")]
+    version: Option<String>,
 
     /// The project directory, which holds folio.toml [default: the current
     /// directory or the nearest one above it that holds folio.toml]
@@ -106,6 +112,9 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
         });
     if let Some(variant) = &args.variant {
         options = options.variant(variant);
+    }
+    if let Some(version) = &args.version {
+        options = options.version(version);
     }
     let preview = match Preview::start(options) {
         Ok(preview) => preview,
@@ -218,8 +227,17 @@ fn updated(event: &Event, shown: &Mutex<Option<Shown>>, color: bool) {
     *shown = Some((update.diagnostics.clone(), update.banner.clone()));
 }
 
+/// The name of a build in messages, as `folio build` names it.
+fn name(output: &folio::Output) -> String {
+    build_name_text(
+        output.variant.as_ref().map(folio::Name::as_str),
+        output.version.as_ref().map(folio::Name::as_str),
+        output.target.as_str(),
+    )
+}
+
 /// Writes the outputs of a quiet revision, as `folio build` does: only
-/// those of builds without errors.
+/// those of builds without errors; it says which it did not write.
 fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
     // No output replaces a file that any of the builds reads.
     let read: Vec<FileRead> = outputs
@@ -234,7 +252,16 @@ fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
         };
         match write(root, path.as_deref(), compiled, &read) {
             Ok(Written::File(path)) => errln!("wrote {path}"),
-            Ok(Written::Nothing | Written::Skipped(_)) => {}
+            // Said as `folio build` says it: the build's errors are shown
+            // with the preview's diagnostics, or, for another variant,
+            // with `folio check`.
+            Ok(Written::Skipped(path)) => {
+                errln!(
+                    "did not write {path}: the build of {} has errors",
+                    name(output)
+                );
+            }
+            Ok(Written::Nothing) => {}
             Err(message) => print(&*outputs.files, &[error(message)], color),
         }
     }

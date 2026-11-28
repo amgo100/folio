@@ -4,8 +4,9 @@
 //! [`Connection`](lsp_server::Connection), synchronously, without an async
 //! runtime. It loads the project with the library's loader
 //! ([`folio::loader`]), applies the client's unsaved buffers on top of it as
-//! source edits, and checks every build the manifest declares
-//! ([`folio::check_builds`]) on a thread of its own after each edit. It
+//! source edits, and checks every build the manifest declares, in each
+//! version of a shuffled paper ([`folio::check_versioned_builds`]), on a
+//! thread of its own after each edit. It
 //! publishes their diagnostics, resolved against the snapshot taken with the
 //! check ([`folio::World::snapshot`]), for every file they are in.
 //!
@@ -20,8 +21,9 @@
 //! process, and keeps it in step with the editor (source sync):
 //!
 //! - the command `folio.preview` (`workspace/executeCommand`, with an
-//!   optional argument `{"variant": v}`) starts the preview of the project
-//!   on `127.0.0.1`, unless it runs already, and answers `{"url": u}`, the
+//!   optional argument `{"variant": v, "version": w}`, each part optional)
+//!   starts the preview of the project on `127.0.0.1`, unless it runs
+//!   already, and answers `{"url": u}`, the
 //!   viewer's address with its session token, for the editor to open. The
 //!   preview shows the files on disk, as `folio watch` does, and writes no
 //!   output files;
