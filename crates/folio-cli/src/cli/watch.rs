@@ -22,7 +22,7 @@ use folio::{Date, Diagnostic, FileRead, Manifest, World};
 use folio_preview::{Event, Options, Outputs, Preview};
 use semver::Version;
 
-use super::build::{Written, error, print, write};
+use super::build::{Written, build_name_text, error, print, write};
 use super::{Color, FAILURE, parse_date, project, toolchain};
 
 /// The arguments of `folio watch`.
@@ -226,18 +226,13 @@ fn updated(event: &Event, shown: &Mutex<Option<Shown>>, color: bool) {
     *shown = Some((update.diagnostics.clone(), update.banner.clone()));
 }
 
-/// The name of a build in messages: its variant and version, if any, and
-/// its target.
+/// The name of a build in messages, as `folio build` names it.
 fn name(output: &folio::Output) -> String {
-    let mut parts = Vec::new();
-    if let Some(variant) = &output.variant {
-        parts.push(variant.as_str().to_owned());
-    }
-    if let Some(version) = &output.version {
-        parts.push(format!("version {}", version.as_str()));
-    }
-    parts.push(output.target.as_str().to_owned());
-    parts.join(", ")
+    build_name_text(
+        output.variant.as_ref().map(folio::Name::as_str),
+        output.version.as_ref().map(folio::Name::as_str),
+        output.target.as_str(),
+    )
 }
 
 /// Writes the outputs of a quiet revision, as `folio build` does: only
@@ -259,7 +254,10 @@ fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
             // A build other than the one previewed, such as another
             // version, has errors the preview may not show.
             Ok(Written::Skipped(path)) => {
-                errln!("did not write {path}: the build of {} has errors", name(output));
+                errln!(
+                    "did not write {path}: the build of {} has errors",
+                    name(output)
+                );
             }
             Ok(Written::Nothing) => {}
             Err(message) => print(&*outputs.files, &[error(message)], color),

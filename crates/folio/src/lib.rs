@@ -1018,15 +1018,15 @@ fn run_versioned_builds<T: Send>(
 }
 
 /// The pages of a version of a variant of the world's document for a
-/// target, as [`pages`] lays out a variant. Without a version it is
-/// [`pages`].
+/// target, as [`pages`] lays out a variant, and failing as it fails
+/// ([`Failed`]). Without a version it is [`pages`].
 pub fn pages_versioned(
     world: &World,
     target: Target,
     variant: Option<&Name>,
     version: Option<&Name>,
-) -> Result<Option<Pages>, Cancelled> {
-    catch(world, || {
+) -> Result<Option<Pages>, Failed> {
+    stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::versioned(
             db,

@@ -1627,25 +1627,37 @@ fn check(
             }
         }
     }
-    let checked = folio::check_versioned(world, target, variant.as_ref(), version.as_ref()).ok()?;
+    // The previewed version is checked with the variant's other versions,
+    // in parallel, whose diagnostics are shown with its own, as `folio
+    // check` merges them (SPEC §6.4): an error only one version gives is
+    // seen whichever is previewed.
+    let builds = world
+        .manifest()
+        .version_keys()
+        .into_iter()
+        .map(|version| folio::BuildKey {
+            variant: variant.clone(),
+            version,
+            target,
+        });
+    let mut checked = None;
+    let mut others = Vec::new();
+    for output in folio::check_versioned_builds(world, builds) {
+        let result = output.result.ok()?;
+        match output.build.version == version {
+            true => checked = Some(result),
+            false => others.push(result),
+        }
+    }
+    let checked = checked?;
     let panicked = checked
         .diagnostics
         .iter()
         .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR));
     diagnostics.extend(checked.diagnostics.iter().cloned());
-    // The variant's other versions, whose diagnostics are shown with these,
-    // as `folio check` merges them (SPEC §6.4): an error only one version
-    // gives is seen whichever is previewed.
-    for other in world.manifest().version_keys() {
-        if other.is_none() || other == version {
-            continue;
-        }
-        let checked =
-            folio::check_versioned(world, target, variant.as_ref(), other.as_ref()).ok()?;
-        for diagnostic in checked.diagnostics.iter() {
-            if !diagnostics.contains(diagnostic) {
-                diagnostics.push(diagnostic.clone());
-            }
+    for diagnostic in others.iter().flat_map(|other| other.diagnostics.iter()) {
+        if !diagnostics.contains(diagnostic) {
+            diagnostics.push(diagnostic.clone());
         }
     }
     // A check that panicked did not lay the pages out, and laying them
