@@ -97,73 +97,63 @@ impl SvgFonts {
         })
     }
 
-    /// Whether text that names no family the project has can be set: the
-    /// family of the document's `font`, which it falls back to, is among
-    /// the faces. When it is not, `usvg` draws no such text.
-    pub fn has_fallback(&self) -> bool {
-        let db = self.db();
-        let query = fontdb::Query {
-            families: &[fontdb::Family::Serif],
-            ..fontdb::Query::default()
-        };
-        db.query(&query).is_some()
-    }
-
     /// The characters of an SVG drawing's text that are not drawn, in the
-    /// order of their first use: the visible text of its `text` elements,
-    /// as `usvg` reads it, that it lays out with no glyph, or in a cluster
-    /// whose glyph is missing when no face has the character. Whitespace,
-    /// control characters and characters that are drawn as nothing
-    /// (Unicode's default ignorable code points) are left out.
+    /// order of their first use. The drawing is laid out twice: as it is
+    /// drawn, and with every text that finds no face set in the first one,
+    /// which tells the text `usvg` would lay out. A character of the second
+    /// that the first does not draw with a glyph is missing: because no
+    /// face has it, or because its text found no face to be set in (its
+    /// families and the document's `font` are not among the faces).
+    /// Whitespace, control characters and characters that are drawn as
+    /// nothing (Unicode's default ignorable code points) are left out.
     pub fn missing(&self, svg: &[u8]) -> Vec<char> {
-        let Ok(tree) = usvg::Tree::from_data(svg, &self.options()) else {
+        let Some(first) = self.db().faces().next().map(|face| face.id) else {
             return Vec::new();
         };
-        #[derive(Default)]
-        struct Found {
-            /// The visible text, in order.
-            text: String,
-            /// The characters of clusters drawn with glyphs.
-            drawn: BTreeSet<char>,
-            /// The characters of clusters with a missing glyph.
-            notdef: BTreeSet<char>,
-        }
-        fn walk(group: &usvg::Group, found: &mut Found) {
+        let Ok(drawn) = usvg::Tree::from_data(svg, &self.options()) else {
+            return Vec::new();
+        };
+        let mut options = self.options();
+        options.font_resolver.select_font = Box::new(move |font, db| {
+            usvg::FontResolver::default_font_selector()(font, db).or(Some(first))
+        });
+        let Ok(laid) = usvg::Tree::from_data(svg, &options) else {
+            return Vec::new();
+        };
+        /// The text of the clusters of a drawing's glyphs, in order, and
+        /// the characters of clusters with a missing glyph.
+        fn glyphs(group: &usvg::Group, text: &mut String, notdef: &mut BTreeSet<char>) {
             for node in group.children() {
                 match node {
-                    usvg::Node::Group(inner) => walk(inner, found),
-                    usvg::Node::Text(text) => {
-                        for chunk in text.chunks() {
-                            for span in chunk.spans().iter().filter(|s| s.is_visible()) {
-                                let part = chunk.text().get(span.start()..span.end());
-                                found.text.push_str(part.unwrap_or_default());
-                            }
-                        }
-                        for span in text.layouted() {
+                    usvg::Node::Group(inner) => glyphs(inner, text, notdef),
+                    usvg::Node::Text(t) => {
+                        for span in t.layouted() {
                             for glyph in &span.positioned_glyphs {
-                                let set = match glyph.id.0 {
-                                    0 => &mut found.notdef,
-                                    _ => &mut found.drawn,
-                                };
-                                set.extend(glyph.text.chars());
+                                text.push_str(&glyph.text);
+                                if glyph.id.0 == 0 {
+                                    notdef.extend(glyph.text.chars());
+                                }
                             }
                         }
                     }
                     _ => {}
                 }
-                node.subroots(|sub| walk(sub, found));
+                node.subroots(|sub| glyphs(sub, text, notdef));
             }
         }
-        let mut found = Found::default();
-        walk(tree.root(), &mut found);
+        let (mut shown, mut notdef) = (String::new(), BTreeSet::new());
+        glyphs(drawn.root(), &mut shown, &mut notdef);
+        let shown: BTreeSet<char> = shown.chars().collect();
+        let (mut expected, mut unused) = (String::new(), BTreeSet::new());
+        glyphs(laid.root(), &mut expected, &mut unused);
         let mut missing = Vec::new();
         let mut seen = BTreeSet::new();
-        for c in found.text.chars() {
+        for c in expected.chars() {
             if c.is_whitespace() || c.is_control() || ignorable(c) || !seen.insert(c) {
                 continue;
             }
-            let lost = !found.drawn.contains(&c)
-                || (found.notdef.contains(&c) && !self.faces.iter().any(|f| f.has_char(c)));
+            let lost = !shown.contains(&c)
+                || (notdef.contains(&c) && !self.faces.iter().any(|f| f.has_char(c)));
             if lost {
                 missing.push(c);
             }
@@ -227,18 +217,28 @@ fn declared_families(css: &str, out: &mut Vec<String>) {
     let lower = css.to_ascii_lowercase();
     let mut from = 0;
     while let Some(at) = lower[from..].find("font-family") {
-        let start = from + at + "font-family".len();
+        let begin = from + at;
+        let start = begin + "font-family".len();
         from = start;
-        let rest = css[start..].trim_start();
-        let Some(value) = rest.strip_prefix(':') else {
+        // Only a declaration's own name, not part of another's.
+        let starts = lower[..begin]
+            .chars()
+            .next_back()
+            .is_none_or(|c| c.is_whitespace() || c == ';' || c == '{');
+        let Some(value) = css[start..]
+            .trim_start()
+            .strip_prefix(':')
+            .filter(|_| starts)
+        else {
             continue;
         };
         let end = value.find([';', '}']).unwrap_or(value.len());
-        let value = value[..end].trim();
-        let value = value
-            .strip_suffix("!important")
-            .or_else(|| value.strip_suffix("!IMPORTANT"))
-            .unwrap_or(value);
+        let mut value = value[..end].trim();
+        if let Some(bang) = value.rfind('!')
+            && value[bang + 1..].trim().eq_ignore_ascii_case("important")
+        {
+            value = value[..bang].trim_end();
+        }
         family_list(value, out);
     }
 }
@@ -443,7 +443,7 @@ mod tests {
         assert_eq!(
             svg_families(
                 b"<!DOCTYPE svg><svg xmlns='http://www.w3.org/2000/svg'>\
-                  <style>text { font-family: 'D, E' /* x */ !important }</style>\
+                  <style>text { font-family: 'D, E' /* x */ ! Important; --my-font-family: Z }</style>\
                   <text font-family=\"'A B', serif\"/>\
                   <g style='fill: red; font-family: C'/></svg>"
             ),
@@ -454,7 +454,8 @@ mod tests {
         let switch = "<svg xmlns='http://www.w3.org/2000/svg'><switch><g/>\
                       <text>\u{529b}</text></switch><text font-family='Nope'>Fx</text></svg>";
         assert!(fonts.missing(switch.as_bytes()).is_empty());
-        assert!(fonts.has_fallback());
+        // Text whose families and the document's are not among the faces
+        // is not drawn.
         let elsewhere = SvgFonts::new(
             bundled()
                 .iter()
@@ -462,12 +463,15 @@ mod tests {
                 .map(|font| (font.info().postscript_name.clone(), font)),
             Some("Nope"),
         );
-        assert!(!elsewhere.has_fallback());
+        assert_eq!(elsewhere.missing(switch.as_bytes()), ['F', 'x']);
+        let named = "<svg xmlns='http://www.w3.org/2000/svg'>\
+                     <text font-family=\"'Source Sans 3'\">Fx</text></svg>";
+        assert_eq!(elsewhere.missing(named.as_bytes()), Vec::<char>::new());
         // A soft hyphen draws nothing, so it is not missing.
         let soft = "<svg xmlns='http://www.w3.org/2000/svg'><text y='8'>a\u{ad}b</text></svg>";
         assert!(fonts.missing(soft.as_bytes()).is_empty());
-        // Without faces nothing can be set.
-        assert!(!SvgFonts::none().has_fallback());
+        // Without faces nothing is missing, as nothing is laid out.
+        assert!(SvgFonts::none().missing(svg.as_bytes()).is_empty());
         assert!(
             fonts
                 .missing(b"<svg xmlns='http://www.w3.org/2000/svg'/>")

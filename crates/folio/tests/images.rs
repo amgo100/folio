@@ -312,7 +312,7 @@ fn svg_text_no_font_has_is_reported() {
 
 /// SVG text that names no family the project pins falls back to the
 /// document's font; when that is not pinned either, it is not drawn, with
-/// a warning at the image (#293).
+/// a warning at the image naming its characters (#293).
 #[test]
 fn svg_text_without_a_fallback_is_reported() {
     let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
@@ -333,10 +333,7 @@ fn svg_text_without_a_fallback_is_reported() {
         .collect();
     assert_eq!(
         messages,
-        [
-            "text in this SVG image that names no family the project pins is not drawn: \
-          the document's font `Nope` is not pinned"
-        ]
+        ["the text of this SVG image has characters that are not drawn: Force"]
     );
 }
 

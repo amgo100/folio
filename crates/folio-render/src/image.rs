@@ -277,13 +277,15 @@ pub(crate) fn data_uri(
         }
         ImageFormat::Svg => {
             mime = "image/svg+xml";
-            // Only a drawing with text is written again.
-            match fonts.and_then(|fonts| svg_tree(image.bytes(), Some(fonts))) {
-                Some(tree) if tree.has_text_nodes() => {
-                    converted = tree.to_string(&usvg::WriteOptions::default());
-                    converted.as_bytes()
-                }
-                _ => image.bytes(),
+            // A drawing that cannot be read is left out, as it is when
+            // drawn; only one with text, set in `fonts`, is written again.
+            let has_fonts = fonts.is_some();
+            let tree = svg_tree(image.bytes(), fonts)?;
+            if has_fonts && tree.has_text_nodes() {
+                converted = tree.to_string(&usvg::WriteOptions::default());
+                converted.as_bytes()
+            } else {
+                image.bytes()
             }
         }
         ImageFormat::Pdf => {

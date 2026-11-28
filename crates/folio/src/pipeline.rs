@@ -322,31 +322,13 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
     }
     warn_colour_svg_fonts(db, build, text);
     let families = svg_families(db, build).clone();
-    let fallback = families.first().cloned();
     let key = SvgFontsKey::new(db, build.project(db), families);
-    let has_fallback = svg_fonts(db, key).has_fallback();
     // Text that is not drawn: a warning at each image that has some.
     for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
         let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
             continue;
         };
         let at = DiagSpan::from(span(source_ref(object.span)));
-        if !has_fallback {
-            let message = match &fallback {
-                Some(family) => eco_format!(
-                    "text in this SVG image that names no family the project pins is not \
-                     drawn: the document's font `{family}` is not pinned"
-                ),
-                None => "text in this SVG image that names no family the project pins is not \
-                         drawn: the document has no font"
-                    .into(),
-            };
-            diag::report(
-                db,
-                Diagnostic::warning(at, message)
-                    .with_hint("SVG text falls back to the first family of the document's `font`"),
-            );
-        }
         let missing = svg_missing(db, SvgImageText::new(db, image.loaded.image.clone(), key));
         if missing.is_empty() {
             continue;
@@ -359,8 +341,9 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
         diag::report(
             db,
             Diagnostic::warning(at, message).with_hint(
-                "no font the project pins, other than colour fonts, sets them; \
-                     add one that has them",
+                "SVG text is set in the families it names that the project pins, else in \
+                 the first family of the document's `font`, and falls back to faces that \
+                 have its characters; colour fonts are left out",
             ),
         );
     }
@@ -453,11 +436,19 @@ fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts
         .collect();
     // A stable sort keeps the order of the faces of each family.
     pinned.sort_by_key(|face| rank(face));
+    // The family as the faces name it, which `usvg` matches exactly.
+    let family = families.first().map(|family| {
+        pinned
+            .iter()
+            .find(|face| face.family.eq_ignore_ascii_case(family))
+            .map_or(family, |face| &face.family)
+            .clone()
+    });
     let faces = pinned.into_iter().filter_map(|face| {
         let name = eco_format!("{} {:?}", face.postscript_name, face.origin);
         Some((name, face.font()?))
     });
-    folio_pdf::SvgFonts::new(faces, families.first().map(EcoString::as_str))
+    folio_pdf::SvgFonts::new(faces, family.as_deref())
 }
 
 /// Warns, at each SVG image with text, of the colour fonts that its text
