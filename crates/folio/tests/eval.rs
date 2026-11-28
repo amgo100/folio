@@ -385,6 +385,17 @@ fn a_label_ending_an_items_first_line_labels_the_item() {
     );
     // A label within the line still labels the element before it.
     assert_eq!(labels("+ See *this* <a> here\n"), pairs(&[("strong", "a")]));
+    // A description that starts on the line after its term.
+    assert_eq!(
+        labels("/ Velocity:\n  The rate of change of position. <def:v>\n"),
+        pairs(&[("terms-item", "def:v")])
+    );
+    // A display keeps a label after it, on the first line or below.
+    assert_eq!(labels("+ $ E = m c^2 $ <eq>\n"), pairs(&[("math", "eq")]));
+    assert_eq!(
+        labels("+ The energy is\n  $ E = m c^2 $\n  <eq>\n"),
+        pairs(&[("math", "eq")])
+    );
 }
 
 #[test]
@@ -394,12 +405,22 @@ fn a_label_below_an_items_first_line_is_an_error() {
     let text = "+ First\n  + Sub a\n  <q1>\n";
     assert_eq!(
         messages(text),
-        ["error: a label on a line of its own in a list item labels nothing"]
+        ["error: a label on a line of its own in an item labels nothing"]
     );
     // At the end of a later line of text.
     assert_eq!(
         messages("+ First\n  more text <q1>\n"),
         ["error: only a label that ends an item's first line labels it"]
+    );
+    // A statement's line is the first line.
+    assert_eq!(
+        messages("+ #let g = 9.81\n  A ball falls. <q1>\n"),
+        ["error: only a label that ends an item's first line labels it"]
+    );
+    // A second label, with the item labelled already.
+    assert!(
+        errors("+ Q <a>\n  more text <b>\n")
+            .contains("the item has its label already, on its first line")
     );
     // A label at the end of an element on a later line still labels it.
     assert_eq!(

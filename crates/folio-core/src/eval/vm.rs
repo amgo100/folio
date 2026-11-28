@@ -4,9 +4,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, BODY, Body, Em, Name, QualifiedName, Ratio, Scalar, UNIVERSAL_FIELDS};
-use folio_syntax::Span;
+use folio_component::{
+    Abs, BODY, Body, ElementKind, Em, Name, QualifiedName, Ratio, Scalar, UNIVERSAL_FIELDS,
+};
 use folio_syntax::ast::{self, AstNode, Unit};
+use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 use indexmap::IndexSet;
 
 use super::captures::{captures, free_variables};
@@ -110,6 +112,9 @@ pub(crate) struct Vm<'a> {
     /// D-348-1), and whether that body is an item's. [`Vm::markup_labelled`]
     /// takes both, so the markup nested in the body is not.
     item_body: Option<Option<Span>>,
+    /// Whether a block that ends an item's first line took the label there
+    /// ([`Vm::item_labelled`]).
+    item_label_taken: bool,
     /// The `|---|` line of the grid body being evaluated, which marks its
     /// header rows; a later row like it is a row of em dashes.
     pub(super) header_line: Option<Span>,
@@ -198,6 +203,7 @@ impl<'a> Vm<'a> {
             origin: Origin::ROOT,
             rows: false,
             item_body: None,
+            item_label_taken: false,
             header_line: None,
             grid_call: false,
         }
@@ -429,19 +435,32 @@ impl<'a> Vm<'a> {
                 // the item's, and one on a line of its own below is an
                 // error that says where to write it (D-348-1).
                 if let Some(first) = item_label {
+                    // A block before the label keeps it, as a figure or a
+                    // display does in a cell (SPEC §7.4).
+                    let block = out.last_element_mut().is_some_and(|e| {
+                        e.kind == ElementKind::Block && !is_item(e) && e.label.is_none()
+                    });
                     if first == Some(label.span()) {
+                        if block {
+                            if let Some(element) = out.last_element_mut() {
+                                element.label = Some(label.get().into());
+                            }
+                            self.item_label_taken = true;
+                        }
                         continue;
                     }
-                    if starts_line(&items[..i]) {
+                    if starts_line(markup, label.span()) && !block {
+                        let hint = if first.is_some() {
+                            "the item has its label already, on its first line"
+                        } else {
+                            "to label the item, write the label at the end of its first line"
+                        };
                         self.tolerate(
                             EvalError::new(
                                 label.span(),
-                                "a label on a line of its own in a list item labels nothing",
+                                "a label on a line of its own in an item labels nothing",
                             )
-                            .with_hint(
-                                "to label the item, write the label at the end of its first \
-                                 line",
-                            ),
+                            .with_hint(hint),
                         )?;
                         continue;
                     }
@@ -512,25 +531,34 @@ impl<'a> Vm<'a> {
 
     /// Evaluates the body of a list, enum or term item, and returns the
     /// label that ends its first line, which labels the item, whatever
-    /// stands before it on that line (SPEC §4.2, D-348-1): `+ See *this*
-    /// <a>` labels the item, as a heading's label does. A label at the end
-    /// of a body of one line is the same label.
+    /// inline content stands before it on that line (SPEC §4.2, D-348-1):
+    /// `+ See *this* <a>` labels the item. A block before it, a figure or a
+    /// display, keeps it. A label at the end of a body of one line is the
+    /// same label.
     fn item_labelled<'s>(
         &mut self,
         markup: ast::Markup<'s>,
     ) -> EvalResult<(Content, Option<ast::Label<'s>>)> {
         let first = first_line_label(markup);
         self.item_body = Some(first.map(|label| label.span()));
+        self.item_label_taken = false;
         let (content, trailing) = self.markup_labelled(markup)?;
+        // A block that ends the first line took its label.
+        let first = first.filter(|_| !std::mem::take(&mut self.item_label_taken));
         // A label that ends a later line of the body, after text, labels
         // nothing: only the first line's labels the item.
         if let Some(label) = trailing {
+            let hint = if first.is_some() {
+                "the item has its label already, on its first line"
+            } else {
+                "move the label to the end of the item's first line"
+            };
             self.tolerate(
                 EvalError::new(
                     label.span(),
                     "only a label that ends an item's first line labels it",
                 )
-                .with_hint("move the label to the end of the item's first line"),
+                .with_hint(hint),
             )?;
         }
         Ok((content, first))
@@ -2218,43 +2246,64 @@ fn descend<R>(
     }
 }
 
-/// The label that ends the first line of an item's body: the last item
-/// before the first line break, spaces aside, when it is a label.
+/// The label that ends the first line of an item's body: the last node
+/// before the first line break, spaces and line breaks before the first
+/// content aside, when it is a label. Line breaks are read from all of the
+/// body's nodes, so a break after a statement or inside a comment counts.
 fn first_line_label<'s>(markup: ast::Markup<'s>) -> Option<ast::Label<'s>> {
     let mut last = None;
-    for item in markup.items() {
-        match item {
-            ast::MarkupItem::Expr(ast::Expr::Space(space)) if breaks(space.to_untyped()) => break,
-            ast::MarkupItem::Expr(ast::Expr::Parbreak(_)) => break,
-            ast::MarkupItem::Expr(ast::Expr::Space(_)) => {}
-            other => last = Some(other),
+    for child in markup.to_untyped().children() {
+        let space = matches!(child.kind(), SyntaxKind::Space | SyntaxKind::Parbreak);
+        if space && last.is_none() {
+            continue;
+        }
+        if ends_line(child) {
+            break;
+        }
+        if !space {
+            last = Some(child);
         }
     }
-    match last? {
-        ast::MarkupItem::Expr(ast::Expr::Label(label)) => Some(label),
-        _ => None,
-    }
+    last?.cast()
 }
 
-/// Whether the item after `before` starts a line: the last of `before`,
-/// spaces of one line aside, is a line break or a paragraph break.
-fn starts_line(before: &[ast::MarkupItem<'_>]) -> bool {
-    for item in before.iter().rev() {
-        match item {
-            ast::MarkupItem::Expr(ast::Expr::Space(space)) if breaks(space.to_untyped()) => {
-                return true;
-            }
-            ast::MarkupItem::Expr(ast::Expr::Parbreak(_)) => return true,
-            ast::MarkupItem::Expr(ast::Expr::Space(_)) => {}
-            _ => return false,
+/// Whether the label at `span` starts its line in an item's body: only
+/// spaces stand between it and the line break before it.
+fn starts_line(markup: ast::Markup<'_>, span: Span) -> bool {
+    let children: Vec<&SyntaxNode> = markup.to_untyped().children().collect();
+    let Some(at) = children.iter().position(|child| child.span() == span) else {
+        return false;
+    };
+    for child in children[..at].iter().rev() {
+        if ends_line(child) {
+            return true;
+        }
+        if child.kind() != SyntaxKind::Space {
+            return false;
         }
     }
     false
 }
 
-/// Whether whitespace holds a line break.
-fn breaks(space: &folio_syntax::SyntaxNode) -> bool {
-    space.leaf_text().chars().any(folio_syntax::is_newline)
+/// Whether an element is an item of a list, enum or term list.
+fn is_item(element: &super::content::Element) -> bool {
+    element.name.namespace.is_none()
+        && matches!(
+            element.name.name.as_str(),
+            "list-item" | "enum-item" | "terms-item"
+        )
+}
+
+/// Whether a node of markup ends a line: whitespace with a line break, a
+/// paragraph break, a line comment, or a block comment over lines.
+fn ends_line(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        SyntaxKind::Parbreak | SyntaxKind::LineComment => true,
+        SyntaxKind::Space | SyntaxKind::BlockComment => {
+            node.leaf_text().chars().any(folio_syntax::is_newline)
+        }
+        _ => false,
+    }
 }
 
 /// The pipe rows on consecutive lines from the first of `items`, a table
