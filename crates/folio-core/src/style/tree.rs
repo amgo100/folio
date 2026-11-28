@@ -28,9 +28,11 @@ use super::value::{Declared, Values, check};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
+use crate::layout::{parse_tracks, place};
 use crate::locate::StyledChildren;
 use crate::model::document;
 use crate::project::ProjectPath;
+use crate::text::{CellSpec, MAX_TRACKS};
 
 /// The styled document of a build: a computed style for every node of its
 /// document tree, and for the page.
@@ -225,6 +227,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         target: build.target(db),
         expansions: HashMap::new(),
         unknown_templates: std::collections::HashSet::new(),
+        cell_columns: HashMap::new(),
     };
 
     // Scoped rules in content are rare: when there are none, matching them
@@ -398,6 +401,9 @@ struct Walker<'a> {
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: std::collections::HashSet<(QualifiedName, EcoString)>,
+    /// The column each block of a grid starts in, counted from 1, by its
+    /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
+    cell_columns: HashMap<Location, u32>,
 }
 
 /// What an expansion depends on.
@@ -498,6 +504,12 @@ impl<'a> Walker<'a> {
         // The children, with this node as their context. A leaf has none,
         // so its context is neither seen nor interned.
         let grandchildren = child.children();
+        if let Child::Element(element) = child
+            && is_grid(element)
+            && (self.cascade.needs.any_column() || self.scoped_needs.any_column())
+        {
+            self.place_cells(&grandchildren, &style);
+        }
         let has_children = !grandchildren.is_empty();
         let child_context = has_children.then(|| {
             let view = self.view(siblings, i, Role::Context, needs);
@@ -787,6 +799,68 @@ impl<'a> Walker<'a> {
         tag.unwrap_or_else(|| self.default_lang.clone())
     }
 
+    /// Places the blocks of a grid whose computed style is `style`, as
+    /// layout places them (SPEC §7.4), and records the column each starts
+    /// in: as many columns as the grid's `column-tracks` give, or as its
+    /// cells ask for. A `cell` takes its `colspan`, `rowspan`, `column` and
+    /// `row`; any other block one column and row.
+    fn place_cells(&mut self, children: &[Child<'_>], style: &ComputedStyle) {
+        let props = &self.cascade.properties;
+        let int = |element: &Element, field: &str| match element.field(field) {
+            Some(Value::Int(n)) => usize::try_from((*n).clamp(1, MAX_TRACKS as i64)).ok(),
+            _ => None,
+        };
+        let cells: Vec<&Element> = children
+            .iter()
+            .filter_map(|child| match child {
+                Child::Element(element) => Some(*element),
+                Child::Part(..) => None,
+            })
+            .collect();
+        let specs: Vec<CellSpec> = cells
+            .iter()
+            .map(|element| {
+                if is_builtin(element, "cell") {
+                    CellSpec {
+                        colspan: int(element, "colspan").unwrap_or(1),
+                        rowspan: int(element, "rowspan").unwrap_or(1),
+                        column: int(element, "column"),
+                        row: int(element, "row"),
+                    }
+                } else {
+                    CellSpec {
+                        colspan: 1,
+                        rowspan: 1,
+                        column: None,
+                        row: None,
+                    }
+                }
+            })
+            .collect();
+        // Only the number of tracks matters here, not their sizes.
+        let given = style
+            .value(props, props.builtin("column-tracks"))
+            .and_then(|v| {
+                parse_tracks(
+                    v,
+                    folio_component::Abs::pt(10.0),
+                    folio_component::Abs::zero(),
+                )
+            })
+            .map_or(0, |tracks| tracks.len());
+        let asked = specs
+            .iter()
+            .map(|s| s.column.unwrap_or(1).saturating_sub(1) + s.colspan.min(MAX_TRACKS))
+            .max()
+            .unwrap_or(1);
+        let count = given.max(asked).clamp(1, MAX_TRACKS);
+        let (places, _) = place(&specs, count);
+        for (element, place) in cells.iter().zip(places) {
+            let column = u32::try_from(place.column + 1).unwrap_or(u32::MAX);
+            self.cell_columns.insert(element.location, column);
+        }
+    }
+
     /// The declarations an element makes for itself: its `override`
     /// fields and layout hints (SPEC §5.4), checked against their
     /// properties, lowest priority first. They rank by form, not by the
@@ -912,11 +986,15 @@ impl<'a> Walker<'a> {
         let need = own.need(role);
         let body = body_range(siblings);
         let (full, prev) = if body.contains(&i) {
+            let column = match siblings[i] {
+                Child::Element(element) => self.cell_columns.get(&element.location).copied(),
+                Child::Part(..) => None,
+            };
             let full = Position {
                 first: i == body.start,
                 last: i + 1 == body.end,
                 index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
-                column: 0,
+                column: column.unwrap_or(0),
             };
             let count = if prev { need.prev } else { 0 };
             let prev = (1..=count)
@@ -1209,4 +1287,14 @@ fn subject(
             .filter_map(|f| Some((f.clone(), Attr::of(element.field(f)?)?)))
             .collect(),
     }
+}
+
+/// Whether an element is the built-in one of a name.
+fn is_builtin(element: &Element, name: &str) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == name
+}
+
+/// Whether an element is a grid, whose blocks have columns.
+fn is_grid(element: &Element) -> bool {
+    is_builtin(element, "grid")
 }
