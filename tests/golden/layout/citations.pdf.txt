@@ -1,0 +1,44 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 1 page(s)
+page 1 419.53 × 595.28, 18 line(s)
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..407.00
+    box (0.00, 0.00) 334.49 × 410.01 main.fol:1:2 baselines 19.83..407.00
+      box (0.00, 0.00) 334.49 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
+        text (0.00, 19.83) SourceSerif4-Bold 16.00 w 254.88 34 glyph(s) "Fields and motion: further reading"
+      box (0.00, 44.44) 334.49 × 180.79 main.fol:3:1 baselines 16.72..174.19
+        box (0.00, 0.00) 334.49 × 24.32 main.fol:3:1 baselines 16.72..16.72 keep penalty 10000
+          text (0.00, 16.72) SourceSerif4-Bold 13.00 w 95.75 15 glyph(s) "Further reading"
+        box (0.00, 29.32) 334.49 × 80.84 main.fol:5:1 baselines 13.61..74.24
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 334.49 77 glyph(s) "Newton’s laws of motion and his law of gravitation were first set out together"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 27.44 7 glyph(s) "in the "
+          text (27.44, 33.82) SourceSerif4-It 10.00 w 38.82 9 glyph(s) "Principia"
+          text (66.26, 33.82) SourceSerif4-Regular 10.00 w 2.02 1 glyph(s) " "
+          text (68.28, 33.82) SourceSerif4-Regular 10.00 w 11.40 3 glyph(s) "[1]"
+          text (79.68, 33.82) SourceSerif4-Regular 10.00 w 251.69 59 glyph(s) ". Two centuries later, Maxwell showed that light is an elec"
+          text (331.37, 33.82) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 81.84 17 glyph(s) "tromagnetic wave "
+          text (81.84, 54.03) SourceSerif4-Regular 10.00 w 11.40 3 glyph(s) "[2]"
+          text (93.24, 54.03) SourceSerif4-Regular 10.00 w 241.25 53 glyph(s) ", and Einstein’s 1905 paper reconciled mechanics with"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 83.08 17 glyph(s) "electromagnetism "
+          text (83.08, 74.24) SourceSerif4-Regular 10.00 w 11.40 3 glyph(s) "[3]"
+          text (94.48, 74.24) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
+        box (0.00, 115.16) 334.49 × 40.42 main.fol:7:1 baselines 13.61..33.82
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 334.49 73 glyph(s) "For a modern treatment of both, the second volume of the Feynman lectures"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 11.40 3 glyph(s) "[4]"
+          text (11.40, 33.82) SourceSerif4-Regular 10.00 w 210.13 52 glyph(s) " is still the best place to start; return to Newton "
+          text (221.53, 33.82) SourceSerif4-Regular 10.00 w 11.40 3 glyph(s) "[1]"
+          text (232.93, 33.82) SourceSerif4-Regular 10.00 w 68.31 15 glyph(s) " once you have."
+        box (0.00, 160.58) 334.49 × 20.21 main.fol:10:1 baselines 13.61..13.61
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 230.59 53 glyph(s) "The reading list holds 3 books, the oldest from 1687."
+      box (0.00, 233.23) 334.49 × 176.78 main.fol:12:1 baselines 16.72..173.77
+        box (0.00, 0.00) 334.49 × 24.32 main.fol:12:1 baselines 16.72..16.72 keep penalty 10000
+          text (0.00, 16.72) SourceSerif4-Bold 13.00 w 66.60 10 glyph(s) "References"
+        box (0.00, 29.32) 334.49 × 147.46 main.fol:14:2 baselines 12.57..144.45
+          text (0.00, 12.57) SourceSerif4-Regular 9.00 w 334.49 83 glyph(s) "[1] I. Newton, Philosophiae Naturalis Principia Mathematica. London: Royal Society,"
+          text (0.00, 31.41) SourceSerif4-Regular 9.00 w 20.70 5 glyph(s) "1687."
+          text (0.00, 50.25) SourceSerif4-Regular 9.00 w 334.49 83 glyph(s) "[2] J. C. Maxwell, ‘A Dynamical Theory of the Electromagnetic Field’, Philosophical"
+          text (0.00, 69.09) SourceSerif4-Regular 9.00 w 287.68 73 glyph(s) "Transactions of the Royal Society of London, vol. 155, pp. 459–512, 1865."
+          text (0.00, 87.93) SourceSerif4-Regular 9.00 w 334.49 83 glyph(s) "[3] A. Einstein, ‘Zur Elektrodynamik bewegter Körper’, Annalen der Physik, vol. 17,"
+          text (0.00, 106.77) SourceSerif4-Regular 9.00 w 100.94 26 glyph(s) "no. 10, pp. 891–921, 1905."
+          text (0.00, 125.61) SourceSerif4-Regular 9.00 w 334.49 81 glyph(s) "[4] R. P. Feynman, R. B. Leighton, and M. Sands, The Feynman Lectures on Physics,"
+          text (0.00, 144.45) SourceSerif4-Regular 9.00 w 170.50 42 glyph(s) "vol. 2. Reading, MA: Addison-Wesley, 1964."

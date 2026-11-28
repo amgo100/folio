@@ -1,0 +1,578 @@
+//! Citations and bibliographies (SPEC §4.5): `#cite(<key>)` cites an entry
+//! of the files that `#bibliography("refs.bib")` names, and the
+//! bibliography lists the entries the variant cites.
+//!
+//! Hayagriva sets both in a style of its bundled archive, which the
+//! inherited property `citation-style` names on `doc` (D-61-3), in the
+//! language of the document. Files are BibTeX (`.bib`) or CSL-JSON
+//! (`.json`); a document reads one format, because hayagriva sets entries
+//! of one type at a time. Folio never reads a user's CSL file (D-61-1).
+//!
+//! Citations are set in document order, on the variant's selected tree,
+//! so a citation the variant hides is not in its bibliography. The text is
+//! plain: the style's italics and bold are not kept.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::{Arc, LazyLock, Mutex};
+
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::Location;
+use folio_syntax::{DiagSpan, Span};
+use folio_text::Lang;
+use hayagriva::archive::ArchivedStyle;
+use hayagriva::citationberg::json::Item;
+use hayagriva::citationberg::{IndependentStyle, Locale, LocaleCode, Style};
+use hayagriva::{
+    BibliographyDriver, BibliographyRequest, CitationItem, CitationRequest, Entry, Rendered,
+};
+
+use super::UNRESOLVED;
+use crate::db::{Build, Db, data_file};
+use crate::diag::{self, Diagnostic};
+use crate::project::ProjectPath;
+
+/// The citation style where `citation-style` names none (D-61-3).
+pub const DEFAULT_STYLE: &str = "ieee";
+
+/// A citation, set.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Citation {
+    /// The `cite` element instance.
+    pub location: Location,
+    /// The key it cites.
+    pub key: EcoString,
+    /// The text it shows: `[1]`, `(Newton, 1687)`, or [`UNRESOLVED`]
+    /// where no entry has the key.
+    pub text: EcoString,
+}
+
+/// A bibliography, set: the entries the variant cites, in the style's
+/// order.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Bibliography {
+    /// The `bibliography` element instance.
+    pub location: Location,
+    /// Its entries.
+    pub entries: EcoVec<BibEntry>,
+}
+
+/// An entry of a bibliography.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct BibEntry {
+    /// The entry's key.
+    pub key: EcoString,
+    /// Its text, as the style sets it.
+    pub text: EcoString,
+}
+
+/// A `cite` element instance, waiting for the whole tree to be walked.
+pub(super) struct PendingCite {
+    pub location: Location,
+    pub key: EcoString,
+    pub span: Span,
+    /// Whether it is in content a space only measures (SPEC §6.3): it
+    /// shows the text of a citation of its key elsewhere, and reports
+    /// nothing.
+    pub quiet: bool,
+}
+
+/// A `bibliography` element instance, waiting for the whole tree.
+pub(super) struct PendingBib {
+    pub location: Location,
+    /// The project paths of its files.
+    pub sources: Vec<EcoString>,
+    pub span: Span,
+    pub quiet: bool,
+}
+
+/// The entries of a bibliography file, or of all a document's files.
+#[derive(Debug, Clone)]
+pub(crate) enum Library {
+    /// BibTeX or BibLaTeX entries.
+    Bib(Vec<Entry>),
+    /// CSL-JSON items.
+    Json(Vec<Item>),
+}
+
+/// Why a bibliography file could not be read.
+#[derive(Debug, Clone)]
+pub(crate) struct LibraryError {
+    /// What is wrong.
+    pub message: EcoString,
+    /// The bytes of the file it is about, if it knows.
+    pub range: Option<Range<usize>>,
+}
+
+impl LibraryError {
+    fn new(message: impl Into<EcoString>) -> Self {
+        Self {
+            message: message.into(),
+            range: None,
+        }
+    }
+}
+
+/// What a script sees of an entry: `bib("refs.bib")` (D-61-4).
+#[derive(Debug, Clone)]
+pub(crate) struct Summary {
+    pub key: EcoString,
+    /// The entry type: `article`, `book`, …
+    pub kind: EcoString,
+    pub title: Option<EcoString>,
+    /// The authors, each given name first.
+    pub authors: Vec<EcoString>,
+    pub year: Option<i64>,
+}
+
+impl Library {
+    /// Reads a bibliography file by its extension: `.bib` is BibTeX,
+    /// `.json` CSL-JSON.
+    pub(crate) fn parse(path: &str, bytes: &[u8]) -> Result<Self, LibraryError> {
+        let ext = path
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase());
+        match ext.as_deref() {
+            Some("bib") => {
+                let text = std::str::from_utf8(bytes)
+                    .map_err(|_| LibraryError::new("the file is not valid UTF-8 text"))?;
+                let library = hayagriva::io::from_biblatex_str(text).map_err(|errors| {
+                    let Some(first) = errors.into_iter().next() else {
+                        return LibraryError::new("the file is not valid BibTeX");
+                    };
+                    let (message, range) = match first {
+                        hayagriva::io::BibLaTeXError::Parse(err) => (
+                            eco_format!("invalid BibTeX: {}", err.kind),
+                            err.span.start..err.span.end,
+                        ),
+                        hayagriva::io::BibLaTeXError::Type(err) => (
+                            eco_format!("invalid BibTeX field: {}", err.kind),
+                            err.span.start..err.span.end,
+                        ),
+                    };
+                    LibraryError {
+                        message,
+                        range: Some(range),
+                    }
+                })?;
+                Ok(Self::Bib(library.iter().cloned().collect()))
+            }
+            Some("json") => {
+                let items: Vec<Item> = serde_json::from_slice(bytes)
+                    .map_err(|err| LibraryError::new(eco_format!("invalid CSL-JSON: {err}")))?;
+                if let Some(i) = items.iter().position(|item| item.id().is_none()) {
+                    return Err(LibraryError::new(eco_format!(
+                        "invalid CSL-JSON: item {} has no `id`",
+                        i + 1
+                    )));
+                }
+                Ok(Self::Json(items))
+            }
+            _ => Err(LibraryError::new(
+                "a bibliography file must be BibTeX (`.bib`) or CSL-JSON (`.json`)",
+            )),
+        }
+    }
+
+    /// The name of its format, for messages.
+    fn format(&self) -> &'static str {
+        match self {
+            Self::Bib(_) => "BibTeX",
+            Self::Json(_) => "CSL-JSON",
+        }
+    }
+
+    /// The entries' keys, in the file's order.
+    fn keys(&self) -> Vec<EcoString> {
+        match self {
+            Self::Bib(entries) => entries.iter().map(|e| e.key().into()).collect(),
+            Self::Json(items) => items
+                .iter()
+                .map(|i| i.id().unwrap_or_default().as_ref().into())
+                .collect(),
+        }
+    }
+
+    /// Adds the entries of another library of the same format whose keys
+    /// it does not have yet, recording each new key's index.
+    fn extend(&mut self, other: Self, keys: &mut HashMap<EcoString, usize>) {
+        fn add<T>(
+            list: &mut Vec<T>,
+            more: Vec<T>,
+            new: Vec<EcoString>,
+            keys: &mut HashMap<EcoString, usize>,
+        ) {
+            for (item, key) in more.into_iter().zip(new) {
+                if let std::collections::hash_map::Entry::Vacant(slot) = keys.entry(key) {
+                    slot.insert(list.len());
+                    list.push(item);
+                }
+            }
+        }
+        let new = other.keys();
+        match (self, other) {
+            (Self::Bib(entries), Self::Bib(more)) => add(entries, more, new, keys),
+            (Self::Json(items), Self::Json(more)) => add(items, more, new, keys),
+            _ => {}
+        }
+    }
+
+    /// What scripts see of the entries (D-61-4).
+    pub(crate) fn summaries(&self) -> Vec<Summary> {
+        match self {
+            Self::Bib(entries) => entries
+                .iter()
+                .map(|entry| Summary {
+                    key: entry.key().into(),
+                    kind: serde_json::to_value(entry.entry_type())
+                        .ok()
+                        .and_then(|v| v.as_str().map(EcoString::from))
+                        .unwrap_or_default(),
+                    title: entry.title().map(|t| t.value.to_string().into()),
+                    authors: entry
+                        .authors()
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|p| p.given_first(false).into())
+                        .collect(),
+                    year: entry.date().map(|d| i64::from(d.year)),
+                })
+                .collect(),
+            Self::Json(items) => items.iter().map(json_summary).collect(),
+        }
+    }
+}
+
+/// What a script sees of a CSL-JSON item.
+fn json_summary(item: &Item) -> Summary {
+    use hayagriva::citationberg::json::{FixedDateRange, NameValue, Value};
+    let text = |name: &str| {
+        item.0
+            .get(name)
+            .and_then(Value::to_str)
+            .map(|t| EcoString::from(&*t))
+    };
+    let authors = match item.0.get("author") {
+        Some(Value::Names(names)) => names
+            .iter()
+            .map(|name| match name {
+                NameValue::Literal(literal) => EcoString::from(literal.literal.as_str()),
+                NameValue::Item(name) => match &name.given {
+                    Some(given) => eco_format!("{given} {}", name.family),
+                    None => name.family.as_str().into(),
+                },
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let year = match item.0.get("issued") {
+        Some(Value::Date(date)) => FixedDateRange::try_from(date.clone())
+            .ok()
+            .map(|range| i64::from(range.start.year)),
+        _ => None,
+    };
+    Summary {
+        key: item.id().unwrap_or_default().as_ref().into(),
+        kind: text("type").unwrap_or_default(),
+        title: text("title"),
+        authors,
+        year,
+    }
+}
+
+/// The CSL locales hayagriva bundles, read once.
+static LOCALES: LazyLock<Vec<Locale>> = LazyLock::new(hayagriva::archive::locales);
+
+/// The styles of the archive read so far, by CSL id.
+static STYLES: LazyLock<Mutex<Styles>> = LazyLock::new(Mutex::default);
+
+/// Styles by CSL id, `None` for a dependent one.
+type Styles = HashMap<&'static str, Option<Arc<IndependentStyle>>>;
+
+/// The style of the archive with a name, if it has one that is
+/// independent.
+fn archived(name: &str) -> Option<Arc<IndependentStyle>> {
+    let style = ArchivedStyle::by_name(name)?;
+    let mut styles = STYLES.lock().unwrap_or_else(|e| e.into_inner());
+    styles
+        .entry(style.csl_id())
+        .or_insert_with(|| match style.get() {
+            Style::Independent(style) => Some(Arc::new(style)),
+            Style::Dependent(_) => None,
+        })
+        .clone()
+}
+
+/// The names of the archive's styles, for suggestions.
+fn style_names() -> Vec<&'static str> {
+    ArchivedStyle::all()
+        .iter()
+        .flat_map(|style| style.names().iter().copied())
+        .collect()
+}
+
+/// What a driver run gives: each citation's text, in the order asked, and
+/// the bibliography's entries.
+type Run = (Vec<EcoString>, Vec<BibEntry>);
+
+/// Sets citations, each a list of indices into the entries, and the
+/// bibliography of what they cite. A macro, because hayagriva's entry
+/// trait is not public.
+macro_rules! run {
+    ($entries:expr, $cites:expr, $style:expr, $locale:expr) => {{
+        let entries = $entries;
+        let mut driver = BibliographyDriver::new();
+        for &i in $cites {
+            driver.citation(CitationRequest::new(
+                vec![CitationItem::with_entry(&entries[i])],
+                $style,
+                Some($locale.clone()),
+                &LOCALES,
+                None,
+            ));
+        }
+        let rendered: Rendered = driver.finish(BibliographyRequest::new(
+            $style,
+            Some($locale.clone()),
+            &LOCALES,
+        ));
+        texts(rendered)
+    }};
+}
+
+/// The plain text of a driver's result.
+fn texts(rendered: Rendered) -> Run {
+    let citations = rendered
+        .citations
+        .iter()
+        .map(|c| plain(&format!("{:#}", c.citation)))
+        .collect();
+    let entries = rendered
+        .bibliography
+        .map(|b| {
+            b.items
+                .into_iter()
+                .map(|item| {
+                    let first = item
+                        .first_field
+                        .map(|f| format!("{f:#} "))
+                        .unwrap_or_default();
+                    BibEntry {
+                        key: item.key.into(),
+                        text: plain(&format!("{first}{:#}", item.content)),
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (citations, entries)
+}
+
+/// Text with its runs of white space as single spaces, trimmed.
+fn plain(text: &str) -> EcoString {
+    let mut out = EcoString::new();
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+/// Sets a build's citations and bibliographies.
+pub(super) fn resolve(
+    db: &dyn Db,
+    build: Build<'_>,
+    style: Option<&str>,
+    lang: &Lang,
+    cites: &[PendingCite],
+    bibs: &[PendingBib],
+) -> (EcoVec<Citation>, EcoVec<Bibliography>) {
+    if cites.is_empty() && bibs.is_empty() {
+        return Default::default();
+    }
+    let project = build.project(db);
+
+    // The files, each once, in the order the bibliographies name them.
+    let mut library: Option<Library> = None;
+    let mut keys: HashMap<EcoString, usize> = HashMap::new();
+    let mut read: Vec<&str> = Vec::new();
+    for bib in bibs {
+        for source in &bib.sources {
+            if read.contains(&source.as_str()) {
+                continue;
+            }
+            read.push(source);
+            let Some(path) = ProjectPath::new(source) else {
+                continue;
+            };
+            // Evaluation checked that it exists and reported a read.
+            let Some(file) = data_file(db, project, path) else {
+                continue;
+            };
+            let parsed = match Library::parse(source, file.bytes(db)) {
+                Ok(parsed) => parsed,
+                Err(err) => {
+                    if !bib.quiet {
+                        let mut diagnostic = Diagnostic::error(
+                            bib.span,
+                            eco_format!("cannot read `{source}`: {}", err.message),
+                        )
+                        .with_code("bibliography-file");
+                        if let (Some(id), Some(range)) = (file.id(db), err.range) {
+                            diagnostic = diagnostic
+                                .with_related(DiagSpan::from_range(id, range), "here in the file");
+                        }
+                        diag::report(db, diagnostic);
+                    }
+                    continue;
+                }
+            };
+            match &mut library {
+                None => {
+                    let mut empty = match &parsed {
+                        Library::Bib(_) => Library::Bib(Vec::new()),
+                        Library::Json(_) => Library::Json(Vec::new()),
+                    };
+                    empty.extend(parsed, &mut keys);
+                    library = Some(empty);
+                }
+                Some(first) if first.format() != parsed.format() => {
+                    if !bib.quiet {
+                        diag::report(
+                            db,
+                            Diagnostic::error(
+                                bib.span,
+                                eco_format!(
+                                    "`{source}` is {}, but the document's bibliography is {}",
+                                    parsed.format(),
+                                    first.format()
+                                ),
+                            )
+                            .with_code("bibliography-file")
+                            .with_hint(
+                                "write all of a document's bibliography files in one format",
+                            ),
+                        );
+                    }
+                }
+                Some(first) => first.extend(parsed, &mut keys),
+            }
+        }
+    }
+
+    // The style, from the archive.
+    let name = style.unwrap_or(DEFAULT_STYLE);
+    let style = archived(name).unwrap_or_else(|| {
+        let span = bibs
+            .iter()
+            .find(|b| !b.quiet)
+            .map(|b| b.span)
+            .or_else(|| cites.iter().find(|c| !c.quiet).map(|c| c.span));
+        if let Some(span) = span {
+            let names = style_names();
+            let diagnostic = Diagnostic::warning(
+                span,
+                eco_format!("unknown citation style `{name}`, so `{DEFAULT_STYLE}` is used"),
+            )
+            .with_code("citation-style");
+            let diagnostic = match crate::project::suggest(name, &names) {
+                Some(close) => diagnostic.with_hint(eco_format!("did you mean `{close}`?")),
+                None => diagnostic.with_hint(
+                    "`citation-style` names a style of the bundled archive, such as `ieee`, \
+                     `apa` or `chicago-author-date`",
+                ),
+            };
+            diag::report(db, diagnostic);
+        }
+        archived(DEFAULT_STYLE).expect("the archive has the default style")
+    });
+    let locale = LocaleCode(lang.as_str().into());
+
+    // The citations that are set: those with an entry.
+    let main: Vec<&PendingCite> = cites.iter().filter(|c| !c.quiet).collect();
+    if bibs.is_empty() {
+        if let Some(first) = main.first() {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    first.span,
+                    "the document cites, but has no bibliography to cite from",
+                )
+                .with_code("citation-unknown")
+                .with_hint("name the files with `#bibliography(\"refs.bib\")`"),
+            );
+        }
+    } else {
+        let known: Vec<&str> = keys.keys().map(EcoString::as_str).collect();
+        for cite in main.iter().filter(|c| !keys.contains_key(&c.key)) {
+            let diagnostic = Diagnostic::warning(
+                cite.span,
+                eco_format!("no bibliography entry has the key `{}`", cite.key),
+            )
+            .with_code("citation-unknown");
+            let diagnostic = match crate::project::suggest(&cite.key, &known) {
+                Some(close) => diagnostic.with_hint(eco_format!("did you mean `<{close}>`?")),
+                None => diagnostic.with_hint("add the entry to a bibliography file"),
+            };
+            diag::report(db, diagnostic);
+        }
+    }
+    let set: Vec<usize> = main
+        .iter()
+        .filter_map(|c| keys.get(&c.key).copied())
+        .collect();
+    let (texts, entries) = match &library {
+        Some(Library::Bib(entries)) => run!(entries, &set, &style, locale),
+        Some(Library::Json(items)) => run!(items, &set, &style, locale),
+        None => Default::default(),
+    };
+
+    // Each citation's text, in document order; a quiet one shows the text
+    // of the first citation of its key.
+    let mut texts = texts.into_iter();
+    let mut by_key: HashMap<&str, EcoString> = HashMap::new();
+    let mut shown = Vec::with_capacity(cites.len());
+    for cite in cites.iter().filter(|c| !c.quiet) {
+        let text = if keys.contains_key(&cite.key) {
+            texts.next().unwrap_or_else(|| UNRESOLVED.into())
+        } else {
+            UNRESOLVED.into()
+        };
+        by_key
+            .entry(cite.key.as_str())
+            .or_insert_with(|| text.clone());
+        shown.push((cite.location, text));
+    }
+    let mut citations = EcoVec::with_capacity(cites.len());
+    let mut shown = shown.into_iter();
+    for cite in cites {
+        let text = if cite.quiet {
+            by_key
+                .get(cite.key.as_str())
+                .cloned()
+                .unwrap_or_else(|| UNRESOLVED.into())
+        } else {
+            shown
+                .next()
+                .map(|(_, t)| t)
+                .unwrap_or_else(|| UNRESOLVED.into())
+        };
+        citations.push(Citation {
+            location: cite.location,
+            key: cite.key.clone(),
+            text,
+        });
+    }
+
+    let entries: EcoVec<BibEntry> = entries.into_iter().collect();
+    let bibliographies = bibs
+        .iter()
+        .map(|bib| Bibliography {
+            location: bib.location,
+            entries: entries.clone(),
+        })
+        .collect();
+    (citations, bibliographies)
+}

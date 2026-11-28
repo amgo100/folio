@@ -1290,6 +1290,24 @@ impl Collector<'_> {
                 }
                 return;
             }
+            // A bibliography (SPEC §4.5): a paragraph for each entry the
+            // variant cites, as Resolve set it.
+            if is_builtin(&element.name, "bibliography") {
+                if let Some(bibliography) = self.resolution.bibliography(element.location) {
+                    for entry in &bibliography.entries {
+                        let mut builder = self.builder();
+                        builder.push_part(
+                            &entry.text,
+                            &node.style,
+                            element.span,
+                            TextSource::WHOLE,
+                            false,
+                        );
+                        self.finish(builder, &node.style, element);
+                    }
+                }
+                return;
+            }
             // An image where blocks stand is a paragraph of its own.
             if is_builtin(&element.name, "image") {
                 let mut builder = self.builder();
@@ -1659,6 +1677,15 @@ impl Collector<'_> {
                 .resolution
                 .reference(element.location)
                 .map_or(UNRESOLVED, |r| r.text.as_str());
+            out.push_part(text, style, element.span, TextSource::WHOLE, false);
+            return;
+        }
+        // A citation shows the text Resolve set (SPEC §4.5).
+        if is_builtin(&element.name, "cite") {
+            let text = self
+                .resolution
+                .citation(element.location)
+                .map_or(UNRESOLVED, |c| c.text.as_str());
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }

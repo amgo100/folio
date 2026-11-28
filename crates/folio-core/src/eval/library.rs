@@ -104,6 +104,7 @@ fn native(name: &'static str, func: NativeFn) -> Value {
 
 const GLOBALS: &[(&str, NativeFn)] = &[
     ("assert", assert),
+    ("bib", bib),
     ("csv", csv),
     ("float", float),
     ("int", int),
@@ -632,6 +633,15 @@ fn parse_hex(hex: &str) -> StrResult<Color> {
 /// Returns the file's contents, the span of the path, and the file id that
 /// errors in the file can point into, if it has one.
 fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, Option<FileId>)> {
+    load_named(vm, args).map(|(bytes, span, id, _)| (bytes, span, id))
+}
+
+/// Reads the file the first argument names, as [`load`] does, and gives
+/// its path in the project too.
+fn load_named(
+    vm: &mut Vm<'_>,
+    args: &mut Args,
+) -> EvalResult<(Bytes, Span, Option<FileId>, EcoString)> {
     let arg = args
         .eat()
         .ok_or_else(|| EvalError::new(args.span, "missing argument: path"))?;
@@ -662,7 +672,7 @@ fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, Option<Fil
         bail!(span, "file `{}` not found", path.as_str());
     };
     vm.alloc(bytes.len() as u64, span)?;
-    Ok((bytes, span, id))
+    Ok((bytes, span, id, path.as_str().into()))
 }
 
 fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, Option<FileId>)> {
@@ -714,6 +724,41 @@ impl DataError {
         }
         error.into()
     }
+}
+
+/// `bib(path)`: the entries of a BibTeX (`.bib`) or CSL-JSON (`.json`)
+/// bibliography file (SPEC §4.5, D-61-4), each a dictionary of its `key`,
+/// `type`, `title`, `authors` (given name first) and `year`, with `none`
+/// for what the entry does not give.
+fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    let (bytes, span, id, path) = load_named(vm, args)?;
+    let library = crate::resolve::cite::Library::parse(&path, &bytes).map_err(|err| {
+        let mut error = EvalError::new(span, eco_format!("cannot read `{path}`: {}", err.message));
+        if let (Some(id), Some(range)) = (id, err.range) {
+            error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
+        }
+        Stop::from(error)
+    })?;
+    let summaries = library.summaries();
+    vm.alloc((summaries.len() as u64).saturating_mul(6 * ITEM), span)?;
+    let text = |t: Option<EcoString>| t.map_or(Value::None, Value::Str);
+    Ok(Value::Array(
+        summaries
+            .into_iter()
+            .map(|entry| {
+                let mut dict = Dict::new();
+                dict.insert("key".into(), Value::Str(entry.key));
+                dict.insert("type".into(), Value::Str(entry.kind));
+                dict.insert("title".into(), text(entry.title));
+                dict.insert(
+                    "authors".into(),
+                    Value::Array(entry.authors.into_iter().map(Value::Str).collect()),
+                );
+                dict.insert("year".into(), entry.year.map_or(Value::None, Value::Int));
+                Value::Dict(dict)
+            })
+            .collect(),
+    ))
 }
 
 /// `read(path)`: a file's text.
