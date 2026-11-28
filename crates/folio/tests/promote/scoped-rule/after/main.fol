@@ -1,0 +1,8 @@
+= Forces
+
+#figure[
+  // shown in red
+  A *ball*.
+][The ball] <fig:ball>
+
+Some *strong* text outside.

@@ -1,0 +1,9 @@
+#{fig:ball} {
+  space-before: 2pt;
+}
+
+@variant markscheme {
+  #{fig:ball} {
+    space-before: 9pt;
+  }
+}

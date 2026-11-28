@@ -1,0 +1,6 @@
+= Forces
+
+// The ball's figure.
+#figure[A ball.][The ball] <fig:ball>
+
+Text after it.

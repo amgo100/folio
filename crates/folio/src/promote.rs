@@ -1,0 +1,950 @@
+//! Moving a local override out of content into a stylesheet (SPEC §5.4):
+//! `folio promote`, the strict-mode quick fix and the editor's write-back.
+//!
+//! An element call's layout hints and `override` fields become the
+//! declarations of a rule for the element, an id rule in the overrides
+//! sheet or a class rule in a stylesheet; a scoped `#rule` becomes a rule
+//! for what it styles inside the element around it. Fields and rules
+//! limited to a variant or target go into `@variant` and `@target` blocks.
+//! Content values are written as a stylesheet writes them: `tok.warn` as
+//! `$warn`, a keyword given as a string as the bare word.
+//!
+//! The rewrite answers with text edits of each file ([`Edits`]), made on
+//! the lossless syntax trees, so comments and formatting outside what moves
+//! stay as they are, and a formatted stylesheet stays formatted.
+
+use std::fmt::{self, Display, Formatter};
+
+use ecow::{EcoString, eco_format};
+use folio_component::{LAYOUT_HINTS, QualifiedName, Target as OutputTarget};
+use folio_syntax::ast::{self, AstNode};
+use folio_syntax::fmt::Edits;
+use folio_syntax::{LinkedNode, SyntaxKind};
+
+use crate::World;
+
+/// Where an override goes.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum PromoteTo {
+    /// An id rule in the overrides sheet (`formatting.overrides-sheet`),
+    /// for the element's label, which is generated when it has none.
+    Id,
+    /// A rule for a class, which the element is given, in a stylesheet:
+    /// the one named, or the first of `project.styles`.
+    Class {
+        /// The class: `wide-figure`.
+        name: EcoString,
+        /// The stylesheet, as a project path.
+        sheet: Option<EcoString>,
+    },
+}
+
+/// What promoting an override changes.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct Promotion {
+    /// The edits of each file, by project path: the content file and the
+    /// stylesheet.
+    pub files: Vec<(EcoString, Edits)>,
+    /// The label generated for the element, if it had none.
+    pub label: Option<EcoString>,
+    /// The rule written, as stylesheet text.
+    pub rule: EcoString,
+}
+
+/// Why an override cannot be promoted.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum PromoteError {
+    /// The file is not a content file of the project.
+    NoFile(EcoString),
+    /// The line is past the end of the file.
+    NoLine(usize),
+    /// Nothing that starts on the line (at the column) is a local override.
+    NoOverride,
+    /// Several overrides start on the line: their columns.
+    Ambiguous(Vec<usize>),
+    /// A value is a script variable or expression, which a stylesheet
+    /// cannot read: the text of the value.
+    Script(EcoString),
+    /// A `styled` span has no element to carry a class or a label.
+    Styled,
+    /// The project has no overrides sheet for an id rule.
+    NoOverridesSheet,
+    /// The project has no stylesheet for a class rule, or the one named is
+    /// not one of its stylesheets.
+    NoSheet(Option<EcoString>),
+    /// The class is not a class name.
+    BadClass(EcoString),
+    /// Moving it would change what the builds show: the builds, as
+    /// `variant/version/target`, whose pages differ or that would have
+    /// errors.
+    Changed(Vec<EcoString>),
+    /// The compilation failed: cancelled, or a panic in a long-lived world.
+    Failed(crate::Failed),
+}
+
+impl Display for PromoteError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoFile(path) => write!(f, "`{path}` is not a content file of the project"),
+            Self::NoLine(line) => write!(f, "the file has no line {line}"),
+            Self::NoOverride => f.write_str("no local override starts there"),
+            Self::Ambiguous(columns) => {
+                let columns: Vec<String> = columns.iter().map(ToString::to_string).collect();
+                write!(
+                    f,
+                    "several local overrides start on that line, at columns {}: \
+                     name one as `file:line:column`",
+                    columns.join(", ")
+                )
+            }
+            Self::Script(text) => write!(
+                f,
+                "`{text}` is computed by the script, which a stylesheet cannot read: \
+                 write the value itself, or a token (`tok.name`), first"
+            ),
+            Self::Styled => f.write_str(
+                "a `styled` span has no element to carry a class or a label: wrap its \
+                 content in an element, and style that",
+            ),
+            Self::NoOverridesSheet => f.write_str(
+                "the project has no overrides sheet for an id rule: set \
+                 `formatting.overrides-sheet` in folio.toml, or promote to a class",
+            ),
+            Self::NoSheet(None) => f.write_str(
+                "the project has no stylesheet for the class rule: list one in \
+                 `project.styles`, or name it",
+            ),
+            Self::NoSheet(Some(path)) => {
+                write!(f, "`{path}` is not one of the project's stylesheets")
+            }
+            Self::BadClass(name) => write!(f, "`{name}` is not a class name"),
+            Self::Changed(builds) => write!(
+                f,
+                "moving it would change the output of {}: a stylesheet rule ranks below a \
+                 local override, so another rule wins over it; nothing was changed",
+                builds.join(", ")
+            ),
+            Self::Failed(failed) => write!(f, "{failed}"),
+        }
+    }
+}
+
+impl std::error::Error for PromoteError {}
+
+/// A declaration to write: its property and value, as stylesheet text.
+#[derive(Debug, Clone)]
+struct Declaration {
+    property: EcoString,
+    value: EcoString,
+}
+
+/// The rules an override becomes, before their selector is known: the
+/// declarations of each scope (`None`, `variant markscheme`, `target
+/// pptx`), each with the selectors that follow the element's own
+/// (`question` for a scoped rule; none for the element itself).
+#[derive(Debug, Clone, Default)]
+struct Moved {
+    blocks: Vec<(Option<EcoString>, Vec<EcoString>, Vec<Declaration>)>,
+}
+
+/// What is found at the place: an element call's overrides or a scoped
+/// rule.
+enum Found<'a> {
+    /// An element call, with the named arguments that are overrides.
+    Call {
+        call: LinkedNode<'a>,
+        element: QualifiedName,
+        args: Vec<LinkedNode<'a>>,
+    },
+    /// A scoped rule.
+    Rule(LinkedNode<'a>),
+}
+
+/// Promotes the local override that starts on a line (counted from 1) of
+/// a content file, at a column (counted from 1, in characters) when given.
+/// Answers with the edits to make, which it does not make: the caller
+/// writes them and checks that the output did not change.
+pub fn promote(
+    world: &World,
+    path: &str,
+    line: usize,
+    column: Option<usize>,
+    to: &PromoteTo,
+) -> Result<Promotion, PromoteError> {
+    let source = world
+        .source(path)
+        .filter(|_| path.ends_with(".fol"))
+        .ok_or_else(|| PromoteError::NoFile(path.into()))?;
+    let text = source.text();
+    let lines = source.lines();
+    let start = lines
+        .line_to_byte(line.wrapping_sub(1))
+        .ok_or(PromoteError::NoLine(line))?;
+    let end = lines.line_to_byte(line).unwrap_or(text.len());
+    let at = match column {
+        Some(column) => Some(
+            lines
+                .line_column_to_byte(line - 1, column.saturating_sub(1))
+                .ok_or(PromoteError::NoLine(line))?,
+        ),
+        None => None,
+    };
+
+    let root = LinkedNode::new(source.root());
+    let mut found = Vec::new();
+    collect(world, &root, start..end, &mut found);
+    if let Some(at) = at {
+        found.retain(|f| f.node().range().start == at);
+    }
+    let found = match found.len() {
+        0 => return Err(PromoteError::NoOverride),
+        1 => found.pop().expect("one"),
+        _ => {
+            let columns = found
+                .iter()
+                .map(|f| {
+                    lines
+                        .byte_to_line_column(f.node().range().start)
+                        .map_or(0, |(_, c)| c + 1)
+                })
+                .collect();
+            return Err(PromoteError::Ambiguous(columns));
+        }
+    };
+
+    let mut content = Edits::new();
+    let (owner, moved) = match &found {
+        Found::Call {
+            call,
+            element,
+            args,
+        } => {
+            if is_styled(element) {
+                return Err(PromoteError::Styled);
+            }
+            let moved = call_rules(world, args)?;
+            (Some(call.clone()), moved)
+        }
+        Found::Rule(rule) => {
+            let moved = scoped_rule(rule);
+            // The rule, and the line it stands on when nothing else does.
+            content.delete(whole_lines(text, rule.range()));
+            (enclosing_call(world, rule), moved)
+        }
+    };
+
+    // The selector of the element the override is for, and what the
+    // content gets for it: a label, a class, or an argument to add.
+    let manifest = world.manifest();
+    let mut added: Option<EcoString> = None;
+    let (sheet, selector, label) = match to {
+        PromoteTo::Id => {
+            let sheet = manifest
+                .formatting
+                .overrides_sheet
+                .as_ref()
+                .ok_or(PromoteError::NoOverridesSheet)?
+                .v
+                .as_str()
+                .into();
+            match &owner {
+                Some(call) => {
+                    let (label, generated, arg) = label_of(world, call, &mut content);
+                    added = arg;
+                    (
+                        sheet,
+                        Some(eco_format!("#{{{label}}}")),
+                        generated.then_some(label),
+                    )
+                }
+                // A rule at the top of the document styles the whole
+                // document: its selector is its own.
+                None => (sheet, None, None),
+            }
+        }
+        PromoteTo::Class { name, sheet } => {
+            if !folio_component::is_ident(name) {
+                return Err(PromoteError::BadClass(name.clone()));
+            }
+            let styles = &manifest.project.styles;
+            let sheet: EcoString = match sheet {
+                Some(path) => {
+                    if !styles.iter().any(|s| s.v.as_str() == path.as_str()) {
+                        return Err(PromoteError::NoSheet(Some(path.clone())));
+                    }
+                    path.clone()
+                }
+                None => styles
+                    .first()
+                    .ok_or(PromoteError::NoSheet(None))?
+                    .v
+                    .as_str()
+                    .into(),
+            };
+            match &owner {
+                Some(call) => {
+                    added = add_class(&mut content, call, name);
+                    (sheet, Some(eco_format!(".{name}")), None)
+                }
+                None => (sheet, None, None),
+            }
+        }
+    };
+
+    if let Found::Call { call, args, .. } = &found {
+        rewrite_args(&mut content, call, args, added.as_deref(), text);
+    }
+    let rule = write_rules(&moved, selector.as_deref());
+    let sheet_text = world
+        .source(&sheet)
+        .map(|s| s.text().to_owned())
+        .unwrap_or_default();
+    let mut styles = Edits::new();
+    styles.insert(sheet_text.len(), append(&sheet_text, &rule));
+
+    let mut files = vec![(EcoString::from(path), content)];
+    if sheet.as_str() == path {
+        unreachable!("a stylesheet is not a content file");
+    }
+    files.push((sheet, styles));
+    Ok(Promotion { files, label, rule })
+}
+
+impl Found<'_> {
+    fn node(&self) -> &LinkedNode<'_> {
+        match self {
+            Self::Call { call, .. } => call,
+            Self::Rule(rule) => rule,
+        }
+    }
+}
+
+/// The overrides that start in a byte range: element calls with override
+/// arguments, `styled` calls and scoped rules.
+fn collect<'a>(
+    world: &World,
+    node: &LinkedNode<'a>,
+    range: std::ops::Range<usize>,
+    out: &mut Vec<Found<'a>>,
+) {
+    let starts = range.contains(&node.range().start);
+    match node.kind() {
+        SyntaxKind::ScopedRule if starts => out.push(Found::Rule(node.clone())),
+        SyntaxKind::FuncCall if starts => {
+            if let Some(call) = node.get().cast::<ast::FuncCall<'_>>()
+                && let Some(element) = element_of(world, call.callee())
+            {
+                let args = override_args(node);
+                if !args.is_empty() || is_styled(&element) {
+                    out.push(Found::Call {
+                        call: node.clone(),
+                        element,
+                        args,
+                    });
+                }
+            }
+        }
+        _ => {}
+    }
+    // Only nodes that overlap the range can hold one that starts in it.
+    for child in node.children() {
+        let r = child.range();
+        if r.start < range.end && r.end >= range.start {
+            collect(world, &child, range.clone(), out);
+        }
+    }
+}
+
+/// The element a callee names, as the global scope finds it: a built-in or
+/// qualified element, or a component's element by its plain name.
+fn element_of(world: &World, callee: ast::Expr<'_>) -> Option<QualifiedName> {
+    let text = match callee {
+        ast::Expr::Ident(ident) => ident.get().clone(),
+        ast::Expr::FieldAccess(access) => match access.target() {
+            ast::Expr::Ident(namespace) => {
+                eco_format!("{}.{}", namespace.get(), access.field().get())
+            }
+            _ => return None,
+        },
+        _ => return None,
+    };
+    let name = QualifiedName::new(&text)?;
+    let db = world.db();
+    let project = world.project();
+    if folio_core::model::schema(db, project, &name).is_some() {
+        return Some(name);
+    }
+    let host = folio_core::db::component_host(db, project).as_ref()?;
+    let resolved = host.element(&name).ok()?;
+    Some(QualifiedName::qualified(
+        resolved.component.manifest.namespace(),
+        name.name.clone(),
+    ))
+}
+
+fn is_styled(name: &QualifiedName) -> bool {
+    name.namespace.is_none() && name.name.as_str() == folio_core::style::STYLED
+}
+
+/// The named arguments of a call that are overrides: `override`, layout
+/// hints, and their versions limited to a variant or target.
+fn override_args<'a>(call: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
+    let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) else {
+        return Vec::new();
+    };
+    args.children()
+        .filter(|arg| {
+            arg.get().cast::<ast::Named<'_>>().is_some_and(|named| {
+                let field = named.name().get();
+                field == "override" || LAYOUT_HINTS.contains(&field.as_str())
+            })
+        })
+        .collect()
+}
+
+/// The rules an element call's override arguments become.
+fn call_rules(world: &World, args: &[LinkedNode<'_>]) -> Result<Moved, PromoteError> {
+    let mut moved = Moved::default();
+    for arg in args {
+        let named = arg
+            .get()
+            .cast::<ast::Named<'_>>()
+            .expect("a named argument");
+        let field = named.name().get().clone();
+        let scope = named
+            .scope()
+            .map(|scope| scope_of(world, scope.get().as_str()));
+        let mut declarations = Vec::new();
+        if field == "override" {
+            let ast::Expr::Dict(dict) = named.expr() else {
+                return Err(PromoteError::Script(named.expr().to_untyped().full_text()));
+            };
+            for item in dict.items() {
+                let ast::DictItem::Named(pair) = item else {
+                    return Err(PromoteError::Script(item.to_untyped().full_text()));
+                };
+                let property = pair.name().get().clone();
+                let value = stylesheet_value(&property, pair.expr())?;
+                declarations.push(Declaration { property, value });
+            }
+        } else {
+            let value = stylesheet_value(&field, named.expr())?;
+            declarations.push(Declaration {
+                property: field,
+                value,
+            });
+        }
+        match moved.blocks.iter_mut().find(|(s, ..)| *s == scope) {
+            Some((.., list)) => list.extend(declarations),
+            None => moved.blocks.push((scope, Vec::new(), declarations)),
+        }
+    }
+    // Unscoped declarations first, as the cascade ranks them below the
+    // scoped ones (SPEC §5.4).
+    moved.blocks.sort_by_key(|(scope, ..)| scope.is_some());
+    Ok(moved)
+}
+
+/// A field's scope as an overlay block names it: `variant markscheme` for
+/// a variant the manifest declares, `target pptx` for a target.
+fn scope_of(world: &World, scope: &str) -> EcoString {
+    let is_variant = world
+        .manifest()
+        .variants
+        .iter()
+        .any(|v| v.name.v.as_str() == scope);
+    if is_variant || OutputTarget::from_name(scope).is_none() {
+        eco_format!("variant {scope}")
+    } else {
+        eco_format!("target {scope}")
+    }
+}
+
+/// A value of content as a stylesheet writes it: a token reference
+/// `tok.warn` as `$warn`, a keyword given as a string (`"wrap"`) or a bare
+/// word as the word, a list as its items separated by commas, and anything
+/// else as written. A variable or a computation the stylesheet cannot read
+/// is refused.
+fn stylesheet_value(property: &str, expr: ast::Expr<'_>) -> Result<EcoString, PromoteError> {
+    let refuse = || PromoteError::Script(expr.to_untyped().full_text());
+    Ok(match expr {
+        ast::Expr::FieldAccess(access) => match access.target() {
+            ast::Expr::Ident(ns) if ns.get() == "tok" => eco_format!("${}", access.field().get()),
+            _ => return Err(refuse()),
+        },
+        ast::Expr::Str(text) if is_keyword_property(property) && is_word(&text.get()) => text.get(),
+        // In the fields whose values content may write bare, a word is a
+        // keyword.
+        ast::Expr::Ident(ident) if is_keyword_property(property) => ident.get().clone(),
+        ast::Expr::Ident(_) => return Err(refuse()),
+        ast::Expr::Array(array) => {
+            let mut items = Vec::new();
+            for item in array.items() {
+                let ast::ArrayItem::Pos(item) = item else {
+                    return Err(refuse());
+                };
+                items.push(stylesheet_value(property, item)?);
+            }
+            items.join(", ").into()
+        }
+        ast::Expr::Parenthesized(inner) => stylesheet_value(property, inner.expr())?,
+        // Calls other than those of the standard library are scripts.
+        ast::Expr::FuncCall(call) => match call.callee() {
+            ast::Expr::Ident(name) if name.get() == "rgb" => expr.to_untyped().full_text(),
+            _ => return Err(refuse()),
+        },
+        _ if is_literal(expr) => expr.to_untyped().full_text(),
+        _ => return Err(refuse()),
+    })
+}
+
+/// Whether an expression is a literal a stylesheet reads alike: a number,
+/// length, ratio, string, boolean, `auto` or `none`, or arithmetic on them.
+fn is_literal(expr: ast::Expr<'_>) -> bool {
+    match expr {
+        ast::Expr::Int(_)
+        | ast::Expr::Float(_)
+        | ast::Expr::Numeric(_)
+        | ast::Expr::Str(_)
+        | ast::Expr::Bool(_)
+        | ast::Expr::Auto(_)
+        | ast::Expr::None(_) => true,
+        ast::Expr::Unary(unary) => is_literal(unary.expr()),
+        ast::Expr::Binary(binary) => is_literal(binary.lhs()) && is_literal(binary.rhs()),
+        ast::Expr::Parenthesized(inner) => is_literal(inner.expr()),
+        _ => false,
+    }
+}
+
+/// Whether a property takes keywords that content may give as strings:
+/// the fields content writes bare (SPEC §5.4).
+fn is_keyword_property(property: &str) -> bool {
+    matches!(
+        property,
+        "placement" | "side" | "wrap-shape" | "break-before" | "keep-with-next" | "align"
+    )
+}
+
+fn is_word(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// The rule of a scoped `#rule`: its declarations as written, its
+/// selectors, and its scopes.
+fn scoped_rule(node: &LinkedNode<'_>) -> Moved {
+    let rule = node
+        .get()
+        .cast::<ast::ScopedRule<'_>>()
+        .expect("a scoped rule");
+    let scopes: Vec<EcoString> = rule
+        .scopes()
+        .map(|scope| {
+            let names: Vec<&str> = scope.names().map(|n| n.get().as_str()).collect();
+            eco_format!("{} {}", scope.kind(), names.join(", "))
+        })
+        .collect();
+    let scope = (!scopes.is_empty()).then(|| scopes.join(" ").into());
+    let selectors: Vec<EcoString> = rule
+        .selectors()
+        .to_untyped()
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::Selector)
+        .map(|c| squeeze(&c.full_text()))
+        .collect();
+    let declarations = rule
+        .declarations()
+        .map(|decl| {
+            let node = decl.to_untyped();
+            let text = node.full_text();
+            let (property, value) = text.split_once(':').unwrap_or((&text, ""));
+            Declaration {
+                property: property.trim().into(),
+                value: value.trim().trim_end_matches(';').trim().into(),
+            }
+        })
+        .collect();
+    Moved {
+        blocks: vec![(scope, selectors, declarations)],
+    }
+}
+
+/// The element call whose content holds a node, if any: the element a
+/// scoped rule styles inside.
+fn enclosing_call<'a>(world: &World, node: &LinkedNode<'a>) -> Option<LinkedNode<'a>> {
+    let mut parent = node.parent().cloned();
+    while let Some(ancestor) = parent {
+        if ancestor.kind() == SyntaxKind::FuncCall
+            && let Some(call) = ancestor.get().cast::<ast::FuncCall<'_>>()
+            && element_of(world, call.callee()).is_some()
+        {
+            return Some(ancestor);
+        }
+        parent = ancestor.parent().cloned();
+    }
+    None
+}
+
+/// The label of an element call, written after it or as its `id`, or a
+/// generated one, which is added to the content: after the call in markup,
+/// or as an `id` argument to add in code: `(label, generated, argument)`.
+fn label_of(
+    world: &World,
+    call: &LinkedNode<'_>,
+    edits: &mut Edits,
+) -> (EcoString, bool, Option<EcoString>) {
+    // `id: "x"` or `id: <x>`.
+    if let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) {
+        for arg in args.children() {
+            if let Some(named) = arg.get().cast::<ast::Named<'_>>()
+                && named.name().get() == "id"
+            {
+                match named.expr() {
+                    ast::Expr::Str(s) => return (s.get(), false, None),
+                    ast::Expr::Label(l) => return (l.get().into(), false, None),
+                    _ => {}
+                }
+            }
+        }
+    }
+    // `#figure[..] <fig:ball>`: the label after the call, in markup.
+    let mut sibling = call.next_sibling();
+    while let Some(node) = sibling {
+        match node.kind() {
+            SyntaxKind::Label => {
+                if let Some(label) = node.get().cast::<ast::Label<'_>>() {
+                    return (label.get().into(), false, None);
+                }
+            }
+            SyntaxKind::Space if !node.get().leaf_text().contains('\n') => {}
+            _ => break,
+        }
+        sibling = node.next_sibling();
+    }
+    let label = fresh_label(world, call);
+    // In markup a label follows the call; in code it is the `id` field.
+    let in_markup = call
+        .parent()
+        .is_some_and(|p| p.kind() == SyntaxKind::Markup);
+    let end = call.range().end;
+    if in_markup {
+        edits.insert(end, eco_format!(" <{label}>"));
+        (label, true, None)
+    } else {
+        let arg = eco_format!("id: <{label}>");
+        (label, true, Some(arg))
+    }
+}
+
+/// A label no element of the project has: the element's name and the first
+/// free number, `figure:1`.
+fn fresh_label(world: &World, call: &LinkedNode<'_>) -> EcoString {
+    let short = call
+        .get()
+        .cast::<ast::FuncCall<'_>>()
+        .map(|c| match c.callee() {
+            ast::Expr::Ident(i) => i.get().clone(),
+            ast::Expr::FieldAccess(a) => a.field().get().clone(),
+            _ => "element".into(),
+        })
+        .unwrap_or_else(|| "element".into());
+    let taken: Vec<String> = world
+        .source_paths()
+        .filter(|p| p.as_str().ends_with(".fol"))
+        .filter_map(|p| world.source(p.as_str()))
+        .map(|s| s.text().to_owned())
+        .collect();
+    (1..)
+        .map(|n| eco_format!("{short}:{n}"))
+        .find(|label| {
+            let written = format!("<{label}>");
+            let quoted = format!("\"{label}\"");
+            !taken
+                .iter()
+                .any(|t| t.contains(&written) || t.contains(&quoted))
+        })
+        .expect("a free number")
+}
+
+/// Adds the name to a call's class field, or answers the argument
+/// `class: "name"` to add.
+fn add_class(edits: &mut Edits, call: &LinkedNode<'_>, name: &str) -> Option<EcoString> {
+    if let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) {
+        for arg in args.children() {
+            if let Some(named) = arg.get().cast::<ast::Named<'_>>()
+                && named.name().get() == "class"
+                && let ast::Expr::Str(_) = named.expr()
+            {
+                // The value's closing quote.
+                let value = arg.children().last().expect("a named argument has a value");
+                edits.insert(value.range().end - 1, eco_format!(" {name}"));
+                return None;
+            }
+        }
+    }
+    Some(eco_format!("class: \"{name}\""))
+}
+
+/// Rewrites a call's arguments: removes those that move, with the commas
+/// and spaces between them, and adds `added` after those kept. With no
+/// argument left in them, the parentheses go when a content block follows
+/// (`#figure[..]`); a call without them gets them for `added`.
+fn rewrite_args(
+    edits: &mut Edits,
+    call: &LinkedNode<'_>,
+    moved: &[LinkedNode<'_>],
+    added: Option<&str>,
+    text: &str,
+) {
+    let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) else {
+        return;
+    };
+    let open = args.children().find(|c| c.kind() == SyntaxKind::LeftParen);
+    let close = args.children().find(|c| c.kind() == SyntaxKind::RightParen);
+    let (Some(open), Some(close)) = (open, close) else {
+        // Only trailing content blocks: the parentheses go first.
+        if let Some(added) = added {
+            edits.insert(args.range().start, eco_format!("({added})"));
+        }
+        return;
+    };
+    let is_moved = |item: &LinkedNode<'_>| moved.iter().any(|m| m.range() == item.range());
+    let inside: Vec<LinkedNode<'_>> = args
+        .children()
+        .filter(|c| {
+            c.range().start >= open.range().end
+                && c.range().end <= close.range().start
+                && !is_trivia(c.kind())
+        })
+        .collect();
+    let kept: Vec<&LinkedNode<'_>> = inside.iter().filter(|i| !is_moved(i)).collect();
+    if kept.is_empty() {
+        let has_block = args.range().end > close.range().end;
+        match added {
+            Some(added) => edits.replace(open.range().end..close.range().start, added),
+            None if has_block => edits.delete(open.range().start..close.range().end),
+            None => edits.delete(open.range().end..close.range().start),
+        }
+        return;
+    }
+    // Each moved argument goes with what separates it from the next one,
+    // or, after the last one kept, from the previous one.
+    let last_kept = kept.last().map(|k| k.range().end).unwrap_or(0);
+    for (i, item) in inside.iter().enumerate() {
+        if !is_moved(item) {
+            continue;
+        }
+        let range = if item.range().start > last_kept {
+            // After the last one kept: from the end of the argument before.
+            let previous = inside[i - 1].range().end;
+            previous..item.range().end
+        } else {
+            let next = inside
+                .get(i + 1)
+                .map_or(item.range().end, |n| n.range().start);
+            item.range().start..next
+        };
+        edits.delete(range);
+    }
+    if let Some(added) = added {
+        let trailing_comma = text[last_kept..close.range().start].trim().starts_with(',');
+        let at = if trailing_comma {
+            last_kept + text[last_kept..].find(',').map_or(0, |i| i + 1)
+        } else {
+            last_kept
+        };
+        let text = if trailing_comma {
+            eco_format!(" {added},")
+        } else {
+            eco_format!(", {added}")
+        };
+        edits.insert(at, text);
+    }
+}
+
+fn is_trivia(kind: SyntaxKind) -> bool {
+    kind.is_trivia()
+        || matches!(
+            kind,
+            SyntaxKind::Comma | SyntaxKind::LeftParen | SyntaxKind::RightParen
+        )
+}
+
+/// The byte range of a node with the rest of its lines when they hold
+/// nothing else, so that removing it leaves no blank line behind.
+fn whole_lines(text: &str, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+    let line_start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[range.end..]
+        .find('\n')
+        .map_or(text.len(), |i| range.end + i + 1);
+    let before = &text[line_start..range.start];
+    let after = &text[range.end..line_end];
+    // `#rule` is embedded code: its `#` is before the node.
+    let before_trimmed = before.trim_end_matches('#');
+    if before_trimmed.trim().is_empty() && after.trim().is_empty() {
+        line_start..line_end
+    } else {
+        // With the spaces after it, so what follows on the line (a
+        // comment) takes its place.
+        let hash = if before.ends_with('#') { 1 } else { 0 };
+        let spaces = after.len() - after.trim_start_matches([' ', '\t']).len();
+        let end = if after.trim().is_empty() {
+            range.end
+        } else {
+            range.end + spaces
+        };
+        range.start - hash..end
+    }
+}
+
+/// The rules to write, in the canonical layout of `folio fmt` (SPEC
+/// §12.1): one declaration per line, scoped ones in `@variant` and
+/// `@target` blocks, a blank line between rules.
+fn write_rules(moved: &Moved, selector: Option<&str>) -> EcoString {
+    let mut rules = Vec::new();
+    for (scope, selectors, declarations) in &moved.blocks {
+        let selectors: Vec<EcoString> = match (selector, selectors.is_empty()) {
+            (Some(own), true) => vec![own.into()],
+            (Some(own), false) => selectors.iter().map(|s| eco_format!("{own} {s}")).collect(),
+            (None, _) => selectors.clone(),
+        };
+        let indent = if scope.is_some() { "  " } else { "" };
+        let mut rule = eco_format!("{indent}{} {{\n", selectors.join(", "));
+        for decl in declarations {
+            rule.push_str(&eco_format!(
+                "{indent}  {}: {};\n",
+                decl.property,
+                decl.value
+            ));
+        }
+        rule.push_str(&eco_format!("{indent}}}\n"));
+        let rule = match scope {
+            Some(scope) => {
+                let (kind, names) = scope.split_once(' ').unwrap_or((scope, ""));
+                eco_format!("@{kind} {names} {{\n{rule}}}\n")
+            }
+            None => rule,
+        };
+        rules.push(rule);
+    }
+    rules.join("\n").into()
+}
+
+/// What to append to a stylesheet to add rules: a line break if it does
+/// not end in one, and a blank line before them if it holds anything.
+fn append(sheet: &str, rules: &str) -> EcoString {
+    let mut out = EcoString::new();
+    if !sheet.is_empty() && !sheet.ends_with('\n') {
+        out.push('\n');
+    }
+    if !sheet.trim().is_empty() {
+        out.push('\n');
+    }
+    out.push_str(rules);
+    out
+}
+
+/// Text with each run of whitespace as one space.
+fn squeeze(text: &str) -> EcoString {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    words.join(" ").into()
+}
+
+/// Makes a promotion's edits in the world, and keeps them only if every
+/// PDF build lays out the same pages as before and has no error it did not
+/// have (SPEC §5.4: promotion does not change the output). Otherwise the
+/// world is left as it was. Answers with the new text of each file the
+/// promotion changed, for the caller to write.
+pub fn apply(
+    world: &mut World,
+    promotion: &Promotion,
+) -> Result<Vec<(EcoString, String)>, PromoteError> {
+    let builds: Vec<crate::BuildKey> = world
+        .versioned_builds()
+        .into_iter()
+        .filter(|b| b.target == OutputTarget::Pdf)
+        .collect();
+    let before = outcomes(world, &builds)?;
+    let mut old = Vec::new();
+    let mut new = Vec::new();
+    for (path, edits) in &promotion.files {
+        let text = world.source(path).map(|s| s.text().to_owned());
+        let changed = edits.apply(text.as_deref().unwrap_or(""));
+        world
+            .set_source(path, &changed)
+            .map_err(|_| PromoteError::NoFile(path.clone()))?;
+        old.push((path.clone(), text));
+        new.push((path.clone(), changed));
+    }
+    let after = outcomes(world, &builds);
+    let differ: Vec<EcoString> = match &after {
+        Ok(after) => builds
+            .iter()
+            .zip(before.iter().zip(after))
+            .filter(|(_, (b, a))| b.0 != a.0 || (a.1 && !b.1))
+            .map(|(key, _)| build_name(key))
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    if after.is_err() || !differ.is_empty() {
+        for (path, text) in old {
+            match text {
+                Some(text) => {
+                    let _ = world.set_source(&path, &text);
+                }
+                None => {
+                    world.remove_source(&path);
+                }
+            }
+        }
+        after?;
+        return Err(PromoteError::Changed(differ));
+    }
+    Ok(new)
+}
+
+/// What each build shows: the content hashes of its pages, and whether it
+/// has errors.
+fn outcomes(
+    world: &World,
+    builds: &[crate::BuildKey],
+) -> Result<Vec<(Option<Vec<u64>>, bool)>, PromoteError> {
+    builds
+        .iter()
+        .map(|key| {
+            let pages = crate::pages_versioned(
+                world,
+                key.target,
+                key.variant.as_ref(),
+                key.version.as_ref(),
+            )
+            .map_err(PromoteError::Failed)?;
+            let checked = crate::check_versioned(
+                world,
+                key.target,
+                key.variant.as_ref(),
+                key.version.as_ref(),
+            )
+            .map_err(|cancelled| PromoteError::Failed(cancelled.into()))?;
+            Ok((
+                pages.map(|p| p.hashes.iter().copied().collect()),
+                checked.has_errors(),
+            ))
+        })
+        .collect()
+}
+
+/// A build as `variant/version/target`, with the parts it has.
+fn build_name(key: &crate::BuildKey) -> EcoString {
+    let mut parts: Vec<&str> = Vec::new();
+    if let Some(variant) = &key.variant {
+        parts.push(variant.as_str());
+    }
+    if let Some(version) = &key.version {
+        parts.push(version.as_str());
+    }
+    parts.push(key.target.as_str());
+    parts.join("/").into()
+}
