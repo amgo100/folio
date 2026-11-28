@@ -676,7 +676,11 @@ fn marks_outputs_reached_through_a_link() {
     // Once the build has written it, the link still does not read it.
     write(root, "out/main-exam.pdf", "%PDF- by Folio");
     loader
-        .update(&mut world, [root.join("out/main-exam.pdf")], &mut Vec::new())
+        .update(
+            &mut world,
+            [root.join("out/main-exam.pdf")],
+            &mut Vec::new(),
+        )
         .unwrap();
     assert!(world.file("link/main-exam.pdf").is_none());
     assert_eq!(exam_messages(&world), [message]);
@@ -717,7 +721,10 @@ fn marks_outputs_reached_through_a_link() {
             &mut Vec::new(),
         )
         .unwrap();
-    assert_eq!(exam_messages(&world), ["file `link/main-exam.pdf` not found"]);
+    assert_eq!(
+        exam_messages(&world),
+        ["file `link/main-exam.pdf` not found"]
+    );
 }
 
 /// Whether the file system that holds `dir` takes paths that differ only
@@ -751,8 +758,10 @@ fn marks_outputs_in_another_letter_case() {
         assert!(world.file("out/Main-Exam.pdf").is_none());
         assert_eq!(
             exam_messages(&world),
-            ["`out/Main-Exam.pdf` is an output of this project (exam, pdf), so no build can \
-              read it"]
+            [
+                "`out/Main-Exam.pdf` is an output of this project (exam, pdf), so no build can \
+              read it"
+            ]
         );
     } else {
         // Two files, of which only the one the build writes is an output.
@@ -767,9 +776,8 @@ fn marks_outputs_in_another_letter_case() {
 /// An image a render template names is not read from an output (#524).
 #[test]
 fn a_render_template_does_not_read_an_output() {
-    let manifest = format!(
-        "{MANIFEST}styles = [\"main.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n"
-    );
+    let manifest =
+        format!("{MANIFEST}styles = [\"main.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n");
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     write(root, "folio.toml", &manifest);
@@ -790,6 +798,15 @@ fn a_render_template_does_not_read_an_output() {
     loader.load(&mut world, &mut Vec::new()).unwrap();
     let exam = folio::Name::new("exam").unwrap();
     let checked = folio::check(&world, Target::Pdf, Some(&exam)).unwrap();
+    // Recorded as read, as an `image` element's file is.
+    assert!(
+        checked
+            .files
+            .iter()
+            .any(|f| f.path.as_str() == "out/main-exam.pdf" && f.kind == FileKind::Image),
+        "{:?}",
+        checked.files
+    );
     let found: Vec<_> = checked
         .diagnostics
         .iter()
@@ -804,5 +821,66 @@ fn a_render_template_does_not_read_an_output() {
                  a build reads elsewhere, or change `[output] path` in folio.toml"
             )
         )]
+    );
+}
+
+/// A link to the output file, made before the build writes it, names the
+/// output too, when the project is read and after an event for it (#524).
+#[cfg(unix)]
+#[test]
+fn marks_a_link_to_an_output_not_yet_written() {
+    use std::os::unix::fs::symlink;
+
+    let manifest = format!("{MANIFEST}[variants.exam]\ntargets = [\"pdf\"]\n");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write(root, "folio.toml", &manifest);
+    write(
+        root,
+        "main.fol",
+        "= Forces\n\n#let data = read(\"early.pdf\")\n",
+    );
+    fs::create_dir(root.join("out")).unwrap();
+    symlink(root.join("out/main-exam.pdf"), root.join("early.pdf")).unwrap();
+    let mut loader = Loader::new(root).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    let message = "`early.pdf` is an output of this project (exam, pdf), so no build can read it";
+    assert_eq!(exam_messages(&world), [message]);
+
+    // Written by the build, it is still not read.
+    write(root, "out/main-exam.pdf", "%PDF- by Folio");
+    loader
+        .update(
+            &mut world,
+            [root.join("out/main-exam.pdf")],
+            &mut Vec::new(),
+        )
+        .unwrap();
+    assert!(world.file("early.pdf").is_none());
+    assert_eq!(exam_messages(&world), [message]);
+
+    // A link made after the project was read, before the file is there.
+    fs::remove_file(root.join("out/main-exam.pdf")).unwrap();
+    symlink(root.join("out/main-exam.pdf"), root.join("late.pdf")).unwrap();
+    write(
+        root,
+        "main.fol",
+        "= Forces\n\n#let data = read(\"late.pdf\")\n",
+    );
+    loader
+        .update(
+            &mut world,
+            [
+                root.join("out/main-exam.pdf"),
+                root.join("late.pdf"),
+                root.join("main.fol"),
+            ],
+            &mut Vec::new(),
+        )
+        .unwrap();
+    assert_eq!(
+        exam_messages(&world),
+        ["`late.pdf` is an output of this project (exam, pdf), so no build can read it"]
     );
 }

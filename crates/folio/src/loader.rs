@@ -378,11 +378,17 @@ impl Loader {
     ) -> Result<Vec<ProjectFile>, LoadError> {
         let mut files = Vec::new();
         let mut found = Found::default();
-        self.scan("", vec![self.canonical.clone()], &mut files, &mut found, warnings)
-            .map_err(|error| LoadError::Io {
-                what: "the project directory".into(),
-                error,
-            })?;
+        self.scan(
+            "",
+            vec![self.canonical.clone()],
+            &mut files,
+            &mut found,
+            warnings,
+        )
+        .map_err(|error| LoadError::Io {
+            what: "the project directory".into(),
+            error,
+        })?;
         self.links = found.links;
         self.aliases = found.aliases;
         files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -577,11 +583,10 @@ impl Loader {
             .canonicalize()
             .ok()
             .filter(|c| c.starts_with(&self.canonical));
-        let output = canonical
-            .as_ref()
-            .and_then(|c| output_of(c, &self.canonical_outputs()));
+        let output = output_at(&full, &self.canonical_outputs());
         if let Some(output) = &output
             && output != rel
+            && !self.outputs.contains(rel)
             && self.chain(dir).is_some()
         {
             self.aliases.insert(rel.to_owned(), output.clone());
@@ -857,7 +862,14 @@ impl Loader {
                             ));
                             continue;
                         }
-                        _ => continue,
+                        Ok(_) => continue,
+                        // A link to an output the build has not written yet.
+                        Err(_) => {
+                            if let Some(output) = output_at(&entry.path(), &outputs) {
+                                found.aliases.insert(path, output);
+                            }
+                            continue;
+                        }
                     }
                 } else {
                     None
@@ -958,16 +970,27 @@ fn output_of(canonical: &Path, outputs: &BTreeMap<PathBuf, String>) -> Option<St
     outputs
         .iter()
         .find(|(path, _)| {
-            path.to_str().is_some_and(|p| p.to_lowercase() == folded)
-                && same_file(path, canonical)
+            path.to_str().is_some_and(|p| p.to_lowercase() == folded) && same_file(path, canonical)
         })
         .map(|(_, output)| output.clone())
 }
 
+/// The output whose file a path names: through [`output_of`] once
+/// resolved, or, for a link whose file does not exist (yet), by where the
+/// link leads.
+fn output_at(path: &Path, outputs: &BTreeMap<PathBuf, String>) -> Option<String> {
+    if let Ok(canonical) = path.canonicalize() {
+        return output_of(&canonical, outputs);
+    }
+    let target = path.parent()?.join(fs::read_link(path).ok()?);
+    let dir = target.parent()?.canonicalize().ok()?;
+    outputs.get(&dir.join(target.file_name()?)).cloned()
+}
+
 /// Whether two paths that differ only in letter case name the same file,
 /// as they do where the file system ignores case.
-fn same_file(a: &Path, b: &Path) -> bool {
-    let (Ok(a), Ok(b)) = (fs::metadata(a), fs::metadata(b)) else {
+fn same_file(a_path: &Path, b_path: &Path) -> bool {
+    let (Ok(a), Ok(b)) = (fs::metadata(a_path), fs::metadata(b_path)) else {
         return false;
     };
     #[cfg(unix)]
@@ -975,12 +998,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
         use std::os::unix::fs::MetadataExt;
         a.dev() == b.dev() && a.ino() == b.ino()
     }
-    // Both paths exist; on the other systems, a directory that tells
-    // letter cases apart is rare enough to take them for one file.
+    // Elsewhere a canonical path has the letter case of the file on disk.
     #[cfg(not(unix))]
     {
         let _ = (a, b);
-        true
+        a_path.canonicalize().ok() == b_path.canonicalize().ok()
     }
 }
 

@@ -64,7 +64,7 @@ use folio_component::{BODY, ElementKind, Location, Name, QualifiedName, Target, 
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
-use crate::db::{Build, Db, Project, data_file, missing_source};
+use crate::db::{Build, Db, FileKind, Project, data_file, missing_source, report_read};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Content, Element, Node};
 use crate::fonts::{Fonts, Request, fonts};
@@ -1191,6 +1191,9 @@ impl Collector<'_> {
             );
             return None;
         };
+        // Recorded as an `image` element's file is, so that no build of the
+        // same run writes over it.
+        report_read(self.db, project_path.clone(), FileKind::Image);
         let Some(file) = data_file(self.db, self.project, project_path.clone()) else {
             // A file the host found but could not take, an output among
             // them: say why, as an `image` element does.
