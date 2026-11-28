@@ -127,7 +127,14 @@ pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
         if rule.priority.origin != Origin::Overrides {
             continue;
         }
-        let Some(label) = rule.selector.subject().label.clone() else {
+        // A rule for a labelled element, or for what is in one.
+        let Some(label) = rule
+            .selector
+            .steps
+            .iter()
+            .rev()
+            .find_map(|(_, compound)| compound.label.clone())
+        else {
             continue;
         };
         let properties = rule
@@ -135,10 +142,13 @@ pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
             .iter()
             .map(|decl| cascade.properties.get(decl.prop).name.to_string().into())
             .collect();
+        // A rule with a selector list is a rule per selector, at one span:
+        // each is listed.
+        let subject = squeeze(&selector_text(db, build, rule.span, &label));
         out.push(Override {
             form: OverrideForm::IdRule,
             span: rule.span,
-            subject: eco_format!("#{{{label}}}"),
+            subject,
             label: Some(label),
             properties,
             scope: None,
@@ -162,12 +172,18 @@ pub fn local_overrides(db: &dyn Db, build: Build<'_>) -> EcoVec<Override> {
 #[derive(Default)]
 struct Collector {
     list: EcoVec<Override>,
-    seen: HashSet<(OverrideForm, Span, Option<EcoString>)>,
+    seen: HashSet<(OverrideForm, Span, Option<EcoString>, EcoString)>,
 }
 
 impl Collector {
     fn push(&mut self, item: Override) {
-        if self.seen.insert((item.form, item.span, item.scope.clone())) {
+        let key = (
+            item.form,
+            item.span,
+            item.scope.clone(),
+            item.subject.clone(),
+        );
+        if self.seen.insert(key) {
             self.list.push(item);
         }
     }
@@ -259,6 +275,40 @@ impl Collector {
             scope: (!scopes.is_empty()).then(|| scopes.join(" ").into()),
         });
     }
+}
+
+/// The selector of an id rule as written: the selector of the rule at
+/// `span` that names `label`, or `#{label}` when it cannot be found.
+fn selector_text(db: &dyn Db, build: Build<'_>, span: Span, label: &str) -> EcoString {
+    let fallback = || eco_format!("#{{{label}}}");
+    let project = build.project(db);
+    let Some(id) = span.id() else {
+        return fallback();
+    };
+    let Some(source) = project
+        .sources(db)
+        .iter()
+        .map(|(_, file)| file.source(db))
+        .find(|source| source.id() == id)
+    else {
+        return fallback();
+    };
+    let Some(node) = source.find(span) else {
+        return fallback();
+    };
+    let Some(selectors) = node
+        .get()
+        .children()
+        .find(|c| c.kind() == SyntaxKind::SelectorList)
+    else {
+        return fallback();
+    };
+    selectors
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::Selector)
+        .map(|c| c.full_text())
+        .find(|text| text.contains(&*eco_format!("#{{{label}}}")))
+        .unwrap_or_else(fallback)
 }
 
 /// Adds a field to the group of its scope.

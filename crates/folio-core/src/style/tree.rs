@@ -1056,20 +1056,21 @@ fn word(value: &folio_component::Value) -> Option<EcoString> {
     }
 }
 
-/// Whether a value is a token reference or a list with one as an item. It
-/// looks one level deep only: values can share parts, and a walk of all of
-/// them could take exponential time.
-/// Whether a value of content is or holds a colour written as a literal,
-/// such as `rgb("d62728")`, rather than a token reference: the lint
-/// `override-literal` (SPEC §5.4).
+/// Whether a value of content is a colour written as a literal, such as
+/// `rgb("d62728")`, rather than a token reference, or a list with one as
+/// an item: the lint `override-literal` (SPEC §5.4). Like
+/// [`holds_token`], it looks one level deep only.
 fn holds_colour(value: &Value) -> bool {
     match value {
         Value::Color(_) => true,
-        Value::Array(items) => items.iter().any(holds_colour),
+        Value::Array(items) => items.iter().any(|v| matches!(v, Value::Color(_))),
         _ => false,
     }
 }
 
+/// Whether a value is a token reference or a list with one as an item. It
+/// looks one level deep only: values can share parts, and a walk of all of
+/// them could take exponential time.
 fn holds_token(value: &Value) -> bool {
     match value {
         Value::Token(_) => true,

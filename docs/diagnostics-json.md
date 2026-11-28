@@ -44,7 +44,7 @@ A reader that closes standard error before the document ends, as `head` does, ge
 | `version` | integer | The version of this shape: `1`. |
 | `diagnostics` | array of diagnostics | Every diagnostic of the command, in the order the terminal would show them. A diagnostic that several builds report appears once. |
 | `builds` | array of builds | The builds that were compiled or checked, in the manifest's order, each once. It is empty when the command stopped before compiling, for example because the manifest has errors, and always from `folio fmt`, which builds nothing. |
-| `overrides` | array of overrides | Only from `folio check --report overrides`: the local overrides of the builds it checked (SPEC §5.4), each once, by file and position, the weakest form first where several start at one place. Left out otherwise. Decision recorded: D-69-1 = A. |
+| `overrides` | array of overrides | Only from `folio check --report overrides`: the local overrides of the builds it checked (SPEC §5.4), each once, by file and position, the weakest form first where several start at one place. Left out without the flag, and when no build was checked, as when the manifest has errors. Decision recorded: D-69-1 = A. |
 | `formatted` | array of strings | Only from `folio fmt`: the files it rewrote, relative to the project directory with `/` between directories, in path order. Empty with `--check`, which rewrites nothing, and when every file was formatted already. A file that a link leads to is listed once, under the first path that reaches it. Compilers before the field was added leave it out, so a missing field means the files are not known, not that none was rewritten. |
 
 ### An override

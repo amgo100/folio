@@ -357,3 +357,43 @@ fn overrides_made_in_a_loop_are_listed_once() {
     assert_eq!(list.len(), 1, "{list:?}");
     assert_eq!(list[0].form, OverrideForm::Attribute);
 }
+
+/// An id rule is a rule that names a labelled element anywhere in its
+/// selector, and each selector of a list is listed.
+#[test]
+fn id_rules_are_listed_per_selector() {
+    let sheet = "#{fig:a}, #{fig:b} { space-after: 4pt; }\n#{fig:a} > caption { indent: 0pt; }\nfigure { indent: 1pt; }\n";
+    let world = world(
+        "#figure[][A] <fig:a>\n#figure[][B] <fig:b>\n",
+        &[("styles/overrides.fsty", sheet)],
+    );
+    let list = folio::overrides(&world, builds()).unwrap();
+    let rows: Vec<_> = list
+        .iter()
+        .filter(|o| o.form == OverrideForm::IdRule)
+        .map(|o| (o.subject.to_string(), o.label.as_ref().unwrap().to_string()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("#{fig:a}".to_string(), "fig:a".to_string()),
+            ("#{fig:b}".to_string(), "fig:b".to_string()),
+            ("#{fig:a} > caption".to_string(), "fig:a".to_string()),
+        ]
+    );
+}
+
+/// A colour nested deeper than one list level is not walked: values can
+/// share parts, so a deep walk could take exponential time.
+#[test]
+fn deeply_shared_values_are_not_walked() {
+    let mut main = String::from("#let a = (rgb(\"000000\"),)\n");
+    for _ in 0..40 {
+        main.push_str("#let a = (a, a)\n");
+    }
+    main.push_str("#figure(override: (padding: a))[]\n");
+    let world = world(&main, &[]);
+    // It finishes, with the value's error.
+    let found = diagnostics(&world);
+    assert!(found.iter().any(|(s, _, _)| s == "error"), "{found:?}");
+}

@@ -322,23 +322,31 @@ pub(crate) fn overrides(
     encoding: Encoding,
 ) -> BTreeMap<String, Vec<serde_json::Value>> {
     let mut out: BTreeMap<String, Vec<serde_json::Value>> = BTreeMap::new();
-    let mut indexes: HashMap<folio::FileId, String> = HashMap::new();
-    for item in list {
-        let Some(location) = diag::locate(files, item.span.into()) else {
-            continue;
-        };
+    let located: Vec<_> = list
+        .iter()
+        .filter_map(|item| Some((item, diag::locate(files, item.span.into())?)))
+        .collect();
+    // Each file's text, and then its lines, once.
+    let mut texts: HashMap<folio::FileId, String> = HashMap::new();
+    for (_, location) in &located {
+        if !texts.contains_key(&location.id)
+            && let Some(lines) = files.lines(location.id)
+        {
+            texts.insert(location.id, lines.text().to_owned());
+        }
+    }
+    let indexes: HashMap<folio::FileId, LineIndex<'_>> = texts
+        .iter()
+        .map(|(id, text)| (*id, LineIndex::new(text)))
+        .collect();
+    for (item, location) in located {
         let Some(uri) = uris.get(&location.path) else {
             continue;
         };
-        if !indexes.contains_key(&location.id)
-            && let Some(lines) = files.lines(location.id)
-        {
-            indexes.insert(location.id, lines.text().to_owned());
-        }
         let range = indexes
             .get(&location.id)
-            .map_or_else(lsp::Range::default, |text| {
-                LineIndex::new(text).range(location.bytes.clone(), encoding)
+            .map_or_else(lsp::Range::default, |index| {
+                index.range(location.bytes.clone(), encoding)
             });
         out.entry(location.path.to_string())
             .or_default()
