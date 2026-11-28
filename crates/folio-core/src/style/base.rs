@@ -216,7 +216,7 @@ fn name_of(text: &str) -> Name {
 }
 
 /// The Rust code of `base_rules.rs` for rules, in their order: what
-/// [`rules`] builds them from. A rule that needs a value this cannot write
+/// `rules` builds them from. A rule that needs a value this cannot write
 /// yet (a colour, say) is written as a call of `unsupported`, which does
 /// not compile; the test that writes the file refuses to write such code,
 /// so the generator is extended first.
