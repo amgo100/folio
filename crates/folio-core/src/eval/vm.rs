@@ -489,7 +489,7 @@ impl<'a> Vm<'a> {
                 }
                 // A heading's line ends at its label: text after the label
                 // on the same line is not the heading's (D-521-1).
-                if let Some(rest) = after_heading_label(&items, i) {
+                if let Some(rest) = after_heading_label(markup.to_untyped(), label.span()) {
                     self.tolerate(
                         EvalError::new(rest, "a heading ends at its label")
                             .with_hint("move the label to the end of the heading's line"),
@@ -2584,28 +2584,34 @@ fn pattern_name(pattern: ast::Pattern<'_>) -> EcoString {
     }
 }
 
-/// Where the label at `items[i]` follows a heading on its line and other
-/// content follows the label on that line, the span of the first of that
-/// content: the parser ends a heading's line at its label, so the content
-/// falls out of the heading (SPEC §4.2, D-521-1).
-fn after_heading_label(items: &[ast::MarkupItem<'_>], i: usize) -> Option<Span> {
-    let same_line = |item: &ast::MarkupItem<'_>| match item {
-        ast::MarkupItem::Expr(ast::Expr::Space(space)) => {
-            !space.to_untyped().leaf_text().contains('\n')
-        }
-        _ => false,
+/// Where the label `label` among the children of `markup` follows a
+/// heading on its line and content follows the label on that line, the
+/// span of the first of that content: the parser ends a heading's line at
+/// its label, so the content falls out of the heading (SPEC §4.2,
+/// D-521-1). Comments count as the line breaks they hold; a node that does
+/// not parse is reported already, and a `let` or an import makes no content.
+fn after_heading_label(markup: &SyntaxNode, label: Span) -> Option<Span> {
+    let children = markup.children().as_slice();
+    let at = children.iter().position(|child| child.span() == label)?;
+    // Spaces and comments within the line.
+    let within = |node: &SyntaxNode| {
+        !ends_line(node)
+            && matches!(
+                node.kind(),
+                SyntaxKind::Space | SyntaxKind::BlockComment | SyntaxKind::LineComment
+            )
     };
-    let before = items[..i].iter().rev().find(|item| !same_line(item))?;
-    if !matches!(before, ast::MarkupItem::Expr(ast::Expr::Heading(_))) {
+    let before = children[..at].iter().rev().find(|n| !within(n))?;
+    if before.kind() != SyntaxKind::Heading {
         return None;
     }
-    let after = items[i + 1..].iter().find(|item| {
-        !same_line(item) && !matches!(item, ast::MarkupItem::Expr(ast::Expr::Label(_)))
-    })?;
-    match after {
-        ast::MarkupItem::Expr(ast::Expr::Space(_) | ast::Expr::Parbreak(_)) => None,
-        ast::MarkupItem::Expr(expr) => Some(expr.span()),
-        ast::MarkupItem::Error(node) => Some(node.span()),
+    let after = children[at + 1..]
+        .iter()
+        .find(|n| !within(n) && !matches!(n.kind(), SyntaxKind::Label | SyntaxKind::Hash))?;
+    match after.kind() {
+        _ if ends_line(after) => None,
+        SyntaxKind::Error | SyntaxKind::LetBinding | SyntaxKind::ModuleImport => None,
+        _ => Some(after.span()),
     }
 }
 

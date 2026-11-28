@@ -493,10 +493,15 @@ fn text_after_a_headings_label_is_an_error() {
         "= Forces <f>",
         "= Forces <f>\nText.\n",
         "= Forces <f>\n\nText.\n",
+        "= Forces <f> /* a\n */ Text.\n",
+        "= Forces <f>\rText.\r",
+        "= Forces <f> #let g = 9.81\n",
     ] {
         // `repr` fails on any diagnostic.
         repr(ok);
     }
+    // A node that does not parse is reported once, by the parser.
+    assert!(!messages("= Forces <f> #\n").iter().any(|m| m == error));
     // A label after another element in running text is unaffected.
     repr("*A* <a> text\n");
 }
