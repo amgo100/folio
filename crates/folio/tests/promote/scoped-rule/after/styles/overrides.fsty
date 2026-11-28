@@ -1,0 +1,5 @@
+@variant markscheme {
+  #{fig:ball} strong {
+    color: $red;
+  }
+}

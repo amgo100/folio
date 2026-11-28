@@ -33,6 +33,7 @@ pub mod diag;
 pub mod leaks;
 pub mod loader;
 mod pipeline;
+pub mod promote;
 pub mod query;
 pub mod span_map;
 pub mod toolchain;
