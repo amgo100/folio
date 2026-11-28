@@ -61,9 +61,10 @@ impl SvgFonts {
         }
     }
 
-    /// Whether it has no faces, so that no text can be drawn.
+    /// Whether it has no faces that could be read, so that no text can be
+    /// drawn.
     pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
+        self.faces.is_empty() || self.db().len() == 0
     }
 
     /// The font database of the faces, with every generic family set to
@@ -103,9 +104,9 @@ impl SvgFonts {
     /// (none of its families and not the document's `font` is among the
     /// faces) is not drawn: the drawing is then laid out a second time with
     /// such text set in the first face, which tells the text `usvg` would
-    /// lay out. A character is missing when the drawing shows it fewer
-    /// times than that layout does, or when it shows it with a missing
-    /// glyph and no face has it. Whitespace, control characters and
+    /// lay out. A character is missing when the drawing lays it out fewer
+    /// times than that layout does (its text found no face), or when it
+    /// shows it with a missing glyph and no face has it. Whitespace, control characters and
     /// characters that are drawn as nothing (Unicode's default ignorable
     /// code points) are left out.
     pub fn missing(&self, svg: &[u8]) -> Vec<char> {
@@ -143,10 +144,10 @@ impl SvgFonts {
             shown.clone()
         };
         let mut missing = Vec::new();
-        for c in laid.order {
-            let lost = shown.drawn.get(&c).copied().unwrap_or(0)
-                < laid.all.get(&c).copied().unwrap_or(0)
-                && !(shown.notdef.contains(&c) && self.faces.iter().any(|f| f.has_char(c)));
+        for &c in &laid.order {
+            let count = |glyphs: &Glyphs| glyphs.all.get(&c).copied().unwrap_or(0);
+            let lost = count(&shown) < count(&laid)
+                || (shown.notdef.contains(&c) && !self.faces.iter().any(|f| f.has_char(c)));
             if lost {
                 missing.push(c);
             }
@@ -239,26 +240,35 @@ fn declared_families(css: &str, out: &mut Vec<String>) {
 /// CSS without its `@font-face` rules, whose `font-family` names a web
 /// font rather than a family text is set in.
 fn without_font_faces(css: &str) -> String {
+    let lower = css.to_ascii_lowercase();
     let mut out = String::with_capacity(css.len());
-    let mut rest = css;
-    while let Some(at) = rest.to_ascii_lowercase().find("@font-face") {
-        out.push_str(&rest[..at]);
-        let after = &rest[at..];
-        rest = match outside_quotes(after, |c| c == '}') {
-            Some(end) => &after[end + 1..],
-            None => "",
+    let mut from = 0;
+    while let Some(at) = lower[from..].find("@font-face") {
+        let at = from + at;
+        out.push_str(&css[from..at]);
+        from = match outside_quotes(&css[at..], |c| c == '}') {
+            Some(end) => at + end + 1,
+            None => css.len(),
         };
     }
-    out.push_str(rest);
+    out.push_str(&css[from..]);
     out
 }
 
 /// The byte index of the first character of `text` outside quotes that
-/// `stop` accepts.
+/// `stop` accepts. A backslash escapes the character after it, and a quote
+/// left open ends at the end of its line, as in CSS.
 fn outside_quotes(text: &str, stop: impl Fn(char) -> bool) -> Option<usize> {
     let mut quote = None;
+    let mut escaped = false;
     for (i, c) in text.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
         match quote {
+            _ if c == '\\' => escaped = true,
+            Some(_) if c == '\n' => quote = None,
             Some(q) if c == q => quote = None,
             Some(_) => {}
             None if c == '"' || c == '\'' => quote = Some(c),
@@ -289,7 +299,12 @@ fn family_list(list: &str, out: &mut Vec<String>) {
     let mut names = Vec::new();
     let mut name = String::new();
     let mut quote = None;
-    for c in list.chars() {
+    let mut chars = list.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            name.extend(chars.next());
+            continue;
+        }
         match (quote, c) {
             (None, '"' | '\'') => quote = Some(c),
             (Some(q), _) if c == q => quote = None,
@@ -307,13 +322,12 @@ fn family_list(list: &str, out: &mut Vec<String>) {
 }
 
 /// The characters of a drawing's laid-out glyphs: how many times each is
-/// shown by some glyph, how many times by a glyph that is not missing,
-/// those shown by a missing glyph, and their order of first use. Whitespace,
+/// laid out by some glyph, those shown by a missing glyph, and their order
+/// of first use. Whitespace,
 /// control characters and default ignorable code points are left out.
 #[derive(Debug, Default, Clone)]
 struct Glyphs {
     all: BTreeMap<char, usize>,
-    drawn: BTreeMap<char, usize>,
     notdef: BTreeSet<char>,
     order: Vec<char>,
 }
@@ -348,9 +362,7 @@ impl Glyphs {
                 self.order.push(c);
             }
             *all += 1;
-            if drawn {
-                *self.drawn.entry(c).or_insert(0) += 1;
-            } else {
+            if !drawn {
                 self.notdef.insert(c);
             }
         }
@@ -524,9 +536,10 @@ mod tests {
                   text { font-family: 'D, E' /* x */ ! Important; --my-font-family: Z }</style>\
                   <text font-family=\"'A B', serif\"/>\
                   <g style='fill: red; font-family: C'/>\
-                  <g style=\"font-family: 'X;Y', serif\"/></svg>"
+                  <g style=\"font-family: 'X;Y', serif\"/>\
+                  <g style=\"font-family: 'It\\'s'; fill: red\"/></svg>"
             ),
-            ["D, E", "A B", "serif", "C", "X;Y"]
+            ["D, E", "A B", "serif", "C", "X;Y", "It's"]
         );
         // Text in a branch of a switch that is not drawn is not missing;
         // a family the project lacks falls back to the document's.
