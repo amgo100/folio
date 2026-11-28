@@ -769,3 +769,28 @@ fn a_label_inside_a_footnote_left_out_and_the_supplements_spaces() {
     assert!(shown.contains("Sec. A"), "{shown}");
     assert!(!shown.contains("Sec.  A"), "{shown}");
 }
+
+#[test]
+fn display_line_labels_and_rules_in_footnotes_left_out() {
+    let world = world(
+        "",
+        "= Heading <h>\n\nSee #ref(<h>, [Sec.#footnote[$ a \\ b <l> $]]) and @l.\n\n\
+         B#footnote[#rule paragraph { color: red; }]C\n",
+    );
+    let messages: Vec<String> = diagnostics(&world)
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages.contains(
+            &"`<l>` is in a footnote that is left out, so the reference has nothing to refer to"
+                .to_string()
+        ),
+        "{messages:?}"
+    );
+    assert!(
+        messages.contains(&"an empty footnote is left out".to_string()),
+        "{messages:?}"
+    );
+    assert!(text(&world).notes.is_empty());
+}

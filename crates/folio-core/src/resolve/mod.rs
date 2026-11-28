@@ -932,7 +932,11 @@ impl Walk<'_> {
                 );
                 // Measured content is laid out for its space too.
                 self.out.left_out.push(element.location);
-                collect_labels(element, &mut self.left_out_labels);
+                // Labels in measured content are hidden by the variant,
+                // which `missing` says.
+                if !self.measuring {
+                    collect_labels(element, &mut self.left_out_labels);
+                }
                 return;
             }
         }
@@ -1937,6 +1941,7 @@ fn shows_nothing(content: &Content) -> bool {
         Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => true,
         Node::Text { text, .. } => text.trim().is_empty(),
         Node::Slot(slot) => shows_nothing(&slot.body),
+        Node::Rule(_) => true,
         Node::Element(element) if is_builtin(&element.name, "paragraph") => {
             match element.field(folio_component::BODY) {
                 Some(Value::Content(body)) => shows_nothing(body),
@@ -1948,18 +1953,12 @@ fn shows_nothing(content: &Content) -> bool {
 }
 
 /// The text of a reference's supplement, as `Content::plain_text` gives it,
-/// without the footnotes in it, which are left out (D-350-1), and with the
-/// spaces around them made one.
+/// without the footnotes in it, which are left out (D-350-1). A space right
+/// after a footnote left out after a space is dropped, so that the spaces
+/// around it make one.
 fn text_without_notes(content: &Content) -> EcoString {
-    let mut raw = EcoString::new();
-    write_without_notes(content, &mut raw);
     let mut out = EcoString::new();
-    for c in raw.chars() {
-        if c == ' ' && out.ends_with(' ') {
-            continue;
-        }
-        out.push(c);
-    }
+    write_without_notes(content, &mut out, &mut false);
     out
 }
 
@@ -1967,6 +1966,14 @@ fn text_without_notes(content: &Content) -> EcoString {
 fn collect_labels(element: &Element, out: &mut HashSet<EcoString>) {
     if let Some(label) = &element.label {
         out.insert(label.clone());
+    }
+    // The labels of a display's lines.
+    if let Some(Value::Math(formula)) = element.field("tree") {
+        for line in formula.lines() {
+            if let Some(label) = &line.label {
+                out.insert(label.name.clone());
+            }
+        }
     }
     for (_, value) in element.fields.iter() {
         if let Value::Content(content) = value {
@@ -1987,15 +1994,19 @@ fn collect_labels(element: &Element, out: &mut HashSet<EcoString>) {
     }
 }
 
-fn write_without_notes(content: &Content, out: &mut EcoString) {
+fn write_without_notes(content: &Content, out: &mut EcoString, after_note: &mut bool) {
     for node in content.nodes() {
+        let after = std::mem::take(after_note);
         match node {
-            Node::Element(element) if is_builtin(&element.name, "footnote") => {}
-            Node::Slot(slot) => write_without_notes(&slot.body, out),
+            Node::Element(element) if is_builtin(&element.name, "footnote") => {
+                *after_note = out.is_empty() || out.ends_with(' ');
+            }
+            Node::Space(_) if after && (out.is_empty() || out.ends_with(' ')) => {}
+            Node::Slot(slot) => write_without_notes(&slot.body, out, after_note),
             Node::Element(element) => {
                 for (_, value) in element.fields.iter() {
                     if let Value::Content(body) = value {
-                        write_without_notes(body, out);
+                        write_without_notes(body, out, after_note);
                     }
                 }
             }
