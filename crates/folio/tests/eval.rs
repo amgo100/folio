@@ -330,6 +330,84 @@ fn labels_attach_to_the_element_before_them() {
     );
 }
 
+/// The labels of the elements in a content tree, by element name, in
+/// document order.
+fn labels(main: &str) -> Vec<(String, String)> {
+    fn walk(content: &Content, out: &mut Vec<(String, String)>) {
+        for node in content.nodes() {
+            if let folio_core::eval::Node::Element(element) = node {
+                if let Some(label) = &element.label {
+                    out.push((element.name.to_string(), label.to_string()));
+                }
+                for (_, value) in element.fields.iter() {
+                    if let Value::Content(body) = value {
+                        walk(body, out);
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(
+        &Logged::new(MANIFEST, &[("main.fol", main)]).content(None),
+        &mut out,
+    );
+    out
+}
+
+#[test]
+fn a_label_ending_an_items_first_line_labels_the_item() {
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    };
+    // With sub-items.
+    let text =
+        "+ A ball is thrown upwards. <q1>\n  + Find its height. <q1a>\n  + Find the time. <q1b>\n";
+    assert_eq!(
+        labels(text),
+        pairs(&[
+            ("enum-item", "q1"),
+            ("enum-item", "q1a"),
+            ("enum-item", "q1b")
+        ])
+    );
+    // With a second paragraph.
+    let text = "+ Fourth <q4>\n\n  More about it.\n";
+    assert_eq!(labels(text), pairs(&[("enum-item", "q4")]));
+    // After an inline element, as a heading's label.
+    assert_eq!(labels("+ See *this* <a>\n"), pairs(&[("enum-item", "a")]));
+    assert_eq!(labels("- See *this* <a>\n"), pairs(&[("list-item", "a")]));
+    assert_eq!(
+        labels("/ Term: See *this* <a>\n"),
+        pairs(&[("terms-item", "a")])
+    );
+    // A label within the line still labels the element before it.
+    assert_eq!(labels("+ See *this* <a> here\n"), pairs(&[("strong", "a")]));
+}
+
+#[test]
+fn a_label_below_an_items_first_line_is_an_error() {
+    // On a line of its own after the sub-items: it labelled the last
+    // sub-item before.
+    let text = "+ First\n  + Sub a\n  <q1>\n";
+    assert_eq!(
+        messages(text),
+        ["error: a label on a line of its own in a list item labels nothing"]
+    );
+    // At the end of a later line of text.
+    assert_eq!(
+        messages("+ First\n  more text <q1>\n"),
+        ["error: only a label that ends an item's first line labels it"]
+    );
+    // A label at the end of an element on a later line still labels it.
+    assert_eq!(
+        labels("+ First\n  more *text* <t>\n"),
+        vec![("strong".to_string(), "t".to_string())]
+    );
+}
+
 #[test]
 fn modules_import_and_include() {
     let logged = Logged::new(
