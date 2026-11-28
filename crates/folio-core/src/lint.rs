@@ -63,46 +63,113 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
 
 /// The lint `variant-condition` over a content file (SPEC §6.2): a warning
 /// at each `if` whose condition only compares `variant` with names and
-/// whose branches are inline markup, which `#in-variant` and
-/// `#except-variant` could hold, written in markup or in code that a loop
-/// or closure does not repeat. Content that a loop or a function generates
-/// is what scripts are for, so `if` there is left alone.
+/// whose branches are markup that `#in-variant` and `#except-variant`
+/// could hold as it is: inline markup, or blocks without headings, list
+/// items or labels where the `if` stands alone between paragraph breaks.
+/// It is written in markup or in code that a loop or closure does not
+/// repeat. Content that a loop or a function generates is what scripts
+/// are for, so `if` there is left alone.
 #[salsa::tracked(returns(ref))]
 fn variant_conditions(db: &dyn Db, file: SourceFile) -> EcoVec<Diagnostic> {
     let mut out = EcoVec::new();
-    walk_conditions(file.source(db).root(), &mut out);
+    walk_conditions(file.source(db).root(), true, &mut out);
     out
 }
 
-fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
+/// Walks a node for the lint; `top` for the file's own markup, whose edges
+/// are the edges of paragraphs.
+fn walk_conditions(node: &SyntaxNode, top: bool, out: &mut EcoVec<Diagnostic>) {
     match node.kind() {
         // Generated content: a loop or a closure repeats its body.
         SyntaxKind::ForLoop | SyntaxKind::WhileLoop | SyntaxKind::Closure => return,
         SyntaxKind::Conditional => {
+            // In code, or the `else if` arm of an `if`: where its value
+            // lands is not known, so only inline branches are flagged.
             if let Some(conditional) = node.cast::<ast::Conditional<'_>>()
-                && let Some(diagnostic) = variant_condition(conditional)
+                && let Some(diagnostic) = variant_condition(conditional, false)
             {
                 out.push(diagnostic);
             }
         }
         _ => {}
     }
-    for child in node.children() {
-        walk_conditions(child, out);
+    if node.kind() != SyntaxKind::Markup {
+        for child in node.children() {
+            walk_conditions(child, false, out);
+        }
+        return;
+    }
+    let children = node.children().as_slice();
+    for (i, child) in children.iter().enumerate() {
+        // An `if` in markup stands alone when nothing but space and
+        // comments is between it and a paragraph break, or the edge of the
+        // file's markup: the edge of a content block may be in a sentence.
+        if child.kind() == SyntaxKind::Conditional {
+            let skip = |n: &&SyntaxNode| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::Space
+                        | SyntaxKind::Hash
+                        | SyntaxKind::LineComment
+                        | SyntaxKind::BlockComment
+                )
+            };
+            let before = children[..i].iter().rev().find(|n| !skip(n));
+            let after = children[i + 1..].iter().find(|n| !skip(n));
+            // A list goes on across paragraph breaks, so an `if` between
+            // two of its items is in the list, which an element would end.
+            let item = |n: &SyntaxNode| {
+                matches!(
+                    n.kind(),
+                    SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
+                )
+            };
+            let near_item = children[..i]
+                .iter()
+                .rev()
+                .find(|n| !skip(n) && n.kind() != SyntaxKind::Parbreak)
+                .is_some_and(item)
+                && children[i + 1..]
+                    .iter()
+                    .find(|n| !skip(n) && n.kind() != SyntaxKind::Parbreak)
+                    .is_some_and(item);
+            let alone = !near_item
+                && [before, after].iter().all(|n| match n {
+                    Some(n) => n.kind() == SyntaxKind::Parbreak,
+                    None => top,
+                });
+            // Between two items of a list, any element would end it.
+            if !near_item
+                && let Some(conditional) = child.cast::<ast::Conditional<'_>>()
+                && let Some(diagnostic) = variant_condition(conditional, alone)
+            {
+                out.push(diagnostic);
+            }
+            for grandchild in child.children() {
+                walk_conditions(grandchild, false, out);
+            }
+            continue;
+        }
+        walk_conditions(child, false, out);
     }
 }
 
 /// The warning for an `if` that tests only the variant: `variant == "a"`,
 /// `variant != "a"`, `variant in ("a", "b")` or `variant not in (..)`,
 /// either way round.
-fn variant_condition(conditional: ast::Conditional<'_>) -> Option<Diagnostic> {
-    // `#in-variant` holds inline content, so only an `if` that chooses
-    // inline markup could be written with it.
-    if !is_inline_markup(conditional.if_body())
-        || conditional
-            .else_body()
-            .is_some_and(|body| !is_inline_markup(body))
-    {
+fn variant_condition(conditional: ast::Conditional<'_>, alone: bool) -> Option<Diagnostic> {
+    // `#in-variant` holds markup, inline or blocks, so an `if` that
+    // chooses such markup could be written with it. Blocks in running text
+    // would split its paragraph in every variant, so an `if` there is left
+    // alone unless its branches are inline.
+    let fits = |body: Expr<'_>| {
+        if alone {
+            is_markup(body)
+        } else {
+            is_inline_markup(body)
+        }
+    };
+    if !fits(conditional.if_body()) || conditional.else_body().is_some_and(|body| !fits(body)) {
         return None;
     }
     let mut condition = conditional.condition();
@@ -175,22 +242,87 @@ fn variant_condition(conditional: ast::Conditional<'_>) -> Option<Diagnostic> {
     )
 }
 
-/// Whether an expression is a content block of inline markup: no
-/// paragraph break, heading or list item.
+/// Whether an expression is a content block of plain markup that
+/// `#in-variant` can hold as it is, giving the same structure: text,
+/// emphasis, maths and paragraphs, with no code (a call, a code block, a
+/// nested content block or a variable, any of which may make headings,
+/// lists or labels the syntax does not show), no headings, whose sections
+/// would stay inside the element (SPEC §4.2), no list items, whose list the
+/// element would end, and no labels, which one document tree holds once
+/// for every variant.
+fn is_markup(expr: Expr<'_>) -> bool {
+    matches!(expr, Expr::ContentBlock(_)) && plain_markup(expr.to_untyped(), false)
+}
+
+/// Whether an expression is a content block of inline plain markup, which
+/// `#in-variant` keeps inline: [`is_markup`], with no paragraph break,
+/// display equation or raw block either.
 fn is_inline_markup(expr: Expr<'_>) -> bool {
-    fn inline(node: &SyntaxNode) -> bool {
+    matches!(expr, Expr::ContentBlock(_)) && plain_markup(expr.to_untyped(), true)
+}
+
+/// Whether a node holds a label, or code embedded in maths, anywhere.
+fn holds_code_or_label(node: &SyntaxNode) -> bool {
+    node.children().any(|child| {
+        matches!(
+            child.kind(),
+            SyntaxKind::Label
+                | SyntaxKind::FuncCall
+                | SyntaxKind::CodeBlock
+                | SyntaxKind::ContentBlock
+                | SyntaxKind::ModuleInclude
+        ) || holds_code_or_label(child)
+    })
+}
+
+/// Whether the content of a content block is plain markup, as
+/// [`is_markup`] and, when `inline`, [`is_inline_markup`] ask.
+fn plain_markup(block: &SyntaxNode, inline: bool) -> bool {
+    fn walk(node: &SyntaxNode, inline: bool) -> bool {
         node.children().all(|child| {
-            !matches!(
-                child.kind(),
-                SyntaxKind::Parbreak
-                    | SyntaxKind::Heading
-                    | SyntaxKind::ListItem
-                    | SyntaxKind::EnumItem
-                    | SyntaxKind::TermItem
-            ) && (child.kind() != SyntaxKind::Markup || inline(child))
+            let refused = match child.kind() {
+                SyntaxKind::Heading
+                | SyntaxKind::ListItem
+                | SyntaxKind::EnumItem
+                | SyntaxKind::TermItem
+                | SyntaxKind::Label
+                | SyntaxKind::FuncCall
+                | SyntaxKind::CodeBlock
+                | SyntaxKind::ContentBlock
+                | SyntaxKind::Ident
+                | SyntaxKind::FieldAccess
+                | SyntaxKind::ModuleInclude
+                | SyntaxKind::ModuleImport => true,
+                SyntaxKind::Parbreak => inline,
+                SyntaxKind::Equation => {
+                    inline && child.cast::<ast::Equation<'_>>().is_some_and(|e| e.block())
+                }
+                SyntaxKind::TexEquation => {
+                    inline
+                        && child
+                            .cast::<ast::TexEquation<'_>>()
+                            .is_some_and(|e| e.block())
+                }
+                SyntaxKind::Raw => {
+                    inline && child.cast::<ast::Raw<'_>>().is_some_and(|r| r.block())
+                }
+                _ => false,
+            };
+            // Maths is plain but for the labels of its lines; markup is
+            // walked.
+            let inside = if matches!(child.kind(), SyntaxKind::Equation | SyntaxKind::TexEquation) {
+                !holds_code_or_label(child)
+            } else {
+                walk(child, inline)
+            };
+            !refused && inside
         })
     }
-    matches!(expr, Expr::ContentBlock(_)) && inline(expr.to_untyped())
+    // The block's own brackets hold one markup node.
+    block
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::Markup)
+        .all(|markup| walk(markup, inline))
 }
 
 /// Whether a component has elements whose lints can run: the project's

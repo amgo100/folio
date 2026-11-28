@@ -404,12 +404,7 @@ fn build_strict_and_strict_report() {
 #[test]
 fn rejects_what_is_not_supported_yet() {
     let dir = project(&[("folio.toml", MANIFEST), ("main.fol", "Text.\n")]);
-    for args in [
-        &["build", "--strict-a11y"][..],
-        &["present"],
-        &["check", "--leaks"],
-        &["promote"],
-    ] {
+    for args in [&["build", "--strict-a11y"][..], &["present"], &["promote"]] {
         let output = folio(dir.path(), args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(

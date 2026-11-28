@@ -13,7 +13,8 @@ use super::{ProjectError, Spanned};
 use crate::diag::Diagnostic;
 
 /// A parsed `folio.toml`: the project's entry point, pinned versions,
-/// components, variants, numbering groups, formatting mode and output naming.
+/// components, variants, numbering groups, formatting mode, output naming
+/// and the leak check's allowlist.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Manifest {
     /// `[project]`.
@@ -28,6 +29,8 @@ pub struct Manifest {
     pub formatting: Formatting,
     /// `[output]`.
     pub output: Output,
+    /// `[leaks]`.
+    pub leaks: Leaks,
 }
 
 /// `[project]`: the entry point, pinned versions, language and stylesheets.
@@ -158,6 +161,16 @@ pub enum FormattingMode {
     Local,
     /// Stylesheets are the only source of formatting.
     Strict,
+}
+
+/// `[leaks]`: the leak check's allowlist (SPEC §4.1, §6.4).
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub struct Leaks {
+    /// Phrases the text search may find in any output of the project
+    /// without reporting a leak: a match that lies within one of them, as
+    /// the search compares text (letters and digits, without case), is not
+    /// reported. Each has a letter or a digit.
+    pub allow: Vec<Spanned<EcoString>>,
 }
 
 /// `[output]`: where outputs are written (SPEC §6.4).
@@ -357,6 +370,7 @@ impl Manifest {
                 "numbering-groups",
                 "formatting",
                 "output",
+                "leaks",
             ],
         );
 
@@ -407,6 +421,12 @@ impl Manifest {
             })
             .unwrap_or_default();
 
+        let leaks = root
+            .get("leaks")
+            .and_then(|v| v.table(&mut cx, "`[leaks]`".into()))
+            .map(|table| read_leaks(&mut cx, &table))
+            .unwrap_or_default();
+
         // With the default output path, outputs can still meet in one file
         // through the names of variants and versions; it is reported at
         // the version that brings the second.
@@ -440,6 +460,7 @@ impl Manifest {
             numbering_groups,
             formatting,
             output,
+            leaks,
         });
         cx.finish(manifest)
     }
@@ -868,6 +889,24 @@ fn read_formatting(cx: &mut Cx, table: &Table<'_>) -> Formatting {
         }
     }
     formatting
+}
+
+fn read_leaks(cx: &mut Cx, table: &Table<'_>) -> Leaks {
+    table.check_keys(cx, &["allow"]);
+    let allow = table
+        .get("allow")
+        .map(|v| {
+            v.parse_list(cx, |phrase| {
+                if phrase.chars().any(char::is_alphanumeric) {
+                    Ok(EcoString::from(phrase))
+                } else {
+                    Err(Invalid::new("an allowed phrase needs a letter or a digit")
+                        .with_hint("the leak check compares only letters and digits"))
+                }
+            })
+        })
+        .unwrap_or_default();
+    Leaks { allow }
 }
 
 fn read_output(

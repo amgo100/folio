@@ -226,7 +226,7 @@ pub fn project_elements(db: &dyn Db, project: Project) -> ProjectElements {
                         component.name()
                     ),
                 )
-                .with_hint("give the element another name"),
+                .with_hint(clash_hint(component.name())),
             );
             continue;
         }
@@ -999,5 +999,24 @@ fn contains_content(ty: &FieldType) -> bool {
         FieldType::Content => true,
         FieldType::Array(item) | FieldType::Dict(item) => contains_content(item),
         _ => false,
+    }
+}
+
+/// The hint for a declared element whose name a component in use has
+/// already: another name, or, if the project does not use the component,
+/// turning it off: a first-party component, which a project uses unless it
+/// says not to, by adding it to `disable`, and a declared one by removing
+/// its declaration (SPEC §3.6, §13).
+fn clash_hint(component: &ComponentName) -> EcoString {
+    if crate::project::is_first_party(component) {
+        eco_format!(
+            "give the element another name, or, if the project does not use the `{component}` \
+             component, add `\"{component}\"` to `disable` under `[components]` in folio.toml"
+        )
+    } else {
+        eco_format!(
+            "give the element another name, or, if the project does not use the `{component}` \
+             component, remove it from `[components]` in folio.toml"
+        )
     }
 }

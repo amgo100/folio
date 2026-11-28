@@ -424,3 +424,16 @@ fn component_elements_by_their_plain_names() {
         )]
     );
 }
+
+/// A strict mode forced for a build is the one the leak check reads, so
+/// `folio build --strict` checks for leaks by default (SPEC §6.4); the
+/// report mode leaves the project's mode, and so the default, as it is.
+#[test]
+fn a_forced_strict_mode_checks_for_leaks() {
+    let mut world = world(None, true, "", &[("main.fol", "Text.\n")]);
+    assert!(!folio::checks_leaks_by_default(&world));
+    world.set_formatting_mode(FormattingMode::Local, true);
+    assert!(!folio::checks_leaks_by_default(&world));
+    world.set_formatting_mode(FormattingMode::Strict, false);
+    assert!(folio::checks_leaks_by_default(&world));
+}

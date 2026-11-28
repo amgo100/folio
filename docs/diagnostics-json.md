@@ -83,6 +83,7 @@ Most diagnostics have no code yet. These have one:
 | `strict-mode` | error, or warning with `--strict=report` | Formatting in a strict file's content (a scoped rule, `styled`, an element's `override`, layout hints other than the sizing hints `width` and `column-tracks`, or a field limited to a variant or target), or an id rule in the overrides sheet with `allow-overrides-sheet = false` (SPEC §5.5). At what is written. |
 | `presentational-class` | warning | In strict mode, a class name that says how something looks, such as `red` or `big-text` (SPEC §5.5). At the class field's value or the class selector. |
 | `override-literal` | warning | A local override in content gives a colour as a literal (`rgb("d62728")`, or `#d62728` in a scoped rule) where a stylesheet token would keep it in step with the stylesheets (SPEC §5.4). At the element, or at the colour in a scoped rule. |
+| `variant-loop-differs` | error | Two variants of a numbering group have, at one location that a shared counter counts, an instance made from different items of a loop, as filtering the loop by `variant` makes them (SPEC §6.1). At the instance; filter inside the loop, or hide by `display` or `in-variant` instead. |
 | `overfull-line` | warning | A line is wider than its space: no break fits. At the text the line ends with, or at the object (an inline formula or image) that makes the line overflow. |
 | `underfull-line` | warning | A justified line's spaces stretch further than its badness allows (TeX's limit), or it has no spaces to stretch. At the text the line ends with. |
 | `widow` | warning | A page break leaves fewer lines of a paragraph at the top of a page than `widows` asks for. At the paragraph. |
@@ -91,6 +92,8 @@ Most diagnostics have no code yet. These have one:
 | `broken-keep-together` | warning | A page break falls inside a block despite `keep-together`. At the block. |
 | `broken-unbreakable` | warning | A page break falls inside a block despite `breakable: false`. At the block. |
 | `page-overflow` | warning | Something is taller than the space a page has for it. At what does not fit. |
+| `leak` | error | Something written to a variant's output comes from content the variant does not show, by its provenance (SPEC §6.4): a box, glyph, image, structure element, bookmark, alternate description, destination, link or metadata entry. At the hidden content. Reported by `folio check --leaks`, and by `folio build`, `folio check` and the outputs of `folio watch` in strict mode. |
+| `leak-text` | error | The text of an output, as a reader extracts it, holds six whole words in a row, or 30 letters and digits, of content the variant does not show (SPEC §6.4), unless it lies within a phrase of `[leaks] allow` in `folio.toml`. At the hidden content. Reported as `leak` is. |
 
 `folio build` and `folio check` leave out `underfull-line`, `widow`, `orphan`, `broken-keep-with-next`, `broken-keep-together` and `broken-unbreakable`; `folio check --layout` includes them (SPEC §7.9).
 

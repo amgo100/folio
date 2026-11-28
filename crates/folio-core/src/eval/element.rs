@@ -187,13 +187,30 @@ impl Vm<'_> {
             }
         }
 
-        let fields = canonical_fields(schema, fields);
+        let mut fields = canonical_fields(schema, fields);
+        // Content for some variants that is inline drops the blank lines a
+        // body written on lines of its own starts and ends with.
+        if (is_builtin(name, "in-variant") || is_builtin(name, "except-variant"))
+            && let Some(Value::Content(body)) = fields.get(BODY)
+            && !body_holds_blocks(body)
+        {
+            let trimmed = trim_breaks(body);
+            fields.insert(BODY.into(), Value::Content(trimmed));
+        }
         let block = matches!(fields.get("block"), Some(Value::Bool(true)));
         let kind = match name.name.as_str() {
             "raw" | "math" if name.namespace.is_none() && block => ElementKind::Block,
             // A styled span is inline; content with blocks makes it a
             // styled block (SPEC §5.4).
             STYLED if name.namespace.is_none() && holds_blocks(&fields) => ElementKind::Block,
+            // Content for some variants is a block where it holds blocks,
+            // and inline otherwise (SPEC §6.2).
+            "in-variant" | "except-variant"
+                if name.namespace.is_none()
+                    && matches!(fields.get(BODY), Some(Value::Content(body)) if body_holds_blocks(body)) =>
+            {
+                ElementKind::Block
+            }
             _ => schema.kind,
         };
         Ok(Content::node(Node::Element(Element {
@@ -323,7 +340,12 @@ impl Vm<'_> {
                 .into()),
             Body::Content(kind) => {
                 check_slots(&content)?;
-                if *kind == ContentKind::Inline && !is_builtin(name, STYLED) {
+                // `styled`, `#in-variant` and `#except-variant` hold blocks
+                // too.
+                let either = is_builtin(name, STYLED)
+                    || is_builtin(name, "in-variant")
+                    || is_builtin(name, "except-variant");
+                if *kind == ContentKind::Inline && !either {
                     check_inline(&content, || eco_format!("the body of `{name}`"), span)?;
                 }
                 Ok(Some(CheckedBody::Content(content)))
@@ -672,6 +694,49 @@ fn holds_blocks(fields: &Dict) -> bool {
         Node::Element(element) => model::is_block(element.kind),
         _ => false,
     })
+}
+
+/// Whether content holds blocks: a block element (a float too), or a
+/// paragraph break between two pieces of content. Breaks at its start or
+/// end, as a body written on lines of its own has, do not count.
+fn body_holds_blocks(content: &Content) -> bool {
+    let nodes = content.nodes();
+    let filled = |node: &Node| !matches!(node, Node::Space(_) | Node::Parbreak(_));
+    let (Some(first), Some(last)) = (
+        nodes.iter().position(filled),
+        nodes.iter().rposition(filled),
+    ) else {
+        return false;
+    };
+    nodes[first..=last].iter().any(|node| match node {
+        Node::Parbreak(_) => true,
+        Node::Element(element) => model::is_block(element.kind),
+        _ => false,
+    })
+}
+
+/// Content without the blank lines it starts or ends with: a run of
+/// spaces and paragraph breaks at either end that holds a break goes; any
+/// other space there stays.
+fn trim_breaks(content: &Content) -> Content {
+    let nodes = content.nodes();
+    let blank = |node: &Node| matches!(node, Node::Space(_) | Node::Parbreak(_));
+    let lead = nodes.iter().take_while(|n| blank(n)).count();
+    let trail = nodes.iter().rev().take_while(|n| blank(n)).count();
+    let breaks = |run: &[Node]| run.iter().any(|n| matches!(n, Node::Parbreak(_)));
+    let start = if breaks(&nodes[..lead]) { lead } else { 0 };
+    let end = if breaks(&nodes[nodes.len() - trail..]) {
+        nodes.len() - trail
+    } else {
+        nodes.len()
+    };
+    if start == 0 && end == nodes.len() {
+        return content.clone();
+    }
+    if start >= end {
+        return Content::new();
+    }
+    nodes[start..end].iter().cloned().collect()
 }
 
 /// Checks that content is inline: no paragraph breaks, and no blocks.

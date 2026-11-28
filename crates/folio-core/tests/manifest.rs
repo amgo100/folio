@@ -917,3 +917,19 @@ fn compiler_pin_is_read_alone() {
     assert_eq!(pin("project = 3\n"), None);
     assert_eq!(pin("[project\ncompiler = \"1.2.0\""), None);
 }
+
+#[test]
+fn leak_allowlist() {
+    let manifest = spec_manifest("[leaks]");
+    assert_eq!(manifest.leaks.allow.len(), 1);
+    assert!(manifest.leaks.allow[0].v.starts_with("Show that the speed"));
+    assert!(parse(PROJECT).leaks.allow.is_empty());
+    let text = format!("{PROJECT}\n[leaks]\nallow = [\"--\"]\n");
+    assert!(
+        errors(&text).contains("needs a letter or a digit"),
+        "{}",
+        errors(&text)
+    );
+    let text = format!("{PROJECT}\n[leaks]\nallowed = []\n");
+    assert!(errors(&text).contains("allowed"), "{}", errors(&text));
+}

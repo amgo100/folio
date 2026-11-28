@@ -30,6 +30,7 @@
 #![forbid(unsafe_code)]
 
 pub mod diag;
+pub mod leaks;
 pub mod loader;
 mod pipeline;
 pub mod query;
@@ -162,7 +163,9 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
         collect(pipeline::compile_build::accumulated::<Reported>(db, build)),
     );
     diagnostics.extend(pairing(world, variant));
+    diagnostics.extend(default_leaks(world, build, true));
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
+    read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
     let files = files(read);
     Compiled {
@@ -298,10 +301,12 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
         collect(pipeline::check_build::accumulated::<Reported>(db, build)),
     );
     diagnostics.extend(pairing(world, variant));
+    diagnostics.extend(default_leaks(world, build, false));
     Checked {
         sources: checked.sources.clone(),
         files: files({
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
+            read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
             read
         }),
@@ -914,7 +919,9 @@ pub fn compile_versioned(
             collect(pipeline::compile_build::accumulated::<Reported>(db, build)),
         );
         diagnostics.extend(version_pairing(world, variant, version));
+        diagnostics.extend(default_leaks(world, build, true));
         let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
+        read.extend(leak_reads(world, build, true));
         read.extend(version_pairing_reads(world, variant, version));
         Compiled {
             sources: built.sources.clone(),
@@ -958,7 +965,9 @@ pub fn check_versioned(
             collect(pipeline::check_build::accumulated::<Reported>(db, build)),
         );
         diagnostics.extend(version_pairing(world, variant, version));
+        diagnostics.extend(default_leaks(world, build, false));
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
+        read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));
         Checked {
             sources: checked.sources.clone(),
@@ -1019,6 +1028,109 @@ fn run_versioned_builds<T: Send>(
             VersionedOutput { build, result }
         })
         .collect()
+}
+
+// ---- The leak check (SPEC §6.4) ----
+
+/// Checks that what a version of a variant does not show reaches none of
+/// its output for a target (SPEC §6.4, [`leaks`]): by the provenance of
+/// everything the writer is given, and by searching the written file's
+/// text, as a reader sees it, for the text of what the variant does not
+/// show. The result is the leaks found, each an error with the code
+/// [`leaks::LEAK`] or [`leaks::LEAK_TEXT`] at the hidden node; it holds
+/// none of the build's other diagnostics, which [`check_versioned`] and
+/// [`compile_versioned`] report. A build whose document cannot be styled
+/// or written, and a target without a writer yet, has nothing to check.
+///
+/// `folio check --leaks` runs it after checking each build, and compiling
+/// and checking run it on every build of a project in strict mode or of a
+/// CI build ([`checks_leaks_by_default`]). Fails only when an edit to the world
+/// cancels the check; in a long-lived world a panic in a query is an
+/// `internal-error`, as [`compile`] says.
+pub fn check_leaks(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<EcoVec<Diagnostic>, Cancelled> {
+    let now = || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        leaks::leaks(db, build).clone()
+    };
+    if world.kept().is_none() {
+        return catch(world, now);
+    }
+    Ok(isolate(world, now)?.unwrap_or_else(|panic| EcoVec::from([internal_error(&panic, None)])))
+}
+
+/// Checks builds for leaks ([`check_leaks`]) as [`check_versioned_builds`]
+/// checks them: in parallel, each on its own handle of the world, the
+/// results in the order of the builds.
+pub fn check_leaks_builds(
+    world: &World,
+    builds: impl IntoIterator<Item = BuildKey>,
+) -> Vec<VersionedOutput<EcoVec<Diagnostic>>> {
+    run_versioned_builds(world, builds, check_leaks)
+}
+
+/// Whether every build of the world's project is checked for leaks
+/// without being asked (SPEC §6.4): in a CI build ([`BuildMode::Ci`]) and
+/// in strict mode (`[formatting] mode = "strict"`, SPEC §5.5). Then
+/// [`compile`] and its kin add the leaks of each build ([`check_leaks`])
+/// to its diagnostics, so a build that leaks has errors and its output is
+/// not written; [`check`] and its kin do too, except in watch mode and in
+/// a long-lived world ([`WorldBuilder::long_lived`]), where checks run on
+/// every edit; the outputs that `folio watch` writes are checked when they
+/// are compiled. Other builds are checked when `folio
+/// check --leaks` asks.
+pub fn checks_leaks_by_default(world: &World) -> bool {
+    let db = world.db();
+    let project = world.project();
+    // Strict mode as the manifest sets it or the command line forces it
+    // (`folio build --strict`): one source of truth (SPEC §5.5).
+    *project.mode(db) == BuildMode::Ci || strict_mode(world) == FormattingMode::Strict
+}
+
+/// Whether a build of the world is checked for leaks without being asked
+/// ([`checks_leaks_by_default`]); `emitting` for a build that is compiled
+/// rather than checked.
+fn runs_leak_check(world: &World, emitting: bool) -> bool {
+    // A check on every edit, as watch mode and a long-lived world such as
+    // the language server's make, does not write the PDF to search it.
+    let per_edit = *world.project().mode(world.db()) == BuildMode::Watch || world.kept().is_some();
+    checks_leaks_by_default(world) && (emitting || !per_edit)
+}
+
+/// The leaks of a build that is checked for leaks without being asked.
+fn default_leaks(
+    world: &World,
+    build: folio_core::db::Build<'_>,
+    emitting: bool,
+) -> EcoVec<Diagnostic> {
+    if !runs_leak_check(world, emitting) {
+        return EcoVec::new();
+    }
+    leaks::leaks(world.db(), build).clone()
+}
+
+/// The files that the leak check of a build read, such as those of the
+/// other variants it selects, when it runs without being asked.
+fn leak_reads<'db>(
+    world: &'db World,
+    build: folio_core::db::Build<'db>,
+    emitting: bool,
+) -> Vec<&'db Read> {
+    if !runs_leak_check(world, emitting) {
+        return Vec::new();
+    }
+    leaks::leaks::accumulated::<Read>(world.db(), build)
 }
 
 /// The pages of a version of a variant of the world's document for a

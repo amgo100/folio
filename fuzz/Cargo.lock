@@ -540,6 +540,7 @@ dependencies = [
  "hayro-svg",
  "krilla",
  "krilla-svg",
+ "kurbo",
  "usvg",
 ]
 
