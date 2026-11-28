@@ -164,3 +164,71 @@ fn a_file_reached_twice_has_the_highest_origin() {
     );
     assert_eq!(heading_size(&world), pt(12.0));
 }
+
+/// The font size of the first heading of a build of a project with the
+/// variants `exam` and `markscheme`, whose stylesheet is `styles/a.fsty`,
+/// and the messages of the build's errors.
+fn variant_heading_size(
+    sheets: &[(&str, &str)],
+    variant: &str,
+    target: Target,
+) -> (Value, Vec<String>) {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/a.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_source("main.fol", "= Forces\n\nText.\n").unwrap();
+    for (path, text) in sheets {
+        world.set_source(path, text).unwrap();
+    }
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).unwrap();
+    let errors = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    let styled: Styled = folio::styles(&world, target, Some(&variant))
+        .unwrap()
+        .unwrap();
+    let heading = styled
+        .nodes()
+        .into_iter()
+        .find(|n| matches!(&n.name, NodeName::Element(q) if q.to_string() == "heading"))
+        .expect("a heading");
+    (styled.value(heading, "font-size").cloned().unwrap(), errors)
+}
+
+/// An import stands at the top level of a stylesheet: one in an overlay
+/// block is a syntax error and brings nothing into any build, so a mark
+/// scheme's styling cannot reach the exam through it (SPEC §5.1, #363).
+#[test]
+fn an_import_in_an_overlay_is_an_error_and_brings_nothing() {
+    let sheets = [
+        (
+            "styles/a.fsty",
+            "heading { font-size: 20pt; }\n@variant markscheme { @import \"ms.fsty\"; }\n\
+             @target docx { @import \"docx.fsty\"; }\n",
+        ),
+        ("styles/ms.fsty", "heading { font-size: 7pt; }\n"),
+        ("styles/docx.fsty", "heading { font-size: 9pt; }\n"),
+    ];
+    for (variant, target) in [
+        ("exam", Target::Pdf),
+        ("markscheme", Target::Pdf),
+        ("exam", Target::Docx),
+    ] {
+        let (size, errors) = variant_heading_size(&sheets, variant, target);
+        assert_eq!(size, pt(20.0), "{variant} {target:?}");
+        assert_eq!(
+            errors,
+            [
+                "`@import` is allowed only at the top level",
+                "`@import` is allowed only at the top level"
+            ],
+            "{variant}"
+        );
+    }
+}
