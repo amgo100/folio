@@ -10,7 +10,8 @@
 //!
 //! Strict mode (SPEC §5.5) is checked here too, syntactically: in a strict
 //! file, a scoped rule, a `styled` span and an element call's `override`,
-//! layout hints and fields limited to a variant or target are errors (or
+//! layout hints other than those that size it ([`SIZING_HINTS`]) and
+//! other fields limited to a variant or target are errors (or
 //! warnings with `--strict=report`); so is an id rule in the overrides
 //! sheet when `allow-overrides-sheet = false`. The lint
 //! `presentational-class` warns, in strict mode, about class names that
@@ -444,6 +445,12 @@ fn plain(value: &Value) -> Option<Plain> {
 
 // ---- Strict mode (SPEC §5.5) ----
 
+/// The layout hints that size an instance, which strict mode allows
+/// (SPEC §5.5, decision D-70-2 = B): an image's `width`, a grid's
+/// `column-tracks`. The other hints place or break it, which is
+/// formatting.
+pub const SIZING_HINTS: &[&str] = &["width", "column-tracks"];
+
 /// The code of a violation of strict mode: formatting in content, or an id
 /// rule in an overrides sheet that strict mode does not allow.
 pub const STRICT_MODE: &str = "strict-mode";
@@ -604,9 +611,10 @@ fn content_formatting(db: &dyn Db, file: SourceFile) -> EcoVec<Formatting> {
                             continue;
                         };
                         let field = named.name().get().clone();
+                        let sizing = SIZING_HINTS.contains(&field.as_str());
                         if field == "override"
-                            || LAYOUT_HINTS.contains(&field.as_str())
-                            || named.scope().is_some()
+                            || (LAYOUT_HINTS.contains(&field.as_str()) && !sizing)
+                            || (named.scope().is_some() && !sizing)
                         {
                             out.push(Formatting::Field(
                                 callee.clone(),

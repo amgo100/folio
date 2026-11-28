@@ -269,3 +269,24 @@ fn strict_keys_are_implemented() {
         ["`allow-local-packages` is not implemented yet, so it has no effect"]
     );
 }
+
+/// The hints that size an instance, `width` and `column-tracks`, are
+/// allowed in every mode (D-70-2 = B), scoped or not; the overrides report
+/// still lists them.
+#[test]
+fn sizing_hints_are_allowed() {
+    let main = "#figure(width: 60%)[][A]\n\
+                #grid(column-tracks: (1fr, 2fr), width@pdf: 50%)[#cell[a] #cell[b]]\n";
+    for (mode, allow) in COLUMNS {
+        let world = world(mode, allow, "", &[("main.fol", main)]);
+        let found = coded(&world);
+        assert!(found.is_empty(), "{mode:?} {allow}: {found:?}");
+        let builds = world.versioned_builds();
+        let hints = folio::overrides(&world, builds)
+            .unwrap()
+            .into_iter()
+            .filter(|o| o.form == folio::OverrideForm::Hint)
+            .count();
+        assert_eq!(hints, 3);
+    }
+}
