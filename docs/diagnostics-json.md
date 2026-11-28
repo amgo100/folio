@@ -80,6 +80,8 @@ Most diagnostics have no code yet. These have one:
 | --- | --- | --- |
 | `internal-error` | error | A query panicked in a long-lived process; it has no location. |
 | `namespace-element` | warning | A selector `name.` where `name` is both a component namespace and an element, so it reads as the namespace. |
+| `strict-mode` | error, or warning with `--strict=report` | Formatting in a strict file's content (a scoped rule, `styled`, an element's `override`, layout hints other than the sizing hints `width` and `column-tracks`, or a field limited to a variant or target), or an id rule in the overrides sheet with `allow-overrides-sheet = false` (SPEC §5.5). At what is written. |
+| `presentational-class` | warning | In strict mode, a class name that says how something looks, such as `red` or `big-text` (SPEC §5.5). At the class field's value or the class selector. |
 | `override-literal` | warning | A local override in content gives a colour as a literal (`rgb("d62728")`, or `#d62728` in a scoped rule) where a stylesheet token would keep it in step with the stylesheets (SPEC §5.4). At the element, or at the colour in a scoped rule. |
 | `variant-loop-differs` | error | Two variants of a numbering group have, at one location that a shared counter counts, an instance made from different items of a loop, as filtering the loop by `variant` makes them (SPEC §6.1). At the instance; filter inside the loop, or hide by `display` or `in-variant` instead. |
 | `overfull-line` | warning | A line is wider than its space: no break fits. At the text the line ends with, or at the object (an inline formula or image) that makes the line overflow. |

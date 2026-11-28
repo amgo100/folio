@@ -364,16 +364,47 @@ fn check_reports_local_overrides() {
     assert!(document.get("overrides").is_none());
 }
 
+/// `folio build --strict` makes formatting in content an error, so nothing
+/// is written; `--strict=report` lists it as warnings and writes the output
+/// (SPEC §5.5).
+#[test]
+fn build_strict_and_strict_report() {
+    let dir = project(&[
+        ("folio.toml", MANIFEST),
+        ("main.fol", "#figure(placement: wrap)[]\n\nText.\n"),
+    ]);
+    let output = folio(dir.path(), &["build", "--strict"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("error[strict-mode]: the layout hint `placement` of `figure`"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!dir.path().join("out").exists());
+
+    let output = folio(dir.path(), &["build", "--strict=report"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("warning[strict-mode]: the layout hint `placement`"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(dir.path().join("out/main.pdf").exists());
+
+    // Without the flag, the project's local mode allows it.
+    let output = folio(dir.path(), &["build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        !stderr(&output).contains("strict-mode"),
+        "{}",
+        stderr(&output)
+    );
+}
+
 #[test]
 fn rejects_what_is_not_supported_yet() {
     let dir = project(&[("folio.toml", MANIFEST), ("main.fol", "Text.\n")]);
-    for args in [
-        &["build", "--strict"][..],
-        &["build", "--strict=report"],
-        &["build", "--strict-a11y"],
-        &["present"],
-        &["promote"],
-    ] {
+    for args in [&["build", "--strict-a11y"][..], &["present"], &["promote"]] {
         let output = folio(dir.path(), args);
         assert_eq!(output.status.code(), Some(2), "{args:?}");
         assert!(
@@ -637,18 +668,18 @@ fn outputs_never_replace_project_files() {
     }
 }
 
-/// Manifest keys that have no effect yet are reported, not ignored: strict
-/// mode and numbering groups warn, and a declared component that cannot be
+/// Manifest keys that have no effect yet are reported, not ignored:
+/// `allow-local-packages` warns, and a declared component that cannot be
 /// loaded fails the build (#330).
 #[test]
 fn reports_manifest_keys_that_have_no_effect_yet() {
-    let strict = format!("{MANIFEST}\n[formatting]\nmode = \"strict\"\n");
+    let strict = format!("{MANIFEST}\n[formatting]\nallow-local-packages = true\n");
     let dir = project(&[("folio.toml", &strict), ("main.fol", "Text.\n")]);
     for command in ["check", "build"] {
         let output = folio(dir.path(), &[command]);
         assert!(output.status.success(), "{}", stderr(&output));
         assert!(
-            stderr(&output).contains("strict mode is not implemented yet"),
+            stderr(&output).contains("`allow-local-packages` is not implemented yet"),
             "{}",
             stderr(&output)
         );
