@@ -155,6 +155,49 @@ fn content_for_some_variants_travels_with_its_item() {
         "#in-variant(\"markscheme\")[A.\n\nB.]\n\n#except-variant(\"markscheme\")[C.\n\nD.]\n\n";
     let w = world(GROUPED, &items(notes, ""));
     assert_eq!(text(&w, None), "Four Two Three One A. B. C. D.");
+    // A note of one paragraph is inline, and moves with its item too, in
+    // both variants' numbering.
+    let w = world(
+        GROUPED,
+        &items("#in-variant(\"markscheme\")[Accept 3 m.]\n\n", ""),
+    );
+    assert_eq!(
+        paragraphs(&w, "markscheme"),
+        ["1. Four", "2. Two", "3. Three", "4. One", "Accept 3 m."]
+    );
+    assert_eq!(
+        paragraphs(&w, "exam"),
+        ["1. Four", "2. Two", "3. Three", "4. One"]
+    );
+    // A leading note moves with the first item in every variant.
+    let w = world(
+        GROUPED,
+        &items("", "#in-variant(\"markscheme\")[Accept 3 m.]\n\n"),
+    );
+    assert_eq!(
+        paragraphs(&w, "markscheme"),
+        ["1. Four", "2. Two", "3. Three", "Accept 3 m.", "4. One"]
+    );
+    assert_eq!(
+        paragraphs(&w, "exam"),
+        ["1. Four", "2. Two", "3. Three", "4. One"]
+    );
+    // Text between an item and its note belongs to the item, and moves
+    // with it.
+    let w = world(
+        GROUPED,
+        &items(&format!("Show your working.\n\n{note}"), ""),
+    );
+    assert_eq!(
+        text(&w, None),
+        "Four Two Three One Show your working. Note one. More."
+    );
+    // A body of notes alone has no items, and keeps its order.
+    let w = world(
+        GROUPED,
+        "#shuffle(seed: \"A\")[\n#in-variant(\"markscheme\")[A.]\n\n#except-variant(\"markscheme\")[B.]\n]\n",
+    );
+    assert_eq!(text(&w, None), "A. B.");
     // Inline content for some variants stays with the text around it.
     let w = world(
         GROUPED,
