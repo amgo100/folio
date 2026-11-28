@@ -75,6 +75,7 @@ pub use folio_fonts::{
     BUNDLED_FAMILIES, FaceKey, FontCache, FontFile, FontHash, FontOrigin, FontStyle, FontVariant,
     PROJECT_FONT_DIR, SystemFont, bundled as bundled_fonts, project_fonts, system_fonts,
 };
+pub use folio_pdf::SvgFonts;
 pub use folio_syntax::{FileId, NodeId, Source, Span};
 pub use folio_text::{
     Break, BreakKind, Feature, Glyph, Item, ItemKind, Lang, Paragraph, Segment, SegmentKind,
@@ -687,6 +688,41 @@ pub fn pages(
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         layout::pages(db, build).clone()
+    })
+}
+
+/// The fonts that text in the SVG images of a variant of the world's
+/// document for a target is set in, as the PDF writer sets it (SPEC
+/// §11.1), for a front end to give `folio-render`
+/// (`folio_render::Fonts::svg_fonts` through
+/// [`SvgFonts::database`]): none when no
+/// SVG image has text. It reports no diagnostics. Fails when an edit to the
+/// world cancels it, or as the other stage functions fail ([`Failed`]).
+pub fn svg_fonts(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+) -> Result<SvgFonts, Failed> {
+    svg_fonts_versioned(world, target, variant, None)
+}
+
+/// [`svg_fonts`] for a version of a variant (SPEC §6.6).
+pub fn svg_fonts_versioned(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<SvgFonts, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        pipeline::build_svg_fonts(db, build).clone()
     })
 }
 

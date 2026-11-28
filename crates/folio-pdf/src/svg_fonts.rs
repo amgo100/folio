@@ -65,6 +65,13 @@ impl SvgFonts {
         self.names.is_empty()
     }
 
+    /// The font database of the faces, with every generic family set to
+    /// the family of the document's `font`, for a renderer that draws SVG
+    /// drawings as this writer does (`folio_render::Fonts::svg_fonts`).
+    pub fn database(&self) -> Arc<fontdb::Database> {
+        self.db().clone()
+    }
+
     /// The font database of the faces.
     fn db(&self) -> &Arc<fontdb::Database> {
         self.db.get_or_init(|| {

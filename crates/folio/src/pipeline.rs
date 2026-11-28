@@ -226,22 +226,7 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     let navigation = resolution(db, build).map(navigation).unwrap_or_default();
     // Problems without a source of their own concern the document.
     let whole = document_span(db, build, root.span);
-    // Only a document with text in an SVG image needs fonts for it.
-    let svg_text = text.paragraphs.iter().any(|paragraph| {
-        paragraph
-            .objects
-            .iter()
-            .any(|object| object.image.as_ref().is_some_and(|image| image.loaded.text))
-    });
-    let svg_fonts = if svg_text {
-        svg_fonts(
-            db,
-            SvgFontsKey::new(db, project, svg_family(db, build).clone()),
-        )
-        .clone()
-    } else {
-        folio_pdf::SvgFonts::none()
-    };
+    let svg_fonts = build_svg_fonts(db, build).clone();
     Some(PdfInput {
         structure,
         info,
@@ -317,49 +302,148 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
     }
 }
 
-/// The family that text in a build's SVG images falls back to: the first
-/// family of the document's `font` (SPEC §11.1).
+/// The fonts text in a build's SVG images is set in, for the PDF writer
+/// and for `folio-render` (SPEC §11.1): none when no SVG image of it has
+/// text, as only such a document needs them. Warns of the colour fonts
+/// that are left out.
 #[salsa::tracked(returns(ref))]
-fn svg_family(db: &dyn Db, build: Build<'_>) -> Option<EcoString> {
-    let styled = step_styled(db, build)?;
+pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFonts {
+    let Some(text) = text(db, build).as_ref() else {
+        return folio_pdf::SvgFonts::none();
+    };
+    let svg_text = text.paragraphs.iter().any(|paragraph| {
+        paragraph
+            .objects
+            .iter()
+            .any(|object| object.image.as_ref().is_some_and(|image| image.loaded.text))
+    });
+    if !svg_text {
+        return folio_pdf::SvgFonts::none();
+    }
+    warn_colour_svg_fonts(db, build, text);
+    let families = svg_families(db, build).clone();
+    svg_fonts(db, SvgFontsKey::new(db, build.project(db), families)).clone()
+}
+
+/// The families of the document's `font`, which text in a build's SVG
+/// images falls back to (SPEC §11.1).
+#[salsa::tracked(returns(ref))]
+fn svg_families(db: &dyn Db, build: Build<'_>) -> Vec<EcoString> {
+    let Some(styled) = step_styled(db, build) else {
+        return Vec::new();
+    };
     let props = &styled.properties;
-    match styled.root.style.value(props, props.builtin("font"))? {
-        folio_component::Value::Array(items) => items.iter().find_map(|item| match item {
-            folio_component::Value::Str(family) => Some(family.clone()),
-            _ => None,
-        }),
-        folio_component::Value::Str(family) => Some(family.clone()),
-        _ => None,
+    match styled.root.style.value(props, props.builtin("font")) {
+        Some(folio_component::Value::Array(items)) => items
+            .iter()
+            .filter_map(|item| match item {
+                folio_component::Value::Str(family) => Some(family.clone()),
+                _ => None,
+            })
+            .collect(),
+        Some(folio_component::Value::Str(family)) => vec![family.clone()],
+        _ => Vec::new(),
     }
 }
 
-/// The fonts of a project for text in SVG images, with the family text
-/// falls back to.
+/// The fonts of a project for text in SVG images, with the families of
+/// the document's `font`.
 #[salsa::interned(debug)]
 struct SvgFontsKey<'db> {
     #[returns(copy)]
     project: folio_core::db::Project,
     #[returns(ref)]
-    family: Option<EcoString>,
+    families: Vec<EcoString>,
 }
 
 /// The fonts text in SVG images is set in ([`folio_pdf::SvgFonts`]): the
 /// faces the project pins (bundled, in its font directory, or locked),
 /// never a system font it does not lock, so that output does not depend on
-/// the machine (SPEC §2.4). A query of its own, so that an edit to the
-/// document does not build the font database again.
+/// the machine (SPEC §2.4). The faces of the document's `font` come first,
+/// in its order, so that fallback tries them first. A query of its own, so
+/// that an edit to the document does not build the font database again.
 #[salsa::tracked(returns(ref))]
 fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts {
     let fonts = fonts(db, key.project(db));
-    let faces = fonts
+    let families = key.families(db);
+    let rank = |face: &folio_core::fonts::Face| {
+        families
+            .iter()
+            .position(|family| family.eq_ignore_ascii_case(&face.family))
+            .unwrap_or(families.len())
+    };
+    let mut pinned: Vec<&folio_core::fonts::Face> = fonts
         .faces()
         .iter()
         .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
-        .filter_map(|face| {
-            let name = eco_format!("{} {:?}", face.postscript_name, face.origin);
-            Some((name, face.font()?))
-        });
-    folio_pdf::SvgFonts::new(faces, key.family(db).as_deref())
+        .collect();
+    // A stable sort keeps the order of the faces of each family.
+    pinned.sort_by_key(|face| rank(face));
+    let faces = pinned.into_iter().filter_map(|face| {
+        let name = eco_format!("{} {:?}", face.postscript_name, face.origin);
+        Some((name, face.font()?))
+    });
+    folio_pdf::SvgFonts::new(faces, families.first().map(EcoString::as_str))
+}
+
+/// Warns, at each SVG image with text, of the colour fonts that its text
+/// would be set in but is not, as colour fonts are left out of SVG text
+/// (SPEC §11.1): the families of the document's `font` and those the
+/// drawing names, of which the project pins only colour faces.
+fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
+    let fonts = fonts(db, build.project(db));
+    let pinned = || {
+        fonts
+            .faces()
+            .iter()
+            .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
+    };
+    // The families every pinned face of which is a colour face.
+    let mut colour: Vec<EcoString> = Vec::new();
+    for face in pinned() {
+        let family = &face.family;
+        if colour.iter().any(|f| f.eq_ignore_ascii_case(family)) {
+            continue;
+        }
+        let only_colour = pinned()
+            .filter(|other| other.family.eq_ignore_ascii_case(family))
+            .all(|other| other.font().is_some_and(|font| folio_pdf::is_colour(&font)));
+        if only_colour {
+            colour.push(family.clone());
+        }
+    }
+    if colour.is_empty() {
+        return;
+    }
+    let families = svg_families(db, build);
+    for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
+        let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
+            continue;
+        };
+        let bytes: &[u8] = image.loaded.image.bytes();
+        for family in &colour {
+            let named = families.iter().any(|f| f.eq_ignore_ascii_case(family))
+                || contains(bytes, family.as_bytes());
+            if named {
+                let message = eco_format!(
+                    "the text of this SVG image is not set in `{family}`, a colour font"
+                );
+                diag::report(
+                    db,
+                    Diagnostic::warning(DiagSpan::from(span(source_ref(object.span))), message)
+                        .with_hint(
+                            "Folio does not draw colour fonts in SVG images yet; \
+                         the text falls back to the project's other fonts",
+                        ),
+                );
+            }
+        }
+    }
+}
+
+/// Whether `needle` occurs in `haystack`.
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
 }
 
 /// The PDF writer's check of a build ([`folio_pdf::preflight`]), which

@@ -287,6 +287,43 @@ fn text_in_svg() {
     assert!(!String::from_utf8_lossy(&long).contains("forces"));
 }
 
+/// A colour font is left out of SVG text, with a warning at each SVG image
+/// whose text names it (#293).
+#[test]
+fn colour_fonts_are_left_out_of_svg_text() {
+    // Fira Math with a `COLR` entry in its table directory, in the place
+    // of its `FFTM` table, so that the directory stays in order.
+    let mut font = include_bytes!("../../folio-math/tests/fonts/FiraMath-Regular.otf").to_vec();
+    let at = font.windows(4).position(|w| w == b"FFTM").unwrap();
+    font[at..at + 4].copy_from_slice(b"COLR");
+    let svg = |family: &str| -> Vec<u8> {
+        format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="{family}">Hi</text></svg>"#
+        )
+        .into_bytes()
+    };
+    let warnings = |family: &str| {
+        let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+        world.set_fonts([folio::FontFile::new(
+            folio::FontOrigin::Project("fonts/FiraMath.otf".into()),
+            font.clone(),
+        )]);
+        world.set_file("t.svg", svg(family)).unwrap();
+        let (pdf, diagnostics) = compile(&world);
+        assert!(!pdf.is_empty());
+        diagnostics
+            .into_iter()
+            .filter(|d| d.message.contains("colour font"))
+            .map(|d| d.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        warnings("Fira Math"),
+        ["the text of this SVG image is not set in `Fira Math`, a colour font"]
+    );
+    assert!(warnings("Source Sans 3").is_empty());
+}
+
 /// Changing an image's bytes at the same size changes its page's hash, so
 /// the preview draws the page again.
 #[test]

@@ -56,3 +56,5 @@ pub use self::raster::{
     rasterize_glyph, render,
 };
 pub use self::svg::svg;
+/// The font database of [`Fonts::svg_fonts`], as `usvg` reads it.
+pub use usvg::fontdb;

@@ -14,7 +14,10 @@ use crate::raster::{Fonts, Outlines};
 /// Each glyph's outline is written once, in font units, and placed with
 /// `<use>`; a glyph whose font or outline cannot be read is left out, as
 /// [`crate::render`] leaves it. Numbers are written to three decimals, so
-/// the same list gives the same text everywhere.
+/// the same list gives the same text everywhere. An SVG image is embedded
+/// as `usvg` reads it, with its text as outlines in the fonts
+/// [`Fonts::svg_fonts`] gives, so that a browser draws it as
+/// [`crate::render`] does and not in the machine's fonts.
 pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> String {
     let mut defs = String::new();
     let mut body = String::new();
@@ -72,7 +75,7 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
                 );
             }
             Command::Image(item) => {
-                if let Some(uri) = crate::image::data_uri(&item.image) {
+                if let Some(uri) = crate::image::data_uri(&item.image, fonts.svg_fonts()) {
                     let r = item.rect;
                     let _ = write!(
                         body,

@@ -29,9 +29,10 @@ pub struct LoadedImage {
     pub image: Image,
     /// Its natural size (see the module's documentation).
     pub size: Size,
-    /// Whether it is an SVG drawing with text, which the PDF writer sets in
-    /// the fonts the project pins, never the machine's others, so that
-    /// output does not depend on the machine (SPEC §11.1, §2.4).
+    /// Whether it is an SVG drawing with text, which the PDF writer and
+    /// `folio-render` set in the fonts the project pins, never the
+    /// machine's others, so that output does not depend on the machine
+    /// (SPEC §11.1, §2.4).
     pub text: bool,
 }
 
