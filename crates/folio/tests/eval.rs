@@ -412,6 +412,15 @@ fn a_label_ending_an_items_first_line_labels_the_item() {
         labels("+ Air resistance is negligible.#footnote[Take g.] <c>\n"),
         pairs(&[("enum-item", "c")])
     );
+    // Comments do not end or take the first line.
+    assert_eq!(
+        labels("+ // TODO marks\n  A ball is thrown upwards. <q1>\n"),
+        pairs(&[("enum-item", "q1")])
+    );
+    assert_eq!(
+        labels("+ Find its height. <q1a> /* 2 marks */\n"),
+        pairs(&[("enum-item", "q1a")])
+    );
     // Strong text over two lines ends the first line in it.
     assert_eq!(labels("+ *bold\n  text* <a>\n"), pairs(&[("strong", "a")]));
 }
@@ -449,11 +458,21 @@ fn a_label_below_an_items_first_line_is_an_error() {
     // its own.
     assert_eq!(
         messages("+ First\n  <d> more text\n"),
-        ["error: a label must follow an element"]
+        ["error: only a label that ends an item's first line labels it"]
     );
-    // After a construct that failed, nothing takes it.
-    let failed = errors("+ #figure(bad: 1)[x] <f>\n\nSee @f.\n");
-    assert!(!failed.contains("Question"), "{failed}");
+    // After a construct that failed, nothing takes it: a reference to it
+    // finds no element.
+    let failed = errors("+ #figure(bad: 1)[x] <f>\n  more text <g>\n\nSee @f.\n");
+    assert!(
+        failed.contains("no element has the label `<f>`"),
+        "{failed}"
+    );
+    assert!(failed.contains("after a construct that failed"), "{failed}");
+    // A label ending a later line of text, with more after it.
+    assert!(
+        errors("+ A ball is thrown\n  upwards. <q1>\n  + Find its height. <q1a>\n")
+            .contains("to label the item, write the label at the end of its first line")
+    );
     // The hint when a display took the first line's label.
     assert!(
         errors("+ $ x $ <a>\n  more text <b>\n")

@@ -112,7 +112,7 @@ pub(crate) struct Vm<'a> {
     item_body: Option<ItemBody>,
     /// Whether a block that ends an item's first line took the label there
     /// ([`Vm::item_labelled`]).
-    item_label_taken: bool,
+    item_label_taken: FirstLabel,
     /// The `|---|` line of the grid body being evaluated, which marks its
     /// header rows; a later row like it is a row of em dashes.
     pub(super) header_line: Option<Span>,
@@ -201,7 +201,7 @@ impl<'a> Vm<'a> {
             origin: Origin::ROOT,
             rows: false,
             item_body: None,
-            item_label_taken: false,
+            item_label_taken: FirstLabel::Item,
             header_line: None,
             grid_call: false,
         }
@@ -443,12 +443,12 @@ impl<'a> Vm<'a> {
                     let failed = out.last_element_mut().is_some_and(|e| is_marker(e));
                     if body.first == Some(label.span()) {
                         if failed {
-                            self.item_label_taken = true;
+                            self.item_label_taken = FirstLabel::Failed;
                         } else if block {
                             if let Some(element) = out.last_element_mut() {
                                 element.label = Some(label.get().into());
                             }
-                            self.item_label_taken = true;
+                            self.item_label_taken = FirstLabel::Block;
                         }
                         continue;
                     }
@@ -491,6 +491,17 @@ impl<'a> Vm<'a> {
                             .all(|item| matches!(item, ast::MarkupItem::Expr(ast::Expr::Space(_))));
                         if trailing {
                             return Ok((out, Some(label)));
+                        }
+                        // In an item, it ends text below the first line.
+                        if let Some(body) = &item_label {
+                            self.tolerate(
+                                EvalError::new(
+                                    label.span(),
+                                    "only a label that ends an item's first line labels it",
+                                )
+                                .with_hint(item_hint(body.first.is_some(), self.item_label_taken)),
+                            )?;
+                            continue;
                         }
                         self.tolerate(label_without_element(label.span()))?;
                     }
@@ -548,13 +559,14 @@ impl<'a> Vm<'a> {
         });
         self.item_body = Some(body);
         // Nested items keep their own record of it.
-        let outer = std::mem::replace(&mut self.item_label_taken, false);
+        let outer = std::mem::replace(&mut self.item_label_taken, FirstLabel::Item);
         let result = self.markup_labelled(markup);
         let taken = std::mem::replace(&mut self.item_label_taken, outer);
         let (content, trailing) = result?;
-        // A block that ends the first line took its label.
+        // A block that ends the first line took its label, or the construct
+        // before it failed.
         let had_first = first.is_some();
-        let first = first.filter(|_| !taken);
+        let first = first.filter(|_| taken == FirstLabel::Item);
         // A label that ends a later line of the body, after text, labels
         // nothing: only the first line's labels the item.
         if let Some(label) = trailing {
@@ -2275,9 +2287,13 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
     let mut pending: Option<Span> = None;
     for child in markup.to_untyped().children() {
         let kind = child.kind();
-        let space = matches!(kind, SyntaxKind::Space | SyntaxKind::Parbreak);
+        // A comment that ends no line is as a space; one that does, before
+        // the first content, is too.
+        let comment = matches!(kind, SyntaxKind::LineComment | SyntaxKind::BlockComment);
+        let space = matches!(kind, SyntaxKind::Space | SyntaxKind::Parbreak)
+            || (comment && !ends_line(child));
         if !first_done {
-            if space && last.is_none() {
+            if (space || comment) && last.is_none() {
                 continue;
             }
             if ends_line(child) {
@@ -2305,7 +2321,7 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
         } else if kind == SyntaxKind::Label && line_start {
             pending = Some(child.span());
             line_start = false;
-        } else if kind != SyntaxKind::Space {
+        } else if !space {
             pending = None;
             line_start = false;
         }
@@ -2319,15 +2335,30 @@ fn item_body(markup: ast::Markup<'_>) -> ItemBody {
     ItemBody { first, own_line }
 }
 
+/// Where the label that ends an item's first line went.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum FirstLabel {
+    /// To the item, or there is none.
+    Item,
+    /// To the display or figure before it.
+    Block,
+    /// Nowhere: the construct before it failed.
+    Failed,
+}
+
 /// The hint for a label below an item's first line: where the item's label
-/// goes, given whether its first line ends with a label and whether a
-/// block there took it.
-fn item_hint(first: bool, taken: bool) -> &'static str {
-    match (first, taken) {
-        (true, false) => "the item has its label already, on its first line",
-        (true, true) => {
+/// goes, given whether its first line ends with a label and where that
+/// label went.
+fn item_hint(first: bool, went: FirstLabel) -> &'static str {
+    match (first, went) {
+        (true, FirstLabel::Item) => "the item has its label already, on its first line",
+        (true, FirstLabel::Block) => {
             "the label on the item's first line went to the display or figure before it; \
              to label the item, start its first line with text and end it with the label"
+        }
+        (true, FirstLabel::Failed) => {
+            "the item's first line ends with a label, after a construct that failed; fix \
+             it, and the label labels what it makes"
         }
         _ => "to label the item, write the label at the end of its first line",
     }
