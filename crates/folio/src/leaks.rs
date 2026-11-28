@@ -36,7 +36,7 @@
 use std::collections::HashSet;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{FragmentItem, Location, SourceRef, Target};
+use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target};
 use folio_core::db::{Build, Db};
 use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
@@ -228,10 +228,8 @@ impl Hidden {
                 self.passages.push((element.span, removed));
             }
         }
-        for (_, value) in element.fields.iter() {
-            if let Value::Content(content) = value {
-                self.content(content, kept, seen);
-            }
+        for content in contents(element) {
+            self.content(content, kept, seen);
         }
     }
 
@@ -258,11 +256,13 @@ impl Hidden {
                         .1
                         .push_str(text);
                 }
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) | Node::Quote { .. } => {
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => {
                     if let Some((_, text)) = &mut run {
                         text.push(' ');
                     }
                 }
+                // A quotation mark is no letter, and splits no word.
+                Node::Quote { .. } => {}
                 // A hidden element joins the run of hidden text around it,
                 // so that a sentence with emphasis or a formula in it is
                 // searched whole.
@@ -272,9 +272,7 @@ impl Hidden {
                 {
                     self.locations.insert(element.location);
                     let (_, text) = run.get_or_insert_with(|| (element.span, String::new()));
-                    text.push(' ');
                     self.all(element, kept, text);
-                    text.push(' ');
                 }
                 Node::Element(element) => {
                     flush(&mut run, self, seen);
@@ -284,7 +282,8 @@ impl Hidden {
                     flush(&mut run, self, seen);
                     self.content(&slot.body, kept, seen);
                 }
-                _ => flush(&mut run, self, seen),
+                Node::Rule(_) => flush(&mut run, self, seen),
+                Node::Text { .. } => flush(&mut run, self, seen),
             }
         }
         flush(&mut run, self, seen);
@@ -299,11 +298,16 @@ impl Hidden {
         if !kept.sources.contains(&own) {
             self.sources.insert(own);
         }
+        let gap = apart(element);
+        if gap {
+            text.push(' ');
+        }
         shown_fields(element, text);
-        for (_, value) in element.fields.iter() {
-            if let Value::Content(content) = value {
-                self.all_content(content, kept, text);
-            }
+        for content in contents(element) {
+            self.all_content(content, kept, text);
+        }
+        if gap {
+            text.push(' ');
         }
     }
 
@@ -317,13 +321,9 @@ impl Hidden {
                     text.push_str(t);
                 }
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => text.push(' '),
-                Node::Element(element) => {
-                    text.push(' ');
-                    self.all(element, kept, text);
-                    text.push(' ');
-                }
+                Node::Element(element) => self.all(element, kept, text),
                 Node::Slot(slot) => self.all_content(&slot.body, kept, text),
-                _ => {}
+                Node::Quote { .. } | Node::Rule(_) => {}
             }
         }
     }
@@ -338,11 +338,16 @@ fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
             kept.fields.insert((element.location, field));
         }
     }
+    let gap = apart(element);
+    if gap {
+        text.push(' ');
+    }
     shown_fields(element, text);
-    for (_, value) in element.fields.iter() {
-        if let Value::Content(content) = value {
-            keep_content(content, kept, text);
-        }
+    for content in contents(element) {
+        keep_content(content, kept, text);
+    }
+    if gap {
+        text.push(' ');
     }
 }
 
@@ -354,15 +359,36 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
                 text.push_str(t);
             }
             Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => text.push(' '),
-            Node::Element(element) => {
-                text.push(' ');
-                keep(element, kept, text);
-                text.push(' ');
-            }
+            Node::Element(element) => keep(element, kept, text),
             Node::Slot(slot) => keep_content(&slot.body, kept, text),
+            Node::Quote { .. } | Node::Rule(_) => {}
+        }
+    }
+}
+
+/// Whether an element's text stands apart from the text around it, as a
+/// block's does: an inline element, such as emphasis, may be part of a
+/// word.
+fn apart(element: &Element) -> bool {
+    element.kind != ElementKind::Inline
+}
+
+/// The content an element holds: its content fields, and the content in
+/// its arrays and dictionaries, in order.
+fn contents(element: &Element) -> Vec<&Content> {
+    fn walk<'a>(value: &'a Value, out: &mut Vec<&'a Content>) {
+        match value {
+            Value::Content(content) => out.push(content),
+            Value::Array(items) => items.iter().for_each(|item| walk(item, out)),
+            Value::Dict(dict) => dict.iter().for_each(|(_, item)| walk(item, out)),
             _ => {}
         }
     }
+    let mut out = Vec::new();
+    for (_, field) in element.fields.iter() {
+        walk(field, &mut out);
+    }
+    out
 }
 
 /// The fields a built-in element shows other than as content, as Select
@@ -382,9 +408,19 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
     }
 }
 
-/// Writes the text of the fields an element shows other than as content
-/// ([`shown_field_names`]): a formula as its reading.
+/// Writes the text of the fields an element shows other than as content:
+/// those of a built-in element ([`shown_field_names`]), a formula as its
+/// reading, and every string field of a component's element, which its
+/// template may show.
 fn shown_fields(element: &Element, text: &mut String) {
+    if element.name.namespace.is_some() {
+        for (_, value) in element.fields.iter() {
+            if matches!(value, Value::Str(_)) {
+                shown_field(Some(value), text);
+            }
+        }
+        return;
+    }
     for &field in shown_field_names(element) {
         shown_field(element.field(field), text);
     }
@@ -410,7 +446,7 @@ fn shown_field(value: Option<&Value>, text: &mut String) {
 /// The leaks found, as diagnostics, one for each hidden node.
 struct Found {
     variant: EcoString,
-    reported: HashSet<(Span, &'static str)>,
+    reported: HashSet<(Span, &'static str, EcoString)>,
     diagnostics: EcoVec<Diagnostic>,
 }
 
@@ -428,7 +464,7 @@ impl Found {
 
     /// Reports that an item of `what` came from the hidden node `at`.
     fn provenance(&mut self, at: Span, what: &'static str) {
-        if !self.reported.insert((at, LEAK)) {
+        if !self.reported.insert((at, LEAK, EcoString::new())) {
             return;
         }
         let message = eco_format!(
@@ -444,7 +480,7 @@ impl Found {
 
     /// Reports that the text `words` of the hidden node `at` is in the PDF.
     fn text(&mut self, at: Span, words: &str) {
-        if !self.reported.insert((at, LEAK_TEXT)) {
+        if !self.reported.insert((at, LEAK_TEXT, words.into())) {
             return;
         }
         let message = eco_format!(
@@ -985,6 +1021,38 @@ mod tests {
         );
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(words(&found[0]).len(), 9, "{found:?}");
+    }
+
+    #[test]
+    fn apostrophes_and_inline_elements_split_no_word() {
+        let found = passages(
+            "",
+            "Find g. #if variant == \"markscheme\" [It's g, it's down, so #emph[un]likely v = gt]\n",
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        let words = words(&found[0]);
+        assert!(words.contains(&"its".to_string()), "{words:?}");
+        assert!(words.contains(&"unlikely".to_string()), "{words:?}");
+        // And the six words are found in output that writes them so.
+        let hit = searched(
+            &[found[0].as_str()],
+            "",
+            "Its g, its down, so unlikely v = gt",
+        );
+        assert_eq!(hit.len(), 1, "{hit:?}");
+    }
+
+    #[test]
+    fn leaks_that_start_at_one_node_are_each_reported() {
+        let found = searched(
+            &[
+                "alpha beta gamma delta epsilon zeta",
+                "one two three four five six",
+            ],
+            "",
+            "alpha beta gamma delta epsilon zeta and one two three four five six",
+        );
+        assert_eq!(found.len(), 2, "{found:?}");
     }
 
     #[test]

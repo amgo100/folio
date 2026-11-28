@@ -150,6 +150,7 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, true));
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
+    read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
     let files = files(read);
     Compiled {
@@ -278,6 +279,8 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
         sources: checked.sources.clone(),
         files: files({
             let mut read = pipeline::check_build::accumulated::<Read>(db, build);
+            read.extend(leak_reads(world, build, false));
+            read.extend(leak_reads(world, build, false));
             read.extend(pairing_reads(world, variant));
             read
         }),
@@ -853,6 +856,7 @@ pub fn compile_versioned(
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, true));
         let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
+        read.extend(leak_reads(world, build, true));
         read.extend(version_pairing_reads(world, variant, version));
         Compiled {
             sources: built.sources.clone(),
@@ -1041,22 +1045,39 @@ pub fn checks_leaks_by_default(world: &World) -> bool {
         || project.manifest(db).formatting.mode.v == folio_core::project::FormattingMode::Strict
 }
 
-/// The leaks of a build that is checked for leaks without being asked
+/// Whether a build of the world is checked for leaks without being asked
 /// ([`checks_leaks_by_default`]); `emitting` for a build that is compiled
 /// rather than checked.
+fn runs_leak_check(world: &World, emitting: bool) -> bool {
+    // A check on every edit, as watch mode and a long-lived world such as
+    // the language server's make, does not write the PDF to search it.
+    let per_edit = *world.project().mode(world.db()) == BuildMode::Watch || world.kept().is_some();
+    checks_leaks_by_default(world) && (emitting || !per_edit)
+}
+
+/// The leaks of a build that is checked for leaks without being asked.
 fn default_leaks(
     world: &World,
     build: folio_core::db::Build<'_>,
     emitting: bool,
 ) -> EcoVec<Diagnostic> {
-    let db = world.db();
-    // A check on every edit, as watch mode and a long-lived world such as
-    // the language server's make, does not write the PDF to search it.
-    let per_edit = *world.project().mode(db) == BuildMode::Watch || world.kept().is_some();
-    if !checks_leaks_by_default(world) || (per_edit && !emitting) {
+    if !runs_leak_check(world, emitting) {
         return EcoVec::new();
     }
-    leaks::leaks(db, build).clone()
+    leaks::leaks(world.db(), build).clone()
+}
+
+/// The files that the leak check of a build read, such as those of the
+/// other variants it selects, when it runs without being asked.
+fn leak_reads<'db>(
+    world: &'db World,
+    build: folio_core::db::Build<'db>,
+    emitting: bool,
+) -> Vec<&'db Read> {
+    if !runs_leak_check(world, emitting) {
+        return Vec::new();
+    }
+    leaks::leaks::accumulated::<Read>(world.db(), build)
 }
 
 /// The pages of a version of a variant of the world's document for a
