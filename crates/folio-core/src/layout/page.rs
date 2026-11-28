@@ -860,7 +860,7 @@ fn report_page_size(
     root: Span,
 ) {
     let cascade = crate::style::cascade(db, build.base(db));
-    let page_size = cascade.properties.builtin("page-size");
+    let page_size = super::builtin(&cascade.properties, "page-size");
     let page = NodeView {
         subject: Subject {
             name: NodeName::Page,

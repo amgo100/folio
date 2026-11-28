@@ -86,6 +86,10 @@ pub trait Db: salsa::Database {
     /// shared by every handle of the database: each face is read at most
     /// once, so that the queries of a build agree on it.
     fn system_faces(&self) -> &crate::fonts::SystemFaces;
+
+    /// The memoised font runs of text ([`crate::fonts::RunCache`]), shared
+    /// by every handle of the database like the shaping cache.
+    fn font_runs(&self) -> &crate::fonts::RunCache;
 }
 
 /// What a build reads besides source text, one field per kind of input.

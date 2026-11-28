@@ -1,0 +1,4 @@
+// Overrides, by label.
+#{fig:other} {
+  space-before: 2pt; // kept
+}

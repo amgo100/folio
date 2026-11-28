@@ -482,8 +482,10 @@ fn range(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
 /// `seed: 2` and `seed: "2"` agree). `#shuffle(seed: "B")[..]` reorders the
 /// blocks, floats and slides at the top level of its body in the same way,
 /// and leaves the text, inline elements, notes, spaces and breaks between
-/// them where they are. `seed: none` keeps
-/// the order, so that a build without versions is not shuffled (SPEC §6.4).
+/// them where they are, except content for some variants that stands as a
+/// block or a paragraph of its own, which moves with the item before it
+/// ([`shuffle_groups`]). `seed: none` keeps the order, so that a build
+/// without versions is not shuffled (SPEC §6.4).
 fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     let span = args.span;
     let items: Value = args.expect("items")?;
@@ -519,18 +521,20 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
                 return Ok(Value::Content(body));
             };
             let nodes = body.nodes();
-            let at: Vec<usize> = (0..nodes.len())
-                .filter(|&i| {
-                    matches!(&nodes[i], Node::Element(e)
-                        if !matches!(e.kind, ElementKind::Inline | ElementKind::Note))
-                })
-                .collect();
             vm.alloc(2 * ITEM * nodes.len() as u64, span)?;
-            let order = permutation(seed.as_bytes(), at.len());
-            let mut out: Vec<Node> = nodes.to_vec();
-            for (slot, from) in at.iter().zip(order) {
-                out[*slot] = nodes[at[from]].clone();
+            let groups = shuffle_groups(nodes);
+            let order = permutation(seed.as_bytes(), groups.len());
+            // The nodes between groups stay where they are; each group's
+            // place takes the group the order puts there.
+            let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
+            let mut at = 0;
+            for (&(start, end), from) in groups.iter().zip(order) {
+                out.extend_from_slice(&nodes[at..start]);
+                let (from_start, from_end) = groups[from];
+                out.extend_from_slice(&nodes[from_start..=from_end]);
+                at = end + 1;
             }
+            out.extend_from_slice(&nodes[at..]);
             Ok(Value::Content(out.into_iter().collect()))
         }
         v => bail!(
@@ -539,6 +543,51 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             a_type(v.type_name())
         ),
     }
+}
+
+/// The items `#shuffle(seed: ..)[..]` reorders, as the first and last of
+/// the nodes each spans: the blocks, floats and slides at the top level of
+/// its body (SPEC §6.4). Content for some variants (`#in-variant`,
+/// `#except-variant`) that is a block, or inline but a paragraph of its own,
+/// is not an item: it travels with the item before it, with what stands
+/// between them, or with the first item when it comes before every item
+/// (D-424-1 = C).
+fn shuffle_groups(nodes: &[Node]) -> Vec<(usize, usize)> {
+    let mut groups: Vec<(usize, usize)> = Vec::new();
+    // Content for some variants before the first item.
+    let mut leading: Option<usize> = None;
+    for (i, node) in nodes.iter().enumerate() {
+        let Node::Element(e) = node else { continue };
+        let for_variants = e.name.namespace.is_none()
+            && matches!(e.name.name.as_str(), "in-variant" | "except-variant")
+            && (e.kind != ElementKind::Inline || own_paragraph(nodes, i));
+        if !for_variants && matches!(e.kind, ElementKind::Inline | ElementKind::Note) {
+            continue;
+        }
+        match groups.last_mut() {
+            Some(last) if for_variants => last.1 = i,
+            None if for_variants => {
+                leading.get_or_insert(i);
+            }
+            _ => groups.push((leading.take().unwrap_or(i), i)),
+        }
+    }
+    groups
+}
+
+/// Whether the inline node at `i` is a paragraph of its own: only spaces
+/// stand between it and the paragraph breaks, blocks or ends of the content
+/// around it.
+fn own_paragraph(nodes: &[Node], i: usize) -> bool {
+    let bounds = |node: &Node| match node {
+        Node::Space(_) => None,
+        Node::Parbreak(_) => Some(true),
+        Node::Element(e) => Some(!matches!(e.kind, ElementKind::Inline | ElementKind::Note)),
+        _ => Some(false),
+    };
+    let before = nodes[..i].iter().rev().find_map(bounds).unwrap_or(true);
+    let after = nodes[i + 1..].iter().find_map(bounds).unwrap_or(true);
+    before && after
 }
 
 /// The order of `len` items that a seed fixes: index `k` of the result is

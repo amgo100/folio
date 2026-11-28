@@ -204,7 +204,7 @@ const BOM: &str = "\u{FEFF}";
 /// takes the file's permissions. Keeps a byte order mark the file starts
 /// with. Refuses a file that cannot be written to, and one that no longer
 /// holds `old`, which another program changed since it was read.
-fn write(root: &Path, path: &Path, old: &str, text: &str) -> Result<(), String> {
+pub(super) fn write(root: &Path, path: &Path, old: &str, text: &str) -> Result<(), String> {
     let file = path.canonicalize().map_err(|e| e.to_string())?;
     if !file.starts_with(root) {
         return Err("it leads out of the project".into());

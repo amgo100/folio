@@ -1,0 +1,6 @@
+#{
+  figure[
+    #rule strong { font-weight: 400; }
+    A *ball*.
+  ]
+}

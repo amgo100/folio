@@ -1,0 +1,5 @@
+#{
+  figure(class: "plain")[
+    A *ball*.
+  ]
+}

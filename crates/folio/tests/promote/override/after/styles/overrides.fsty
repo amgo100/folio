@@ -1,0 +1,4 @@
+#{fig:ball} {
+  space-before: $gap;
+  color: $warn;
+}

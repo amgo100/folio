@@ -1,0 +1,7 @@
+@variant markscheme {
+  @target pdf {
+    #{fig:ball} strong {
+      font-weight: 400;
+    }
+  }
+}
