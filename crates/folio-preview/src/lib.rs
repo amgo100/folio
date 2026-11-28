@@ -73,9 +73,13 @@
 //! not seen, or the rest of one whose first pages it was sent:
 //!
 //! 1. a text message, a JSON object `{"type": "update", "protocol": 1,
-//!    "revision": r, "variant": v | null, "target": "pdf", "pages": n,
+//!    "revision": r, "variant": v | null, "version": w | null, "target":
+//!    "pdf", "pages": n,
 //!    "lists": [..], "spans": [..], "banner": text | null, "diagnostics":
-//!    [..], "overlays": [..], "fonts": g, "partial": p}`: `pages` is how many pages the document has now (pages the
+//!    [..], "overlays": [..], "fonts": g, "partial": p}`: `variant` and
+//!    `version` name the build previewed (the version of a shuffled paper,
+//!    null for a project without versions), `pages` is how many pages the
+//!    document has now (pages the
 //!    client had beyond it are gone), `lists` the indices of the pages
 //!    whose display lists follow, `spans` those whose span maps follow,
 //!    `banner` why the pages shown are not of this revision, if they are
@@ -205,6 +209,10 @@ pub struct Options {
     /// The variant to preview. By default the first that the manifest
     /// declares for PDF.
     pub variant: Option<String>,
+    /// The version of a shuffled paper to preview (SPEC §6.4). By default
+    /// the first that the manifest declares; the diagnostics are those of
+    /// every version of the variant.
+    pub version: Option<String>,
     /// The port to listen on, on `127.0.0.1`; `0`, the default, takes any
     /// free one.
     pub port: u16,
@@ -238,6 +246,7 @@ impl Options {
         Self {
             root: root.into(),
             variant: None,
+            version: None,
             port: 0,
             system_fonts: true,
             watch: true,
@@ -252,6 +261,12 @@ impl Options {
     /// Sets the variant to preview.
     pub fn variant(mut self, variant: impl Into<String>) -> Self {
         self.variant = Some(variant.into());
+        self
+    }
+
+    /// Sets the version to preview.
+    pub fn version(mut self, version: impl Into<String>) -> Self {
+        self.version = Some(version.into());
         self
     }
 
@@ -310,6 +325,7 @@ impl Debug for Options {
         f.debug_struct("Options")
             .field("root", &self.root)
             .field("variant", &self.variant)
+            .field("version", &self.version)
             .field("port", &self.port)
             .field("system_fonts", &self.system_fonts)
             .field("watch", &self.watch)
@@ -333,8 +349,9 @@ pub type OutputsHook = Arc<dyn Fn(&Outputs) + Send + Sync>;
 pub struct Outputs {
     /// The revision they were compiled from.
     pub revision: u64,
-    /// Each build the manifest declares, in its order, with the project
-    /// path the manifest writes its output to, if any. When an edit
+    /// Each build the manifest declares, in each version of a shuffled
+    /// paper ([`folio::compile_all`]), in its order, with the project path
+    /// the manifest writes its output to, if any. When an edit
     /// cancels any of them, none is handed over: the next revision is
     /// compiled once the project is quiet again.
     pub outputs: Vec<(Output, Option<String>)>,
