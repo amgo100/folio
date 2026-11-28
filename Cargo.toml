@@ -53,6 +53,7 @@ harfrust = "0.16.2"
 # `gungraun-runner` and Valgrind.
 gungraun = "0.20.0"
 # Hyphenation patterns, every language.
+hayagriva = { version = "0.10.1", default-features = false, features = ["archive", "biblatex", "csl-json"] }
 hypher = "0.1.8"
 # Line-break opportunities (UAX #14), with the models for scripts written
 # without spaces.
