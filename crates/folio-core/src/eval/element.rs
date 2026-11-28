@@ -179,6 +179,14 @@ impl Vm<'_> {
         let block = matches!(fields.get("block"), Some(Value::Bool(true)));
         let kind = match name.name.as_str() {
             "raw" | "math" if name.namespace.is_none() && block => ElementKind::Block,
+            // Content for some variants is a block where it holds blocks,
+            // and inline otherwise (SPEC §6.2).
+            "in-variant" | "except-variant"
+                if name.namespace.is_none()
+                    && matches!(fields.get(BODY), Some(Value::Content(body)) if holds_blocks(body)) =>
+            {
+                ElementKind::Block
+            }
             _ => schema.kind,
         };
         Ok(Content::node(Node::Element(Element {
@@ -297,7 +305,9 @@ impl Vm<'_> {
                 .into()),
             Body::Content(kind) => {
                 check_slots(&content)?;
-                if *kind == ContentKind::Inline {
+                // `#in-variant` and `#except-variant` hold blocks too.
+                let either = is_builtin(name, "in-variant") || is_builtin(name, "except-variant");
+                if *kind == ContentKind::Inline && !either {
                     check_inline(&content, || eco_format!("the body of `{name}`"), span)?;
                 }
                 Ok(Some(CheckedBody::Content(content)))
@@ -633,6 +643,15 @@ fn constant(value: &Constant, ty: &FieldType, span: Span) -> Value {
 /// Whether a name is the built-in element `builtin`.
 fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
+}
+
+/// Whether content holds blocks: a paragraph break or a block element.
+fn holds_blocks(content: &Content) -> bool {
+    content.nodes().iter().any(|node| match node {
+        Node::Parbreak(_) => true,
+        Node::Element(element) => model::is_block(element.kind),
+        _ => false,
+    })
 }
 
 /// Checks that content is inline: no paragraph breaks, and no blocks.

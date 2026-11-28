@@ -715,7 +715,7 @@ mark   { display: none; }
 }
 ```
 
-2. **By condition, in content**, for one-off text: `#in-variant("markscheme")[Accept 7.2 to 7.4 m.]` and `#except-variant("exam")[...]`. These are elements, so they stay stylable and visible to the tools.
+2. **By condition, in content**, for one-off text: `#in-variant("markscheme")[Accept 7.2 to 7.4 m.]` and `#except-variant("exam")[...]`. These are elements, so they stay stylable and visible to the tools. Each is inline where its content is inline, and a block where it holds a paragraph break or a block element, such as a mark-scheme note of several paragraphs or a figure; a block in the middle of a sentence splits the paragraph around it, as any block does (§4.2). Select shows or leaves out the whole element, with everything it holds.
 3. **By script**, for generated content: `#if variant == "slides" { ... }`. The linter suggests mechanism 1 or 2 where possible.
 
 ### 6.3 Display modes

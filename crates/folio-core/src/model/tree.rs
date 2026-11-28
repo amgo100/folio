@@ -141,8 +141,14 @@ impl Model<'_> {
         match &schema.body {
             Body::None => {}
             Body::Content(kind) => {
+                // Content for some variants holds blocks where it is a block
+                // (SPEC §6.2).
+                let variant = element.name.namespace.is_none()
+                    && matches!(element.name.name.as_str(), "in-variant" | "except-variant")
+                    && is_block(element.kind);
+                let kind = if variant { ContentKind::Blocks } else { *kind };
                 if let Some(Value::Content(body)) = element.fields.get(BODY) {
-                    let body = self.content(body, *kind);
+                    let body = self.content(body, kind);
                     element.fields.insert(BODY.into(), Value::Content(body));
                 }
             }

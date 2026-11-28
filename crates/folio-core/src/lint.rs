@@ -52,7 +52,7 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
 
 /// The lint `variant-condition` over a content file (SPEC §6.2): a warning
 /// at each `if` whose condition only compares `variant` with names and
-/// whose branches are inline markup, which `#in-variant` and
+/// whose branches are markup, inline or blocks, which `#in-variant` and
 /// `#except-variant` could hold, written in markup or in code that a loop
 /// or closure does not repeat. Content that a loop or a function generates
 /// is what scripts are for, so `if` there is left alone.
@@ -85,12 +85,10 @@ fn walk_conditions(node: &SyntaxNode, out: &mut EcoVec<Diagnostic>) {
 /// `variant != "a"`, `variant in ("a", "b")` or `variant not in (..)`,
 /// either way round.
 fn variant_condition(conditional: ast::Conditional<'_>) -> Option<Diagnostic> {
-    // `#in-variant` holds inline content, so only an `if` that chooses
-    // inline markup could be written with it.
-    if !is_inline_markup(conditional.if_body())
-        || conditional
-            .else_body()
-            .is_some_and(|body| !is_inline_markup(body))
+    // `#in-variant` holds markup, inline or blocks, so an `if` that
+    // chooses markup could be written with it.
+    if !is_markup(conditional.if_body())
+        || conditional.else_body().is_some_and(|body| !is_markup(body))
     {
         return None;
     }
@@ -164,22 +162,9 @@ fn variant_condition(conditional: ast::Conditional<'_>) -> Option<Diagnostic> {
     )
 }
 
-/// Whether an expression is a content block of inline markup: no
-/// paragraph break, heading or list item.
-fn is_inline_markup(expr: Expr<'_>) -> bool {
-    fn inline(node: &SyntaxNode) -> bool {
-        node.children().all(|child| {
-            !matches!(
-                child.kind(),
-                SyntaxKind::Parbreak
-                    | SyntaxKind::Heading
-                    | SyntaxKind::ListItem
-                    | SyntaxKind::EnumItem
-                    | SyntaxKind::TermItem
-            ) && (child.kind() != SyntaxKind::Markup || inline(child))
-        })
-    }
-    matches!(expr, Expr::ContentBlock(_)) && inline(expr.to_untyped())
+/// Whether an expression is a content block of markup.
+fn is_markup(expr: Expr<'_>) -> bool {
+    matches!(expr, Expr::ContentBlock(_))
 }
 
 /// Whether a component has elements whose lints can run: the project's

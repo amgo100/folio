@@ -167,7 +167,10 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         // Content for one variant, or for all but one (SPEC §6.2):
         // `#in-variant("markscheme")[Accept 7.2 to 7.4 m.]`. The Select
         // stage leaves it out of the variants it is not for; elsewhere it
-        // is styled like any inline element (`in-variant { .. }`).
+        // is styled like any element (`in-variant { .. }`). Its kind is
+        // chosen per instance: a block where its body holds a paragraph
+        // break or a block, whose body is then blocks, and inline
+        // otherwise (evaluation's `element`, the document model).
         element("in-variant", ElementKind::Inline, true)
             .fields([FieldDecl::required(name("variant"), FieldType::Str)])
             .positional(["variant", "body"])

@@ -154,6 +154,96 @@ fn in_variant_and_except_variant() {
     assert!(diagnostics(&world, "exam").is_empty());
 }
 
+/// The text every page of a variant shows, run by run.
+fn shown_text(world: &World, variant: &str) -> String {
+    fn runs(fragment: &folio::Fragment, out: &mut String) {
+        for (_, item) in &fragment.items {
+            match item {
+                folio::FragmentItem::Group(group) => runs(group, out),
+                folio::FragmentItem::Text(run) => {
+                    out.push_str(&run.text);
+                    out.push(' ');
+                }
+                _ => {}
+            }
+        }
+    }
+    let pages = folio::pages(world, Target::Pdf, Some(&name(variant)))
+        .unwrap()
+        .unwrap();
+    let mut out = String::new();
+    for page in &pages.pages {
+        runs(&page.fragment, &mut out);
+    }
+    out
+}
+
+/// They hold blocks too (#424): several paragraphs and a display, shown
+/// whole in the variant they are for and left out whole elsewhere, so no
+/// glyph of them reaches the other variant's pages (SPEC §6.4), and what
+/// they hold is not counted there. Inline use in a sentence is as before.
+#[test]
+fn in_variant_holds_blocks() {
+    let world = world(
+        "math { numbering: \"(1)\"; }\n",
+        "",
+        "The range is #in-variant(\"markscheme\")[7.3 m] here.\n\n\
+         #in-variant(\"markscheme\")[\n\
+         Award one mark for the method.\n\n\
+         Accept a range of answers. $ R = u^2 / g $ <eq:range>\n\n\
+         - either form\n\
+         ]\n\n\
+         #except-variant(\"markscheme\")[\n\
+         Show your working.\n\n\
+         Use $g = 9.8$.\n\
+         ]\n\n\
+         $ v = u + a t $\n\n\
+         Next.\n",
+    );
+    assert!(
+        diagnostics(&world, "exam").is_empty(),
+        "{:?}",
+        diagnostics(&world, "exam")
+    );
+    assert!(diagnostics(&world, "markscheme").is_empty());
+    assert_eq!(
+        paragraphs(&world, "exam"),
+        [
+            "The range is here.",
+            "Show your working.",
+            "Use \u{fffc}\u{fffc}.",
+            "Next."
+        ]
+    );
+    assert_eq!(
+        paragraphs(&world, "markscheme"),
+        [
+            "The range is 7.3 m here.",
+            "Award one mark for the method.",
+            "Accept a range of answers.",
+            "•~either form",
+            "Next."
+        ]
+    );
+    let exam = shown_text(&world, "exam");
+    assert!(!exam.contains("mark"), "{exam}");
+    assert!(!exam.contains("Accept"), "{exam}");
+    let markscheme = shown_text(&world, "markscheme");
+    assert!(!markscheme.contains("working"), "{markscheme}");
+    // The display in the mark scheme's note is numbered there only.
+    let equations = |variant: &str| {
+        folio::resolve(&world, Target::Pdf, Some(&name(variant)))
+            .unwrap()
+            .unwrap()
+            .numbers
+            .iter()
+            .filter(|n| n.counter == "equation")
+            .count()
+    };
+    assert_eq!(equations("exam"), 1);
+    assert_eq!(equations("markscheme"), 2);
+}
+
 /// They are elements, so a stylesheet styles them, and a stylesheet may
 /// hide them in the variant they are for too.
 #[test]
@@ -356,9 +446,9 @@ fn a_reference_to_hidden_content() {
     );
 }
 
-/// `#if variant == ..` choosing inline markup could say the same with
-/// `#in-variant`; in a loop, it generates content, which is what scripts
-/// are for, and blocks or code are left alone.
+/// `#if variant == ..` choosing markup, inline or blocks, could say the
+/// same with `#in-variant`; in a loop, it generates content, which is what
+/// scripts are for, and code is left alone.
 #[test]
 fn the_lint_suggests_mechanisms_one_and_two() {
     let world = world(
@@ -404,6 +494,13 @@ fn the_lint_suggests_mechanisms_one_and_two() {
                 Severity::Warning,
                 "this `if` only tests whether the variant is \"exam\" or \"markscheme\", which \
                  the content can say without a script"
+                    .to_string()
+            ),
+            // Blocks, which `#in-variant` holds too (#424).
+            (
+                Severity::Warning,
+                "this `if` only tests whether the variant is \"markscheme\", which the content \
+                 can say without a script"
                     .to_string()
             ),
         ]
@@ -474,5 +571,18 @@ fn the_lint_reads_only_names_and_lists() {
         diagnostics(&world, "exam")
             .iter()
             .all(|(_, code, _)| code != "variant-condition")
+    );
+}
+
+/// One holding blocks in the middle of a sentence is a block there, which
+/// splits the paragraph around it as any block does (SPEC §4.2), in every
+/// variant, whether it is shown or not.
+#[test]
+fn a_block_in_variant_mid_sentence_splits_the_paragraph() {
+    let world = world("", "", "Text #in-variant(\"markscheme\")[a\n\nb] more.\n");
+    assert_eq!(paragraphs(&world, "exam"), ["Text", "more."]);
+    assert_eq!(
+        paragraphs(&world, "markscheme"),
+        ["Text", "a", "b", "more."]
     );
 }
