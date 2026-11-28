@@ -443,9 +443,12 @@ fn check_locked(
                  replace it with the locked file, or delete it",
                 folio_fonts::FontHash(want).hex()
             )
-        } else {
+        } else if matches!(origin, FontOrigin::System(_)) {
             "the file changed since it was locked: restore the locked file, or lock the \
              installed one with `folio fonts lock --update`"
+                .into()
+        } else {
+            "the file changed since it was locked: restore the locked file, or lock the new one"
                 .into()
         }),
         None => Diagnostic::error(

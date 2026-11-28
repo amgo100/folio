@@ -4,7 +4,10 @@
 //!
 //! A test machine's system fonts are those in the home directory the
 //! command is given (`~/.local/share/fonts`), a copy of Fira Math, whose
-//! family no bundled font has.
+//! family no bundled font has. Only Linux finds system fonts there, so the
+//! tests run on Linux.
+
+#![cfg(target_os = "linux")]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -199,6 +202,17 @@ fn locks_families_by_name() {
         "{}",
         stderr(&output)
     );
+
+    // With an error, nothing is locked or stored, not even what could be.
+    let dir = project("Source Serif 4");
+    let output = machine.folio(dir.path(), &["fonts", "lock", "Fira Math", "Comic Sans"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains("nothing was locked or stored"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!dir.path().join("folio.lock").exists());
 }
 
 #[test]

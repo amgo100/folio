@@ -19,7 +19,7 @@ use std::process::ExitCode;
 
 use clap::{Args, Subcommand};
 use folio::diag::TextFiles;
-use folio::{Diagnostic, FontCache, FontHash, FontOrigin, FontVariant, World};
+use folio::{Diagnostic, FontCache, FontHash, FontOrigin, FontStyle, FontVariant, Pin, World};
 
 use super::build::{error, print, replace};
 use super::project::{self, LOCKFILE, MANIFEST};
@@ -70,6 +70,8 @@ pub(crate) fn fonts(args: &FontsArgs) -> ExitCode {
 
 /// A system face to lock.
 struct Wanted {
+    /// Its index in the project's faces.
+    face: usize,
     family: String,
     postscript_name: String,
     path: String,
@@ -130,16 +132,20 @@ fn lock(args: &LockArgs) -> ExitCode {
     let mut notes: Vec<String> = Vec::new();
 
     // The faces to lock, by PostScript name, and whether a face asked for
-    // is locked already, which the build then takes from wherever the lock
+    // is locked already: the build then takes it from wherever the lock
     // finds it, the font cache among them.
     let mut wanted: BTreeMap<String, Wanted> = BTreeMap::new();
-    let mut locked_already = false;
-    let mut want = |face: &folio::Face| {
-        locked_already |= face.pin == folio::Pin::Locked;
+    let mut locked_already = 0;
+    let mut want = |index: usize| {
+        let face = &faces[index];
+        if face.pin == Pin::Locked {
+            locked_already += 1;
+        }
         if let FontOrigin::System(path) = &face.origin {
             wanted
                 .entry(face.postscript_name.to_string())
                 .or_insert_with(|| Wanted {
+                    face: index,
                     family: face.family.to_string(),
                     postscript_name: face.postscript_name.to_string(),
                     path: path.to_string(),
@@ -148,9 +154,23 @@ fn lock(args: &LockArgs) -> ExitCode {
     };
     if args.families.is_empty() {
         for (variant, target) in world.builds() {
+            let name = match &variant {
+                Some(variant) => format!("{variant} ({target})"),
+                None => format!("the document ({target})"),
+            };
             let text = match folio::text(&world, target, variant.as_ref()) {
                 Ok(Some(text)) => text,
-                Ok(None) => continue,
+                // Its text is unknown, so are its fonts.
+                Ok(None) => {
+                    problems.push(
+                        error(format!(
+                            "the build of {name} cannot be styled, so the fonts it uses are \
+                             not known"
+                        ))
+                        .with_hint("`folio check` shows why"),
+                    );
+                    continue;
+                }
                 Err(e) => return fail(e.to_string()),
             };
             let mut used = BTreeSet::new();
@@ -170,29 +190,25 @@ fn lock(args: &LockArgs) -> ExitCode {
                 }
             }
             for face in used {
-                want(&faces[face]);
+                want(face);
             }
         }
     } else {
         for family in &args.families {
-            let of_family: Vec<&folio::Face> = faces
-                .iter()
-                .filter(|f| f.family.eq_ignore_ascii_case(family))
-                .collect();
+            let of_family = family_faces(&fonts, family);
             if of_family.is_empty() {
                 problems.push(error(format!(
                     "there is no font family `{family}` on this machine or in the project"
                 )));
                 continue;
             }
-            let system = of_family
+            if !of_family
                 .iter()
-                .filter(|f| matches!(f.origin, FontOrigin::System(_)))
-                .count();
-            if system == 0 {
+                .any(|&i| matches!(faces[i].origin, FontOrigin::System(_)))
+            {
                 notes.push(format!(
                     "`{family}` needs no lock: {} pins it",
-                    of_family[0].origin
+                    faces[of_family[0]].origin
                 ));
             }
             for face in of_family {
@@ -201,23 +217,13 @@ fn lock(args: &LockArgs) -> ExitCode {
         }
     }
 
-    // What the lockfile becomes.
+    // What the lockfile becomes, and the files to store.
     let mut lock = world.lockfile().clone();
     let mut changed = false;
-    let mut stored = 0;
+    let mut to_store: Vec<(String, Vec<u8>, FontHash)> = Vec::new();
     for face in wanted.values() {
-        let data = match fs::read(&face.path) {
-            Ok(data) => data,
-            Err(e) => {
-                problems.push(error(format!("cannot read `{}`: {e}", face.path)));
-                continue;
-            }
-        };
-        let hash = FontHash::of(&data);
-        let forbids = faces
-            .iter()
-            .find(|f| f.postscript_name == face.postscript_name.as_str())
-            .and_then(|f| f.font())
+        let forbids = faces[face.face]
+            .font()
             .is_some_and(|font| !font.info().embedding.allows_embedding());
         if forbids {
             notes.push(format!(
@@ -227,8 +233,16 @@ fn lock(args: &LockArgs) -> ExitCode {
             ));
             continue;
         }
+        let data = match fs::read(&face.path) {
+            Ok(data) => data,
+            Err(e) => {
+                problems.push(error(format!("cannot read `{}`: {e}", face.path)));
+                continue;
+            }
+        };
+        let hash = FontHash::of(&data);
         match lock.font(&face.postscript_name) {
-            Some(locked) if locked.hash.v.0 == hash.0 => {}
+            Some(locked) if locked.hash.v.0 == hash.0 => locked_already += 1,
             Some(locked) if !args.update => {
                 problems.push(
                     error(format!(
@@ -256,25 +270,14 @@ fn lock(args: &LockArgs) -> ExitCode {
                 ));
             }
         }
-        let had = cache.path(hash).is_file();
-        match cache.insert(&data) {
-            Ok(_) if !had => stored += 1,
-            Ok(_) => {}
-            Err(e) => problems.push(error(format!(
-                "cannot store `{}` in the font cache at `{}`: {e}",
-                face.path,
-                cache.dir().display()
-            ))),
-        }
+        to_store.push((face.path.clone(), data, hash));
     }
 
     // Locks this machine has no face for are kept, and said.
     for locked in &world.lockfile().fonts {
         let name = locked.postscript_name.v.as_str();
-        let found = faces.iter().any(|f| f.postscript_name == name)
-            || cache
-                .get(FontHash(locked.hash.v.0))
-                .is_ok_and(|file| file.is_some());
+        let hash = FontHash(locked.hash.v.0);
+        let found = faces.iter().any(|f| f.postscript_name == name) || in_cache(&cache, hash);
         if !found {
             notes.push(format!(
                 "kept the lock of `{name}` (family `{}`), which is not on this machine or in \
@@ -284,24 +287,34 @@ fn lock(args: &LockArgs) -> ExitCode {
         }
     }
 
+    // Nothing is written when anything is wrong.
     if !problems.is_empty() {
         print(&world, &problems, color);
-        errln!("folio.lock was not changed");
+        errln!("nothing was locked or stored; folio.lock was not changed");
         return ExitCode::from(FAILURE);
     }
+    let mut stored = 0;
+    for (path, data, hash) in &to_store {
+        let had = in_cache(&cache, *hash);
+        match cache.insert(data) {
+            Ok(_) if !had => stored += 1,
+            Ok(_) => {}
+            Err(e) => {
+                return fail(format!(
+                    "cannot store `{path}` in the font cache at `{}`: {e}",
+                    cache.dir().display()
+                ));
+            }
+        }
+    }
     if changed {
-        let path = root.join(LOCKFILE);
         let root_dir = match root.canonicalize() {
             Ok(dir) => dir,
             Err(e) => return fail(format!("cannot write {LOCKFILE}: {e}")),
         };
-        if let Err(e) = replace(
-            &root_dir,
-            &root_dir.join(LOCKFILE),
-            lock.to_text().as_bytes(),
-            None,
-        ) {
-            return fail(format!("cannot write `{}`: {e}", path.display()));
+        let file = root_dir.join(LOCKFILE);
+        if let Err(e) = replace(&root_dir, &file, lock.to_text().as_bytes(), None) {
+            return fail(format!("cannot write `{}`: {e}", file.display()));
         }
     }
     for note in &notes {
@@ -314,10 +327,45 @@ fn lock(args: &LockArgs) -> ExitCode {
             cache.dir().display()
         );
     }
-    if !changed && wanted.is_empty() && !locked_already && args.families.is_empty() {
-        errln!("the project's builds use no system font, so there is nothing to lock");
-    } else if !changed {
+    if !changed && locked_already > 0 {
         errln!("folio.lock already locks these fonts");
+    } else if !changed && wanted.is_empty() && args.families.is_empty() {
+        errln!("the project's builds use no system font, so there is nothing to lock");
     }
     ExitCode::SUCCESS
+}
+
+/// The faces of a family, found as builds find them ([`folio::Fonts::select`],
+/// which knows every name a face has, not only the first): the face it
+/// gives for each weight and style, and every face whose first family
+/// name it is.
+fn family_faces(fonts: &folio::Fonts, family: &str) -> Vec<usize> {
+    let mut out = BTreeSet::new();
+    for weight in (100..=900).step_by(100) {
+        for style in [FontStyle::Normal, FontStyle::Italic, FontStyle::Oblique] {
+            let variant = FontVariant {
+                weight,
+                style,
+                stretch: 1000,
+            };
+            out.extend(fonts.select(family, variant));
+        }
+    }
+    out.extend(
+        fonts
+            .faces()
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.family.eq_ignore_ascii_case(family))
+            .map(|(i, _)| i),
+    );
+    out.into_iter().collect()
+}
+
+/// Whether the font cache holds a file with this hash: one that a lock of
+/// it finds.
+fn in_cache(cache: &FontCache, hash: FontHash) -> bool {
+    cache
+        .get(hash)
+        .is_ok_and(|file| file.is_some_and(|file| file.hash() == hash))
 }
