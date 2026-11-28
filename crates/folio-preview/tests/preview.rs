@@ -1600,6 +1600,7 @@ fn every_version_is_written() {
             "out/main-markscheme-B.pdf"
         ]
     );
+}
 
 // A file reached through a link inside the project is read under both
 // paths, and the watcher names it by one of them (here the link's, which
