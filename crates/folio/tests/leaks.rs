@@ -175,3 +175,27 @@ fn watch_mode_checks_what_it_writes_but_not_every_edit() {
     let checked = folio::check(&world, Target::Pdf, Some(&exam)).unwrap();
     assert_eq!(leak_codes(&checked.diagnostics), Vec::<&str>::new());
 }
+
+#[test]
+fn allowed_phrases_are_not_reported() {
+    let main = format!(
+        "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n#figure(class: \"answer\")[{ANSWER}.]\n"
+    );
+    let with = |allow: &str| {
+        let manifest = format!("{MANIFEST}\n[leaks]\nallow = [{allow}]\n");
+        let mut world = World::new(&manifest).unwrap();
+        world.set_source("paper.fsty", STYLE).unwrap();
+        world.set_source("main.fol", &main).unwrap();
+        world
+    };
+    // The phrase as written, or in other case and punctuation.
+    for allow in [
+        format!("\"{ANSWER}\""),
+        "\"THE SPEED IS NINETEEN-POINT-SIX, METRES PER SECOND!\"".to_string(),
+    ] {
+        assert_eq!(leaks(&with(&allow), "exam"), [], "{allow}");
+    }
+    // A phrase that does not hold the match allows nothing.
+    let found = leaks(&with("\"nineteen point six\""), "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+}

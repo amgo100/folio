@@ -17,7 +17,9 @@
 //!   the text of what the variant does not show: any six words in a row of
 //!   it, or any 30 letters and digits, compared without case, spaces or
 //!   punctuation (`leak-text`). A sequence that the variant also shows, as
-//!   when an answer repeats the question's words, is not a leak.
+//!   when an answer repeats the question's words, is not a leak, and
+//!   neither is one within a phrase of the project's allowlist (`[leaks]
+//!   allow`).
 //!
 //! What a variant does not show is what Select leaves out of its document
 //! tree or replaces ([`folio_core::variants::select`]), and what the
@@ -87,7 +89,18 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
         .as_ref()
         .and_then(|bytes| folio_pdf::extract_text(bytes))
     {
-        Some(extracted) => search(&hidden, &extracted, &[], &mut found),
+        Some(extracted) => {
+            // The project's allowlist (`[leaks] allow`, SPEC §4.1).
+            let allow: Vec<String> = build
+                .project(db)
+                .manifest(db)
+                .leaks
+                .allow
+                .iter()
+                .map(|phrase| normalise(&phrase.v))
+                .collect();
+            search(&hidden, &extracted, &allow, &mut found);
+        }
         // The build reports why it cannot be written; say that its text
         // was not searched.
         None => found.diagnostics.push(Diagnostic::warning(
