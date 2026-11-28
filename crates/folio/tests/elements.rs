@@ -483,8 +483,8 @@ fn a_component_element_keeps_its_name() {
         found,
         [
             "component `exam` already has an element `question` | give the element another \
-             name, or, if the project does not use the `exam` component, turn it off with \
-             `disable = [\"exam\"]` under `[components]` in folio.toml"
+             name, or, if the project does not use the `exam` component, add `\"exam\"` to \
+             `disable` under `[components]` in folio.toml"
         ]
     );
 
