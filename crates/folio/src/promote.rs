@@ -171,10 +171,7 @@ pub fn promote(
     column: Option<usize>,
     to: &PromoteTo,
 ) -> Result<Promotion, PromoteError> {
-    let source = world
-        .source(path)
-        .filter(|_| path.ends_with(".fol"))
-        .ok_or_else(|| PromoteError::NoFile(path.into()))?;
+    let source = content_source(world, path)?;
     let text = source.text();
     let lines = source.lines();
     let start = lines
@@ -211,7 +208,49 @@ pub fn promote(
             return Err(PromoteError::Ambiguous(columns));
         }
     };
+    promote_found(world, path, text, found, to)
+}
 
+/// Promotes the innermost local override around a byte of a content file:
+/// the element call or scoped rule that holds it, as an editor's cursor or a
+/// diagnostic names it.
+pub fn promote_at(
+    world: &World,
+    path: &str,
+    byte: usize,
+    to: &PromoteTo,
+) -> Result<Promotion, PromoteError> {
+    let source = content_source(world, path)?;
+    let root = LinkedNode::new(source.root());
+    let mut found = Vec::new();
+    collect(world, &root, 0..source.text().len() + 1, &mut found);
+    found.retain(|f| {
+        let range = f.node().range();
+        range.start <= byte && byte <= range.end
+    });
+    let innermost = found
+        .into_iter()
+        .min_by_key(|f| f.node().range().len())
+        .ok_or(PromoteError::NoOverride)?;
+    promote_found(world, path, source.text(), innermost, to)
+}
+
+/// The source of a content file of the project.
+fn content_source(world: &World, path: &str) -> Result<folio_syntax::Source, PromoteError> {
+    world
+        .source(path)
+        .filter(|_| path.ends_with(".fol"))
+        .ok_or_else(|| PromoteError::NoFile(path.into()))
+}
+
+/// Promotes what was found.
+fn promote_found(
+    world: &World,
+    path: &str,
+    text: &str,
+    found: Found<'_>,
+    to: &PromoteTo,
+) -> Result<Promotion, PromoteError> {
     let mut content = Edits::new();
     let (owner, moved) = match &found {
         Found::Call {
@@ -947,4 +986,54 @@ fn build_name(key: &crate::BuildKey) -> EcoString {
     }
     parts.push(key.target.as_str());
     parts.join("/").into()
+}
+
+/// The quick fix of a promotion, as a diagnostic carries it (SPEC §5.5):
+/// its edits with the spans of the files they are in. `None` when a file
+/// is not in the world.
+pub fn fix(world: &World, promotion: &Promotion, title: &str) -> Option<crate::Fix> {
+    let mut edits = ecow::EcoVec::new();
+    for (path, file_edits) in &promotion.files {
+        let id = world.id(path)?;
+        for edit in file_edits.iter() {
+            edits.push(crate::Edit {
+                span: folio_syntax::DiagSpan::from_range(id, edit.range.clone()),
+                replacement: edit.text.clone(),
+            });
+        }
+    }
+    Some(crate::Fix {
+        title: title.into(),
+        edits,
+    })
+}
+
+/// Gives each `strict-mode` diagnostic at a local override in content the
+/// quick fix that moves it into an id rule of the overrides sheet, when
+/// the project has one whose id rules strict mode allows. The fix does not
+/// check that the output stays the same, as `folio promote` does.
+pub fn add_fixes(world: &World, diagnostics: &mut [crate::Diagnostic]) {
+    let formatting = &world.manifest().formatting;
+    if formatting.overrides_sheet.is_none() || !formatting.allow_overrides_sheet.v {
+        return;
+    }
+    for diagnostic in diagnostics {
+        if diagnostic.code.as_deref() != Some(crate::STRICT_MODE) || !diagnostic.fixes.is_empty() {
+            continue;
+        }
+        let Some(location) = crate::diag::locate(world, diagnostic.span) else {
+            continue;
+        };
+        let Ok(promotion) = promote_at(world, &location.path, location.bytes.start, &PromoteTo::Id)
+        else {
+            continue;
+        };
+        if let Some(fix) = fix(
+            world,
+            &promotion,
+            "Move to an id rule in the overrides sheet",
+        ) {
+            diagnostic.fixes.push(fix);
+        }
+    }
 }

@@ -53,6 +53,7 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
                 ..lsp::TextDocumentSyncOptions::default()
             },
         )),
+        code_action_provider: Some(lsp::CodeActionProviderCapability::Simple(true)),
         execute_command_provider: Some(lsp::ExecuteCommandOptions {
             commands: vec![PREVIEW_COMMAND.into()],
             ..lsp::ExecuteCommandOptions::default()
@@ -353,6 +354,11 @@ impl Server<'_> {
             self.send(response);
             return;
         }
+        if request.method == req::CodeActionRequest::METHOD {
+            let response = self.code_action(request);
+            self.send(response);
+            return;
+        }
         if request.method == OVERRIDES {
             let response = self.overrides(&request);
             self.send(response);
@@ -363,6 +369,90 @@ impl Server<'_> {
             ErrorCode::MethodNotFound as i32,
             format!("`{}` is not supported", request.method),
         ));
+    }
+
+    /// Answers `textDocument/codeAction`: at a local override, the action
+    /// that moves it into an id rule of the overrides sheet, as `folio
+    /// promote` does (SPEC §5.4); a quick fix of strict mode's error there
+    /// (SPEC §5.5). Unlike `folio promote`, it does not check that the
+    /// output stays the same.
+    fn code_action(&self, request: Request) -> Response {
+        let id = request.id.clone();
+        let params = match request.extract::<lsp::CodeActionParams>(req::CodeActionRequest::METHOD)
+        {
+            Ok((_, params)) => params,
+            Err(e) => {
+                return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string());
+            }
+        };
+        let none = || Response::new_ok(id.clone(), Vec::<lsp::CodeActionOrCommand>::new());
+        let Some(project) = &self.project else {
+            return none();
+        };
+        let Some(world) = &project.world else {
+            return none();
+        };
+        let Some(path) = convert::uri_to_path(&params.text_document.uri)
+            .and_then(|path| project.project_path(&path))
+        else {
+            return none();
+        };
+        let Some(source) = world.source(&path) else {
+            return none();
+        };
+        let byte = LineIndex::new(source.text()).offset(params.range.start, self.encoding);
+        let Ok(promotion) =
+            folio::promote::promote_at(world, &path, byte, &folio::promote::PromoteTo::Id)
+        else {
+            return none();
+        };
+        let open: HashMap<String, Uri> = self
+            .docs
+            .iter()
+            .map(|(path, doc)| (path.clone(), doc.uri.clone()))
+            .collect();
+        let uris = convert::Uris {
+            root: &project.root,
+            open: &open,
+        };
+        let mut changes: HashMap<Uri, Vec<lsp::TextEdit>> = HashMap::new();
+        for (file, edits) in &promotion.files {
+            let (Some(uri), Some(text)) = (uris.get(file), world.source(file)) else {
+                return none();
+            };
+            let index = LineIndex::new(text.text());
+            changes
+                .entry(uri)
+                .or_default()
+                .extend(edits.iter().map(|edit| {
+                    lsp::TextEdit::new(
+                        index.range(edit.range.clone(), self.encoding),
+                        edit.text.to_string(),
+                    )
+                }));
+        }
+        let strict: Vec<lsp::Diagnostic> = params
+            .context
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == Some(lsp::NumberOrString::String(folio::STRICT_MODE.into())))
+            .cloned()
+            .collect();
+        let action = lsp::CodeAction {
+            title: "Move to an id rule in the overrides sheet".into(),
+            kind: Some(if strict.is_empty() {
+                lsp::CodeActionKind::REFACTOR_REWRITE
+            } else {
+                lsp::CodeActionKind::QUICKFIX
+            }),
+            diagnostics: (!strict.is_empty()).then_some(strict),
+            edit: Some(lsp::WorkspaceEdit {
+                changes: Some(changes),
+                ..lsp::WorkspaceEdit::default()
+            }),
+            ..lsp::CodeAction::default()
+        };
+        Response::new_ok(id, vec![lsp::CodeActionOrCommand::CodeAction(action)])
     }
 
     /// Answers `folio/overrides`: the local overrides that the last check
