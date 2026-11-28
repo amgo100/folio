@@ -167,7 +167,7 @@ fn project_pin(root: Option<&Path>) -> Result<Version, String> {
 pub(crate) fn dispatch(args: &[OsString]) -> Option<ExitCode> {
     if !matches!(
         args.first()?.to_str()?,
-        "build" | "check" | "fmt" | "fonts" | "query" | "watch"
+        "build" | "check" | "fmt" | "fonts" | "promote" | "query" | "watch"
     ) {
         return None;
     }

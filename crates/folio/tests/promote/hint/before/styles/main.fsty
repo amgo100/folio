@@ -1,0 +1,4 @@
+// The project look.
+figure {
+  space-after: 4pt;
+}

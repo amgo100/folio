@@ -14,6 +14,7 @@ mod fonts;
 mod lsp;
 mod new;
 mod project;
+mod promote;
 mod query;
 mod toolchain;
 mod watch;
@@ -58,8 +59,8 @@ enum Command {
     Check(CheckArgs),
     /// Format the project's `.fol` and `.fsty` files canonically
     Fmt(FmtArgs),
-    /// Move a local override into a stylesheet (not yet supported)
-    Promote(Later),
+    /// Move a local override into a stylesheet
+    Promote(promote::PromoteArgs),
     /// Print the elements a selector matches, with their fields and
     /// numbers, as JSON
     Query(query::QueryArgs),
@@ -85,9 +86,9 @@ impl Command {
             | Self::Toolchain(_)
             | Self::Fonts(_)
             | Self::New(_)
+            | Self::Promote(_)
             | Self::Query(_) => return None,
             Self::Present(_) => "present",
-            Self::Promote(_) => "promote",
             Self::Components(_) => "components",
         })
     }
@@ -326,6 +327,7 @@ pub(crate) fn run() -> ExitCode {
         ),
         Command::Watch(args) => watch::watch(&args),
         Command::Fmt(args) => fmt::fmt(&args),
+        Command::Promote(args) => promote::promote_command(&args),
         Command::Query(args) => query::query(&args),
         Command::New(args) => new::new(&args),
         Command::Lsp(args) => lsp::lsp(&args),

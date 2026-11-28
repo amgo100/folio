@@ -42,7 +42,7 @@ impl PageMaster {
     /// PDF's limits of 3pt and 14,400pt, and so was clamped.
     pub fn checked(page: &ComputedStyle, props: &Properties) -> (Self, Option<Size>) {
         let a4 = Size::new(Abs::mm(210.0), Abs::mm(297.0));
-        let size = match page.value(props, props.builtin("page-size")) {
+        let size = match page.value(props, super::builtin(props, "page-size")) {
             Some(Value::Keyword(k)) => match k.as_str() {
                 "A3" => Size::new(Abs::mm(297.0), Abs::mm(420.0)),
                 "A5" => Size::new(Abs::mm(148.0), Abs::mm(210.0)),
@@ -174,7 +174,7 @@ impl Rules {
     /// The ruled lines of a block's style, or `None` without `rule-lines`
     /// or with fewer than one.
     fn of(style: &ComputedStyle, props: &Properties) -> Option<Self> {
-        let value = |name: &str| style.value(props, props.builtin(name));
+        let value = |name: &str| style.value(props, super::builtin(props, name));
         let count = match value("rule-lines") {
             Some(Value::Int(n)) => usize::try_from(*n)
                 .ok()
@@ -212,7 +212,7 @@ impl BlockBox {
     /// The box of a block of a style, whose border box starts `x` from the
     /// left of the body and is `width` wide.
     pub fn of(style: &ComputedStyle, props: &Properties, span: Span, x: Abs, width: Abs) -> Self {
-        let value = |name: &str| style.value(props, props.builtin(name));
+        let value = |name: &str| style.value(props, super::builtin(props, name));
         let flag = |name: &str| matches!(value(name), Some(Value::Bool(true)));
         let all = value("border").and_then(stroke);
         // A side's `auto` takes `border`'s value, and its `none` removes it.
@@ -289,7 +289,7 @@ impl BlockBox {
 
 /// The value of a length property, or zero.
 pub(super) fn length(style: &ComputedStyle, props: &Properties, name: &str) -> Abs {
-    match style.value(props, props.builtin(name)) {
+    match style.value(props, super::builtin(props, name)) {
         Some(Value::Length(abs)) => *abs,
         _ => Abs::zero(),
     }

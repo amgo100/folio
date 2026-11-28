@@ -484,6 +484,7 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
         })
         .unwrap_or_default();
     let fonts = fonts(db, project);
+    db.font_runs().tick();
     let default_lang =
         Lang::new(project.manifest(db).project.lang.v.as_str()).unwrap_or_else(Lang::english);
 
@@ -1739,7 +1740,7 @@ impl Collector<'_> {
             loaded: loaded.clone(),
             width: node
                 .style
-                .value(self.props, self.props.builtin("width"))
+                .value(self.props, crate::layout::builtin(self.props, "width"))
                 .cloned()
                 .unwrap_or(Value::Auto),
             alt: match element.field("alt") {
@@ -1795,7 +1796,7 @@ impl Collector<'_> {
     /// style stage cannot tell, as it reports a declaration without knowing
     /// which elements it applies to.
     fn check_width(&mut self, element: &Element, style: &ComputedStyle) {
-        let width = style.value(self.props, self.props.builtin("width"));
+        let width = style.value(self.props, crate::layout::builtin(self.props, "width"));
         if width.is_none_or(|w| *w == Value::Auto) {
             return;
         }
@@ -1872,7 +1873,10 @@ impl Collector<'_> {
                 continue;
             }
             let chain = self.chain(&piece.style);
-            for run in self.fonts.resolve(&chain, &text[piece.range.clone()]) {
+            let runs =
+                self.fonts
+                    .resolve_cached(self.db.font_runs(), &chain, &text[piece.range.clone()]);
+            for run in runs {
                 let range = piece.range.start + run.range.start..piece.range.start + run.range.end;
                 let font = run.face.and_then(|face| self.text_font(face));
                 segments.push(Segment {
@@ -1937,7 +1941,7 @@ impl Collector<'_> {
         if let Some(settings) = self.settings.get(style) {
             return settings.clone();
         }
-        let value = |name: &str| style.value(self.props, self.props.builtin(name));
+        let value = |name: &str| style.value(self.props, crate::layout::builtin(self.props, name));
         let lang = match value("lang") {
             Some(Value::Str(tag)) => match Lang::new(tag) {
                 Some(lang) => lang,
