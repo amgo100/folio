@@ -645,11 +645,15 @@ fn is_builtin(name: &QualifiedName, builtin: &str) -> bool {
     name.namespace.is_none() && name.name.as_str() == builtin
 }
 
-/// Whether content holds blocks: a paragraph break or a block element.
+/// Whether content holds blocks: a paragraph break or a block element. A
+/// float is anchored in the line it is written in (SPEC §7.5), so it does
+/// not count.
 fn holds_blocks(content: &Content) -> bool {
     content.nodes().iter().any(|node| match node {
         Node::Parbreak(_) => true,
-        Node::Element(element) => model::is_block(element.kind),
+        Node::Element(element) => {
+            matches!(element.kind, ElementKind::Block | ElementKind::Slide)
+        }
         _ => false,
     })
 }

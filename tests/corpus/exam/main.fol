@@ -45,7 +45,7 @@ A uniform ladder of length 4.0 m and weight 270 N rests against a smooth vertica
 
 A uniform ladder of length 5.0 m and weight 280 N rests against a smooth vertical wall, with its foot on rough horizontal ground. Draw a free-body diagram of the ladder and find the least coefficient of friction that stops it from slipping.
 
-#in-variant("markscheme")[
+#if variant == "markscheme" [
   #let g = 9.81
 
   = Mark scheme

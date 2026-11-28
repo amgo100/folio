@@ -448,7 +448,9 @@ fn a_reference_to_hidden_content() {
 
 /// `#if variant == ..` choosing markup, inline or blocks, could say the
 /// same with `#in-variant`; in a loop, it generates content, which is what
-/// scripts are for, and code is left alone.
+/// scripts are for, and code, headings (whose sections would nest inside
+/// the element) and labels (which the document holds once) are left
+/// alone.
 #[test]
 fn the_lint_suggests_mechanisms_one_and_two() {
     let world = world(
@@ -462,6 +464,8 @@ fn the_lint_suggests_mechanisms_one_and_two() {
          #let note(body) = if variant == \"markscheme\" { body }\n\n\
          #if variant == \"exam\" and true [Mixed.]\n\n\
          #if variant == \"markscheme\" [= Mark scheme\n\nBlocks.]\n\n\
+         #if variant == \"markscheme\" [Notes.\n\n- one\n- two]\n\n\
+         #if variant == \"exam\" [Answer @x.] else [Label <x>]\n\n\
          #if variant == \"markscheme\" { [Code.] }\n",
     );
     let found: Vec<_> = diagnostics(&world, "exam")
@@ -496,7 +500,8 @@ fn the_lint_suggests_mechanisms_one_and_two() {
                  the content can say without a script"
                     .to_string()
             ),
-            // Blocks, which `#in-variant` holds too (#424).
+            // Blocks, which `#in-variant` holds too (#424), but not those
+            // with a heading or a label.
             (
                 Severity::Warning,
                 "this `if` only tests whether the variant is \"markscheme\", which the content \
@@ -585,4 +590,17 @@ fn a_block_in_variant_mid_sentence_splits_the_paragraph() {
         paragraphs(&world, "markscheme"),
         ["Text", "a", "b", "more."]
     );
+}
+
+/// A figure is a float, anchored in its line (SPEC §7.5): one in a
+/// sentence leaves `#in-variant` inline, so the paragraph is not split.
+#[test]
+fn a_figure_in_variant_mid_sentence_stays_in_its_paragraph() {
+    let world = world(
+        "",
+        "",
+        "Text #in-variant(\"markscheme\")[#figure[Shown.]] more.\n",
+    );
+    assert_eq!(paragraphs(&world, "exam"), ["Text more."]);
+    assert_eq!(paragraphs(&world, "markscheme")[0], "Text \u{fffc} more.");
 }

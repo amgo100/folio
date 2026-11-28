@@ -679,9 +679,7 @@ error: label `<a>` is used twice
 "
     );
     // Labels are per variant: content of other variants does not clash.
-    // The branches are code, which the lint `variant-condition` leaves
-    // alone.
-    let main = "#if variant == \"exam\" { [= A <a>] } else { [= B <a>] }\n";
+    let main = "#if variant == \"exam\" [= A <a>] else [= B <a>]\n";
     assert_eq!(
         tree(main),
         "doc\n  section(level: 1)\n    heading(level: 1, body: [\"A\"]) <a>\n"
