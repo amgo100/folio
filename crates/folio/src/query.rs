@@ -54,6 +54,10 @@ pub struct QueryError {
     pub message: EcoString,
     /// How to fix it, if there is a hint.
     pub hint: Option<EcoString>,
+    /// The errors found hosting the project's components and the elements
+    /// it declares, when there are any: they may be why a name is unknown,
+    /// so the problem is the project's, not the query's.
+    pub project: Vec<Diagnostic>,
 }
 
 impl QueryError {
@@ -61,6 +65,7 @@ impl QueryError {
         Self {
             message: message.into(),
             hint: None,
+            project: Vec::new(),
         }
     }
 
@@ -80,8 +85,37 @@ impl std::error::Error for QueryError {}
 
 impl Query {
     /// Compiles a query for the elements of `world`'s project: its
-    /// built-in elements and those of its components.
+    /// built-in elements, those of its components and those it declares
+    /// with `#element`, so the project's files are loaded first.
+    ///
+    /// When a name does not resolve and hosting the project's components
+    /// or its own elements reported errors, those are in
+    /// [`QueryError::project`].
     pub fn new(world: &World, text: &str) -> Result<Self, QueryError> {
+        Self::compile(Some(world), text).map_err(|mut error| {
+            let db = world.db();
+            error.project =
+                folio_core::db::component_host::accumulated::<folio_core::diag::Reported>(
+                    db,
+                    world.project(),
+                )
+                .into_iter()
+                .map(|reported| reported.0.clone())
+                .filter(Diagnostic::is_error)
+                .collect();
+            error
+        })
+    }
+
+    /// Checks a query's form without a project: everything [`Query::new`]
+    /// checks but the element names, which only a project's components and
+    /// files declare. A front end checks this first, so that a query that
+    /// is not one is reported as such whatever the project holds.
+    pub fn check(text: &str) -> Result<(), QueryError> {
+        Self::compile(None, text).map(drop)
+    }
+
+    fn compile(world: Option<&World>, text: &str) -> Result<Self, QueryError> {
         if text.trim().is_empty() {
             return Err(QueryError::new("the query is empty")
                 .hint("name an element, such as `folio query question`"));
@@ -144,12 +178,15 @@ impl Query {
 
 /// Compiles the selectors of a query.
 struct Compiler<'a> {
-    world: &'a World,
+    /// The world whose elements names resolve to; `None` when only the
+    /// form is checked, and any name is taken.
+    world: Option<&'a World>,
 }
 
 impl Compiler<'_> {
     fn host(&self) -> Option<&folio_core::component::ComponentHost> {
-        folio_core::db::component_host(self.world.db(), self.world.project()).as_ref()
+        let world = self.world?;
+        folio_core::db::component_host(world.db(), world.project()).as_ref()
     }
 
     fn compound(&self, compound: ast::CompoundSelector<'_>) -> Result<Compound, QueryError> {
@@ -202,10 +239,19 @@ impl Compiler<'_> {
     ) -> Result<QualifiedName, QueryError> {
         let unknown = |name: &dyn std::fmt::Display| {
             QueryError::new(eco_format!("there is no element `{name}`")).hint(
-                "a query names elements, built-in (`heading`) or of a component in use \
-                 (`question`, `exam.question`)",
+                "a query names elements: built-in (`heading`), of a component in use \
+                 (`question`, `exam.question`), or declared by the project with `#element`",
             )
         };
+        if self.world.is_none() {
+            if text == "page" {
+                return Err(QueryError::new(
+                    "pages are not elements, so a query cannot find them",
+                ));
+            }
+            let name = Name::new(text).ok_or_else(|| unknown(&text))?;
+            return Ok(qualified.unwrap_or_else(|| QualifiedName::unqualified(name)));
+        }
         if let Some(qualified) = qualified {
             return match self.host().map(|h| h.element(&qualified)) {
                 Some(Ok(_)) => Ok(qualified),
@@ -794,6 +840,15 @@ mod tests {
         let error = Query::new(&world, "heading[t=2s]").unwrap_err();
         assert!(error.message.contains("`2s` is not a literal"), "{error}");
         assert!(Query::new(&world, "heading[level=1+1]").is_err());
+    }
+
+    #[test]
+    fn checks_the_form_without_a_project() {
+        assert!(Query::check("tip > hint:first, exam.question[marks>=2]").is_ok());
+        assert!(Query::check("tip[").is_err());
+        assert!(Query::check("tip[t=2s]").is_err());
+        assert!(Query::check("tip:step(1)").is_err());
+        assert!(Query::check("page").is_err());
     }
 
     #[test]

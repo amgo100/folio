@@ -235,3 +235,60 @@ fn query_reports_problems() {
         "error"
     );
 }
+
+/// Elements the project declares with `#element` are queried as those of
+/// components are: the selector is read once the project's files are.
+#[test]
+fn queries_elements_the_project_declares() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("folio.toml"),
+        format!(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"{}\"\n",
+            folio::VERSION
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("main.fol"),
+        "#element tip() {\n  kind: block\n}\n\n= Units\n\n#tip[Check the units.]\n\n#tip[Then the signs.]\n",
+    )
+    .unwrap();
+    let output = folio(dir.path(), &["query", "tip"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let found = document(&output);
+    let texts: Vec<_> = found["builds"][0]["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["text"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(texts, ["Check the units.", "Then the signs."]);
+}
+
+/// A name that does not resolve because the project's components could
+/// not be hosted is the project's error, which is shown, not the query's.
+#[test]
+fn an_unknown_name_shows_why_the_project_has_none() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("folio.toml"),
+        format!(
+            "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"{}\"\n\n\
+             [components]\nchem = {{ version = \"1.0\" }}\n",
+            folio::VERSION
+        ),
+    )
+    .unwrap();
+    fs::write(dir.path().join("main.fol"), "= Reactions\n").unwrap();
+    let output = folio(dir.path(), &["query", "reaction"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("component `chem` cannot be loaded"),
+        "{}",
+        stderr(&output)
+    );
+    let found = document(&output);
+    assert_eq!(found["diagnostics"][0]["severity"], "error");
+    assert_eq!(found["builds"], serde_json::json!([]));
+}

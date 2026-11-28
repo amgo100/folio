@@ -155,8 +155,9 @@ fn project_pin(root: Option<&Path>) -> Result<Version, String> {
 /// checks, formats, queries or watches a project, the pin is another version, it is
 /// installed, and `--compiler current` was not given. Returns the exit
 /// status of the pinned version, or `None` when this version runs the
-/// command. A pinned version without `folio watch` is an error for `folio
-/// watch`, which suggests `--compiler current`.
+/// command. A pinned version without `folio watch`, `folio query` or
+/// `folio check --report overrides` is an error for that command, which
+/// suggests `--compiler current` ([`Feature`]).
 ///
 /// It runs before the arguments are parsed and reads only `--root`,
 /// `--compiler` and `--color` from them, and only `project.compiler` from
@@ -231,8 +232,9 @@ fn dispatch_to_pin(
         files.insert(World::MANIFEST, MANIFEST, manifest.to_owned());
         print(&files, &[unfixed(pin.span, &pin.v, &floor)], color);
     }
-    let watch = args.first().is_some_and(|command| command == "watch");
-    if watch && let Err(why) = has_watch(&binary) {
+    if let Some(feature) = Feature::of(args)
+        && let Err(why) = feature.probe(&binary)
+    {
         if let Some(why) = why {
             return Some(cannot_run(&binary, &pin.v, &why, color));
         }
@@ -241,14 +243,18 @@ fn dispatch_to_pin(
         let error = Diagnostic::error(
             pin.span,
             format!(
-                "the project pins compiler {}, which has no `folio watch`",
-                pin.v
+                "the project pins compiler {}, which has no `folio {}`",
+                pin.v,
+                feature.name()
             ),
         )
         .with_hint(format!(
-            "`folio watch --compiler current` previews and writes the outputs with Folio {} \
-             instead; they may differ from what Folio {} builds",
+            "`folio {} --compiler current` {} with Folio {} instead; {} may differ from what \
+             Folio {} gives",
+            feature.command(),
+            feature.does(),
             folio::VERSION,
+            feature.differs(),
             pin.v
         ));
         print(&files, &[error], color);
@@ -259,43 +265,186 @@ fn dispatch_to_pin(
     Some(run(command, &binary, &pin.v, color))
 }
 
-/// Whether a compiler binary has `folio watch`: `Ok` when it has, `Err(None)`
-/// when it has not, and `Err(Some(_))` when it cannot be run or does not
-/// answer within ten seconds. Versions before the command either lack it or
-/// parse it with any arguments and reject it as not yet supported, so only
-/// one that has it shows the help of `watch --port 0`.
-fn has_watch(binary: &Path) -> Result<(), Option<std::io::Error>> {
-    let mut child = Command::new(binary)
-        .args(["watch", "--port", "0", "--help"])
-        .env(DISPATCHED, folio::VERSION)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(Some)?;
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let why = match child.try_wait() {
-            Ok(Some(status)) if status.success() => return Ok(()),
-            // Killed by a signal: a crash, not an answer.
-            Ok(Some(status)) if status.code().is_none() => {
-                return Err(Some(std::io::Error::other(format!(
-                    "`folio watch --help` ended with {status}"
-                ))));
+/// A command, or a flag of one, that a pinned version may predate. Versions
+/// before it parse it and reject it as not yet supported, so the pinned
+/// binary is asked first whether it has it, and a version without it is an
+/// error that suggests `--compiler current` (SPEC §2.4).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Feature {
+    /// `folio watch`.
+    Watch,
+    /// `folio query`.
+    Query,
+    /// `folio check --report overrides`.
+    ReportOverrides,
+}
+
+impl Feature {
+    /// The feature that a command line asks for, if it is one a pinned
+    /// version may lack.
+    fn of(args: &[OsString]) -> Option<Self> {
+        match args.first()?.to_str()? {
+            "watch" => Some(Self::Watch),
+            "query" => Some(Self::Query),
+            "check" if asks_for_report(&args[1..]) => Some(Self::ReportOverrides),
+            _ => None,
+        }
+    }
+
+    /// What the error names: `folio query`.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Watch => "watch",
+            Self::Query => "query",
+            Self::ReportOverrides => "check --report overrides",
+        }
+    }
+
+    /// The command the hint names, before `--compiler current`.
+    fn command(self) -> &'static str {
+        match self {
+            Self::Watch => "watch",
+            Self::Query => "query <selector>",
+            Self::ReportOverrides => "check --report overrides",
+        }
+    }
+
+    /// What the command does, in the hint.
+    fn does(self) -> &'static str {
+        match self {
+            Self::Watch => "previews and writes the outputs",
+            Self::Query => "queries the project",
+            Self::ReportOverrides => "checks the project and lists its overrides",
+        }
+    }
+
+    /// What may differ, in the hint.
+    fn differs(self) -> &'static str {
+        match self {
+            Self::Watch => "they",
+            Self::Query => "the numbers",
+            Self::ReportOverrides => "the diagnostics",
+        }
+    }
+
+    /// Whether a compiler binary has the feature: `Ok` when it has,
+    /// `Err(None)` when it has not, and `Err(Some(_))` when it cannot be
+    /// run or does not answer within ten seconds.
+    ///
+    /// A version with `folio watch` or `folio query` shows the help of
+    /// `watch --port 0` or `query x`; one before parses them with any
+    /// arguments and rejects them. The help of `check` cannot tell, since
+    /// versions before `--report overrides` parse the flag, so the check is
+    /// run on a directory that does not exist: a version without it
+    /// rejects the flag as not yet supported (status 2) before it looks for
+    /// the project, and one with it fails to find the project (status 1).
+    fn probe(self, binary: &Path) -> Result<(), Option<std::io::Error>> {
+        let missing;
+        let args: Vec<&std::ffi::OsStr> = match self {
+            Self::Watch => ["watch", "--port", "0", "--help"]
+                .map(|a| a.as_ref())
+                .to_vec(),
+            Self::Query => ["query", "x", "--help"].map(|a| a.as_ref()).to_vec(),
+            Self::ReportOverrides => {
+                missing = missing_dir();
+                vec![
+                    "check".as_ref(),
+                    "--report".as_ref(),
+                    "overrides".as_ref(),
+                    "--root".as_ref(),
+                    missing.as_os_str(),
+                ]
             }
-            Ok(Some(_)) => return Err(None),
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(10));
-                continue;
-            }
-            Ok(None) => {
-                std::io::Error::other("it did not answer `folio watch --help` within ten seconds")
-            }
-            Err(error) => error,
         };
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(Some(why));
+        let has = |status: std::process::ExitStatus| match self {
+            Self::Watch | Self::Query => status.success(),
+            // Status 1: no project there, so the flag was taken. A version
+            // without it says so with status 2; anything else is no
+            // answer that it has it.
+            Self::ReportOverrides => status.code() == Some(i32::from(FAILURE)),
+        };
+        let mut child = Command::new(binary)
+            .args(&args)
+            .env(DISPATCHED, folio::VERSION)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(Some)?;
+        let asked = format!("`folio {}`", self.name());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let why = match child.try_wait() {
+                // Killed by a signal: a crash, not an answer.
+                Ok(Some(status)) if status.code().is_none() => std::io::Error::other(format!(
+                    "asked whether it has {asked}, it ended with {status}"
+                )),
+                Ok(Some(status)) if has(status) => return Ok(()),
+                Ok(Some(_)) => return Err(None),
+                Ok(None) if Instant::now() < deadline => {
+                    std::thread::sleep(Duration::from_millis(10));
+                    continue;
+                }
+                Ok(None) => std::io::Error::other(format!(
+                    "it did not answer whether it has {asked} within ten seconds"
+                )),
+                Err(error) => error,
+            };
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Some(why));
+        }
+    }
+}
+
+/// Whether the arguments of `folio check` ask for `--report`: as a flag,
+/// not as the value of another flag (`--root --report`).
+fn asks_for_report(args: &[OsString]) -> bool {
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        let arg = arg.to_string_lossy();
+        if arg == "--" {
+            return false;
+        }
+        if arg == "--report" || arg.starts_with("--report=") {
+            return true;
+        }
+        if CHECK_VALUED.contains(&arg.as_ref()) {
+            rest.next();
+        }
+    }
+    false
+}
+
+/// The flags of `folio check` that take a value as the next argument,
+/// other than `--report` (a test keeps them in step with the command line).
+const CHECK_VALUED: &[&str] = &[
+    "--variant",
+    "--versions",
+    "--target",
+    "--today",
+    "--root",
+    "--compiler",
+    "--color",
+    "--diagnostics",
+];
+
+/// A path in the temporary directory where nothing is: no project can be
+/// found there. Nothing is created, so a temporary directory that cannot
+/// be written to does not matter.
+fn missing_dir() -> PathBuf {
+    let mut n = 0u32;
+    loop {
+        let dir =
+            std::env::temp_dir().join(format!("folio-probe-{}-{n}/nowhere", std::process::id()));
+        if n >= 1000
+            || dir
+                .parent()
+                .is_some_and(|p| fs::symlink_metadata(p).is_err())
+        {
+            return dir;
+        }
+        n += 1;
     }
 }
 
@@ -430,6 +579,44 @@ fn unfixed(span: DiagSpan, pinned: &Version, floor: &Version) -> Diagnostic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn knows_the_flags_of_check_that_take_values() {
+        use clap::CommandFactory;
+        let cli = super::super::Cli::command();
+        let check = cli.find_subcommand("check").unwrap();
+        let mut valued: Vec<String> = check
+            .get_arguments()
+            .filter(|a| a.get_action().takes_values() && a.get_long().is_some())
+            .map(|a| format!("--{}", a.get_long().unwrap()))
+            .filter(|a| a != "--report")
+            .collect();
+        valued.sort();
+        let mut known: Vec<String> = CHECK_VALUED.iter().map(|a| a.to_string()).collect();
+        known.sort();
+        assert_eq!(valued, known);
+    }
+
+    #[test]
+    fn finds_the_features_a_pin_may_lack() {
+        let of = |args: &[&str]| Feature::of(&args.iter().map(OsString::from).collect::<Vec<_>>());
+        assert_eq!(of(&["watch"]), Some(Feature::Watch));
+        assert_eq!(of(&["query", "question"]), Some(Feature::Query));
+        assert_eq!(
+            of(&["check", "--report", "overrides"]),
+            Some(Feature::ReportOverrides)
+        );
+        assert_eq!(
+            of(&["check", "--layout", "--report=overrides"]),
+            Some(Feature::ReportOverrides)
+        );
+        assert_eq!(of(&["check"]), None);
+        // The value of another flag, or an argument after `--`, is not the flag.
+        assert_eq!(of(&["check", "--root", "--report"]), None);
+        assert_eq!(of(&["check", "--variant", "--report", "--layout"]), None);
+        assert_eq!(of(&["check", "--", "--report"]), None);
+        assert_eq!(of(&["build", "--report"]), None);
+    }
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
         compiler = \"0.0.0\"\n";
