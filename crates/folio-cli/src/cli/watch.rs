@@ -251,8 +251,9 @@ fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
         };
         match write(root, path.as_deref(), compiled, &read) {
             Ok(Written::File(path)) => errln!("wrote {path}"),
-            // A build other than the one previewed, such as another
-            // version, has errors the preview may not show.
+            // Said as `folio build` says it: the build's errors are shown
+            // with the preview's diagnostics, or, for another variant,
+            // with `folio check`.
             Ok(Written::Skipped(path)) => {
                 errln!(
                     "did not write {path}: the build of {} has errors",

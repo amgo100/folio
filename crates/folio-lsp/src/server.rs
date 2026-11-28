@@ -367,6 +367,12 @@ impl Server<'_> {
         {
             options = options.variant(variant);
         }
+        if let Some(version) = argument
+            .and_then(|a| a.get("version"))
+            .and_then(|v| v.as_str())
+        {
+            options = options.version(version);
+        }
         let clicks = self.clicks.clone();
         options = options.on_event(move |event| {
             if let folio_preview::Event::Clicked(source) = event {

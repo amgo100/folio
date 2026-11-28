@@ -21,8 +21,9 @@
 //! process, and keeps it in step with the editor (source sync):
 //!
 //! - the command `folio.preview` (`workspace/executeCommand`, with an
-//!   optional argument `{"variant": v}`) starts the preview of the project
-//!   on `127.0.0.1`, unless it runs already, and answers `{"url": u}`, the
+//!   optional argument `{"variant": v, "version": w}`, each part optional)
+//!   starts the preview of the project on `127.0.0.1`, unless it runs
+//!   already, and answers `{"url": u}`, the
 //!   viewer's address with its session token, for the editor to open. The
 //!   preview shows the files on disk, as `folio watch` does, and writes no
 //!   output files;

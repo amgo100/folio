@@ -1627,39 +1627,37 @@ fn check(
             }
         }
     }
-    // The previewed version is checked with the variant's other versions,
-    // in parallel, whose diagnostics are shown with its own, as `folio
-    // check` merges them (SPEC §6.4): an error only one version gives is
-    // seen whichever is previewed.
-    let builds = world
-        .manifest()
-        .version_keys()
-        .into_iter()
-        .map(|version| folio::BuildKey {
-            variant: variant.clone(),
-            version,
-            target,
-        });
-    let mut checked = None;
-    let mut others = Vec::new();
-    for output in folio::check_versioned_builds(world, builds) {
-        let result = output.result.ok()?;
-        match output.build.version == version {
-            true => checked = Some(result),
-            false => others.push(result),
-        }
-    }
-    let checked = checked?;
+    let checked = folio::check_versioned(world, target, variant.as_ref(), version.as_ref()).ok()?;
     let panicked = checked
         .diagnostics
         .iter()
         .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR));
     diagnostics.extend(checked.diagnostics.iter().cloned());
-    for diagnostic in others.iter().flat_map(|other| other.diagnostics.iter()) {
-        if !diagnostics.contains(diagnostic) {
-            diagnostics.push(diagnostic.clone());
+    // The variant's other versions, whose diagnostics are shown with these,
+    // as `folio check` merges them (SPEC §6.4): an error only one version
+    // gives is seen whichever is previewed. They are checked in parallel,
+    // after the previewed version's pages are sent.
+    let others: Vec<folio::BuildKey> = world
+        .manifest()
+        .version_keys()
+        .into_iter()
+        .filter(|other| other.is_some() && *other != version)
+        .map(|other| folio::BuildKey {
+            variant: variant.clone(),
+            version: other,
+            target,
+        })
+        .collect();
+    let merge_others = |diagnostics: &mut Vec<Diagnostic>| -> Option<()> {
+        for output in folio::check_versioned_builds(world, others.iter().cloned()) {
+            for diagnostic in output.result.ok()?.diagnostics.iter() {
+                if !diagnostics.contains(diagnostic) {
+                    diagnostics.push(diagnostic.clone());
+                }
+            }
         }
-    }
+        Some(())
+    };
     // A check that panicked did not lay the pages out, and laying them
     // out now would panic again.
     let pages = match panicked {
@@ -1667,6 +1665,7 @@ fn check(
         false => folio::pages_versioned(world, target, variant.as_ref(), version.as_ref()).ok()?,
     };
     let Some(pages) = pages else {
+        merge_others(&mut diagnostics)?;
         return Some(Frame {
             variant: name,
             version: version_name,
@@ -1695,7 +1694,28 @@ fn check(
     for index in remapped {
         lists.push((index, entry(&pages, index), true));
     }
-    let fonts_changed = redraw || !fonts.same_faces(&fonts_before);
+    let mut fonts_changed = redraw || !fonts.same_faces(&fonts_before);
+    if !others.is_empty() {
+        // The previewed version's pages go first, as first pages that are
+        // all of them; the diagnostics of every version follow.
+        if !lists.is_empty() || fonts_changed {
+            first(First {
+                revision: 0,
+                variant: name.clone(),
+                version: version_name.clone(),
+                target: target.as_str(),
+                pages: pages.clone(),
+                laid: pages.pages.len(),
+                lists: std::mem::take(&mut lists),
+                banner: banner.clone(),
+                files: files.clone(),
+                fonts: fonts.clone(),
+                fonts_changed,
+            });
+            fonts_changed = false;
+        }
+        merge_others(&mut diagnostics)?;
+    }
     Some(Frame {
         variant: name,
         version: version_name,
