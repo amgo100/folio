@@ -1111,14 +1111,7 @@ impl<'a> Compiler<'a> {
                         "first" => out.pseudos.push(Pseudo::First),
                         "last" => out.pseudos.push(Pseudo::Last),
                         "nth" => out.pseudos.push(Pseudo::Nth(position("nth")?)),
-                        "nth-col" => {
-                            out.pseudos.push(Pseudo::NthCol(position("nth-col")?));
-                            self.warn(
-                                span,
-                                "`:nth-col(n)` styles table cells, and there are no tables yet; \
-                                 the rule matches nothing",
-                            );
-                        }
+                        "nth-col" => out.pseudos.push(Pseudo::NthCol(position("nth-col")?)),
                         "has" => {
                             let Some(inner) = pseudo.has() else {
                                 self.error(

@@ -1072,6 +1072,16 @@ pub(super) trait Restyle {
         extra: EcoVec<Decl>,
     ) -> (ComputedStyle, Self::Cx);
 
+    /// The style of a cell of a template's grid, in column `column`
+    /// (counted from 1, for `:nth-col(n)`), under `parent` in context `cx`;
+    /// and the context of its own children.
+    fn restyle_cell(
+        &mut self,
+        cx: Self::Cx,
+        parent: &ComputedStyle,
+        column: u32,
+    ) -> (ComputedStyle, Self::Cx);
+
     /// The style of a node no rule matches, such as a cell of a row, under
     /// `parent` with `extra` declarations.
     fn plain(&mut self, parent: &ComputedStyle, extra: EcoVec<Decl>) -> ComputedStyle;
@@ -1386,14 +1396,22 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Layout::Stack => EcoVec::new(),
         };
         let (style, cx) = self.restyle.restyle(name, at.cx, &at.block, extra);
+        // A template's cells flow row by row across the grid's columns: as
+        // many as its `columns` give, or one.
+        let count = match columns {
+            Some(Declared::List(tracks)) => tracks.len().max(1),
+            // `columns: 3`, a number of `auto` tracks.
+            Some(Declared::Value(eval::Value::Int(n))) => usize::try_from(*n).unwrap_or(1).max(1),
+            _ => 1,
+        };
         let children = shown
             .iter()
-            .map(|cell| match layout {
+            .enumerate()
+            .map(|(i, cell)| match layout {
                 Layout::Row => self.row_cell(cell, cx, &style),
                 Layout::Grid => {
-                    let (cell_style, cell_cx) =
-                        self.restyle
-                            .restyle(element_name("cell"), cx, &style, EcoVec::new());
+                    let column = u32::try_from(i % count + 1).unwrap_or(u32::MAX);
+                    let (cell_style, cell_cx) = self.restyle.restyle_cell(cx, &style, column);
                     let mut children = EcoVec::new();
                     let inner = At {
                         cx: cell_cx,

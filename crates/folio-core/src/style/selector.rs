@@ -199,6 +199,14 @@ impl NameNeeds {
 }
 
 impl Needs {
+    /// Whether any rule tests a node's column (`:nth-col(n)`), so that
+    /// the columns of grids' blocks need finding.
+    pub fn any_column(&self) -> bool {
+        std::iter::once(&self.any)
+            .chain(self.named.values())
+            .any(|needs| needs.subject.column || needs.context.column)
+    }
+
     /// What the rules need to see of a node of a name.
     pub fn of(&self, name: &NodeName) -> &NameNeeds {
         self.named.get(name).unwrap_or(&self.any)

@@ -734,7 +734,6 @@ fn errors() {
             "wrong value for `display`: expected auto | none | block | inline | hidden | answer-space | placeholder(..), found keyword `blok`",
             // Stylesheets write keywords bare.
             "wrong value for `font-style`: expected normal | italic | oblique, found string",
-            "`:nth-col(n)` styles table cells, and there are no tables yet; the rule matches nothing",
         ]
     );
 }
@@ -920,4 +919,73 @@ fn an_insertion_restyles_only_affected_siblings() {
         Value::Color(Color::rgb(255, 0, 0))
     );
     assert_eq!(get(&out, emphs[6], "color"), Value::Color(Color::BLACK));
+}
+
+/// `:nth-col(n)` styles the cells of a grid by the column each starts in,
+/// as layout places them: with spans, auto-flow, explicit columns, and a
+/// block that is not a `cell` as a cell of its own (SPEC §5.1, §7.4).
+#[test]
+fn nth_col_styles_grid_columns() {
+    let world = world(
+        "#grid(column-tracks: 3)[\n  #cell[A] #cell(colspan: 2)[B]\n  #cell[C] #cell[D] #cell[E]\n  \
+         #cell(column: 2)[F]\n\n  Plain.\n]\n",
+        &[(
+            "styles/main.fsty",
+            "grid > cell:nth-col(2) { indent: 7pt; }\ngrid > paragraph:nth-col(3) { indent: 9pt; }\n",
+        )],
+    );
+    let exam = styled(&world, "exam", Target::Pdf);
+    let indents: Vec<Value> = all(&exam, "cell")
+        .iter()
+        .map(|cell| get(&exam, cell, "indent"))
+        .collect();
+    // A, B (starts in 2), C, D (2), E, F (2).
+    let (zero, seven) = (pt(0.0), pt(7.0));
+    assert_eq!(
+        indents,
+        [
+            zero.clone(),
+            seven.clone(),
+            zero.clone(),
+            seven.clone(),
+            zero,
+            seven
+        ]
+    );
+    // The paragraph after F, in row 4, column 3.
+    let paragraphs = all(&exam, "paragraph");
+    let plain = paragraphs.last().unwrap();
+    assert_eq!(get(&exam, plain, "indent"), pt(9.0));
+    // The rule warns no more that it matches nothing.
+    assert!(
+        !messages(&world).iter().any(|m| m.contains("nth-col")),
+        "{:?}",
+        messages(&world)
+    );
+}
+
+/// A block a variant hides with `display: none` takes no column, as layout
+/// does not place it: the cells after it move up (SPEC §6.3, §7.4).
+#[test]
+fn hidden_cells_take_no_column() {
+    let world = world(
+        "#grid(column-tracks: 3)[\n  #cell[Q] #cell(class: \"marks\")[M] #cell[A]\n]\n",
+        &[
+            (
+                "styles/main.fsty",
+                "grid > cell:nth-col(2) { indent: 7pt; }\n",
+            ),
+            ("styles/markscheme.fsty", "cell.marks { display: none; }\n"),
+        ],
+    );
+    let indents = |variant: &str| -> Vec<Value> {
+        let styled = styled(&world, variant, Target::Pdf);
+        all(&styled, "cell")
+            .iter()
+            .map(|cell| get(&styled, cell, "indent"))
+            .collect()
+    };
+    assert_eq!(indents("exam"), [pt(0.0), pt(7.0), pt(0.0)]);
+    // In the mark scheme M is hidden, so A is in column 2.
+    assert_eq!(indents("markscheme")[2], pt(7.0));
 }
