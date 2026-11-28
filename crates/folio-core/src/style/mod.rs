@@ -31,6 +31,7 @@
 //! This is the stage that becomes `folio-style` (SPEC §2.2) once its
 //! interface settles.
 
+mod base;
 mod computed;
 mod overrides;
 mod props;
@@ -40,12 +41,14 @@ mod template;
 mod tree;
 mod value;
 
+pub use self::base::rust_of_rules;
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
 pub use self::props::{GroupId, PropId, Properties, Property};
 pub use self::rules::{
-    BASE_STYLESHEET, Cascade, Decl, DeclValue, Origin, Priority, Rule, StepRule, Steps, cascade,
+    BASE_STYLESHEET, Cascade, Decl, DeclValue, Origin, Priority, Rule, StepRule, Steps,
+    base_from_source, cascade,
 };
 pub use self::selector::{
     Attr, AttrOp, AttrTest, Combinator, Compound, NameNeeds, Need, Needs, NodeName, NodeView,
