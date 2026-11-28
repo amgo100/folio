@@ -963,3 +963,29 @@ fn nth_col_styles_grid_columns() {
         messages(&world)
     );
 }
+
+/// A block a variant hides with `display: none` takes no column, as layout
+/// does not place it: the cells after it move up (SPEC §6.3, §7.4).
+#[test]
+fn hidden_cells_take_no_column() {
+    let world = world(
+        "#grid(column-tracks: 3)[\n  #cell[Q] #cell(class: \"marks\")[M] #cell[A]\n]\n",
+        &[
+            (
+                "styles/main.fsty",
+                "grid > cell:nth-col(2) { indent: 7pt; }\n",
+            ),
+            ("styles/markscheme.fsty", "cell.marks { display: none; }\n"),
+        ],
+    );
+    let indents = |variant: &str| -> Vec<Value> {
+        let styled = styled(&world, variant, Target::Pdf);
+        all(&styled, "cell")
+            .iter()
+            .map(|cell| get(&styled, cell, "indent"))
+            .collect()
+    };
+    assert_eq!(indents("exam"), [pt(0.0), pt(7.0), pt(0.0)]);
+    // In the mark scheme M is hidden, so A is in column 2.
+    assert_eq!(indents("markscheme")[2], pt(7.0));
+}

@@ -504,17 +504,17 @@ impl<'a> Walker<'a> {
         // The children, with this node as their context. A leaf has none,
         // so its context is neither seen nor interned.
         let grandchildren = child.children();
-        if let Child::Element(element) = child
-            && is_grid(element)
-            && (self.cascade.needs.any_column() || self.scoped_needs.any_column())
-        {
-            self.place_cells(&grandchildren, &style);
-        }
         let has_children = !grandchildren.is_empty();
         let child_context = has_children.then(|| {
             let view = self.view(siblings, i, Role::Context, needs);
             ContextKey::new(self.db, view, context)
         });
+        if let Child::Element(element) = child
+            && is_grid(element)
+            && (self.cascade.needs.any_column() || self.scoped_needs.any_column())
+        {
+            self.place_cells(&grandchildren, inherited, child_context);
+        }
         let scoped_view = (self.has_scoped && has_children)
             .then(|| self.view(siblings, i, Role::Context, &self.scoped_needs));
         if let Some(view) = &scoped_view {
@@ -804,18 +804,29 @@ impl<'a> Walker<'a> {
     /// in: as many columns as the grid's `column-tracks` give, or as its
     /// cells ask for. A `cell` takes its `colspan`, `rowspan`, `column` and
     /// `row`; any other block one column and row.
-    fn place_cells(&mut self, children: &[Child<'_>], style: &ComputedStyle) {
+    fn place_cells(
+        &mut self,
+        children: &[Child<'_>],
+        style: &ComputedStyle,
+        context: Option<ContextKey<'a>>,
+    ) {
         let props = &self.cascade.properties;
         let int = |element: &Element, field: &str| match element.field(field) {
             Some(Value::Int(n)) => usize::try_from((*n).clamp(1, MAX_TRACKS as i64)).ok(),
             _ => None,
         };
+        // The blocks layout places: those Select keeps, as far as it can be
+        // told before they are styled, by the variant conditions and by a
+        // `display: none` that does not depend on the column.
         let cells: Vec<&Element> = children
             .iter()
-            .filter_map(|child| match child {
-                Child::Element(element) => Some(*element),
+            .enumerate()
+            .filter_map(|(i, child)| match child {
+                Child::Element(element) => Some((i, *element)),
                 Child::Part(..) => None,
             })
+            .filter(|&(i, element)| self.kept(element) && !self.hidden(children, i, style, context))
+            .map(|(_, element)| element)
             .collect();
         let specs: Vec<CellSpec> = cells
             .iter()
@@ -858,6 +869,51 @@ impl<'a> Walker<'a> {
         for (element, place) in cells.iter().zip(places) {
             let column = u32::try_from(place.column + 1).unwrap_or(u32::MAX);
             self.cell_columns.insert(element.location, column);
+        }
+    }
+
+    /// Whether the Select stage keeps an element as far as the variant
+    /// conditions say: `#in-variant` of this variant, `#except-variant` of
+    /// another (SPEC §6.2).
+    fn kept(&self, element: &Element) -> bool {
+        let inside = match element.name.name.as_str() {
+            _ if element.name.namespace.is_some() => return true,
+            "in-variant" => true,
+            "except-variant" => false,
+            _ => return true,
+        };
+        let Some(Value::Str(name)) = element.field("variant") else {
+            return true;
+        };
+        let this = self
+            .variant
+            .as_ref()
+            .is_some_and(|v| v.as_str() == name.as_str());
+        this == inside
+    }
+
+    /// Whether child `i` of a grid, whose style is `parent`, computes
+    /// `display: none` by the rules that do not test its column.
+    fn hidden(
+        &mut self,
+        children: &[Child<'_>],
+        i: usize,
+        parent: &ComputedStyle,
+        context: Option<ContextKey<'a>>,
+    ) -> bool {
+        let Child::Element(element) = children[i] else {
+            return false;
+        };
+        let view = self.view(children, i, Role::Subject, &self.cascade.needs);
+        let key = MatchKey::new(self.db, self.build, view, context);
+        let matched = match_node(self.db, key).clone();
+        let own: EcoVec<Decl> = self.inline(element).into_iter().collect();
+        let style = self.compute(Some(parent), &matched, &own);
+        let props = &self.cascade.properties;
+        match style.value(props, props.builtin("display")) {
+            Some(folio_component::Value::None) => true,
+            Some(folio_component::Value::Keyword(k)) => k.as_str() == "none",
+            _ => false,
         }
     }
 
@@ -1051,6 +1107,36 @@ impl<'a> Restyle for Walker<'a> {
         let key = MatchKey::new(self.db, self.build, view.clone(), cx);
         let matched = match_node(self.db, key).clone();
         let style = self.compute(Some(parent), &matched, &extra);
+        (style, Some(ContextKey::new(self.db, view, cx)))
+    }
+
+    fn restyle_cell(
+        &mut self,
+        cx: Self::Cx,
+        parent: &ComputedStyle,
+        column: u32,
+    ) -> (ComputedStyle, Self::Cx) {
+        let name = NodeName::Element(QualifiedName::unqualified(
+            Name::new("cell").expect("an identifier"),
+        ));
+        let need = self.cascade.needs.of(&name).need(Role::Subject).column;
+        let view = NodeView {
+            subject: Subject {
+                name,
+                classes: EcoVec::new(),
+                label: None,
+                fields: EcoVec::new(),
+            },
+            pos: Position {
+                column: if need { column } else { 0 },
+                ..Position::default()
+            },
+            prev: EcoVec::new(),
+            children: EcoVec::new(),
+        };
+        let key = MatchKey::new(self.db, self.build, view.clone(), cx);
+        let matched = match_node(self.db, key).clone();
+        let style = self.compute(Some(parent), &matched, &EcoVec::new());
         (style, Some(ContextKey::new(self.db, view, cx)))
     }
 
