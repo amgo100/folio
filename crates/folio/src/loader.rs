@@ -19,8 +19,10 @@
 //! start with `.`), the font directory (read by [`World::load_fonts`]) and
 //! the files its builds write. A symbolic link is followed only to a file or
 //! directory inside the project, and not to a directory it is in; an output
-//! is left out by the path it is written to, so a link that leads to it
-//! does not make it an input.
+//! is left out by the path it is written to, so a link that leads to it,
+//! or a name in another letter case where the file system ignores case,
+//! does not make it an input. Every path that names an output, these
+//! among them, is marked as one no build can read ([`Unreadable::Output`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Display, Formatter};
@@ -201,6 +203,10 @@ pub struct Loader {
     /// The links found by the last reads, by project path, with the
     /// canonical paths they lead to.
     links: BTreeMap<String, PathBuf>,
+    /// The project paths the last reads found that reach an output's file
+    /// although they are not its own path, through a link or in another
+    /// letter case, with the output's project path.
+    aliases: BTreeMap<String, String>,
     font_cache: Option<FontCache>,
 }
 
@@ -218,6 +224,7 @@ impl Loader {
             outputs: BTreeSet::new(),
             output_builds: BTreeMap::new(),
             links: BTreeMap::new(),
+            aliases: BTreeMap::new(),
             font_cache: None,
         })
     }
@@ -301,14 +308,16 @@ impl Loader {
     /// Marks every output path in the world as one no build can read
     /// ([`Unreadable::Output`], SPEC §12.1), so that a build that names it
     /// says it is an output rather than that it is missing, and drops the
-    /// mark of a path that is no longer an output. Returns the paths whose
-    /// mark changed.
+    /// mark of a path that is no longer an output. The paths that reach an
+    /// output through a link or in another letter case are marked too
+    /// ([`Self::output_paths`]). Returns the paths whose mark changed.
     fn mark_outputs(&self, world: &mut World) -> Vec<String> {
+        let marks = self.output_paths();
         let mut changed = Vec::new();
         let stale: Vec<String> = world
             .unreadable_sources()
             .filter(|(path, why)| {
-                matches!(why, Unreadable::Output(_)) && !self.outputs.contains(path.as_str())
+                matches!(why, Unreadable::Output(_)) && !marks.contains_key(path.as_str())
             })
             .map(|(path, _)| path.as_str().to_owned())
             .collect();
@@ -317,12 +326,45 @@ impl Loader {
                 changed.push(path);
             }
         }
-        for (path, build) in &self.output_builds {
-            if world.set_unreadable(path, Some(Unreadable::Output(build.clone()))) {
-                changed.push(path.clone());
+        for (path, build) in marks {
+            if world.set_unreadable(&path, Some(Unreadable::Output(build))) {
+                changed.push(path);
             }
         }
         changed
+    }
+
+    /// The project paths that name an output, with the build that writes
+    /// it: each output's own path; the paths the reads found that reach an
+    /// output's file in another letter case or through a link to it; and
+    /// the paths under a link to a directory that leads to an output's
+    /// path, whether or not the file is there yet.
+    fn output_paths(&self) -> BTreeMap<String, ecow::EcoString> {
+        let mut marks = self.output_builds.clone();
+        for (alias, output) in &self.aliases {
+            if let Some(build) = self.output_builds.get(output) {
+                marks.insert(alias.clone(), build.clone());
+            }
+        }
+        let outputs = self.canonical_outputs();
+        for (link, target) in &self.links {
+            for (canonical, output) in &outputs {
+                let Ok(rest) = canonical.strip_prefix(target) else {
+                    continue;
+                };
+                let path = if rest.as_os_str().is_empty() {
+                    link.clone()
+                } else if let Some(rest) = relative(rest) {
+                    join(link, &rest)
+                } else {
+                    continue;
+                };
+                if let Some(build) = self.output_builds.get(output) {
+                    marks.insert(path, build.clone());
+                }
+            }
+        }
+        marks
     }
 
     /// Finds the files of the project, in path order, and reads its
@@ -335,19 +377,20 @@ impl Loader {
         warnings: &mut Vec<Diagnostic>,
     ) -> Result<Vec<ProjectFile>, LoadError> {
         let mut files = Vec::new();
-        let mut links = BTreeMap::new();
+        let mut found = Found::default();
         self.scan(
             "",
             vec![self.canonical.clone()],
             &mut files,
-            &mut links,
+            &mut found,
             warnings,
         )
         .map_err(|error| LoadError::Io {
             what: "the project directory".into(),
             error,
         })?;
-        self.links = links;
+        self.links = found.links;
+        self.aliases = found.aliases;
         files.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(files)
     }
@@ -512,6 +555,7 @@ impl Loader {
         }
         let full = self.root.join(rel);
         self.links.retain(|link, _| !is_under(link, rel));
+        self.aliases.retain(|alias, _| !is_under(alias, rel));
         // A source that a link outside the project stands for, in a
         // directory a read of the project follows, is recorded as a read
         // would record it.
@@ -533,11 +577,21 @@ impl Loader {
             set(world, file, &mut update.changed)?;
             return Ok(());
         }
-        // Reads are limited to the project, and leave out outputs.
+        // Reads are limited to the project, and leave out outputs, which
+        // a path may reach through a link or in another letter case.
         let canonical = full
             .canonicalize()
             .ok()
-            .filter(|c| c.starts_with(&self.canonical) && !self.canonical_outputs().contains(c));
+            .filter(|c| c.starts_with(&self.canonical));
+        let output = output_at(&full, &self.canonical_outputs());
+        if let Some(output) = &output
+            && output != rel
+            && !self.outputs.contains(rel)
+            && self.chain(dir).is_some()
+        {
+            self.aliases.insert(rel.to_owned(), output.clone());
+        }
+        let canonical = canonical.filter(|_| output.is_none());
         let metadata = canonical
             .as_ref()
             .filter(|_| !self.outputs.contains(rel))
@@ -575,8 +629,8 @@ impl Loader {
 
         if metadata.is_dir() {
             let mut files = Vec::new();
-            let mut links = BTreeMap::new();
-            if let Err(e) = self.scan(rel, chain, &mut files, &mut links, warnings) {
+            let mut found = Found::default();
+            if let Err(e) = self.scan(rel, chain, &mut files, &mut found, warnings) {
                 // As a read of the project leaves it out.
                 warnings.push(unreadable(rel, &e.to_string()));
                 self.links.remove(rel);
@@ -587,7 +641,8 @@ impl Loader {
                 }
                 return Ok(());
             }
-            self.links.extend(links);
+            self.links.extend(found.links);
+            self.aliases.extend(found.aliases);
             let found: BTreeSet<&str> = files.iter().map(|f| f.path.as_str()).collect();
             for path in world.paths_under(rel) {
                 if !found.contains(path.as_str()) && remove(world, &path) {
@@ -663,9 +718,10 @@ impl Loader {
                     // a later step of the update fails.
                     update.changed.extend(self.mark_outputs(world));
                     // A file that was an output may be an input now, and
-                    // the other way round.
-                    for path in outputs.symmetric_difference(&self.outputs.clone()) {
-                        self.refresh(world, path, update, warnings)?;
+                    // the other way round, under any path that reaches it:
+                    // the project is read again.
+                    if outputs != self.outputs {
+                        update.changed.extend(self.load(world, warnings)?);
                     }
                 }
             }
@@ -742,14 +798,14 @@ impl Loader {
     }
 
     /// The canonical paths the builds write to, where their directories
-    /// exist.
-    fn canonical_outputs(&self) -> BTreeSet<PathBuf> {
+    /// exist, with the outputs' project paths.
+    fn canonical_outputs(&self) -> BTreeMap<PathBuf, String> {
         self.outputs
             .iter()
             .filter_map(|output| {
                 let path = self.root.join(output);
                 let dir = path.parent()?.canonicalize().ok()?;
-                Some(dir.join(path.file_name()?))
+                Some((dir.join(path.file_name()?), output.clone()))
             })
             .collect()
     }
@@ -762,7 +818,7 @@ impl Loader {
         start: &str,
         chain: Vec<PathBuf>,
         files: &mut Vec<ProjectFile>,
-        links: &mut BTreeMap<String, PathBuf>,
+        found: &mut Found,
         warnings: &mut Vec<Diagnostic>,
     ) -> io::Result<()> {
         let outputs = self.canonical_outputs();
@@ -806,7 +862,14 @@ impl Loader {
                             ));
                             continue;
                         }
-                        _ => continue,
+                        Ok(_) => continue,
+                        // A link to an output the build has not written yet.
+                        Err(_) => {
+                            if let Some(output) = output_at(&entry.path(), &outputs) {
+                                found.aliases.insert(path, output);
+                            }
+                            continue;
+                        }
                     }
                 } else {
                     None
@@ -829,7 +892,7 @@ impl Loader {
                         continue;
                     }
                     if link {
-                        links.insert(path.clone(), target.clone());
+                        found.links.insert(path.clone(), target.clone());
                     }
                     let mut chain = chain.clone();
                     chain.push(target);
@@ -844,13 +907,16 @@ impl Loader {
                 {
                     continue;
                 }
-                // An output written through a link is still an output.
+                // An output reached through a link, or in another letter
+                // case where the file system ignores case, is still an
+                // output.
                 let canonical = target.clone().unwrap_or_else(|| here.join(&name));
-                if outputs.contains(&canonical) {
+                if let Some(output) = output_of(&canonical, &outputs) {
+                    found.aliases.insert(path, output);
                     continue;
                 }
                 if let Some(target) = target {
-                    links.insert(path.clone(), target);
+                    found.links.insert(path.clone(), target);
                 }
                 // Only sources are read now; any other file when a build
                 // names it.
@@ -879,6 +945,64 @@ impl Loader {
             }
         }
         Ok(())
+    }
+}
+
+/// What a scan of the project finds besides its files.
+#[derive(Default)]
+struct Found {
+    /// The links, by project path, with the canonical paths they lead to.
+    links: BTreeMap<String, PathBuf>,
+    /// The paths that reach an output's file although they are not its own
+    /// path, with the output's project path.
+    aliases: BTreeMap<String, String>,
+}
+
+/// The output whose file a canonical path is, given the canonical paths of
+/// the outputs ([`Loader::canonical_outputs`]): the same path, or the same
+/// path in another letter case where the file system takes it for the
+/// same file.
+fn output_of(canonical: &Path, outputs: &BTreeMap<PathBuf, String>) -> Option<String> {
+    if let Some(output) = outputs.get(canonical) {
+        return Some(output.clone());
+    }
+    let folded = canonical.to_str()?.to_lowercase();
+    outputs
+        .iter()
+        .find(|(path, _)| {
+            path.to_str().is_some_and(|p| p.to_lowercase() == folded) && same_file(path, canonical)
+        })
+        .map(|(_, output)| output.clone())
+}
+
+/// The output whose file a path names: through [`output_of`] once
+/// resolved, or, for a link whose file does not exist (yet), by where the
+/// link leads.
+fn output_at(path: &Path, outputs: &BTreeMap<PathBuf, String>) -> Option<String> {
+    if let Ok(canonical) = path.canonicalize() {
+        return output_of(&canonical, outputs);
+    }
+    let target = path.parent()?.join(fs::read_link(path).ok()?);
+    let dir = target.parent()?.canonicalize().ok()?;
+    outputs.get(&dir.join(target.file_name()?)).cloned()
+}
+
+/// Whether two paths that differ only in letter case name the same file,
+/// as they do where the file system ignores case.
+fn same_file(a_path: &Path, b_path: &Path) -> bool {
+    let (Ok(a), Ok(b)) = (fs::metadata(a_path), fs::metadata(b_path)) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        a.dev() == b.dev() && a.ino() == b.ino()
+    }
+    // Elsewhere a canonical path has the letter case of the file on disk.
+    #[cfg(not(unix))]
+    {
+        let _ = (a, b);
+        a_path.canonicalize().ok() == b_path.canonicalize().ok()
     }
 }
 
