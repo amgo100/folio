@@ -565,7 +565,10 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Keeps a value until [`bury`] drops it, outside the timing.
+/// Keeps a value until [`bury`] drops it, outside the timing. Every
+/// scenario hands its world here: dropping the database of a laid-out
+/// document takes some 15 ms for the reference document, which no edit,
+/// compile or preview pays (#409).
 fn defer_drop(value: Box<dyn std::any::Any>) {
     GRAVEYARD.with(|graveyard| graveyard.borrow_mut().push(value));
 }
@@ -623,6 +626,7 @@ fn compile_fresh(prepared: Prepared) -> usize {
     };
     let world = project.world(BuildMode::Build);
     let compiled = folio::compile(&world, Target::Pdf, None).expect("not cancelled");
+    defer_drop(Box::new(world));
     compiled.output.map_or(0, |bytes| bytes.len())
 }
 
@@ -633,6 +637,7 @@ fn recompile_after_edit(prepared: Prepared) -> usize {
     };
     apply(&edit, &mut world);
     let compiled = folio::compile(&world, Target::Pdf, None).expect("not cancelled");
+    defer_drop(Box::new(world));
     compiled.output.map_or(0, |bytes| bytes.len())
 }
 
@@ -642,7 +647,9 @@ fn preview_after_edit(prepared: Prepared) -> usize {
         unreachable!("set up as a compiled world")
     };
     apply(&edit, &mut world);
-    preview(&world)
+    let pages = preview(&world);
+    defer_drop(Box::new(world));
+    pages
 }
 
 /// Edits a world and checks it again ([`folio::check`]): every stage
@@ -654,6 +661,7 @@ fn check_after_edit(prepared: Prepared) -> usize {
     };
     apply(&edit, &mut world);
     let checked = folio::check(&world, Target::Pdf, None).expect("not cancelled");
+    defer_drop(Box::new(world));
     checked.diagnostics.len()
 }
 
@@ -669,6 +677,7 @@ fn compile_one_variant(prepared: Prepared) -> usize {
     let world = project.world(BuildMode::Build);
     let variant = Name::new(ONE_VARIANT).expect("a name");
     let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+    defer_drop(Box::new(world));
     compiled.output.map_or(0, |bytes| bytes.len())
 }
 
@@ -678,7 +687,9 @@ fn compile_variants(prepared: Prepared) -> usize {
         unreachable!("set up as a project")
     };
     let world = project.world(BuildMode::Build);
-    folio::compile_all(&world)
+    let outputs = folio::compile_all(&world);
+    defer_drop(Box::new(world));
+    outputs
         .into_iter()
         .map(|output| {
             output
