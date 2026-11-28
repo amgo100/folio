@@ -310,6 +310,36 @@ fn svg_text_no_font_has_is_reported() {
     );
 }
 
+/// SVG text that names no family the project pins falls back to the
+/// document's font; when that is not pinned either, it is not drawn, with
+/// a warning at the image (#293).
+#[test]
+fn svg_text_without_a_fallback_is_reported() {
+    let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{PAGE}doc {{ font: \"Nope\"; font-size: 10pt; }}\n"),
+        )
+        .unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"100\" height=\"50\">\
+               <text x=\"0\" y=\"20\">Force</text></svg>";
+    world.set_file("t.svg", svg.as_bytes().to_vec()).unwrap();
+    let (_, diagnostics) = compile(&world);
+    let messages: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.message.contains("SVG"))
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "text in this SVG image that names no family the project pins is not drawn: \
+          the document's font `Nope` is not pinned"
+        ]
+    );
+}
+
 /// A colour font is left out of SVG text, with a warning at each SVG image
 /// whose text names it (#293).
 #[test]

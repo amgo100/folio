@@ -322,12 +322,31 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
     }
     warn_colour_svg_fonts(db, build, text);
     let families = svg_families(db, build).clone();
+    let fallback = families.first().cloned();
     let key = SvgFontsKey::new(db, build.project(db), families);
+    let has_fallback = svg_fonts(db, key).has_fallback();
     // Text that is not drawn: a warning at each image that has some.
     for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
         let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
             continue;
         };
+        let at = DiagSpan::from(span(source_ref(object.span)));
+        if !has_fallback {
+            let message = match &fallback {
+                Some(family) => eco_format!(
+                    "text in this SVG image that names no family the project pins is not \
+                     drawn: the document's font `{family}` is not pinned"
+                ),
+                None => "text in this SVG image that names no family the project pins is not \
+                         drawn: the document has no font"
+                    .into(),
+            };
+            diag::report(
+                db,
+                Diagnostic::warning(at, message)
+                    .with_hint("SVG text falls back to the first family of the document's `font`"),
+            );
+        }
         let missing = svg_missing(db, SvgImageText::new(db, image.loaded.image.clone(), key));
         if missing.is_empty() {
             continue;
@@ -339,13 +358,28 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
         );
         diag::report(
             db,
-            Diagnostic::warning(DiagSpan::from(span(source_ref(object.span))), message).with_hint(
+            Diagnostic::warning(at, message).with_hint(
                 "no font the project pins, other than colour fonts, sets them; \
                      add one that has them",
             ),
         );
     }
     svg_fonts(db, key).clone()
+}
+
+/// An SVG image.
+#[salsa::interned(debug)]
+struct SvgImage<'db> {
+    #[returns(ref)]
+    image: folio_component::Image,
+}
+
+/// The font families an SVG image names ([`folio_pdf::svg_families`]),
+/// kept across revisions so that an edit elsewhere does not parse the
+/// drawing again.
+#[salsa::tracked(returns(ref))]
+fn svg_image_families<'db>(db: &'db dyn Db, key: SvgImage<'db>) -> Vec<String> {
+    folio_pdf::svg_families(key.image(db).bytes())
 }
 
 /// An SVG image with text, and the fonts it is set in.
@@ -460,7 +494,7 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
         let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
             continue;
         };
-        let named_in_svg = folio_pdf::svg_families(image.loaded.image.bytes());
+        let named_in_svg = svg_image_families(db, SvgImage::new(db, image.loaded.image.clone()));
         for family in &colour {
             let named = families
                 .iter()
