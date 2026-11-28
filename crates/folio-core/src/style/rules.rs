@@ -290,7 +290,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             .node
             .cast::<ast::StyleRule<'_>>()
             .expect("a style rule");
-        let values = Values::new(cx.values, pending.file.clone());
+        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
         cx.applies.set(pending.applies);
         *cx.own.borrow_mut() = pending.component.clone();
         let compiled = cx.compile_rule(
@@ -315,7 +315,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             .node
             .cast::<ast::RenderBlock<'_>>()
             .expect("a render block");
-        let values = Values::new(cx.values, pending.file.clone());
+        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
         cx.applies.set(pending.applies);
         *cx.own.borrow_mut() = pending.component.clone();
         let compiled = cx.compile_template(
@@ -517,7 +517,11 @@ impl Gather<'_> {
             match *item {
                 // The host rejects a component sheet that imports.
                 StyleItem::Import(_) if self.component.is_some() => {}
+                // An import stands at the top level (SPEC §5.1): the parser
+                // makes one in a block a syntax error, so it is never in a
+                // block here.
                 StyleItem::Import(import) => {
+                    debug_assert!(applies, "imports stand at the top level");
                     if let Some(imported) = import_path(path, import) {
                         // Imports bring in themes, whatever imports them.
                         self.file(&imported, Origin::Theme);
@@ -661,20 +665,18 @@ fn import_path(path: &ProjectPath, import: ast::StyleImport<'_>) -> Option<Proje
     path.join(&target)
 }
 
-/// The files a stylesheet's items import, in source order, inside overlay
-/// blocks too.
+/// The files a stylesheet imports, in source order. An import stands at the
+/// top level (SPEC §5.1): the parser makes one in an overlay block a syntax
+/// error, so the blocks are not searched.
 fn collect_imports<'a>(
     path: &ProjectPath,
     items: impl Iterator<Item = StyleItem<'a>>,
     out: &mut Vec<ProjectPath>,
 ) {
-    for item in items {
-        match item {
-            StyleItem::Import(import) => out.extend(import_path(path, import)),
-            StyleItem::Overlay(overlay) => collect_imports(path, overlay.items(), out),
-            _ => {}
-        }
-    }
+    out.extend(items.filter_map(|item| match item {
+        StyleItem::Import(import) => import_path(path, import),
+        _ => None,
+    }));
 }
 
 /// The names of slots and content fields of the elements in use: a

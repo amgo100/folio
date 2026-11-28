@@ -164,3 +164,171 @@ fn a_file_reached_twice_has_the_highest_origin() {
     );
     assert_eq!(heading_size(&world), pt(12.0));
 }
+
+/// The font size of the first heading of a build of a project with the
+/// variants `exam` and `markscheme`, whose stylesheet is `styles/a.fsty`,
+/// and the messages of the build's errors.
+fn variant_heading_size(
+    sheets: &[(&str, &str)],
+    variant: &str,
+    target: Target,
+) -> (Value, Vec<String>) {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/a.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\", \"docx\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_source("main.fol", "= Forces\n\nText.\n").unwrap();
+    for (path, text) in sheets {
+        world.set_source(path, text).unwrap();
+    }
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(&world, target, Some(&variant)).unwrap();
+    let errors = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    let styled: Styled = folio::styles(&world, target, Some(&variant))
+        .unwrap()
+        .unwrap();
+    let heading = styled
+        .nodes()
+        .into_iter()
+        .find(|n| matches!(&n.name, NodeName::Element(q) if q.to_string() == "heading"))
+        .expect("a heading");
+    (styled.value(heading, "font-size").cloned().unwrap(), errors)
+}
+
+/// An import stands at the top level of a stylesheet: one in an overlay
+/// block is a syntax error (the parser's) and brings nothing into any
+/// build, so a mark scheme's styling cannot reach the exam through it
+/// (SPEC §5.1, #363).
+#[test]
+fn an_import_in_an_overlay_is_an_error_and_brings_nothing() {
+    let sheets = [
+        (
+            "styles/a.fsty",
+            "heading { font-size: 20pt; }\n@variant markscheme { @import \"ms.fsty\"; }\n\
+             @target docx { @import \"docx.fsty\"; }\n",
+        ),
+        ("styles/ms.fsty", "heading { font-size: 7pt; }\n"),
+        ("styles/docx.fsty", "heading { font-size: 9pt; }\n"),
+    ];
+    for (variant, target) in [
+        ("exam", Target::Pdf),
+        ("markscheme", Target::Pdf),
+        ("exam", Target::Docx),
+    ] {
+        let (size, errors) = variant_heading_size(&sheets, variant, target);
+        assert_eq!(size, pt(20.0), "{variant} {target:?}");
+        assert_eq!(
+            errors,
+            [
+                "`@import` is allowed only at the top level",
+                "`@import` is allowed only at the top level"
+            ],
+            "{variant}"
+        );
+    }
+}
+
+/// A project with the variants `exam` and `markscheme`, the mark scheme
+/// adding `styles/markscheme.fsty`, with the content `main` and the
+/// stylesheet `styles/main.fsty`.
+fn variant_world(main: &str, sheet: &str, markscheme: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n\
+                    styles = [\"styles/markscheme.fsty\"]\n";
+    let mut world = World::builder().build(manifest, None).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("styles/main.fsty", sheet).unwrap();
+    world
+        .set_source("styles/markscheme.fsty", markscheme)
+        .unwrap();
+    world
+}
+
+/// The messages of a variant's diagnostics, and the font size of its first
+/// heading.
+fn build(world: &World, variant: &str) -> (Vec<String>, Value) {
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(world, Target::Pdf, Some(&variant)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let styled: Styled = folio::styles(world, Target::Pdf, Some(&variant))
+        .unwrap()
+        .unwrap();
+    let heading = styled
+        .nodes()
+        .into_iter()
+        .find(|n| matches!(&n.name, NodeName::Element(q) if q.to_string() == "heading"))
+        .expect("a heading");
+    (
+        messages,
+        styled.value(heading, "font-size").cloned().unwrap(),
+    )
+}
+
+/// A rule limited to a variant may use a token only that variant's
+/// stylesheets define: other builds leave it out without a word (#389).
+#[test]
+fn a_variant_rule_may_use_a_token_of_its_variant_only() {
+    let markscheme = "$ms-size: 7pt;\n";
+    for (main, sheet) in [
+        // An overlay in a stylesheet.
+        (
+            "= Forces\n\nText.\n",
+            "heading { font-size: 20pt; }\n@variant markscheme { heading { font-size: $ms-size; } }\n",
+        ),
+        // A scoped rule in content.
+        (
+            "#rule @variant markscheme heading { font-size: $ms-size; }\n\n= Forces\n\nText.\n",
+            "heading { font-size: 20pt; }\n",
+        ),
+    ] {
+        let world = variant_world(main, sheet, markscheme);
+        let (messages, size) = build(&world, "exam");
+        assert_eq!(messages, Vec::<String>::new(), "{main}{sheet}");
+        assert_eq!(size, pt(20.0));
+        let (messages, size) = build(&world, "markscheme");
+        assert_eq!(messages, Vec::<String>::new(), "{main}{sheet}");
+        assert_eq!(size, pt(7.0));
+    }
+}
+
+/// A token that no build defines is still reported where the rule applies,
+/// and a token's own definition is checked in every build.
+#[test]
+fn unknown_tokens_are_reported_where_the_rule_applies() {
+    let world = variant_world(
+        "= Forces\n\nText.\n",
+        "$base: $missing;\n@variant markscheme { heading { font-size: $typo; } }\n\
+         heading { font-size: $base; }\n",
+        "",
+    );
+    let (exam, _) = build(&world, "exam");
+    assert!(exam.iter().any(|m| m.contains("`$missing`")), "{exam:?}");
+    assert!(!exam.iter().any(|m| m.contains("`$typo`")), "{exam:?}");
+    let (markscheme, _) = build(&world, "markscheme");
+    assert!(
+        markscheme.iter().any(|m| m.contains("`$typo`")),
+        "{markscheme:?}"
+    );
+    // The token's definition, first evaluated for the rule that does not
+    // apply, is still reported.
+    let world = variant_world(
+        "= Forces\n\nText.\n",
+        "$base: $missing;\n@variant markscheme { heading { font-size: $base; } }\n\
+         heading { font-size: $base; }\n",
+        "",
+    );
+    let (exam, _) = build(&world, "exam");
+    assert!(exam.iter().any(|m| m.contains("`$missing`")), "{exam:?}");
+}

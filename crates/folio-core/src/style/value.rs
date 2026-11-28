@@ -290,6 +290,11 @@ impl Tokens {
             return value.clone().ok_or(Fail::Reported);
         }
         let Some(def) = self.defs.get(name) else {
+            // A rule that does not apply leaves the value out quietly: the
+            // token may be defined where the rule applies.
+            if !cx.applies {
+                return Err(Fail::Reported);
+            }
             let mut error = EvalError::new(span, eco_format!("unknown token `{prefix}{name}`"));
             if let Some(close) = closest(name, self.defs.keys()) {
                 error = error.with_hint(eco_format!("did you mean `{prefix}{close}`?"));
@@ -307,8 +312,11 @@ impl Tokens {
             .node
             .cast::<ast::TokenDecl<'_>>()
             .expect("a token definition");
+        // A token's definition is the build's whichever rule uses it, and
+        // its value is kept for every rule: its errors are reported.
         let inner = Values {
             file: def.file.clone(),
+            applies: true,
             ..*cx
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
@@ -368,6 +376,11 @@ pub(super) struct Values<'a> {
     pub(super) tokens: &'a Tokens,
     /// The stylesheet, which function calls see as theirs.
     pub(super) file: ProjectPath,
+    /// Whether the rule whose values are evaluated applies to the build. A
+    /// rule of another variant or target may use a token that only its
+    /// stylesheets define, so an unknown token there is not reported
+    /// (SPEC §5.1, #389); its other errors are.
+    pub(super) applies: bool,
 }
 
 impl<'a> Values<'a> {
@@ -377,7 +390,14 @@ impl<'a> Values<'a> {
             project: cx.project,
             tokens: cx.tokens,
             file,
+            applies: true,
         }
+    }
+
+    /// The same, for a rule that applies to the build or not.
+    pub(super) fn applying(mut self, applies: bool) -> Self {
+        self.applies = applies;
+        self
     }
 
     /// Evaluates a declaration's value, reporting errors: items separated
