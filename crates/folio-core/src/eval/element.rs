@@ -677,7 +677,10 @@ fn holds_blocks(content: &Content) -> bool {
 fn trim_breaks(content: &Content) -> Content {
     let nodes = content.nodes();
     let filled = |node: &Node| !matches!(node, Node::Space(_) | Node::Parbreak(_));
-    match (nodes.iter().position(filled), nodes.iter().rposition(filled)) {
+    match (
+        nodes.iter().position(filled),
+        nodes.iter().rposition(filled),
+    ) {
         (Some(first), Some(last)) if first > 0 || last + 1 < nodes.len() => {
             nodes[first..=last].iter().cloned().collect()
         }
