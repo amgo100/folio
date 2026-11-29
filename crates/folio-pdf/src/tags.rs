@@ -11,9 +11,6 @@
 //! from the page before. The instance tells apart the blocks that a loop
 //! or the calls of a closure make from one source. A group that matches
 //! no child, such as a page's body region, belongs to the node around it.
-//! The cells of a render template's grid share their element's location
-//! (SPEC §5.3): only order tells them apart, so their boxes enter them in
-//! order, row by row, from a row's first cell again on each page.
 //!
 //! The tree written follows the input with three kinds of elements added: a
 //! `P` around text that a node holds directly where PDF expects no text
@@ -97,9 +94,6 @@ struct Out<'a> {
     text: Option<usize>,
     /// The `LBody` of a list item.
     body: Option<usize>,
-    /// For a row of a table whose cells share a location, the cell it
-    /// entered last and on which page ([`Tagger::enter_cell`]).
-    cell: Option<(usize, usize)>,
     /// How many sections it is in, itself included.
     sections: u16,
     /// For a heading with text, where its first box is: its page and top.
@@ -177,7 +171,6 @@ impl<'a> Tagger<'a> {
             entered: vec![None; children.len()],
             text: None,
             body: None,
-            cell: None,
             sections,
             top: None,
             parent,
@@ -223,26 +216,19 @@ impl<'a> Tagger<'a> {
         // continue it, or a new one (SPEC §7.4).
         if found.is_none() {
             let rows = out.cursor.unwrap_or(0);
-            let mut first = None;
-            for (index, child) in children.iter().enumerate().skip(rows) {
-                if !through(child, location) {
-                    continue;
-                }
+            let row = children[rows..]
+                .iter()
+                .position(|child| through(child, location))
+                .map(|i| rows + i);
+            if let Some(index) = row {
                 let entered = match self.nodes[node].entered[index] {
-                    Some(entered) => entered,
+                    Some(entered) => {
+                        self.nodes[node].cursor = Some(index);
+                        entered
+                    }
                     None => self.open(node, index, true, y),
                 };
-                first.get_or_insert(entered);
-                // The cells of a template's row share their element's
-                // location: a row whose cells this page has all entered
-                // passes the box on to the next row (SPEC §5.3).
-                if let Some(cell) = self.enter_cell(entered, location, y) {
-                    self.nodes[node].cursor = Some(index);
-                    return cell;
-                }
-            }
-            if let Some(row) = first {
-                return self.first_cell(row, location, y);
+                return self.enter_cell(entered, location, y);
             }
         }
         let out = &self.nodes[node];
@@ -285,61 +271,24 @@ impl<'a> Tagger<'a> {
 
     /// The node of a cell of the row `row`: the one entered before, as the
     /// cells of a row broken across pages continue on the next, or a new
-    /// one. `None` where the row's cells share the location, as the cells
-    /// of a render template's row share their element's (SPEC §5.3), and
-    /// the page has entered all of them: the box is a cell of a later row.
-    fn enter_cell(&mut self, row: usize, location: Location, y: Abs) -> Option<usize> {
+    /// one.
+    fn enter_cell(&mut self, row: usize, location: Location, y: Abs) -> usize {
         let out = &self.nodes[row];
-        let mut matching = out
-            .children
-            .iter()
-            .enumerate()
-            .filter(|(_, cell)| is_box_of(cell, location))
-            .map(|(index, _)| index);
-        let Some(first) = matching.next() else {
-            return Some(self.enter(row, location, y));
-        };
-        let index = match matching.next() {
-            None => first,
-            Some(second) => {
-                // Cells that only their order tells apart are entered in
-                // order on each page, from the first: a row broken across
-                // pages draws its cells again in order on the next.
-                let after = out.cell.filter(|(page, _)| *page == self.page);
-                let index = [first, second]
-                    .into_iter()
-                    .chain(matching)
-                    .find(|&i| after.is_none_or(|(_, last)| i > last))?;
-                self.nodes[row].cell = Some((self.page, index));
-                index
-            }
-        };
-        Some(self.cell(row, index, y))
-    }
-
-    /// The node of the first cell of `row` at `location`, for a box that
-    /// [`Self::enter_cell`] finds no cell left for.
-    fn first_cell(&mut self, row: usize, location: Location, y: Abs) -> usize {
-        match self.nodes[row]
+        if let Some(index) = out
             .children
             .iter()
             .position(|cell| is_box_of(cell, location))
         {
-            Some(index) => self.cell(row, index, y),
-            None => self.enter(row, location, y),
+            let entered = match out.entered[index] {
+                Some(entered) => entered,
+                None => self.open(row, index, true, y),
+            };
+            // The top of a cell's part of a row is the top of a page for
+            // the boxes in it: a block broken across pages continues there.
+            self.leading = true;
+            return entered;
         }
-    }
-
-    /// The node of cell `index` of `row`, opened if it was not before.
-    fn cell(&mut self, row: usize, index: usize, y: Abs) -> usize {
-        let entered = match self.nodes[row].entered[index] {
-            Some(entered) => entered,
-            None => self.open(row, index, true, y),
-        };
-        // The top of a cell's part of a row is the top of a page for
-        // the boxes in it: a block broken across pages continues there.
-        self.leading = true;
-        entered
+        self.enter(row, location, y)
     }
 
     /// Opens a node for child `index` of `node`, in document order; `moves`

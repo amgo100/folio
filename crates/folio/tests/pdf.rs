@@ -1156,3 +1156,32 @@ Document
 ";
     assert!(tree.ends_with(pair), "{tree}");
 }
+
+/// A template grid whose second row starts on a new page tags that row's
+/// cells in a row of their own (#567): of thirty grids of two rows down
+/// several pages, some break between their rows.
+#[test]
+fn a_template_row_that_starts_a_page_is_its_own_row() {
+    let body = "The string vibrates. ".repeat(12);
+    let pairs = format!("#pair[{body}]\n\n").repeat(30);
+    let main = format!(
+        "#doc(title: [Waves])\n\n#element pair() {{\n  kind: block\n  body: blocks\n}}\n\n{pairs}"
+    );
+    let mut world = world_with_wave(&main);
+    world
+        .set_source(
+            "pair.fsty",
+            "render pair { body: grid(\"a\", \"b\", slot(), \"d\", columns: 1fr 1fr); }\n",
+        )
+        .unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"pair.fsty\"]\n";
+    world.set_manifest(manifest).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    if let Some(dir) = std::env::var_os("FOLIO_PDF_OUT") {
+        fs::write(Path::new(&dir).join("pairs.pdf"), &pdf).unwrap();
+    }
+    let tree = structure_tree(&pdf);
+    let pair = "  Div\n    Table\n      TR\n        TD\n        TD\n      TR\n        TD\n          P\n        TD\n";
+    assert_eq!(tree.matches(pair).count(), 30, "{tree}");
+}
