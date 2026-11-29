@@ -283,10 +283,10 @@ impl<'a> Vm<'a> {
     }
 
     /// A value shown in markup: content as is, strings as text, `none` as
-    /// nothing, and anything else as its code representation, counted
-    /// against the memory limit. Text of the content that records no node,
-    /// such as a string joined to content with `+`, is the text of the
-    /// expression that shows it.
+    /// nothing, numbers in the language of their text, and anything else
+    /// as its code representation, counted against the memory limit. Text
+    /// of the content that records no node, such as a string joined to
+    /// content with `+`, is the text of the expression that shows it.
     pub(super) fn display(&mut self, value: Value, span: Span) -> EvalResult<Content> {
         Ok(match value {
             Value::None => Content::new(),
@@ -320,11 +320,60 @@ impl<'a> Vm<'a> {
                     ops::short_repr(&other)
                 );
             }
+            Value::Int(_) | Value::Float(_) => return self.display_number(&value, span),
             other => Content::node(Node::Text {
                 text: self.repr(&other, span)?,
                 span,
             }),
         })
+    }
+
+    /// A number shown in markup: a `script-number` element, which the text stage
+    /// writes in the language of its text, in the text's own font, with
+    /// the language's decimal marker, a true minus and the shorter of its
+    /// plain and power-of-ten forms, a float rounded to 15 significant
+    /// figures first (D-575-1, D-575-2, D-324-2). A float that is not
+    /// finite has no such form and keeps its code representation.
+    fn display_number(&mut self, value: &Value, span: Span) -> EvalResult<Content> {
+        let number = match value {
+            Value::Int(n) => folio_math::Number::from_int(*n),
+            Value::Float(f) => {
+                // Rounding to as many figures as every float holds hides
+                // the error of binary arithmetic: `0.1 + 0.2` is `0.3`.
+                // Rust writes the digits itself, the same on every
+                // platform. Next to the largest float, rounding up can
+                // overflow; the float is then written as it is.
+                let rounded = format!("{:.14e}", f.get())
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|r| r.is_finite())
+                    .unwrap_or(f.get());
+                match folio_math::Number::from_float(rounded) {
+                    Some(number) => number,
+                    None => {
+                        return Ok(Content::node(Node::Text {
+                            text: self.repr(value, span)?,
+                            span,
+                        }));
+                    }
+                }
+            }
+            _ => unreachable!("only numbers are displayed as numbers"),
+        };
+        let literal = eco_format!("{number}");
+        let text = crate::locale::number_text(&number, &folio_math::NumberFormat::POINT);
+        // The literal and the text are what the number's representation
+        // was, which the memory limit counts (SPEC §4.4).
+        self.alloc((literal.len() + text.len()) as u64, span)?;
+        let body = Content::node(Node::Text { text, span });
+        self.builtin(
+            super::content::SCRIPT_NUMBER,
+            [
+                ("value", Value::Str(literal)),
+                ("body", Value::Content(body)),
+            ],
+            span,
+        )
     }
 
     /// Counts what a call or import cost against the limits.
@@ -2446,7 +2495,7 @@ fn last_element(content: &Content) -> Option<&super::content::Element> {
         .rev()
         .find(|node| !matches!(node, Node::Space(_)))?
     {
-        Node::Element(element) => Some(element),
+        Node::Element(element) if !super::content::is_script_number(element) => Some(element),
         _ => None,
     }
 }

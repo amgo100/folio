@@ -161,19 +161,24 @@ impl<'a> NoteSet<'a> {
                         super::flow::Leaf::Band(inner) if n + 1 < cell_line.path.len() => {
                             band = inner;
                         }
-                        super::flow::Leaf::Paragraph(info) if n + 1 == cell_line.path.len() => {
-                            found = Some(info);
-                        }
+                        leaf if n + 1 == cell_line.path.len() => found = Some(leaf),
                         _ => break,
                     }
                 }
-                let Some(info) = found else {
-                    continue;
+                let info = match (found, cell_line.line) {
+                    (Some(super::flow::Leaf::Paragraph(info)), Some(_)) => info,
+                    // A blank leaf of hidden content in the cell (SPEC §6.3).
+                    (Some(super::flow::Leaf::Box(object)), None) => {
+                        for note in &object.notes {
+                            self.push(note, State::START, Some(k));
+                        }
+                        continue;
+                    }
+                    _ => continue,
                 };
-                let Some(range) = info
-                    .layout
-                    .lines
-                    .get(cell_line.line)
+                let Some(range) = cell_line
+                    .line
+                    .and_then(|line| info.layout.lines.get(line))
                     .map(|l| l.range.clone())
                 else {
                     continue;
@@ -184,6 +189,14 @@ impl<'a> NoteSet<'a> {
                         self.push(&anchor.note, State::START, Some(k));
                     }
                 }
+            }
+            return;
+        }
+        // A blank leaf of hidden content anchors the blank notes of what it
+        // stands for (SPEC §6.3).
+        if let super::flow::Leaf::Box(object) = &body.flow.items[leaf.item].leaf {
+            for note in &object.notes {
+                self.push(note, State::START, Some(k));
             }
             return;
         }

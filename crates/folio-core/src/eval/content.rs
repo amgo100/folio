@@ -105,14 +105,16 @@ impl Content {
     }
 
     /// The last element, skipping spaces, to attach a label to. Only its
-    /// label may be changed, since the content caches its depth.
+    /// label may be changed, since the content caches its depth. A number
+    /// a script shows stands for its text, and takes no label.
     pub(crate) fn last_element_mut(&mut self) -> Option<&mut Element> {
         let index = self
             .nodes
             .iter()
             .rposition(|node| !matches!(node, Node::Space(_)))?;
-        if !matches!(self.nodes[index], Node::Element(_)) {
-            return None;
+        match &self.nodes[index] {
+            Node::Element(element) if !is_script_number(element) => {}
+            _ => return None,
         }
         self.changed();
         match &mut self.nodes.make_mut()[index] {
@@ -493,6 +495,27 @@ impl Element {
     /// The value of a field.
     pub fn field(&self, name: &str) -> Option<&Value> {
         self.fields.get(name)
+    }
+}
+
+/// The name of the element a number a script shows in markup becomes
+/// (SPEC §4.4, D-575-2), which the text stage writes in the language of
+/// its text.
+pub(crate) const SCRIPT_NUMBER: &str = "script-number";
+
+/// Whether an element is a number a script shows ([`SCRIPT_NUMBER`]).
+pub(crate) fn is_script_number(element: &Element) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == SCRIPT_NUMBER
+}
+
+/// The number a script shows, if the element is one.
+pub(crate) fn script_number(element: &Element) -> Option<folio_math::Number> {
+    if !is_script_number(element) {
+        return None;
+    }
+    match element.field("value") {
+        Some(Value::Str(literal)) => folio_math::Number::parse(literal).ok(),
+        _ => None,
     }
 }
 

@@ -172,7 +172,7 @@ fn expressions() {
     );
     assert_eq!(
         text("#(2pt + 1pt) #(1cm / 1cm) #(50% * 2) #(90deg / 2) #(1fr + 1fr)"),
-        "3.0pt 1.0 100.0% 45.0deg 2.0fr"
+        "3.0pt 1 100.0% 45.0deg 2.0fr"
     );
     assert_eq!(
         text("#(1em + 2pt) #(2.4s + 600ms) #(5min / 2)"),
@@ -180,16 +180,13 @@ fn expressions() {
     );
     assert_eq!(
         text("#calc.pow(2, 10) #calc.sqrt(16) #calc.max(1, 5, 3) #calc.rem(7, 3)"),
-        "1024 4.0 5 1"
+        "1024 4 5 1"
     );
     assert_eq!(
         text("#type(1) #type(\"a\") #type(none) #repr((1,)) #repr((a: 1))"),
         "int str none (1,) (a: 1)"
     );
-    assert_eq!(
-        text("#str(12) #int(\"7\") #float(3) #int(2.9)"),
-        "12 7 3.0 2"
-    );
+    assert_eq!(text("#str(12) #int(\"7\") #float(3) #int(2.9)"), "12 7 3 2");
     assert_eq!(
         text("#rgb(\"1f5fa8\") #rgb(255, 0, 0)"),
         "rgb(\"1f5fa8\") rgb(\"ff0000\")"
@@ -215,7 +212,7 @@ fn bindings_functions_and_control_flow() {
 #let add5 = add.with(5)
 #add5(b: 10)
 ";
-    assert_eq!(text(main), "2 3 6 10 4 3 0134 3628800 18 15");
+    assert_eq!(text(main), "2 3 6 10 4 3 0134 3 628 800 18 15");
 }
 
 #[test]
@@ -274,7 +271,7 @@ fn edge_cases_of_operators_and_places() {
     // Division rounds down, the remainder keeps the dividend's sign.
     assert_eq!(
         text("#calc.quo(-7, 2) #calc.quo(7, -2) #calc.quo(7, 2) #calc.rem(-7, 2)"),
-        "-4 -4 3 -1"
+        "−4 −4 3 −1"
     );
     // A result that is not a number is an error, not zero.
     assert_eq!(
@@ -736,7 +733,10 @@ fn a_failed_compound_assignment_keeps_the_variable() {
         ]
     );
     assert!(
-        repr.ends_with("\"1\", space, \"ab\", space, \"1\", space]"),
+        repr.ends_with(
+            "script-number(value: \"1\", body: [\"1\"]), space, \"ab\", space, \
+             script-number(value: \"1\", body: [\"1\"]), space]"
+        ),
         "{repr}"
     );
     // A sum that grows the place in place still works.
@@ -1091,7 +1091,10 @@ fn calls_near_the_depth_limit_are_exact_at_any_depth() {
             "#let down(n) = if n == 0 { 0 } else { down(n - 1) + 1 }\n#let r = down(60)\n",
         ),
     ]);
-    assert!(repr.starts_with("[\"60\""), "{repr}");
+    assert!(
+        repr.starts_with("[script-number(value: \"60\", body: [\"60\"])"),
+        "{repr}"
+    );
     assert_eq!(
         messages,
         ["error: calls and imports are nested more than 64 deep"],
@@ -1421,7 +1424,7 @@ fn step_counts_do_not_depend_on_memoisation() {
     assert!(cold.contains("exceeded the limit of 5000 steps"), "{cold}");
 
     let mut warm = limited(limits, &[("main.fol", &once)]);
-    assert_eq!(warm.text(None), "499500");
+    assert_eq!(warm.text(None), "499 500");
     warm.world.set_source("main.fol", &twice).unwrap();
     assert_eq!(warm.errors(), cold);
 }
