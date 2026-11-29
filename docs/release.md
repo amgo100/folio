@@ -1,0 +1,212 @@
+# Releasing Folio
+
+The checklist for publishing a release, in the order the maintainer runs
+it. A release is a GitHub release of this repository: one `folio` binary per
+platform, each with its signature, and the channel's `channel.toml`, which
+`folio toolchain install` reads (SPEC §14.3). Nothing goes to crates.io or
+npm (SPEC §16.1).
+
+Who does what (decisions D-75-3 and D-75-4):
+
+- The **release key**'s private half lives only on the maintainer's Mac. The
+  maintainer signs every release by hand; nobody else signs, and no cloud
+  session, agent or CI ever sees the key.
+- The **Linux and Windows** binaries are built in a Claude Code cloud
+  session, the **macOS** binary on the maintainer's Mac. There is no hosted
+  CI and no Windows or macOS code signing.
+
+The tools are in `scripts/release/`, thin wrappers around `folio-release`
+(`crates/folio-release`), which builds from the checkout:
+
+| Script | What it does |
+| --- | --- |
+| `keygen.sh <key-file>` | Makes the release key. Writes the private half to a new file, which must be outside every repository and is never overwritten, and prints the public half as a `RELEASE_KEYS` entry. |
+| `build-linux-windows.sh <version>` | Builds `folio-x86_64-linux` and `folio-x86_64-windows.exe` (Linux only). |
+| `build-macos.sh <version>` | Builds `folio-aarch64-macos` (macOS only). |
+| `channel.sh <previous \| --first> <security-fixes-from> <out>` | Writes the next `channel.toml`, with a serial one above the last published one. |
+| `sign.sh <key-file> <version> <dir>` | Writes the `.sig` of `channel.toml` and of each binary in a release directory, checks them, and writes `SHA256SUMS`. |
+| `tool.sh <command>` | Runs `folio-release` itself: `public-key`, `verify`, `hash`, `asset-name`, `licences`. |
+
+Each build writes into `target/release-dist/v<version>/` by default, with
+`LICENSE`, `NOTICE` and the third-party licences of each binary
+(`THIRD-PARTY-LICENCES-<target>.txt`), and prints the SHA-256 of each
+binary. Builds use `cargo build --release --locked` from a clean checkout
+of the release commit, in `target/release-dist/build`; delete that
+directory afterwards, as it is large.
+
+## Once: the release key
+
+Do this once, on the Mac, before the first release. Later releases reuse
+the key.
+
+1. **Make the key**, outside the repository:
+
+   ```bash
+   mkdir -p ~/.folio-release && chmod 700 ~/.folio-release
+   scripts/release/keygen.sh ~/.folio-release/release.key
+   ```
+
+   It prints one line like `[0x3b, 0x6a, …],`: the public half. It refuses
+   a file inside any Git repository, so if your home directory is one (a
+   dotfiles repository), choose a directory outside it, such as an
+   encrypted disk image.
+2. **Back up the private key** offline (for example on an encrypted USB
+   stick kept apart from the Mac). Losing it means every installed Folio
+   stops trusting new releases until a release that trusts a new key is
+   installed by hand; leaking it means anyone can publish a release that
+   installs. Never put it in the repository, a cloud session, an issue, a
+   chat, a password-free cloud drive or a log.
+3. **Add the public half** to `RELEASE_KEYS` in
+   `crates/folio/src/toolchain.rs` through a pull request, as for any other
+   change. The public half is not secret: a cloud session can make this
+   change from the printed line. `scripts/release/tool.sh public-key
+   ~/.folio-release/release.key` prints it again.
+
+To rotate the key later, make a new one, release a version whose
+`RELEASE_KEYS` holds both keys, signed with the old one, and drop the old
+key in a later release.
+
+## Each release
+
+### 1. Prepare the release commit (pull request, cloud session)
+
+1. Set `version` in `[workspace.package]` of the root `Cargo.toml` to the
+   release version, and update what pins the old version (the corpus's and
+   the tests' `compiler = "…"`, and the determinism digests if they move).
+2. In `CHANGELOG.md`, give the release its date and check its known
+   limitations.
+3. Run `scripts/check.sh` and merge the pull request as usual. The merge
+   commit on `main` is the **release commit**; every build below is made
+   from a clean checkout of it.
+
+### 2. Build Linux and Windows (cloud session)
+
+In a cloud session on the release commit:
+
+```bash
+apt-get update && apt-get install -y mingw-w64
+rustup target add x86_64-pc-windows-gnu
+scripts/release/build-linux-windows.sh 0.1.0
+```
+
+Note the two SHA-256 lines it prints, and the glibc version the Linux
+binary needs: if it is not the one `CHANGELOG.md` and `README.md` name,
+correct them before tagging. Ask the session to send you the
+files of `target/release-dist/v0.1.0/`, and save them on the Mac in a
+release directory, say `~/folio-release-0.1.0/`. Check that the binaries
+arrived intact:
+
+```bash
+scripts/release/tool.sh hash ~/folio-release-0.1.0/folio-x86_64-*
+```
+
+The hashes must match the ones the build printed.
+
+### 3. Build macOS (Mac)
+
+On the Mac, in a clean checkout of the release commit, with Rust from
+rustup:
+
+```bash
+rustup target add aarch64-apple-darwin
+scripts/release/build-macos.sh 0.1.0 ~/folio-release-0.1.0
+```
+
+### 4. Write `channel.toml` (Mac)
+
+`channel.sh` downloads the `channel.toml` that the channel publishes, and
+writes nothing when it cannot. It refuses `--first` when the channel has a
+`channel.toml` or the checkout is a version after 0.1.0, and a previous
+file older than the published one. For the first release:
+
+```bash
+scripts/release/channel.sh --first 0.1.0 ~/folio-release-0.1.0/channel.toml
+```
+
+For every later release, start from the one published last, so that the
+serial goes up, and raise `security-fixes-from` only when an older version
+stops receiving fixes (it never goes down):
+
+```bash
+curl -fsSL -o /tmp/previous-channel.toml \
+    https://github.com/amgo100/folio/releases/latest/download/channel.toml
+scripts/release/channel.sh /tmp/previous-channel.toml 0.1.0 \
+    ~/folio-release-0.2.0/channel.toml
+```
+
+### 5. Sign (Mac)
+
+```bash
+scripts/release/sign.sh ~/.folio-release/release.key 0.1.0 ~/folio-release-0.1.0
+(cd ~/folio-release-0.1.0 && "$OLDPWD/scripts/release/tool.sh" verify --version 0.1.0 \
+    channel.toml folio-x86_64-linux folio-x86_64-windows.exe folio-aarch64-macos)
+```
+
+`sign.sh` refuses a version other than the checkout's, so sign from the
+checkout of the release commit; refuses a key whose public half the
+checkout's `RELEASE_KEYS` does not hold, since such a release would not
+install; and never overwrites a `.sig`. `verify` checks the signatures against
+`RELEASE_KEYS`.
+
+### 6. Tag and publish (Mac)
+
+1. Tag the release commit and push the tag:
+
+   ```bash
+   git tag -a v0.1.0 -m "Folio 0.1.0" <release-commit>
+   git push origin v0.1.0
+   ```
+
+2. On GitHub, create a release from the tag `v0.1.0`, titled
+   "Folio 0.1.0", with the version's section of `CHANGELOG.md` as its notes.
+   Upload every file of the release directory: the three binaries and
+   their `.sig` files, `channel.toml` and `channel.toml.sig`,
+   `SHA256SUMS`, `LICENSE`, `NOTICE` and the `THIRD-PARTY-LICENCES-*.txt`
+   files.
+3. Publish it as the **latest release**, not as a pre-release or a draft:
+   `folio toolchain install` reads `channel.toml` from
+   `releases/latest/download/`, which skips both.
+
+### 7. Check the release
+
+With a `folio` built from the release commit (or the downloaded binary for
+your platform), install the release into a fresh cache:
+
+```bash
+FOLIO_CACHE_DIR=$(mktemp -d) folio toolchain install 0.1.0
+```
+
+It must report the version installed. Then add a new `## Unreleased`
+section to `CHANGELOG.md` and delete `target/release-dist`.
+
+## Changing what the channel says between releases
+
+To raise `security-fixes-from` without a release, write a new
+`channel.toml` from the published one (step 4), sign it alone with
+`scripts/release/tool.sh sign --key ~/.folio-release/release.key --version
+<latest version> channel.toml`, and replace `channel.toml` and its `.sig` in
+the latest release.
+
+## Rehearsing
+
+The scripts can run end to end with a throwaway key, for example in a cloud
+session, without touching the real one:
+
+```bash
+key_dir=$(mktemp -d)
+scripts/release/keygen.sh "$key_dir/test.key"
+scripts/release/build-linux-windows.sh --allow-dirty 0.0.0 "$key_dir/release"
+mkdir "$key_dir/site"   # a channel that publishes nothing yet
+scripts/release/channel.sh --first 0.0.0 "$key_dir/release/channel.toml" \
+    --channel-url "file://$key_dir/site"
+scripts/release/sign.sh "$key_dir/test.key" 0.0.0 "$key_dir/release" --allow-untrusted-key
+# Install the Linux binary from a local channel, through curl, as
+# `folio toolchain install` does, and run it.
+FOLIO_REHEARSAL_DIR="$key_dir/release" FOLIO_REHEARSAL_VERSION=0.0.0 \
+FOLIO_REHEARSAL_PUBLIC_KEY=$(scripts/release/tool.sh public-key --hex "$key_dir/test.key") \
+    cargo test -p folio-release --test release a_rehearsed_release_installs
+rm -rf "$key_dir"
+```
+
+Without those variables, `cargo test -p folio-release` does the same with
+fake binaries, which `scripts/check.sh` runs.

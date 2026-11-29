@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 repository.workspace = true
+license.workspace = true
 publish.workspace = true
 # The fonts in `bundled/` are under their own licences (bundled/README.md).
 include = ["src/**", "bundled/**", "Cargo.toml"]
