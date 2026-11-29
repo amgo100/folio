@@ -23,6 +23,7 @@ use folio_component::{Abs, Name, PropertyType, Ratio, Scalar, Value};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{Span, SyntaxNode};
 
+use super::props::Property;
 use super::rules::Origin;
 use crate::db::{Db, Project};
 use crate::diag;
@@ -206,6 +207,148 @@ pub(super) fn check(
     } else {
         Err(eco_format!("expected {ty}, found {}", describe(&computed)))
     }
+}
+
+/// Checks a declared value against its property: its type ([`check`]),
+/// then the range and form the property's readers need (SPEC §5.1), so a
+/// value that would draw garbage is an error at the declaration.
+pub(super) fn check_property(
+    value: &Declared,
+    property: &Property,
+    content: bool,
+) -> Result<Value, EcoString> {
+    let computed = check(value, &property.ty, content)?;
+    if property.name.namespace.is_none()
+        && let Some(message) = out_of_range(property.name.name.as_str(), value, &computed, content)
+    {
+        return Err(message);
+    }
+    Ok(computed)
+}
+
+/// The border styles layout draws (`layout::master::stroke`).
+const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
+
+/// The sign of a length wherever it applies: its absolute and em parts
+/// apart, since an em is the size of the element's font, which differs
+/// between elements. `None` for a value that is not a length.
+fn signs(declared: &Declared, computed: &Value) -> Option<(f64, f64)> {
+    match declared {
+        Declared::Value(eval::Value::Length(l)) => Some((l.abs.to_pt(), l.em.get())),
+        _ => match computed {
+            Value::Length(l) => Some((l.to_pt(), 0.0)),
+            _ => None,
+        },
+    }
+}
+
+/// What is wrong with a value of the built-in property `name` that its
+/// type accepts, if anything: `declared` as written, `computed` at a
+/// nominal font size.
+fn out_of_range(
+    name: &str,
+    declared: &Declared,
+    computed: &Value,
+    content: bool,
+) -> Option<EcoString> {
+    match name {
+        // Positive at every font size: no part is negative and one is not
+        // zero, so `1em - 8pt`, negative under a small font, is refused.
+        "font-size" => match signs(declared, computed) {
+            Some((abs, em)) if abs < 0.0 || em < 0.0 || (abs == 0.0 && em == 0.0) => {
+                Some("a font size must be positive, whatever the size of the font around it".into())
+            }
+            _ => None,
+        },
+        "leading" => match signs(declared, computed) {
+            Some((abs, em)) if abs < 0.0 || em < 0.0 => {
+                Some("the leading must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        "widows" | "orphans" => match computed {
+            Value::Int(n) if *n < 0 => Some(eco_format!(
+                "`{name}` counts lines and must not be negative"
+            )),
+            _ => None,
+        },
+        "font-weight" => match computed {
+            Value::Int(n) if !(1..=1000).contains(n) => {
+                Some(eco_format!("a font weight is from 1 to 1000, not {n}"))
+            }
+            _ => None,
+        },
+        "padding" => match computed {
+            Value::Array(items) if items.is_empty() || items.len() > 4 => Some(eco_format!(
+                "`padding` takes one to four lengths, not {}",
+                items.len()
+            )),
+            _ => None,
+        },
+        "border" | "border-top" | "border-right" | "border-bottom" | "border-left"
+        | "header-rule" => border(name, declared, computed, content),
+        _ => None,
+    }
+}
+
+/// What is wrong with a border or rule: a width, a style and a colour,
+/// each at most once and in any order, or `none`; a side may also be
+/// `auto`. Content writes the style as a string (SPEC §4.2).
+fn border(name: &str, declared: &Declared, computed: &Value, content: bool) -> Option<EcoString> {
+    let items: &[Value] = match computed {
+        Value::Array(items) => items,
+        Value::None => return None,
+        Value::Auto if name.starts_with("border-") => return None,
+        single => std::slice::from_ref(single),
+    };
+    // The width's parts as written, for its sign at every font size.
+    let declared_items: Vec<Declared> = match declared {
+        Declared::List(items) => items.iter().cloned().collect(),
+        // Content writes a list as an array.
+        Declared::Value(eval::Value::Array(items)) => {
+            items.iter().cloned().map(Declared::Value).collect()
+        }
+        single => vec![single.clone()],
+    };
+    let (mut width, mut style, mut colour) = (false, false, false);
+    for (i, item) in items.iter().enumerate() {
+        let word = match item {
+            Value::Keyword(k) => Some(k.as_str()),
+            Value::Str(text) if content => Some(text.as_str()),
+            Value::None => Some("none"),
+            _ => None,
+        };
+        let seen = match (item, word) {
+            (Value::Length(_), _) => {
+                let negative = match declared_items.get(i).and_then(|d| signs(d, item)) {
+                    Some((abs, em)) => abs < 0.0 || em < 0.0,
+                    None => matches!(item, Value::Length(l) if l.to_pt() < 0.0),
+                };
+                if negative {
+                    return Some("a border's width must not be negative".into());
+                }
+                &mut width
+            }
+            (Value::Color(_), _) => &mut colour,
+            (_, Some(word)) if BORDER_STYLES.contains(&word) => &mut style,
+            (_, Some(word)) => {
+                return Some(eco_format!(
+                    "`{word}` is not a border style: the styles are `solid`, `dashed`, \
+                     `dotted`, `none` and `hidden`"
+                ));
+            }
+            (other, None) => {
+                return Some(eco_format!(
+                    "a border is a width, a style and a colour, not {}",
+                    describe(other)
+                ));
+            }
+        };
+        if std::mem::replace(seen, true) {
+            return Some("a border takes one width, one style and one colour".into());
+        }
+    }
+    None
 }
 
 /// A short description of a value for errors: `keyword decimal`, `length`.

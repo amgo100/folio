@@ -12,10 +12,10 @@ use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
 use folio_syntax::{Source, Span, SyntaxNode};
 
 use super::base::Precompiled;
-use super::props::{PropId, Properties, Property, confusable, not_implemented};
+use super::props::{PropId, Properties, Property, by_group, confusable, not_implemented};
 use super::selector::{AttrTest, Compound, Needs, NodeName, Pseudo, Selector, Specificity};
 use super::template::{Compile, TEMPLATE_PARTS, Template};
-use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check, coerce, compute};
+use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
 use crate::component::{ComponentHost, Reason};
 use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
@@ -135,6 +135,10 @@ pub struct Cascade {
     /// (SPEC §5.3), compiled, in no particular order: `template::choose`
     /// picks by element, name and priority.
     pub(super) templates: EcoVec<Arc<Template>>,
+    /// The properties no target reads that the stylesheets' declarations
+    /// have reported: the styles stage reports each of the others once
+    /// more at most, so each is reported once per build ([`by_group`]).
+    pub(super) reported: BTreeSet<QualifiedName>,
 }
 
 /// What a subject compound requires most selectively.
@@ -285,6 +289,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        reported: RefCell::new(BTreeSet::new()),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -375,6 +380,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             .push(i as u32);
     }
 
+    let reported = cx.reported.take();
     Cascade {
         properties,
         rules: rules.into_iter().collect(),
@@ -384,6 +390,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         index,
         parts,
         templates,
+        reported,
     }
 }
 
@@ -409,6 +416,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        reported: RefCell::new(BTreeSet::new()),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -497,6 +505,7 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        reported: RefCell::new(BTreeSet::new()),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -982,6 +991,9 @@ pub(super) struct Compiler<'a> {
     /// rule being compiled: its unqualified names resolve there first, then
     /// to the built-in ones, never through the lockfile (SPEC §3.2).
     pub(super) own: RefCell<Option<Name>>,
+    /// The properties of groups no target reads that have been reported:
+    /// each is reported once ([`by_group`]).
+    pub(super) reported: RefCell<BTreeSet<QualifiedName>>,
 }
 
 impl<'a> Compiler<'a> {
@@ -1005,6 +1017,7 @@ impl<'a> Compiler<'a> {
             },
             applies: Cell::new(true),
             own: RefCell::new(None),
+            reported: RefCell::new(cascade.reported.clone()),
         }
     }
 
@@ -1097,7 +1110,7 @@ impl<'a> Compiler<'a> {
                 let Some(value) = values.declaration(decl) else {
                     continue;
                 };
-                if let Err(message) = check(&value, &property.ty, false) {
+                if let Err(message) = check_property(&value, property, false) {
                     let mut diagnostic = Diagnostic::error(
                         span,
                         eco_format!("wrong value for `{}`: {message}", property.name),
@@ -1164,6 +1177,12 @@ impl<'a> Compiler<'a> {
             (Some(_), _) | (None, _) => None,
         };
         if let Some(feature) = not_implemented(property, value) {
+            // A drawing, animation or slide property: once per build.
+            if by_group(property).is_some()
+                && !self.reported.borrow_mut().insert(property.name.clone())
+            {
+                return;
+            }
             diag::report(
                 self.db,
                 Diagnostic::warning(

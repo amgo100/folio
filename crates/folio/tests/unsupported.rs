@@ -259,3 +259,37 @@ fn scoped_rules_warn_only_when_they_apply() {
         ]
     );
 }
+
+/// Drawing, animation and slide properties are read by no target yet: each
+/// is reported once per build, at its first declaration, however many
+/// rules set it, and not where it keeps its initial value. A column break
+/// in a body of one column falls where it would, with a warning (#346).
+#[test]
+fn properties_no_target_reads_warn_once_per_build() {
+    let style = "paragraph { stroke: red; fill: #ff0000; reveal: true; entrance: fade; }\n\
+                 heading { stroke: blue; reveal: false; }\n\
+                 figure { break-before: column; }\n\
+                 list { break-before: page; }\n";
+    // A drawing property in content is not reported again.
+    let world = world(style, "= Title\n\nText.\n\n#styled(stroke: 1pt)[More.]\n");
+    let not_implemented =
+        |prop: &str| format!("`{prop}` is not implemented yet, so this declaration has no effect");
+    for target in [Target::Pdf, Target::Docx] {
+        let compiled = compile(&world, target);
+        // DOCX has no writer yet, which its build reports.
+        let mut got: Vec<_> = located(&world, &compiled)
+            .into_iter()
+            .filter(|(_, message, _)| !message.starts_with("DOCX output"))
+            .collect();
+        got.sort();
+        let mut expected = vec![
+            warning(&not_implemented("stroke"), "stroke: red;"),
+            warning(&not_implemented("fill"), "fill: #ff0000;"),
+            warning(&not_implemented("reveal"), "reveal: true;"),
+            warning(&not_implemented("entrance"), "entrance: fade;"),
+            warning(&not_implemented("break-before"), "break-before: column;"),
+        ];
+        expected.sort();
+        assert_eq!(got, expected, "{target:?}");
+    }
+}
