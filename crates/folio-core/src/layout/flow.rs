@@ -1357,6 +1357,7 @@ fn blanks_of(flow: &Flow) -> Blanks {
         leaves: out,
         foot: inside(&flow.end.parts[..close]),
         foot_gap: (flow.end.gap() - after).max(Abs::zero()),
+        notes: EcoVec::new(),
     }
 }
 
@@ -1417,6 +1418,9 @@ pub(super) struct Blanks {
     /// How tall that is, with the spaces that collapse through the box's
     /// bottom left out.
     foot_gap: Abs,
+    /// For a hidden cell, which is a box as tall as its content, the notes
+    /// of the footnotes anchored in the content, blank ([`Note::blank`]).
+    notes: EcoVec<Arc<Note>>,
 }
 
 impl Blanks {
@@ -1675,7 +1679,7 @@ impl Builder<'_> {
                         baselines: None,
                         display: None,
                         rule: None,
-                        notes: EcoVec::new(),
+                        notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
                     })),
                     None => Leaf::Empty,
                 },
@@ -1990,6 +1994,9 @@ impl Builder<'_> {
                         // As its band sets it: the spaces at its ends
                         // dropped.
                         sized.min_height = flow_height(&flow);
+                        for item in &flow.items {
+                            blank_notes(&item.leaf, &mut blanks.notes);
+                        }
                     } else {
                         let (before, _, after) = extent(&flow);
                         sized.space_before = before;

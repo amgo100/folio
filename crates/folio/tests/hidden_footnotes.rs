@@ -206,3 +206,107 @@ fn notes_of_a_hidden_table_keep_their_space() {
         .collect();
     assert!(shown.contains("NOTESECRET"));
 }
+
+/// A paper whose answers are hidden table cells, or hidden figures inside
+/// the cells of shown tables, the answers holding long footnotes.
+fn cells(hidden_cell: bool) -> World {
+    let mut text = String::new();
+    for i in 1..=24 {
+        let answer = format!(
+            "ANSWERSECRET {} #footnote[NOTESECRET {}]",
+            prose(6),
+            prose(30)
+        );
+        let cell = if hidden_cell {
+            format!("#cell(class: \"answer\")[{answer}]")
+        } else {
+            format!("#cell[#figure(class: \"answer\")[{answer}]]")
+        };
+        text.push_str(&format!(
+            "Qno{i} {}\n\n#grid(column-tracks: (auto, 1fr))[\n#cell[A] {cell}\n]\n\n",
+            prose(20 + i % 3 * 8),
+        ));
+    }
+    let mut world = world(&text);
+    if hidden_cell {
+        world
+            .set_source(
+                "styles/main.fsty",
+                &format!("{PAGE}cell.answer {{ display: hidden; }}\n"),
+            )
+            .unwrap();
+        world
+            .set_source(
+                "styles/markscheme.fsty",
+                "cell.answer { display: block; }\n",
+            )
+            .unwrap();
+    }
+    world
+}
+
+#[test]
+fn notes_of_hidden_cells_keep_their_space() {
+    for hidden_cell in [true, false] {
+        let world = cells(hidden_cell);
+        let exam = pages(&world, "exam");
+        let markscheme = pages(&world, "markscheme");
+        assert!(exam.pages.len() > 3, "{} pages", exam.pages.len());
+        assert_eq!(questions(&exam), questions(&markscheme), "{hidden_cell}");
+        let paper: String = texts(&exam)
+            .into_iter()
+            .flat_map(|(runs, _)| runs)
+            .collect();
+        assert!(!paper.contains("NOTESECRET"), "{hidden_cell}");
+        assert!(!paper.contains("ANSWERSECRET"), "{hidden_cell}");
+        let shown: String = texts(&markscheme)
+            .into_iter()
+            .flat_map(|(runs, _)| runs)
+            .collect();
+        assert!(shown.contains("NOTESECRET"), "{hidden_cell}");
+    }
+}
+
+#[test]
+fn a_shown_note_sits_below_the_separator() {
+    // A hidden answer's note and a shown note on one page: the paper sets
+    // the shown note directly below the separator.
+    let text = format!(
+        "Qno1 {}\n\n#figure(class: \"answer\")[ANSWERSECRET #footnote[NOTESECRET {}]]\n\n\
+         Qno2 {} #footnote[SHOWN note.]\n",
+        prose(10),
+        prose(60),
+        prose(10),
+    );
+    let world = world(&text);
+    let exam = pages(&world, "exam");
+    let page = &exam.pages[0].fragment;
+    // The separator rule and the first line of the shown note.
+    fn walk(fragment: &Fragment, y: f64, out: &mut Vec<(f64, Option<String>)>) {
+        for (pos, item) in &fragment.items {
+            let here = y + pos.y.to_pt();
+            match item {
+                FragmentItem::Group(group) => walk(group, here, out),
+                FragmentItem::Text(run) => out.push((here, Some(run.text.to_string()))),
+                FragmentItem::Shape { .. } => out.push((here, None)),
+                _ => {}
+            }
+        }
+    }
+    let mut items = Vec::new();
+    walk(page, 0.0, &mut items);
+    let rule = items
+        .iter()
+        .find(|(_, t)| t.is_none())
+        .map(|(y, _)| *y)
+        .expect("a separator");
+    let note = items
+        .iter()
+        .find(|(_, t)| t.as_deref().is_some_and(|t| t.contains("SHOWN")))
+        .map(|(y, _)| *y)
+        .expect("the shown note");
+    assert!(
+        note > rule && note - rule < 20.0,
+        "rule {rule}, note {note}"
+    );
+}
