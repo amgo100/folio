@@ -144,7 +144,7 @@ pub(crate) struct Hidden {
     shown_sources: HashSet<SourceRef>,
     /// The text of each text node the variant shows: one for each instance
     /// whose text differs, as in a loop.
-    shown_texts: HashMap<SourceRef, HashSet<EcoString>>,
+    shown_texts: HashMap<SourceRef, Vec<EcoString>>,
     /// The shown elements whose text is worked out from the numbering
     /// group's common tree, which other variants' content is in: `#total`
     /// and components' aggregates. What they draw is not counted as shown.
@@ -223,7 +223,17 @@ impl Hidden {
         // Moved, not copied: nothing reads the set once the trees are
         // walked.
         hidden.shown_sources = kept.sources;
-        hidden.shown_texts = kept.texts;
+        hidden.shown_texts = kept
+            .texts
+            .iter()
+            .map(|(&source, texts)| {
+                // In a fixed order, as an instance's glyphs follow one by
+                // its place.
+                let mut texts: Vec<EcoString> = texts.iter().cloned().collect();
+                texts.sort();
+                (source, texts)
+            })
+            .collect();
         let host = folio_core::db::component_host(db, project).as_ref();
         let aggregate = |element: &Element| match &element.name.namespace {
             None => element.name.name.as_str() == "total",
@@ -305,8 +315,21 @@ impl Hidden {
         }
         for node in content.nodes() {
             match node {
-                Node::Text { text, span } if !kept.sources.contains(&source_ref(*span)) => {
-                    self.sources.insert(source_ref(*span));
+                // Hidden text: of a node the variant does not show, or of
+                // one it shows only with other text, as a loop's iteration
+                // it leaves out (or text with no node, which all shares one
+                // reference). Only the first is a hidden node: the second's
+                // shown instances name the same.
+                Node::Text { text, span }
+                    if !kept.sources.contains(&source_ref(*span))
+                        || kept
+                            .texts
+                            .get(&source_ref(*span))
+                            .is_some_and(|texts| !texts.contains(text)) =>
+                {
+                    if !kept.sources.contains(&source_ref(*span)) {
+                        self.sources.insert(source_ref(*span));
+                    }
                     run.get_or_insert_with(|| (*span, String::new()))
                         .1
                         .push_str(text);
@@ -612,9 +635,9 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
             .then(|| span(location.source))
     };
     let shown = |source: SourceRef| hidden.shown_sources.contains(&source);
-    let parts = RefCell::new(Parts::new());
+    let follow = RefCell::new(Follow::default());
     let shows = |glyph: &folio_component::Glyph, text: &str| {
-        shows(hidden, &mut parts.borrow_mut(), glyph, text)
+        shows(hidden, &mut follow.borrow_mut(), glyph, text)
     };
     let check = Check {
         shown: &shown,
@@ -699,12 +722,12 @@ fn fragment(
                     found.drawn.push(' ');
                 }
                 baseline = Some(at.y);
-                let mut cluster: Option<&Range<u32>> = None;
+                let mut clusters: HashSet<&Range<u32>> = HashSet::new();
                 for (i, glyph) in run.glyphs.iter().enumerate() {
                     // The glyphs of one cluster share its text, which counts
-                    // once, as the PDF's text does.
-                    let repeated = cluster == Some(&glyph.range);
-                    cluster = Some(&glyph.range);
+                    // once, as the PDF's text does, in whatever order they
+                    // stand.
+                    let repeated = !clusters.insert(&glyph.range);
                     let text = if repeated {
                         ""
                     } else {
@@ -795,7 +818,18 @@ const GAP: char = '\u{0}';
 /// loop's) that the bytes a glyph names hold, compared as [`fold`] gives
 /// them, by node and bytes: worked out once for each, as the glyphs of the
 /// loop's instances name the same.
-type Parts = HashMap<(SourceRef, Range<u32>), HashSet<String>>;
+type Parts = HashMap<(SourceRef, Range<u32>), HashMap<String, Vec<usize>>>;
+
+/// What [`shows`] follows from glyph to glyph: the parts of the nodes'
+/// texts it has worked out, and the texts of the node the last glyph came
+/// from that its glyphs so far match, so that an instance's glyphs follow
+/// one text, and letters of different texts at the same places do not
+/// make a text the variant never shows.
+#[derive(Default)]
+struct Follow {
+    parts: Parts,
+    current: Option<(SourceRef, Vec<usize>)>,
+}
 
 /// The text a glyph draws that the variant shows, which the text search
 /// counts as shown (SPEC §6.4), given that provenance traced it to nothing
@@ -811,7 +845,7 @@ type Parts = HashMap<(SourceRef, Range<u32>), HashSet<String>>;
 ///   space stands as a space, and a mark as nothing.
 fn shows(
     hidden: &Hidden,
-    parts: &mut Parts,
+    follow: &mut Follow,
     glyph: &folio_component::Glyph,
     text: &str,
 ) -> Option<EcoString> {
@@ -822,6 +856,7 @@ fn shows(
         return Some(if space { " " } else { "" }.into());
     }
     let (source, range) = &glyph.source;
+    let current = follow.current.take();
     if source.is_detached() || hidden.common.contains(source) {
         return None;
     }
@@ -831,17 +866,17 @@ fn shows(
     fn bytes<'a>(t: &'a str, range: &Range<u32>) -> Option<&'a str> {
         t.get(range.start as usize..range.end as usize)
     }
-    // Most glyphs draw the very bytes they name: taken without folding.
-    if texts.iter().any(|t| bytes(t, range) == Some(text)) {
-        return Some(text.into());
-    }
-    // The part of each text that the glyph names, as [`fold`] gives it; a
+    // The part of a text that the glyph names, as [`fold`] gives it; a
     // range past the node's text stands for the whole node.
     let part = |t: &EcoString| fold(bytes(t, range).unwrap_or(t));
-    let drawn = fold(text);
-    // Most nodes have one text: compared directly, with nothing kept.
-    if texts.len() == 1 {
-        let part = texts.iter().next().map(part).unwrap_or_default();
+    // Most nodes have one text: compared directly, with nothing kept, and
+    // first as bytes.
+    if let [t] = texts.as_slice() {
+        if bytes(t, range) == Some(text) {
+            return Some(text.into());
+        }
+        let part = part(t);
+        let drawn = fold(text);
         return if drawn == part {
             Some(text.into())
         } else {
@@ -851,18 +886,45 @@ fn shows(
             (!part.is_empty() && drawn.starts_with(&part)).then(|| part.into())
         };
     }
-    let parts = parts
+    // A node with several texts, as a loop's: the texts whose part the
+    // glyph draws, among those the instance's glyphs so far match. A glyph
+    // that names the node's first bytes starts an instance.
+    let parts = follow
+        .parts
         .entry((*source, range.clone()))
-        .or_insert_with(|| texts.iter().map(part).collect());
-    if parts.contains(&drawn) {
-        return Some(text.into());
+        .or_insert_with(|| {
+            let mut parts: HashMap<String, Vec<usize>> = HashMap::new();
+            for (i, t) in texts.iter().enumerate() {
+                parts.entry(part(t)).or_default().push(i);
+            }
+            parts
+        });
+    let drawn = fold(text);
+    let (shown, matching): (EcoString, Vec<usize>) = match parts.get(&drawn) {
+        Some(matching) => (text.into(), matching.clone()),
+        None => {
+            // A ligature into the next node: its longest part here.
+            let mut first: Vec<(&String, &Vec<usize>)> = parts
+                .iter()
+                .filter(|(p, _)| !p.is_empty() && drawn.starts_with(p.as_str()))
+                .collect();
+            first.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(b.0)));
+            let (p, matching) = first.first()?;
+            (p.as_str().into(), (*matching).clone())
+        }
+    };
+    let matching: Vec<usize> = match current {
+        Some((of, before)) if of == *source && range.start > 0 => matching
+            .into_iter()
+            .filter(|i| before.contains(i))
+            .collect(),
+        _ => matching,
+    };
+    if matching.is_empty() {
+        return None;
     }
-    let mut first: Vec<&String> = parts
-        .iter()
-        .filter(|p| !p.is_empty() && drawn.starts_with(p.as_str()))
-        .collect();
-    first.sort();
-    first.first().map(|p| p.as_str().into())
+    follow.current = Some((*source, matching));
+    Some(shown)
 }
 
 /// Text as [`normalise`] gives it, with case folded so that a capital that
@@ -1388,9 +1450,15 @@ mod tests {
             range: 0..1,
             source: (source, range),
         };
-        let mut parts = Parts::new();
-        let mut shows = |source, range, drawn: &str| {
-            shows(&hidden, &mut parts, &glyph(source, range), drawn).map(|t| t.to_string())
+        // Each glyph on its own: the first of an instance.
+        let shows = |source, range, drawn: &str| {
+            shows(
+                &hidden,
+                &mut Follow::default(),
+                &glyph(source, range),
+                drawn,
+            )
+            .map(|t| t.to_string())
         };
         // A ligature, the same letters in capitals, and a capital that is
         // two letters.
@@ -1416,6 +1484,52 @@ mod tests {
             shows(SourceRef::DETACHED, 0..0, "\u{a0}").as_deref(),
             Some(" ")
         );
+    }
+
+    #[test]
+    fn an_instances_glyphs_follow_one_text() {
+        // A loop shows "cat" and "dog" from one node; "cog", made of their
+        // letters at the same places, is not shown.
+        let node = SourceRef(7);
+        let mut hidden = Hidden::default();
+        hidden
+            .shown_texts
+            .insert(node, vec!["cat".into(), "dog".into()]);
+        hidden.shown_sources.insert(node);
+        let glyph = |at: u32| folio_component::Glyph {
+            id: 0,
+            x_advance: folio_component::Em::new(0.0),
+            x_offset: folio_component::Em::new(0.0),
+            y_offset: folio_component::Em::new(0.0),
+            range: 0..1,
+            source: (node, at..at + 1),
+        };
+        let mut follow = Follow::default();
+        let mut drawn = |text: &str| -> Vec<Option<EcoString>> {
+            text.char_indices()
+                .map(|(i, c)| shows(&hidden, &mut follow, &glyph(i as u32), &c.to_string()))
+                .collect()
+        };
+        assert!(drawn("cat").iter().all(Option::is_some));
+        assert!(drawn("dog").iter().all(Option::is_some));
+        let cog = drawn("cog");
+        assert!(cog[0].is_some() && cog[1].is_none(), "{cog:?}");
+    }
+
+    #[test]
+    fn a_text_shown_only_in_another_iteration_is_a_passage() {
+        // The exam shows the loop's first text from the node, and leaves
+        // out the second, which is searched for.
+        let found = passages(
+            "",
+            "#for a in (\"public words\", \"the secret worked answer to part b\") {\n  \
+             if variant == \"markscheme\" or a == \"public words\" [#a ]\n}\n",
+        );
+        assert!(
+            found.iter().any(|p| p.contains("secret worked answer")),
+            "{found:?}"
+        );
+        assert!(!found.iter().any(|p| p.contains("public")), "{found:?}");
     }
 
     #[test]
@@ -1449,7 +1563,7 @@ mod tests {
             range: 0..1,
             source: (total.source, 0..1),
         };
-        assert_eq!(shows(&hidden, &mut Parts::new(), &glyph, "2"), None);
+        assert_eq!(shows(&hidden, &mut Follow::default(), &glyph, "2"), None);
         assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
     }
 
