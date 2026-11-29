@@ -80,3 +80,118 @@ fn serves_the_preview_and_writes_outputs() {
     }
     assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF-"));
 }
+
+/// Runs `folio watch` on a copy of the guide's example of the leak check,
+/// changed by `edit`, until it says of both outputs whether it wrote them,
+/// and returns what it printed to standard error by then.
+fn watch_until_unwritten(edit: impl FnOnce(&Path)) -> Vec<String> {
+    let example =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/examples/variants/leaks");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&example, dir.path());
+    edit(dir.path());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_folio"))
+        .args([
+            "watch",
+            "--compiler",
+            "current",
+            "--color",
+            "never",
+            "--root",
+        ])
+        .arg(dir.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let _running = Running(child);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines() {
+            let Ok(line) = line else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut lines = Vec::new();
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let line = rx
+            .recv_timeout(left)
+            .unwrap_or_else(|_| panic!("the outputs were not written: {lines:#?}"));
+        lines.push(line);
+        // One line for each of the two variants, written or not.
+        let said = |l: &&String| l.starts_with("wrote ") || l.starts_with("did not write ");
+        if lines.iter().filter(said).count() == 2 {
+            return lines;
+        }
+    }
+}
+
+/// The position of the first line that starts with `start`.
+fn position(lines: &[String], start: &str) -> usize {
+    lines
+        .iter()
+        .position(|line| line.starts_with(start))
+        .unwrap_or_else(|| panic!("no line starts with {start:?}: {lines:#?}"))
+}
+
+#[test]
+fn shows_the_errors_of_a_variant_it_does_not_preview_before_leaving_it_unwritten() {
+    // The exam is previewed; the mark scheme alone has an error.
+    let lines = watch_until_unwritten(|dir| {
+        let main = dir.join("main.fol");
+        let mut text = std::fs::read_to_string(&main).unwrap();
+        text.push_str("\n#if variant == \"markscheme\" [#nowhere]\n");
+        std::fs::write(&main, text).unwrap();
+    });
+    let previewed = position(&lines, "1 page(s), 0 error(s), 0 warning(s)");
+    let error = position(&lines, "error: unknown variable: nowhere");
+    let counted = position(&lines, "1 page(s), 1 error(s), 0 warning(s)");
+    let unwritten = position(
+        &lines,
+        "did not write out/main-markscheme.pdf: the build of markscheme (pdf) has errors",
+    );
+    assert!(
+        previewed < error && error < counted && counted < unwritten,
+        "{lines:#?}"
+    );
+    assert!(
+        lines.contains(&"wrote out/main-exam.pdf".to_owned()),
+        "{lines:#?}"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| l.starts_with("error")).count(),
+        1,
+        "{lines:#?}"
+    );
+}
+
+#[test]
+fn shows_the_leaks_of_the_previewed_variant_in_strict_mode() {
+    // Without the allowlist, the exam's subject leaks the marker's note.
+    let lines = watch_until_unwritten(|dir| {
+        let manifest = dir.join("folio.toml");
+        let text = std::fs::read_to_string(&manifest).unwrap();
+        let kept = &text[..text.find("[leaks]").unwrap()];
+        std::fs::write(&manifest, kept).unwrap();
+    });
+    let previewed = position(&lines, "1 page(s), 0 error(s), 0 warning(s)");
+    let leak = position(&lines, "error[leak-text]:");
+    let counted = position(&lines, "1 page(s), 1 error(s), 0 warning(s)");
+    let unwritten = position(
+        &lines,
+        "did not write out/main-exam.pdf: the build of exam (pdf) has errors",
+    );
+    assert!(
+        previewed < leak && leak < counted && counted < unwritten,
+        "{lines:#?}"
+    );
+    assert!(
+        lines.contains(&"wrote out/main-markscheme.pdf".to_owned()),
+        "{lines:#?}"
+    );
+}

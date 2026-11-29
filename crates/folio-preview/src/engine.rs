@@ -83,7 +83,7 @@ enum Input {
     /// The pages of a check that finished were indexed.
     Indexed(Box<Indexed>),
     /// Outputs were written.
-    Written(u64),
+    Written(Box<Written>),
     /// Stop.
     Stop,
 }
@@ -379,6 +379,16 @@ struct Frame {
     fonts_changed: bool,
 }
 
+/// The outputs of a revision, handed to the outputs hook.
+struct Written {
+    revision: u64,
+    /// The diagnostics of its builds with errors that the check of the
+    /// revision did not give ([`Outputs::unshown`]).
+    unshown: Vec<Diagnostic>,
+    /// The files they point into.
+    files: Arc<dyn Files + Send + Sync>,
+}
+
 /// The index of a checked revision's pages ([`Layout::index`]), with the
 /// areas its diagnostics point at.
 struct Indexed {
@@ -449,6 +459,7 @@ pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> 
         publish,
         idle_at: None,
         written: 0,
+        checked: (0, Arc::default()),
         ids: 0,
         current: Arc::new(AtomicU64::new(0)),
         visible: visible.clone(),
@@ -533,6 +544,9 @@ struct Engine {
     idle_at: Option<Instant>,
     /// The last revision whose outputs were written.
     written: u64,
+    /// The last revision checked to the end, with its diagnostics as they
+    /// were sent, unresolved.
+    checked: (u64, Arc<Vec<Diagnostic>>),
     /// The last number given to a page entry ([`PageEntry::id`]).
     ids: u64,
     /// The revision checked next, which check threads read to leave out
@@ -637,7 +651,9 @@ impl Engine {
             Input::First(first) => self.first(*first),
             Input::Done(done) => self.done(*done),
             Input::Indexed(indexed) => self.indexed(*indexed),
-            Input::Written(revision) => {
+            Input::Written(written) => {
+                let revision = written.revision;
+                self.unshown(*written);
                 self.settings.emit(Event::Written { revision });
             }
             Input::Stop => return false,
@@ -1308,6 +1324,7 @@ impl Engine {
             // laid out nothing, are still all that is of it.
             partial: frame.pages.is_none() && old.partial && old.revision == revision,
         }));
+        self.checked = (revision, Arc::new(frame.diagnostics.clone()));
         self.settings.emit(Event::Updated(Arc::new(Update {
             revision,
             pages: count,
@@ -1438,6 +1455,43 @@ impl Engine {
         });
     }
 
+    /// Adds the diagnostics of the builds that were not written to those
+    /// sent, when the preview did not show them and no edit has overtaken
+    /// the revision: a second update of the revision, with no pages.
+    fn unshown(&mut self, written: Written) {
+        let Written {
+            revision,
+            unshown,
+            files,
+        } = written;
+        let old = self.publish.borrow().clone();
+        if unshown.is_empty()
+            || revision != self.revision
+            || old.revision != revision
+            || self.checked.0 != revision
+        {
+            return;
+        }
+        let mut merged = (*self.checked.1).clone();
+        merged.extend(unshown.iter().cloned());
+        let mut resolved = (*old.diagnostics).clone();
+        resolved.extend(unshown.iter().map(|d| folio::diag::resolve(&*files, d)));
+        // The overlays stay: the diagnostics they index are those before.
+        let mut next = (*old).clone();
+        next.diagnostics = Arc::new(resolved);
+        self.publish.send_replace(Arc::new(next));
+        self.checked.1 = Arc::new(merged.clone());
+        self.settings.emit(Event::Updated(Arc::new(Update {
+            revision,
+            pages: old.pages.len(),
+            lists: Vec::new(),
+            spans: Vec::new(),
+            banner: old.banner.clone(),
+            diagnostics: merged,
+            files,
+        })));
+    }
+
     /// Whether outputs may be written: not while `folio.toml` or
     /// `folio.lock` has errors or cannot be read, as `folio build` refuses
     /// the project then.
@@ -1463,6 +1517,12 @@ impl Engine {
         let files: Arc<dyn Files + Send + Sync> = Arc::new(world.snapshot());
         let tx = self.tx.clone();
         let current = self.current.clone();
+        // What the check of this revision showed, which the diagnostics of
+        // the builds not written need not show again.
+        let shown = match &self.checked {
+            (checked, diagnostics) if *checked == revision => diagnostics.clone(),
+            _ => Arc::default(),
+        };
         let _ = thread::Builder::new()
             .name("folio-preview-write".into())
             .spawn(move || {
@@ -1480,7 +1540,7 @@ impl Engine {
                 {
                     return;
                 }
-                let outputs = outputs
+                let outputs: Vec<_> = outputs
                     .into_iter()
                     .map(|o| {
                         let path = manifest
@@ -1489,14 +1549,38 @@ impl Engine {
                         (o, path)
                     })
                     .collect();
+                let unshown = unshown(&outputs, &shown);
                 hook(&Outputs {
                     revision,
                     outputs,
-                    files,
+                    unshown: unshown.clone(),
+                    files: files.clone(),
                 });
-                let _ = tx.send(Input::Written(revision));
+                let _ = tx.send(Input::Written(Box::new(Written {
+                    revision,
+                    unshown,
+                    files,
+                })));
             });
     }
+}
+
+/// The diagnostics of the builds with errors, which are not written, that
+/// `shown` does not hold, each once, in the order of the builds.
+fn unshown(outputs: &[(folio::Output, Option<String>)], shown: &[Diagnostic]) -> Vec<Diagnostic> {
+    let mut unshown: Vec<Diagnostic> = Vec::new();
+    let failed = outputs
+        .iter()
+        .filter_map(|(output, _)| output.result.as_ref().ok())
+        .filter(|compiled| compiled.has_errors());
+    for compiled in failed {
+        for diagnostic in &compiled.diagnostics {
+            if !shown.contains(diagnostic) && !unshown.contains(diagnostic) {
+                unshown.push(diagnostic.clone());
+            }
+        }
+    }
+    unshown
 }
 
 /// A build the preview shows: a variant, a version of a shuffled paper

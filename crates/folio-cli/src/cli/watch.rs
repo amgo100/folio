@@ -5,7 +5,9 @@
 //! output, and the diagnostics of each revision to standard error when
 //! they differ from the last ones shown. Once the project has been
 //! unchanged for a second, it writes the outputs of every build without
-//! errors, as `folio build` does.
+//! errors, as `folio build` does; of those it does not write, it prints
+//! first the diagnostics the preview did not show, such as another
+//! variant's or the leak check's, and counts them.
 //!
 //! When the project pins another compiler version, `folio` hands the
 //! command to it before this runs (SPEC §2.4, `toolchain::dispatch`), so
@@ -93,7 +95,10 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     let mut options = Options::new(&root)
         .port(args.port)
         .today(args.today)
-        .on_event(move |event| updated(event, &shown, color))
+        .on_event({
+            let shown = shown.clone();
+            move |event| updated(event, &shown, color)
+        })
         .on_outputs({
             let root = root.clone();
             move |outputs| {
@@ -106,6 +111,7 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
                 if !current && pin_changed(&root, pin.as_ref(), color) {
                     *stopped = true;
                 } else {
+                    unwritten(outputs, &shown, color);
                     write_outputs(&root, outputs, color);
                 }
             }
@@ -197,9 +203,13 @@ fn pin_changed(root: &Path, started: Option<&Version>, color: bool) -> bool {
     true
 }
 
-/// What the terminal last showed of a revision: its diagnostics and
-/// banner.
-type Shown = (Vec<Diagnostic>, Option<String>);
+/// What the terminal last showed of a revision.
+struct Shown {
+    revision: u64,
+    pages: usize,
+    diagnostics: Vec<Diagnostic>,
+    banner: Option<String>,
+}
 
 /// Prints a revision's diagnostics and banner when they differ from the
 /// last shown.
@@ -208,23 +218,51 @@ fn updated(event: &Event, shown: &Mutex<Option<Shown>>, color: bool) {
         return;
     };
     let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
-    if shown
+    let same = shown
         .as_ref()
-        .is_some_and(|(d, b)| *d == update.diagnostics && *b == update.banner)
-    {
+        .is_some_and(|s| s.diagnostics == update.diagnostics && s.banner == update.banner);
+    if !same {
+        print(&*update.files, &update.diagnostics, color);
+        summary(update.pages, &update.diagnostics, update.banner.as_deref());
+    }
+    *shown = Some(Shown {
+        revision: update.revision,
+        pages: update.pages,
+        diagnostics: update.diagnostics.clone(),
+        banner: update.banner.clone(),
+    });
+}
+
+/// Prints the diagnostics of the builds that are not written which the
+/// preview did not show ([`Outputs::unshown`]), and the summary line with
+/// them counted, before the outputs are written. The preview then sends
+/// them in an update of the same revision, which this has shown already.
+/// Nothing is printed when the terminal shows another revision.
+fn unwritten(outputs: &Outputs, shown: &Mutex<Option<Shown>>, color: bool) {
+    if outputs.unshown.is_empty() {
         return;
     }
-    print(&*update.files, &update.diagnostics, color);
-    let errors = update.diagnostics.iter().filter(|d| d.is_error()).count();
-    let warnings = update.diagnostics.len() - errors;
-    match &update.banner {
+    let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(shown) = shown
+        .as_mut()
+        .filter(|shown| shown.revision == outputs.revision)
+    else {
+        return;
+    };
+    print(&*outputs.files, &outputs.unshown, color);
+    shown.diagnostics.extend(outputs.unshown.iter().cloned());
+    summary(shown.pages, &shown.diagnostics, shown.banner.as_deref());
+}
+
+/// Prints the line that sums up a revision: its banner, or how many pages,
+/// errors and warnings it has.
+fn summary(pages: usize, diagnostics: &[Diagnostic], banner: Option<&str>) {
+    let errors = diagnostics.iter().filter(|d| d.is_error()).count();
+    let warnings = diagnostics.len() - errors;
+    match banner {
         Some(banner) => errln!("{banner}"),
-        None => errln!(
-            "{} page(s), {errors} error(s), {warnings} warning(s)",
-            update.pages
-        ),
+        None => errln!("{pages} page(s), {errors} error(s), {warnings} warning(s)"),
     }
-    *shown = Some((update.diagnostics.clone(), update.banner.clone()));
 }
 
 /// The name of a build in messages, as `folio build` names it.
@@ -253,8 +291,8 @@ fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
         match write(root, path.as_deref(), compiled, &read) {
             Ok(Written::File(path)) => errln!("wrote {path}"),
             // Said as `folio build` says it: the build's errors are shown
-            // with the preview's diagnostics, or, for another variant,
-            // with `folio check`.
+            // with the preview's diagnostics, or printed just before
+            // (`unwritten`).
             Ok(Written::Skipped(path)) => {
                 errln!(
                     "did not write {path}: the build of {} has errors",
