@@ -1018,66 +1018,70 @@ mod tests {
     fn a_formula_whose_element_is_a_space_is_caught() {
         // #564: the exam keeps the formula's element as answer space, so
         // the instance is shown, but its formula is not.
-        let mut world = World::new(MANIFEST).unwrap();
-        world
-            .set_source(
-                "paper.fsty",
-                "math { display: answer-space; }
-                 @variant markscheme { math { display: auto; } }
-",
-            )
-            .unwrap();
-        world
-            .set_source("main.fol", "Before.\n\n$ a = 42 $\n\nAfter.\n")
-            .unwrap();
-        let db = world.db();
-        let exam = Build::new(
-            db,
-            world.project(),
-            Target::Pdf,
-            Some(Name::new("exam").unwrap()),
-        );
-        let markscheme = Build::new(
-            db,
-            world.project(),
-            Target::Pdf,
-            Some(Name::new("markscheme").unwrap()),
-        );
-        let hidden = Hidden::of(db, exam).unwrap();
-        let math = named(selected_root(db, exam).unwrap(), "math").unwrap();
-        assert!(!hidden.locations.contains(&math));
-        assert!(hidden.emptied.contains(&math));
-        // What the exam writes names nothing hidden.
-        let input = pdf_input(db, exam).clone().unwrap();
-        assert_eq!(
-            by_provenance(db, exam, &hidden, &input),
-            Vec::<EcoString>::new()
-        );
-        // The mark scheme's page, which draws the formula, in the exam.
-        let fonts = FontTable(fonts(db, world.project()));
-        let theirs = pages(db, markscheme).as_ref().unwrap();
-        let ours = pages(db, exam).as_ref().unwrap();
-        let mut document = input.document(ours, &fonts);
-        document.pages[0] = &theirs.pages[0].fragment;
-        let mut found = Found::new(Some("exam"));
-        provenance(&hidden, &document, &mut found);
-        let messages: Vec<&str> = found
-            .diagnostics
-            .iter()
-            .map(|d| d.message.as_str())
-            .collect();
-        assert_eq!(messages.len(), 1, "{messages:?}");
-        assert!(messages[0].contains("the text of a page"), "{messages:?}");
-        // Its alternate description.
-        let mut input = input;
-        let mut tag = Tag::new(Role::Formula, math);
-        tag.text = Some("a equals 42".into());
-        input.structure.children.push(tag);
-        let found = by_provenance(db, exam, &hidden, &input);
-        assert_eq!(found.len(), 1, "{found:?}");
-        assert!(found[0].contains("an alternate description"), "{found:?}");
+        // Native math, and LaTeX math, whose nodes name its body.
+        let mut last = None;
+        for formula in ["$ a = 42 $", "$:tex a = 42 $"] {
+            let mut world = World::new(MANIFEST).unwrap();
+            world
+                .set_source(
+                    "paper.fsty",
+                    "math { display: answer-space; }\n\
+                     @variant markscheme { math { display: auto; } }\n",
+                )
+                .unwrap();
+            world
+                .set_source("main.fol", &format!("Before.\n\n{formula}\n\nAfter.\n"))
+                .unwrap();
+            let db = world.db();
+            let exam = Build::new(
+                db,
+                world.project(),
+                Target::Pdf,
+                Some(Name::new("exam").unwrap()),
+            );
+            let markscheme = Build::new(
+                db,
+                world.project(),
+                Target::Pdf,
+                Some(Name::new("markscheme").unwrap()),
+            );
+            let hidden = Hidden::of(db, exam).unwrap();
+            let math = named(selected_root(db, exam).unwrap(), "math").unwrap();
+            assert!(!hidden.locations.contains(&math));
+            assert!(hidden.emptied.contains(&math));
+            // What the exam writes names nothing hidden.
+            let input = pdf_input(db, exam).clone().unwrap();
+            assert_eq!(
+                by_provenance(db, exam, &hidden, &input),
+                Vec::<EcoString>::new()
+            );
+            // The mark scheme's page, which draws the formula, in the exam.
+            let fonts = FontTable(fonts(db, world.project()));
+            let theirs = pages(db, markscheme).as_ref().unwrap();
+            let ours = pages(db, exam).as_ref().unwrap();
+            let mut document = input.document(ours, &fonts);
+            document.pages[0] = &theirs.pages[0].fragment;
+            let mut found = Found::new(Some("exam"));
+            provenance(&hidden, &document, &mut found);
+            let messages: Vec<&str> = found
+                .diagnostics
+                .iter()
+                .map(|d| d.message.as_str())
+                .collect();
+            assert_eq!(messages.len(), 1, "{messages:?}");
+            assert!(messages[0].contains("the text of a page"), "{messages:?}");
+            // Its alternate description.
+            let mut input = input;
+            let mut tag = Tag::new(Role::Formula, math);
+            tag.text = Some("a equals 42".into());
+            input.structure.children.push(tag);
+            let found = by_provenance(db, exam, &hidden, &input);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].contains("an alternate description"), "{found:?}");
+            last = Some(world);
+        }
         // A placeholder's text, which comes from no node, is no leak.
-        let mut world = world;
+        let mut world = last.unwrap();
         world
             .set_source(
                 "paper.fsty",
@@ -1092,6 +1096,39 @@ mod tests {
             Target::Pdf,
             Some(Name::new("exam").unwrap()),
         );
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
+    #[test]
+    fn placeholder_code_and_links_are_no_leak() {
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "raw, link { display: placeholder(\"[left out]\"); }\n\
+                 @variant markscheme { raw, link { display: auto; } }\n",
+            )
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "Before https://example.org today.\n\n\
+                 ```\nlet x = 42;\n```\n\nAfter.\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let root = selected_root(db, exam).unwrap();
+        for name in ["raw", "link"] {
+            let at = named(root, name).unwrap_or_else(|| panic!("no {name}"));
+            assert!(hidden.emptied.contains(&at), "{name}");
+        }
         assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
     }
 

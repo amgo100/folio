@@ -1842,8 +1842,8 @@ impl Builder<'_> {
     /// (SPEC §6.3), which holds nothing, or `boxed` for any other block;
     /// and for a space, the blank leaves it holds (a hidden block's, or
     /// the slices of breakable answer space), or `None` for any other
-    /// block. The content is
-    /// measured in a discarded layout at the block's width.
+    /// block. The content is measured in a discarded layout at the block's
+    /// width.
     ///
     /// A hidden block draws nothing: no padding, border, background or
     /// ruled lines. Its spaces are those that would collapse through the
