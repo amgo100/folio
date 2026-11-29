@@ -141,7 +141,10 @@ fn write_plain(content: &Content, out: &mut String) {
                     && let Some(Value::Math(formula)) = element.field("tree")
                 {
                     let repr = formula.repr();
-                    match repr.strip_prefix("[qty(").and_then(|r| r.strip_suffix(")]")) {
+                    match repr
+                        .strip_prefix("[qty(")
+                        .and_then(|r| r.strip_suffix(")]"))
+                    {
                         Some(number) => out.push_str(number),
                         None => out.push_str(&repr),
                     }
@@ -211,10 +214,7 @@ fn expressions() {
         text("#type(1) #type(\"a\") #type(none) #repr((1,)) #repr((a: 1))"),
         "int str none (1,) (a: 1)"
     );
-    assert_eq!(
-        text("#str(12) #int(\"7\") #float(3) #int(2.9)"),
-        "12 7 3 2"
-    );
+    assert_eq!(text("#str(12) #int(\"7\") #float(3) #int(2.9)"), "12 7 3 2");
     assert_eq!(
         text("#rgb(\"1f5fa8\") #rgb(255, 0, 0)"),
         "rgb(\"1f5fa8\") rgb(\"ff0000\")"
