@@ -1,0 +1,1 @@
+#figure(override: (font-weight: "bold", font-style: "italic", border: (1pt, "solid", tok.warn)))[A ball.]

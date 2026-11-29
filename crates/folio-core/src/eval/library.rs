@@ -469,6 +469,7 @@ fn range(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     let mut out = Array::new();
     let mut x = start;
     while (step > 0 && x < end) || (step < 0 && x > end) {
+        vm.tick();
         out.push(Value::Int(x));
         match x.checked_add(step) {
             Some(next) => x = next,
@@ -511,10 +512,33 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
                 return Ok(Value::Array(items));
             };
             vm.alloc(2 * ITEM * items.len() as u64, span)?;
-            let order = permutation(seed.as_bytes(), items.len());
             let slice = items.as_slice();
+            let recorded = slice
+                .iter()
+                .map(|item| {
+                    vm.tick();
+                    // Content counts by its first element, as a block
+                    // item of a body does: the fingerprint of a loop's
+                    // items does not tell content apart.
+                    let first = match item {
+                        Value::Content(content) => first_element(content.nodes()),
+                        _ => None,
+                    };
+                    crate::variants::ShuffleItem {
+                        key: first
+                            .map_or_else(|| item_key(item), crate::variants::shuffled_element_key),
+                        span: first.map(|e| e.span),
+                    }
+                })
+                .collect();
+            record_shuffle(vm, span, recorded);
+            let order = permutation(seed.as_bytes(), items.len());
             Ok(Value::Array(
-                order.into_iter().map(|i| slice[i].clone()).collect(),
+                order
+                    .into_iter()
+                    .inspect(|_| vm.tick())
+                    .map(|i| slice[i].clone())
+                    .collect(),
             ))
         }
         Value::Content(body) => {
@@ -524,12 +548,25 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             let nodes = body.nodes();
             vm.alloc(2 * ITEM * nodes.len() as u64, span)?;
             let groups = shuffle_groups(nodes);
+            let recorded = groups
+                .iter()
+                .map(|&(start, end)| {
+                    vm.tick();
+                    let first = first_element(&nodes[start..=end]);
+                    crate::variants::ShuffleItem {
+                        key: first.map_or(0, crate::variants::shuffled_element_key),
+                        span: first.map(|e| e.span),
+                    }
+                })
+                .collect();
+            record_shuffle(vm, span, recorded);
             let order = permutation(seed.as_bytes(), groups.len());
             // The nodes between groups stay where they are; each group's
             // place takes the group the order puts there.
             let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
             let mut at = 0;
             for (&(start, end), from) in groups.iter().zip(order) {
+                vm.tick();
                 out.extend_from_slice(&nodes[at..start]);
                 let (from_start, from_end) = groups[from];
                 out.extend_from_slice(&nodes[from_start..=from_end]);
@@ -544,6 +581,28 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             a_type(v.type_name())
         ),
     }
+}
+
+/// Records the items a shuffle at `span` reorders, so that the variants of
+/// a numbering group can be checked to shuffle as many items each
+/// ([`crate::variants::check_shuffles`]): the order a seed gives depends on
+/// the number of items alone.
+fn record_shuffle(vm: &Vm<'_>, span: Span, items: Vec<crate::variants::ShuffleItem>) {
+    use salsa::Accumulator;
+    crate::variants::Shuffled(crate::variants::ShuffleRecord {
+        span,
+        origin: crate::variants::origin_key(vm.origin),
+        items,
+    })
+    .accumulate(vm.db);
+}
+
+/// The first element among `nodes`, which names a shuffled item.
+fn first_element(nodes: &[Node]) -> Option<&super::content::Element> {
+    nodes.iter().find_map(|node| match node {
+        Node::Element(e) => Some(e),
+        _ => None,
+    })
 }
 
 /// The items `#shuffle(seed: ..)[..]` reorders, as the first and last of
@@ -1915,16 +1974,26 @@ fn array_method(
         "slice" => {
             let (start, end) = slice_bounds(args, items.len(), span)?;
             vm.alloc(ITEM * (end - start) as u64, span)?;
-            Value::Array(items[start..end].iter().cloned().collect())
+            Value::Array(
+                items[start..end]
+                    .iter()
+                    .inspect(|_| vm.tick())
+                    .cloned()
+                    .collect(),
+            )
         }
         "contains" => {
             let value: Value = args.expect("value")?;
-            Value::Bool(items.iter().any(|item| ops::equal(item, &value)))
+            Value::Bool(items.iter().any(|item| {
+                vm.tick();
+                ops::equal(item, &value)
+            }))
         }
         "find" | "position" => {
             let func: Func = args.expect("function")?;
             let mut found = Value::None;
             for (i, item) in items.iter().enumerate() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? {
                     found = if name == "find" {
                         item.clone()
@@ -1940,6 +2009,7 @@ fn array_method(
             let func: Func = args.expect("function")?;
             let mut out = Array::new();
             for item in items.iter() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? {
                     vm.alloc(ITEM, span)?;
                     out.push(item.clone());
@@ -1955,6 +2025,8 @@ fn array_method(
             let mut out = Array::with_capacity(items.len());
             let outer = vm.origin;
             for (i, item) in items.iter().enumerate() {
+                // A call of a library function counts no step.
+                vm.tick();
                 vm.origin = outer.within(Frame::Iteration {
                     span,
                     index: i as u64,
@@ -1973,6 +2045,7 @@ fn array_method(
             let func: Func = args.expect("function")?;
             let outer = vm.origin;
             for (i, item) in items.iter().enumerate() {
+                vm.tick();
                 vm.origin = outer.within(Frame::Iteration {
                     span,
                     index: i as u64,
@@ -1989,6 +2062,7 @@ fn array_method(
             let want = name == "any";
             let mut result = !want;
             for item in items.iter() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? == want {
                     result = want;
                     break;
@@ -2011,18 +2085,20 @@ fn array_method(
                 ast::BinOp::Mul
             };
             for item in iter {
+                vm.tick();
                 acc = vm.apply(op, acc, item, span)?;
             }
             acc
         }
         "rev" => {
             vm.alloc(ITEM * items.len() as u64, span)?;
-            Value::Array(items.iter().rev().cloned().collect())
+            Value::Array(items.iter().rev().inspect(|_| vm.tick()).cloned().collect())
         }
         "join" => {
             let sep: Option<Value> = args.find()?;
             let mut acc = Value::None;
             for (i, item) in items.into_iter().enumerate() {
+                vm.tick();
                 if i > 0
                     && let Some(sep) = &sep
                 {
@@ -2040,6 +2116,7 @@ fn array_method(
             vm.alloc(3 * ITEM * items.len() as u64, span)?;
             let mut keyed = Vec::with_capacity(items.len());
             for item in items.iter() {
+                vm.tick();
                 let k = match &key {
                     Some(f) => call_with(vm, f, std::slice::from_ref(item), span)?,
                     None => item.clone(),
@@ -2047,7 +2124,10 @@ fn array_method(
                 keyed.push((k, item.clone()));
             }
             let mut error = None;
+            // A sort stops at a cancellation unwinding from a comparison,
+            // which leaves the items in some order.
             keyed.sort_by(|(a, _), (b, _)| {
+                vm.tick();
                 ops::compare(a, b).unwrap_or_else(|e| {
                     error.get_or_insert(e);
                     Ordering::Equal
@@ -2066,6 +2146,7 @@ fn array_method(
                     .iter()
                     .enumerate()
                     .map(|(i, v)| {
+                        vm.tick();
                         Value::Array(Array::from([
                             Value::Int(start.saturating_add(i as i64)),
                             v.clone(),
@@ -2081,7 +2162,10 @@ fn array_method(
                 items
                     .iter()
                     .zip(other.iter())
-                    .map(|(a, b)| Value::Array(Array::from([a.clone(), b.clone()])))
+                    .map(|(a, b)| {
+                        vm.tick();
+                        Value::Array(Array::from([a.clone(), b.clone()]))
+                    })
                     .collect(),
             )
         }
@@ -2101,6 +2185,7 @@ fn array_method(
 /// every item it visits, arrays too, before it goes on.
 fn flatten(vm: &mut Vm<'_>, items: &Array, out: &mut Array, span: Span) -> EvalResult<()> {
     for item in items {
+        vm.tick();
         vm.alloc(ITEM, span)?;
         match item {
             Value::Array(inner) => flatten(vm, inner, out, span)?,
