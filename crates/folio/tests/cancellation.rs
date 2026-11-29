@@ -58,6 +58,21 @@ fn document() -> String {
 /// thread for a while.
 const ATTEMPTS: usize = 5;
 
+/// How many times an edit may come after its stage is over, each time
+/// sooner, before the stage fails: a short stage may end before the
+/// editing thread runs on a loaded machine.
+const MISSES: usize = 20;
+
+/// What became of an edit made during a stage.
+#[derive(Debug)]
+enum Outcome {
+    /// The stage was over before the edit came.
+    Missed,
+    /// The edit came while the stage ran, and waited this long for it to
+    /// stop; `false` if it ran to its end instead of being cancelled.
+    Waited(Duration, bool),
+}
+
 /// A long query, timed as the work it does itself: the world is first
 /// brought through the stages it calls (`warm`), so that its edit lands in
 /// its own work, whatever those stages take, and an attempt measures from
@@ -209,10 +224,8 @@ fn took(source: &str) -> [Duration; 6] {
 
 /// Starts `stage` on a fresh world of `source` brought through the stages
 /// before it, on another thread; once its query has run for `delay`,
-/// edits the world and returns how long the edit waited for it to stop, and
-/// whether the edit cancelled it rather than finding it done or waiting for
-/// it to finish.
-fn wait(source: &str, stage: &Stage, delay: Duration) -> (Duration, bool) {
+/// edits the world and returns what became of the edit.
+fn wait(source: &str, stage: &Stage, delay: Duration) -> Outcome {
     let (started_tx, started_rx) = mpsc::channel();
     let started_tx = Mutex::new(started_tx);
     // Armed once the world has been brought up to the stage.
@@ -251,12 +264,16 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> (Duration, bool) {
         }
     };
     thread::sleep(delay.saturating_sub(started.elapsed()));
+    if worker.is_finished() {
+        worker.join().unwrap().unwrap();
+        return Outcome::Missed;
+    }
 
     let edit = Instant::now();
     // Blocks until the worker has unwound and dropped its handle.
     world.set_source("main.fol", "= Energy\n").unwrap();
     let waited = edit.elapsed();
-    (waited, worker.join().unwrap().is_err())
+    Outcome::Waited(waited, worker.join().unwrap().is_err())
 }
 
 /// An edit made in the middle of each long query of a compilation of a
@@ -264,10 +281,8 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> (Duration, bool) {
 /// few milliseconds in an optimised build, and within a small part of the
 /// query's time in any build. So does one made while the preview lays out
 /// the first pages. Each stage has [`ATTEMPTS`] tries to show it, so that
-/// a loaded machine does not fail it. What is bounded is how long the edit
-/// waits: a stage shorter than the scheduler takes to run the editing
-/// thread may be over before the edit comes, which is as good, while one
-/// that went on regardless of the edit makes it wait.
+/// a loaded machine does not fail it, and an edit that comes once the
+/// stage is over is made again sooner ([`MISSES`]).
 #[test]
 fn an_edit_stops_a_long_query_within_milliseconds() {
     let source = document();
@@ -280,28 +295,34 @@ fn an_edit_stops_a_long_query_within_milliseconds() {
         }
         let mut waits = Vec::new();
         let mut delay = took / 2;
-        for _ in 0..ATTEMPTS {
-            let (waited, cancelled) = wait(&source, stage, delay);
-            // Not cancelled: the stage ran faster than when it was timed,
-            // so the next edit comes sooner. Each run stops after its
-            // stage, so an edit never lands in a later one.
-            if !cancelled {
-                delay /= 2;
-            }
+        let mut misses = 0;
+        while waits.len() < ATTEMPTS {
+            let outcome = wait(&source, stage, delay);
             eprintln!(
-                "{}: took {took:?}, an edit in the middle waited {waited:?}{}",
-                stage.name,
-                if cancelled { "" } else { " (not cancelled)" }
+                "{}: took {took:?}, an edit after {delay:?}: {outcome:?}",
+                stage.name
             );
-            waits.push(waited);
-            if waited < bound {
-                break;
+            match outcome {
+                // The stage ran faster than when it was timed: the next
+                // edit comes sooner. Each run stops after its stage, so an
+                // edit never lands in a later one.
+                Outcome::Missed => {
+                    misses += 1;
+                    assert!(
+                        misses <= MISSES,
+                        "`{}` was over before every edit, the last {delay:?} after its start",
+                        stage.name
+                    );
+                    delay /= 2;
+                }
+                Outcome::Waited(waited, true) if waited < bound => break,
+                Outcome::Waited(waited, cancelled) => waits.push((waited, cancelled)),
             }
         }
         assert!(
-            waits.iter().any(|waited| *waited < bound),
-            "an edit in the middle of `{}`, which takes {took:?}, waited {waits:?}, \
-             never less than {bound:?}",
+            waits.len() < ATTEMPTS,
+            "an edit in the middle of `{}`, which takes {took:?}, waited \
+             {waits:?} (`false`: not cancelled), never less than {bound:?}",
             stage.name
         );
     }
