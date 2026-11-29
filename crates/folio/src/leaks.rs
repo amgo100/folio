@@ -140,6 +140,10 @@ pub(crate) struct Hidden {
     /// The nodes the variant shows: its elements and text nodes. The nodes
     /// inside a formula are never among them.
     shown_sources: HashSet<SourceRef>,
+    /// Whether the tree walked is the variant's own document tree, the
+    /// only one whose fields Select left out of the variant's (another
+    /// variant may give an element a field that this one never had).
+    own: bool,
 }
 
 /// The hidden passages already noted, which another variant's tree may
@@ -182,7 +186,9 @@ impl Hidden {
         if let Some(doc) =
             document(db, project, build.variant(db).clone(), version.clone()).as_ref()
         {
+            hidden.own = true;
             walk(&doc.root, &mut hidden);
+            hidden.own = false;
         }
         // What the other variants show.
         let manifest = project.manifest(db);
@@ -234,7 +240,8 @@ impl Hidden {
         let dropped = |field: &'static str| {
             element.field(field).is_some() && !kept.fields.contains(&(element.location, field))
         };
-        if element.location != Location::DETACHED
+        if self.own
+            && element.location != Location::DETACHED
             && replaced_field_names(element).iter().any(|&f| dropped(f))
         {
             self.emptied.insert(element.location);

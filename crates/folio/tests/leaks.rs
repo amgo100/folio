@@ -320,3 +320,21 @@ fn a_placeholder_formula_with_a_marker_is_no_leak() {
         assert_eq!(leaks(&world, "exam"), [], "{main:?}: {exam}");
     }
 }
+
+#[test]
+fn a_field_only_another_variant_gives_empties_nothing() {
+    // The mark scheme describes the image; the exam shows it undescribed.
+    let mut world = world(
+        "Before.\n\n#image(\"wave.svg\", ..if variant == \"markscheme\" \
+         { (alt: \"A wave\") } else { (:) })\n\nAfter.\n",
+    );
+    world
+        .set_file(
+            "wave.svg",
+            b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\">\
+              <rect width=\"20\" height=\"10\"/></svg>"
+                .to_vec(),
+        )
+        .unwrap();
+    assert_eq!(codes(&leaks(&world, "exam")), Vec::<&str>::new());
+}
