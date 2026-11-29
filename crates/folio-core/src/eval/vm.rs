@@ -283,7 +283,7 @@ impl<'a> Vm<'a> {
     }
 
     /// A value shown in markup: content as is, strings as text, `none` as
-    /// nothing, and anything else as its code representation, counted
+    /// nothing, numbers as `num` writes them, and anything else as its code representation, counted
     /// against the memory limit. Text of the content that records no node,
     /// such as a string joined to content with `+`, is the text of the
     /// expression that shows it.
@@ -320,11 +320,52 @@ impl<'a> Vm<'a> {
                     ops::short_repr(&other)
                 );
             }
+            Value::Int(_) | Value::Float(_) => return self.display_number(&value, span),
             other => Content::node(Node::Text {
                 text: self.repr(&other, span)?,
                 span,
             }),
         })
+    }
+
+    /// A number shown in markup: an inline formula of the number, as
+    /// `num` without options makes it, so that it is written in the
+    /// language of its text, with a true minus and the shorter of its
+    /// plain and power-of-ten forms (D-575-1, D-324-2), a float rounded to
+    /// 15 significant figures first. A float that is
+    /// not finite has no such form and keeps its code representation.
+    fn display_number(&mut self, value: &Value, span: Span) -> EvalResult<Content> {
+        if let Value::Float(f) = value
+            && !f.get().is_finite()
+        {
+            return Ok(Content::node(Node::Text {
+                text: self.repr(value, span)?,
+                span,
+            }));
+        }
+        let number = match value {
+            // A float is first rounded to 15 significant figures, as many
+            // as every float holds, so that the error of binary
+            // arithmetic does not show: `0.1 + 0.2` is `0.3`. Rust writes
+            // the digits itself, the same on every platform.
+            Value::Float(f) => {
+                // Next to the largest float, rounding up can overflow; the
+                // float is then written as it is.
+                let rounded = format!("{:.14e}", f.get())
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|r| r.is_finite())
+                    .unwrap_or(f.get());
+                folio_math::Number::from_float(rounded).expect("the float is finite")
+            }
+            _ => super::math::number_of(value, span)?,
+        };
+        let quantity = super::math::quantity(Some((number, span)), None, None, None, span)?;
+        let formula = folio_math::Formula::row(
+            folio_math::Row::new([folio_math::Node::Quantity(Arc::new(quantity))]),
+            span,
+        );
+        self.math_content(formula, false, span)
     }
 
     /// Counts what a call or import cost against the limits.
