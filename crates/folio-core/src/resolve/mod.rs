@@ -1339,9 +1339,15 @@ impl Walk<'_> {
             }
             collect(styled, &mut shown);
             // What `hidden` and `answer-space` keep is a block without its
-            // content, which the variant does not show either (SPEC §6.4).
+            // content, which the variant does not show either (SPEC §6.4),
+            // and an element whose caption they keep so has no title to
+            // list, nor the marker the caption shows.
             if let Some(selected) = crate::pipeline::select(self.db, self.build.base(self.db)) {
-                for space in selected.spaces.iter().filter(|s| s.part.is_none()) {
+                for space in selected
+                    .spaces
+                    .iter()
+                    .filter(|s| s.part.as_ref().is_none_or(|p| p.as_str() == "caption"))
+                {
                     shown.remove(&space.location);
                 }
             }
@@ -1387,7 +1393,6 @@ impl Walk<'_> {
                                 text: title,
                                 no_alt: images,
                             } = query::title(element, &reader);
-                            no_alt.extend(images);
                             let title = if *drop_stop {
                                 query::drop_stop(title)
                             } else {
@@ -1398,6 +1403,7 @@ impl Walk<'_> {
                             if marker.is_none() && title.is_empty() {
                                 return None;
                             }
+                            no_alt.extend(images);
                             Some(Entry {
                                 target: element.location,
                                 level: query::level(element),

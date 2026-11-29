@@ -163,11 +163,11 @@ pub(super) struct Title {
 
 /// The title of an entry (SPEC §4.5): its caption, or else its body, as
 /// the document shows the text. A reference shows its text, a formula its
-/// reading (as a PDF bookmark gives it), an image its `alt` text or
-/// nothing, and notes and floats are left out; every other element gives
-/// the text of its fields of content, with a space on either side of a
-/// block. A body that holds blocks gives its first block that shows
-/// text, cut at [`TITLE_LENGTH`] characters (D-572-1); a caption, and a
+/// reading (as a PDF bookmark gives it), code its text, an image its
+/// `alt` text or nothing, and notes and floats are left out; every other
+/// element gives the text of its fields of content, with a space on
+/// either side of a block. A body of several paragraphs or blocks gives
+/// its first that shows text, cut at [`TITLE_LENGTH`] characters (D-572-1); a caption, and a
 /// body of inline content such as a heading's, give all of their text.
 pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
     let caption = match element.field("caption") {
@@ -184,47 +184,58 @@ pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
         };
     };
     let nodes = body.nodes();
-    let blocky = nodes
-        .iter()
-        .any(|node| matches!(node, Node::Element(child) if is_block(child)));
-    if !blocky {
+    let splits = |node: &Node| match node {
+        Node::Parbreak(_) => true,
+        Node::Element(child) => is_block(child),
+        _ => false,
+    };
+    if !nodes.iter().any(splits) {
         return read(nodes, reader);
     }
-    // The body's runs of inline content and its blocks, in order: the
-    // first that shows text is the title.
+    // The body's paragraphs of inline content and its blocks, in order:
+    // the first that shows text is the title.
     let mut start = 0;
     let mut segments = Vec::new();
     for (i, node) in nodes.iter().enumerate() {
-        if matches!(node, Node::Element(child) if is_block(child)) {
+        if splits(node) {
             if start < i {
                 segments.push(&nodes[start..i]);
             }
-            segments.push(&nodes[i..=i]);
+            if matches!(node, Node::Element(_)) {
+                segments.push(&nodes[i..=i]);
+            }
             start = i + 1;
         }
     }
     if start < nodes.len() {
         segments.push(&nodes[start..]);
     }
+    // The images without `alt` text of the blocks passed over as well, as
+    // they show nothing because of it.
+    let mut no_alt = Vec::new();
     for segment in segments {
         let title = read(segment, reader);
+        no_alt.extend(title.no_alt);
         if !title.text.is_empty() {
             return Title {
                 text: cut(title.text, TITLE_LENGTH),
-                no_alt: title.no_alt,
+                no_alt,
             };
         }
     }
     Title {
         text: EcoString::new(),
-        no_alt: Vec::new(),
+        no_alt,
     }
 }
 
 /// Whether an element is a block of the flow, which a title sets apart by
-/// spaces. Notes and floats are not: a title leaves them out.
+/// spaces: a block element, and a display formula or code block. Notes
+/// and floats are not: a title leaves them out.
 fn is_block(element: &Element) -> bool {
     element.kind == ElementKind::Block
+        || ((builtin(element, "math") || builtin(element, "raw"))
+            && matches!(element.field("block"), Some(Value::Bool(true))))
 }
 
 /// The title that nodes show, with its white space collapsed.
@@ -243,26 +254,43 @@ fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
                         out.push_str(&text);
                         continue;
                     }
-                    if builtin(child, "math") {
-                        if let Some(Value::Math(formula)) = child.field("tree") {
-                            out.push(' ');
-                            out.push_str(&formula.reading(&reader.number));
+                    // A formula, an image and code show what they stand
+                    // for where they stand, as the text around them puts
+                    // spaces; one that Select replaced by a placeholder
+                    // has lost it, and shows its body as other elements do.
+                    let block = is_block(child);
+                    let inline = |out: &mut String, text: &str| {
+                        if block {
                             out.push(' ');
                         }
-                        continue;
+                        out.push_str(text);
+                        if block {
+                            out.push(' ');
+                        }
+                    };
+                    let has_content = child
+                        .fields
+                        .iter()
+                        .any(|(_, value)| matches!(value, Value::Content(_)));
+                    if builtin(child, "math") {
+                        if let Some(Value::Math(formula)) = child.field("tree") {
+                            inline(out, &formula.reading(&reader.number));
+                            continue;
+                        }
                     }
-                    if builtin(child, "image") {
+                    if builtin(child, "raw") {
+                        if let Some(Value::Str(text)) = child.field("text") {
+                            inline(out, text);
+                            continue;
+                        }
+                    }
+                    if builtin(child, "image") && !has_content {
                         match child.field("alt") {
-                            Some(Value::Str(alt)) if !alt.trim().is_empty() => {
-                                out.push(' ');
-                                out.push_str(alt);
-                                out.push(' ');
-                            }
+                            Some(Value::Str(alt)) if !alt.trim().is_empty() => inline(out, alt),
                             _ => no_alt.push(child.span),
                         }
                         continue;
                     }
-                    let block = is_block(child);
                     if block {
                         out.push(' ');
                     }
@@ -290,9 +318,11 @@ fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
     }
 }
 
-/// Text with each run of ASCII white space as one space, trimmed. A
-/// no-break space, such as a reference's after its word, stays.
+/// Text with each run of ASCII white space as one space, trimmed of all
+/// white space. A no-break space inside it, such as a reference's after
+/// its word, stays.
 fn collapse(text: &str) -> EcoString {
+    let text = text.trim();
     let mut out = EcoString::new();
     for word in text.split(|c: char| c.is_ascii_whitespace()) {
         if word.is_empty() {

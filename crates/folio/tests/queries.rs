@@ -486,3 +486,89 @@ fn hidden_and_answer_space_elements_have_no_entry() {
         ]
     );
 }
+
+/// A formula, code and an image's alt text stand where they are, without
+/// spaces the text does not have.
+#[test]
+fn formulas_and_code_join_the_text_around_them() {
+    let world = world(
+        false,
+        "#outline(heading)\n\n= Energy of $x$, the mass\n\n= Value ($g$)\n\n= Using `println!`\n",
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [vec![
+            "1 1.~|Energy of x, the mass",
+            "1 2.~|Value (g)",
+            "1 3.~|Using println!"
+        ]]
+    );
+}
+
+/// D-572-1: a body of paragraphs gives its first; one without blocks is
+/// cut too.
+#[test]
+fn a_body_of_paragraphs_gives_its_first() {
+    let long = "word ".repeat(30);
+    let world = world(
+        false,
+        &format!(
+            "#element question() {{ kind: block }}\n#outline(question)\n\n\
+             #question[\n  State the law.\n\n  Give its units.\n]\n\n\
+             #question[\n  {long}\n\n  More.\n]\n"
+        ),
+    );
+    let cut = format!("{}…", "word ".repeat(16).trim_end());
+    assert_eq!(
+        results(&world, "exam"),
+        [vec!["1 |State the law".to_string(), format!("1 |{cut}")]]
+    );
+}
+
+/// An image without alt text warns only where an entry lists it, and also
+/// where its block was passed over because it showed nothing.
+#[test]
+fn images_without_alt_warn_only_for_listed_entries() {
+    let png: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
+    let warnings = |text: &str| {
+        let mut world = world(false, text);
+        world.set_file("wave.png", png.to_vec()).unwrap();
+        diagnostics(&world, "exam")
+            .into_iter()
+            .filter(|(s, m)| *s == Severity::Warning && m.contains("has no `alt` text"))
+            .count()
+    };
+    // A figure without a caption or a title is not listed.
+    assert_eq!(
+        warnings("#list-of(figure)\n\n#figure[#image(\"wave.png\", width: 1em)]\n"),
+        0
+    );
+    // The image's block is passed over for the next.
+    assert_eq!(
+        warnings(
+            "#element question() { kind: block }\n#outline(question)\n\n\
+             #question[\n  #image(\"wave.png\", width: 1em)\n\n  Explain.\n]\n"
+        ),
+        1
+    );
+}
+
+/// A figure whose caption is shown as `hidden` has neither marker nor
+/// title to list.
+#[test]
+fn a_hidden_caption_gives_no_entry() {
+    let mut world = bare(&manifest(false));
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{STYLE}figure > caption {{ display: hidden; }}\n"),
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#list-of(figure)\n\n#figure(caption: [Secret])[A.]\n",
+        )
+        .unwrap();
+    assert_eq!(results(&world, "exam"), [Vec::<String>::new()]);
+}
