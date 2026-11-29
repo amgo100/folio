@@ -1,8 +1,8 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 595.28 × 841.89, 7 page(s)
-page 1 595.28 × 841.89, 35 line(s)
-  box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 21.57..649.52
-    box (0.00, 0.00) 481.89 × 652.14 main.fol:1:2 baselines 21.57..649.52
+page 1 595.28 × 841.89, 34 line(s)
+  box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 21.57..587.10
+    box (0.00, 0.00) 481.89 × 632.24 main.fol:1:2 baselines 21.57..587.10
       box (0.00, 0.00) 481.89 × 31.02 main.fol:1:2 baselines 21.57..21.57 keep penalty 10000
         text (0.00, 21.57) SourceSans3-Bold 18.00 w 128.21 16 glyph(s) "Physics: Paper 1"
       box (0.00, 49.02) 481.89 × 18.15 main.fol:9:1 baselines 11.96..11.96
@@ -30,7 +30,7 @@ page 1 595.28 × 841.89, 35 line(s)
             text (0.00, 12.14) STIXTwoText-Regular 11.00 w 7.61 2 glyph(s) "•\u{a0}"
             text (7.61, 12.14) STIXTwoText-Regular 11.00 w 161.77 36 glyph(s) "You may use a scientific calculator."
             text (169.38, 9.44) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "1"
-            box (-16.50, 569.49) 481.89 × 10.66 main.fol:15:40 baselines 8.56..8.56
+            box (-16.50, 511.12) 481.89 × 10.66 main.fol:15:40 baselines 8.56..8.56
               box (0.00, 0.00) 481.89 × 10.66 main.fol:15:49 baselines 8.56..8.56
                 text (0.00, 5.87) STIXTwoText-Regular 7.70 w 5.62 2 glyph(s) "1\u{a0}"
                 text (5.62, 8.56) STIXTwoText-Regular 8.80 w 223.88 61 glyph(s) "A calculator that can store text or formulae may not be used."
@@ -40,13 +40,13 @@ page 1 595.28 × 841.89, 35 line(s)
             text (7.61, 11.96) STIXTwoText-Regular 11.00 w 346.73 74 glyph(s) "Data and formulae that you may need are given at the end of the paper, on "
             text (354.34, 11.96) STIXTwoText-Regular 11.00 w 29.70 6 glyph(s) "page\u{a0}6"
             text (384.04, 11.96) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
-      box (0.00, 192.20) 481.89 × 459.94 main.fol:18:2 baselines 11.96..457.32
-        box (0.00, 0.00) 481.89 × 439.86 main.fol:18:2 baselines 11.96..394.72
-          box (0.00, 0.00) 481.89 × 439.86 main.fol:18:2 baselines 11.96..394.72
-            box (0.00, 0.00) 481.89 × 439.86 main.fol:18:2 baselines 11.96..394.72
-              box (0.00, 0.00) 22.68 × 439.86 main.fol:18:2 baselines 11.96..11.96
+      box (0.00, 192.20) 481.89 × 440.04 main.fol:18:2 baselines 11.96..394.90
+        box (0.00, 0.00) 481.89 × 440.04 main.fol:18:2 baselines 11.96..394.90
+          box (0.00, 0.00) 481.89 × 440.04 main.fol:18:2 baselines 11.96..394.90
+            box (0.00, 0.00) 481.89 × 440.04 main.fol:18:2 baselines 11.96..394.90
+              box (0.00, 0.00) 22.68 × 440.04 main.fol:18:2 baselines 11.96..11.96
                 text (0.00, 11.96) STIXTwoText-Bold 11.00 w 5.45 1 glyph(s) "1"
-              box (22.68, 0.00) 459.21 × 439.86 main.fol:18:2 baselines 12.46..394.72
+              box (22.68, 0.00) 459.21 × 440.04 main.fol:18:2 baselines 12.46..394.90
                 box (0.00, 0.00) 459.21 × 37.34 main.fol:19:3 baselines 12.46..31.14
                   text (0.00, 12.46) STIXTwoText-Regular 11.00 w 321.76 74 glyph(s) "A cyclist rides along a straight, level road. She passes a marker post at "
                   box (321.76, 3.57) 40.76 × 9.00 main.fol:19:78
@@ -56,28 +56,31 @@ page 1 595.28 × 841.89, 35 line(s)
                     text (30.97, 4.92) STIXTwoMath-Regular 7.70 w 5.54 1 glyph(s) "−"
                     text (36.51, 4.92) STIXTwoMath-Regular 7.70 w 3.81 1 glyph(s) "1"
                   text (362.53, 12.46) STIXTwoText-Regular 11.00 w 96.69 21 glyph(s) " and then accelerates"
-                  text (0.00, 31.14) STIXTwoText-Regular 11.00 w 60.66 13 glyph(s) "uniformly at "
-                  box (60.66, 22.22) 46.21 × 9.05 main.fol:19:132
+                  text (0.00, 31.14) STIXTwoText-Regular 11.00 w 46.75 9 glyph(s) "uniformly"
+                  text (46.75, 28.45) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "2"
+                  text (50.56, 31.14) STIXTwoText-Regular 11.00 w 13.91 4 glyph(s) " at "
+                  box (64.48, 22.22) 46.21 × 9.05 main.fol:19:205
                     text (0.00, 8.92) STIXTwoMath-Regular 11.00 w 19.03 4 glyph(s) "0.80"
                     text (20.86, 8.92) STIXTwoMath-Regular 11.00 w 9.37 1 glyph(s) "m"
                     text (32.07, 8.92) STIXTwoMath-Regular 11.00 w 4.35 1 glyph(s) "s"
                     text (36.41, 4.96) STIXTwoMath-Regular 7.70 w 5.54 1 glyph(s) "−"
                     text (41.96, 4.96) STIXTwoMath-Regular 7.70 w 3.81 1 glyph(s) "2"
-                  text (106.87, 31.14) STIXTwoText-Regular 11.00 w 18.38 5 glyph(s) " for "
-                  box (125.26, 24.04) 19.76 × 7.24 main.fol:19:159
+                  text (110.69, 31.14) STIXTwoText-Regular 11.00 w 18.38 5 glyph(s) " for "
+                  box (129.07, 24.04) 19.76 × 7.24 main.fol:19:232
                     text (0.00, 7.11) STIXTwoMath-Regular 11.00 w 13.59 3 glyph(s) "6.0"
                     text (15.42, 7.11) STIXTwoMath-Regular 11.00 w 4.35 1 glyph(s) "s"
-                  text (145.02, 31.14) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
-                box (0.00, 42.84) 459.21 × 75.75 main.fol:21:4 baselines 11.96..11.96
-                  box (0.00, 0.00) 459.21 × 75.75 main.fol:21:4 baselines 11.96..11.96
-                    box (0.00, 0.00) 459.21 × 75.75 main.fol:21:4 baselines 11.96..11.96
-                      box (0.00, 0.00) 459.21 × 75.75 main.fol:21:4 baselines 11.96..11.96
-                        box (0.00, 0.00) 25.51 × 75.75 main.fol:21:4 baselines 11.96..11.96
+                  text (148.83, 31.14) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
+                box (0.00, 42.84) 459.21 × 75.93 main.fol:21:4 baselines 11.96..11.96
+                  box (0.00, 0.00) 459.21 × 75.93 main.fol:21:4 baselines 11.96..11.96
+                    box (0.00, 0.00) 459.21 × 75.93 main.fol:21:4 baselines 11.96..11.96
+                      box (0.00, 0.00) 459.21 × 75.93 main.fol:21:4 baselines 11.96..11.96
+                        box (0.00, 0.00) 25.51 × 75.93 main.fol:21:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.83 3 glyph(s) "(a)"
-                        box (25.51, 0.00) 420.62 × 75.75 main.fol:21:4 baselines 11.96..64.66
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:22:5 baselines 11.96..11.96
-                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 231.07 51 glyph(s) "Calculate her speed at the end of the acceleration."
-                          box (0.00, 23.65) 420.62 × 52.10 main.fol:23:6 baselines 22.36..41.01
+                        box (25.51, 0.00) 420.62 × 75.93 main.fol:21:4 baselines 12.14..64.84
+                          box (0.00, 0.00) 420.62 × 18.33 main.fol:22:5 baselines 12.14..12.14
+                            text (0.00, 12.14) STIXTwoText-Regular 11.00 w 231.07 51 glyph(s) "Calculate her speed at the end of the acceleration."
+                            text (231.07, 9.44) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "3"
+                          box (0.00, 23.83) 420.62 × 52.10 main.fol:23:6 baselines 22.36..41.01
                             box (0.00, 0.00) 420.62 × 52.10 main.fol:23:6 baselines 22.36..41.01
                               shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:23:6
                               shape (0.00, 0.00) M(0.00, 51.85) L(420.62, 51.85) stroke #000000ff 0.50 Butt Miter main.fol:23:6
@@ -115,10 +118,11 @@ page 1 595.28 × 841.89, 35 line(s)
                                   text (36.51, 4.92) STIXTwoMath-Regular 7.70 w 3.81 1 glyph(s) "1"
                                 text (60.50, 30.61) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (63.09, 30.61) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 75.75 main.fol:21:4 baselines 11.96..11.96
+                                text (74.43, 27.91) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "4"
+                        box (446.13, 0.00) 13.08 × 75.93 main.fol:21:4 baselines 11.96..11.96
                           box (0.00, 0.00) 13.08 × 18.15 main.fol:21:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
-                box (0.00, 124.08) 459.21 × 130.63 main.fol:28:4 baselines 11.96..11.96
+                box (0.00, 124.26) 459.21 × 130.63 main.fol:28:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 130.63 main.fol:28:4 baselines 11.96..11.96
                     box (0.00, 0.00) 459.21 × 130.63 main.fol:28:4 baselines 11.96..11.96
                       box (0.00, 0.00) 459.21 × 130.63 main.fol:28:4 baselines 11.96..11.96
@@ -205,7 +209,7 @@ page 1 595.28 × 841.89, 35 line(s)
                         box (446.13, 0.00) 13.08 × 130.63 main.fol:28:4 baselines 11.96..11.96
                           box (0.00, 0.00) 13.08 × 18.15 main.fol:28:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
-                box (0.00, 260.21) 459.21 × 179.65 main.fol:36:4 baselines 11.96..134.51
+                box (0.00, 260.39) 459.21 × 179.65 main.fol:36:4 baselines 11.96..134.51
                   box (0.00, 0.00) 459.21 × 179.65 main.fol:36:4 baselines 11.96..134.51
                     box (0.00, 0.00) 459.21 × 179.65 main.fol:36:4 baselines 11.96..134.51
                       box (0.00, 0.00) 459.21 × 179.65 main.fol:36:4 baselines 11.96..134.51
@@ -285,13 +289,33 @@ page 1 595.28 × 841.89, 35 line(s)
                                   box (420.62, 0.00) 13.08 × 57.10 main.fol:45:6 baselines 11.96..11.96
                                     box (0.00, 0.00) 13.08 × 18.15 main.fol:45:6 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[1]"
-        box (0.00, 445.36) 481.89 × 14.58 main.fol:18:2 baselines 11.96..11.96
-          text (325.72, 11.96) STIXTwoText-Bold 11.00 w 156.17 31 glyph(s) "(Total for Question 1: 6 marks)"
-    shape (0.00, 703.51) M(0.00, 0.00) L(160.63, 0.00) stroke #000000ff 0.50 Butt Miter
-page 2 595.28 × 841.89, 29 line(s)
-  box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 11.96..486.57
-    box (0.00, 0.00) 481.89 × 489.19 main.fol:1:2 baselines 11.96..486.57
-      box (0.00, 0.00) 481.89 × 421.81 main.fol:54:2 baselines 11.96..415.62
+              box (0.00, 475.39) 481.89 × 10.66 main.fol:19:128 baselines 8.56..8.56
+                box (0.00, 0.00) 481.89 × 10.66 main.fol:19:137 baselines 8.56..8.56
+                  text (0.00, 5.87) STIXTwoText-Regular 7.70 w 5.62 2 glyph(s) "2\u{a0}"
+                  text (5.62, 8.56) STIXTwoText-Regular 8.80 w 228.69 62 glyph(s) "Her acceleration is the same in size and direction throughout."
+              box (0.00, 494.85) 481.89 × 10.66 main.fol:22:57 baselines 8.56..8.56
+                box (0.00, 0.00) 481.89 × 10.66 main.fol:22:66 baselines 8.56..8.56
+                  text (0.00, 5.87) STIXTwoText-Regular 7.70 w 5.62 2 glyph(s) "3\u{a0}"
+                  text (5.62, 8.56) STIXTwoText-Regular 8.80 w 160.95 44 glyph(s) "Give your answer to two significant figures."
+              box (0.00, 514.31) 481.89 × 10.66 main.fol:25:44 baselines 8.56..8.56
+                box (0.00, 0.00) 481.89 × 10.66 main.fol:25:53 baselines 8.56..8.56
+                  text (0.00, 5.87) STIXTwoText-Regular 7.70 w 5.62 2 glyph(s) "4\u{a0}"
+                  text (5.62, 8.56) STIXTwoText-Regular 8.80 w 27.73 7 glyph(s) "Accept "
+                  box (33.35, 1.46) 26.10 × 7.22 main.fol:25:61
+                    text (0.00, 7.11) STIXTwoMath-Regular 8.80 w 4.36 1 glyph(s) "9"
+                    text (5.82, 7.11) STIXTwoMath-Regular 8.80 w 7.50 1 glyph(s) "m"
+                    text (14.79, 7.11) STIXTwoMath-Regular 8.80 w 3.48 1 glyph(s) "s"
+                    text (18.27, 3.94) STIXTwoMath-Regular 6.16 w 4.44 1 glyph(s) "−"
+                    text (22.70, 3.94) STIXTwoMath-Regular 6.16 w 3.05 1 glyph(s) "1"
+                  text (59.46, 8.56) STIXTwoText-Regular 8.80 w 83.11 22 glyph(s) " from correct working."
+    shape (0.00, 645.13) M(0.00, 0.00) L(160.63, 0.00) stroke #000000ff 0.50 Butt Miter
+page 2 595.28 × 841.89, 30 line(s)
+  box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 8.38..517.65
+    box (0.00, 0.00) 481.89 × 520.26 main.fol:1:2 baselines 8.38..517.65
+      box (0.00, 0.00) 481.89 × 14.57 main.fol:18:2 baselines 8.38..8.38
+        box (0.00, 0.00) 481.89 × 14.57 main.fol:18:2 baselines 8.38..8.38
+          text (325.72, 8.38) STIXTwoText-Bold 11.00 w 156.17 31 glyph(s) "(Total for Question 1: 6 marks)"
+      box (0.00, 31.07) 481.89 × 421.81 main.fol:54:2 baselines 11.96..415.62
         box (0.00, 0.00) 481.89 × 398.16 main.fol:54:2 baselines 11.96..334.87
           box (0.00, 0.00) 481.89 × 398.16 main.fol:54:2 baselines 11.96..334.87
             box (0.00, 0.00) 481.89 × 398.16 main.fol:54:2 baselines 11.96..334.87
@@ -341,7 +365,7 @@ page 2 595.28 × 841.89, 29 line(s)
                                   text (29.46, 7.68) STIXTwoMath-Regular 11.00 w 10.89 2 glyph(s) "35"
                                   text (40.35, 7.68) STIXTwoMath-Regular 11.00 w 4.50 1 glyph(s) "°"
                                   text (47.91, 7.68) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
-                                box (114.56, 3.57) 46.21 × 9.00 main.fol:60:19
+                                box (114.56, 3.58) 46.21 × 9.00 main.fol:60:19
                                   text (0.00, 8.88) STIXTwoMath-Regular 11.00 w 19.03 4 glyph(s) "14.7"
                                   text (20.86, 8.88) STIXTwoMath-Regular 11.00 w 9.37 1 glyph(s) "m"
                                   text (32.07, 8.88) STIXTwoMath-Regular 11.00 w 4.35 1 glyph(s) "s"
@@ -490,10 +514,10 @@ page 2 595.28 × 841.89, 29 line(s)
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
         box (0.00, 403.66) 481.89 × 18.15 main.fol:54:2 baselines 11.96..11.96
           text (325.72, 11.96) STIXTwoText-Bold 11.00 w 156.17 31 glyph(s) "(Total for Question 2: 8 marks)"
-      box (0.00, 438.31) 481.89 × 50.87 main.fol:86:2 baselines 11.96..48.26
-        box (0.00, 0.00) 481.89 × 50.87 main.fol:86:2 baselines 11.96..48.26
-          box (0.00, 0.00) 481.89 × 50.87 main.fol:86:2 baselines 11.96..48.26
-            box (0.00, 0.00) 481.89 × 50.87 main.fol:86:2 baselines 11.96..48.26
+      box (0.00, 469.39) 481.89 × 50.88 main.fol:86:2 baselines 11.96..48.26
+        box (0.00, 0.00) 481.89 × 50.88 main.fol:86:2 baselines 11.96..48.26
+          box (0.00, 0.00) 481.89 × 50.88 main.fol:86:2 baselines 11.96..48.26
+            box (0.00, 0.00) 481.89 × 50.88 main.fol:86:2 baselines 11.96..48.26
               box (0.00, 0.00) 22.68 × 50.88 main.fol:86:2 baselines 11.96..11.96
                 text (0.00, 11.96) STIXTwoText-Bold 11.00 w 5.45 1 glyph(s) "3"
               box (22.68, 0.00) 459.21 × 50.88 main.fol:86:2 baselines 11.96..48.26
@@ -1638,10 +1662,10 @@ page 6 595.28 × 841.89, 35 line(s)
             text (48.27, 4.97) STIXTwoMath-Regular 7.70 w 7.62 2 glyph(s) "19"
             text (58.17, 8.93) STIXTwoMath-Regular 11.00 w 7.37 1 glyph(s) "C"
           text (458.16, 12.51) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
-          text (460.86, 9.81) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "2"
+          text (460.86, 9.81) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "5"
           box (0.00, 53.64) 481.89 × 10.66 main.fol:251:123 baselines 8.56..8.56
             box (0.00, 0.00) 481.89 × 10.66 main.fol:251:132 baselines 8.56..8.56
-              text (0.00, 5.87) STIXTwoText-Regular 7.70 w 5.62 2 glyph(s) "2\u{a0}"
+              text (0.00, 5.87) STIXTwoText-Regular 7.70 w 5.62 2 glyph(s) "5\u{a0}"
               text (5.62, 8.56) STIXTwoText-Regular 8.80 w 344.32 96 glyph(s) "Values are given to three significant figures, which is enough for every question in this paper."
         box (0.00, 54.59) 481.89 × 14.57 main.fol:253:1 baselines 11.96..11.96
           text (0.00, 11.96) STIXTwoText-Bold 11.00 w 155.43 28 glyph(s) "Uniformly accelerated motion"

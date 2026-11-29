@@ -16,13 +16,13 @@ Answer *all* questions. The marks for each part are shown in brackets.
 - Data and formulae that you may need are given at the end of the paper, on #ref(<sec:data>, form: "page").
 
 #question(marks: 6)[
-  A cyclist rides along a straight, level road. She passes a marker post at #qty(4.0, "m s^-1") and then accelerates uniformly at #qty("0.80", "m s^-2") for #qty(6.0, "s").
+  A cyclist rides along a straight, level road. She passes a marker post at #qty(4.0, "m s^-1") and then accelerates uniformly#footnote[Her acceleration is the same in size and direction throughout.] at #qty("0.80", "m s^-2") for #qty(6.0, "s").
 
   #part(marks: 2)[
-    Calculate her speed at the end of the acceleration.
+    Calculate her speed at the end of the acceleration.#footnote[Give your answer to two significant figures.]
     #answer(lines: 3)[
       $v = u + a t = 4.0 + 0.80 times 6.0$ #mark("M1") \
-      $v = qty(8.8, "m s^-1")$ #mark("A1")
+      $v = qty(8.8, "m s^-1")$ #mark("A1")#footnote[Accept #qty(9, "m s^-1") from correct working.]
     ]
   ]
   #part(marks: 2)[
