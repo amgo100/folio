@@ -1178,9 +1178,23 @@ fn a_template_row_that_starts_a_page_is_its_own_row() {
     world.set_manifest(manifest).unwrap();
     let (pdf, diagnostics) = build(&world);
     assert!(diagnostics.is_empty(), "{diagnostics:#?}");
-    if let Some(dir) = std::env::var_os("FOLIO_PDF_OUT") {
-        fs::write(Path::new(&dir).join("pairs.pdf"), &pdf).unwrap();
-    }
+    // Some grid's second row starts a page that its first row does not.
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let texts: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| {
+            let mut text = String::new();
+            runs(&page.fragment, &mut text);
+            text
+        })
+        .collect();
+    assert!(
+        texts
+            .windows(2)
+            .any(|w| w[0].ends_with('b') && w[1].starts_with("The string")),
+        "{texts:#?}"
+    );
     let tree = structure_tree(&pdf);
     let pair = "  Div\n    Table\n      TR\n        TD\n        TD\n      TR\n        TD\n          P\n        TD\n";
     assert_eq!(tree.matches(pair).count(), 30, "{tree}");
