@@ -806,7 +806,8 @@ impl Flow {
     /// hold the lines and line slots of each paragraph of `text` in a body
     /// `width` wide, its objects without sizes; `caches` memoise the
     /// hyphens they need and share what earlier flows built. `height` is
-    /// the body's height, which bounds `min-height`. `sizes` gives objects
+    /// the body's height, which bounds `min-height` with the padding and
+    /// borders around it ([`Builder::room`]). `sizes` gives objects
     /// sizes, and paragraphs with sized objects are broken again.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
