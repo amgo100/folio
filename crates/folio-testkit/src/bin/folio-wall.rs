@@ -229,9 +229,16 @@ struct Watching {
 /// SPEC §15, whose preview the M1 exit check times.
 const WATCHED: &str = "acceptance";
 
-/// The edit `watch-edit` writes: a quantity in a question on the second
-/// page, under the figure of the sledge.
+/// The variant of [`WATCHED`] that `watch-edit` previews: the question
+/// paper, with its answer space.
+const WATCHED_VARIANT: &str = "exam";
+
+/// The edit `watch-edit` writes: a quantity in a part of question 3 on the
+/// third page, under the figure of the sledge.
 const WATCH_EDIT: (&str, &str) = ("sledge moves #qty(25,", "sledge moves #qty(26,");
+
+/// The page, counted from 0, that [`WATCH_EDIT`] changes.
+const WATCH_EDIT_PAGE: usize = 2;
 
 /// Copies a directory into another, recursively.
 fn copy_dir(from: &Path, to: &Path) {
@@ -254,6 +261,7 @@ fn watching() -> Prepared {
     copy_dir(&corpus::dir().join(WATCHED), dir.path());
     let (tx, rx) = std::sync::mpsc::channel();
     let options = folio_preview::Options::new(dir.path())
+        .variant(WATCHED_VARIANT)
         .system_fonts(false)
         .on_event(move |event| {
             if let Event::Updated(update) = event {
@@ -292,6 +300,7 @@ fn painting() -> Prepared {
     let (tx, rx) = std::sync::mpsc::channel();
     let (edits, edited_revisions) = std::sync::mpsc::channel();
     let options = folio_preview::Options::new(dir.path())
+        .variant(WATCHED_VARIANT)
         .system_fonts(false)
         .on_event(move |event| match event {
             Event::Updated(_) => {
@@ -304,8 +313,8 @@ fn painting() -> Prepared {
         });
     let preview = Preview::start(options).expect("the preview starts");
     rx.recv().expect("the first revision");
-    // The question under the figure of the sledge, on the second page.
-    let (painter, _) = Painter::start(&preview.url(), 1);
+    // The part under the figure of the sledge, on the third page.
+    let (painter, _) = Painter::start(&preview.url(), WATCH_EDIT_PAGE);
     // The revisions so far are not the edit's.
     while edited_revisions.try_recv().is_ok() {}
     let file = dir.path().join("main.fol");
@@ -733,6 +742,28 @@ const WARM_FULL: Bounds = Bounds {
     gated: false,
 };
 
+/// The generated exam paper of the benchmarks, to compile in a fresh world.
+fn paper_project() -> Prepared {
+    Prepared::Project(refdoc::generate_paper(refdoc::PAPER_QUESTIONS))
+}
+
+/// Compiles a generated exam paper and its mark scheme one after the other
+/// in a fresh CI world, which runs the leak check in each compile (SPEC
+/// §6.4), as `compile_paper` of the instruction-count benchmarks does.
+fn compile_paper(prepared: Prepared) -> usize {
+    let Prepared::Project(project) = prepared else {
+        unreachable!("set up as a project")
+    };
+    let world = project.world(BuildMode::Ci);
+    let mut size = 0;
+    for variant in refdoc::PAPER_VARIANTS {
+        let variant = Name::new(variant).expect("a name");
+        let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+        size += compiled.output.map_or(0, |bytes| bytes.len());
+    }
+    size
+}
+
 fn scenarios() -> Vec<Scenario> {
     vec![
         Scenario {
@@ -818,6 +849,13 @@ fn scenarios() -> Vec<Scenario> {
             }),
             setup: reference_style_edit,
             run: recompile_after_edit,
+        },
+        Scenario {
+            name: "paper",
+            what: "the generated exam paper and its mark scheme, leak check on, in a fresh world",
+            bounds: None,
+            setup: paper_project,
+            run: compile_paper,
         },
         Scenario {
             name: "variants-one",

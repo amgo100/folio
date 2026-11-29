@@ -22,7 +22,9 @@
 //! §12.1, `folio check`): every stage before Emit and the PDF writer's
 //! check, which give a build's diagnostics without its file.
 //! `compile_variants` counts the ten-page document with three variants: the
-//! teacher's variant alone, and all three.
+//! teacher's variant alone, and all three. `compile_paper` counts the
+//! generated exam paper (`refdoc::generate_paper`) as a paper and its mark
+//! scheme in a CI world, with the leak check on.
 //!
 //! Callgrind counts only the benchmark function's thread. The benchmarks
 //! run with one `rayon` thread (`RAYON_NUM_THREADS=1`), and with one
@@ -226,6 +228,34 @@ fn compile_variants((project, variants): (Project, &[&str])) -> usize {
     black_box(size)
 }
 
+/// The generated exam paper, and its variants.
+fn paper() -> (Project, &'static [&'static str]) {
+    (
+        refdoc::generate_paper(refdoc::PAPER_QUESTIONS),
+        &refdoc::PAPER_VARIANTS,
+    )
+}
+
+// Compiles the generated exam paper and its mark scheme, a numbering
+// group, one after the other in a fresh CI world, which runs the leak
+// check in every compile (SPEC §6.4): tables, render templates, the answer
+// space measured in a discarded layout and hidden blocks, the common tree,
+// the exam component's lints and aggregate.
+#[library_benchmark]
+#[bench::exam_and_markscheme(setup = paper)]
+fn compile_paper((project, variants): (Project, &[&str])) -> usize {
+    let world = project.world(BuildMode::Ci);
+    let mut size = 0;
+    for &variant in variants {
+        let variant = Name::new(variant).expect("a name");
+        let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+        if let Some(bytes) = compiled.output {
+            size += bytes.len();
+        }
+    }
+    black_box(size)
+}
+
 /// The reference document's markup.
 fn reference_markup() -> String {
     refdoc::generate(&Spec::REFERENCE).sources["main.fol"].clone()
@@ -247,6 +277,7 @@ library_benchmark_group!(
         check_after_edit,
         restyle,
         compile_variants,
+        compile_paper,
         parse
     ]
 );
