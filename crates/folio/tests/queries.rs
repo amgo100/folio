@@ -344,3 +344,145 @@ fn entries_drop_a_final_full_stop_unless_styled_to_keep_it() {
         diagnostics(&kept, "exam")
     );
 }
+
+/// #572: a title shows its formulas as a PDF bookmark reads them, so a
+/// heading that is only a formula is listed too; the entry sets them in
+/// the list's paragraph.
+#[test]
+fn titles_show_their_formulas() {
+    let world = world(
+        false,
+        "#outline(heading)\n\n= Alpha\n\n= Energy $E = m c^2$ here\n\n= $E = m c^2$\n\n= Omega\n",
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [vec![
+            "1 1.~|Alpha",
+            "1 2.~|Energy E = m c^2 here",
+            "1 3.~|E = m c^2",
+            "1 4.~|Omega"
+        ]]
+    );
+    let text = paragraphs(&world, "exam");
+    assert_eq!(
+        &text[..4],
+        [
+            "1.~Alpha, 1",
+            "2.~Energy E = m c^2 here, 1",
+            "3.~E = m c^2, 1",
+            "4.~Omega, 1"
+        ],
+        "{text:?}"
+    );
+}
+
+/// A formula's numbers read with the list's decimal marker.
+#[test]
+fn formulas_in_titles_read_numbers_in_the_lists_language() {
+    let world = world_pl("#outline(heading)\n\n= Stała $g = 9.81$\n");
+    assert_eq!(results(&world, "exam"), [vec!["1 1.~|Stała g = 9,81"]]);
+}
+
+/// An image in a title shows its `alt` text, or nothing with a warning at
+/// the image.
+#[test]
+fn images_in_titles_show_their_alt_text() {
+    let png: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
+    let mut world = world(
+        false,
+        "#list-of(figure)\n\n\
+         #figure(caption: [Wave #image(\"wave.png\", alt: \"sine curve\", width: 1em) shape])[A.]\n\n\
+         #figure(caption: [Plain #image(\"wave.png\", width: 1em) shape])[B.]\n",
+    );
+    world.set_file("wave.png", png.to_vec()).unwrap();
+    assert_eq!(
+        results(&world, "exam"),
+        [vec![
+            "1 Figure~1: |Wave sine curve shape",
+            "1 Figure~2: |Plain shape"
+        ]]
+    );
+    let found = diagnostics(&world, "exam");
+    let warnings: Vec<_> = found
+        .iter()
+        .filter(|(s, m)| *s == Severity::Warning && m.contains("has no `alt` text"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{found:?}");
+}
+
+/// #572, D-572-1: an entry made from a body of blocks shows its first
+/// block, its own blocks set apart by spaces, and never the text of the
+/// blocks after it.
+#[test]
+fn a_body_of_blocks_gives_its_first_block() {
+    let world = world(
+        false,
+        "#element question() { kind: block }\n\
+         #element part() { kind: block }\n\
+         #element answer() { kind: block }\n\
+         #outline(question)\n\n#list-of(figure)\n\n\
+         #question[\n  State the law.\n\n  #part[Explain it.]\n\n  #part[Apply it.]\n\n  #answer[F = ma.]\n]\n\n\
+         #figure[\n  - item one\n  - item two\n\n  Second paragraph.\n]\n",
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [vec!["1 |State the law"], vec!["1 |item one item two"]]
+    );
+}
+
+/// D-572-1: a first block longer than 80 characters is cut at the last
+/// space at or before the 80th, with an ellipsis; a heading is not.
+#[test]
+fn a_long_first_block_is_cut() {
+    let long = "A ball of mass two kilograms is thrown vertically upwards from the top of a cliff that is forty metres high.";
+    let world = world(
+        false,
+        &format!(
+            "#element question() {{ kind: block }}\n#outline(question)\n\n#outline(heading)\n\n\
+             #question[\n  {long}\n\n  More.\n]\n\n= {long}\n"
+        ),
+    );
+    let results = results(&world, "exam");
+    assert_eq!(
+        results[0],
+        ["1 |A ball of mass two kilograms is thrown vertically upwards from the top of a…"]
+    );
+    assert_eq!(
+        results[1],
+        [format!("1 1.~|{}", long.trim_end_matches('.'))]
+    );
+}
+
+/// #572, SPEC §6.4: a heading shown as `hidden` or `answer-space` keeps
+/// its place on the page but has no entry, as it has no bookmark.
+#[test]
+fn hidden_and_answer_space_elements_have_no_entry() {
+    let mut world = bare(&manifest(false));
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!(
+                "{STYLE}.keep {{ display: hidden; }}\n.space {{ display: answer-space; rule-lines: 2; }}\n\
+                 @variant markscheme {{ .keep {{ display: block; }} .space {{ display: block; }} }}\n"
+            ),
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#outline(heading)\n\n#list-of(figure)\n\n= Shown\n\n#heading(class: \"keep\")[Kept]\n\n\
+             #figure(class: \"space\", caption: [Answer box])[A.]\n\n= Last\n",
+        )
+        .unwrap();
+    assert_eq!(
+        results(&world, "exam"),
+        [vec!["1 1.~|Shown", "1 3.~|Last"], vec![]]
+    );
+    assert_eq!(
+        results(&world, "markscheme"),
+        [
+            vec!["1 1.~|Shown", "1 2.~|Kept", "1 3.~|Last"],
+            vec!["1 Figure~1: |Answer box"]
+        ]
+    );
+}
