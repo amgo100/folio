@@ -1187,8 +1187,10 @@ impl Collector<'_> {
             _ => None,
         };
         // Layout lays a grid out by its location, so each grid of an
-        // instance has one of its own, made from the instance's.
-        let location = if block.kind.is_grid() {
+        // instance has one of its own, made from the instance's; so does
+        // each cell, so that PDF's structure tells the cells' boxes apart
+        // and tags each one's content in its own cell (SPEC §11.1).
+        let location = if block.kind.is_grid() || matches!(block.kind, BlockKind::Cell) {
             self.template_grids += 1;
             Location {
                 source: element.location.source,
