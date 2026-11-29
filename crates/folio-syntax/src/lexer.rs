@@ -339,8 +339,8 @@ impl Lexer<'_> {
             .min()
             .unwrap_or(0);
 
-        // Trim whitespace from the last line. Will be added as a `RawTrimmed`
-        // kind by the check for `self.s.cursor() != inner_end` below.
+        // Trim whitespace from the last line. It is added as a `RawTrimmed`
+        // kind by the final trimmed leaf below.
         if lines
             .last()
             .is_some_and(|last| last.chars().all(char::is_whitespace))
@@ -371,26 +371,19 @@ impl Lexer<'_> {
         if let Some(first_line) = lines.next() {
             if first_line.chars().all(char::is_whitespace) {
                 s.advance(first_line.len());
-                // This is the only spot we advance the scanner, but don't
-                // immediately call `push_leaf`. But the rest of the function
-                // ensures we will always add this text to a `RawTrimmed` later.
+                // This is the only spot we advance the scanner without
+                // immediately calling `push_leaf`. The rest of the function
+                // adds this text to a `RawTrimmed` later:
                 debug_assert!(!s.done());
-                // A proof by cases follows:
-                // # First case: The loop runs
-                // If the loop runs, there must be a newline following, so
-                // `cursor != inner_end`. And if the loop runs, the first thing
-                // it does is add a trimmed element.
-                // # Second case: The final if-statement runs.
-                // To _not_ reach the loop from here, we must have only one or
-                // two lines:
-                // 1. If one line, we cannot be here, because the first and last
-                //    lines are the same, so this line will have been removed by
-                //    the check for the last line being all whitespace.
-                // 2. If two lines, the loop will run unless the last is fully
-                //    whitespace, but if it is, it will have been popped, then
-                //    the final if-statement will run because the text removed
-                //    by the last line must include at least a newline, so
-                //    `cursor != inner_end` here.
+                // # First case: the loop runs
+                // Its first leaf is a `RawTrimmed` from `prev`, which holds
+                // this line and the newline after it.
+                // # Second case: the loop does not run
+                // Then the last line was all whitespace and was popped (one
+                // line cannot reach here: the first line would be the last).
+                // The final trimmed leaf runs from `prev`, not from the
+                // cursor, so it holds this line as well as the popped one
+                // (#543).
             } else {
                 let line_end = s.cursor() + first_line.len();
                 if s.eat_if(' ') {
@@ -414,9 +407,12 @@ impl Lexer<'_> {
             push_leaf(SyntaxKind::Text, s);
         }
 
-        // Add final trimmed.
-        if !s.done() {
-            nodes.push(SyntaxNode::leaf(SyntaxKind::RawTrimmed, s.after()));
+        // Add final trimmed: the rest after the last leaf, which holds a
+        // first line of whitespace skipped above when no line follows it
+        // (`` ``` \n``` ``), so the tree keeps every byte.
+        s.jump(s.string().len());
+        if s.cursor() != prev {
+            nodes.push(SyntaxNode::leaf(SyntaxKind::RawTrimmed, s.from(prev)));
         }
     }
 
