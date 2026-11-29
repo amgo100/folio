@@ -679,10 +679,29 @@ fn parse_hex(hex: &str) -> StrResult<Color> {
 
 /// Reads a file of the project by a path relative to the file being
 /// evaluated. This is the only way scripts read files (SPEC §4.4).
-/// Returns the file's contents, the span of the path, and the file id that
-/// errors in the file can point into, if it has one.
-fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, Option<FileId>)> {
-    load_named(vm, args).map(|(bytes, span, id, _)| (bytes, span, id))
+/// Returns the file's contents without a leading UTF-8 byte order mark,
+/// which is not part of the data (SPEC §4.4), the span of the path, and
+/// where errors in the file point.
+fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile)> {
+    let (bytes, span, id, _) = load_named(vm, args)?;
+    let (bytes, start) = match bytes.strip_prefix(BOM) {
+        Some(rest) => (Bytes::from(rest), BOM.len()),
+        None => (bytes, 0),
+    };
+    Ok((bytes, span, DataFile { id, start }))
+}
+
+/// The UTF-8 byte order mark, which some editors and Excel's "CSV UTF-8"
+/// put before a file's text.
+const BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// The file a data reader's errors point into: its id, if it has one, and
+/// how many bytes of the file come before the text the reader read (a byte
+/// order mark), which the byte ranges of its errors move past.
+#[derive(Debug, Copy, Clone)]
+struct DataFile {
+    id: Option<FileId>,
+    start: usize,
 }
 
 /// Reads the file the first argument names, as [`load`] does, and gives
@@ -724,7 +743,7 @@ fn load_named(
     Ok((bytes, span, id, path.as_str().into()))
 }
 
-fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, Option<FileId>)> {
+fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, DataFile)> {
     let (bytes, span, id) = load(vm, args)?;
     match std::str::from_utf8(&bytes) {
         Ok(text) => Ok((text.into(), span, id)),
@@ -764,11 +783,13 @@ impl DataError {
         }
     }
 
-    /// The error of a call at `span` that read a file with the id, which
-    /// shows the place in the file too when it has an id.
-    fn at(self, span: Span, id: Option<FileId>) -> Stop {
+    /// The error of a call at `span` that read `file`, which shows the
+    /// place in the file too when it has an id. The range, in the text the
+    /// reader read, moves past what comes before it in the file.
+    fn at(self, span: Span, file: DataFile) -> Stop {
         let mut error = EvalError::new(span, self.message);
-        if let (Some(id), Some(range)) = (id, self.range) {
+        if let (Some(id), Some(range)) = (file.id, self.range) {
+            let range = range.start + file.start..range.end + file.start;
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         error.into()
