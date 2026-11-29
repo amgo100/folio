@@ -224,8 +224,8 @@ impl<'a> Tagger<'a> {
         if found.is_none() {
             let rows = out.cursor.unwrap_or(0);
             let mut first = None;
-            for index in rows..children.len() {
-                if !through(&children[index], location) {
+            for (index, child) in children.iter().enumerate().skip(rows) {
+                if !through(child, location) {
                     continue;
                 }
                 let entered = match self.nodes[node].entered[index] {
