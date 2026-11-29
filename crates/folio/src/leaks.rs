@@ -875,83 +875,224 @@ fn fold(text: &str) -> String {
 /// Searches the text of a PDF for the text the variant does not show.
 /// `allow` holds text that may appear, normalised ([`normalise`]).
 fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut Found) {
-    // What the variant shows: its nodes' text, and the text of its pages
-    // that provenance traces to what it shows, which holds the text it
-    // generates (references, markers, template words, outline and
-    // bibliography entries) where it stands among the rest (#570).
-    let shown = format!("{}{GAP}{}", hidden.shown, found.drawn);
-    // The output's text: its characters, with text of different pages and
-    // strings kept apart, and its runs of six words.
-    let mut chars: Vec<char> = Vec::new();
-    let mut grams: HashSet<String> = HashSet::new();
-    for part in extracted.pages.iter().chain(&extracted.strings) {
-        chars.extend(normalise(part).chars());
-        chars.push('\u{0}');
-        grams.extend(six_words(&words(part)));
+    // Each hidden passage: its words as written, and as compared (words
+    // with no letter or digit left out), its compared characters, and
+    // where each word starts in them.
+    struct Passage<'a> {
+        at: Span,
+        written: Vec<&'a str>,
+        compared: Vec<String>,
+        starts: Vec<usize>,
+        all: Vec<char>,
     }
-    let windows: HashSet<&[char]> = chars.windows(CHARS).collect();
-    // What the variant shows, which is no leak wherever it appears.
-    // Its parts apart, as the output's are.
-    let shown_chars: Vec<Vec<char>> = shown
-        .split(GAP)
-        .map(|part| normalise(part).chars().collect())
-        .collect();
-    let shown_windows: HashSet<&[char]> = shown_chars
+    let passages: Vec<Passage<'_>> = hidden
+        .passages
         .iter()
-        .flat_map(|part| part.windows(CHARS))
+        .map(|(at, passage)| {
+            let written: Vec<&str> = passage
+                .split_whitespace()
+                .filter(|w| w.chars().any(char::is_alphanumeric))
+                .collect();
+            let compared: Vec<String> = written.iter().map(|w| normalise(w)).collect();
+            let mut starts = Vec::with_capacity(compared.len());
+            let mut all: Vec<char> = Vec::new();
+            for word in &compared {
+                starts.push(all.len());
+                all.extend(word.chars());
+            }
+            Passage {
+                at: *at,
+                written,
+                compared,
+                starts,
+                all,
+            }
+        })
         .collect();
-    let shown_grams: HashSet<String> = shown
-        .split(GAP)
-        .flat_map(|part| six_words(&words(part)).collect::<Vec<_>>())
-        .collect();
+    // The windows of the passages, which the output's and the shown text's
+    // are looked up among: the passages are short, and the texts long.
+    let mut char_windows = Windows::default();
+    let mut word_windows = Windows::default();
+    for p in &passages {
+        for w in p.all.windows(CHARS) {
+            char_windows.add(w);
+        }
+        let hashes: Vec<u64> = p.compared.iter().map(|w| word_hash(w)).collect();
+        for (w, h) in p.compared.windows(WORDS).zip(hashes.windows(WORDS)) {
+            word_windows.add_hashed(w, h);
+        }
+    }
+    // Which of them the output holds: its characters, with text of
+    // different pages and strings kept apart, and its runs of six words.
+    let mut output = Matched::default();
+    for part in extracted.pages.iter().chain(&extracted.strings) {
+        let chars: Vec<char> = normalise(part).chars().collect();
+        char_windows.scan(&chars, &mut output.chars);
+        let words = words(part);
+        word_windows.scan_words(&words, &mut output.words);
+    }
+    // Which of them the variant shows, which is no leak wherever it
+    // appears: its nodes' text, and the text of its pages that provenance
+    // traces to what it shows, which holds the text it generates
+    // (references, markers, template words, outline and bibliography
+    // entries) where it stands among the rest (#570). Its parts apart, as
+    // the output's are.
+    let mut shown = Matched::default();
+    for part in hidden.shown.split(GAP).chain(found.drawn.split(GAP)) {
+        if !output.chars.is_empty() {
+            let chars: Vec<char> = normalise(part).chars().collect();
+            char_windows.scan(&chars, &mut shown.chars);
+        }
+        if !output.words.is_empty() {
+            word_windows.scan_words(&words(part), &mut shown.words);
+        }
+    }
     let allowed = |text: &str| allow.iter().any(|a| a.contains(text));
 
-    for (at, passage) in &hidden.passages {
-        // The words of the passage as written, and as compared; words with
-        // no letter or digit are left out.
-        let written: Vec<&str> = passage
-            .split_whitespace()
-            .filter(|w| w.chars().any(char::is_alphanumeric))
-            .collect();
-        let compared: Vec<String> = written.iter().map(|w| normalise(w)).collect();
-        // Where each word starts in the passage's compared characters.
-        let mut starts = Vec::with_capacity(compared.len());
-        let mut all: Vec<char> = Vec::new();
-        for word in &compared {
-            starts.push(all.len());
-            all.extend(word.chars());
-        }
+    for p in &passages {
         // The written words that hold the characters `from..to`.
         let quote = |from: usize, to: usize| -> String {
-            let first = starts.partition_point(|&s| s <= from).saturating_sub(1);
-            let last = starts.partition_point(|&s| s < to).saturating_sub(1);
-            written[first..=last.max(first)].join(" ")
+            let first = p.starts.partition_point(|&s| s <= from).saturating_sub(1);
+            let last = p.starts.partition_point(|&s| s < to).saturating_sub(1);
+            p.written[first..=last.max(first)].join(" ")
         };
         // Any 30 letters and digits in a row.
-        let mut hit = all
+        let mut hit = p
+            .all
             .windows(CHARS)
             .enumerate()
             .find(|(_, w)| {
-                windows.contains(w)
-                    && !shown_windows.contains(w)
-                    && !allowed(&w.iter().collect::<String>())
+                let key: String = w.iter().collect();
+                output.chars.contains(&key) && !shown.chars.contains(&key) && !allowed(&key)
             })
             .map(|(i, _)| quote(i, i + CHARS));
         // Any six whole words in a row.
         if hit.is_none() {
-            hit = compared
+            hit = p
+                .compared
                 .windows(WORDS)
                 .enumerate()
                 .find(|(_, w)| {
-                    let gram = w.join(" ");
-                    grams.contains(&gram) && !shown_grams.contains(&gram) && !allowed(&w.concat())
+                    let key = w.join(" ");
+                    output.words.contains(&key)
+                        && !shown.words.contains(&key)
+                        && !allowed(&w.concat())
                 })
-                .map(|(i, _)| written[i..i + WORDS].join(" "));
+                .map(|(i, _)| p.written[i..i + WORDS].join(" "));
         }
         if let Some(words) = hit {
-            found.text(*at, &words);
+            found.text(p.at, &words);
         }
     }
+}
+
+/// The windows of hidden passages found in a text: runs of characters,
+/// and runs of words joined by spaces.
+#[derive(Default)]
+struct Matched {
+    chars: HashSet<String>,
+    words: HashSet<String>,
+}
+
+/// The windows of the hidden passages, by a hash that a text's windows are
+/// rolled into one character or word at a time, so that a long text is
+/// looked through without hashing each of its windows whole. A hash is
+/// only a lead: a window is found where its characters or words are equal.
+#[derive(Default)]
+struct Windows {
+    chars: HashMap<u64, Vec<String>>,
+    words: HashMap<u64, Vec<Vec<String>>>,
+}
+
+/// The base of the rolling hashes.
+const BASE: u64 = 0x100_0000_01b3;
+
+impl Windows {
+    /// Adds a window of `CHARS` characters.
+    fn add(&mut self, window: &[char]) {
+        let key: String = window.iter().collect();
+        let list = self.chars.entry(roll(window)).or_default();
+        if !list.contains(&key) {
+            list.push(key);
+        }
+    }
+
+    /// Adds a window of `WORDS` words, with their hashes.
+    fn add_hashed(&mut self, window: &[String], hashes: &[u64]) {
+        let list = self.words.entry(roll_hashes(hashes)).or_default();
+        if !list.iter().any(|w| w == window) {
+            list.push(window.to_vec());
+        }
+    }
+
+    /// Notes the windows of characters that `text` holds.
+    fn scan(&self, text: &[char], seen: &mut HashSet<String>) {
+        if self.chars.is_empty() || text.len() < CHARS {
+            return;
+        }
+        let top = BASE.wrapping_pow(CHARS as u32 - 1);
+        let mut hash = roll(&text[..CHARS]);
+        for i in 0..=text.len() - CHARS {
+            if i > 0 {
+                hash = hash
+                    .wrapping_sub(u64::from(text[i - 1]).wrapping_mul(top))
+                    .wrapping_mul(BASE)
+                    .wrapping_add(u64::from(text[i + CHARS - 1]));
+            }
+            if let Some(list) = self.chars.get(&hash) {
+                let window = &text[i..i + CHARS];
+                for key in list {
+                    if key.chars().eq(window.iter().copied()) {
+                        seen.insert(key.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Notes the windows of words that `text`, a text's words, holds.
+    fn scan_words(&self, text: &[String], seen: &mut HashSet<String>) {
+        if self.words.is_empty() || text.len() < WORDS {
+            return;
+        }
+        let hashes: Vec<u64> = text.iter().map(|w| word_hash(w)).collect();
+        let top = BASE.wrapping_pow(WORDS as u32 - 1);
+        let mut hash = roll_hashes(&hashes[..WORDS]);
+        for i in 0..=text.len() - WORDS {
+            if i > 0 {
+                hash = hash
+                    .wrapping_sub(hashes[i - 1].wrapping_mul(top))
+                    .wrapping_mul(BASE)
+                    .wrapping_add(hashes[i + WORDS - 1]);
+            }
+            if let Some(list) = self.words.get(&hash) {
+                let window = &text[i..i + WORDS];
+                if list.iter().any(|w| w == window) {
+                    seen.insert(window.join(" "));
+                }
+            }
+        }
+    }
+}
+
+/// The polynomial hash of a window of characters.
+fn roll(window: &[char]) -> u64 {
+    roll_hashes(&window.iter().map(|&c| u64::from(c)).collect::<Vec<_>>())
+}
+
+/// The polynomial hash of a sequence of values.
+fn roll_hashes(values: &[u64]) -> u64 {
+    values
+        .iter()
+        .fold(0u64, |hash, &v| hash.wrapping_mul(BASE).wrapping_add(v))
+}
+
+/// A word's hash, the same in every run (FNV-1a), as a rolling hash's
+/// values must be.
+fn word_hash(word: &str) -> u64 {
+    word.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, b| {
+        (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 /// The words of a text as the text search compares them: split at
@@ -965,6 +1106,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// The runs of six words in a row of words, each joined by spaces.
+#[cfg(test)]
 fn six_words(words: &[String]) -> impl Iterator<Item = String> + '_ {
     words.windows(WORDS).map(|w| w.join(" "))
 }
