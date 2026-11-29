@@ -421,7 +421,7 @@ impl Eq for DefaultSheet {}
 
 impl DefaultSheet {
     fn parse(component: &ComponentName, text: &EcoString) -> Self {
-        if let Some(precompiled) = crate::style::precompiled(text) {
+        if let Some(precompiled) = crate::style::precompiled(component.as_str(), text) {
             return Self {
                 text: text.clone(),
                 source: None,
@@ -470,7 +470,10 @@ impl DefaultSheet {
 /// What the host rejects in a default stylesheet's items, inside overlay
 /// blocks too: imports, and targets that do not exist. Variants a project
 /// does not declare are allowed: their blocks do not match.
-fn check_items<'a>(items: impl Iterator<Item = StyleItem<'a>>, out: &mut Vec<(Span, EcoString)>) {
+pub(crate) fn check_items<'a>(
+    items: impl Iterator<Item = StyleItem<'a>>,
+    out: &mut Vec<(Span, EcoString)>,
+) {
     for item in items {
         match item {
             StyleItem::Import(import) => out.push((

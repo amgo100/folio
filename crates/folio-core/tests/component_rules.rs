@@ -90,13 +90,7 @@ fn component_rules_are_compiled_from_the_sheets() {
                 .filter(|r| r.priority.origin == Origin::ComponentDefault)
                 .map(shape)
                 .collect();
-            let offset = cascade
-                .rules
-                .iter()
-                .filter(|r| r.priority.origin == Origin::Base)
-                .map(|r| r.priority.order)
-                .max()
-                .unwrap_or(0);
+            let offset = folio_core::style::base_items();
             let applies = |kind: &str, names: &[ecow::EcoString]| match kind {
                 "variant" => variant
                     .as_ref()
@@ -120,5 +114,70 @@ fn component_rules_are_compiled_from_the_sheets() {
             expected.sort();
             assert_eq!(got, expected, "{variant:?} {target:?}");
         }
+    }
+}
+
+/// A component with a default sheet, an element `item` and a property
+/// `gap`. Its name is a
+/// first-party one, so a project uses it without declaring it.
+struct Sheeted(&'static str, &'static str);
+
+impl folio_component::Component for Sheeted {
+    fn manifest(&self) -> folio_component::ComponentManifest {
+        folio_component::ComponentManifest::new(
+            folio_component::ComponentName::new(self.0).unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> folio_component::Declarations {
+        let mut declarations = folio_component::Declarations::new();
+        declarations.elements = ecow::EcoVec::from([folio_component::ElementSchema::new(
+            Name::new("item").unwrap(),
+            folio_component::ElementKind::Block,
+        )]);
+        declarations.properties = ecow::EcoVec::from([folio_component::PropertyDecl::new(
+            Name::new("gap").unwrap(),
+            folio_component::PropertyType::Length,
+            folio_component::Value::Length(folio_component::Abs::zero()),
+        )]);
+        declarations.stylesheet = Some(self.1.into());
+        declarations
+    }
+}
+
+/// What the host would reject, and what another component's presence
+/// could change, is reported, so it is never compiled ahead of time.
+#[test]
+fn sheets_that_cannot_be_precompiled_are_reported() {
+    for (sheet, expected) in [
+        ("paragraph { indent: 1em;\n", "unclosed"),
+        (
+            "@target paper { paragraph { indent: 1em; } }\n",
+            "unknown target",
+        ),
+        (
+            "plot.item, paragraph { plot.gap: 1em; }\n",
+            "a name of another component",
+        ),
+        ("$gap: 1em;\n", "a token"),
+    ] {
+        let mut registry = Registry::new();
+        registry.register(Sheeted("exam", sheet)).unwrap();
+        registry
+            .register(Sheeted("plot", "paragraph { indent: 0pt; }\n"))
+            .unwrap();
+        let (db, project) = support::project_with("Text.\n", Limits::default(), registry);
+        let _ = component_sheets_from_source(&db, project);
+        let reported: Vec<String> =
+            component_sheets_from_source::accumulated::<Reported>(&db, project)
+                .into_iter()
+                .map(|r| r.0.message.to_string())
+                .collect();
+        assert!(
+            reported.iter().any(|m| m.contains(expected)),
+            "{sheet:?}: {reported:?}"
+        );
     }
 }

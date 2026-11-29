@@ -399,7 +399,7 @@ fn first_party_sheets_are_precompiled() {
     for component in registry.components() {
         if let Some(text) = &component.declarations.stylesheet {
             assert!(
-                folio::style::is_precompiled(text),
+                folio::style::is_precompiled(component.name().as_str(), text),
                 "the default sheet of `{}` is not compiled ahead of time: add the component \
                  to folio-core's tests/component_rules.rs and run it with FOLIO_BLESS=1",
                 component.name()

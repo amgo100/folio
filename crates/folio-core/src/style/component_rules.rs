@@ -9,7 +9,7 @@ use super::*;
 
 #[rustfmt::skip]
 pub(super) const SHEETS: &[Precompiled] = &[
-    Precompiled { text: TEXT_0, items: 57, rules: sheet_0 },
+    Precompiled { component: "exam", text: TEXT_0, items: 57, rules: sheet_0 },
 ];
 
 // The default stylesheet of the component `exam`.

@@ -62,6 +62,9 @@ pub(super) fn rules(db: &dyn Db, props: &Properties, host: Option<&ComponentHost
 
 /// A component's default stylesheet compiled ahead of time.
 pub(crate) struct Precompiled {
+    /// The name of the component whose sheet it is: its rules name that
+    /// component's elements and properties.
+    pub(crate) component: &'static str,
     /// The sheet's text, as the component gives it.
     pub(crate) text: &'static str,
     /// The number of its items that take a place in source order.
@@ -78,16 +81,26 @@ impl fmt::Debug for Precompiled {
     }
 }
 
-/// The default stylesheet compiled ahead of time whose text is `text`, if
-/// there is one.
-pub(crate) fn precompiled(text: &str) -> Option<&'static Precompiled> {
-    components::SHEETS.iter().find(|sheet| sheet.text == text)
+/// The default stylesheet of the component named `component` compiled
+/// ahead of time, if its text is `text`.
+pub(crate) fn precompiled(component: &str, text: &str) -> Option<&'static Precompiled> {
+    components::SHEETS
+        .iter()
+        .find(|sheet| sheet.component == component && sheet.text == text)
 }
 
-/// Whether a default stylesheet of text `text` is compiled ahead of time.
+/// Whether the default stylesheet of the component named `component`, of
+/// text `text`, is compiled ahead of time.
 #[doc(hidden)]
-pub fn is_precompiled(text: &str) -> bool {
-    precompiled(text).is_some()
+pub fn is_precompiled(component: &str, text: &str) -> bool {
+    precompiled(component, text).is_some()
+}
+
+/// The number of items of the base stylesheet that take a place in source
+/// order: where the components' default sheets continue from.
+#[doc(hidden)]
+pub fn base_items() -> u32 {
+    ITEMS
 }
 
 /// The rules of a component's precompiled default stylesheet for a build
@@ -376,7 +389,8 @@ pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> St
     for (i, sheet) in sheets.iter().enumerate() {
         let _ = writeln!(
             out,
-            "    Precompiled {{ text: TEXT_{i}, items: {}, rules: sheet_{i} }},",
+            "    Precompiled {{ component: {:?}, text: TEXT_{i}, items: {}, rules: sheet_{i} }},",
+            sheet.component.as_str(),
             sheet.items
         );
     }
@@ -385,7 +399,7 @@ pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> St
         let _ = writeln!(
             out,
             "\n// The default stylesheet of the component `{}`.\n#[rustfmt::skip]\nconst TEXT_{i}: &str = {:?};\n",
-            sheet.namespace,
+            sheet.component,
             sheet.text.as_str()
         );
         let _ = writeln!(

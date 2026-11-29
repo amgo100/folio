@@ -459,6 +459,8 @@ pub type Block = (EcoString, Vec<EcoString>);
 /// `component_rules.rs` is written from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SheetRules {
+    /// The component's name.
+    pub component: EcoString,
     /// The component's namespace.
     pub namespace: Name,
     /// The sheet's text.
@@ -500,14 +502,27 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
         let namespace = component.manifest.namespace();
         let source = Source::detached_stylesheet(sheet.text.as_str());
+        // What the host rejects when it parses a sheet: syntax errors,
+        // imports, unknown targets. A sheet compiled ahead of time is not
+        // parsed by the host, so it is checked here.
+        let (errors, _) = source.root().errors_and_warnings();
+        for error in errors {
+            diag::report(db, Diagnostic::error(Span::detached(), error.message));
+        }
         let Some(root) = source.root().cast::<ast::Stylesheet<'_>>() else {
             continue;
         };
+        let mut found = Vec::new();
+        crate::component::check_items(root.items(), &mut found);
+        for (span, message) in found {
+            diag::report(db, Diagnostic::error(span, message));
+        }
         let path = ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
             .expect("a valid project path");
         let values = Values::new(cx.values, path);
         *cx.own.borrow_mut() = Some(namespace.clone());
         let mut compiled = SheetRules {
+            component: component.name().as_str().into(),
             namespace,
             text: sheet.text.clone(),
             items: 0,
@@ -557,6 +572,23 @@ fn sheet_items<'a>(
                 if !compiled.steps.is_empty() {
                     refuse(rule.to_untyped().span(), "a step rule");
                 }
+                // What another component's presence could change: a
+                // qualified name outside the component's own namespace.
+                for compiled in &compiled.rules {
+                    let foreign = |namespace: &Option<Name>| {
+                        namespace.as_ref().is_some_and(|n| *n != out.namespace)
+                    };
+                    let element = compiled.selector.steps.iter().any(|(_, compound)| {
+                        compound_names(compound).any(|q| foreign(&q.namespace))
+                    });
+                    let property = compiled
+                        .declarations
+                        .iter()
+                        .any(|d| foreign(&cx.properties.get(d.prop).name.namespace));
+                    if element || property {
+                        refuse(rule.to_untyped().span(), "a name of another component");
+                    }
+                }
                 out.rules.extend(compiled.rules.into_iter().map(|mut rule| {
                     rule.selector_span = Span::detached();
                     (blocks.clone(), rule)
@@ -579,6 +611,21 @@ fn sheet_items<'a>(
             StyleItem::Export(_) | StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_) => {}
         }
     }
+}
+
+/// The qualified element names a compound names, in `:has()` too.
+fn compound_names(compound: &Compound) -> Box<dyn Iterator<Item = &QualifiedName> + '_> {
+    let own = match &compound.name {
+        Some(NodeName::Element(q)) => Some(q),
+        _ => None,
+    };
+    Box::new(
+        own.into_iter()
+            .chain(compound.pseudos.iter().flat_map(|p| match p {
+                Pseudo::Has(inner) => compound_names(inner),
+                _ => Box::new(std::iter::empty()),
+            })),
+    )
 }
 
 /// A rule found while gathering, not yet compiled.
