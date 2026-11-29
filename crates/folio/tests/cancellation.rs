@@ -69,7 +69,9 @@ struct Stage {
     query: &'static str,
     /// Runs the stages before it in the world.
     warm: fn(&World),
-    /// Runs it, in the world `warm` has brought up to it.
+    /// Runs it, in the world `warm` has brought up to it, and nothing
+    /// after it: an edit that comes once it is done finds the run over,
+    /// rather than cancelling a later stage in its stead.
     run: fn(&World) -> Result<(), Cancelled>,
     /// Whether an optimised build stops it within a few milliseconds.
     millis: bool,
@@ -79,13 +81,34 @@ fn compile(world: &World) -> Result<(), Cancelled> {
     folio::compile(world, Target::Pdf, None).map(drop)
 }
 
-/// The first pages, all of them asked for, as the preview lays them out.
-fn first_pages(world: &World) -> Result<(), Cancelled> {
-    match folio::pages_through(world, Target::Pdf, None, usize::MAX) {
+/// A stage function's result, as cancelled or not.
+fn stopped<T>(result: Result<T, folio::Failed>) -> Result<(), Cancelled> {
+    match result {
         Ok(_) => Ok(()),
         Err(folio::Failed::Cancelled) => Err(Cancelled),
         Err(e) => panic!("{e}"),
     }
+}
+
+fn run_text(world: &World) -> Result<(), Cancelled> {
+    stopped(folio::text(world, Target::Pdf, None))
+}
+
+fn run_lines(world: &World) -> Result<(), Cancelled> {
+    stopped(folio::lines(world, Target::Pdf, None))
+}
+
+fn run_pages(world: &World) -> Result<(), Cancelled> {
+    stopped(folio::pages(world, Target::Pdf, None))
+}
+
+fn run_check(world: &World) -> Result<(), Cancelled> {
+    folio::check(world, Target::Pdf, None).map(drop)
+}
+
+/// The first pages, all of them asked for, as the preview lays them out.
+fn first_pages(world: &World) -> Result<(), Cancelled> {
+    stopped(folio::pages_through(world, Target::Pdf, None, usize::MAX))
 }
 
 fn styles(world: &World) {
@@ -118,28 +141,28 @@ const STAGES: [Stage; 6] = [
         name: "text",
         query: "text",
         warm: styles,
-        run: compile,
+        run: run_text,
         millis: true,
     },
     Stage {
         name: "lines",
         query: "lines",
         warm: text,
-        run: compile,
+        run: run_lines,
         millis: true,
     },
     Stage {
         name: "pages",
         query: "pages",
         warm: lines,
-        run: compile,
+        run: run_pages,
         millis: true,
     },
     Stage {
         name: "pdf_check",
         query: "pdf_check",
         warm: pages,
-        run: compile,
+        run: run_check,
         millis: true,
     },
     Stage {
@@ -186,9 +209,10 @@ fn took(source: &str) -> [Duration; 6] {
 
 /// Starts `stage` on a fresh world of `source` brought through the stages
 /// before it, on another thread; once its query has run for `delay`,
-/// edits the world and returns how long the edit waited for it to stop, or
-/// `None` if it finished before the edit.
-fn wait(source: &str, stage: &Stage, delay: Duration) -> Option<Duration> {
+/// edits the world and returns how long the edit waited for it to stop, and
+/// whether the edit cancelled it rather than finding it done or waiting for
+/// it to finish.
+fn wait(source: &str, stage: &Stage, delay: Duration) -> (Duration, bool) {
     let (started_tx, started_rx) = mpsc::channel();
     let started_tx = Mutex::new(started_tx);
     // Armed once the world has been brought up to the stage.
@@ -217,6 +241,8 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> Option<Duration> {
         match started_rx.recv_timeout(Duration::from_millis(100)) {
             Ok(started) => break started,
             Err(mpsc::RecvTimeoutError::Timeout) if !worker.is_finished() => {}
+            // Sent between the timeout and the check of the worker.
+            Err(_) if let Ok(started) = started_rx.try_recv() => break started,
             // Its panic, or a run that never started `query`.
             Err(_) => match worker.join() {
                 Err(panic) => std::panic::resume_unwind(panic),
@@ -230,10 +256,7 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> Option<Duration> {
     // Blocks until the worker has unwound and dropped its handle.
     world.set_source("main.fol", "= Energy\n").unwrap();
     let waited = edit.elapsed();
-    match worker.join().unwrap() {
-        Err(Cancelled) => Some(waited),
-        Ok(()) => None,
-    }
+    (waited, worker.join().unwrap().is_err())
 }
 
 /// An edit made in the middle of each long query of a compilation of a
@@ -241,7 +264,10 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> Option<Duration> {
 /// few milliseconds in an optimised build, and within a small part of the
 /// query's time in any build. So does one made while the preview lays out
 /// the first pages. Each stage has [`ATTEMPTS`] tries to show it, so that
-/// a loaded machine does not fail it.
+/// a loaded machine does not fail it. What is bounded is how long the edit
+/// waits: a stage shorter than the scheduler takes to run the editing
+/// thread may be over before the edit comes, which is as good, while one
+/// that went on regardless of the edit makes it wait.
 #[test]
 fn an_edit_stops_a_long_query_within_milliseconds() {
     let source = document();
@@ -255,25 +281,27 @@ fn an_edit_stops_a_long_query_within_milliseconds() {
         let mut waits = Vec::new();
         let mut delay = took / 2;
         for _ in 0..ATTEMPTS {
-            let waited = wait(&source, stage, delay);
-            // Finished before the edit: the stage ran faster than when it
-            // was timed, so the next edit comes sooner.
-            if waited.is_none() {
+            let (waited, cancelled) = wait(&source, stage, delay);
+            // Not cancelled: the stage ran faster than when it was timed,
+            // so the next edit comes sooner. Each run stops after its
+            // stage, so an edit never lands in a later one.
+            if !cancelled {
                 delay /= 2;
             }
             eprintln!(
-                "{}: took {took:?}, an edit in the middle waited {waited:?}",
-                stage.name
+                "{}: took {took:?}, an edit in the middle waited {waited:?}{}",
+                stage.name,
+                if cancelled { "" } else { " (not cancelled)" }
             );
             waits.push(waited);
-            if waited.is_some_and(|waited| waited < bound) {
+            if waited < bound {
                 break;
             }
         }
         assert!(
-            waits.iter().flatten().any(|waited| *waited < bound),
-            "an edit in the middle of `{}`, which takes {took:?}, waited {waits:?} \
-             (`None`: it finished first), never less than {bound:?}",
+            waits.iter().any(|waited| *waited < bound),
+            "an edit in the middle of `{}`, which takes {took:?}, waited {waits:?}, \
+             never less than {bound:?}",
             stage.name
         );
     }

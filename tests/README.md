@@ -51,7 +51,7 @@ cargo test -p folio --test cancellation --no-run
 for i in $(seq $((2 * $(nproc)))); do yes > /dev/null & done
 for i in $(seq 20); do
   cargo test -p folio --test cancellation || break
-  cargo test -p folio-preview --test preview saves_in_place || break
+  cargo test -p folio-preview --test preview saves_ || break
 done
 kill $(jobs -p)
 ```

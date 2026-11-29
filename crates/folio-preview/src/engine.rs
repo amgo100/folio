@@ -2017,13 +2017,15 @@ mod tests {
         };
         hold.extend();
         assert_eq!(hold.until, start + ms(300));
-        // Never sooner than it was.
+        // Never sooner than it was, as long after now as this test may
+        // wait for the scheduler.
+        let later = start + Duration::from_secs(60);
         let mut hold = Hold {
-            until: start + ms(1500),
-            limit: start + MAX_HOLD_LIMIT,
+            until: later,
+            limit: later + MAX_HOLD_LIMIT,
         };
         hold.extend();
-        assert_eq!(hold.until, start + ms(1500));
+        assert_eq!(hold.until, later);
     }
 
     #[cfg(unix)]
