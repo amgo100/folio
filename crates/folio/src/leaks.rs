@@ -33,7 +33,9 @@
 //! Only PDF is checked: the Office targets and live clients have no writer
 //! yet, and their checks come with them (SPEC §15).
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target};
@@ -142,7 +144,7 @@ pub(crate) struct Hidden {
     shown_sources: HashSet<SourceRef>,
     /// The text of each text node the variant shows: one for each instance
     /// whose text differs, as in a loop.
-    shown_texts: HashMap<SourceRef, Vec<EcoString>>,
+    shown_texts: HashMap<SourceRef, HashSet<EcoString>>,
     /// Whether the tree walked is the variant's own document tree, the
     /// only one whose fields Select left out of the variant's (another
     /// variant may give an element a field that this one never had).
@@ -161,7 +163,7 @@ struct Kept {
     locations: HashSet<Location>,
     sources: HashSet<SourceRef>,
     /// The text of each text node, as [`Hidden::shown_texts`].
-    texts: HashMap<SourceRef, Vec<EcoString>>,
+    texts: HashMap<SourceRef, HashSet<EcoString>>,
     /// The fields Select leaves out of an element it empties
     /// ([`replaced_field_names`]) that the selected tree keeps, by
     /// instance.
@@ -395,10 +397,10 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
         match node {
             Node::Text { text: t, span } => {
                 kept.sources.insert(source_ref(*span));
-                let texts = kept.texts.entry(source_ref(*span)).or_default();
-                if !texts.contains(t) {
-                    texts.push(t.clone());
-                }
+                kept.texts
+                    .entry(source_ref(*span))
+                    .or_default()
+                    .insert(t.clone());
                 text.push_str(t);
             }
             Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => text.push(' '),
@@ -576,7 +578,10 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
             .then(|| span(location.source))
     };
     let shown = |source: SourceRef| hidden.shown_sources.contains(&source);
-    let shows = |glyph: &folio_component::Glyph, text: &str| shows(hidden, glyph, text);
+    let parts = RefCell::new(Parts::new());
+    let shows = |glyph: &folio_component::Glyph, text: &str| {
+        shows(hidden, &mut parts.borrow_mut(), glyph, text)
+    };
     let check = Check {
         shown: &shown,
         shows: &shows,
@@ -586,6 +591,9 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
     };
     for page in &document.pages {
         fragment(page, &check, None, found);
+        // Pages are apart: no run of shown text crosses from one to the
+        // next.
+        found.drawn.push(GAP);
     }
     tag(document.structure, &check, found);
     for destination in &document.navigation.destinations {
@@ -609,8 +617,8 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
 /// node or an emptied instance is hidden, and where to report it.
 struct Check<'a> {
     shown: &'a dyn Fn(SourceRef) -> bool,
-    /// Whether a glyph's text is what its source shows ([`shows`]).
-    shows: &'a dyn Fn(&folio_component::Glyph, &str) -> bool,
+    /// The text a glyph draws that the variant shows ([`shows`]).
+    shows: &'a dyn Fn(&folio_component::Glyph, &str) -> Option<EcoString>,
     instance: &'a dyn Fn(Location) -> Option<Span>,
     node: &'a dyn Fn(SourceRef) -> Option<Span>,
     emptied: &'a dyn Fn(Location) -> Option<Span>,
@@ -656,16 +664,20 @@ fn fragment(
                             let source = glyph.source.0;
                             (!source.is_detached() && !shown(source)).then(|| span(of.source))
                         });
-                    if let Some(at) = at {
-                        found.provenance(at, "the text of a page");
-                        found.drawn.push(' ');
-                    } else if inside.is_none()
-                        && emptied(run.instance(i)).is_none()
-                        && shows(glyph, text)
-                    {
-                        found.drawn.push_str(text);
-                    } else {
-                        found.drawn.push(' ');
+                    let shown = match at {
+                        Some(at) => {
+                            found.provenance(at, "the text of a page");
+                            None
+                        }
+                        None if inside.is_none() && emptied(run.instance(i)).is_none() => {
+                            shows(glyph, text)
+                        }
+                        None => None,
+                    };
+                    match shown {
+                        Some(text) => found.drawn.push_str(&text),
+                        // What is not shown splits the shown text around it.
+                        None => found.drawn.push(GAP),
                     }
                 }
             }
@@ -715,27 +727,72 @@ fn tag(tag: &Tag, check: &Check<'_>, found: &mut Found) {
     }
 }
 
-/// Whether the text a glyph draws is what its source node shows: for a
-/// text node the variant shows, the bytes of one of its texts that the
-/// glyph names, compared as the search compares text ([`normalise`]); for
-/// any other node, such as the element of a reference, a marker or a
-/// template's words, what the variant generates, which provenance traced
-/// to nothing hidden (SPEC §6.4).
-fn shows(hidden: &Hidden, glyph: &folio_component::Glyph, text: &str) -> bool {
+/// What splits the text a variant shows where something it does not show,
+/// or a page break, stands between: no run of shown text crosses it.
+const GAP: char = '\u{0}';
+
+/// The parts of the texts of a shown text node that the bytes a glyph
+/// names hold, compared as [`fold`] gives them, by node and bytes: worked
+/// out once for each, as the glyphs of a loop's instances name the same.
+type Parts = HashMap<(SourceRef, Range<u32>), HashSet<String>>;
+
+/// The text a glyph draws that the variant shows, which the text search
+/// counts as shown (SPEC §6.4), given that provenance traced it to nothing
+/// hidden:
+///
+/// - for a glyph from a text node the variant shows, its text where it is
+///   the bytes it names of one of that node's texts, or for a glyph that
+///   runs across two nodes, the part of the first;
+/// - for a glyph from another node the variant shows, such as the element
+///   of a reference, a list item's marker or a template's words, its text,
+///   which the variant generates;
+/// - for any other glyph, none, unless it draws no letter or digit (a
+///   space, a mark), which stands as a space.
+fn shows(
+    hidden: &Hidden,
+    parts: &mut Parts,
+    glyph: &folio_component::Glyph,
+    text: &str,
+) -> Option<EcoString> {
+    // A space or a mark holds no letter or digit of anything hidden.
+    if fold(text).is_empty() {
+        return Some(" ".into());
+    }
     let (source, range) = &glyph.source;
+    if source.is_detached() {
+        return None;
+    }
     let Some(texts) = hidden.shown_texts.get(source) else {
-        return true;
+        return hidden.shown_sources.contains(source).then(|| text.into());
     };
-    let drawn = normalise(text);
-    texts.iter().any(|t| {
-        // A range past the node's text stands for the whole node.
-        let part = t
-            .get(range.start as usize..range.end as usize)
-            .unwrap_or(t.as_str());
-        let part = normalise(part);
-        // A glyph that runs across two nodes names the part of the first.
-        drawn == part || (!part.is_empty() && drawn.starts_with(&part))
-    })
+    let parts = parts.entry((*source, range.clone())).or_insert_with(|| {
+        texts
+            .iter()
+            .map(|t| {
+                // A range past the node's text stands for the whole node.
+                fold(t.get(range.start as usize..range.end as usize).unwrap_or(t))
+            })
+            .collect()
+    });
+    let drawn = fold(text);
+    if parts.contains(&drawn) {
+        return Some(text.into());
+    }
+    // A glyph that runs across two nodes, as a ligature, names the part of
+    // the first; the rest is the next node's, which may be hidden.
+    let mut first: Vec<&String> = parts
+        .iter()
+        .filter(|p| !p.is_empty() && drawn.starts_with(p.as_str()))
+        .collect();
+    first.sort();
+    first.first().map(|p| p.as_str().into())
+}
+
+/// Text as [`normalise`] gives it, with case folded so that a capital that
+/// is two letters in lower case (`ß` set in capitals as `SS`) compares
+/// equal.
+fn fold(text: &str) -> String {
+    normalise(&text.to_uppercase())
 }
 
 /// Searches the text of a PDF for the text the variant does not show.
@@ -745,7 +802,7 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
     // that provenance traces to what it shows, which holds the text it
     // generates (references, markers, template words, outline and
     // bibliography entries) where it stands among the rest (#570).
-    let shown = format!("{} {}", hidden.shown, found.drawn);
+    let shown = format!("{}{GAP}{}", hidden.shown, found.drawn);
     // The output's text: its characters, with text of different pages and
     // strings kept apart, and its runs of six words.
     let mut chars: Vec<char> = Vec::new();
@@ -757,9 +814,19 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
     }
     let windows: HashSet<&[char]> = chars.windows(CHARS).collect();
     // What the variant shows, which is no leak wherever it appears.
-    let shown_chars: Vec<char> = normalise(&shown).chars().collect();
-    let shown_windows: HashSet<&[char]> = shown_chars.windows(CHARS).collect();
-    let shown_grams: HashSet<String> = six_words(&words(&shown)).collect();
+    // Its parts apart, as the output's are.
+    let shown_chars: Vec<Vec<char>> = shown
+        .split(GAP)
+        .map(|part| normalise(part).chars().collect())
+        .collect();
+    let shown_windows: HashSet<&[char]> = shown_chars
+        .iter()
+        .flat_map(|part| part.windows(CHARS))
+        .collect();
+    let shown_grams: HashSet<String> = shown
+        .split(GAP)
+        .flat_map(|part| six_words(&words(part)).collect::<Vec<_>>())
+        .collect();
     let allowed = |text: &str| allow.iter().any(|a| a.contains(text));
 
     for (at, passage) in &hidden.passages {
@@ -1085,12 +1152,16 @@ mod tests {
 
     #[test]
     fn a_glyph_shows_only_the_bytes_of_its_node() {
-        let source = SourceRef(7);
+        let (text, element, other) = (SourceRef(7), SourceRef(8), SourceRef(9));
         let mut hidden = Hidden::default();
-        hidden
-            .shown_texts
-            .insert(source, vec!["Find the time.".into()]);
-        let glyph = |range: std::ops::Range<u32>| folio_component::Glyph {
+        hidden.shown_texts.insert(
+            text,
+            ["Find the time.".into(), "Straße".into()]
+                .into_iter()
+                .collect(),
+        );
+        hidden.shown_sources.extend([text, element]);
+        let glyph = |source: SourceRef, range: Range<u32>| folio_component::Glyph {
             id: 0,
             x_advance: folio_component::Em::new(0.0),
             x_offset: folio_component::Em::new(0.0),
@@ -1098,18 +1169,33 @@ mod tests {
             range: 0..1,
             source: (source, range),
         };
-        // A ligature, and the same letters in capitals.
-        assert!(shows(&hidden, &glyph(0..2), "fi"));
-        assert!(shows(&hidden, &glyph(0..4), "FIND"));
-        // Another text than the node's, as a loop's hidden iteration.
-        assert!(!shows(&hidden, &glyph(0..4), "safe"));
-        // A hyphen a break inserts, and a node that is not text.
-        assert!(shows(&hidden, &glyph(4..4), "-"));
-        let other = folio_component::Glyph {
-            source: (SourceRef(8), 0..0),
-            ..glyph(0..0)
+        let mut parts = Parts::new();
+        let mut shows = |source, range, drawn: &str| {
+            shows(&hidden, &mut parts, &glyph(source, range), drawn).map(|t| t.to_string())
         };
-        assert!(shows(&hidden, &other, "Question 1"));
+        // A ligature, the same letters in capitals, and a capital that is
+        // two letters.
+        assert_eq!(shows(text, 0..2, "fi").as_deref(), Some("fi"));
+        assert_eq!(shows(text, 0..4, "FIND").as_deref(), Some("FIND"));
+        assert_eq!(shows(text, 4..7, "SSE").as_deref(), Some("SSE"));
+        // Another text than the node's, as a loop's hidden iteration.
+        assert_eq!(shows(text, 0..4, "safe"), None);
+        // A ligature into the next node keeps only this node's part.
+        assert_eq!(shows(text, 3..4, "dx").as_deref(), Some("d"));
+        // A hyphen a break inserts.
+        assert_eq!(shows(text, 4..4, "-").as_deref(), Some(" "));
+        // Generated text of a shown element, and none of a node the
+        // variant does not show or of no node.
+        assert_eq!(
+            shows(element, 0..0, "Question 1").as_deref(),
+            Some("Question 1")
+        );
+        assert_eq!(shows(other, 0..0, "Question 1"), None);
+        assert_eq!(shows(SourceRef::DETACHED, 0..0, "Question 1"), None);
+        assert_eq!(
+            shows(SourceRef::DETACHED, 0..0, "\u{a0}").as_deref(),
+            Some(" ")
+        );
     }
 
     #[test]
