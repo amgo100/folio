@@ -159,8 +159,9 @@ pub fn check_version_pairing(
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ShuffleItem {
     /// What tells the item apart from the others of its shuffle in every
-    /// variant: the location of the first element of a block item, or the
-    /// fingerprint of an array's item ([`crate::locate::item_key`]).
+    /// variant: the location of its first element, for a block item or an
+    /// array's item of content, or else the fingerprint of the array's item
+    /// that a loop over it would record.
     pub key: u64,
     /// The span of the item's first element, if it holds one.
     pub span: Option<Span>,
@@ -173,7 +174,7 @@ pub struct ShuffleItem {
 pub struct ShuffleRecord {
     /// The call.
     pub span: Span,
-    /// The key of the origin it was evaluated at ([`origin_key`]).
+    /// The key of the origin it was evaluated at, with whether it is open.
     pub origin: u64,
     /// The items, in source order.
     pub items: Vec<ShuffleItem>,
