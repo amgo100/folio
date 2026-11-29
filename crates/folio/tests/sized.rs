@@ -343,3 +343,92 @@ fn unbreakable_ruled_lines_in_an_unbreakable_block_warn_once() {
         .count();
     assert_eq!(broken, 1, "{diags:?}");
 }
+
+/// A full-page box with a border and padding, alone or inside a block with
+/// its own, fits the body: its content box is clamped to what the body
+/// leaves inside the padding and borders of the block and of the blocks
+/// around it (#577).
+#[test]
+fn a_full_page_box_with_padding_and_a_border_fits_the_body() {
+    let cases = [
+        (
+            "figure.w { min-height: 250mm; border: 1pt solid #000000; padding: 6pt; }\n",
+            "#figure(class: \"w\")[]\n",
+        ),
+        (
+            "figure.w { display: answer-space; answer-height: 250mm; \
+             border: 1pt solid #000000; padding: 6pt; }\n",
+            "#figure(class: \"w\")[Answer.]\n",
+        ),
+        (
+            "figure.w { min-height: 250mm; border: 1pt solid #000000; padding: 6pt; }\n\
+             figure.o { border: 2pt solid #000000; padding: 5pt; }\n",
+            "#figure(class: \"o\")[#figure(class: \"w\")[]]\n",
+        ),
+        (
+            "figure.w { display: answer-space; answer-height: 250mm; \
+             border: 1pt solid #000000; padding: 6pt; }\n\
+             figure.o { border: 2pt solid #000000; padding: 5pt; }\n",
+            "#figure(class: \"o\")[#figure(class: \"w\")[Answer.]]\n",
+        ),
+    ];
+    // The heights of the answer spaces' content boxes, by case: the body
+    // less the box's padding and border, and less the outer box's.
+    let body = Abs::mm(180.0);
+    let heights = [
+        None,
+        Some(body - Abs::pt(14.0)),
+        None,
+        Some(body - Abs::pt(28.0)),
+    ];
+    for ((style, text), height) in cases.into_iter().zip(heights) {
+        let world = world(style, &format!("Before.\n\n{text}\nAfter.\n"));
+        let diags = diagnostics(&world);
+        assert!(
+            diags
+                .iter()
+                .all(|d| d.code.as_deref() != Some("page-overflow")),
+            "{style}: {diags:?}"
+        );
+        assert!(
+            diags
+                .iter()
+                .all(|d| d.code.as_deref() != Some("broken-unbreakable")),
+            "{style}: {diags:?}"
+        );
+        // The box fills a page of its own, between the text before it
+        // and after it.
+        let pages = pages(&world);
+        assert_eq!(pages.pages.len(), 3, "{style}");
+        if let Some(height) = height {
+            assert!(
+                close(pages.spaces[0].height, height),
+                "{style}: {:?}",
+                pages.spaces
+            );
+        }
+    }
+}
+
+/// A full-page box in a cell of a grid inside a bordered block fits the
+/// body with the borders and padding of the cell, the grid and the block
+/// (#577).
+#[test]
+fn a_full_page_box_in_a_cell_fits_the_body() {
+    let world = world(
+        "figure.w { min-height: 250mm; border: 1pt solid #000000; padding: 6pt; }\n\
+         figure.o { border: 2pt solid #000000; padding: 5pt; }\n\
+         cell { padding: 3pt; }\n",
+        "Before.\n\n#figure(class: \"o\")[#grid(column-tracks: (1fr))[\n\
+         #cell[#figure(class: \"w\")[]]\n]]\n\nAfter.\n",
+    );
+    let diags = diagnostics(&world);
+    assert!(
+        diags.iter().all(|d| !matches!(
+            d.code.as_deref(),
+            Some("page-overflow" | "broken-unbreakable")
+        )),
+        "{diags:?}"
+    );
+    assert_eq!(pages(&world).pages.len(), 3);
+}

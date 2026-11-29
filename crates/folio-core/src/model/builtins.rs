@@ -93,6 +93,15 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([FieldDecl::required(name("term"), FieldType::Content)])
             .body(content(Blocks))
             .build(),
+        // A number a script shows in markup (SPEC §4.4, D-575-2): `value`
+        // is the number as a literal, which the text stage writes in the
+        // format of the language of its text; its body is the number with
+        // a decimal point, for the stages that read content as plain text.
+        // Only evaluation makes it.
+        element(crate::eval::SCRIPT_NUMBER, ElementKind::Inline, false)
+            .fields([FieldDecl::required(name("value"), FieldType::Str)])
+            .body(content(Inline))
+            .build(),
         element("raw", ElementKind::Inline, true)
             .fields([
                 FieldDecl::required(name("text"), FieldType::Str),

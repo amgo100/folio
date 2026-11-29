@@ -956,6 +956,12 @@ impl Vm<'_> {
                                 self.splice(formula, level, span, out)?
                             }
                         }
+                        // A number a script showed is that number here.
+                        Node::Element(element)
+                            if let Some(number) = super::content::script_number(element) =>
+                        {
+                            number_nodes(&number, element.span, out);
+                        }
                         _ => {
                             return Err(EvalError::new(
                                 span,

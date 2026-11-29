@@ -149,7 +149,8 @@ $ s = u t + 1/2 a t^2 $
 
 Single letters are variables, set in italics. Write a product with spaces:
 `a t` is *a* times *t*, while `at` is an error, since no name `at` exists.
-Text in quotes is set upright: `$12 "m/s"$`.
+Text in quotes is set upright: `$v_"max"$`. A number with its unit is a
+quantity: `$qty(12, "m s^-1")$`.
 
 - `^` and `_` make superscripts and subscripts: `t^2`, `x_1`. Brackets
   group a longer script, and are not printed: `x^(a + b)`. A sign belongs
@@ -221,7 +222,9 @@ This prints *9.81 m s⁻²*, *3.00 × 10⁸ m s⁻¹*, *(2.31 ± 0.02) m*, *14.7
   `digits: 3` rounds to three significant figures. `pm:` gives an
   uncertainty.
 - Numbers follow the document's language: a decimal point in English, a
-  comma in Polish. Long numbers are grouped in threes: *15 000*.
+  comma in Polish. Long numbers are grouped in threes: *15 000*. A number
+  a script shows is written the same way: in Polish `#(0.1 + 0.2)` is
+  *0,3* and `#(-3)` is *−3*.
 
 ```fol
 In an equation: $V = qty(2.0, "mA") times qty(4.7, "kohm") = qty(9.4, "V")$.

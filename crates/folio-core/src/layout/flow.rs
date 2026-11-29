@@ -806,7 +806,8 @@ impl Flow {
     /// hold the lines and line slots of each paragraph of `text` in a body
     /// `width` wide, its objects without sizes; `caches` memoise the
     /// hyphens they need and share what earlier flows built. `height` is
-    /// the body's height, which bounds `min-height`. `sizes` gives objects
+    /// the body's height, which bounds `min-height` with the padding and
+    /// borders around it ([`Builder::room`]). `sizes` gives objects
     /// sizes, and paragraphs with sized objects are broken again.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
@@ -852,6 +853,7 @@ impl Flow {
             width,
             body: width,
             height,
+            outer: Abs::zero(),
             metrics: FaceMetrics::new(fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -1479,9 +1481,15 @@ struct Builder<'a> {
     /// The width of the page's body, which a footnote's note is as wide
     /// as, also where content is measured in a block of another width.
     body: Abs,
-    /// The height of the body: no `min-height` is taller, so that a block's
-    /// foot always fits on a page.
+    /// The height of the body: no `min-height` is taller than it, less the
+    /// padding and borders around the content box ([`Builder::room`]), so
+    /// that a block's foot always fits on a page.
     height: Abs,
+    /// The padding and borders, top and bottom, of the blocks open around
+    /// the root of a builder of a cell or of measured content, which a
+    /// sized block inside it fits within with its own; zero for the
+    /// build's flow and a note's.
+    outer: Abs,
     metrics: FaceMetrics<'a>,
     /// The blocks open, outermost first, with their locations.
     stack: EcoVec<(Arc<BlockBox>, Location)>,
@@ -1585,6 +1593,7 @@ impl Builder<'_> {
             width: self.body,
             body: self.body,
             height: self.height,
+            outer: Abs::zero(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -1648,7 +1657,7 @@ impl Builder<'_> {
         if let Some(rules) = &boxed.rules {
             self.rules(block, &boxed, rules);
         }
-        let min_height = boxed.min_height.min(self.height);
+        let min_height = boxed.min_height.min(self.room(None));
         if self.items.len() == before {
             let size = self.sizes.block.and_then(|f| f(block));
             let leaf = match size {
@@ -1847,6 +1856,7 @@ impl Builder<'_> {
             width: self.width,
             body: self.body,
             height: self.height,
+            outer: self.open_insets(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -2004,6 +2014,7 @@ impl Builder<'_> {
                         blanks = blanks_of(&flow);
                     }
                 }
+                // A hidden cell is set whole, as tall as the shown cell.
                 sized.min_height.min(self.height) + blanks.height()
             }
             SpaceKind::Answer if sized.rules.is_some() => {
@@ -2015,8 +2026,9 @@ impl Builder<'_> {
                 );
                 let rules = sized.rules.as_mut().expect("checked");
                 rules.breakable |= breakable;
+                let room = self.room(Some(&sized));
                 let rules = sized.rules.as_ref().expect("checked");
-                (rules.spacing * rules.count as f64).max(sized.min_height.min(self.height))
+                (rules.spacing * rules.count as f64).max(sized.min_height.min(room))
             }
             SpaceKind::Answer => {
                 let value = |name: &str| {
@@ -2047,12 +2059,12 @@ impl Builder<'_> {
                     // ruled lines with `rule-breakable: true`.
                     let spacing =
                         length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
-                    blanks = slices(full, spacing, self.height);
+                    blanks = slices(full, spacing, self.room(Some(&sized)));
                     sized.min_height = Abs::zero();
                     blanks.height()
                 } else {
                     sized.min_height = full;
-                    full.min(self.height)
+                    full.min(self.room(Some(&sized)))
                 }
             }
         };
@@ -2063,6 +2075,24 @@ impl Builder<'_> {
             height,
         });
         (self.shared.block(Arc::new(sized), self.now), Some(blanks))
+    }
+
+    /// The height the content box of a sized block may take (SPEC §6.3):
+    /// the body's height, less the padding and borders of the blocks open
+    /// around it and of `own`, the block itself where it is not yet open,
+    /// so that the block's foot fits on a page with theirs.
+    fn room(&self, own: Option<&BlockBox>) -> Abs {
+        let own = own.map_or(Abs::zero(), |b| b.inset().top + b.inset().bottom);
+        (self.height - self.open_insets() - own).max(Abs::zero())
+    }
+
+    /// The padding and borders, top and bottom, of the blocks open here,
+    /// with those around the builder's root.
+    fn open_insets(&self) -> Abs {
+        self.stack
+            .iter()
+            .map(|(b, _)| b.inset())
+            .fold(self.outer, |sum, i| sum + i.top + i.bottom)
     }
 
     /// The flow of `block` as a block `width` wide, built on its own to be
@@ -2084,6 +2114,7 @@ impl Builder<'_> {
             width,
             body: self.body,
             height: self.height,
+            outer: self.open_insets(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
