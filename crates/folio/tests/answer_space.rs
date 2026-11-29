@@ -221,6 +221,29 @@ fn auto_answer_space_is_as_tall_as_the_answer_shown() {
     assert!((ratio - 1.5).abs() < 1e-6, "{ratio}");
 }
 
+/// An integer `answer-scale` scales as the same number written as a float
+/// does (#569).
+#[test]
+fn an_integer_answer_scale_scales() {
+    let text = "Before.\n\n#figure(class: \"s\")[One\n\nTwo\n\nThree]\n\nAfter.\n";
+    let height = |scale: &str| {
+        let world = world(
+            &format!("figure.s {{ display: answer-space; answer-scale: {scale}; }}\n"),
+            SHOWN,
+            text,
+        );
+        assert!(diagnostics(&world, "exam").is_empty(), "{scale}");
+        pages(&world, "exam").spaces[0].height.to_pt()
+    };
+    let one = height("1");
+    assert!(one > 0.0);
+    for (int, float) in [("2", "2.0"), ("3", "3.0"), ("0", "0.0")] {
+        let (a, b) = (height(int), height(float));
+        assert!((a - b).abs() < 1e-6, "{int}: {a} against {float}: {b}");
+    }
+    assert!((height("2") / one - 2.0).abs() < 1e-6);
+}
+
 #[test]
 fn hidden_content_keeps_its_height() {
     let text = format!(
