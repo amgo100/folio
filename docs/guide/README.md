@@ -2,11 +2,11 @@
 
 Folio turns one source into a question paper and its mark scheme, as PDF.
 This guide is for the teacher who writes the paper, and for the AI coding
-agent who helps them. It describes Folio 0.1.
+agent who helps them. It describes Folio today.
 
 Every page starts with a short example. Every example is a real project in
 [`examples/`](examples/), and a test builds each one, so what the guide
-shows is what Folio 0.1 does.
+shows is what Folio does today.
 
 ## Pages
 
@@ -37,4 +37,4 @@ shows is what Folio 0.1 does.
 
 The full rules are in the [specification](../SPEC.md). Each page links to
 the sections it summarises. The specification also describes later
-releases, so where it and this guide differ, the guide says what 0.1 does.
+releases, so where it and this guide differ, the guide says what Folio does today.

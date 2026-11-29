@@ -21,12 +21,12 @@ fn guide() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide")
 }
 
-/// Runs `folio` in a directory with the running compiler, whatever version
-/// the example pins.
+/// Runs `folio` in a directory, as a reader who built it from source does:
+/// every example pins the running version
+/// ([`every_example_pins_the_running_compiler`]).
 fn folio(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_folio"))
         .args(args)
-        .args(["--compiler", "current"])
         .current_dir(dir)
         .env_remove("FOLIO_CACHE_DIR")
         .output()
@@ -96,12 +96,6 @@ fn projects(page: &str) -> Vec<String> {
     names
 }
 
-/// A warning a build may give: an example pins the release the guide
-/// describes, which differs from the running compiler between releases.
-fn allowed(line: &str) -> bool {
-    line.starts_with("warning: building with Folio")
-}
-
 #[test]
 fn every_example_builds_without_errors_or_warnings() {
     let mut built = 0;
@@ -119,7 +113,6 @@ fn every_example_builds_without_errors_or_warnings() {
             let unexpected: Vec<&str> = text
                 .lines()
                 .filter(|l| l.starts_with("warning") || l.starts_with("error"))
-                .filter(|l| !allowed(l))
                 .collect();
             assert!(unexpected.is_empty(), "{example}:\n{text}");
             let written: Vec<&str> = text
@@ -262,23 +255,34 @@ fn the_getting_started_project_is_the_exam_template() {
     let made = dir.path().join("made");
     let example = guide().join("examples/getting-started/forces");
     assert_eq!(files(&made), files(&example));
-    // The template pins the running compiler, the example the release:
-    // the files are the same byte for byte but for that line's value.
-    let pin = |text: String| -> String {
-        text.split_inclusive('\n')
-            .map(|l| {
-                if l.starts_with("compiler = ") {
-                    "compiler = …\n"
-                } else {
-                    l
-                }
-            })
-            .collect()
-    };
+    // The template and the example both pin the running compiler, so the
+    // files are the same byte for byte.
     for file in files(&made) {
         let made = fs::read_to_string(made.join(&file)).unwrap();
         let example = fs::read_to_string(example.join(&file)).unwrap();
-        assert_eq!(pin(made), pin(example), "{}", file.display());
+        assert_eq!(made, example, "{}", file.display());
+    }
+}
+
+/// Every example project pins the version of the workspace, which a build
+/// from source reports, so a reader's `folio build` runs it without a
+/// version to install; the pins follow the version when it changes.
+#[test]
+fn every_example_pins_the_running_compiler() {
+    let pin = format!("compiler = \"{}\"", env!("CARGO_PKG_VERSION"));
+    let examples = guide().join("examples");
+    let manifests: Vec<PathBuf> = files(&examples)
+        .into_iter()
+        .filter(|f| f.file_name().is_some_and(|n| n == "folio.toml"))
+        .collect();
+    assert!(!manifests.is_empty());
+    for file in manifests {
+        let text = fs::read_to_string(examples.join(&file)).unwrap();
+        assert!(
+            text.lines().any(|l| l.trim() == pin),
+            "examples/{} does not pin `{pin}`",
+            file.display()
+        );
     }
 }
 

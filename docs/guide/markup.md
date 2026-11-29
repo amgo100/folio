@@ -249,7 +249,7 @@ figure, is set in the line:
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 ```
 
-In 0.1 a figure stays where it is written; it does not float to the top of
+At present a figure stays where it is written; it does not float to the top of
 a page.
 
 ## Citations
@@ -271,7 +271,7 @@ doc { font: "Source Serif 4"; font-size: 11pt; citation-style: "apa"; }
 ```
 
 `@newton1687` is a reference to a label, not a citation: always write
-`#cite(<...>)`. In 0.1 citations and the bibliography are plain text, with
+`#cite(<...>)`. At present citations and the bibliography are plain text, with
 no italics.
 
 ## Scripting

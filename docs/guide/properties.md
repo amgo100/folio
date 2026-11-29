@@ -1,6 +1,6 @@
 # Property reference
 
-Every property a stylesheet can set in Folio 0.1, in the groups the compiler keeps them in. [Stylesheets](stylesheets.md) explains how rules, the cascade and tokens work; this page lists what the rules can say.
+Every property a stylesheet can set in Folio today, in the groups the compiler keeps them in. [Stylesheets](stylesheets.md) explains how rules, the cascade and tokens work; this page lists what the rules can say.
 
 ```
 heading {
@@ -18,16 +18,16 @@ How to read the tables:
 - **Values** gives the kinds of value a property takes. A value of the wrong kind is an error at the declaration, and the declaration is ignored.
 - **Initial** is the value where no rule sets one. Folio's base stylesheet sets some of these for particular elements (headings are bold, lists are indented): see [the base stylesheet](stylesheets.md#the-base-stylesheet).
 - **Inherited** says whether an element without a value takes its parent's. Text, paragraph, graphics and math properties inherit; the others do not.
-- **In 0.1** says what Folio 0.1 does with the property:
+- **At present** says what Folio does with the property today:
   - *yes*: it takes effect.
   - *warns*: the compiler accepts it, but nothing reads it yet. A declaration that sets it to anything but its initial value gets the warning "`<property>` is not implemented yet, so this declaration has no effect". For the graphics, animation and slides groups the warning comes once per build and property, at the first declaration that sets it.
-  - *ignored*: it changes only Office files (the export group), which 0.1 does not write. Builds ignore it without a warning.
+  - *ignored*: it changes only Office files (the export group), which Folio does not write at present. Builds ignore it without a warning.
 
 Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is relative to the element's font size (for `font-size`, to its parent's). A zero needs no unit. Colours are written `rgb("1f5fa8")` or `#1f5fa8`; colour names such as `red` are not colours.
 
 ## Text
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `font` | A family name or a list of them, tried in order for each character | `"New Computer Modern"` | yes | yes |
 | `font-size` | A positive length; `0`, a negative size, or one such as `1em - 8pt` that could be negative, is an error | `11pt` | yes | yes |
@@ -42,7 +42,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Paragraph
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `leading` | A length that is not negative: the space between lines | `0.65em` | yes | yes |
 | `indent` | A length: the first line's indent | `0pt` | yes | yes |
@@ -56,7 +56,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Block
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `space-before` | A length | `0pt` | no | yes |
 | `space-after` | A length | `0pt` | no | yes |
@@ -86,7 +86,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Numbering
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `numbering` | `none`, or a pattern string: `"1."`, `"(a)"`, `"i"`, `"1.1"` | `none` | no | yes |
 | `counter-reset` | `none`, a counter name such as `figure`, a component's counter as a string such as `"exam.question"`, or a list of them | `none` | no | yes |
@@ -97,7 +97,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Visibility
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `display` | `auto`, `none`, `block`, `inline`, `hidden`, `answer-space`, or `placeholder("…")` | `auto` | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
@@ -106,13 +106,13 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Templates
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `template` | `auto` (the element's default render template), `none`, or a template's name | `auto` | no | yes |
 
 ## Placement
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `placement` | `auto`, `here`, `top`, `bottom`, `page`, `wrap`, `margin` | `auto` | no | `here` only; the others warn |
 | `side` | `auto`, `inner`, `outer`, `left`, `right` | `auto` | no | warns |
@@ -129,7 +129,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#page-setup).
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `page-size` | `A3`, `A4`, `A5`, `letter`, `legal`, or a width and a height: `210mm 297mm` | `A4` | no | yes |
 | `margin-top` | A length | `20mm` | no | yes |
@@ -144,7 +144,7 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Graphics
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `stroke` | A stroke | `auto` | yes | warns |
 | `stroke-color` | `auto`, or a colour | `auto` | yes | warns |
@@ -156,7 +156,7 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Animation
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `entrance` | Not settled yet | `none` | no | warns |
 | `exit` | Not settled yet | `none` | no | warns |
@@ -167,7 +167,7 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Slides
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `reveal` | `true`, `false` | `false` | no | warns |
 | `animation` | Not settled yet | `none` | no | warns |
@@ -183,7 +183,7 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Export
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
 | `export-as` | Not settled yet | `auto` | no | ignored |
@@ -191,7 +191,7 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Math
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `math-font` | A family with an OpenType MATH table, or a list of them | `"New Computer Modern Math"` | yes | yes |
 | `math-style` | How vectors are set (`math.vector { .. }`): `auto` (bold upright), `bold-upright`, `bold-italic`, `arrow` | `auto` | yes | yes |
@@ -199,4 +199,4 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Component properties
 
-A component can add a group of its own, named after its namespace. The exam component, the only first-party component in 0.1, adds no properties: it styles its elements with the properties above.
+A component can add a group of its own, named after its namespace. The exam component, the only first-party component at present, adds no properties: it styles its elements with the properties above.

@@ -18,8 +18,7 @@ with the answers and mark codes. The project these commands make is in
 Folio is one program, `folio`. There is no download yet: releases are
 paused for now, so you build the program from its source. It takes a few
 minutes, once. Folio is developed and tested on Linux; building it on
-macOS and Windows should work but is not yet checked. The repository is
-private while Folio is developed, so cloning it needs access to it.
+macOS and Windows should work but is not yet checked.
 
 First install what the build needs:
 
@@ -29,7 +28,7 @@ First install what the build needs:
 | macOS | The Xcode command-line tools: `xcode-select --install` |
 | Windows | Microsoft's C++ build tools, which the rustup installer offers to install |
 
-Then get the source and build it:
+Then get the source, a checkout of the repository, and build it:
 
 ```sh
 git clone https://github.com/amgo100/folio.git
@@ -68,7 +67,7 @@ declares two variants:
 [project]
 entry = "main.fol"
 edition = "2027"
-compiler = "0.1.0"
+compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/exam.fsty"]
 

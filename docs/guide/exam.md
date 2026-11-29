@@ -179,7 +179,7 @@ styles = ["styles/markscheme.fsty"]
 `show-only: answer part` keeps their answers and parts and leaves out the
 question's own text, so a row holds the number, the answer and the marks.
 
-## Known limits in 0.1
+## Known limits at present
 
 - A question that gives no `marks:` of its own, because only its parts
   carry marks, shows no *(Total for Question N: M marks)* line, and its
