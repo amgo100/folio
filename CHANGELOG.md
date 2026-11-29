@@ -70,6 +70,9 @@ project is renamed before its first public release (SPEC §16.1).
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS
   (#316).
+- **The Linux binary needs glibc 2.39 or newer**: Ubuntu 24.04, Debian 13,
+  Fedora 40 or later. On an older system, build Folio from source
+  (README.md).
 - **The binaries are not code-signed** for Windows or macOS, so each system
   warns the first time you open one. The download is signed by the Folio
   release key, which `folio toolchain install` checks, but the operating

@@ -81,7 +81,8 @@ enum Command {
         #[arg(long)]
         key: PathBuf,
         /// The version released, which the binaries' paths on the channel
-        /// name.
+        /// name. It must be the version of the checkout this tool is built
+        /// from, which is the version the binaries were built as.
         #[arg(long)]
         version: Version,
         /// Sign with a key that the compiler built from this checkout does
@@ -121,6 +122,11 @@ enum Command {
         /// The file to write. It must not exist.
         #[arg(long)]
         out: PathBuf,
+        /// The channel whose published `channel.toml` is checked: with
+        /// `--first`, that there is none; with `--previous`, that the
+        /// previous file is not older. A rehearsal passes a `file://` URL.
+        #[arg(long, default_value = toolchain::CHANNEL_URL)]
+        channel_url: String,
     },
     /// Print the SHA-256 of files, as `sha256sum` does.
     Hash {
@@ -182,7 +188,13 @@ fn run(command: Command) -> Result<(), String> {
             first: _,
             security_fixes_from,
             out,
-        } => channel(previous.as_deref(), &security_fixes_from, &out),
+            channel_url,
+        } => channel(
+            previous.as_deref(),
+            &security_fixes_from,
+            &out,
+            &published(&channel_url),
+        ),
         Command::Hash { files } => {
             for file in &files {
                 let bytes = read(file)?;
@@ -334,6 +346,13 @@ fn channel_path(file: &Path, version: &Version) -> Result<String, String> {
 }
 
 fn sign(key: &Path, version: &Version, untrusted: bool, files: &[PathBuf]) -> Result<(), String> {
+    if version.to_string() != folio::VERSION {
+        return Err(format!(
+            "`--version {version}` is not the version of this checkout, {}; build, sign and \
+             publish a release from its own commit",
+            folio::VERSION
+        ));
+    }
     let key = read_key(key)?;
     let public = key.verifying_key();
     if !untrusted && !toolchain::RELEASE_KEYS.contains(public.as_bytes()) {
@@ -409,9 +428,67 @@ fn verify(public: Option<&str>, version: &Version, files: &[PathBuf]) -> Result<
     Ok(())
 }
 
-fn channel(previous: Option<&Path>, floor: &Version, out: &Path) -> Result<(), String> {
+/// What the channel has published as its `channel.toml`.
+enum Published {
+    /// Nothing: the channel answers that there is no such file.
+    Nothing,
+    /// A file with this serial.
+    Serial(u64),
+    /// It cannot be told, for this reason.
+    Unknown(String),
+}
+
+/// Downloads the `channel.toml` that a channel publishes, as `folio
+/// toolchain install` does, and reads its serial. Its signature is not
+/// checked: the serial only guards against going down.
+fn published(url: &str) -> Published {
+    use toolchain::Fetch as _;
+    let url = format!(
+        "{}/{}",
+        url.trim_end_matches('/'),
+        toolchain::Channel::info_path()
+    );
+    match toolchain::Curl.fetch(&url) {
+        Ok(bytes) => match std::str::from_utf8(&bytes)
+            .map_err(|e| e.to_string())
+            .and_then(ChannelInfo::parse)
+        {
+            Ok(info) => Published::Serial(info.serial),
+            Err(e) => {
+                Published::Unknown(format!("{url} is not a channel.toml this tool reads: {e}"))
+            }
+        },
+        // `curl --fail` reports an HTTP 404 so, and a missing local file
+        // with "Couldn't open file".
+        Err(e) if e.contains("error: 404") || e.contains("Couldn't open file") => {
+            Published::Nothing
+        }
+        Err(e) => Published::Unknown(format!("cannot download {url}: {e}")),
+    }
+}
+
+fn channel(
+    previous: Option<&Path>,
+    floor: &Version,
+    out: &Path,
+    published: &Published,
+) -> Result<(), String> {
     let serial = match previous {
-        None => 1,
+        None => match published {
+            Published::Nothing => 1,
+            Published::Serial(serial) => {
+                return Err(format!(
+                    "the channel publishes a channel.toml already (serial {serial}); pass it as \
+                     `--previous` instead of `--first`"
+                ));
+            }
+            Published::Unknown(why) => {
+                return Err(format!(
+                    "cannot tell whether the channel publishes a channel.toml already, so \
+                     `--first` could lower its serial: {why}"
+                ));
+            }
+        },
         Some(path) => {
             let text = fs::read_to_string(path)
                 .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
@@ -428,6 +505,20 @@ fn channel(previous: Option<&Path>, floor: &Version, out: &Path) -> Result<(), S
                     info.security_fixes_from,
                     path.display()
                 ));
+            }
+            match published {
+                Published::Serial(serial) if *serial > info.serial => {
+                    return Err(format!(
+                        "`{}` is serial {}, but the channel publishes serial {serial}; start \
+                         from the published one",
+                        path.display(),
+                        info.serial
+                    ));
+                }
+                Published::Unknown(why) => {
+                    eprintln!("warning: cannot check the published channel.toml: {why}");
+                }
+                _ => {}
             }
             info.serial
                 .checked_add(1)

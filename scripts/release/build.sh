@@ -62,7 +62,13 @@ for target in "$@"; do
         exit 1
     fi
     echo "==> folio $version for $target"
-    CARGO_ENCODED_RUSTFLAGS=$remap CFLAGS="${CFLAGS:-} $cmap" cargo build --release --locked --manifest-path "$root/Cargo.toml" \
+    # `cc` reads the first of CFLAGS_<target>, CFLAGS_<target_with_underscores>,
+    # TARGET_CFLAGS and CFLAGS that is set, so each gets the mapping.
+    target_us=$(printf '%s' "$target" | tr - _)
+    eval "target_cflags=\${CFLAGS_$target_us:-}"
+    env "CFLAGS_$target=$target_cflags $cmap" "CFLAGS_$target_us=$target_cflags $cmap" \
+        "TARGET_CFLAGS=${TARGET_CFLAGS:-} $cmap" "CFLAGS=${CFLAGS:-} $cmap" \
+        CARGO_ENCODED_RUSTFLAGS="$remap" cargo build --release --locked --manifest-path "$root/Cargo.toml" \
         --target-dir "$root/target/release-dist/build" \
         --target "$target" -p folio-cli --bin folio
     case "$target" in *windows*) exe=folio.exe ;; *) exe=folio ;; esac

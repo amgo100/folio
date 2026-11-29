@@ -12,7 +12,7 @@ Release 0.1 is being prepared: an exam and its mark scheme, from one source, to 
 
 ## Install
 
-Download the binary for your platform from the [releases](https://github.com/amgo100/folio/releases): `folio-x86_64-linux`, `folio-x86_64-windows.exe` or `folio-aarch64-macos` (Apple Silicon). Rename it to `folio` (`folio.exe` on Windows) and put it in a directory on your `PATH`. `SHA256SUMS` beside them gives each file's SHA-256 hash.
+Download the binary for your platform from the [releases](https://github.com/amgo100/folio/releases): `folio-x86_64-linux`, `folio-x86_64-windows.exe` or `folio-aarch64-macos` (Apple Silicon). The Linux binary needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 or later). Rename it to `folio` (`folio.exe` on Windows) and put it in a directory on your `PATH`. `SHA256SUMS` beside them gives each file's SHA-256 hash.
 
 The binaries are not code-signed for Windows or macOS, so the system warns the first time you open one:
 

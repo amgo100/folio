@@ -104,9 +104,9 @@ fn keygen_refuses_repositories() {
     );
     assert!(!key.exists());
 
-    // This tool's own workspace, even where it is not a Git checkout.
-    let target = Path::new(env!("CARGO_TARGET_TMPDIR"));
-    let key = target.join("release-keygen-test.key");
+    // This tool's own workspace.
+    let inside = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let key = inside.path().join("release.key");
     let output = tool(&["keygen", path(&key)]);
     assert!(!output.status.success());
     assert!(
@@ -117,9 +117,17 @@ fn keygen_refuses_repositories() {
     assert!(!key.exists());
 }
 
+/// A channel that publishes nothing yet, as a `file://` URL.
+fn empty_channel(dir: &Path) -> String {
+    let site = dir.join("site");
+    fs::create_dir_all(&site).unwrap();
+    format!("file://{}", site.display())
+}
+
 #[test]
 fn channel_serials_go_up() {
     let dir = tempfile::tempdir().unwrap();
+    let url = empty_channel(dir.path());
     let first = dir.path().join("first.toml");
     let output = tool(&[
         "channel",
@@ -128,6 +136,8 @@ fn channel_serials_go_up() {
         "0.1.0",
         "--out",
         path(&first),
+        "--channel-url",
+        &url,
     ]);
     assert!(output.status.success(), "{}", stderr(&output));
     let info = toolchain::ChannelInfo::parse(&fs::read_to_string(&first).unwrap()).unwrap();
@@ -144,6 +154,8 @@ fn channel_serials_go_up() {
             floor,
             "--out",
             path(out),
+            "--channel-url",
+            &url,
         ])
     };
     let output = next(&second, "0.2.0");
@@ -173,6 +185,49 @@ fn channel_serials_go_up() {
         path(&lower),
     ]);
     assert!(!output.status.success());
+
+    // Once the channel publishes serial 2, `--first` and the older first
+    // file are refused.
+    let site = PathBuf::from(url.strip_prefix("file://").unwrap());
+    let latest = site.join(Channel::info_path());
+    fs::create_dir_all(latest.parent().unwrap()).unwrap();
+    fs::copy(&second, &latest).unwrap();
+    let again = dir.path().join("again.toml");
+    let first_again = |url: &str| {
+        tool(&[
+            "channel",
+            "--first",
+            "--security-fixes-from",
+            "0.1.0",
+            "--out",
+            path(&again),
+            "--channel-url",
+            url,
+        ])
+    };
+    let output = first_again(&url);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("instead of `--first`"),
+        "{}",
+        stderr(&output)
+    );
+    let output = next(&again, "0.2.0");
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("publishes serial 2"),
+        "{}",
+        stderr(&output)
+    );
+    // Nor is `--first` when the channel cannot be read.
+    let output = first_again("ftp://example.org");
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("cannot tell"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!again.exists());
 }
 
 #[test]
@@ -225,11 +280,28 @@ fn sign_checks_before_signing() {
     let binary = dir.path().join("folio-x86_64-linux");
     fs::write(&binary, b"binary").unwrap();
     let sign = |extra: &[&str], files: &[&Path]| {
-        let mut args = vec!["sign", "--key", path(&key), "--version", "0.1.0"];
+        let mut args = vec!["sign", "--key", path(&key), "--version", folio::VERSION];
         args.extend_from_slice(extra);
         args.extend(files.iter().map(|f| path(f)));
         tool(&args)
     };
+
+    // Only the checkout's own version is signed.
+    let output = tool(&[
+        "sign",
+        "--key",
+        path(&key),
+        "--version",
+        "99.0.0",
+        "--allow-untrusted-key",
+        path(&binary),
+    ]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("not the version of this checkout"),
+        "{}",
+        stderr(&output)
+    );
 
     // A key that the compiler does not trust signs only on request.
     let output = sign(&[], &[&binary]);
@@ -306,6 +378,8 @@ fn a_signed_release_installs() {
         "0.1.0",
         "--out",
         path(&channel_toml),
+        "--channel-url",
+        &empty_channel(keys.path()),
     ]);
     assert!(output.status.success(), "{}", stderr(&output));
     let output = tool(&[
@@ -313,7 +387,7 @@ fn a_signed_release_installs() {
         "--key",
         path(&key),
         "--version",
-        "0.1.0",
+        folio::VERSION,
         "--allow-untrusted-key",
         path(&channel_toml),
         path(&binary),
@@ -325,7 +399,7 @@ fn a_signed_release_installs() {
         "--public-key",
         &hex,
         "--version",
-        "0.1.0",
+        folio::VERSION,
         path(&channel_toml),
         path(&binary),
     ]);
@@ -336,7 +410,7 @@ fn a_signed_release_installs() {
         "--public-key",
         &hex,
         "--version",
-        "0.1.1",
+        "99.0.0",
         path(&binary),
     ]);
     assert!(!output.status.success());
@@ -344,7 +418,7 @@ fn a_signed_release_installs() {
     // The channel: binaries under their version's tag, channel.toml in the
     // latest release.
     let site = tempfile::tempdir().unwrap();
-    let version = Version::new(0, 1, 0);
+    let version = Version::parse(folio::VERSION).unwrap();
     for (file, at) in [
         (binary, Channel::binary_path(&version)),
         (channel_toml, Channel::info_path()),

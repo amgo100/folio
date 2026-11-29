@@ -46,7 +46,10 @@ the key.
    scripts/release/keygen.sh ~/.folio-release/release.key
    ```
 
-   It prints one line like `[0x3b, 0x6a, …],`: the public half.
+   It prints one line like `[0x3b, 0x6a, …],`: the public half. It refuses
+   a file inside any Git repository, so if your home directory is one (a
+   dotfiles repository), choose a directory outside it, such as an
+   encrypted disk image.
 2. **Back up the private key** offline (for example on an encrypted USB
    stick kept apart from the Mac). Losing it means every installed Folio
    stops trusting new releases until a release that trusts a new key is
@@ -86,7 +89,9 @@ rustup target add x86_64-pc-windows-gnu
 scripts/release/build-linux-windows.sh 0.1.0
 ```
 
-Note the two SHA-256 lines it prints. Ask the session to send you the
+Note the two SHA-256 lines it prints, and the glibc version the Linux
+binary needs: if it is not the one `CHANGELOG.md` and `README.md` name,
+correct them before tagging. Ask the session to send you the
 files of `target/release-dist/v0.1.0/`, and save them on the Mac in a
 release directory, say `~/folio-release-0.1.0/`. Check that the binaries
 arrived intact:
@@ -109,7 +114,9 @@ scripts/release/build-macos.sh 0.1.0 ~/folio-release-0.1.0
 
 ### 4. Write `channel.toml` (Mac)
 
-For the first release:
+`channel.sh` downloads the `channel.toml` that the channel publishes and
+refuses `--first` when there is one, or when it cannot tell, and a
+previous file older than the published one. For the first release:
 
 ```bash
 scripts/release/channel.sh --first 0.1.0 ~/folio-release-0.1.0/channel.toml
@@ -134,9 +141,10 @@ scripts/release/sign.sh ~/.folio-release/release.key 0.1.0 ~/folio-release-0.1.0
     channel.toml folio-x86_64-linux folio-x86_64-windows.exe folio-aarch64-macos)
 ```
 
-`sign.sh` refuses a key whose public half the checkout's `RELEASE_KEYS`
-does not hold, since such a release would not install, and never
-overwrites a `.sig`. `verify` checks the signatures against
+`sign.sh` refuses a version other than the checkout's, so sign from the
+checkout of the release commit; refuses a key whose public half the
+checkout's `RELEASE_KEYS` does not hold, since such a release would not
+install; and never overwrites a `.sig`. `verify` checks the signatures against
 `RELEASE_KEYS`.
 
 ### 6. Tag and publish (Mac)
@@ -187,7 +195,9 @@ session, without touching the real one:
 key_dir=$(mktemp -d)
 scripts/release/keygen.sh "$key_dir/test.key"
 scripts/release/build-linux-windows.sh --allow-dirty 0.0.0 "$key_dir/release"
-scripts/release/channel.sh --first 0.0.0 "$key_dir/release/channel.toml"
+mkdir "$key_dir/site"   # a channel that publishes nothing yet
+scripts/release/channel.sh --first 0.0.0 "$key_dir/release/channel.toml" \
+    --channel-url "file://$key_dir/site"
 scripts/release/sign.sh "$key_dir/test.key" 0.0.0 "$key_dir/release" --allow-untrusted-key
 # Install the Linux binary from a local channel, through curl, as
 # `folio toolchain install` does, and run it.

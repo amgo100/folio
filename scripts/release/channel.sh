@@ -2,15 +2,21 @@
 # Writes the next channel.toml (docs/release.md): its serial is one above the
 # serial of the channel.toml published last, which it reads, so that it never
 # goes down. For the first release, pass --first instead of the previous file.
+# It also downloads what the release channel publishes, and refuses --first
+# when the channel has a channel.toml, or a previous file older than it.
+# Extra flags go to `folio-release channel`: --channel-url <url> checks
+# another channel (a file:// URL for a rehearsal).
 # Usage: scripts/release/channel.sh <previous-channel.toml | --first> \
-#            <security-fixes-from> <out-file>
+#            <security-fixes-from> <out-file> [flags]
 set -eu
-[ $# -eq 3 ] || {
-    echo "usage: $0 <previous-channel.toml | --first> <security-fixes-from> <out-file>" >&2
+[ $# -ge 3 ] || {
+    echo "usage: $0 <previous-channel.toml | --first> <security-fixes-from> <out-file> [flags]" >&2
     exit 2
 }
 tool="$(dirname "$0")/tool.sh"
-if [ "$1" = "--first" ]; then
-    exec "$tool" channel --first --security-fixes-from "$2" --out "$3"
+previous=$1 floor=$2 out=$3
+shift 3
+if [ "$previous" = "--first" ]; then
+    exec "$tool" channel --first --security-fixes-from "$floor" --out "$out" "$@"
 fi
-exec "$tool" channel --previous "$1" --security-fixes-from "$2" --out "$3"
+exec "$tool" channel --previous "$previous" --security-fixes-from "$floor" --out "$out" "$@"
