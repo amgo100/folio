@@ -333,3 +333,113 @@ fn an_undeclared_version_is_an_error() {
     assert_eq!(errors[0].0, "no version `C` is declared");
     assert_eq!(errors[0].1[0], "the manifest declares `A`, `B`");
 }
+
+/// The `variant-shuffle-differs` warnings of a versioned build, as their
+/// messages with the messages of their related spans.
+fn shuffle_warnings(world: &World, variant: &str, version: &str) -> Vec<(String, Vec<String>)> {
+    let variant = Name::new(variant).unwrap();
+    let version = Name::new(version).unwrap();
+    folio::compile_versioned(world, Target::Pdf, Some(&variant), Some(&version))
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("variant-shuffle-differs"))
+        .inspect(|d| assert_eq!(d.severity, Severity::Warning))
+        .map(|d| {
+            (
+                d.message.to_string(),
+                d.related.iter().map(|r| r.message.to_string()).collect(),
+            )
+        })
+        .collect()
+}
+
+/// #582: content written with `#if variant == ..` inside a shuffle is an
+/// item in the variants that have it only, so a version's exam and mark
+/// scheme shuffle different numbers of items and take different orders.
+/// Every build of the group says so at the shuffle, naming the item.
+#[test]
+fn a_shuffle_of_different_items_in_each_variant_is_a_warning() {
+    let main = "#shuffle(seed: version)[\n\
+                #question(marks: 1)[Alpha]\n\n\
+                #question(marks: 1)[Beta]\n\n\
+                #question(marks: 1)[Gamma]\n\n\
+                #if variant == \"markscheme\" [#question(marks: 7)[MS-only]]\n\n\
+                #question(marks: 1)[Delta]\n\
+                ]\n";
+    let w = world(VERSIONED, main);
+    let expected = (
+        "this shuffle reorders 4 items in `exam` and 5 items in `markscheme`, so the \
+         variants `exam` and `markscheme` of numbering group `paper` take different orders"
+            .to_string(),
+        vec!["this item is shuffled in `markscheme` only".to_string()],
+    );
+    for version in ["A", "B"] {
+        for variant in ["exam", "markscheme"] {
+            assert_eq!(
+                shuffle_warnings(&w, variant, version),
+                std::slice::from_ref(&expected),
+                "{variant} {version}"
+            );
+        }
+    }
+    // Written with `#in-variant`, the question travels with the item
+    // before it (D-424-1), and every variant shuffles four items.
+    let w = world(
+        VERSIONED,
+        &main.replace(
+            "#if variant == \"markscheme\" [",
+            "#in-variant(\"markscheme\")[",
+        ),
+    );
+    for variant in ["exam", "markscheme"] {
+        assert_eq!(shuffle_warnings(&w, variant, "B"), [], "{variant}");
+    }
+    // Different items, as many in each variant, take the same places.
+    let w = world(
+        VERSIONED,
+        "#shuffle(seed: version)[\n= One\n\n\
+         #if variant == \"markscheme\" [= Two (scheme)] else [= Two]\n\n= Three\n]\n",
+    );
+    assert_eq!(shuffle_warnings(&w, "exam", "A"), []);
+}
+
+/// The array form: a list filtered by the variant is shuffled into
+/// different orders, so it warns too, naming the item by its place.
+#[test]
+fn a_shuffled_list_of_different_items_in_each_variant_is_a_warning() {
+    let main = "#let bank = ((t: \"Forces\"), (t: \"Waves\"), (t: \"Hidden\", ms: true), \
+                (t: \"Optics\"))\n\
+                #let picked = bank.filter(q => variant == \"markscheme\" or not q.at(\"ms\", default: false))\n\
+                #for q in shuffle(picked, seed: version) [\n= #q.t\n\n]\n";
+    let w = world(VERSIONED, main);
+    let warnings = shuffle_warnings(&w, "exam", "A");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(
+        warnings[0]
+            .0
+            .starts_with("this shuffle reorders 3 items in `exam` and 4 items in `markscheme`"),
+        "{warnings:?}"
+    );
+    assert_eq!(
+        warnings[0].1,
+        ["item 3 of the list in `markscheme` is shuffled in `markscheme` only"]
+    );
+    // A list of content names the item by its first element.
+    let w = world(
+        VERSIONED,
+        "#let qs = ([= One], [= Two])\n\
+         #let qs = if variant == \"markscheme\" { qs + ([= Scheme],) } else { qs }\n\
+         #for q in shuffle(qs, seed: version) [#q]\n",
+    );
+    let warnings = shuffle_warnings(&w, "markscheme", "B");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(
+        warnings[0].1,
+        ["this item is shuffled in `markscheme` only"]
+    );
+    // The bank shuffled whole, with answers for the mark scheme alone in
+    // its items' content, is the same list in every variant.
+    let w = world(VERSIONED, BANK);
+    assert_eq!(shuffle_warnings(&w, "markscheme", "A"), []);
+}

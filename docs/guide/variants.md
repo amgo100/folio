@@ -173,6 +173,10 @@ order. A seed is a string or a number.
 - `folio build --versions B` builds version B only.
 - `#in-variant` content inside a `#shuffle` moves with the question before
   it, so a mark-scheme note stays with its question.
+- Write content for some variants inside a `#shuffle` with `#in-variant`,
+  not `#if variant == ..`: a question that only the mark scheme has would
+  change how many questions it shuffles, and so their order. Folio warns
+  about it (`variant-shuffle-differs`) and points at the question.
 - `folio watch` previews the first version; `--versions B` previews
   another.
 
