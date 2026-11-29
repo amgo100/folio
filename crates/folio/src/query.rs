@@ -316,9 +316,15 @@ impl Compiler<'_> {
                 Pseudo::Has(Box::new(inner))
             }
             "nth-col" => {
+                // A cell's column comes from its grid's `column-tracks`,
+                // which the style stage computes; a query matches on the
+                // document tree without computed styles, so it has no
+                // columns to test (#589).
                 return Err(QueryError::new(
-                    "`:nth-col(n)` finds table cells, and there are no tables yet",
-                ));
+                    "`:nth-col(n)` tests a cell's column, which a query does not know: \
+                     columns come from the grid's styles",
+                )
+                .hint("find a table's cells with `grid > cell`, or the n-th in reading order with `grid > cell:nth(n)`"));
             }
             "step" => {
                 return Err(QueryError::new(

@@ -132,3 +132,23 @@ fn finds_what_the_variant_shows() {
         ["1", "2", "3"]
     );
 }
+
+/// `:nth-col(n)` needs the columns the style stage computes from a grid's
+/// `column-tracks`, which a query does not have: it is refused with a
+/// reason and a selector that does work, not as if there were no tables.
+#[test]
+fn refuses_columns_with_a_hint() {
+    let error = Query::check("cell:nth-col(2)").unwrap_err();
+    assert!(error.message.contains("`:nth-col(n)`"), "{}", error.message);
+    assert!(!error.message.contains("no tables"), "{}", error.message);
+    assert!(
+        error
+            .hint
+            .as_deref()
+            .is_some_and(|h| h.contains("grid > cell")),
+        "{:?}",
+        error.hint
+    );
+    // The selector the hint gives is a query.
+    Query::check("grid > cell:nth(2)").unwrap();
+}

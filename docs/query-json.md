@@ -16,7 +16,7 @@ The selector is written as a stylesheet rule's selector (SPEC §5.1), and matche
 - the descendant (`question answer`), child (`>`) and next-sibling (`+`) combinators;
 - a list separated by commas (`question, part`), whose matches are listed once each, in document order.
 
-An attribute test compares with a literal: a number, a string, a boolean, `none`, a word (read as a string, as in stylesheets) or a length in `pt`, `mm`, `cm`, `in` or `em`, or a percentage. Decision recorded: D-74-4 = A. A query has no stylesheet whose tokens an expression could read. Selectors name elements, not parts or pages; `:nth-col(n)` and `:step(..)` are not taken.
+An attribute test compares with a literal: a number, a string, a boolean, `none`, a word (read as a string, as in stylesheets) or a length in `pt`, `mm`, `cm`, `in` or `em`, or a percentage. Decision recorded: D-74-4 = A. A query has no stylesheet whose tokens an expression could read. Selectors name elements, not parts or pages. `:step(..)` is not taken, since a query does not step through slides; nor is `:nth-col(n)`, since a cell's column comes from its grid's `column-tracks`, which a query does not style: `grid > cell:nth(n)` finds a grid's n-th cell in reading order.
 
 The selector matches on the document tree, as a stylesheet's does, so positions and previous siblings count elements that the variant hides too. The query reports only the elements the build shows (SPEC §6.2), as the build shows them: a mark scheme's answers and mark codes are found in the mark scheme, not in the question paper.
 
