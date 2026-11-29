@@ -53,7 +53,12 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
                 ..lsp::TextDocumentSyncOptions::default()
             },
         )),
-        code_action_provider: Some(lsp::CodeActionProviderCapability::Simple(true)),
+        code_action_provider: Some(lsp::CodeActionProviderCapability::Options(
+            lsp::CodeActionOptions {
+                resolve_provider: Some(true),
+                ..lsp::CodeActionOptions::default()
+            },
+        )),
         execute_command_provider: Some(lsp::ExecuteCommandOptions {
             commands: vec![PREVIEW_COMMAND.into()],
             ..lsp::ExecuteCommandOptions::default()
@@ -78,6 +83,13 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         .as_ref()
         .and_then(|w| w.show_document.as_ref())
         .is_some_and(|s| s.support);
+    let resolves_edits = params
+        .capabilities
+        .text_document
+        .as_ref()
+        .and_then(|t| t.code_action.as_ref())
+        .and_then(|c| c.resolve_support.as_ref())
+        .is_some_and(|r| r.properties.iter().any(|p| p == "edit"));
     let mut server = Server {
         connection,
         encoding,
@@ -98,6 +110,8 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         preview: None,
         clicks: clicks_tx,
         show_document,
+        promotions: (0, Vec::new()),
+        resolves_edits,
     };
     server.watch = watch_support(&params);
     #[allow(deprecated)]
@@ -213,7 +227,17 @@ struct Server<'a> {
     clicks: Sender<folio_preview::Source>,
     /// Whether the client can be asked to show a document.
     show_document: bool,
+    /// The promotions the code action checked in the current revision,
+    /// with whether `folio promote` would make them.
+    promotions: (u64, Vec<Checked>),
+    /// Whether the client asks for a code action's edit when it is chosen
+    /// (`codeAction/resolve`), so the edit is checked only then.
+    resolves_edits: bool,
 }
+
+/// A promotion the code action checked, with whether `folio promote`
+/// would make it, or why not.
+type Checked = (folio::promote::Promotion, Result<(), String>);
 
 /// How the client can be asked to report changes to files.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -359,6 +383,11 @@ impl Server<'_> {
             self.send(response);
             return;
         }
+        if request.method == req::CodeActionResolveRequest::METHOD {
+            let response = self.resolve_code_action(request);
+            self.send(response);
+            return;
+        }
         if request.method == OVERRIDES {
             let response = self.overrides(&request);
             self.send(response);
@@ -374,12 +403,13 @@ impl Server<'_> {
     /// Answers `textDocument/codeAction`: at a local override, the action
     /// that moves it into an id rule of the overrides sheet, as `folio
     /// promote` does (SPEC §5.4); a quick fix of strict mode's error there
-    /// (SPEC §5.5). Unlike `folio promote`, it does not check that the
-    /// output stays the same.
+    /// (SPEC §5.5). Like `folio promote`, it gives an edit only when the
+    /// output stays the same ([`Self::promotion_check`]): when the client
+    /// resolves the action, as it is chosen; otherwise before it is offered.
     // `WorkspaceEdit::changes` is keyed by `Uri`, whose parsed parts are
     // cached inside it; the key is never changed while in the map.
     #[allow(clippy::mutable_key_type)]
-    fn code_action(&self, request: Request) -> Response {
+    fn code_action(&mut self, request: Request) -> Response {
         let id = request.id.clone();
         let params = match request.extract::<lsp::CodeActionParams>(req::CodeActionRequest::METHOD)
         {
@@ -389,51 +419,21 @@ impl Server<'_> {
             }
         };
         let none = || Response::new_ok(id.clone(), Vec::<lsp::CodeActionOrCommand>::new());
-        let Some(project) = &self.project else {
+        let uri = &params.text_document.uri;
+        let Some(promotion) = self.promotion_at(uri, params.range.start) else {
             return none();
         };
-        let Some(world) = &project.world else {
+        // The files it edits are known before it is checked.
+        let Some(edit) = self.workspace_edit(&promotion) else {
             return none();
         };
-        let Some(path) = convert::uri_to_path(&params.text_document.uri)
-            .and_then(|path| project.project_path(&path))
-        else {
+        let edit = if self.resolves_edits {
+            None
+        } else if self.promotion_check(&promotion).is_ok() {
+            Some(edit)
+        } else {
             return none();
         };
-        let Some(source) = world.source(&path) else {
-            return none();
-        };
-        let byte = LineIndex::new(source.text()).offset(params.range.start, self.encoding);
-        let Ok(promotion) =
-            folio::promote::promote_at(world, &path, byte, &folio::promote::PromoteTo::Id)
-        else {
-            return none();
-        };
-        let open: HashMap<String, Uri> = self
-            .docs
-            .iter()
-            .map(|(path, doc)| (path.clone(), doc.uri.clone()))
-            .collect();
-        let uris = Uris {
-            root: &project.root,
-            open: &open,
-        };
-        let mut changes: HashMap<Uri, Vec<lsp::TextEdit>> = HashMap::new();
-        for (file, edits) in &promotion.files {
-            let (Some(uri), Some(text)) = (uris.get(file), world.source(file)) else {
-                return none();
-            };
-            let index = LineIndex::new(text.text());
-            changes
-                .entry(uri)
-                .or_default()
-                .extend(edits.iter().map(|edit| {
-                    lsp::TextEdit::new(
-                        index.range(edit.range.clone(), self.encoding),
-                        edit.text.to_string(),
-                    )
-                }));
-        }
         let strict: Vec<lsp::Diagnostic> = params
             .context
             .diagnostics
@@ -449,13 +449,127 @@ impl Server<'_> {
                 lsp::CodeActionKind::QUICKFIX
             }),
             diagnostics: (!strict.is_empty()).then_some(strict),
-            edit: Some(lsp::WorkspaceEdit {
-                changes: Some(changes),
-                ..lsp::WorkspaceEdit::default()
+            data: edit.is_none().then(|| {
+                serde_json::json!({
+                    "uri": uri,
+                    "position": params.range.start,
+                    "revision": self.revision,
+                })
             }),
+            edit,
             ..lsp::CodeAction::default()
         };
         Response::new_ok(id, vec![lsp::CodeActionOrCommand::CodeAction(action)])
+    }
+
+    /// Answers `codeAction/resolve` for the action of [`Self::code_action`]:
+    /// its edit, if `folio promote` would make it, or no edit, with a
+    /// message that says why not.
+    fn resolve_code_action(&mut self, request: Request) -> Response {
+        let id = request.id.clone();
+        let mut action =
+            match request.extract::<lsp::CodeAction>(req::CodeActionResolveRequest::METHOD) {
+                Ok((_, action)) => action,
+                Err(e) => {
+                    return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string());
+                }
+            };
+        let revision = self.revision;
+        // The place names an override only in the revision it was offered in.
+        let place = action.data.take().and_then(|data| {
+            (data.get("revision")?.as_u64()? == revision).then_some(())?;
+            let uri: Uri = serde_json::from_value(data.get("uri")?.clone()).ok()?;
+            let position: lsp::Position =
+                serde_json::from_value(data.get("position")?.clone()).ok()?;
+            Some((uri, position))
+        });
+        let promotion = place.and_then(|(uri, position)| self.promotion_at(&uri, position));
+        let Some(promotion) = promotion else {
+            self.show(
+                lsp::MessageType::WARNING,
+                "Folio: the document changed since the action was offered: ask for it again".into(),
+            );
+            return Response::new_ok(id, action);
+        };
+        match self.promotion_check(&promotion) {
+            Ok(()) => action.edit = self.workspace_edit(&promotion),
+            Err(message) => self.show(
+                lsp::MessageType::WARNING,
+                format!("Folio: the override was not moved: {message}"),
+            ),
+        }
+        Response::new_ok(id, action)
+    }
+
+    /// The promotion of the local override at a place in a document.
+    fn promotion_at(
+        &self,
+        uri: &Uri,
+        position: lsp::Position,
+    ) -> Option<folio::promote::Promotion> {
+        let project = self.project.as_ref()?;
+        let world = project.world.as_ref()?;
+        let path = convert::uri_to_path(uri).and_then(|path| project.project_path(&path))?;
+        let source = world.source(&path)?;
+        let byte = LineIndex::new(source.text()).offset(position, self.encoding);
+        folio::promote::promote_at(world, &path, byte, &folio::promote::PromoteTo::Id).ok()
+    }
+
+    /// A promotion's edits as the client applies them, if every file it
+    /// edits is in the world.
+    // See `code_action`.
+    #[allow(clippy::mutable_key_type)]
+    fn workspace_edit(&self, promotion: &folio::promote::Promotion) -> Option<lsp::WorkspaceEdit> {
+        let project = self.project.as_ref()?;
+        let world = project.world.as_ref()?;
+        let open: HashMap<String, Uri> = self
+            .docs
+            .iter()
+            .map(|(path, doc)| (path.clone(), doc.uri.clone()))
+            .collect();
+        let uris = Uris {
+            root: &project.root,
+            open: &open,
+        };
+        let mut changes: HashMap<Uri, Vec<lsp::TextEdit>> = HashMap::new();
+        for (file, edits) in &promotion.files {
+            let (uri, text) = (uris.get(file)?, world.source(file)?);
+            let index = LineIndex::new(text.text());
+            changes
+                .entry(uri)
+                .or_default()
+                .extend(edits.iter().map(|edit| {
+                    lsp::TextEdit::new(
+                        index.range(edit.range.clone(), self.encoding),
+                        edit.text.to_string(),
+                    )
+                }));
+        }
+        Some(lsp::WorkspaceEdit {
+            changes: Some(changes),
+            ..lsp::WorkspaceEdit::default()
+        })
+    }
+
+    /// Whether `folio promote` would make a promotion: whether it leaves
+    /// every build's output as it was (`folio::promote::check`), or why
+    /// not. The answer is kept for the revision. Checking makes the edits
+    /// in the world and takes them back, which cancels a check in
+    /// progress, so the world is checked again.
+    fn promotion_check(&mut self, promotion: &folio::promote::Promotion) -> Result<(), String> {
+        if self.promotions.0 != self.revision {
+            self.promotions = (self.revision, Vec::new());
+        }
+        if let Some((_, result)) = self.promotions.1.iter().find(|(p, _)| p == promotion) {
+            return result.clone();
+        }
+        let Some(world) = self.world_mut() else {
+            return Err("the project is not loaded".into());
+        };
+        let result = folio::promote::check(world, promotion).map_err(|e| e.to_string());
+        self.promotions.1.push((promotion.clone(), result.clone()));
+        self.dirty = true;
+        result
     }
 
     /// Answers `folio/overrides`: the local overrides that the last check

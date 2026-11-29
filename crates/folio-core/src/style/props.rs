@@ -764,6 +764,37 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     out
 });
 
+/// How a stylesheet writes the words content gives as strings (SPEC §5.4:
+/// content writes a keyword as a string, a stylesheet bare), as each
+/// property's type and the checks of its readers decide: what `folio
+/// promote` writes when it moves a value out of content.
+impl Property {
+    /// Whether a stylesheet accepts the word bare, as a keyword, as this
+    /// property's value or as an item of it: `bold` for `font-weight`,
+    /// `solid` for `border`.
+    pub fn accepts_keyword(&self, word: &str) -> bool {
+        Name::new(word).is_some_and(|word| {
+            super::value::check_property(&super::Declared::Keyword(word), self, false).is_ok()
+        })
+    }
+
+    /// Whether a stylesheet accepts the text as a string, quoted, as this
+    /// property's value or as an item of it: `"Source Serif 4"` for `font`,
+    /// but not `"bold"` for `font-weight`, which takes a keyword.
+    pub fn accepts_string(&self, text: &str) -> bool {
+        let value = super::Declared::Value(crate::eval::Value::Str(text.into()));
+        super::value::check_property(&value, self, false).is_ok()
+    }
+
+    /// Whether a word content gives as a string is written bare in a
+    /// stylesheet: the stylesheet takes it as a keyword and not as a
+    /// string, as content's string becomes a keyword there
+    /// ([`super::coerce`]).
+    pub fn keyword_form(&self, word: &str) -> bool {
+        !self.accepts_string(word) && self.accepts_keyword(word)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -794,5 +825,31 @@ mod tests {
         assert!(Properties::is_office("pptx-placeholder"));
         assert!(!Properties::is_office("docx-"));
         assert!(confusable("columns").unwrap().contains("column-tracks"));
+    }
+
+    #[test]
+    fn keyword_forms_follow_the_types_and_their_checks() {
+        let props = Properties::new(None, std::iter::empty());
+        let get = |name: &str| props.get(props.builtin(name));
+        assert!(get("font-weight").keyword_form("bold"));
+        assert!(!get("font-weight").keyword_form("heavy"));
+        assert!(get("font-style").keyword_form("italic"));
+        assert!(get("align").keyword_form("center"));
+        assert!(get("placement").keyword_form("wrap"));
+        assert!(get("break-before").keyword_form("odd-page"));
+        assert!(get("page-size").keyword_form("A5"));
+        assert!(get("marker-position").keyword_form("hanging"));
+        // Composites: a border's style.
+        for border in ["border", "border-top", "header-rule"] {
+            assert!(get(border).keyword_form("solid"), "{border}");
+            assert!(get(border).keyword_form("dashed"), "{border}");
+            assert!(!get(border).keyword_form("wavy"), "{border}");
+        }
+        // Strings stay strings.
+        assert!(!get("font").keyword_form("Arial"));
+        assert!(!get("numbering").keyword_form("a"));
+        assert!(!get("marker").keyword_form("auto"));
+        assert!(!get("citation-style").keyword_form("apa"));
+        assert!(get("font").accepts_string("Arial"));
     }
 }
