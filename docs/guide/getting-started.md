@@ -15,23 +15,28 @@ with the answers and mark codes. The project these commands make is in
 
 ## Install Folio
 
-Folio 0.1 is one program, `folio`. Download it from the
-[releases page](https://github.com/amgo100/folio/releases). There is a
-build for each of these systems:
+Folio 0.1 is one program, `folio`. Download the file for your system
+from the [releases page](https://github.com/amgo100/folio/releases):
 
-- Linux on x86-64;
-- Windows on x86-64;
-- macOS on Apple Silicon.
+| System | File |
+| --- | --- |
+| Linux on x86-64 | `folio-x86_64-linux` |
+| Windows on x86-64 | `folio-x86_64-windows.exe` |
+| macOS on Apple Silicon | `folio-aarch64-macos` |
 
-Unpack the download and put `folio` (`folio.exe` on Windows) in a folder
-on your `PATH`. Check that it runs:
+<!-- D-544-1: the Linux build's minimum glibc goes here once decided. -->
+
+The file is the program itself, with nothing to unpack. Rename it to
+`folio` (`folio.exe` on Windows) and put it in a folder on your `PATH`.
+Check that it runs:
 
 ```sh
 folio --version
 ```
 
-The programs are not signed by Apple or Microsoft, so each system asks
-once before it runs one:
+The programs are signed by the Folio release key, which
+`folio toolchain install` checks, but not by Apple or Microsoft, so each
+system asks once before it runs one:
 
 - **macOS** stops a downloaded program that is not signed. Clear the
   download mark once, in Terminal, in the folder that holds `folio`:
@@ -50,7 +55,8 @@ once before it runs one:
   If Windows shows "Windows protected your PC" instead, choose
   **More info** and then **Run anyway**.
 
-- **Linux** needs the file marked as a program: `chmod +x folio`.
+- **Linux** needs the file marked as a program, in the folder that holds
+  `folio`: `chmod +x folio`.
 
 Folio needs no network and no other software. Its fonts are built in.
 
