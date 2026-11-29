@@ -818,11 +818,9 @@ fn content_hash(fragment: &Fragment) -> u64 {
                     image.size.hash(h);
                     image.image.hash(h);
                 }
-                // A kind of item added to the interface later, whole.
-                other => {
-                    5u8.hash(h);
-                    other.hash(h);
-                }
+                // A kind of item added to the interface later must be hashed
+                // here, without its sources, before any stage makes it.
+                _ => unreachable!("the page hash does not know this kind of item"),
             }
         }
     }

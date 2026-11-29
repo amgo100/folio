@@ -784,8 +784,10 @@ fn fragment(
                     found.provenance(at, "an image");
                 }
             }
-            // A kind of item the writer does not draw shows nothing.
-            _ => {}
+            // A kind of item added to the interface later must be checked
+            // here before any stage makes it: the check never passes what
+            // it cannot see.
+            _ => unreachable!("the leak check does not know this kind of item"),
         }
     }
 }
