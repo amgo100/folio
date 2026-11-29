@@ -213,7 +213,17 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> Option<Duration> {
     let handle = world.clone();
     let run = stage.run;
     let worker = thread::spawn(move || run(&handle));
-    let started = started_rx.recv().unwrap();
+    let started = loop {
+        match started_rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(started) => break started,
+            Err(mpsc::RecvTimeoutError::Timeout) if !worker.is_finished() => {}
+            // Its panic, or a run that never started `query`.
+            Err(_) => match worker.join() {
+                Err(panic) => std::panic::resume_unwind(panic),
+                Ok(_) => panic!("`{}` ran without starting `{name}`", stage.name),
+            },
+        }
+    };
     thread::sleep(delay.saturating_sub(started.elapsed()));
 
     let edit = Instant::now();
@@ -243,8 +253,14 @@ fn an_edit_stops_a_long_query_within_milliseconds() {
             bound = Duration::from_millis(10);
         }
         let mut waits = Vec::new();
+        let mut delay = took / 2;
         for _ in 0..ATTEMPTS {
-            let waited = wait(&source, stage, took / 2);
+            let waited = wait(&source, stage, delay);
+            // Finished before the edit: the stage ran faster than when it
+            // was timed, so the next edit comes sooner.
+            if waited.is_none() {
+                delay /= 2;
+            }
             eprintln!(
                 "{}: took {took:?}, an edit in the middle waited {waited:?}",
                 stage.name

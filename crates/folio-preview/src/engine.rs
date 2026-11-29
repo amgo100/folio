@@ -15,8 +15,9 @@
 //! Two guards keep a stream of saves from showing what no save meant. A
 //! file saved in place is truncated and then written: when it is read
 //! while it is still open for writing, or a source reads empty, it is held until the
-//! writer closes it ([`MAX_HOLD`] at most), so that the preview never shows
-//! the file half saved. And once the pages have lagged behind the world for
+//! writer closes it ([`MAX_HOLD`] at most for each save, [`MAX_HOLD_LIMIT`]
+//! for a stream of them), so that the preview never shows the file half
+//! saved. And once the pages have lagged behind the world for
 //! [`MAX_LAG`], changes wait for the running check to send its first pages,
 //! or to finish, [`MAX_DEFER`] at first, so that saves faster than a check
 //! still update the preview.
@@ -47,8 +48,13 @@ use crate::{Error, Event, Hook, Options, Outputs, OutputsHook, Update};
 const MAX_DEBOUNCE: Duration = Duration::from_millis(100);
 
 /// The longest a file held as perhaps read in the middle of a save in
-/// place ([`torn`]) waits for its writer to close it.
+/// place ([`torn`]) waits for its writer to close it, from its hold or
+/// from the start of the last save of it since.
 const MAX_HOLD: Duration = Duration::from_millis(500);
+
+/// The longest a held file waits however many saves of it start and end
+/// meanwhile ([`Hold`]), so that saves that never stop for long still show.
+const MAX_HOLD_LIMIT: Duration = Duration::from_secs(2);
 
 /// How long the pages may lag behind the world before changes wait for
 /// the running check's first pages.
@@ -543,7 +549,7 @@ struct Engine {
     /// The files held as perhaps read in the middle of a save in place
     /// ([`torn`]), and when they are read anyway if their writer has not
     /// closed them.
-    held: BTreeMap<PathBuf, Instant>,
+    held: BTreeMap<PathBuf, Hold>,
     /// How long changes may wait for the running check: [`MAX_DEFER`],
     /// doubled each time a check is cancelled for taking longer, up to
     /// [`MAX_DEFER_LIMIT`], until pages are sent.
@@ -574,7 +580,7 @@ impl Engine {
     fn run(mut self) {
         loop {
             // Due before any input already queued is handled.
-            if self.held.values().any(|at| *at <= Instant::now()) {
+            if self.held.values().any(|hold| hold.until <= Instant::now()) {
                 self.release();
             }
             if self.deferred_since.is_some() && !self.lagging_behind() {
@@ -583,7 +589,7 @@ impl Engine {
             if self.dirty {
                 self.check();
             }
-            let release = self.held.values().min().copied();
+            let release = self.held.values().map(|hold| hold.until).min();
             let defer = self.deferred_since.map(|since| since + self.defer_limit);
             let deadline = [self.idle_at, release, defer].into_iter().flatten().min();
             let input = match self.recv(deadline) {
@@ -683,14 +689,13 @@ impl Engine {
                     let file = resolved(path);
                     self.released.remove(&file);
                     // A held file opened again after its writer closed it
-                    // is held as long again: the hold bounds how long one
-                    // save keeps the file open, not a stream of saves,
-                    // which would otherwise let it through in the middle
-                    // of one.
+                    // is held as long again: else a stream of saves, whose
+                    // batches wait while the pages lag, would let it
+                    // through in the middle of one.
                     if self.open.insert(file.clone())
-                        && let Some(until) = self.held.get_mut(&file)
+                        && let Some(hold) = self.held.get_mut(&file)
                     {
-                        *until = Instant::now() + MAX_HOLD;
+                        hold.extend();
                     }
                 }
             }
@@ -765,7 +770,7 @@ impl Engine {
         let due: Vec<PathBuf> = self
             .held
             .iter()
-            .filter(|(_, at)| **at <= now)
+            .filter(|(_, hold)| hold.until <= now)
             .map(|(path, _)| path.clone())
             .collect();
         for path in &due {
@@ -784,7 +789,8 @@ impl Engine {
     /// Takes out of `paths` the files that may be read between the
     /// truncate and the end of the write of a save in place: any file
     /// still open for writing, and the sources that read [`torn`]; and
-    /// holds them until their writers close them, [`MAX_HOLD`] at most.
+    /// holds them until their writers close them, for as long as their
+    /// [`Hold`] lasts.
     /// Returns the files whose hold ran out, which [`Self::recheck`] lets
     /// through as they are, or `None` when nothing is held: no watcher
     /// that reports closes, or no world.
@@ -840,9 +846,8 @@ impl Engine {
                 self.held.remove(&file);
             }
         }
-        let until = Instant::now() + MAX_HOLD;
         for file in held {
-            self.held.entry(file).or_insert(until);
+            self.held.entry(file).or_insert_with(Hold::new);
         }
         // Every file whose hold ran out is read as it is, however the batch
         // reaches it.
@@ -927,12 +932,11 @@ impl Engine {
                 changed.remove(&rel);
                 held.push((file, rel));
             } else {
-                self.held.entry(file).or_insert(Instant::now() + MAX_HOLD);
+                self.held.entry(file).or_insert_with(Hold::new);
                 kept.insert(rel);
             }
         }
         let restored = !held.is_empty();
-        let until = Instant::now() + MAX_HOLD;
         for (file, rel) in held {
             // The loader's warning that the file is not UTF-8 is about a
             // read that is put back.
@@ -942,7 +946,7 @@ impl Engine {
                 index += 1;
                 index <= warned || warning.message != message
             });
-            self.held.entry(file).or_insert(until);
+            self.held.entry(file).or_insert_with(Hold::new);
         }
         (restored, kept)
     }
@@ -1897,6 +1901,32 @@ impl Files for Layered {
     }
 }
 
+/// How long a file is held ([`Engine::hold`]).
+#[derive(Debug, Clone, Copy)]
+struct Hold {
+    /// When it is read as it is if its writer has not closed it.
+    until: Instant,
+    /// The latest `until` becomes, however many saves start meanwhile.
+    limit: Instant,
+}
+
+impl Hold {
+    /// A hold that starts now.
+    fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            until: now + MAX_HOLD,
+            limit: now + MAX_HOLD_LIMIT,
+        }
+    }
+
+    /// Held [`MAX_HOLD`] from now, as a new save of the file starts, but
+    /// not past its limit.
+    fn extend(&mut self) {
+        self.until = self.until.max((Instant::now() + MAX_HOLD).min(self.limit));
+    }
+}
+
 /// What [`Engine::recheck`] needs from before the loader reads a batch:
 /// the files whose hold ran out, which are read as they are
 /// ([`Engine::hold`]).
@@ -1965,7 +1995,36 @@ fn error(message: String) -> Diagnostic {
 
 #[cfg(test)]
 mod tests {
-    use super::{location, resolved, torn};
+    use std::time::{Duration, Instant};
+
+    use super::{Hold, MAX_HOLD, MAX_HOLD_LIMIT, location, resolved, torn};
+
+    #[test]
+    fn a_new_save_holds_a_file_as_long_again_within_the_limit() {
+        let ms = Duration::from_millis;
+        let start = Instant::now();
+        // Held as long again from the start of a new save.
+        let mut hold = Hold {
+            until: start + ms(100),
+            limit: start + MAX_HOLD_LIMIT,
+        };
+        hold.extend();
+        assert!(hold.until >= start + MAX_HOLD);
+        // Never past the limit, however many saves start.
+        let mut hold = Hold {
+            until: start + ms(100),
+            limit: start + ms(300),
+        };
+        hold.extend();
+        assert_eq!(hold.until, start + ms(300));
+        // Never sooner than it was.
+        let mut hold = Hold {
+            until: start + ms(1500),
+            limit: start + MAX_HOLD_LIMIT,
+        };
+        hold.extend();
+        assert_eq!(hold.until, start + ms(1500));
+    }
 
     #[cfg(unix)]
     #[test]
