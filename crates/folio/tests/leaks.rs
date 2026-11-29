@@ -222,3 +222,89 @@ fn a_long_lived_world_checks_what_it_compiles_but_not_every_edit() {
     let compiled = folio::compile(&world, Target::Pdf, Some(&exam)).unwrap();
     assert_eq!(leak_codes(&compiled.diagnostics), [LEAK_TEXT]);
 }
+
+/// A two-variant world whose exam leaves formulas out by `style`; the mark
+/// scheme shows them.
+fn formulas(style: &str, main: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source(
+            "paper.fsty",
+            &format!("{style}\n@variant markscheme {{ math {{ display: auto; }} }}\n"),
+        )
+        .unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+/// Everything the pages of a variant's build draw as text.
+fn drawn(world: &World, variant: &str) -> String {
+    fn walk(fragment: &folio::Fragment, out: &mut String) {
+        for (_, item) in &fragment.items {
+            match item {
+                folio::FragmentItem::Group(group) => walk(group, out),
+                folio::FragmentItem::Text(run) => {
+                    for g in run.glyphs.iter() {
+                        out.push_str(&run.text[g.range.start as usize..g.range.end as usize]);
+                    }
+                    out.push(' ');
+                }
+                _ => {}
+            }
+        }
+    }
+    let variant = Name::new(variant).unwrap();
+    let pages = folio::pages(world, Target::Pdf, Some(&variant))
+        .unwrap()
+        .unwrap();
+    let mut out = String::new();
+    for page in &pages.pages {
+        walk(&page.fragment, &mut out);
+    }
+    out
+}
+
+/// The places a display stands in (#564): on its own, and in a list item,
+/// a grid cell, a question, a part, a figure and a footnote.
+const PLACES: &[&str] = &[
+    "Before.\n\n$ a = \"ZTOP\" + 42 $\n\nAfter.\n",
+    "Before.\n\n- An item.\n\n  $ a = \"ZTOP\" + 42 $\n\nAfter.\n",
+    "Before.\n\n#grid(column-tracks: (auto, auto))[\n  | One | $ a = \"ZTOP\" + 42 $ |\n]\n\nAfter.\n",
+    "Before.\n\n#question[\n  Stem.\n\n  $ a = \"ZTOP\" + 42 $\n]\n\nAfter.\n",
+    "Before.\n\n#question[\n  Stem.\n\n  #part(marks: 1)[\n    Find it.\n\n    $ a = \"ZTOP\" + 42 $\n  ]\n]\n\nAfter.\n",
+    "Before.\n\n#figure[\n  $ a = \"ZTOP\" + 42 $\n][A caption]\n\nAfter.\n",
+    "Before.#footnote[A note.\n\n$ a = \"ZTOP\" + 42 $\n\nEnd.]\n\nAfter.\n",
+];
+
+#[test]
+fn a_formula_left_out_is_not_drawn() {
+    // SPEC §6.3, §6.4: `hidden` and `answer-space` on the formula itself
+    // leave it out of the paper, its glyphs and its alternate description,
+    // wherever it stands; an inline formula is left out with a warning.
+    for display in ["answer-space", "hidden"] {
+        for main in PLACES.iter().copied().chain([
+            // Inline.
+            "Before $a = \"ZTOP\" + 42$ after.\n",
+        ]) {
+            let world = formulas(&format!("math {{ display: {display}; }}"), main);
+            assert!(
+                drawn(&world, "markscheme").contains("ZTOP"),
+                "{display}: {main:?}: {}",
+                drawn(&world, "markscheme")
+            );
+            let exam = drawn(&world, "exam");
+            assert!(!exam.contains("ZTOP"), "{display}: {main:?}: {exam}");
+            assert!(
+                exam.to_lowercase().contains("after"),
+                "{display}: {main:?}: {exam}"
+            );
+            let found = leaks(&world, "exam");
+            assert_eq!(
+                codes(&found),
+                Vec::<&str>::new(),
+                "{display}: {main:?}: {found:?}"
+            );
+            assert_eq!(leaks(&world, "markscheme"), []);
+        }
+    }
+}
