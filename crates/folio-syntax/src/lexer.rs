@@ -414,9 +414,12 @@ impl Lexer<'_> {
             push_leaf(SyntaxKind::Text, s);
         }
 
-        // Add final trimmed.
-        if !s.done() {
-            nodes.push(SyntaxNode::leaf(SyntaxKind::RawTrimmed, s.after()));
+        // Add final trimmed: the rest after the last leaf, which holds a
+        // first line of whitespace skipped above when no line follows it
+        // (`` ``` \n``` ``), so the tree keeps every byte.
+        s.jump(s.string().len());
+        if s.cursor() != prev {
+            nodes.push(SyntaxNode::leaf(SyntaxKind::RawTrimmed, s.from(prev)));
         }
     }
 
