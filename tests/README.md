@@ -148,26 +148,34 @@ The command line names a project's outputs after its entry file
 
 ## The acceptance exam
 
-`tests/corpus/acceptance` is the acceptance exam of SPEC §15: a four-page
-A-level physics paper on mechanics, electricity and waves, written as a
-teacher would write it, that the M1 exit criteria are judged on. It uses
-inline and display maths with numbered, labelled equations and one
-`$:tex …$` equation; quantities, units and numbers (`#qty`, with an
-uncertainty and an angle) and a semantic vector; numbered questions
-(headings) with parts (nested enumerations); references to equations,
-figures and questions, with a supplement, and page references to a later
-and an earlier page; footnotes on three pages; a bulleted list with a
-marker; and two numbered figures: a force diagram with arrowheads as SVG
-(`assets/sledge.svg`, its letters drawn as strokes, since Folio does not
-set text in SVG yet) and an oscilloscope trace as PNG (`assets/trace.png`,
-generated: a sine of period 4 and amplitude 2.5 divisions on a 10 × 8
-grid). Its mark scheme comes with the exam component (M2).
+`tests/corpus/acceptance` is the acceptance exam of SPEC §15: an A-level
+physics paper on mechanics, electricity and waves, written as a teacher
+would write it, that the M1 and M2 exit criteria are judged on. It is
+written with the exam component (SPEC §13.1) and builds two variants in
+one numbering group: `exam`, the question paper of eight pages with ruled
+answer space, and `markscheme`, its mark scheme of seven pages with each
+answer in a box, its mark codes and notes for the marker. Seven questions
+(`#question(marks: n)`, each with its total line) hold parts and sub-parts
+(`#part(marks: n)`), each part an `#answer(lines: n)` with `#mark` codes
+and, in places, a `#markscheme-note`; the paper's total comes from
+`#exam.total-marks()`. It uses inline and display maths, a display inside
+a question and numbered, labelled equations in the data section (one of
+them `$:tex …$`); quantities, units and numbers (`#qty`, with an
+uncertainty and an angle) and a semantic vector; references to equations,
+figures and questions, and page references to a later and an earlier
+page; footnotes outside the questions; a bulleted list with a marker; a
+table (`#grid`) inside a question; and two numbered figures inside
+questions: a force diagram with arrowheads as SVG (`assets/sledge.svg`,
+its letters drawn as strokes, since Folio does not set text in SVG yet)
+and an oscilloscope trace as PNG (`assets/trace.png`, generated: a sine of
+period 4 and amplitude 2.5 divisions on a 10 × 8 grid).
 
 It is checked as every corpus document is (layout dumps and page images,
-PDF/UA-1, determinism, the command line), and its golden page images
-were reviewed by hand once; a change to them is reviewed as a change to
-what a teacher sees. The M1 exit check of `scripts/bench.sh --wall`
-(`watch-edit`) previews it.
+PDF/UA-1, determinism, the command line), and by `folio check --leaks`
+(`crates/folio-cli/tests/leaks.rs`); its golden page images are reviewed
+by hand, and a change to them is reviewed as a change to what a teacher
+sees. The M1 exit check of `scripts/bench.sh --wall` (`watch-edit`)
+previews its `exam` variant.
 
 Project names in the corpus have no hyphen: the command-line test reads
 the project from a digest's file name up to the first `-` or `.`.
@@ -221,10 +229,24 @@ and commit the input to `fuzz/regressions/<target>/` with the fix;
 `folio_testkit::refdoc` generates the reference document of SPEC §14.1
 (100 A4 pages, 30 figures, 400 display equations, 20 tables) and smaller
 documents in the same proportions, the same on every machine. Equations
-and tables are stand-ins of about their size until math (M1) and tables
-(M2) land; replace a stand-in when its feature does, and re-tune
-`refdoc::CHARS_PER_PAGE` if `cargo test -p folio-testkit --test refdoc`
-says the page count is off.
+are numbered display formulas, and running text holds inline ones. Tables
+are `#grid` tables with a `|---|` header row; every fourth table, from the
+second, has 45 rows, more than the 35 or so a page holds, so it breaks
+across pages and its header repeats. Figures' bodies are text, stand-ins
+of about their size until graphics (M4) land; replace the stand-in when
+they do, and re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p
+folio-testkit --test refdoc` says the page count is off.
+
+`refdoc::generate_paper` generates an exam paper written with the exam
+component (SPEC §13.1), built as `exam` and `markscheme` in one numbering
+group: questions with parts and subparts, marks, answers that are ruled
+answer space (with formulas) or measured answer space (text alone) in the
+paper and boxes with mark codes and notes in the mark scheme, data tables,
+display equations, a block the paper hides (`display: hidden`), a project
+element (`#element info`) with a render template, references to questions
+and `#exam.total-marks()`. Until #564 and #565 are fixed, it has no
+footnotes, and formulas only inline in ruled answer space: none in measured
+answer space or hidden content.
 
 `refdoc::generate_variants` generates the same document with three
 variants (`exam`, `markscheme` with a stylesheet overlay that sets it at
@@ -244,6 +266,7 @@ The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`
 | `check_after_edit reference` | The check path (`folio check`): the reference document checked again after the same one-word edit, every stage before Emit and the PDF writer's check, without writing the PDF. |
 | `restyle reference` | The preview path after a stylesheet edit: the reference document's body font size changes from 11pt to 12pt. |
 | `compile_variants one`, `three` | The ten-page document with three variants from source to PDF in a fresh world: the teacher's variant alone, and all three one after another. |
+| `compile_paper exam_and_markscheme` | The generated exam paper (15 questions, about ten pages) and its mark scheme from source to PDF, one after the other, in a fresh CI world, which runs the leak check in every compile: tables, render templates, answer space and hidden blocks measured in discarded layouts, the common tree, and the exam component's lints and aggregate. |
 | `parse reference` | Parsing the reference document's markup. |
 
 Callgrind counts only the benchmark's own thread. The benchmarks run with
@@ -262,9 +285,9 @@ the limits of SPEC §14.1 and §15:
   percentile: the M0 exit check (gated: 200 ms); the M1 exit check
   (`watch-edit`, gated: 80 ms), which serves the acceptance exam
   (below) with `folio watch`'s preview (`folio-preview`), watching a
-  temporary copy on disk, writes an edit of a quantity on its second page
-  to it and times until a websocket client has the display lists of the
-  pages the edit changed; the same edit timed to the completed canvas
+  temporary copy on disk, writes an edit of a quantity on the third page
+  of its question paper to it and times until a websocket client has the
+  display lists of the pages the edit changed; the same edit timed to the completed canvas
   (`watch-paint`, gated: 80 ms), until the viewer in Chromium, driven by
   `crates/folio-preview/tests/paint.cjs`, shows the edited page with every
   glyph drawn (some, at worst, from another quarter-pixel offset until the
@@ -279,7 +302,9 @@ the limits of SPEC §14.1 and §15:
   preview of the M1 exit check: 80 ms), one-word edit checked without
   emit (reported only), stylesheet edit, and the ratio of
   three variants in parallel to the teacher's variant alone (all but the
-  M0 exit check are release criteria and only reported);
+  M0 exit check are release criteria and only reported); and the generated
+  exam paper and its mark scheme compiled as `compile_paper` does
+  (`paper`, reported only);
 - stages of the reference document's PDF build: the median and 95th
   percentile of applying the edit, `evaluate`, `document`, `style`,
   `text`, `lines`, `pages` and emit (with the build's checks), for a full

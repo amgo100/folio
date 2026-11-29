@@ -369,7 +369,7 @@ fn query_titles_show_citations() {
     let folio::QueryResult::List(entries) = &resolution.queries[0].result else {
         panic!("an outline lists");
     };
-    assert_eq!(entries[0].title, "Laws of motion [1]");
+    assert_eq!(entries[0].title_text(), "Laws of motion [1]");
 }
 
 /// A file that cannot be read is one error, not a warning for each

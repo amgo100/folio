@@ -88,7 +88,7 @@ use folio_text::Lang;
 pub use self::cite::{BibEntry, Bibliography, Citation};
 pub use self::numbering::Pattern;
 pub use self::page_refs::PageNumbers;
-pub use self::query::{Entry, Query, QueryResult};
+pub use self::query::{Entry, Query, QueryResult, TitlePiece};
 
 use crate::component::Reason;
 use crate::db::{Build, Db, component_host};
@@ -1270,7 +1270,13 @@ impl Walk<'_> {
                 style.value(self.props, self.ids.title_stop),
                 Some(StyleValue::Keyword(k)) if k.as_str() == "keep"
             );
-            query::Kind::List { drop_stop: !keep }
+            query::Kind::List {
+                drop_stop: !keep,
+                number: locale::number_format(
+                    &self.lang(style),
+                    style.value(self.props, self.ids.decimal_marker),
+                ),
+            }
         };
         self.pending_queries.push(query::Pending {
             location: element.location,
@@ -1332,11 +1338,24 @@ impl Walk<'_> {
                 }
             }
             collect(styled, &mut shown);
+            // What `hidden` and `answer-space` keep is a block without its
+            // content, which the variant does not show either (SPEC §6.4),
+            // and an element whose caption they keep so has no title to
+            // list, nor the marker the caption shows.
+            if let Some(selected) = crate::pipeline::select(self.db, self.build.base(self.db)) {
+                for space in selected
+                    .spaces
+                    .iter()
+                    .filter(|s| s.part.as_ref().is_none_or(|p| p.as_str() == "caption"))
+                {
+                    shown.remove(&space.location);
+                }
+            }
         }
         let mut out = Vec::with_capacity(pending.len());
         for q in pending {
             let result = match &q.kind {
-                query::Kind::List { drop_stop } => {
+                query::Kind::List { drop_stop, number } => {
                     let resolution = &self.out;
                     // A reference or citation in a title shows the text
                     // Resolve gave it.
@@ -1354,6 +1373,11 @@ impl Walk<'_> {
                                 .map_or(UNRESOLVED.into(), |r| r.text.clone())
                         })
                     };
+                    let reader = query::TitleReader {
+                        shown: &text,
+                        number: *number,
+                    };
+                    let mut no_alt = Vec::new();
                     let entries = query::instances(root, &q.target)
                         .into_iter()
                         .filter(|element| shown.contains(&element.location))
@@ -1365,7 +1389,10 @@ impl Walk<'_> {
                                     || m.part.as_ref().is_some_and(|p| p.as_str() == "caption"))
                                 .then(|| m.text.clone())
                             });
-                            let title = query::title(element, &text);
+                            let query::Title {
+                                pieces: title,
+                                no_alt: images,
+                            } = query::title(element, &reader);
                             let title = if *drop_stop {
                                 query::drop_stop(title)
                             } else {
@@ -1376,15 +1403,22 @@ impl Walk<'_> {
                             if marker.is_none() && title.is_empty() {
                                 return None;
                             }
+                            no_alt.extend(images);
                             Some(Entry {
                                 target: element.location,
                                 level: query::level(element),
                                 marker,
-                                title,
+                                title: title.into(),
                                 page: UNRESOLVED.into(),
                             })
                         })
                         .collect();
+                    for span in no_alt {
+                        self.report_once(
+                            eco_format!("image-without-alt:{span:?}"),
+                            query::image_without_alt(span),
+                        );
+                    }
                     QueryResult::List(entries)
                 }
                 query::Kind::Aggregate {
