@@ -1517,7 +1517,7 @@ impl Builder<'_> {
         })
     }
     fn block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
-        let (boxed, blanks) = self.space(block, boxed);
+        let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
         self.pending
             .push(Event::Open(boxed.clone(), block.location));
@@ -1539,8 +1539,8 @@ impl Builder<'_> {
                 }
             }
         }
-        if !blanks.leaves.is_empty() {
-            self.blanks(block, &boxed, &blanks);
+        if let Some(blanks) = space.as_ref().filter(|b| !b.leaves.is_empty()) {
+            self.blanks(block, &boxed, blanks);
         }
         if let Some(rules) = &boxed.rules {
             self.rules(block, &boxed, rules);
@@ -1557,7 +1557,13 @@ impl Builder<'_> {
                     display: None,
                     rule: None,
                 })),
-                None => match self.display(block, &boxed) {
+                // A space draws no formula: it shares its location with the
+                // display measured for it (#564).
+                None => match space
+                    .is_none()
+                    .then(|| self.display(block, &boxed))
+                    .flatten()
+                {
                     Some(object) => Leaf::Box(Arc::new(object)),
                     // A block with nothing to set and a `min-height` is a
                     // box of that height, which a page break does not
@@ -1834,8 +1840,10 @@ impl Builder<'_> {
 
     /// The box of a block whose content `hidden` or `answer-space` left out
     /// (SPEC §6.3), which holds nothing, or `boxed` for any other block;
-    /// and for a hidden block, the blank leaves it holds. The content is
-    /// measured in a discarded layout at the block's width.
+    /// and for a space, the blank leaves it holds (a hidden block's, or
+    /// the slices of breakable answer space), or `None` for any other
+    /// block. The content is measured in a discarded layout at the block's
+    /// width.
     ///
     /// A hidden block draws nothing: no padding, border, background or
     /// ruled lines. Its spaces are those that would collapse through the
@@ -1847,9 +1855,13 @@ impl Builder<'_> {
     /// them, its content box is `answer-height` tall, or, for `auto`, as
     /// tall as the content's times `answer-scale`, and at least its
     /// `min-height`.
-    fn space(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) -> (Arc<BlockBox>, Blanks) {
+    fn space(
+        &mut self,
+        block: &TextBlock,
+        boxed: Arc<BlockBox>,
+    ) -> (Arc<BlockBox>, Option<Blanks>) {
         let Some(&index) = self.space_at.get(&(block.location, block.part.clone())) else {
-            return (boxed, Blanks::default());
+            return (boxed, None);
         };
         let space = &self.text.spaces[index];
         // The content measured is the space's block as it would be shown.
@@ -1858,7 +1870,7 @@ impl Builder<'_> {
             .as_ref()
             .is_some_and(|m| std::ptr::eq(m, block))
         {
-            return (boxed, Blanks::default());
+            return (boxed, None);
         }
         let mut sized = (*boxed).clone();
         let mut blanks = Blanks::default();
@@ -1941,7 +1953,7 @@ impl Builder<'_> {
             kind: space.kind,
             height,
         });
-        (self.shared.block(Arc::new(sized), self.now), blanks)
+        (self.shared.block(Arc::new(sized), self.now), Some(blanks))
     }
 
     /// The flow of `block` as a block `width` wide, built on its own to be
