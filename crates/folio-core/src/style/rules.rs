@@ -135,6 +135,10 @@ pub struct Cascade {
     /// (SPEC §5.3), compiled, in no particular order: `template::choose`
     /// picks by element, name and priority.
     pub(super) templates: EcoVec<Arc<Template>>,
+    /// The properties no target reads that the stylesheets' declarations
+    /// have reported: the styles stage reports each of the others once
+    /// more at most, so each is reported once per build ([`by_group`]).
+    pub(super) reported: BTreeSet<QualifiedName>,
 }
 
 /// What a subject compound requires most selectively.
@@ -376,6 +380,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             .push(i as u32);
     }
 
+    let reported = cx.reported.take();
     Cascade {
         properties,
         rules: rules.into_iter().collect(),
@@ -385,6 +390,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         index,
         parts,
         templates,
+        reported,
     }
 }
 
@@ -1011,7 +1017,7 @@ impl<'a> Compiler<'a> {
             },
             applies: Cell::new(true),
             own: RefCell::new(None),
-            reported: RefCell::new(BTreeSet::new()),
+            reported: RefCell::new(cascade.reported.clone()),
         }
     }
 

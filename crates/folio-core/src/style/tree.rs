@@ -1039,8 +1039,11 @@ impl<'a> Walker<'a> {
             );
             return None;
         }
-        self.compiler
-            .lint_not_implemented(property, Some(&declared), true, span);
+        // Reported only where the element is in the build (SPEC §7.9).
+        if applies {
+            self.compiler
+                .lint_not_implemented(property, Some(&declared), true, span);
+        }
         Some(Decl {
             prop,
             value: DeclValue::Value(declared),

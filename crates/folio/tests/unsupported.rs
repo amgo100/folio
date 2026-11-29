@@ -270,7 +270,8 @@ fn properties_no_target_reads_warn_once_per_build() {
                  heading { stroke: blue; reveal: false; }\n\
                  figure { break-before: column; }\n\
                  list { break-before: page; }\n";
-    let world = world(style, "= Title\n\nText.\n");
+    // A drawing property in content is not reported again.
+    let world = world(style, "= Title\n\nText.\n\n#styled(stroke: 1pt)[More.]\n");
     let not_implemented =
         |prop: &str| format!("`{prop}` is not implemented yet, so this declaration has no effect");
     for target in [Target::Pdf, Target::Docx] {
