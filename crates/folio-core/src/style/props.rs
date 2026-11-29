@@ -252,14 +252,24 @@ impl Properties {
 /// that reads the property: hanging markers with layout, and the others with
 /// pages and running elements
 /// (§7.1, §7.8), the baseline grid (§7.3), floats (§7.5),
-/// margin notes (§7.6) and text wrap (§7.7). Properties of other targets
-/// (slides, animation, export) and of drawings are not listed: a static or
-/// PDF build ignores them by design. Nor is `width`: images read it, and
-/// the text stage warns of it on the elements that do not
-/// ([`crate::text`]).
+/// margin notes (§7.6) and text wrap (§7.7), and `break-before: column`
+/// with multi-column layout. The properties of drawings, animation and
+/// slides (§9, §10, §11.3) are read by no target yet: they are reported
+/// too, once per build and property ([`by_group`]). Export properties are
+/// not: they change only Office files, whose writers read them. Nor is
+/// `width`: images read it, and the text stage warns of it on the
+/// elements that do not ([`crate::text`]).
 pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
+    }
+    // A column break where there is one column falls where it would.
+    if property.name.name.as_str() == "break-before" {
+        return match value {
+            Some(Value::Keyword(k)) if k.as_str() == "column" => Some("column breaks"),
+            Some(_) => None,
+            None => Some("column breaks"),
+        };
     }
     if let Some(value) = value
         && (*value == property.initial
@@ -280,6 +290,21 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "placement" | "side" | "float-order" | "wrap" | "wrap-gap" | "wrap-shape" => {
             "placing floats and notes other than in the flow"
         }
+        _ => return by_group(property),
+    })
+}
+
+/// The feature of a property of a group no target reads yet: drawings,
+/// animation or slides. Such a property is reported once per build,
+/// at its first declaration, since a theme may set it in many rules.
+pub(super) fn by_group(property: &Property) -> Option<&'static str> {
+    if property.name.namespace.is_some() {
+        return None;
+    }
+    Some(match property.group {
+        GroupId::GRAPHICS => "drawings",
+        GroupId::ANIMATION => "animation effects",
+        GroupId::SLIDES => "slides",
         _ => return None,
     })
 }

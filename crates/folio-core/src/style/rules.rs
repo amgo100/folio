@@ -11,7 +11,7 @@ use folio_component::{Body, FieldType, Name, PropertyType, QualifiedName, Target
 use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
 use folio_syntax::{Source, Span, SyntaxNode};
 
-use super::props::{PropId, Properties, Property, confusable, not_implemented};
+use super::props::{PropId, Properties, Property, by_group, confusable, not_implemented};
 use super::selector::{AttrTest, Compound, Needs, NodeName, Pseudo, Selector, Specificity};
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check, coerce, compute};
@@ -283,6 +283,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        reported: RefCell::new(BTreeSet::new()),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -396,6 +397,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        reported: RefCell::new(BTreeSet::new()),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -782,6 +784,9 @@ pub(super) struct Compiler<'a> {
     /// rule being compiled: its unqualified names resolve there first, then
     /// to the built-in ones, never through the lockfile (SPEC §3.2).
     pub(super) own: RefCell<Option<Name>>,
+    /// The properties of groups no target reads that have been reported:
+    /// each is reported once ([`by_group`]).
+    pub(super) reported: RefCell<BTreeSet<QualifiedName>>,
 }
 
 impl<'a> Compiler<'a> {
@@ -805,6 +810,7 @@ impl<'a> Compiler<'a> {
             },
             applies: Cell::new(true),
             own: RefCell::new(None),
+            reported: RefCell::new(BTreeSet::new()),
         }
     }
 
@@ -964,6 +970,12 @@ impl<'a> Compiler<'a> {
             (Some(_), _) | (None, _) => None,
         };
         if let Some(feature) = not_implemented(property, value) {
+            // A drawing, animation or slide property: once per build.
+            if by_group(property).is_some()
+                && !self.reported.borrow_mut().insert(property.name.clone())
+            {
+                return;
+            }
             diag::report(
                 self.db,
                 Diagnostic::warning(
