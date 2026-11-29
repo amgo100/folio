@@ -1,22 +1,29 @@
-//! The core's base stylesheet, compiled ahead of time (SPEC §5.1, #438).
+//! Stylesheets compiled ahead of time (SPEC §5.1, #438): the core's base
+//! stylesheet, and the default stylesheets of the first-party components.
 //!
-//! Every build's cascade starts with the base stylesheet's rules. Parsing
-//! and compiling `base.fsty` cost about 1.6% of a cold compile, paid by every
-//! process, so its rules are kept as Rust code instead: `base_rules.rs`,
-//! which [`rust_of_rules`] writes from the rules that compiling `base.fsty`
-//! gives ([`super::rules::base_from_source`]). The test `base_rules` in
-//! `folio-core` checks that the two agree and that the sheet compiles
-//! without diagnostics; `FOLIO_BLESS=1 cargo test -p folio-core --test
-//! base_rules` writes the file again after `base.fsty` changes.
+//! Every build's cascade starts with the base stylesheet's rules, and with
+//! those of the first-party components' default sheets. Parsing and
+//! compiling them in every process and world cost several percent of a
+//! cold compile, so their rules are kept as Rust code instead:
+//! `base_rules.rs`, which [`rust_of_rules`] writes from the rules that
+//! compiling `base.fsty` gives ([`super::rules::base_from_source`]), and
+//! `component_rules.rs`, which [`rust_of_component_sheets`] writes from
+//! the default sheets of the components a test hosts
+//! ([`super::rules::component_sheets_from_source`]). A component's sheet
+//! is taken from there only when its text is the one compiled, byte for
+//! byte; any other sheet is parsed and compiled as before. The tests
+//! `base_rules` and `component_rules` in `folio-core` check that the files
+//! agree with the sheets and that the sheets compile without diagnostics;
+//! `FOLIO_BLESS=1` on them writes the files again.
 
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
 use ecow::EcoString;
-use folio_component::{Abs, Em, Name, QualifiedName, Scalar};
+use folio_component::{Abs, Em, Name, QualifiedName, Scalar, Target};
 use folio_syntax::Span;
 
-use super::props::Properties;
-use super::rules::{Decl, DeclValue, Origin, Priority, Rule};
+use super::props::{PropId, Properties};
+use super::rules::{Block, Decl, DeclValue, Origin, Priority, Rule, SheetRules};
 use super::selector::{AttrOp, AttrTest, Combinator, Compound, NodeName, Pseudo, Selector};
 use super::value::Declared;
 use crate::component::{ComponentHost, Reason};
@@ -26,6 +33,9 @@ use crate::eval::{self, Fraction, Length};
 
 #[path = "base_rules.rs"]
 mod generated;
+
+#[path = "component_rules.rs"]
+mod components;
 
 /// The number of rules written in `base.fsty`, each with its selector
 /// list: the source order the rules after them continue from.
@@ -40,9 +50,81 @@ pub(super) fn rules(db: &dyn Db, props: &Properties, host: Option<&ComponentHost
         db,
         props,
         host,
+        origin: Origin::Base,
+        offset: 0,
+        variant: None,
+        target: Target::Pdf,
         out: Vec::new(),
     };
     generated::rules(&mut builder);
+    builder.out
+}
+
+/// A component's default stylesheet compiled ahead of time.
+pub(crate) struct Precompiled {
+    /// The name of the component whose sheet it is: its rules name that
+    /// component's elements and properties.
+    pub(crate) component: &'static str,
+    /// The sheet's text, as the component gives it.
+    pub(crate) text: &'static str,
+    /// The number of its items that take a place in source order.
+    pub(crate) items: u32,
+    /// Builds its rules.
+    rules: fn(&mut Builder<'_>),
+}
+
+impl fmt::Debug for Precompiled {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Precompiled")
+            .field("items", &self.items)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The default stylesheet of the component named `component` compiled
+/// ahead of time, if its text is `text`.
+pub(crate) fn precompiled(component: &str, text: &str) -> Option<&'static Precompiled> {
+    components::SHEETS
+        .iter()
+        .find(|sheet| sheet.component == component && sheet.text == text)
+}
+
+/// Whether the default stylesheet of the component named `component`, of
+/// text `text`, is compiled ahead of time.
+#[doc(hidden)]
+pub fn is_precompiled(component: &str, text: &str) -> bool {
+    precompiled(component, text).is_some()
+}
+
+/// The number of items of the base stylesheet that take a place in source
+/// order: where the components' default sheets continue from.
+#[doc(hidden)]
+pub fn base_items() -> u32 {
+    ITEMS
+}
+
+/// The rules of a component's precompiled default stylesheet for a build
+/// of `variant` for `target`, their source order following `offset`: those
+/// in no block and in the blocks that apply to the build.
+pub(super) fn component_rules(
+    db: &dyn Db,
+    props: &Properties,
+    sheet: &Precompiled,
+    offset: u32,
+    variant: Option<&Name>,
+    target: Target,
+) -> Vec<Rule> {
+    let mut builder = Builder {
+        db,
+        props,
+        host: None,
+        origin: Origin::ComponentDefault,
+        offset,
+        variant,
+        target,
+        out: Vec::new(),
+    };
+    (sheet.rules)(&mut builder);
     builder.out
 }
 
@@ -50,19 +132,39 @@ pub(super) fn rules(db: &dyn Db, props: &Properties, host: Option<&ComponentHost
 pub(super) struct Builder<'a> {
     db: &'a dyn Db,
     props: &'a Properties,
+    /// The components in use, which the base sheet's part names resolve
+    /// through; `None` for a component's sheet, whose names never do.
     host: Option<&'a ComponentHost>,
+    origin: Origin,
+    /// The source order the rules' own orders follow.
+    offset: u32,
+    variant: Option<&'a Name>,
+    target: Target,
     out: Vec<Rule>,
 }
 
 impl Builder<'_> {
     /// A rule of source order `order`, with its declarations as property
     /// names and values.
-    pub(super) fn rule(
+    pub(super) fn rule(&mut self, order: u32, selector: Selector, decls: Vec<(&str, Declared)>) {
+        self.rule_in(&[], order, selector, decls);
+    }
+
+    /// A rule in `@variant` and `@target` blocks, as their kinds and
+    /// names, outermost first: kept when every block applies to the build.
+    pub(super) fn rule_in(
         &mut self,
+        blocks: &[(&str, &[&str])],
         order: u32,
         mut selector: Selector,
         decls: Vec<(&str, Declared)>,
     ) {
+        if !blocks
+            .iter()
+            .all(|&(kind, names)| self.applies(kind, names))
+        {
+            return;
+        }
         if let Some(host) = self.host {
             let mut ignored = false;
             for (_, compound) in selector.steps.make_mut() {
@@ -75,22 +177,46 @@ impl Builder<'_> {
         let declarations = decls
             .into_iter()
             .map(|(name, value)| Decl {
-                prop: self.props.builtin(name),
+                prop: self.prop(name),
                 value: DeclValue::Value(value),
                 span: Span::detached(),
             })
             .collect();
         self.out.push(Rule {
             priority: Priority {
-                origin: Origin::Base,
+                origin: self.origin,
                 specificity: selector.specificity(),
-                order,
+                order: self.offset + order,
             },
             selector,
             declarations,
             span: Span::detached(),
             selector_span: Span::detached(),
         });
+    }
+
+    /// Whether a block applies to the build, as the cascade decides it.
+    fn applies(&self, kind: &str, names: &[&str]) -> bool {
+        match kind {
+            "variant" => self
+                .variant
+                .is_some_and(|v| names.iter().any(|n| v.as_str() == *n)),
+            "target" => names
+                .iter()
+                .any(|n| Target::from_name(n) == Some(self.target)),
+            _ => false,
+        }
+    }
+
+    /// A property by its name, qualified (`exam.gap`) or not.
+    fn prop(&self, name: &str) -> PropId {
+        match name.split_once('.') {
+            Some((namespace, name)) => self
+                .props
+                .find(&QualifiedName::qualified(name_of(namespace), name_of(name)))
+                .expect("a property of a component in use"),
+            None => self.props.builtin(name),
+        }
     }
 }
 
@@ -144,6 +270,13 @@ pub(super) fn sel(steps: Vec<(Option<Combinator>, Compound)>) -> Selector {
 
 pub(super) fn el(name: &str) -> Option<NodeName> {
     Some(NodeName::Element(QualifiedName::unqualified(name_of(name))))
+}
+
+pub(super) fn qel(namespace: &str, name: &str) -> Option<NodeName> {
+    Some(NodeName::Element(QualifiedName::qualified(
+        name_of(namespace),
+        name_of(name),
+    )))
 }
 
 pub(super) fn part(name: &str) -> Option<NodeName> {
@@ -212,7 +345,7 @@ pub(super) fn fr(value: f64) -> eval::Value {
 }
 
 fn name_of(text: &str) -> Name {
-    Name::new(text).expect("the base stylesheet names identifiers")
+    Name::new(text).expect("a precompiled sheet names identifiers")
 }
 
 /// The Rust code of `base_rules.rs` for rules, in their order: what
@@ -234,28 +367,86 @@ pub fn rust_of_rules(rules: &[Rule], props: &Properties) -> String {
     let _ = writeln!(out, "pub(super) const ITEMS: u32 = {items};\n");
     out.push_str("#[rustfmt::skip]\npub(super) fn rules(b: &mut Builder<'_>) {\n");
     for rule in rules {
-        let decls: Vec<String> = rule
-            .declarations
-            .iter()
-            .map(|d| {
-                let name = props.get(d.prop).name.to_string();
-                let value = match &d.value {
-                    DeclValue::Value(value) => declared(value),
-                    DeclValue::Template(_) => "unsupported(\"template\")".into(),
-                };
-                format!("({name:?}, {value})")
-            })
-            .collect();
-        let _ = writeln!(
-            out,
-            "    b.rule({}, {}, vec![{}]);",
-            rule.priority.order,
-            selector(&rule.selector),
-            decls.join(", ")
-        );
+        let _ = writeln!(out, "    {}", rule_call(&[], rule, props));
     }
     out.push_str("}\n");
     out
+}
+
+/// The Rust code of `component_rules.rs` for the default sheets of
+/// components, compiled: where `precompiled` finds them.
+pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> String {
+    let mut out = String::new();
+    out.push_str(
+        "// The default stylesheets of the first-party components, compiled:\n\
+         // written by the test `component_rules` of `folio-core` (see `base.rs`),\n\
+         // not by hand. `FOLIO_BLESS=1 cargo test -p folio-core --test\n\
+         // component_rules` writes it again.\n\n\
+         #![allow(clippy::all)]\n\n\
+         use super::*;\n\n",
+    );
+    out.push_str("#[rustfmt::skip]\npub(super) const SHEETS: &[Precompiled] = &[\n");
+    for (i, sheet) in sheets.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "    Precompiled {{ component: {:?}, text: TEXT_{i}, items: {}, rules: sheet_{i} }},",
+            sheet.component.as_str(),
+            sheet.items
+        );
+    }
+    out.push_str("];\n");
+    for (i, sheet) in sheets.iter().enumerate() {
+        let _ = writeln!(
+            out,
+            "\n// The default stylesheet of the component `{}`.\n#[rustfmt::skip]\nconst TEXT_{i}: &str = {:?};\n",
+            sheet.component,
+            sheet.text.as_str()
+        );
+        let _ = writeln!(
+            out,
+            "#[rustfmt::skip]\nfn sheet_{i}(b: &mut Builder<'_>) {{"
+        );
+        for (blocks, rule) in &sheet.rules {
+            let _ = writeln!(out, "    {}", rule_call(blocks, rule, props));
+        }
+        out.push_str("}\n");
+    }
+    out
+}
+
+/// The call that builds a rule in blocks.
+fn rule_call(blocks: &[Block], rule: &Rule, props: &Properties) -> String {
+    let decls: Vec<String> = rule
+        .declarations
+        .iter()
+        .map(|d| {
+            let name = props.get(d.prop).name.to_string();
+            let value = match &d.value {
+                DeclValue::Value(value) => declared(value),
+                DeclValue::Template(_) => "unsupported(\"template\")".into(),
+            };
+            format!("({name:?}, {value})")
+        })
+        .collect();
+    let selector = selector(&rule.selector);
+    let order = rule.priority.order;
+    let decls = decls.join(", ");
+    if blocks.is_empty() {
+        format!("b.rule({order}, {selector}, vec![{decls}]);")
+    } else {
+        let blocks: Vec<String> = blocks
+            .iter()
+            .map(|(kind, names)| {
+                let names: Vec<String> =
+                    names.iter().map(|n| format!("{:?}", n.as_str())).collect();
+                format!("({:?}, &[{}])", kind.as_str(), names.join(", "))
+            })
+            .collect();
+        format!(
+            "b.rule_in(&[{}], {order}, {selector}, vec![{decls}]);",
+            blocks.join(", ")
+        )
+    }
 }
 
 fn selector(selector: &Selector) -> String {
@@ -276,7 +467,10 @@ fn selector(selector: &Selector) -> String {
 fn compound_code(compound: &Compound) -> String {
     let name = match &compound.name {
         None => "None".to_string(),
-        Some(NodeName::Element(q)) if q.namespace.is_none() => format!("el({:?})", q.name.as_str()),
+        Some(NodeName::Element(q)) => match &q.namespace {
+            None => format!("el({:?})", q.name.as_str()),
+            Some(namespace) => format!("qel({:?}, {:?})", namespace.as_str(), q.name.as_str()),
+        },
         Some(NodeName::Part(p)) => format!("part({:?})", p.as_str()),
         Some(other) => format!("unsupported({:?})", format!("{other:?}")),
     };

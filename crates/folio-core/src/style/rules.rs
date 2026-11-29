@@ -11,6 +11,7 @@ use folio_component::{Body, FieldType, Name, PropertyType, QualifiedName, Target
 use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
 use folio_syntax::{Source, Span, SyntaxNode};
 
+use super::base::Precompiled;
 use super::props::{PropId, Properties, Property, confusable, not_implemented};
 use super::selector::{AttrTest, Compound, Needs, NodeName, Pseudo, Selector, Specificity};
 use super::template::{Compile, TEMPLATE_PARTS, Template};
@@ -258,6 +259,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         tokens: Vec::new(),
         office: BTreeSet::new(),
         order: 0,
+        precompiled: Vec::new(),
     };
     for &(path, origin) in &roots {
         gather.reach(path, origin);
@@ -287,6 +289,17 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
 
     // The base stylesheet's rules, compiled ahead of time.
     let mut rules = super::base::rules(db, &properties, host);
+    // And the components' default sheets compiled ahead of time.
+    for &(sheet, offset) in &gather.precompiled {
+        rules.extend(super::base::component_rules(
+            db,
+            &properties,
+            sheet,
+            offset,
+            gather.variant.as_ref(),
+            gather.target,
+        ));
+    }
     let mut step_rules = Vec::new();
     for pending in &gather.rules {
         let rule = pending
@@ -439,6 +452,182 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
     out
 }
 
+/// The `@variant` or `@target` block a rule is in: its kind and names.
+pub type Block = (EcoString, Vec<EcoString>);
+
+/// A component's default stylesheet compiled from its text: what
+/// `component_rules.rs` is written from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SheetRules {
+    /// The component's name.
+    pub component: EcoString,
+    /// The component's namespace.
+    pub namespace: Name,
+    /// The sheet's text.
+    pub text: EcoString,
+    /// The number of its items that take a place in source order.
+    pub items: u32,
+    /// Its rules, each with the blocks it is in, outermost first.
+    pub rules: Vec<(Vec<Block>, Rule)>,
+}
+
+/// The default stylesheets of a project's components as compiling their
+/// text gives them, in every block whatever the build: what
+/// `component_rules.rs` is written from
+/// ([`super::base::rust_of_component_sheets`]). Its diagnostics are
+/// reported, and so is what cannot be compiled ahead of time (tokens,
+/// `render` blocks, step rules, Office properties), so a test can check
+/// that the sheets have none.
+#[doc(hidden)]
+#[salsa::tracked(returns(ref))]
+pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<SheetRules> {
+    let host = component_host(db, project).as_ref();
+    let properties = Properties::new(host, std::iter::empty());
+    let parts = part_names(host);
+    let tokens = Tokens::new(std::iter::empty());
+    let cx = Compiler {
+        db,
+        host,
+        properties: &properties,
+        parts: &parts,
+        values: ValuesCx {
+            db,
+            project,
+            tokens: &tokens,
+        },
+        applies: Cell::new(true),
+        own: RefCell::new(None),
+    };
+    let mut out = EcoVec::new();
+    for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
+        let namespace = component.manifest.namespace();
+        let source = Source::detached_stylesheet(sheet.text.as_str());
+        // What the host rejects when it parses a sheet: syntax errors,
+        // imports, unknown targets. A sheet compiled ahead of time is not
+        // parsed by the host, so it is checked here.
+        let (errors, _) = source.root().errors_and_warnings();
+        for error in errors {
+            diag::report(db, Diagnostic::error(Span::detached(), error.message));
+        }
+        let Some(root) = source.root().cast::<ast::Stylesheet<'_>>() else {
+            continue;
+        };
+        let mut found = Vec::new();
+        crate::component::check_items(root.items(), &mut found);
+        for (span, message) in found {
+            diag::report(db, Diagnostic::error(span, message));
+        }
+        let path = ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
+            .expect("a valid project path");
+        let values = Values::new(cx.values, path);
+        *cx.own.borrow_mut() = Some(namespace.clone());
+        let mut compiled = SheetRules {
+            component: component.name().as_str().into(),
+            namespace,
+            text: sheet.text.clone(),
+            items: 0,
+            rules: Vec::new(),
+        };
+        sheet_items(&cx, &values, root.items(), &mut Vec::new(), &mut compiled);
+        out.push(compiled);
+    }
+    out
+}
+
+/// Compiles a default sheet's items in `blocks` into `out`.
+fn sheet_items<'a>(
+    cx: &Compiler<'_>,
+    values: &Values<'_>,
+    items: impl Iterator<Item = StyleItem<'a>>,
+    blocks: &mut Vec<Block>,
+    out: &mut SheetRules,
+) {
+    let refuse = |span: Span, what: &str| {
+        diag::report(
+            cx.db,
+            Diagnostic::error(
+                span,
+                eco_format!("{what} in a default sheet cannot be compiled ahead of time"),
+            ),
+        );
+    };
+    for item in items {
+        match item {
+            StyleItem::Rule(rule) => {
+                out.items += 1;
+                for decl in rule.declarations() {
+                    if decl.namespace().is_none() && Properties::is_office(decl.property().get()) {
+                        refuse(decl.to_untyped().span(), "an Office property");
+                    }
+                }
+                let compiled = cx.compile_rule(
+                    values,
+                    rule.selectors(),
+                    rule.declarations(),
+                    Origin::ComponentDefault,
+                    out.items,
+                    Span::detached(),
+                );
+                cx.lint_rule(&compiled);
+                if !compiled.steps.is_empty() {
+                    refuse(rule.to_untyped().span(), "a step rule");
+                }
+                // What another component's presence could change: a
+                // qualified name outside the component's own namespace.
+                for compiled in &compiled.rules {
+                    let foreign = |namespace: &Option<Name>| {
+                        namespace.as_ref().is_some_and(|n| *n != out.namespace)
+                    };
+                    let element = compiled.selector.steps.iter().any(|(_, compound)| {
+                        compound_names(compound).any(|q| foreign(&q.namespace))
+                    });
+                    let property = compiled
+                        .declarations
+                        .iter()
+                        .any(|d| foreign(&cx.properties.get(d.prop).name.namespace));
+                    if element || property {
+                        refuse(rule.to_untyped().span(), "a name of another component");
+                    }
+                }
+                out.rules.extend(compiled.rules.into_iter().map(|mut rule| {
+                    rule.selector_span = Span::detached();
+                    (blocks.clone(), rule)
+                }));
+            }
+            StyleItem::Overlay(overlay) => {
+                let depth = blocks.len();
+                for scope in overlay.scopes() {
+                    blocks.push((
+                        scope.kind().into(),
+                        scope.names().map(|n| n.get().into()).collect(),
+                    ));
+                }
+                sheet_items(cx, values, overlay.items(), blocks, out);
+                blocks.truncate(depth);
+            }
+            StyleItem::Token(token) => refuse(token.to_untyped().span(), "a token"),
+            StyleItem::Render(render) => refuse(render.to_untyped().span(), "a `render` block"),
+            StyleItem::Import(import) => refuse(import.to_untyped().span(), "an import"),
+            StyleItem::Export(_) | StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_) => {}
+        }
+    }
+}
+
+/// The qualified element names a compound names, in `:has()` too.
+fn compound_names(compound: &Compound) -> Box<dyn Iterator<Item = &QualifiedName> + '_> {
+    let own = match &compound.name {
+        Some(NodeName::Element(q)) => Some(q),
+        _ => None,
+    };
+    Box::new(
+        own.into_iter()
+            .chain(compound.pseudos.iter().flat_map(|p| match p {
+                Pseudo::Has(inner) => compound_names(inner),
+                _ => Box::new(std::iter::empty()),
+            })),
+    )
+}
+
 /// A rule found while gathering, not yet compiled.
 struct Pending {
     node: SyntaxNode,
@@ -470,6 +659,9 @@ struct Gather<'a> {
     tokens: Vec<(EcoString, TokenDef)>,
     office: BTreeSet<Name>,
     order: u32,
+    /// The components' default sheets compiled ahead of time, each with
+    /// the source order its rules follow.
+    precompiled: Vec<(&'static Precompiled, u32)>,
 }
 
 impl Gather<'_> {
@@ -494,8 +686,16 @@ impl Gather<'_> {
                 }
                 continue;
             }
+            if let Some(precompiled) = sheet.precompiled {
+                self.precompiled.push((precompiled, self.order));
+                self.order += precompiled.items;
+                continue;
+            }
             let namespace = component.manifest.namespace();
-            let Some(sheet) = sheet.source.root().cast::<ast::Stylesheet<'_>>() else {
+            let Some(source) = &sheet.source else {
+                continue;
+            };
+            let Some(sheet) = source.root().cast::<ast::Stylesheet<'_>>() else {
                 continue;
             };
             let path = ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
