@@ -157,8 +157,9 @@ type Seen = HashSet<(Location, Span, EcoString)>;
 struct Kept {
     locations: HashSet<Location>,
     sources: HashSet<SourceRef>,
-    /// The fields a built-in element shows other than as content
-    /// ([`shown_fields`]) that the selected tree keeps, by instance.
+    /// The fields Select leaves out of an element it empties
+    /// ([`replaced_field_names`]) that the selected tree keeps, by
+    /// instance.
     fields: HashSet<(Location, &'static str)>,
 }
 
@@ -173,7 +174,6 @@ impl Hidden {
         keep(shown, &mut kept, &mut text);
         let mut hidden = Hidden {
             shown: text,
-            shown_sources: kept.sources.clone(),
             ..Hidden::default()
         };
         let mut seen = HashSet::new();
@@ -209,6 +209,9 @@ impl Hidden {
                 walk(root, &mut hidden);
             }
         }
+        // Moved, not copied: nothing reads the set once the trees are
+        // walked.
+        hidden.shown_sources = kept.sources;
         Some(hidden)
     }
 
@@ -421,10 +424,11 @@ fn contents(element: &Element) -> Vec<&Content> {
     out
 }
 
-/// The fields a built-in element shows other than as content, as Select
-/// replaces them ([`folio_core::variants::select`]): a code block's text, a
-/// formula's tree and LaTeX source, an image's description, a link's
-/// address.
+/// The fields a built-in element shows other than as content whose text
+/// the search looks for: a code block's text, a formula's tree and LaTeX
+/// source, an image's description, a link's address. Select leaves them
+/// out with the rest of [`replaced_field_names`]
+/// ([`folio_core::variants::select`]).
 fn shown_field_names(element: &Element) -> &'static [&'static str] {
     if element.name.namespace.is_some() {
         return &[];
@@ -634,7 +638,12 @@ fn fragment(
                 }
             }
             FragmentItem::Shape { source, .. } => {
-                if let Some(at) = node(*source) {
+                // A formula's rules, as its glyphs.
+                let at = node(*source).or_else(|| {
+                    let of = inside?;
+                    (!source.is_detached() && !shown(*source)).then(|| span(of.source))
+                });
+                if let Some(at) = at {
                     found.provenance(at, "a shape on a page");
                 }
             }
@@ -1097,6 +1106,63 @@ mod tests {
             Some(Name::new("exam").unwrap()),
         );
         assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
+    /// A fragment with its glyph runs left out, at every depth.
+    fn without_text(fragment: &folio_component::Fragment) -> folio_component::Fragment {
+        let mut out = fragment.clone();
+        out.items = fragment
+            .items
+            .iter()
+            .filter(|(_, item)| !matches!(item, FragmentItem::Text(_)))
+            .map(|(at, item)| match item {
+                FragmentItem::Group(inner) => (*at, FragmentItem::Group(without_text(inner))),
+                other => (*at, other.clone()),
+            })
+            .collect();
+        out
+    }
+
+    #[test]
+    fn a_formula_rule_in_a_space_is_caught() {
+        // A fraction's bar, drawn where answer space stands, without its
+        // glyphs.
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "math { display: answer-space; }\n\
+                 @variant markscheme { math { display: auto; } }\n",
+            )
+            .unwrap();
+        world
+            .set_source("main.fol", "Before.\n\n$ a = 1/2 $\n\nAfter.\n")
+            .unwrap();
+        let db = world.db();
+        let build = |name: &str| {
+            Build::new(
+                db,
+                world.project(),
+                Target::Pdf,
+                Some(Name::new(name).unwrap()),
+            )
+        };
+        let (exam, markscheme) = (build("exam"), build("markscheme"));
+        let hidden = Hidden::of(db, exam).unwrap();
+        let input = pdf_input(db, exam).clone().unwrap();
+        let fonts = FontTable(fonts(db, world.project()));
+        let theirs = without_text(&pages(db, markscheme).as_ref().unwrap().pages[0].fragment);
+        let mut document = input.document(pages(db, exam).as_ref().unwrap(), &fonts);
+        document.pages[0] = &theirs;
+        let mut found = Found::new(Some("exam"));
+        provenance(&hidden, &document, &mut found);
+        let messages: Vec<&str> = found
+            .diagnostics
+            .iter()
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].contains("a shape on a page"), "{messages:?}");
     }
 
     #[test]
