@@ -1,0 +1,702 @@
+//! Breaking a page: the [`Run`] of leaves a page reads from where it
+//! starts in the flow, and [`break_page`], which finds where it ends.
+
+use std::fmt::Debug;
+use std::hash::Hash;
+use std::sync::Arc;
+
+use ecow::EcoVec;
+use folio_component::Abs;
+use folio_syntax::Span;
+
+use super::super::flow::{
+    Band, BlockObject, Boundary, Caches, Constraint, Flow, KEEP, Leaf, ParagraphInfo, Part,
+    UNBREAKABLE, Walk,
+};
+use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
+use super::super::master::PageMaster;
+use super::assemble::assemble;
+use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
+
+/// A page to build: where it starts in a flow, and its region.
+pub(in crate::layout) struct PageRequest<'a> {
+    pub(super) flow: &'a Flow,
+    pub(super) caches: Caches<'a>,
+    pub(super) master: PageMaster,
+    /// Where the page starts.
+    pub(super) state: State,
+    /// The notes carried over to it.
+    pub(in crate::layout) queue: &'a [Carried],
+    /// The width of its body.
+    pub(super) width: Abs,
+    /// The space a line reserves at the page's foot, by its leaf and line.
+    pub(super) reserve: Option<&'a dyn Fn(usize, usize) -> Abs>,
+}
+
+/// A leaf of a page: a line of a paragraph, or an empty block.
+pub(in crate::layout) struct Placed {
+    /// What lies before it.
+    pub(in crate::layout) before: Boundary,
+    /// The leaf of the flow it is or is a line of.
+    pub(in crate::layout) item: usize,
+    /// The paragraph broken into lines, and the line.
+    pub(in crate::layout) line: Option<(Arc<ParagraphInfo>, usize)>,
+    /// The sized content of a block, for a block object.
+    pub(super) object: Option<Arc<BlockObject>>,
+    /// Whether the paragraph was broken at a width other than the flow's,
+    /// or with sized objects: other breaks than [`lines`](super::super::lines) reported.
+    rebroken: bool,
+    /// For a part of a band of a grid, the part (SPEC §7.4).
+    pub(in crate::layout) piece: Option<Piece>,
+}
+
+/// A part of a band of a grid, between two heights at which a page may
+/// break it: from the top of the band, or from where the page before broke
+/// it, each cell of the band breaking at the last boundary of its flow
+/// that fits (SPEC §7.4). The parts of a band that a page reads one after
+/// another are a *read* of it.
+#[derive(Debug, Clone)]
+pub(in crate::layout) struct Piece {
+    /// The band.
+    pub(in crate::layout) band: Arc<Band>,
+    /// Where each cell starts in the read: its state, and how far below
+    /// the read's top.
+    pub(super) starts: EcoVec<CellAt>,
+    /// Whether the read starts at the band's top.
+    pub(super) fresh: bool,
+    /// Whether the part is the read's last, which ends the band.
+    pub(super) ends: bool,
+    /// Which read of the run it is part of: the index of its first part.
+    pub(super) read: usize,
+    /// Where the part starts and ends, from the top of the read.
+    from: Abs,
+    pub(super) to: Abs,
+    /// How many leaves of each cell's flow the read has placed by the end
+    /// of the part, and how many it has in all.
+    pub(super) kept: EcoVec<usize>,
+    pub(super) total: EcoVec<usize>,
+    /// Where each cell stands at the start of the part.
+    at: EcoVec<CellAt>,
+    /// Whether it is a header band set again at the top of a page, which
+    /// is drawn as a copy and anchors no footnotes.
+    pub(in crate::layout) repeat: bool,
+    /// The lines of the cells that the part places, so that their
+    /// footnotes are placed at the page's foot (SPEC §7.4, §7.8).
+    pub(in crate::layout) lines: EcoVec<CellLine>,
+}
+
+/// A line of a cell of a band: the cells and leaves that lead to it, the
+/// first of the band, the others of grids nested in it, the last leaf a
+/// paragraph's; and the line.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct CellLine {
+    pub(in crate::layout) path: EcoVec<(usize, usize)>,
+    pub(in crate::layout) line: usize,
+}
+
+impl Placed {
+    /// How tall it is: a line from its ascent to its descent.
+    pub(in crate::layout) fn height(&self) -> Abs {
+        if let Some(piece) = &self.piece {
+            return piece.to - piece.from;
+        }
+        match &self.line {
+            Some((paragraph, line)) => {
+                let line = &paragraph.layout.lines[*line];
+                line.ascent + line.descent
+            }
+            None => self.object.as_ref().map_or(Abs::zero(), |o| o.size.height),
+        }
+    }
+}
+
+/// The leaves of a page and those after it, from where it starts in the
+/// flow: each paragraph broken into lines at the width of the page's
+/// region, or, for the one the page starts inside, at the width it was
+/// broken at before. Leaves are made as the page builder reads them. A
+/// note on the page is a run of its own flow.
+pub(in crate::layout) struct Run<'a> {
+    pub(super) page: &'a PageRequest<'a>,
+    /// The flow: the body's, or a note's.
+    pub(in crate::layout) flow: &'a Flow,
+    /// Whether it is the body's flow, whose lines the test hook of
+    /// [`Regions::reserve`](super::Regions::reserve) reserves space for.
+    main: bool,
+    pub(in crate::layout) leaves: Vec<Placed>,
+    /// The next leaf of the flow to read.
+    next: usize,
+    /// How many of the first leaves are the header bands of a grid set
+    /// again (SPEC §7.4): a page does not end among them, nor directly
+    /// after them, so it takes at least one leaf more.
+    pub(in crate::layout) fixed: usize,
+}
+
+impl<'a> Run<'a> {
+    /// The leaves of `flow` from `state` on, in the region of `page`. A
+    /// run that starts at a band after a grid's header bands starts with
+    /// those bands, set again (SPEC §7.4).
+    pub(in crate::layout) fn new(
+        page: &'a PageRequest<'a>,
+        flow: &'a Flow,
+        state: State,
+        main: bool,
+    ) -> Self {
+        let mut run = Self {
+            page,
+            flow,
+            main,
+            leaves: Vec::new(),
+            next: state.item,
+            fixed: 0,
+        };
+        if let Some(item) = flow.items.get(state.item)
+            && let Leaf::Band(band) = &item.leaf
+        {
+            let starts = (!state.band.is_empty()).then(|| state.band.clone());
+            let mut before = match starts {
+                None => item.before.clone(),
+                Some(_) => Boundary::default(),
+            };
+            for header in &band.headers {
+                run.read_band(state.item, header, None, before, true);
+                before = Boundary::default();
+            }
+            if !band.headers.is_empty() {
+                before.penalty += KEEP;
+                before.constraints.push(Constraint::HeaderRows(band.span));
+            }
+            run.fixed = run.leaves.len();
+            run.read_band(state.item, band, starts, before, false);
+            run.next += 1;
+        } else if state.line > 0 {
+            run.read(state.item, state.width, state.line);
+            run.next += 1;
+        }
+        run
+    }
+
+    /// The region cells are laid out in: the master's body, whatever the
+    /// page's width, as their tracks were sized in it.
+    pub(super) fn cell_page(&self) -> PageRequest<'a> {
+        let page = self.page;
+        PageRequest {
+            flow: page.flow,
+            caches: page.caches,
+            master: page.master,
+            state: State::START,
+            queue: &[],
+            width: page.master.body.size.width,
+            reserve: None,
+        }
+    }
+
+    /// Adds the parts of band `band`, leaf `k` of the flow, from where its
+    /// cells stand, `starts`, or from its top: the first part after
+    /// `before`, the others after a break inside the band, which costs
+    /// what each cell's break costs, plus [`UNBREAKABLE`] without
+    /// `row-breakable: true`. A header band set again, `repeat`, is one
+    /// part.
+    fn read_band(
+        &mut self,
+        k: usize,
+        band: &Arc<Band>,
+        starts: Option<EcoVec<CellAt>>,
+        before: Boundary,
+        repeat: bool,
+    ) {
+        let fresh = starts.is_none();
+        let starts = starts.unwrap_or_else(|| {
+            band.cells
+                .iter()
+                .map(|c| CellAt {
+                    state: State::START,
+                    wait: c.top,
+                })
+                .collect()
+        });
+        let page = self.cell_page();
+        let mut runs: Vec<Run<'_>> = band
+            .cells
+            .iter()
+            .zip(&starts)
+            .map(|(cell, at)| Run::new(&page, &cell.flow, at.state.clone(), false))
+            .collect();
+        // How tall each cell is through each of its leaves, from the top
+        // of the read.
+        let heights: Vec<Vec<Abs>> = runs
+            .iter_mut()
+            .zip(&starts)
+            .map(|(run, at)| at.wait_heights(run))
+            .collect();
+        let floor = if fresh { band.height } else { Abs::zero() };
+        let full = heights
+            .iter()
+            .filter_map(|h| h.last().copied())
+            .fold(floor, Abs::max);
+        let mut cuts: Vec<Abs> = if repeat {
+            Vec::new()
+        } else {
+            heights
+                .iter()
+                .flatten()
+                .copied()
+                .filter(|&c| c.to_pt() > EPSILON && c.to_pt() < full.to_pt() - EPSILON)
+                .collect()
+        };
+        cuts.push(full);
+        cuts.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
+        cuts.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= EPSILON);
+
+        let item = &self.flow.items[k];
+        let read = self.leaves.len();
+        let total: EcoVec<usize> = heights.iter().map(Vec::len).collect();
+        let mut at: Vec<CellAt> = starts.iter().cloned().collect();
+        let mut kept_before: Vec<usize> = vec![0; heights.len()];
+        let mut from = Abs::zero();
+        let mut before = Some(before);
+        for (index, &cut) in cuts.iter().enumerate() {
+            let last = index + 1 == cuts.len();
+            let kept: EcoVec<usize> = heights
+                .iter()
+                .map(|h| {
+                    if last {
+                        h.len()
+                    } else {
+                        h.partition_point(|&y| y.to_pt() <= cut.to_pt() + EPSILON)
+                    }
+                })
+                .collect();
+            let mut lines = EcoVec::new();
+            if !repeat {
+                for (c, run) in runs.iter().enumerate() {
+                    for leaf in &run.leaves[kept_before[c]..kept[c]] {
+                        if let Some((_, line)) = &leaf.line {
+                            lines.push(CellLine {
+                                path: EcoVec::from([(c, leaf.item)]),
+                                line: *line,
+                            });
+                        } else if let Some(inner) = leaf.piece.as_ref().filter(|p| !p.repeat) {
+                            for nested in &inner.lines {
+                                let mut path = EcoVec::from([(c, leaf.item)]);
+                                path.extend(nested.path.iter().copied());
+                                lines.push(CellLine {
+                                    path,
+                                    line: nested.line,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            let boundary = before.take().unwrap_or_default();
+            self.leaves.push(Placed {
+                before: boundary,
+                item: k,
+                line: None,
+                object: None,
+                rebroken: false,
+                piece: Some(Piece {
+                    band: band.clone(),
+                    starts: starts.clone(),
+                    fresh,
+                    ends: last,
+                    read,
+                    from,
+                    to: cut,
+                    kept: kept.clone(),
+                    total: total.clone(),
+                    at: at.iter().cloned().collect(),
+                    repeat,
+                    lines,
+                }),
+            });
+            if last {
+                break;
+            }
+            // What a break after this part costs, and where each cell
+            // continues.
+            let mut next = Boundary::default();
+            if !band.breakable {
+                next.penalty += UNBREAKABLE;
+                next.constraints.push(Constraint::UnbreakableRow(band.span));
+            }
+            next.penalty += item.inside.penalty;
+            next.constraints
+                .extend(item.inside.constraints.iter().copied());
+            for (c, run) in runs.iter().enumerate() {
+                let start = &starts[c];
+                let m = kept[c];
+                at[c] = if m == 0 {
+                    CellAt {
+                        state: start.state.clone(),
+                        wait: (start.wait - cut).max(Abs::zero()),
+                    }
+                } else {
+                    if m < total[c] {
+                        let b = run.boundary(m);
+                        next.penalty += b.penalty;
+                        next.constraints.extend(b.constraints.iter().copied());
+                    }
+                    CellAt {
+                        state: run.state_at(m, &start.state),
+                        wait: Abs::zero(),
+                    }
+                };
+            }
+            before = Some(next);
+            kept_before = kept.into_iter().collect();
+            from = cut;
+        }
+    }
+
+    /// Leaf `i`, if the flow has it.
+    pub(in crate::layout) fn get(&mut self, i: usize) -> Option<&Placed> {
+        let flow = self.flow;
+        while self.leaves.len() <= i && self.next < flow.items.len() {
+            self.read(self.next, self.page.width, 0);
+            self.next += 1;
+        }
+        self.leaves.get(i)
+    }
+
+    /// The boundary before leaf `i`, or after the last for the leaf past
+    /// it, once [`Run::get`] has read it.
+    pub(in crate::layout) fn boundary(&self, i: usize) -> &Boundary {
+        self.leaves
+            .get(i)
+            .map_or(&self.flow.end, |leaf| &leaf.before)
+    }
+
+    /// Where the flow continues after its first `end` leaves read, for a
+    /// run that started at `from`: the leaf of the flow and the line of its
+    /// paragraph, with the width the paragraph was broken at when that is
+    /// inside it; or the end of the flow.
+    pub(in crate::layout) fn state_at(&self, end: usize, from: &State) -> State {
+        match self.leaves.get(end) {
+            Some(Placed {
+                item,
+                piece: Some(piece),
+                ..
+            }) => State {
+                item: *item,
+                band: if piece.fresh && piece.from == Abs::zero() {
+                    EcoVec::new()
+                } else {
+                    piece.at.clone()
+                },
+                ..State::START
+            },
+            Some(leaf) => {
+                let line = leaf.line.as_ref().map_or(0, |(_, line)| *line);
+                let width = if line == 0 {
+                    Abs::zero()
+                } else if leaf.item == from.item && from.line > 0 {
+                    from.width
+                } else {
+                    self.page.width
+                };
+                State {
+                    item: leaf.item,
+                    line,
+                    width,
+                    band: EcoVec::new(),
+                }
+            }
+            None => State::end(self.flow.items.len()),
+        }
+    }
+
+    /// Starts the leaves read with the line of `mark`, the mark of a
+    /// continued footnote (SPEC §7.8): inside the blocks the first leaf
+    /// starts in, a leading above it.
+    pub(in crate::layout) fn prepend(&mut self, mark: &Arc<ParagraphInfo>) {
+        let Some(first) = self.leaves.first_mut() else {
+            return;
+        };
+        let before = std::mem::take(&mut first.before);
+        first.before.parts.push(Part::Lead(mark.leading));
+        let item = first.item;
+        self.leaves.insert(
+            0,
+            Placed {
+                before,
+                item,
+                line: Some((mark.clone(), 0)),
+                object: None,
+                rebroken: false,
+                piece: None,
+            },
+        );
+    }
+
+    /// Adds the leaves of leaf `k` of the flow, from line `from` of its
+    /// paragraph broken in a region `width` wide.
+    fn read(&mut self, k: usize, width: Abs, from: usize) {
+        let page = self.page;
+        let item = &self.flow.items[k];
+        let empty = |before: &Boundary| Placed {
+            before: before.clone(),
+            item: k,
+            line: None,
+            object: None,
+            rebroken: false,
+            piece: None,
+        };
+        match &item.leaf {
+            Leaf::Empty => self.leaves.push(empty(&item.before)),
+            Leaf::Band(band) => {
+                let before = item.before.clone();
+                self.read_band(k, band, None, before, false);
+            }
+            Leaf::Box(object) => {
+                let body = page.master.body.size.width;
+                self.leaves.push(Placed {
+                    object: Some(BlockObject::at_width(object, body, width)),
+                    ..empty(&item.before)
+                });
+            }
+            Leaf::Paragraph(info) => {
+                let body = page.master.body.size.width;
+                let (paragraph, rebroken) = info.at_width(body, width, page.caches);
+                // A paragraph whose objects the test hook sized was broken
+                // again with them, so its lines are not those that `lines`
+                // reported.
+                let rebroken = rebroken || paragraph.hooked;
+                if paragraph.layout.lines.is_empty() {
+                    self.leaves.push(empty(&item.before));
+                    return;
+                }
+                for line in from..paragraph.layout.lines.len() {
+                    let before = if line == 0 {
+                        item.before.clone()
+                    } else {
+                        item.between(&paragraph, line)
+                    };
+                    self.leaves.push(Placed {
+                        before,
+                        item: k,
+                        line: Some((paragraph.clone(), line)),
+                        object: None,
+                        rebroken,
+                        piece: None,
+                    });
+                }
+            }
+        }
+    }
+
+    /// The space leaf `i` reserves at the foot of the page.
+    fn reserve(&self, i: usize) -> Abs {
+        let leaf = &self.leaves[i];
+        match (self.page.reserve, &leaf.line) {
+            (Some(f), Some((_, line))) if self.main => f(leaf.item, *line),
+            _ => Abs::zero(),
+        }
+    }
+}
+
+/// Where a page ends.
+pub(super) struct Break {
+    /// The leaf of the run after the page's last.
+    pub(super) end: usize,
+    /// The leaf after the last whose boundary after it the builder read.
+    read: usize,
+    /// Whether the break is a forced one or the end of the flow.
+    forced: bool,
+    /// How far the page's content is taller than the space left for it.
+    overflow: Abs,
+    /// How much of each of the page's notes it places (SPEC §7.8).
+    pub(super) notes: Placement,
+}
+
+/// Finds where the page that starts at the first leaf of `run` ends: the
+/// body's height less what the lines on it reserve at its foot, and less
+/// the notes anchored above the break, is the space its content may fill.
+/// The notes of the lines read join `notes` as the lines are read.
+pub(super) fn break_page<'a>(
+    run: &mut Run<'a>,
+    notes: &mut NoteSet<'a>,
+    height: Abs,
+    first: bool,
+) -> Break {
+    run.get(0).expect("a page starts at a leaf");
+    let before = &run.leaves[0].before;
+    let mut y = if first {
+        before.gap()
+    } else {
+        before.walk(Walk::Top, |_, _| {})
+    };
+    let mut reserved = Abs::zero();
+    let mut best: Option<(usize, f64, Placement)> = None;
+    // A page takes its first leaf, and the leaf after a grid's header
+    // bands set again.
+    let must = run.fixed;
+    let mut k = 0;
+    loop {
+        y += run.leaves[k].height();
+        reserved += run.reserve(k);
+        notes.anchor(run, k);
+        let space = height - reserved;
+        let last = run.get(k + 1).is_none();
+        let boundary = run.boundary(k + 1);
+        let bottom = y + boundary.walk(Walk::Bottom, |_, _| {});
+        // The notes take what the body's content leaves, and a page must
+        // take its first leaf.
+        let placed = notes.place(space - bottom, k <= must);
+        let fits = bottom.to_pt() <= space.to_pt() + EPSILON && placed.ok;
+        if !fits && k > must {
+            let (end, _, notes) = best.expect("a break before the leaf that overflows");
+            return Break {
+                end,
+                read: k + 1,
+                forced: false,
+                overflow: Abs::zero(),
+                notes,
+            };
+        }
+        let overflow = (bottom - space).max(Abs::zero());
+        if last || boundary.forced {
+            return Break {
+                end: k + 1,
+                read: k + 1,
+                forced: true,
+                overflow,
+                notes: placed,
+            };
+        }
+        let used = bottom + placed.height;
+        let empty = ((space - used).to_pt() / height.to_pt()).max(0.0);
+        let split = if placed.split { NOTE_SPLIT } else { 0.0 };
+        let cost = FILL * empty * empty + boundary.penalty + split;
+        if k >= must && best.as_ref().is_none_or(|(_, c, _)| cost <= *c) {
+            best = Some((k + 1, cost, placed.clone()));
+        }
+        if !fits && k < must {
+            // The header bands set again overflow the page: the leaf after
+            // them still goes on it.
+            y += boundary.gap();
+            k += 1;
+            continue;
+        }
+        if !fits {
+            // The first leaf alone overflows the page.
+            return Break {
+                end: k + 1,
+                read: k + 1,
+                forced: false,
+                overflow,
+                notes: placed,
+            };
+        }
+        if placed.split
+            && let Some((end, _, notes)) = best.clone()
+        {
+            // The notes fill the page: a later break would only split
+            // them further (SPEC §7.8).
+            return Break {
+                end,
+                read: k + 1,
+                forced: false,
+                overflow: Abs::zero(),
+                notes,
+            };
+        }
+        y += boundary.gap();
+        k += 1;
+    }
+}
+
+/// Breaks and assembles a page; returns it with the run it read and the
+/// leaf of the run after the last whose boundary after it was read.
+pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
+    let mut run = Run::new(page, page.flow, page.state.clone(), true);
+    let mut notes = NoteSet::new(page);
+    let first = page.state == State::START && page.queue.is_empty();
+    let height = page.master.body.size.height;
+    let found = if run.get(0).is_some() {
+        break_page(&mut run, &mut notes, height, first)
+    } else {
+        // Only notes carried over are left: the page holds what fits of
+        // them.
+        let placed = notes.place(height, true);
+        let placed = if placed.leaves.iter().any(|&m| m > 0) {
+            placed
+        } else {
+            notes.place_first(height)
+        };
+        Break {
+            end: 0,
+            read: 0,
+            forced: true,
+            overflow: Abs::zero(),
+            notes: placed,
+        }
+    };
+    let fragment = assemble(&run, &notes, &found, first);
+    let relaxed = if found.forced {
+        EcoVec::new()
+    } else {
+        run.boundary(found.end).constraints.clone()
+    };
+    let start = page.state.item;
+    let overflow = (found.overflow > Abs::zero()).then(|| {
+        let leaf = &run.leaves[0];
+        let span = match &leaf.line {
+            Some((paragraph, _)) => paragraph.span,
+            None => page.flow.items[leaf.item]
+                .stack
+                .last()
+                .map_or(Span::detached(), |(b, _)| b.span),
+        };
+        (span, found.overflow)
+    });
+    let note_overflow = (found.notes.overflow > Abs::zero()).then(|| {
+        let i = found
+            .notes
+            .leaves
+            .iter()
+            .zip(&notes.runs)
+            .position(|(&m, run)| m > 0 && run.anchor.is_some())
+            .unwrap_or(0);
+        let span = notes.runs.get(i).map_or(Span::detached(), |r| r.note.span);
+        (span, found.notes.overflow)
+    });
+    let placed = &run.leaves[..found.end];
+    let mut lines = EcoVec::new();
+    for leaf in placed {
+        if let Some((_, line)) = &leaf.line {
+            lines.push((leaf.item - start, *line, None));
+        } else if let Some(piece) = &leaf.piece {
+            for cell in &piece.lines {
+                lines.push((leaf.item - start, cell.line, Some(cell.path.clone())));
+            }
+        }
+    }
+    let rebroken = placed
+        .iter()
+        .filter_map(|leaf| match &leaf.line {
+            Some((paragraph, 0)) if leaf.rebroken => {
+                Some((leaf.item - start, paragraph.layout.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    let next = run.state_at(found.end, &page.state);
+    let next = State {
+        item: next.item - start,
+        ..next
+    };
+    let queue = notes.carried(&found.notes).into_iter().collect();
+    let out = PageOut {
+        hash: content_hash(&fragment),
+        fragment,
+        next,
+        lines,
+        rebroken,
+        relaxed,
+        overflow,
+        queue,
+        note_overflow,
+    };
+    (out, run, found.read)
+}
