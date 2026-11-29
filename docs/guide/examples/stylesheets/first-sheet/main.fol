@@ -1,0 +1,19 @@
+#doc(title: [Circular motion])
+
+= Angular speed
+
+An object moving in a circle at constant speed is still accelerating, because its direction keeps changing.#footnote[Velocity is a vector, so a change of direction is a change of velocity.]
+
+#figure(caption: [The quantities of circular motion.], class: "key")[
+  #grid(column-tracks: (1fr, 1fr), header-rows: 1)[
+    | Quantity      | Unit  |
+    |---------------|-------|
+    | angular speed | rad/s |
+    | period        | s     |
+  ]
+]
+
+= Centripetal force
+
+The resultant force on the object points towards the centre of the circle.
+

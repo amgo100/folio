@@ -1,0 +1,5 @@
+$warn: rgb("b02a2a");
+
+doc {
+  font: "Source Serif 4";
+}

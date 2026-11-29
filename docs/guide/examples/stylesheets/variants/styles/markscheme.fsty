@@ -1,0 +1,4 @@
+// Read only by the mark scheme: an overlay on top of paper.fsty.
+doc {
+  font-size: 10pt;
+}
