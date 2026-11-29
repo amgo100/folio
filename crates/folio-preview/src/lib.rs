@@ -83,8 +83,8 @@
 //!    client had beyond it are gone), `lists` the indices of the pages
 //!    whose display lists follow, `spans` those whose span maps follow,
 //!    `banner` why the pages shown are not of this revision, if they are
-//!    not, and `diagnostics` the diagnostics of the previewed build,
-//!    resolved as `folio check --diagnostics json` writes them
+//!    not, and `diagnostics` the diagnostics of the previewed build (and,
+//!    see below, of the builds not written), resolved as `folio check --diagnostics json` writes them
 //!    (`docs/diagnostics-json.md`) except that byte ranges count in the
 //!    source's text, without the byte order mark that a `.fol` or `.fsty`
 //!    file may start with (`folio::diag::resolve`), as an editor counts
@@ -99,7 +99,12 @@
 //!    in a second `update` of the same revision, which sends no pages, and
 //!    until then reveals find nothing (clicks work at once). While neither
 //!    the pages nor the diagnostics change, the first `update` keeps the
-//!    overlays of the revision before;
+//!    overlays of the revision before. Once the revision's outputs are
+//!    written ([`Options::on_outputs`]), the diagnostics of the builds
+//!    left unwritten for their errors that those of the previewed build do
+//!    not hold, such as another variant's or the leak check's in strict
+//!    mode, follow them in another `update` of the same revision, which
+//!    sends no pages and keeps the overlays;
 //! 2. one binary message per page in `lists` and `spans`, in that order:
 //!    the page's index as four bytes, little-endian, then a message of
 //!    `folio-render`'s wire format ([`folio_render::wire`]), a whole
@@ -355,6 +360,15 @@ pub struct Outputs {
     /// cancels any of them, none is handed over: the next revision is
     /// compiled once the project is quiet again.
     pub outputs: Vec<(Output, Option<String>)>,
+    /// The diagnostics of the builds with errors, whose outputs are not
+    /// written, that the check of the revision did not give
+    /// ([`Event::Updated`]): those of builds other than the previewed one,
+    /// and those that only a compilation finds, such as the leak check's
+    /// in strict mode. Each once, in the order of the builds. The preview
+    /// sends them to its clients after the hook returns, with the
+    /// diagnostics it showed, in another [`Event::Updated`] of the
+    /// revision.
+    pub unshown: Vec<Diagnostic>,
     /// The files their diagnostics point into.
     pub files: Arc<dyn Files + Send + Sync>,
 }
@@ -364,6 +378,7 @@ impl Debug for Outputs {
         f.debug_struct("Outputs")
             .field("revision", &self.revision)
             .field("outputs", &self.outputs)
+            .field("unshown", &self.unshown)
             .finish_non_exhaustive()
     }
 }
@@ -395,7 +410,10 @@ pub enum Event {
         /// The pages whose span maps were sent again.
         spans: Vec<usize>,
     },
-    /// A revision was checked and sent to the clients.
+    /// A revision was checked and sent to the clients; or, after its
+    /// outputs were handed to [`Options::on_outputs`], the diagnostics of
+    /// the builds not written that the check did not give were added to
+    /// those sent ([`Outputs::unshown`]), in an update with no pages.
     Updated(Arc<Update>),
     /// The check of a revision ended after an edit had overtaken it, so
     /// nothing was sent.
@@ -444,7 +462,9 @@ pub struct Update {
     /// Why the pages shown are those of an earlier revision, if they are.
     pub banner: Option<String>,
     /// The diagnostics of the previewed build, and of the manifest and
-    /// lockfile when they have errors.
+    /// lockfile when they have errors; once the revision's outputs are
+    /// written, followed by those of the builds not written that these do
+    /// not hold ([`Outputs::unshown`]).
     pub diagnostics: Vec<Diagnostic>,
     /// The files the diagnostics point into.
     pub files: Arc<dyn Files + Send + Sync>,
