@@ -32,7 +32,9 @@
 //! interface settles.
 
 mod base;
+mod builtin;
 mod computed;
+mod grid;
 mod overrides;
 mod props;
 mod rules;
@@ -43,7 +45,9 @@ mod value;
 
 pub(crate) use self::base::{Precompiled, precompiled};
 pub use self::base::{base_items, is_precompiled, rust_of_component_sheets, rust_of_rules};
+pub(crate) use self::builtin::builtin;
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup};
+pub use self::grid::{Grow, Place, Track, parse_tracks, place};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};
 pub(crate) use self::overrides::{is_style_field, is_styled};
 pub use self::props::{GroupId, PropId, Properties, Property};
