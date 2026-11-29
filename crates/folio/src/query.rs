@@ -324,7 +324,7 @@ impl Compiler<'_> {
                     "`:nth-col(n)` tests a cell's column, which a query does not know: \
                      columns come from the grid's styles",
                 )
-                .hint("find a table's cells with `grid > cell`, or the n-th in reading order with `grid > cell:nth(n)`"));
+                .hint("find a table's cells with `grid > cell`, or the cell that is a grid's n-th block with `grid > cell:nth(n)`"));
             }
             "step" => {
                 return Err(QueryError::new(

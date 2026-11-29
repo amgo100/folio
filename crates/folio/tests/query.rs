@@ -149,6 +149,30 @@ fn refuses_columns_with_a_hint() {
         "{:?}",
         error.hint
     );
-    // The selector the hint gives is a query.
-    Query::check("grid > cell:nth(2)").unwrap();
+
+    // The selector the hint gives finds the grid's second cell.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#grid(column-tracks: 2)[\n  #cell[Alpha] #cell[Beta]\n  #cell[Gamma] #cell[Delta]\n]\n",
+        )
+        .unwrap();
+    let build = BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pdf,
+    };
+    let query = Query::new(&world, "grid > cell:nth(2)").unwrap();
+    let queried = query::run(&world, &build, &query).unwrap();
+    assert!(!queried.has_errors(), "{:?}", queried.diagnostics);
+    let texts: Vec<_> = queried
+        .matches
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+    assert_eq!(texts, ["Beta"]);
 }
