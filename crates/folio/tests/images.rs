@@ -263,7 +263,7 @@ fn width_on_other_elements() {
 fn text_in_svg() {
     let svg = |text: &str| -> Vec<u8> {
         format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="Source Sans 3">{text}</text></svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="'Source Sans 3'">{text}</text></svg>"#
         )
         .into_bytes()
     };
@@ -595,4 +595,63 @@ fn an_edit_to_the_text_prepares_no_image_again() {
         "the check ran again"
     );
     assert_eq!(prepared(&counts), 0, "{:?}", counts.lock().unwrap());
+}
+
+/// A world whose stylesheet sets only the page and, where given, the
+/// document's `font`, with `t.svg` drawing `text` in `family`, if any.
+fn svg_world(font: Option<&str>, family: Option<&str>, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    let font = font.map_or_else(String::new, |font| format!("doc {{ font: \"{font}\"; }}\n"));
+    world
+        .set_source("styles/main.fsty", &format!("{PAGE}{font}"))
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Images])\n\n#image(\"t.svg\", alt: \"t\")\n",
+        )
+        .unwrap();
+    let family = family.map_or_else(String::new, |family| format!(" font-family=\"{family}\""));
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="35" font-size="16"{family}>{text}</text></svg>"#
+    );
+    world.set_file("t.svg", svg.into_bytes()).unwrap();
+    world
+}
+
+/// SVG text that names no family, a generic family or one the project
+/// lacks is drawn in the first family of the document's `font`: the
+/// default font, which the base stylesheet sets, and each bundled family,
+/// whatever the family its faces' name tables give (#568).
+#[test]
+fn svg_text_is_drawn_in_the_document_font() {
+    let drawn = |font: Option<&str>, family: Option<&str>| {
+        let world = svg_world(font, family, "Force F");
+        let (pdf, diagnostics) = compile(&world);
+        let svg: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.message.contains("SVG"))
+            .collect();
+        assert!(svg.is_empty(), "{font:?} {family:?}: {svg:#?}");
+        let (empty, _) = compile(&svg_world(font, family, ""));
+        assert!(
+            pdf.len() > empty.len(),
+            "{font:?} {family:?}: the text draws outlines"
+        );
+    };
+    for family in [
+        None,
+        Some("serif"),
+        Some("sans-serif"),
+        Some("monospace"),
+        Some("Arial"),
+    ] {
+        drawn(None, family);
+    }
+    for font in folio::BUNDLED_FAMILIES {
+        drawn(Some(font), None);
+        drawn(Some(font), Some("serif"));
+    }
 }

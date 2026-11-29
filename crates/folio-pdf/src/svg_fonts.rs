@@ -37,10 +37,13 @@ pub struct SvgFonts {
     db: Arc<OnceLock<Built>>,
 }
 
-/// The font database of a set of faces, and the faces it could read.
+/// The font database of a set of faces, the faces it could read, and the
+/// family that generic families and unnamed text resolve to, as the
+/// database names it.
 struct Built {
     db: Arc<fontdb::Database>,
     loaded: Vec<Font>,
+    family: Option<String>,
 }
 
 impl SvgFonts {
@@ -91,6 +94,8 @@ impl SvgFonts {
             let mut db = fontdb::Database::new();
             let mut others = Vec::new();
             let mut loaded = Vec::new();
+            // The first face the database kept of each font given.
+            let mut firsts = Vec::new();
             for font in &self.faces {
                 let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
                 let ids = db.load_font_source(fontdb::Source::Binary(data));
@@ -98,8 +103,9 @@ impl SvgFonts {
                 let (kept, rest): (Vec<_>, Vec<_>) = ids
                     .into_iter()
                     .partition(|&id| db.face(id).is_some_and(|face| face.index == font.index()));
-                if !kept.is_empty() {
+                if let Some(&first) = kept.first() {
                     loaded.push(font.clone());
+                    firsts.push((font, first));
                 }
                 others.extend(rest);
             }
@@ -108,7 +114,24 @@ impl SvgFonts {
             for id in others {
                 db.remove_face(id);
             }
-            if let Some(family) = &self.family {
+            // The database knows a face by the family its name table gives
+            // (`NewComputerModern10`), which need not be the one stylesheets
+            // write (`New Computer Modern`): the family is the database's
+            // name of the first face that answers to it.
+            let family = self.family.as_ref().map(|family| {
+                firsts
+                    .iter()
+                    .find(|(font, _)| {
+                        font.info()
+                            .families
+                            .iter()
+                            .any(|name| name.eq_ignore_ascii_case(family))
+                    })
+                    .and_then(|&(_, id)| db.face(id))
+                    .and_then(|face| face.families.first())
+                    .map_or_else(|| family.to_string(), |(name, _)| name.clone())
+            });
+            if let Some(family) = &family {
                 db.set_serif_family(family.as_str());
                 db.set_sans_serif_family(family.as_str());
                 db.set_cursive_family(family.as_str());
@@ -118,6 +141,7 @@ impl SvgFonts {
             Built {
                 db: Arc::new(db),
                 loaded,
+                family,
             }
         })
     }
@@ -188,9 +212,10 @@ impl SvgFonts {
                 resolve_string: Box::new(|_, _| None),
             },
             font_family: self
+                .built()
                 .family
-                .as_deref()
-                .map_or_else(|| usvg::Options::default().font_family, str::to_owned),
+                .clone()
+                .unwrap_or_else(|| usvg::Options::default().font_family),
             fontdb: self.db().clone(),
             ..usvg::Options::default()
         }
@@ -552,8 +577,23 @@ mod tests {
         );
         // Equal sets of faces are equal; another family is not.
         assert_eq!(fonts, SvgFonts::new(faces.clone(), Some("Source Serif 4")));
-        assert_ne!(fonts, SvgFonts::new(faces, Some("Source Sans 3")));
+        assert_ne!(fonts, SvgFonts::new(faces.clone(), Some("Source Sans 3")));
         assert!(SvgFonts::none().is_empty());
+        // A family that the faces' name tables call otherwise resolves to
+        // the database's name of its faces (#568).
+        let modern = SvgFonts::new(faces, Some("New Computer Modern"));
+        let named = modern.options().font_family;
+        assert_ne!(named, "New Computer Modern");
+        assert!(
+            modern
+                .db()
+                .faces()
+                .any(|face| face.families.iter().any(|(family, _)| *family == named))
+        );
+        assert_eq!(modern.db().family_name(&fontdb::Family::Serif), named);
+        let unnamed = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                       <text y='8'>Fx</text><text font-family='serif'>Fx</text></svg>";
+        assert!(modern.missing(unnamed.as_bytes()).is_empty());
         // Text no face has is found; text a face has is not.
         let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
                    <text y='8'>F \u{529b}</text></svg>";
