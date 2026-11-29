@@ -14,7 +14,7 @@ use folio_syntax::{Source, Span, SyntaxNode};
 use super::props::{PropId, Properties, Property, by_group, confusable, not_implemented};
 use super::selector::{AttrTest, Compound, Needs, NodeName, Pseudo, Selector, Specificity};
 use super::template::{Compile, TEMPLATE_PARTS, Template};
-use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check, coerce, compute};
+use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
 use crate::component::{ComponentHost, Reason};
 use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
@@ -903,7 +903,7 @@ impl<'a> Compiler<'a> {
                 let Some(value) = values.declaration(decl) else {
                     continue;
                 };
-                if let Err(message) = check(&value, &property.ty, false) {
+                if let Err(message) = check_property(&value, property, false) {
                     let mut diagnostic = Diagnostic::error(
                         span,
                         eco_format!("wrong value for `{}`: {message}", property.name),

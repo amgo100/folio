@@ -23,6 +23,7 @@ use folio_component::{Abs, Name, PropertyType, Ratio, Scalar, Value};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{Span, SyntaxNode};
 
+use super::props::Property;
 use super::rules::Origin;
 use crate::db::{Db, Project};
 use crate::diag;
@@ -206,6 +207,105 @@ pub(super) fn check(
     } else {
         Err(eco_format!("expected {ty}, found {}", describe(&computed)))
     }
+}
+
+/// Checks a declared value against its property: its type ([`check`]),
+/// then the range and form the property's readers need (SPEC §5.1), so a
+/// value that would draw garbage is an error at the declaration.
+pub(super) fn check_property(
+    value: &Declared,
+    property: &Property,
+    content: bool,
+) -> Result<Value, EcoString> {
+    let computed = check(value, &property.ty, content)?;
+    if property.name.namespace.is_none()
+        && let Some(message) = out_of_range(property.name.name.as_str(), &computed)
+    {
+        return Err(message);
+    }
+    Ok(computed)
+}
+
+/// The border styles layout draws (`layout::master::stroke`).
+const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
+
+/// What is wrong with a value of the built-in property `name` that its
+/// type accepts, if anything. Lengths are judged as computed at 10pt.
+fn out_of_range(name: &str, value: &Value) -> Option<EcoString> {
+    let length = |v: &Value| match v {
+        Value::Length(l) => Some(l.to_pt()),
+        _ => None,
+    };
+    match name {
+        "font-size" => match length(value) {
+            Some(pt) if pt <= 0.0 => Some("a font size must be positive".into()),
+            _ => None,
+        },
+        "leading" => match length(value) {
+            Some(pt) if pt < 0.0 => Some("the leading must not be negative".into()),
+            _ => None,
+        },
+        "widows" | "orphans" => match value {
+            Value::Int(n) if *n < 0 => Some(eco_format!(
+                "`{name}` counts lines and must not be negative"
+            )),
+            _ => None,
+        },
+        "font-weight" => match value {
+            Value::Int(n) if !(1..=1000).contains(n) => {
+                Some(eco_format!("a font weight is from 1 to 1000, not {n}"))
+            }
+            _ => None,
+        },
+        "padding" => match value {
+            Value::Array(items) if items.is_empty() || items.len() > 4 => Some(eco_format!(
+                "`padding` takes one to four lengths, not {}",
+                items.len()
+            )),
+            _ => None,
+        },
+        "border" | "border-top" | "border-right" | "border-bottom" | "border-left" => {
+            border(name, value)
+        }
+        _ => None,
+    }
+}
+
+/// What is wrong with a border: a width, a style and a colour, each at
+/// most once and in any order, or `none`; a side may also be `auto`.
+fn border(name: &str, value: &Value) -> Option<EcoString> {
+    let items: &[Value] = match value {
+        Value::Array(items) => items,
+        Value::None => return None,
+        Value::Auto if name != "border" => return None,
+        single => std::slice::from_ref(single),
+    };
+    let (mut width, mut style, mut colour) = (false, false, false);
+    for item in items {
+        let seen = match item {
+            Value::Length(l) if l.to_pt() < 0.0 => {
+                return Some("a border's width must not be negative".into());
+            }
+            Value::Length(_) => &mut width,
+            Value::Color(_) => &mut colour,
+            Value::Keyword(k) if BORDER_STYLES.contains(&k.as_str()) => &mut style,
+            Value::Keyword(k) => {
+                return Some(eco_format!(
+                    "`{k}` is not a border style: the styles are `solid`, `dashed`, `dotted` and `none`"
+                ));
+            }
+            other => {
+                return Some(eco_format!(
+                    "a border is a width, a style and a colour, not {}",
+                    describe(other)
+                ));
+            }
+        };
+        if std::mem::replace(seen, true) {
+            return Some("a border takes one width, one style and one colour".into());
+        }
+    }
+    None
 }
 
 /// A short description of a value for errors: `keyword decimal`, `length`.

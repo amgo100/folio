@@ -24,7 +24,7 @@ use super::props::Properties;
 use super::rules::{Cascade, Compiler, Decl, DeclValue, Origin, Rule, StepRule, cascade};
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
-use super::value::{Declared, Values, check};
+use super::value::{Declared, Values, check_property};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
@@ -974,7 +974,7 @@ impl<'a> Walker<'a> {
                 ),
             );
         }
-        if let Err(message) = check(&declared, &property.ty, true) {
+        if let Err(message) = check_property(&declared, property, true) {
             diag::report(
                 self.db,
                 Diagnostic::error(
