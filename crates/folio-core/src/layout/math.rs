@@ -13,32 +13,23 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{
-    Abs, Color, FontId, FragmentItem, ImageBox, Location, Paint, Point, Size, Value,
-};
+use folio_component::{Abs, FontId, FragmentItem, ImageBox, Location, Point, Size, Value};
 use folio_math::layout::{
-    DisplayMath, InlineMath, MathFont, MathOptions, VectorStyle, layout_display, layout_inline,
-    layout_text,
+    DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
 };
 use folio_syntax::Span;
 
+use super::Cache;
 use super::cache::CachedMath;
 use super::paragraph::{ObjectBreak, ObjectMetrics};
-use super::{Cache, length};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
-use crate::fonts::{Fonts, fonts};
+use crate::fonts::{Fonts, MATH_FONT, chosen_family, fonts};
 use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
 use crate::span_map::source_ref;
-use crate::style::{ComputedStyle, Properties};
-use crate::text::{MathSettings, TextImage, TextMath, TextObject, collect_text};
-
-/// The family formulas are set in when no family of `math-font` is
-/// available, and the property's initial value (SPEC §8.2). It is bundled,
-/// so every build has it.
-pub const MATH_FONT: &str = "New Computer Modern Math";
+use crate::text::{TextImage, TextMath, TextObject, collect_text};
 
 /// How far apart an equation and its number are at least, in ems.
 const NUMBER_GUTTER: f64 = 0.5;
@@ -428,23 +419,6 @@ fn choose_font(
     Some((font, name))
 }
 
-/// The face of the first family of a `math-font` chain that the build has,
-/// with the family, as an index into [`Fonts::faces`].
-pub(crate) fn chosen_family(fonts: &Fonts, families: &[EcoString]) -> Option<(usize, EcoString)> {
-    let variant = folio_fonts::FontVariant::default();
-    families
-        .iter()
-        .find_map(|family| Some((fonts.select(family, variant)?, family.clone())))
-}
-
-/// The face formulas set with a `math-font` chain are set in: that of its
-/// first available family, else New Computer Modern Math.
-pub(crate) fn math_face(fonts: &Fonts, families: &[EcoString]) -> Option<usize> {
-    chosen_family(fonts, families)
-        .map(|(face, _)| face)
-        .or_else(|| fonts.select(MATH_FONT, folio_fonts::FontVariant::default()))
-}
-
 fn report_unreadable(db: &dyn Db, span: Span) {
     diag::report(
         db,
@@ -460,49 +434,6 @@ fn math_font(db: &dyn Db, fonts: &Fonts, face: usize) -> Option<MathFont> {
     let font = fonts.faces()[face].font()?;
     let text = db.text_cache().font(font.data(), font.index())?;
     db.layout_cache().math_font(face, &font, text)
-}
-
-/// What a formula is set with, from the computed style of its element.
-/// `vector` is the style of its part `vector`, where its formula has
-/// vectors, and `lang` the language of its text.
-pub(crate) fn math_settings(
-    style: &ComputedStyle,
-    vector: Option<&ComputedStyle>,
-    lang: &folio_text::Lang,
-    props: &Properties,
-) -> MathSettings {
-    fn value<'a>(style: &'a ComputedStyle, props: &'a Properties, name: &str) -> Option<&'a Value> {
-        style.value(props, super::builtin(props, name))
-    }
-    let value = |style: &'_ ComputedStyle, name: &str| value(style, props, name).cloned();
-    let fill = match value(style, "color") {
-        Some(Value::Color(color)) => Paint::Solid(color),
-        _ => Paint::Solid(Color::BLACK),
-    };
-    let families = match value(style, "math-font") {
-        Some(Value::Array(list)) => list
-            .iter()
-            .filter_map(|v| match v {
-                Value::Str(s) => Some(s.clone()),
-                _ => None,
-            })
-            .collect(),
-        Some(Value::Str(s)) => EcoVec::from([s]),
-        _ => EcoVec::new(),
-    };
-    let vector = match vector.and_then(|v| value(v, "math-style")) {
-        Some(Value::Keyword(k)) if k.as_str() == "bold-italic" => VectorStyle::BoldItalic,
-        Some(Value::Keyword(k)) if k.as_str() == "arrow" => VectorStyle::Arrow,
-        _ => VectorStyle::BoldUpright,
-    };
-    MathSettings {
-        size: length(style, props, "font-size"),
-        fill,
-        leading: length(style, props, "leading"),
-        families,
-        vector,
-        number: crate::locale::number_format(lang, value(style, "decimal-marker").as_ref()),
-    }
 }
 
 /// Lays out a formula, through the cache, with the numbers of a display,

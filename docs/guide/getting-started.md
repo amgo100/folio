@@ -93,12 +93,12 @@ like this:
 
 ```fol
 #question[
-  A ball is thrown vertically upwards at $12 "m/s"$. Take $g = 9.81 "m/s"^2$.
+  A ball is thrown vertically upwards at #qty(12, "m s^-1"). Take $g = qty(9.81, "m s^-2")$.
 
   #part(marks: 2)[
     Calculate the greatest height the ball reaches.
     #answer(lines: 3)[
-      $h = u^2 / (2 g) = 7.3 "m"$ #mark("M1") #mark("A1")
+      $h = u^2 / (2 g) = qty(7.3, "m")$ #mark("M1") #mark("A1")
     ]
   ]
   …
