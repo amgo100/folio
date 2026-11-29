@@ -837,7 +837,8 @@ pub(crate) struct Prepared {
     pub rclass: MathClass,
     pub lspace: f64,
     pub rspace: f64,
-    /// Whether it is spaced from its neighbours like a word: quoted text.
+    /// Whether it is spaced from its neighbours like a word: quoted text,
+    /// with or without scripts after it (`is_word`).
     spaced: bool,
     /// Whether it brings its own space and takes none from its left
     /// neighbour: the differential.
@@ -845,11 +846,17 @@ pub(crate) struct Prepared {
 }
 
 /// Whether a node is spaced from its neighbours like a word: quoted text,
-/// also with scripts, so that `9.81 "m"^2` keeps the space of `12 "m"`.
+/// also with scripts after it, so that `9.81 "m"^2` keeps the space of
+/// `12 "m"`. Text with pre-scripts (`""^degree "C"`, an isotope) is not:
+/// its left side is the pre-script.
 fn is_word(node: &Node) -> bool {
     match node {
         Node::Text(_) => true,
-        Node::Attach(attach) => matches!(attach.base.nodes(), [base] if is_word(base)),
+        Node::Attach(attach) => {
+            attach.pre_sub.is_none()
+                && attach.pre_sup.is_none()
+                && matches!(attach.base.nodes(), [base] if is_word(base))
+        }
         _ => false,
     }
 }

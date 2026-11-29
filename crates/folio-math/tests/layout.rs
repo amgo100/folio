@@ -253,7 +253,8 @@ fn scripts_on_both_sides_share_their_baselines() {
 #[test]
 fn a_script_keeps_the_space_before_quoted_text() {
     // `9.81 "m/s"^2` keeps the word space of `12 "m/s"` before its unit
-    // (#573), and quoted text with a script is spaced after as before.
+    // (#573), and quoted text with a script is spaced from what follows as
+    // quoted text without one is (SPEC §8.2).
     let gap = |src: &str, before: &str| {
         let runs = display_runs(src);
         let at = runs.iter().position(|r| r.0 == before).unwrap();
@@ -264,7 +265,9 @@ fn a_script_keeps_the_space_before_quoted_text() {
     assert_eq!(gap(r"9.81 \text{m/s}^2", "m/s"), word);
     assert_eq!(gap(r"9.81 \text{m}^2", "m"), word);
     assert_eq!(gap(r"9.81 \text{m}_0", "m"), word);
-    // After the script, the word space follows the space after a script.
+    // After the script, the word space adds to the space after a script.
     assert_eq!(gap(r"\text{m} x", "𝑥"), word);
     assert!(gap(r"\text{m}^2 x", "𝑥") > word);
+    // Text with pre-scripts is not spaced from what comes before it.
+    assert!(gap(r"3 {}^{1}_{0}\text{n}", "1") < word);
 }
