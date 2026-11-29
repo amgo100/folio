@@ -844,6 +844,16 @@ pub(crate) struct Prepared {
     explicit: bool,
 }
 
+/// Whether a node is spaced from its neighbours like a word: quoted text,
+/// also with scripts, so that `9.81 "m"^2` keeps the space of `12 "m"`.
+fn is_word(node: &Node) -> bool {
+    match node {
+        Node::Text(_) => true,
+        Node::Attach(attach) => matches!(attach.base.nodes(), [base] if is_word(base)),
+        _ => false,
+    }
+}
+
 /// The classes of a node: its own, and those its left and right sides
 /// space as.
 fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
@@ -920,7 +930,7 @@ pub(crate) fn prepare(nodes: &[Node], size: MathSize, closing: bool) -> Vec<Prep
             rclass,
             lspace: 0.0,
             rspace: 0.0,
-            spaced: matches!(node, Node::Text(_)),
+            spaced: is_word(node),
             explicit: matches!(node, Node::Differential(_)),
         };
         if let Some(prev) = out.last_mut() {
