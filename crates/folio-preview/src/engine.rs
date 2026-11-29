@@ -682,7 +682,16 @@ impl Engine {
                     // A new save: guarded again.
                     let file = resolved(path);
                     self.released.remove(&file);
-                    self.open.insert(file);
+                    // A held file opened again after its writer closed it
+                    // is held as long again: the hold bounds how long one
+                    // save keeps the file open, not a stream of saves,
+                    // which would otherwise let it through in the middle
+                    // of one.
+                    if self.open.insert(file.clone())
+                        && let Some(until) = self.held.get_mut(&file)
+                    {
+                        *until = Instant::now() + MAX_HOLD;
+                    }
                 }
             }
             Change::Written => {}

@@ -51,29 +51,150 @@ fn document() -> String {
     out
 }
 
-/// Starts compiling `source` in a fresh world on another thread; once
-/// `query` has run for `delay`, edits the world and returns how long the
-/// edit waited for the compilation to stop.
-fn wait(source: &str, query: &str, delay: Duration) -> Duration {
-    wait_for(source, query, delay, |world| {
-        folio::compile(world, Target::Pdf, None).map(drop)
-    })
+/// How many times an edit is tried in each stage. One attempt that stops
+/// in time shows that the stage checks for cancellation often enough; a
+/// stage that does not check would miss the bound in every one. The others
+/// stand for a loaded machine, whose scheduler may not run the cancelled
+/// thread for a while.
+const ATTEMPTS: usize = 5;
+
+/// A long query, timed as the work it does itself: the world is first
+/// brought through the stages it calls (`warm`), so that its edit lands in
+/// its own work, whatever those stages take, and an attempt measures from
+/// the moment `query` starts.
+struct Stage {
+    /// The name the stage is reported by.
+    name: &'static str,
+    /// The query whose start the edit's delay counts from.
+    query: &'static str,
+    /// Runs the stages before it in the world.
+    warm: fn(&World),
+    /// Runs it, in the world `warm` has brought up to it.
+    run: fn(&World) -> Result<(), Cancelled>,
+    /// Whether an optimised build stops it within a few milliseconds.
+    millis: bool,
 }
 
-/// Starts `run` on a fresh world of `source` on another thread; once
-/// `query` has run for `delay`, edits the world and returns how long the
-/// edit waited for `run` to stop.
-fn wait_for(
-    source: &str,
-    query: &str,
-    delay: Duration,
-    run: fn(&World) -> Result<(), Cancelled>,
-) -> Duration {
+fn compile(world: &World) -> Result<(), Cancelled> {
+    folio::compile(world, Target::Pdf, None).map(drop)
+}
+
+/// The first pages, all of them asked for, as the preview lays them out.
+fn first_pages(world: &World) -> Result<(), Cancelled> {
+    match folio::pages_through(world, Target::Pdf, None, usize::MAX) {
+        Ok(_) => Ok(()),
+        Err(folio::Failed::Cancelled) => Err(Cancelled),
+        Err(e) => panic!("{e}"),
+    }
+}
+
+fn styles(world: &World) {
+    drop(folio::styles(world, Target::Pdf, None).unwrap().unwrap());
+}
+
+fn text(world: &World) {
+    drop(folio::text(world, Target::Pdf, None).unwrap().unwrap());
+}
+
+fn lines(world: &World) {
+    drop(folio::lines(world, Target::Pdf, None).unwrap().unwrap());
+}
+
+fn pages(world: &World) {
+    drop(folio::pages(world, Target::Pdf, None).unwrap().unwrap());
+}
+
+// The PDF writer's check walks every page, before `emit` runs.
+fn check(world: &World) {
+    drop(folio::check(world, Target::Pdf, None).unwrap());
+}
+
+/// The long queries of a compilation, and the preview's first pages.
+/// Queries start before those they call, so each is warmed through the
+/// ones it calls: `pages` starts before `lines`, and `lines` before `text`.
+const STAGES: [Stage; 6] = [
+    // Evaluation and styling run inside `text`, before its own work.
+    Stage {
+        name: "text",
+        query: "text",
+        warm: styles,
+        run: compile,
+        millis: true,
+    },
+    Stage {
+        name: "lines",
+        query: "lines",
+        warm: text,
+        run: compile,
+        millis: true,
+    },
+    Stage {
+        name: "pages",
+        query: "pages",
+        warm: lines,
+        run: compile,
+        millis: true,
+    },
+    Stage {
+        name: "pdf_check",
+        query: "pdf_check",
+        warm: pages,
+        run: compile,
+        millis: true,
+    },
+    Stage {
+        name: "emit",
+        query: "emit",
+        warm: check,
+        run: compile,
+        millis: true,
+    },
+    // The preview lays out the first pages as `pages` does, and an edit
+    // stops it between pages alike. `lines` is the first query it runs and
+    // the only one it calls by name, so it is warmed through `text` and
+    // its delay counts from the start of `lines`.
+    Stage {
+        name: "the first pages",
+        query: "lines",
+        warm: text,
+        run: first_pages,
+        millis: false,
+    },
+];
+
+/// How long each stage's own work takes in a fresh world brought through
+/// the stages before it, in the order of [`STAGES`].
+fn took(source: &str) -> [Duration; 6] {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", source).unwrap();
+    let time = |f: fn(&World)| {
+        let start = Instant::now();
+        f(&world);
+        start.elapsed()
+    };
+    styles(&world);
+    let text = time(text);
+    let lines = time(lines);
+    let pages = time(pages);
+    let check = time(check);
+    let emit = time(|world| {
+        let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+        assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    });
+    [text, lines, pages, check, emit, lines + pages]
+}
+
+/// Starts `stage` on a fresh world of `source` brought through the stages
+/// before it, on another thread; once its query has run for `delay`,
+/// edits the world and returns how long the edit waited for it to stop, or
+/// `None` if it finished before the edit.
+fn wait(source: &str, stage: &Stage, delay: Duration) -> Option<Duration> {
     let (started_tx, started_rx) = mpsc::channel();
     let started_tx = Mutex::new(started_tx);
-    let armed = Arc::new(AtomicBool::new(true));
+    // Armed once the world has been brought up to the stage.
+    let armed = Arc::new(AtomicBool::new(false));
     let hook_armed = armed.clone();
-    let name = query.to_owned();
+    let name = stage.query;
     let mut world = World::builder()
         .on_event(move |event| {
             if let Event::Execute { query: q } = event
@@ -86,8 +207,11 @@ fn wait_for(
         .build(MANIFEST, None)
         .unwrap();
     world.set_source("main.fol", source).unwrap();
+    (stage.warm)(&world);
+    armed.store(true, Ordering::SeqCst);
 
     let handle = world.clone();
+    let run = stage.run;
     let worker = thread::spawn(move || run(&handle));
     let started = started_rx.recv().unwrap();
     thread::sleep(delay.saturating_sub(started.elapsed()));
@@ -96,93 +220,45 @@ fn wait_for(
     // Blocks until the worker has unwound and dropped its handle.
     world.set_source("main.fol", "= Energy\n").unwrap();
     let waited = edit.elapsed();
-    assert_eq!(worker.join().unwrap(), Err(Cancelled), "{query}");
-    waited
-}
-
-/// How long each long query takes in a fresh world, without the queries
-/// it calls, and when to edit to land in the middle of it: queries start
-/// before those they call, so `pages` starts before `lines` and `text` run.
-fn stages(source: &str) -> Vec<(&'static str, Duration, Duration)> {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", source).unwrap();
-    let time = |f: &dyn Fn()| {
-        let start = Instant::now();
-        f();
-        start.elapsed()
-    };
-    // Evaluation and styling run inside `text`, before its own work.
-    let styles = time(&|| drop(folio::styles(&world, Target::Pdf, None).unwrap().unwrap()));
-    let text = time(&|| drop(folio::text(&world, Target::Pdf, None).unwrap().unwrap()));
-    let lines = time(&|| drop(folio::lines(&world, Target::Pdf, None).unwrap().unwrap()));
-    let pages = time(&|| drop(folio::pages(&world, Target::Pdf, None).unwrap().unwrap()));
-    // The PDF writer's check walks every page, before `emit` runs.
-    let check = time(&|| drop(folio::check(&world, Target::Pdf, None).unwrap()));
-    let emit = time(&|| {
-        let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
-        assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
-    });
-    vec![
-        ("text", text, styles + text / 2),
-        ("lines", lines, styles + text + lines / 2),
-        ("pages", pages, styles + text + lines + pages / 2),
-        // It starts before the stages it calls.
-        (
-            "pdf_check",
-            check,
-            styles + text + lines + pages + check / 2,
-        ),
-        ("emit", emit, emit / 2),
-    ]
+    match worker.join().unwrap() {
+        Err(Cancelled) => Some(waited),
+        Ok(()) => None,
+    }
 }
 
 /// An edit made in the middle of each long query of a compilation of a
 /// hundred-page document stops it within a few paragraphs or a page: within a
 /// few milliseconds in an optimised build, and within a small part of the
 /// query's time in any build. So does one made while the preview lays out
-/// the first pages.
+/// the first pages. Each stage has [`ATTEMPTS`] tries to show it, so that
+/// a loaded machine does not fail it.
 #[test]
 fn an_edit_stops_a_long_query_within_milliseconds() {
     let source = document();
-    for (query, took, delay) in stages(&source) {
-        let waited = wait(&source, query, delay);
-        eprintln!("{query}: took {took:?}, an edit in the middle waited {waited:?}");
-        // A floor, so that a loaded machine does not fail a short query.
-        assert!(
-            waited < (took / 4).max(Duration::from_millis(50)),
-            "an edit in the middle of `{query}`, which takes {took:?}, waited {waited:?}"
-        );
-        if !cfg!(debug_assertions) {
-            assert!(
-                waited < Duration::from_millis(10),
-                "an edit in the middle of `{query}` waited {waited:?}"
-            );
+    for (stage, took) in STAGES.iter().zip(took(&source)) {
+        // A floor, so that a short query is not held to a bound shorter
+        // than a scheduler's time slice.
+        let mut bound = (took / 4).max(Duration::from_millis(50));
+        if !cfg!(debug_assertions) && stage.millis {
+            bound = Duration::from_millis(10);
         }
+        let mut waits = Vec::new();
+        for _ in 0..ATTEMPTS {
+            let waited = wait(&source, stage, took / 2);
+            eprintln!(
+                "{}: took {took:?}, an edit in the middle waited {waited:?}",
+                stage.name
+            );
+            waits.push(waited);
+            if waited.is_some_and(|waited| waited < bound) {
+                break;
+            }
+        }
+        assert!(
+            waits.iter().flatten().any(|waited| *waited < bound),
+            "an edit in the middle of `{}`, which takes {took:?}, waited {waits:?} \
+             (`None`: it finished first), never less than {bound:?}",
+            stage.name
+        );
     }
-
-    // The preview lays out the first pages, all of them asked for here,
-    // as `pages` does, and an edit stops it between pages alike. Measured
-    // after the others, never beside them. `lines` is the first query it
-    // runs, and it runs `text` before its own work, so the delay counts
-    // from its start as `pages`' does.
-    let (_, took, delay) = stages(&source)
-        .into_iter()
-        .find(|(query, ..)| *query == "pages")
-        .unwrap();
-    let waited = wait_for(&source, "lines", delay, |world| match folio::pages_through(
-        world,
-        Target::Pdf,
-        None,
-        usize::MAX,
-    ) {
-        Ok(_) => Ok(()),
-        Err(folio::Failed::Cancelled) => Err(Cancelled),
-        Err(e) => panic!("{e}"),
-    });
-    eprintln!("the first pages: took {took:?}, an edit in the middle waited {waited:?}");
-    assert!(
-        waited < (took / 4).max(Duration::from_millis(50)),
-        "an edit in the middle of laying out the first pages, which takes {took:?}, \
-         waited {waited:?}"
-    );
 }
