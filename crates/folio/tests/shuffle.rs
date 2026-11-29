@@ -425,6 +425,19 @@ fn a_shuffled_list_of_different_items_in_each_variant_is_a_warning() {
         warnings[0].1,
         ["item 3 of the list in `markscheme` is shuffled in `markscheme` only"]
     );
+    // A list of content names the item by its first element.
+    let w = world(
+        VERSIONED,
+        "#let qs = ([= One], [= Two])\n\
+         #let qs = if variant == \"markscheme\" { qs + ([= Scheme],) } else { qs }\n\
+         #for q in shuffle(qs, seed: version) [#q]\n",
+    );
+    let warnings = shuffle_warnings(&w, "markscheme", "B");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(
+        warnings[0].1,
+        ["this item is shuffled in `markscheme` only"]
+    );
     // The bank shuffled whole, with answers for the mark scheme alone in
     // its items' content, is the same list in every variant.
     let w = world(VERSIONED, BANK);

@@ -517,14 +517,21 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
                 span,
                 slice
                     .iter()
-                    .map(|item| crate::variants::ShuffleItem {
-                        key: item_key(item),
-                        span: match item {
-                            Value::Content(content) => {
-                                first_element(content.nodes()).map(|e| e.span)
-                            }
+                    .map(|item| {
+                        // Content counts by its first element, as a block
+                        // item of a body does: the fingerprint of a loop's
+                        // items does not tell content apart.
+                        let first = match item {
+                            Value::Content(content) => first_element(content.nodes()),
                             _ => None,
-                        },
+                        };
+                        crate::variants::ShuffleItem {
+                            key: first.map_or_else(
+                                || item_key(item),
+                                crate::variants::shuffled_element_key,
+                            ),
+                            span: first.map(|e| e.span),
+                        }
                     })
                     .collect(),
             );

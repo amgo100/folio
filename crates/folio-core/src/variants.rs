@@ -135,11 +135,7 @@ pub fn check_version_pairing(
             continue;
         }
         let names: Vec<String> = variants.iter().map(|v| format!("`{v}`")).collect();
-        let listed = match names.split_last() {
-            Some((last, [])) => last.clone(),
-            Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-            None => String::new(),
-        };
+        let listed = listed(&names);
         out.push(
             Diagnostic::error(
                 span,
@@ -284,8 +280,15 @@ pub fn check_shuffles(
             .zip(&all)
             .filter_map(|(v, shuffles)| shuffles.get(key).map(|lists| (v, lists)))
             .collect();
-        let lengths =
-            |lists: &Vec<&[ShuffleItem]>| lists.iter().map(|l| l.len()).collect::<Vec<_>>();
+        // The numbers of items each variant's calls shuffle. Calls of a
+        // closure are memoised apart from their sites, so a variant may
+        // record one list where another records two of the same length:
+        // only the numbers themselves are compared.
+        let lengths = |lists: &Vec<&[ShuffleItem]>| {
+            let mut lengths: Vec<usize> = lists.iter().map(|l| l.len()).collect();
+            lengths.dedup();
+            lengths
+        };
         let first = lengths(having[0].1);
         if having.iter().all(|(_, lists)| lengths(lists) == first) {
             continue;
@@ -296,12 +299,18 @@ pub fn check_shuffles(
         if !reported.insert(key.0) {
             continue;
         }
-        let names: Vec<&Name> = having.iter().map(|(v, _)| *v).collect();
+        let names: Vec<String> = having.iter().map(|(v, _)| format!("`{v}`")).collect();
         let counts: Vec<String> = having
             .iter()
             .map(|(v, lists)| {
-                let n = lists[0].len();
-                format!("{n} item{} in `{v}`", if n == 1 { "" } else { "s" })
+                let lengths = lengths(lists);
+                let numbers: Vec<String> = lengths.iter().map(usize::to_string).collect();
+                let plural = lengths.last().is_some_and(|&n| n != 1);
+                format!(
+                    "{} item{} in `{v}`",
+                    numbers.join(" or "),
+                    if plural { "s" } else { "" }
+                )
             })
             .collect();
         let mut diagnostic = Diagnostic::warning(
@@ -310,22 +319,25 @@ pub fn check_shuffles(
                 "this shuffle reorders {}, so the variants {} of numbering group `{}` \
                  take different orders",
                 listed(&counts),
-                listed(&names.iter().map(|v| format!("`{v}`")).collect::<Vec<_>>()),
+                listed(&names),
                 group.name.v
             ),
         )
         .with_code("variant-shuffle-differs");
-        // The items only some variants shuffle, from each variant's first
-        // list, in the order of the group's variants.
+        // The items only some variants shuffle, in any of their lists, in
+        // the order of the group's variants and their lists.
+        let shuffles_item = |lists: &Vec<&[ShuffleItem]>, key: u64| {
+            lists.iter().any(|l| l.iter().any(|other| other.key == key))
+        };
         let mut named = HashSet::new();
         for (v, lists) in &having {
-            for (i, item) in lists[0].iter().enumerate() {
+            for (i, item) in lists.iter().flat_map(|l| l.iter().enumerate()) {
                 if !named.insert(item.key) {
                     continue;
                 }
                 let with: Vec<String> = having
                     .iter()
-                    .filter(|(_, l)| l[0].iter().any(|other| other.key == item.key))
+                    .filter(|(_, l)| shuffles_item(l, item.key))
                     .map(|(w, _)| format!("`{w}`"))
                     .collect();
                 if with.len() == having.len() {
