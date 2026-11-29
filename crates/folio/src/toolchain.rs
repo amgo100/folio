@@ -482,6 +482,11 @@ pub struct Installed {
 /// is lower than that of the one stored in `toolchains`, or the same with
 /// other bytes ([`InstallError::ChannelReplayed`]): the transport may be
 /// replaying an older, validly signed copy.
+///
+/// A release that has no binary for this platform, where the channel's
+/// `channel.toml` verified, is [`InstallError::NoBinary`] rather than a
+/// failed download: the version is not published for this platform, as
+/// when a release leaves out macOS.
 pub fn install(
     version: &Version,
     channel: &Channel,
@@ -533,7 +538,24 @@ pub fn install(
     }
 
     let binary_path = Channel::binary_path(version);
-    let (binary, _) = channel.fetch(fetch, &binary_path, &binary_path)?;
+    // The channel file verified above, so the channel is the real one: a
+    // binary it does not have is a release without this platform, not a
+    // failed download.
+    let binary_url = format!("{}/{binary_path}", channel.url);
+    let (binary, _) =
+        channel
+            .fetch(fetch, &binary_path, &binary_path)
+            .map_err(|error| match error {
+                InstallError::Download { url, message }
+                    if url == binary_url && not_found(&message) =>
+                {
+                    InstallError::NoBinary {
+                        version: version.clone(),
+                        asset: asset_name(),
+                    }
+                }
+                error => error,
+            })?;
     // Unique to this install, even beside another of the same version in
     // this process.
     static STAGINGS: AtomicU64 = AtomicU64::new(0);
@@ -625,6 +647,14 @@ fn check_channel(
     Ok((info, bytes, signature))
 }
 
+/// Whether a download failed because there is no file at the URL: `curl
+/// --fail` reports an HTTP 404 as "The requested URL returned error: 404",
+/// which GitHub answers for an asset that a release does not have, and a
+/// missing `file://` file as "Couldn't open file".
+fn not_found(message: &str) -> bool {
+    message.contains("returned error: 404") || message.contains("Couldn't open file")
+}
+
 /// Opens and locks a lock file, which stays locked until the returned file
 /// is dropped. `None` when it cannot be opened or locked (some network file
 /// systems cannot lock): callers go on without the lock, as an unlikely
@@ -708,6 +738,15 @@ pub enum InstallError {
         /// Why.
         message: String,
     },
+    /// The release of a version has no binary for this platform: the
+    /// channel's `channel.toml` verified, but the binary is not there.
+    NoBinary {
+        /// The version.
+        version: Version,
+        /// The name of this platform's binary on the channel
+        /// ([`asset_name`]).
+        asset: String,
+    },
     /// A file's signature does not verify with any of the channel's keys,
     /// or is not a signature.
     Signature {
@@ -742,6 +781,11 @@ impl Display for InstallError {
             ),
             Self::InvalidKey => f.write_str("a release key is not an Ed25519 public key"),
             Self::Download { url, message } => write!(f, "cannot download {url}: {message}"),
+            Self::NoBinary { version, asset } => write!(
+                f,
+                "Folio {version} has no binary for this platform (`{asset}`); nothing was \
+                 installed"
+            ),
             Self::Signature { name } => write!(
                 f,
                 "the signature of `{name}` does not verify with a Folio release key; nothing was \

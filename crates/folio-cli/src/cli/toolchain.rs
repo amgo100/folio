@@ -136,6 +136,13 @@ fn install(args: &InstallArgs) -> ExitCode {
                 ],
             )
         }
+        Err(e @ InstallError::NoBinary { .. }) => fail(
+            e.to_string(),
+            &[
+                "build that version from source (README.md, \"Build from source\")",
+                "or build with this Folio instead: `folio build --compiler current`",
+            ],
+        ),
         Err(e) => fail(e.to_string(), &[]),
     }
 }
