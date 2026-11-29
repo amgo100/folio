@@ -12,7 +12,7 @@ M0 "Skeleton", M1 "Math, preview, diagnostics" and M2 "Structure and variants" a
 
 ## Install
 
-Build `folio` from source, on Linux, macOS or Windows:
+Build `folio` from source. Folio is developed and tested on Linux; building on macOS and Windows should work but is not yet checked in this repository. The repository is private while development is, so cloning it needs access to it.
 
 1. Install Rust with [rustup](https://rustup.rs) (Rust 1.95 or newer), and Git. On a Mac, also install the Xcode command-line tools: `xcode-select --install`. On Windows, rustup's default toolchain needs Microsoft's C++ build tools, which the rustup installer offers to install.
 2. Get the source:
@@ -30,7 +30,6 @@ Build `folio` from source, on Linux, macOS or Windows:
 
 4. The program is `target/release/folio` (`folio.exe` on Windows): put it in a directory on your `PATH`.
 
-Folio is developed and tested on Linux; building on macOS and Windows is not yet checked in this repository.
 
 A project pins the compiler version that builds it, and `folio toolchain install` installs a pinned version once releases are published; until then it has nothing to install. [docs/release.md](docs/release.md) describes how releases will be made.
 

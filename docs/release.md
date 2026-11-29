@@ -3,7 +3,13 @@
 > **Releases are paused** (decision D-75-6, SPEC §14.3). Development stays
 > private, Release 0.1 is not cut, and no release key exists. This
 > checklist and the tools it names stay in the tree, and apply when
-> releases resume.
+> releases resume. While releases are paused, `README.md`,
+> `CHANGELOG.md` and `docs/guide/getting-started.md` describe only
+> building from source, so before the first release, restore their
+> download instructions: the binary for each platform, the Linux glibc
+> floor (D-544-1), opening an unsigned binary on Windows (SmartScreen)
+> and Linux (`chmod +x`), and `SHA256SUMS`; and turn `CHANGELOG.md`'s
+> "Unreleased" heading into the version and its date.
 
 The checklist for publishing a release, in the order the maintainer runs
 it. A release is a GitHub release of this repository: one `folio` binary per

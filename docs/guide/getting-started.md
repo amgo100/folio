@@ -16,8 +16,10 @@ with the answers and mark codes. The project these commands make is in
 ## Install Folio
 
 Folio is one program, `folio`. There is no download yet: releases are
-paused for now, so you build the program from its source, on Linux, macOS
-or Windows. It takes a few minutes, once.
+paused for now, so you build the program from its source. It takes a few
+minutes, once. Folio is developed and tested on Linux; building it on
+macOS and Windows should work but is not yet checked. The repository is
+private while Folio is developed, so cloning it needs access to it.
 
 First install what the build needs:
 
@@ -42,9 +44,7 @@ Windows). Put it in a folder on your `PATH`, and check that it runs:
 folio --version
 ```
 
-Folio is developed and tested on Linux; building it on macOS and Windows
-is not yet checked. The [README](../../README.md#install) has the same
-steps.
+The [README](../../README.md#install) has the same steps.
 
 Folio needs no network once it is built, and no other software. Its fonts
 are built in.
