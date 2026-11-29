@@ -137,11 +137,14 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
     let placed = &found.notes;
     let top = height - placed.height;
     let mut y = top + footnote::SKIP;
+    // The last note drawn. The notes of hidden content keep their space
+    // and draw nothing (SPEC §6.3): the notes drawn are set one after
+    // another below the separator, and the space kept is below them.
     let mut last: Option<usize> = None;
     // Each note's items, with the leaf whose line anchors it.
     let mut sets: Vec<(Option<usize>, Items)> = Vec::new();
     for (i, (note, &m)) in notes.runs.iter().zip(&placed.leaves).enumerate() {
-        if m == 0 {
+        if m == 0 || note.note.blank {
             continue;
         }
         if let Some(prev) = last {

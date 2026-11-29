@@ -65,4 +65,5 @@ pub use self::template::{
 };
 pub(crate) use self::tree::{Child, content_elements, styled_children};
 pub use self::tree::{NOTE_PART, Styled, StyledNode, VECTOR_PART, styles};
+pub(crate) use self::value::number;
 pub use self::value::{Declared, coerce, compute};

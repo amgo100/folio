@@ -1258,3 +1258,82 @@ fn footnotes_in_a_question_are_notes_in_its_cells() {
         }
     }
 }
+
+/// The issue's example of #618: one formula made by a closure twice,
+/// `f(1)` in an answer that the exam shows as answer space and `f(2)` in a
+/// figure that the exam shows as a placeholder.
+const PLACEHOLDER: &str = "#doc(title: [Lines])
+
+#let f(x) = [$ y = #x $]
+
+#question[
+  #part(marks: 1)[
+    Find the line.
+    #answer[#f(1)]
+  ]
+]
+
+#figure(class: \"shown\")[#f(2)]
+";
+
+/// A world of `main` with the exam and mark scheme variants, whose exam
+/// shows the display formulas of figures of class `shown` as `[formula]`.
+fn placeholder_world(main: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"paper.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "paper.fsty",
+            "@variant exam { figure.shown math { display: placeholder(\"[formula]\"); } }\n",
+        )
+        .unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+/// A display formula that the exam shows as a placeholder is a group of
+/// the placeholder's text, never a `Formula` with the reading of another
+/// instance of its source: here `f(1)`, which the exam shows as answer
+/// space. The leak check finds nothing and the PDF claims PDF/UA-1; the
+/// mark scheme reads both formulas (#618).
+#[test]
+fn a_placeholder_display_is_not_another_instances_formula() {
+    let world = placeholder_world(PLACEHOLDER);
+    let exam = Name::new("exam").unwrap();
+    let (pdf, diagnostics) = build_variant(&world, Some(&exam));
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let leaks = folio::check_leaks(&world, Target::Pdf, Some(&exam), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert!(!tree.contains("Formula"), "{tree}");
+    assert!(tree.ends_with("  Div\n    Div\n      P\n"), "{tree}");
+
+    let markscheme = Name::new("markscheme").unwrap();
+    let (pdf, diagnostics) = build_variant(&world, Some(&markscheme));
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let tree = structure_tree(&pdf);
+    assert!(tree.contains("Formula alt=\"y = 1\""), "{tree}");
+    assert!(tree.contains("Formula alt=\"y = 2\""), "{tree}");
+}
+
+/// A placeholder display with no other instance of its source is a group
+/// of the placeholder's text, so the PDF still claims PDF/UA-1, which a
+/// `Formula` without alternate text would lose (#618).
+#[test]
+fn a_placeholder_display_alone_keeps_pdf_ua_1() {
+    let world = placeholder_world(
+        "#doc(title: [Lines])\n\nThe line is\n\n#figure(class: \"shown\")[$ y = 3 $]\n",
+    );
+    let exam = Name::new("exam").unwrap();
+    let (pdf, diagnostics) = build_variant(&world, Some(&exam));
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert_eq!(
+        tree, "Document\n  Title\n  P\n  Div\n    Div\n      P\n",
+        "{tree}"
+    );
+    let leaks = folio::check_leaks(&world, Target::Pdf, Some(&exam), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:#?}");
+}

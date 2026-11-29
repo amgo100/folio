@@ -1,0 +1,3 @@
+- First item.
+- Item with #strong(override: (font-size: 20pt))[big] text
+- Item ending with #strong(id: <strong:1>)[big]
