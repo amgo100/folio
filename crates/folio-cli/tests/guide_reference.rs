@@ -162,7 +162,10 @@ fn example_projects_are_formatted() {
 #[test]
 fn shuffled_versions_build_one_at_a_time() {
     let dir = copy_of("cli/shuffled");
-    let output = folio(dir.path(), &["build", "--versions", "B", "--variant", "exam"]);
+    let output = folio(
+        dir.path(),
+        &["build", "--versions", "B", "--variant", "exam"],
+    );
     assert!(output.status.success(), "{}", stderr(&output));
     assert_eq!(stderr(&output), "wrote out/B/main-exam.pdf\n");
 }
@@ -177,7 +180,10 @@ fn worksheet_checks_and_queries() {
     assert!(output.status.success(), "{}", stderr(&output));
     let document: serde_json::Value = serde_json::from_str(&stdout(&output)).unwrap();
     let elements = document["builds"][0]["elements"].as_array().unwrap();
-    let texts: Vec<_> = elements.iter().map(|e| e["text"].as_str().unwrap()).collect();
+    let texts: Vec<_> = elements
+        .iter()
+        .map(|e| e["text"].as_str().unwrap())
+        .collect();
     assert_eq!(texts, ["Questions", "Answers"]);
     // The opening example of cli.md.
     let output = folio(dir.path(), &["build"]);
@@ -244,7 +250,9 @@ fn documented_properties() -> BTreeMap<String, (String, bool)> {
             "no" => false,
             other => panic!("`{name}`: inherited `{other}`"),
         };
-        let group = group.clone().unwrap_or_else(|| panic!("`{name}` has no group"));
+        let group = group
+            .clone()
+            .unwrap_or_else(|| panic!("`{name}` has no group"));
         assert!(
             out.insert(name.to_owned(), (group, inherited)).is_none(),
             "`{name}` is listed twice"
