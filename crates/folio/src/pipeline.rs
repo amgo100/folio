@@ -433,10 +433,12 @@ struct SvgFontsKey<'db> {
 fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts {
     let fonts = fonts(db, key.project(db));
     let families = key.families(db);
+    // Family names compared as font lookup compares them.
+    let fold = |name: &str| name.trim().to_lowercase();
     let rank = |face: &folio_core::fonts::Face| {
         families
             .iter()
-            .position(|family| family.eq_ignore_ascii_case(&face.family))
+            .position(|family| fold(family) == fold(&face.family))
             .unwrap_or(families.len())
     };
     let mut pinned: Vec<&folio_core::fonts::Face> = fonts
@@ -450,7 +452,7 @@ fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts
     let family = families.first().map(|family| {
         pinned
             .iter()
-            .find(|face| face.family.eq_ignore_ascii_case(family))
+            .find(|face| fold(&face.family) == fold(family))
             .map_or(family, |face| &face.family)
             .clone()
     });
