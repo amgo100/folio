@@ -893,8 +893,7 @@ fn takes_label(label: &LinkedNode<'_>) -> bool {
         SyntaxKind::TermItem => {
             let description = container
                 .children()
-                .filter(|c| c.kind() == SyntaxKind::Markup)
-                .last();
+                .rfind(|c| c.kind() == SyntaxKind::Markup);
             description.is_some_and(|d| d.range() == markup.range())
                 && ends_line(label)
                 && first_line()

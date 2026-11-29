@@ -578,8 +578,7 @@ fn a_resolved_code_action_is_checked_when_chosen() {
     let message = client
         .notifications
         .iter()
-        .filter(|n| n.method == "window/showMessage")
-        .next_back()
+        .rfind(|n| n.method == "window/showMessage")
         .expect("a message");
     assert!(
         message.params["message"]

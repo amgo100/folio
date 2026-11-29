@@ -229,11 +229,15 @@ struct Server<'a> {
     show_document: bool,
     /// The promotions the code action checked in the current revision,
     /// with whether `folio promote` would make them.
-    promotions: (u64, Vec<(folio::promote::Promotion, Result<(), String>)>),
+    promotions: (u64, Vec<Checked>),
     /// Whether the client asks for a code action's edit when it is chosen
     /// (`codeAction/resolve`), so the edit is checked only then.
     resolves_edits: bool,
 }
+
+/// A promotion the code action checked, with whether `folio promote`
+/// would make it, or why not.
+type Checked = (folio::promote::Promotion, Result<(), String>);
 
 /// How the client can be asked to report changes to files.
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
