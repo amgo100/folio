@@ -1278,7 +1278,9 @@ fn places(document: &Document<'_>) -> HashMap<EcoString, XyzDestination> {
                         x += glyph.x_advance.at(run.size);
                     }
                 }
-                FragmentItem::Shape { .. } => {}
+                // Shapes, and kinds of item added to the interface later,
+                // are the place of no instance.
+                _ => {}
             }
         }
     }
@@ -1608,6 +1610,8 @@ impl Writer<'_> {
                 draw_shape(surface, &frame, at + Point::new(half, half));
                 surface.end_tagged();
             }
+            // A kind of item this version does not draw.
+            _ => {}
         }
     }
 

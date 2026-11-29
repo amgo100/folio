@@ -1225,8 +1225,14 @@ impl Walk<'_> {
         if is_builtin(&element.name, "ref")
             && let Some(Value::Label(label)) = element.field("target")
         {
+            let format = locale::number_format(
+                &self.lang(style),
+                style.value(self.props, self.ids.decimal_marker),
+            );
             let supplement = match element.field("supplement") {
-                Some(Value::Content(content)) => Some(text_without_notes(content).trim().into()),
+                Some(Value::Content(content)) => {
+                    Some(text_without_notes(content, &format).trim().into())
+                }
                 _ => None,
             };
             self.refs.push(PendingRef {
@@ -2096,10 +2102,10 @@ fn shows_nothing(content: &Content) -> bool {
 /// The text of a reference's supplement, as `Content::plain_text` gives it,
 /// without the footnotes in it, which are left out (D-350-1). A space right
 /// after a footnote left out after a space is dropped, so that the spaces
-/// around it make one.
-fn text_without_notes(content: &Content) -> EcoString {
+/// around it make one. A number a script shows is written in `format`.
+fn text_without_notes(content: &Content, format: &folio_math::NumberFormat) -> EcoString {
     let mut out = EcoString::new();
-    write_without_notes(content, &mut out, &mut false);
+    write_without_notes(content, format, &mut out, &mut false);
     out
 }
 
@@ -2135,7 +2141,12 @@ fn collect_labels(element: &Element, out: &mut HashSet<EcoString>) {
     }
 }
 
-fn write_without_notes(content: &Content, out: &mut EcoString, after_note: &mut bool) {
+fn write_without_notes(
+    content: &Content,
+    format: &folio_math::NumberFormat,
+    out: &mut EcoString,
+    after_note: &mut bool,
+) {
     for node in content.nodes() {
         let after = std::mem::take(after_note);
         match node {
@@ -2146,13 +2157,18 @@ fn write_without_notes(content: &Content, out: &mut EcoString, after_note: &mut 
                 if after && (out.is_empty() || out.ends_with(' ')) => {}
             Node::Slot(slot) => {
                 *after_note = after;
-                write_without_notes(&slot.body, out, after_note);
+                write_without_notes(&slot.body, format, out, after_note);
+            }
+            // A number a script shows, in the format of the reference's
+            // language, as the text stage writes it (D-575-2).
+            Node::Element(element) if let Some(number) = crate::eval::script_number(element) => {
+                out.push_str(&locale::number_text(&number, format));
             }
             Node::Element(element) => {
                 *after_note = after;
                 for (_, value) in element.fields.iter() {
                     if let Value::Content(body) = value {
-                        write_without_notes(body, out, after_note);
+                        write_without_notes(body, format, out, after_note);
                     }
                 }
             }

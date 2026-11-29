@@ -132,3 +132,47 @@ fn finds_what_the_variant_shows() {
         ["1", "2", "3"]
     );
 }
+
+/// `:nth-col(n)` needs the columns the style stage computes from a grid's
+/// `column-tracks`, which a query does not have: it is refused with a
+/// reason and a selector that does work, not as if there were no tables.
+#[test]
+fn refuses_columns_with_a_hint() {
+    let error = Query::check("cell:nth-col(2)").unwrap_err();
+    assert!(error.message.contains("`:nth-col(n)`"), "{}", error.message);
+    assert!(!error.message.contains("no tables"), "{}", error.message);
+    assert!(
+        error
+            .hint
+            .as_deref()
+            .is_some_and(|h| h.contains("grid > cell")),
+        "{:?}",
+        error.hint
+    );
+
+    // The selector the hint gives finds the grid's second cell.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#grid(column-tracks: 2)[\n  #cell[Alpha] #cell[Beta]\n  #cell[Gamma] #cell[Delta]\n]\n",
+        )
+        .unwrap();
+    let build = BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pdf,
+    };
+    let query = Query::new(&world, "grid > cell:nth(2)").unwrap();
+    let queried = query::run(&world, &build, &query).unwrap();
+    assert!(!queried.has_errors(), "{:?}", queried.diagnostics);
+    let texts: Vec<_> = queried
+        .matches
+        .unwrap()
+        .into_iter()
+        .map(|m| m.text)
+        .collect();
+    assert_eq!(texts, ["Beta"]);
+}

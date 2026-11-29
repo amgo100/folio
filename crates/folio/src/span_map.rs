@@ -555,7 +555,8 @@ fn boxes_in(fragment: &Fragment, at: Point, out: &mut Vec<(SourceRef, Point, Siz
             FragmentItem::Image(image) => {
                 out.push((image.location.source, origin, image.size));
             }
-            FragmentItem::Text(_) | FragmentItem::Shape { .. } => {}
+            // Text, shapes and kinds of item added later have no box.
+            _ => {}
         }
     }
 }
@@ -603,7 +604,9 @@ pub fn glyphs(fragment: &Fragment) -> Vec<Placed<'_>> {
                         x += glyph.x_advance.at(run.size);
                     }
                 }
-                FragmentItem::Shape { .. } | FragmentItem::Object(_) | FragmentItem::Image(_) => {}
+                // Shapes, objects, images and kinds of item added later
+                // have no glyphs.
+                _ => {}
             }
         }
     }

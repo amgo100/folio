@@ -338,3 +338,54 @@ fn a_field_only_another_variant_gives_empties_nothing() {
         .unwrap();
     assert_eq!(codes(&leaks(&world, "exam")), Vec::<&str>::new());
 }
+
+/// A paper written with the exam component, whose answers repeat what
+/// the exam shows with generated text (#570).
+fn generated(main: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("paper.fsty", "").unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+#[test]
+fn an_answer_restating_a_stem_with_a_reference_is_no_leak() {
+    // The stems' references are set as "Equation 1" and "Question 1",
+    // which the answers write out.
+    let world = generated(
+        "$ s = 1/2 g t^2 $ <eq:fall>\n\n\
+         #question(marks: 2)[Use @eq:fall to find the time taken for the ball to land.\n  \
+         #answer(lines: 3)[Use Equation 1 to find the time taken, 2.0 s.]] <q:one>\n\n\
+         #question(marks: 2)[Explain your answer to @q:one in terms of energy.\n  \
+         #answer(lines: 3)[The answer to Question 1 in terms of energy is that it is conserved.]]\n",
+    );
+    assert_eq!(leaks(&world, "exam"), []);
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
+
+#[test]
+fn a_note_repeating_a_template_is_no_leak() {
+    // The mark scheme's box closes with "(Total for Question 1: 3 marks)".
+    let world = generated(
+        "#question(marks: 3)[State Newton's first law.\n  \
+         #answer(lines: 3)[A body stays at rest or moves uniformly unless a force acts.\n    \
+         #markscheme-note[Total for Question 1: 3 marks only if all correct.]]]\n",
+    );
+    let exam = leaks(&world, "exam");
+    assert_eq!(exam, [], "{exam:?}");
+}
+
+#[test]
+fn an_answer_restating_a_reference_to_a_part_is_no_leak() {
+    // A part's reference is set as "Part a"; the answer writes it out,
+    // and the stem's own words around it.
+    let world = generated(
+        "#question[\n  #part(marks: 1)[State the law.\n    \
+         #answer(lines: 2)[Energy is conserved in every process.]] <p:law>\n]\n\n\
+         #question(marks: 2)[Explain your answer to @p:law in terms of energy.\n  \
+         #answer(lines: 3)[The answer to Part a in terms of energy is that it is conserved.]]\n",
+    );
+    let exam = drawn(&world, "exam");
+    assert!(exam.contains("Part\u{a0}a"), "{exam}");
+    assert_eq!(leaks(&world, "exam"), []);
+}

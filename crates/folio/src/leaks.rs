@@ -33,7 +33,9 @@
 //! Only PDF is checked: the Office targets and live clients have no writer
 //! yet, and their checks come with them (SPEC §15).
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target};
@@ -140,6 +142,13 @@ pub(crate) struct Hidden {
     /// The nodes the variant shows: its elements and text nodes. The nodes
     /// inside a formula are never among them.
     shown_sources: HashSet<SourceRef>,
+    /// The text of each text node the variant shows: one for each instance
+    /// whose text differs, as in a loop.
+    shown_texts: HashMap<SourceRef, Vec<EcoString>>,
+    /// The shown elements whose text is worked out from the numbering
+    /// group's common tree, which other variants' content is in: `#total`
+    /// and components' aggregates. What they draw is not counted as shown.
+    common: HashSet<SourceRef>,
     /// Whether the tree walked is the variant's own document tree, the
     /// only one whose fields Select left out of the variant's (another
     /// variant may give an element a field that this one never had).
@@ -157,6 +166,8 @@ type Seen = HashSet<(Location, Span, EcoString)>;
 struct Kept {
     locations: HashSet<Location>,
     sources: HashSet<SourceRef>,
+    /// The text of each text node, as [`Hidden::shown_texts`].
+    texts: HashMap<SourceRef, HashSet<EcoString>>,
     /// The fields Select leaves out of an element it empties
     /// ([`replaced_field_names`]) that the selected tree keeps, by
     /// instance.
@@ -212,6 +223,27 @@ impl Hidden {
         // Moved, not copied: nothing reads the set once the trees are
         // walked.
         hidden.shown_sources = kept.sources;
+        hidden.shown_texts = kept
+            .texts
+            .iter()
+            .map(|(&source, texts)| {
+                // In a fixed order, as an instance's glyphs follow one by
+                // its place.
+                let mut texts: Vec<EcoString> = texts.iter().cloned().collect();
+                texts.sort();
+                (source, texts)
+            })
+            .collect();
+        let host = folio_core::db::component_host(db, project).as_ref();
+        let aggregate = |element: &Element| match &element.name.namespace {
+            None => element.name.name.as_str() == "total",
+            Some(namespace) => host.is_some_and(|host| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+                    .is_some_and(|c| c.aggregate_decl(element.name.name.as_str()).is_some())
+            }),
+        };
+        common(shown, &aggregate, &mut hidden.common);
         Some(hidden)
     }
 
@@ -283,8 +315,21 @@ impl Hidden {
         }
         for node in content.nodes() {
             match node {
-                Node::Text { text, span } if !kept.sources.contains(&source_ref(*span)) => {
-                    self.sources.insert(source_ref(*span));
+                // Hidden text: of a node the variant does not show, or of
+                // one it shows only with other text, as a loop's iteration
+                // it leaves out (or text with no node, which all shares one
+                // reference). Only the first is a hidden node: the second's
+                // shown instances name the same.
+                Node::Text { text, span }
+                    if !kept.sources.contains(&source_ref(*span))
+                        || kept
+                            .texts
+                            .get(&source_ref(*span))
+                            .is_some_and(|texts| !texts.contains(text)) =>
+                {
+                    if !kept.sources.contains(&source_ref(*span)) {
+                        self.sources.insert(source_ref(*span));
+                    }
                     run.get_or_insert_with(|| (*span, String::new()))
                         .1
                         .push_str(text);
@@ -389,6 +434,10 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
         match node {
             Node::Text { text: t, span } => {
                 kept.sources.insert(source_ref(*span));
+                kept.texts
+                    .entry(source_ref(*span))
+                    .or_default()
+                    .insert(t.clone());
                 text.push_str(t);
             }
             Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => text.push(' '),
@@ -396,6 +445,26 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
             Node::Slot(slot) => keep_content(&slot.body, kept, text),
             Node::Quote { .. } | Node::Rule(_) => {}
         }
+    }
+}
+
+/// Notes the elements of a tree that `aggregate` says take their text from
+/// the common tree ([`Hidden::common`]).
+fn common(element: &Element, aggregate: &dyn Fn(&Element) -> bool, out: &mut HashSet<SourceRef>) {
+    if aggregate(element) {
+        out.insert(source_ref(element.span));
+    }
+    fn walk(content: &Content, aggregate: &dyn Fn(&Element) -> bool, out: &mut HashSet<SourceRef>) {
+        for node in content.nodes() {
+            match node {
+                Node::Element(inner) => common(inner, aggregate, out),
+                Node::Slot(slot) => walk(&slot.body, aggregate, out),
+                _ => {}
+            }
+        }
+    }
+    for inner in contents(element) {
+        walk(inner, aggregate, out);
     }
 }
 
@@ -495,6 +564,9 @@ struct Found {
     variant: EcoString,
     reported: HashSet<(Span, &'static str, EcoString)>,
     diagnostics: EcoVec<Diagnostic>,
+    /// The text of the pages that provenance traces to what the variant
+    /// shows ([`shows`]), which the text search counts as shown.
+    drawn: String,
 }
 
 impl Found {
@@ -506,6 +578,7 @@ impl Found {
             },
             reported: HashSet::new(),
             diagnostics: EcoVec::new(),
+            drawn: String::new(),
         }
     }
 
@@ -562,14 +635,22 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
             .then(|| span(location.source))
     };
     let shown = |source: SourceRef| hidden.shown_sources.contains(&source);
+    let follow = RefCell::new(Follow::default());
+    let shows = |glyph: &folio_component::Glyph, text: &str| {
+        shows(hidden, &mut follow.borrow_mut(), glyph, text)
+    };
     let check = Check {
         shown: &shown,
+        shows: &shows,
         instance: &instance,
         node: &node,
         emptied: &emptied,
     };
     for page in &document.pages {
-        fragment(page, &check, None, found);
+        fragment(page, &check, None, false, found);
+        // Pages are apart: no run of shown text crosses from one to the
+        // next.
+        found.drawn.push(GAP);
     }
     tag(document.structure, &check, found);
     for destination in &document.navigation.destinations {
@@ -593,36 +674,67 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
 /// node or an emptied instance is hidden, and where to report it.
 struct Check<'a> {
     shown: &'a dyn Fn(SourceRef) -> bool,
+    /// The text a glyph draws that the variant shows ([`shows`]).
+    shows: &'a dyn Fn(&folio_component::Glyph, &str) -> Option<EcoString>,
     instance: &'a dyn Fn(Location) -> Option<Span>,
     node: &'a dyn Fn(SourceRef) -> Option<Span>,
     emptied: &'a dyn Fn(Location) -> Option<Span>,
 }
 
 /// Checks a fragment and what it holds; `inside` is the emptied instance
-/// whose box holds it, if any.
+/// whose box holds it, if any, and `in_hidden` whether a hidden box holds
+/// it.
 fn fragment(
     fragment: &folio_component::Fragment,
     check: &Check<'_>,
     inside: Option<Location>,
+    in_hidden: bool,
     found: &mut Found,
 ) {
     let Check {
         shown,
+        shows,
         instance,
         node,
         emptied,
     } = check;
+    // A hidden box's text is not shown, whatever its glyphs name.
+    let mut in_hidden = in_hidden;
     if let Some(at) = instance(fragment.location()) {
         found.provenance(at, "a box on a page");
+        in_hidden = true;
     }
     let inside = emptied(fragment.location())
         .map(|_| fragment.location())
         .or(inside);
-    for (_, item) in &fragment.items {
+    // The baseline of the last run: the runs of one line, split by style
+    // or font, join without a space, as a word may run across them.
+    let mut baseline = None;
+    for (at, item) in &fragment.items {
         match item {
-            FragmentItem::Group(inner) => self::fragment(inner, check, inside, found),
+            FragmentItem::Group(inner) => {
+                self::fragment(inner, check, inside, in_hidden, found);
+                // What follows a box starts a word of its own.
+                baseline = None;
+            }
             FragmentItem::Text(run) => {
+                if baseline != Some(at.y) {
+                    found.drawn.push(' ');
+                }
+                baseline = Some(at.y);
+                let mut clusters: HashSet<&Range<u32>> = HashSet::new();
                 for (i, glyph) in run.glyphs.iter().enumerate() {
+                    // The glyphs of one cluster share its text, which counts
+                    // once, as the PDF's text does, in whatever order they
+                    // stand.
+                    let repeated = !clusters.insert(&glyph.range);
+                    let text = if repeated {
+                        ""
+                    } else {
+                        run.text
+                            .get(glyph.range.start as usize..glyph.range.end as usize)
+                            .unwrap_or_default()
+                    };
                     let at = instance(run.instance(i))
                         .or_else(|| node(glyph.source.0))
                         .or_else(|| {
@@ -632,8 +744,23 @@ fn fragment(
                             let source = glyph.source.0;
                             (!source.is_detached() && !shown(source)).then(|| span(of.source))
                         });
-                    if let Some(at) = at {
-                        found.provenance(at, "the text of a page");
+                    let shown = match at {
+                        Some(at) => {
+                            found.provenance(at, "the text of a page");
+                            None
+                        }
+                        None if !in_hidden
+                            && inside.is_none()
+                            && emptied(run.instance(i)).is_none() =>
+                        {
+                            shows(glyph, text)
+                        }
+                        None => None,
+                    };
+                    match shown {
+                        Some(text) => found.drawn.push_str(&text),
+                        // What is not shown splits the shown text around it.
+                        None => found.drawn.push(GAP),
                     }
                 }
             }
@@ -657,6 +784,10 @@ fn fragment(
                     found.provenance(at, "an image");
                 }
             }
+            // A kind of item added to the interface later must be checked
+            // here before any stage makes it: the check never passes what
+            // it cannot see.
+            _ => unreachable!("the leak check does not know this kind of item"),
         }
     }
 }
@@ -683,71 +814,351 @@ fn tag(tag: &Tag, check: &Check<'_>, found: &mut Found) {
     }
 }
 
+/// What splits the text a variant shows where something it does not show,
+/// or a page break, stands between: no run of shown text crosses it.
+const GAP: char = '\u{0}';
+
+/// The parts of the texts of a shown text node with several texts (a
+/// loop's) that the bytes a glyph names hold, compared as [`fold`] gives
+/// them, by node and bytes: worked out once for each, as the glyphs of the
+/// loop's instances name the same.
+type Parts = HashMap<(SourceRef, Range<u32>), HashMap<String, Vec<usize>>>;
+
+/// What [`shows`] follows from glyph to glyph: the parts of the nodes'
+/// texts it has worked out, and the texts of the node the last glyph came
+/// from that its glyphs so far match, so that an instance's glyphs follow
+/// one text, and letters of different texts at the same places do not
+/// make a text the variant never shows.
+#[derive(Default)]
+struct Follow {
+    parts: Parts,
+    current: Option<(SourceRef, Vec<usize>)>,
+}
+
+/// The text a glyph draws that the variant shows, which the text search
+/// counts as shown (SPEC §6.4), given that provenance traced it to nothing
+/// hidden:
+///
+/// - for a glyph from a text node the variant shows, its text where it is
+///   the bytes it names of one of that node's texts, or for a glyph that
+///   runs across two nodes, the part of the first;
+/// - for a glyph from another node the variant shows, such as the element
+///   of a reference, a list item's marker or a template's words, its text,
+///   which the variant generates;
+/// - for any other glyph, none, unless it draws no letter or digit: a
+///   space stands as a space, and a mark as nothing.
+fn shows(
+    hidden: &Hidden,
+    follow: &mut Follow,
+    glyph: &folio_component::Glyph,
+    text: &str,
+) -> Option<EcoString> {
+    // A space or a mark holds no letter or digit of anything hidden: a
+    // space parts words, and a mark, as in `1(a)` or `Newton's`, does not.
+    if !text.chars().any(char::is_alphanumeric) {
+        let space = !text.is_empty() && text.chars().all(char::is_whitespace);
+        return Some(if space { " " } else { "" }.into());
+    }
+    let (source, range) = &glyph.source;
+    let current = follow.current.take();
+    if source.is_detached() || hidden.common.contains(source) {
+        return None;
+    }
+    let Some(texts) = hidden.shown_texts.get(source) else {
+        return hidden.shown_sources.contains(source).then(|| text.into());
+    };
+    fn bytes<'a>(t: &'a str, range: &Range<u32>) -> Option<&'a str> {
+        t.get(range.start as usize..range.end as usize)
+    }
+    // The part of a text that the glyph names, as [`fold`] gives it; a
+    // range past the node's text stands for the whole node.
+    let part = |t: &EcoString| fold(bytes(t, range).unwrap_or(t));
+    // Most nodes have one text: compared directly, with nothing kept, and
+    // first as bytes.
+    if let [t] = texts.as_slice() {
+        if bytes(t, range) == Some(text) {
+            return Some(text.into());
+        }
+        let part = part(t);
+        let drawn = fold(text);
+        return if drawn == part {
+            Some(text.into())
+        } else {
+            // A glyph that runs across two nodes, as a ligature, names the
+            // part of the first; the rest is the next node's, which may be
+            // hidden.
+            (!part.is_empty() && drawn.starts_with(&part)).then(|| part.into())
+        };
+    }
+    // A node with several texts, as a loop's: the texts whose part the
+    // glyph draws, among those the instance's glyphs so far match. A glyph
+    // that names the node's first bytes starts an instance.
+    let parts = follow
+        .parts
+        .entry((*source, range.clone()))
+        .or_insert_with(|| {
+            let mut parts: HashMap<String, Vec<usize>> = HashMap::new();
+            for (i, t) in texts.iter().enumerate() {
+                parts.entry(part(t)).or_default().push(i);
+            }
+            parts
+        });
+    let drawn = fold(text);
+    let (shown, matching): (EcoString, Vec<usize>) = match parts.get(&drawn) {
+        Some(matching) => (text.into(), matching.clone()),
+        None => {
+            // A ligature into the next node: its longest part here.
+            let mut first: Vec<(&String, &Vec<usize>)> = parts
+                .iter()
+                .filter(|(p, _)| !p.is_empty() && drawn.starts_with(p.as_str()))
+                .collect();
+            first.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(b.0)));
+            let (p, matching) = first.first()?;
+            (p.as_str().into(), (*matching).clone())
+        }
+    };
+    let matching: Vec<usize> = match current {
+        Some((of, before)) if of == *source && range.start > 0 => matching
+            .into_iter()
+            .filter(|i| before.contains(i))
+            .collect(),
+        _ => matching,
+    };
+    if matching.is_empty() {
+        return None;
+    }
+    follow.current = Some((*source, matching));
+    Some(shown)
+}
+
+/// Text as [`normalise`] gives it, with case folded so that a capital that
+/// is two letters in lower case (`ß` set in capitals as `SS`) compares
+/// equal.
+fn fold(text: &str) -> String {
+    normalise(&text.to_uppercase())
+}
+
 /// Searches the text of a PDF for the text the variant does not show.
 /// `allow` holds text that may appear, normalised ([`normalise`]).
 fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut Found) {
-    // The output's text: its characters, with text of different pages and
-    // strings kept apart, and its runs of six words.
-    let mut chars: Vec<char> = Vec::new();
-    let mut grams: HashSet<String> = HashSet::new();
-    for part in extracted.pages.iter().chain(&extracted.strings) {
-        chars.extend(normalise(part).chars());
-        chars.push('\u{0}');
-        grams.extend(six_words(&words(part)));
+    // Each hidden passage: its words as written, and as compared (words
+    // with no letter or digit left out), its compared characters, and
+    // where each word starts in them.
+    struct Passage<'a> {
+        at: Span,
+        written: Vec<&'a str>,
+        compared: Vec<String>,
+        starts: Vec<usize>,
+        all: Vec<char>,
     }
-    let windows: HashSet<&[char]> = chars.windows(CHARS).collect();
-    // What the variant shows, which is no leak wherever it appears.
-    let shown_chars: Vec<char> = normalise(&hidden.shown).chars().collect();
-    let shown_windows: HashSet<&[char]> = shown_chars.windows(CHARS).collect();
-    let shown_grams: HashSet<String> = six_words(&words(&hidden.shown)).collect();
+    let passages: Vec<Passage<'_>> = hidden
+        .passages
+        .iter()
+        .map(|(at, passage)| {
+            let written: Vec<&str> = passage
+                .split_whitespace()
+                .filter(|w| w.chars().any(char::is_alphanumeric))
+                .collect();
+            let compared: Vec<String> = written.iter().map(|w| normalise(w)).collect();
+            let mut starts = Vec::with_capacity(compared.len());
+            let mut all: Vec<char> = Vec::new();
+            for word in &compared {
+                starts.push(all.len());
+                all.extend(word.chars());
+            }
+            Passage {
+                at: *at,
+                written,
+                compared,
+                starts,
+                all,
+            }
+        })
+        .collect();
+    // The windows of the passages, which the output's and the shown text's
+    // are looked up among: the passages are short, and the texts long.
+    let mut char_windows = Windows::default();
+    let mut word_windows = Windows::default();
+    for p in &passages {
+        for w in p.all.windows(CHARS) {
+            char_windows.add(w);
+        }
+        let hashes: Vec<u64> = p.compared.iter().map(|w| word_hash(w)).collect();
+        for (w, h) in p.compared.windows(WORDS).zip(hashes.windows(WORDS)) {
+            word_windows.add_hashed(w, h);
+        }
+    }
+    // Which of them the output holds: its characters, with text of
+    // different pages and strings kept apart, and its runs of six words.
+    let mut output = Matched::default();
+    for part in extracted.pages.iter().chain(&extracted.strings) {
+        let chars: Vec<char> = normalise(part).chars().collect();
+        char_windows.scan(&chars, &mut output.chars);
+        let words = words(part);
+        word_windows.scan_words(&words, &mut output.words);
+    }
+    // Which of them the variant shows, which is no leak wherever it
+    // appears: its nodes' text, and the text of its pages that provenance
+    // traces to what it shows, which holds the text it generates
+    // (references, markers, template words, outline and bibliography
+    // entries) where it stands among the rest (#570). Its parts apart, as
+    // the output's are.
+    let mut shown = Matched::default();
+    for part in hidden.shown.split(GAP).chain(found.drawn.split(GAP)) {
+        if !output.chars.is_empty() {
+            let chars: Vec<char> = normalise(part).chars().collect();
+            char_windows.scan(&chars, &mut shown.chars);
+        }
+        if !output.words.is_empty() {
+            word_windows.scan_words(&words(part), &mut shown.words);
+        }
+    }
     let allowed = |text: &str| allow.iter().any(|a| a.contains(text));
 
-    for (at, passage) in &hidden.passages {
-        // The words of the passage as written, and as compared; words with
-        // no letter or digit are left out.
-        let written: Vec<&str> = passage
-            .split_whitespace()
-            .filter(|w| w.chars().any(char::is_alphanumeric))
-            .collect();
-        let compared: Vec<String> = written.iter().map(|w| normalise(w)).collect();
-        // Where each word starts in the passage's compared characters.
-        let mut starts = Vec::with_capacity(compared.len());
-        let mut all: Vec<char> = Vec::new();
-        for word in &compared {
-            starts.push(all.len());
-            all.extend(word.chars());
-        }
+    for p in &passages {
         // The written words that hold the characters `from..to`.
         let quote = |from: usize, to: usize| -> String {
-            let first = starts.partition_point(|&s| s <= from).saturating_sub(1);
-            let last = starts.partition_point(|&s| s < to).saturating_sub(1);
-            written[first..=last.max(first)].join(" ")
+            let first = p.starts.partition_point(|&s| s <= from).saturating_sub(1);
+            let last = p.starts.partition_point(|&s| s < to).saturating_sub(1);
+            p.written[first..=last.max(first)].join(" ")
         };
         // Any 30 letters and digits in a row.
-        let mut hit = all
+        let mut hit = p
+            .all
             .windows(CHARS)
             .enumerate()
             .find(|(_, w)| {
-                windows.contains(w)
-                    && !shown_windows.contains(w)
-                    && !allowed(&w.iter().collect::<String>())
+                let key: String = w.iter().collect();
+                output.chars.contains(&key) && !shown.chars.contains(&key) && !allowed(&key)
             })
             .map(|(i, _)| quote(i, i + CHARS));
         // Any six whole words in a row.
         if hit.is_none() {
-            hit = compared
+            hit = p
+                .compared
                 .windows(WORDS)
                 .enumerate()
                 .find(|(_, w)| {
-                    let gram = w.join(" ");
-                    grams.contains(&gram) && !shown_grams.contains(&gram) && !allowed(&w.concat())
+                    let key = w.join(" ");
+                    output.words.contains(&key)
+                        && !shown.words.contains(&key)
+                        && !allowed(&w.concat())
                 })
-                .map(|(i, _)| written[i..i + WORDS].join(" "));
+                .map(|(i, _)| p.written[i..i + WORDS].join(" "));
         }
         if let Some(words) = hit {
-            found.text(*at, &words);
+            found.text(p.at, &words);
         }
     }
+}
+
+/// The windows of hidden passages found in a text: runs of characters,
+/// and runs of words joined by spaces.
+#[derive(Default)]
+struct Matched {
+    chars: HashSet<String>,
+    words: HashSet<String>,
+}
+
+/// The windows of the hidden passages, by a hash that a text's windows are
+/// rolled into one character or word at a time, so that a long text is
+/// looked through without hashing each of its windows whole. A hash is
+/// only a lead: a window is found where its characters or words are equal.
+#[derive(Default)]
+struct Windows {
+    chars: HashMap<u64, Vec<String>>,
+    words: HashMap<u64, Vec<Vec<String>>>,
+}
+
+/// The base of the rolling hashes.
+const BASE: u64 = 0x100_0000_01b3;
+
+impl Windows {
+    /// Adds a window of `CHARS` characters.
+    fn add(&mut self, window: &[char]) {
+        let key: String = window.iter().collect();
+        let list = self.chars.entry(roll(window)).or_default();
+        if !list.contains(&key) {
+            list.push(key);
+        }
+    }
+
+    /// Adds a window of `WORDS` words, with their hashes.
+    fn add_hashed(&mut self, window: &[String], hashes: &[u64]) {
+        let list = self.words.entry(roll_hashes(hashes)).or_default();
+        if !list.iter().any(|w| w == window) {
+            list.push(window.to_vec());
+        }
+    }
+
+    /// Notes the windows of characters that `text` holds.
+    fn scan(&self, text: &[char], seen: &mut HashSet<String>) {
+        if self.chars.is_empty() || text.len() < CHARS {
+            return;
+        }
+        let top = BASE.wrapping_pow(CHARS as u32 - 1);
+        let mut hash = roll(&text[..CHARS]);
+        for i in 0..=text.len() - CHARS {
+            if i > 0 {
+                hash = hash
+                    .wrapping_sub(u64::from(text[i - 1]).wrapping_mul(top))
+                    .wrapping_mul(BASE)
+                    .wrapping_add(u64::from(text[i + CHARS - 1]));
+            }
+            if let Some(list) = self.chars.get(&hash) {
+                let window = &text[i..i + CHARS];
+                for key in list {
+                    if key.chars().eq(window.iter().copied()) {
+                        seen.insert(key.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Notes the windows of words that `text`, a text's words, holds.
+    fn scan_words(&self, text: &[String], seen: &mut HashSet<String>) {
+        if self.words.is_empty() || text.len() < WORDS {
+            return;
+        }
+        let hashes: Vec<u64> = text.iter().map(|w| word_hash(w)).collect();
+        let top = BASE.wrapping_pow(WORDS as u32 - 1);
+        let mut hash = roll_hashes(&hashes[..WORDS]);
+        for i in 0..=text.len() - WORDS {
+            if i > 0 {
+                hash = hash
+                    .wrapping_sub(hashes[i - 1].wrapping_mul(top))
+                    .wrapping_mul(BASE)
+                    .wrapping_add(hashes[i + WORDS - 1]);
+            }
+            if let Some(list) = self.words.get(&hash) {
+                let window = &text[i..i + WORDS];
+                if list.iter().any(|w| w == window) {
+                    seen.insert(window.join(" "));
+                }
+            }
+        }
+    }
+}
+
+/// The polynomial hash of a window of characters.
+fn roll(window: &[char]) -> u64 {
+    roll_hashes(&window.iter().map(|&c| u64::from(c)).collect::<Vec<_>>())
+}
+
+/// The polynomial hash of a sequence of values.
+fn roll_hashes(values: &[u64]) -> u64 {
+    values
+        .iter()
+        .fold(0u64, |hash, &v| hash.wrapping_mul(BASE).wrapping_add(v))
+}
+
+/// A word's hash, the same in every run (FNV-1a), as a rolling hash's
+/// values must be.
+fn word_hash(word: &str) -> u64 {
+    word.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, b| {
+        (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 /// The words of a text as the text search compares them: split at
@@ -761,6 +1172,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// The runs of six words in a row of words, each joined by spaces.
+#[cfg(test)]
 fn six_words(words: &[String]) -> impl Iterator<Item = String> + '_ {
     words.windows(WORDS).map(|w| w.join(" "))
 }
@@ -986,6 +1398,177 @@ mod tests {
         // The title is a string of the file: in the Info dictionary.
         assert!(extracted.strings.iter().any(|s| s == "Forces"));
         assert!(!pages.is_empty() && !leaks(db, build).iter().any(|d| d.is_error()));
+    }
+
+    #[test]
+    fn hidden_text_drawn_on_a_page_is_not_counted_as_shown() {
+        // #570: the text of the pages counts as shown only where
+        // provenance traces it to what the variant shows. The mark
+        // scheme's page, which draws the hidden answer, in the exam.
+        exam(|db, build, hidden, _, input| {
+            let world_pages = pages(db, build).as_ref().unwrap();
+            let markscheme = Build::new(
+                db,
+                build.project(db),
+                Target::Pdf,
+                Some(Name::new("markscheme").unwrap()),
+            );
+            let theirs = pages(db, markscheme).as_ref().unwrap();
+            let fonts = FontTable(fonts(db, build.project(db)));
+            let mut document = input.document(world_pages, &fonts);
+            document.pages[0] = &theirs.pages[0].fragment;
+            let mut found = Found::new(Some("exam"));
+            provenance(hidden, &document, &mut found);
+            assert!(!normalise(&found.drawn).contains("nineteenpointsix"));
+            let written = folio_pdf::write(&document).unwrap();
+            let extracted = folio_pdf::extract_text(&written.bytes).unwrap();
+            search(hidden, &extracted, &[], &mut found);
+            let codes: Vec<_> = found
+                .diagnostics
+                .iter()
+                .filter_map(|d| d.code.as_deref())
+                .collect();
+            assert!(
+                codes.contains(&LEAK) && codes.contains(&LEAK_TEXT),
+                "{codes:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn a_glyph_shows_only_the_bytes_of_its_node() {
+        let (text, element, other) = (SourceRef(7), SourceRef(8), SourceRef(9));
+        let mut hidden = Hidden::default();
+        hidden.shown_texts.insert(
+            text,
+            ["Find the time.".into(), "Straße".into()]
+                .into_iter()
+                .collect(),
+        );
+        hidden.shown_sources.extend([text, element]);
+        let glyph = |source: SourceRef, range: Range<u32>| folio_component::Glyph {
+            id: 0,
+            x_advance: folio_component::Em::new(0.0),
+            x_offset: folio_component::Em::new(0.0),
+            y_offset: folio_component::Em::new(0.0),
+            range: 0..1,
+            source: (source, range),
+        };
+        // Each glyph on its own: the first of an instance.
+        let shows = |source, range, drawn: &str| {
+            shows(
+                &hidden,
+                &mut Follow::default(),
+                &glyph(source, range),
+                drawn,
+            )
+            .map(|t| t.to_string())
+        };
+        // A ligature, the same letters in capitals, and a capital that is
+        // two letters.
+        assert_eq!(shows(text, 0..2, "fi").as_deref(), Some("fi"));
+        assert_eq!(shows(text, 0..4, "FIND").as_deref(), Some("FIND"));
+        assert_eq!(shows(text, 4..7, "SSE").as_deref(), Some("SSE"));
+        // Another text than the node's, as a loop's hidden iteration.
+        assert_eq!(shows(text, 0..4, "safe"), None);
+        // A ligature into the next node keeps only this node's part.
+        assert_eq!(shows(text, 3..4, "dx").as_deref(), Some("d"));
+        // A hyphen a break inserts.
+        assert_eq!(shows(text, 4..4, "-").as_deref(), Some(""));
+        assert_eq!(shows(text, 4..5, " ").as_deref(), Some(" "));
+        // Generated text of a shown element, and none of a node the
+        // variant does not show or of no node.
+        assert_eq!(
+            shows(element, 0..0, "Question 1").as_deref(),
+            Some("Question 1")
+        );
+        assert_eq!(shows(other, 0..0, "Question 1"), None);
+        assert_eq!(shows(SourceRef::DETACHED, 0..0, "Question 1"), None);
+        assert_eq!(
+            shows(SourceRef::DETACHED, 0..0, "\u{a0}").as_deref(),
+            Some(" ")
+        );
+    }
+
+    #[test]
+    fn an_instances_glyphs_follow_one_text() {
+        // A loop shows "cat" and "dog" from one node; "cog", made of their
+        // letters at the same places, is not shown.
+        let node = SourceRef(7);
+        let mut hidden = Hidden::default();
+        hidden
+            .shown_texts
+            .insert(node, vec!["cat".into(), "dog".into()]);
+        hidden.shown_sources.insert(node);
+        let glyph = |at: u32| folio_component::Glyph {
+            id: 0,
+            x_advance: folio_component::Em::new(0.0),
+            x_offset: folio_component::Em::new(0.0),
+            y_offset: folio_component::Em::new(0.0),
+            range: 0..1,
+            source: (node, at..at + 1),
+        };
+        let mut follow = Follow::default();
+        let mut drawn = |text: &str| -> Vec<Option<EcoString>> {
+            text.char_indices()
+                .map(|(i, c)| shows(&hidden, &mut follow, &glyph(i as u32), &c.to_string()))
+                .collect()
+        };
+        assert!(drawn("cat").iter().all(Option::is_some));
+        assert!(drawn("dog").iter().all(Option::is_some));
+        let cog = drawn("cog");
+        assert!(cog[0].is_some() && cog[1].is_none(), "{cog:?}");
+    }
+
+    #[test]
+    fn a_text_shown_only_in_another_iteration_is_a_passage() {
+        // The exam shows the loop's first text from the node, and leaves
+        // out the second, which is searched for.
+        let found = passages(
+            "",
+            "#for a in (\"public words\", \"the secret worked answer to part b\") {\n  \
+             if variant == \"markscheme\" or a == \"public words\" [#a ]\n}\n",
+        );
+        assert!(
+            found.iter().any(|p| p.contains("secret worked answer")),
+            "{found:?}"
+        );
+        assert!(!found.iter().any(|p| p.contains("public")), "{found:?}");
+    }
+
+    #[test]
+    fn an_aggregate_is_not_counted_as_shown() {
+        // Its value comes from the numbering group's common tree, which
+        // other variants' content is in.
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("paper.fsty", "").unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "Total: #exam.total-marks().\n\n#question(marks: 2)[Why?\n  \
+                 #answer(lines: 2)[Because.]]\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let total = named(selected_root(db, exam).unwrap(), "total-marks").unwrap();
+        assert!(hidden.common.contains(&total.source));
+        let glyph = folio_component::Glyph {
+            id: 0,
+            x_advance: folio_component::Em::new(0.0),
+            x_offset: folio_component::Em::new(0.0),
+            y_offset: folio_component::Em::new(0.0),
+            range: 0..1,
+            source: (total.source, 0..1),
+        };
+        assert_eq!(shows(&hidden, &mut Follow::default(), &glyph, "2"), None);
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
     }
 
     #[test]

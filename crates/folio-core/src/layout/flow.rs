@@ -247,6 +247,23 @@ pub(super) struct Note {
     /// The mark that starts the part of it that runs onto the next page,
     /// a paragraph of one line (*(cont.)*), if it has one.
     pub mark: Option<Arc<ParagraphInfo>>,
+    /// Whether it is the note of hidden content (SPEC §6.3), which takes
+    /// the space at the page's foot that the note would, but draws
+    /// nothing.
+    pub blank: bool,
+}
+
+impl Note {
+    /// The note as hidden content keeps it: as tall, and drawn as nothing.
+    fn blank(note: &Arc<Note>) -> Arc<Note> {
+        if note.blank {
+            return note.clone();
+        }
+        Arc::new(Note {
+            blank: true,
+            ..(**note).clone()
+        })
+    }
 }
 
 /// An object of a paragraph: where it is, the element instance it stands
@@ -296,6 +313,11 @@ pub(super) struct BlockObject {
     /// For a ruled line of a block (SPEC §6.3), the rule drawn at its foot
     /// across the content of its block.
     pub rule: Option<Stroke>,
+    /// For a blank leaf of hidden content (SPEC §6.3), the notes of the
+    /// footnotes anchored in what it stands for, blank: the page builder
+    /// places them at the foot of its page, where they keep the space
+    /// the notes would take.
+    pub notes: EcoVec<Arc<Note>>,
 }
 
 /// A display as a block object: the display, its font size, and the width
@@ -784,7 +806,8 @@ impl Flow {
     /// hold the lines and line slots of each paragraph of `text` in a body
     /// `width` wide, its objects without sizes; `caches` memoise the
     /// hyphens they need and share what earlier flows built. `height` is
-    /// the body's height, which bounds `min-height`. `sizes` gives objects
+    /// the body's height, which bounds `min-height` with the padding and
+    /// borders around it ([`Builder::room`]). `sizes` gives objects
     /// sizes, and paragraphs with sized objects are broken again.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
@@ -828,7 +851,9 @@ impl Flow {
             props,
             fonts,
             width,
+            body: width,
             height,
+            outer: Abs::zero(),
             metrics: FaceMetrics::new(fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -1200,6 +1225,28 @@ pub(super) struct Blank {
     forced: bool,
     /// For a forced break, the parity of the page it starts, if any.
     parity: Option<bool>,
+    /// The notes of the footnotes anchored in it, blank ([`Note::blank`]).
+    notes: EcoVec<Arc<Note>>,
+}
+
+/// The notes of the footnotes anchored in `leaf`, in order, blank
+/// ([`Note::blank`]): those of a paragraph's lines, of a band's cells, or
+/// those a blank leaf already holds.
+fn blank_notes(leaf: &Leaf, out: &mut EcoVec<Arc<Note>>) {
+    match leaf {
+        Leaf::Paragraph(paragraph) => {
+            out.extend(paragraph.notes.iter().map(|a| Note::blank(&a.note)));
+        }
+        Leaf::Box(object) => out.extend(object.notes.iter().cloned()),
+        Leaf::Band(band) => {
+            for cell in &band.cells {
+                for item in &cell.flow.items {
+                    blank_notes(&item.leaf, out);
+                }
+            }
+        }
+        Leaf::Empty => {}
+    }
 }
 
 /// The blank leaves that stand for a measured flow: one per line of each
@@ -1221,8 +1268,21 @@ fn blanks_of(flow: &Flow) -> Blanks {
         };
         match &item.leaf {
             Leaf::Paragraph(paragraph) => {
-                for (l, line) in paragraph.layout.lines.iter().enumerate() {
+                let lines = &paragraph.layout.lines;
+                for (l, line) in lines.iter().enumerate() {
                     let height = line.ascent + line.descent;
+                    // The notes anchored in the line, as the page builder
+                    // finds them in a shown paragraph's lines.
+                    let range = &line.range;
+                    let notes = paragraph
+                        .notes
+                        .iter()
+                        .filter(|a| {
+                            let at = a.range.start;
+                            range.start <= at && (at < range.end || at == range.start)
+                        })
+                        .map(|a| Note::blank(&a.note))
+                        .collect();
                     if l == 0 {
                         out.push(Blank {
                             height,
@@ -1230,6 +1290,7 @@ fn blanks_of(flow: &Flow) -> Blanks {
                             penalty,
                             forced,
                             parity,
+                            notes,
                         });
                     } else {
                         let between = item.between(paragraph, l);
@@ -1239,17 +1300,23 @@ fn blanks_of(flow: &Flow) -> Blanks {
                             penalty: between.penalty,
                             forced: false,
                             parity: None,
+                            notes,
                         });
                     }
                 }
             }
-            leaf => out.push(Blank {
-                height: leaf_height(leaf),
-                gap,
-                penalty,
-                forced,
-                parity,
-            }),
+            leaf => {
+                let mut notes = EcoVec::new();
+                blank_notes(leaf, &mut notes);
+                out.push(Blank {
+                    height: leaf_height(leaf),
+                    gap,
+                    penalty,
+                    forced,
+                    parity,
+                    notes,
+                });
+            }
         }
     }
     if out.is_empty() {
@@ -1259,25 +1326,40 @@ fn blanks_of(flow: &Flow) -> Blanks {
             penalty: 0.0,
             forced: false,
             parity: None,
+            notes: EcoVec::new(),
         });
     }
     // What lies inside the flow's box above its first leaf and below its
-    // last: the leading there, which a page break drops, and the rest.
-    let leads = |b: &Boundary| {
-        b.parts.iter().fold(Abs::zero(), |sum, part| match part {
-            Part::Lead(h) => sum + *h,
-            _ => sum,
-        })
+    // last: its padding and borders, the spaces and leading inside them,
+    // which the blank leaves' boundaries hold as the content's do, so that
+    // a page break there drops and keeps what it would drop and keep in
+    // the content. The boxes inside are left out, as nothing is drawn.
+    let inside = |parts: &[Part]| -> Vec<Part> {
+        parts
+            .iter()
+            .filter(|p| !matches!(p, Part::Open(..) | Part::Close))
+            .cloned()
+            .collect()
     };
     let first = flow.boundary(0);
-    let (top, bottom) = (leads(first), leads(&flow.end));
-    out[0].height += (first.gap() - before - top).max(Abs::zero());
-    let last = out.len() - 1;
-    out[last].height += (flow.end.gap() - after - bottom).max(Abs::zero());
+    let open = first
+        .parts
+        .iter()
+        .position(|p| matches!(p, Part::Open(..)))
+        .map_or(first.parts.len(), |i| i + 1);
+    let close = flow
+        .end
+        .parts
+        .iter()
+        .rposition(|p| matches!(p, Part::Close))
+        .unwrap_or(0);
     Blanks {
-        top,
+        head: inside(&first.parts[open..]),
+        head_gap: (first.gap() - before).max(Abs::zero()),
         leaves: out,
-        bottom,
+        foot: inside(&flow.end.parts[..close]),
+        foot_gap: (flow.end.gap() - after).max(Abs::zero()),
+        notes: EcoVec::new(),
     }
 }
 
@@ -1312,31 +1394,48 @@ fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
                 penalty,
                 forced: false,
                 parity: None,
+                notes: EcoVec::new(),
             }
         })
         .collect();
     Blanks {
-        top: Abs::zero(),
         leaves,
-        bottom: Abs::zero(),
+        ..Blanks::default()
     }
 }
 
-/// The blank leaves of a hidden block (SPEC §6.3), with the leading above
-/// the first and below the last.
+/// The blank leaves of a hidden block (SPEC §6.3), with what lies above
+/// the first and below the last inside the content's box.
 #[derive(Default)]
 pub(super) struct Blanks {
-    top: Abs,
+    /// What lies inside the box above the first leaf: padding, borders,
+    /// spaces and leading, without the boxes.
+    head: Vec<Part>,
+    /// How tall that is, with the spaces that collapse through the box's
+    /// top left out.
+    head_gap: Abs,
     leaves: Vec<Blank>,
-    bottom: Abs,
+    /// What lies inside the box below the last leaf.
+    foot: Vec<Part>,
+    /// How tall that is, with the spaces that collapse through the box's
+    /// bottom left out.
+    foot_gap: Abs,
+    /// For a hidden cell, which is a box as tall as its content, the notes
+    /// of the footnotes anchored in the content, blank ([`Note::blank`]).
+    notes: EcoVec<Arc<Note>>,
 }
 
 impl Blanks {
-    /// How tall they are, with the leading between them.
+    /// How tall they are, with what lies between them.
     fn height(&self) -> Abs {
-        self.leaves
-            .iter()
-            .fold(self.top + self.bottom, |sum, b| sum + b.gap + b.height)
+        let mut sum = self.head_gap + self.foot_gap;
+        for (i, b) in self.leaves.iter().enumerate() {
+            if i > 0 {
+                sum += b.gap;
+            }
+            sum += b.height;
+        }
+        sum
     }
 }
 
@@ -1344,9 +1443,10 @@ impl Blanks {
 enum Event {
     Close(Arc<BlockBox>),
     Open(Arc<BlockBox>, Location),
-    /// Leading inside a hidden block, where its content had it (SPEC
+    /// What lies inside the box of the content a hidden block measures,
+    /// above its first leaf or below its last, without the boxes (SPEC
     /// §6.3).
-    Lead(Abs),
+    Parts(Vec<Part>),
 }
 
 /// Test hooks that size objects (SPEC §7.2): until maths and images are
@@ -1378,9 +1478,18 @@ struct Builder<'a> {
     fonts: &'a Fonts,
     /// The width of the body.
     width: Abs,
-    /// The height of the body: no `min-height` is taller, so that a block's
-    /// foot always fits on a page.
+    /// The width of the page's body, which a footnote's note is as wide
+    /// as, also where content is measured in a block of another width.
+    body: Abs,
+    /// The height of the body: no `min-height` is taller than it, less the
+    /// padding and borders around the content box ([`Builder::room`]), so
+    /// that a block's foot always fits on a page.
     height: Abs,
+    /// The padding and borders, top and bottom, of the blocks open around
+    /// the root of a builder of a cell or of measured content, which a
+    /// sized block inside it fits within with its own; zero for the
+    /// build's flow and a note's.
+    outer: Abs,
     metrics: FaceMetrics<'a>,
     /// The blocks open, outermost first, with their locations.
     stack: EcoVec<(Arc<BlockBox>, Location)>,
@@ -1481,8 +1590,10 @@ impl Builder<'_> {
             slots: self.slots,
             props: self.props,
             fonts: self.fonts,
-            width: self.width,
+            width: self.body,
+            body: self.body,
             height: self.height,
+            outer: Abs::zero(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -1514,6 +1625,7 @@ impl Builder<'_> {
             span: block.span,
             flow,
             mark,
+            blank: false,
         })
     }
     fn block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
@@ -1545,7 +1657,7 @@ impl Builder<'_> {
         if let Some(rules) = &boxed.rules {
             self.rules(block, &boxed, rules);
         }
-        let min_height = boxed.min_height.min(self.height);
+        let min_height = boxed.min_height.min(self.room(None));
         if self.items.len() == before {
             let size = self.sizes.block.and_then(|f| f(block));
             let leaf = match size {
@@ -1556,6 +1668,7 @@ impl Builder<'_> {
                     baselines: None,
                     display: None,
                     rule: None,
+                    notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
                 })),
                 // A space draws no formula: it shares its location with the
                 // display measured for it (#564).
@@ -1575,6 +1688,7 @@ impl Builder<'_> {
                         baselines: None,
                         display: None,
                         rule: None,
+                        notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
                     })),
                     None => Leaf::Empty,
                 },
@@ -1740,7 +1854,9 @@ impl Builder<'_> {
             props: self.props,
             fonts: self.fonts,
             width: self.width,
+            body: self.body,
             height: self.height,
+            outer: self.open_insets(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -1813,6 +1929,7 @@ impl Builder<'_> {
                 lead,
             }),
             rule: None,
+            notes: EcoVec::new(),
         })
     }
 
@@ -1887,6 +2004,9 @@ impl Builder<'_> {
                         // As its band sets it: the spaces at its ends
                         // dropped.
                         sized.min_height = flow_height(&flow);
+                        for item in &flow.items {
+                            blank_notes(&item.leaf, &mut blanks.notes);
+                        }
                     } else {
                         let (before, _, after) = extent(&flow);
                         sized.space_before = before;
@@ -1894,6 +2014,7 @@ impl Builder<'_> {
                         blanks = blanks_of(&flow);
                     }
                 }
+                // A hidden cell is set whole, as tall as the shown cell.
                 sized.min_height.min(self.height) + blanks.height()
             }
             SpaceKind::Answer if sized.rules.is_some() => {
@@ -1905,8 +2026,9 @@ impl Builder<'_> {
                 );
                 let rules = sized.rules.as_mut().expect("checked");
                 rules.breakable |= breakable;
+                let room = self.room(Some(&sized));
                 let rules = sized.rules.as_ref().expect("checked");
-                (rules.spacing * rules.count as f64).max(sized.min_height.min(self.height))
+                (rules.spacing * rules.count as f64).max(sized.min_height.min(room))
             }
             SpaceKind::Answer => {
                 let value = |name: &str| {
@@ -1917,10 +2039,9 @@ impl Builder<'_> {
                 let height = match value("answer-height") {
                     Some(Value::Length(height)) => *height,
                     _ => {
-                        let scale = match value("answer-scale") {
-                            Some(Value::Number(n)) => n.get().clamp(0.0, MAX_ANSWER_SCALE),
-                            _ => 1.0,
-                        };
+                        let scale = value("answer-scale")
+                            .and_then(crate::style::number)
+                            .map_or(1.0, |n| n.clamp(0.0, MAX_ANSWER_SCALE));
                         let inset = sized.inset();
                         let content = space.measure.as_ref().map_or(Abs::zero(), |m| {
                             let (_, height, _) =
@@ -1938,12 +2059,12 @@ impl Builder<'_> {
                     // ruled lines with `rule-breakable: true`.
                     let spacing =
                         length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
-                    blanks = slices(full, spacing, self.height);
+                    blanks = slices(full, spacing, self.room(Some(&sized)));
                     sized.min_height = Abs::zero();
                     blanks.height()
                 } else {
                     sized.min_height = full;
-                    full.min(self.height)
+                    full.min(self.room(Some(&sized)))
                 }
             }
         };
@@ -1954,6 +2075,24 @@ impl Builder<'_> {
             height,
         });
         (self.shared.block(Arc::new(sized), self.now), Some(blanks))
+    }
+
+    /// The height the content box of a sized block may take (SPEC §6.3):
+    /// the body's height, less the padding and borders of the blocks open
+    /// around it and of `own`, the block itself where it is not yet open,
+    /// so that the block's foot fits on a page with theirs.
+    fn room(&self, own: Option<&BlockBox>) -> Abs {
+        let own = own.map_or(Abs::zero(), |b| b.inset().top + b.inset().bottom);
+        (self.height - self.open_insets() - own).max(Abs::zero())
+    }
+
+    /// The padding and borders, top and bottom, of the blocks open here,
+    /// with those around the builder's root.
+    fn open_insets(&self) -> Abs {
+        self.stack
+            .iter()
+            .map(|(b, _)| b.inset())
+            .fold(self.outer, |sum, i| sum + i.top + i.bottom)
     }
 
     /// The flow of `block` as a block `width` wide, built on its own to be
@@ -1973,7 +2112,9 @@ impl Builder<'_> {
             props: self.props,
             fonts: self.fonts,
             width,
+            body: self.body,
             height: self.height,
+            outer: self.open_insets(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -2003,8 +2144,8 @@ impl Builder<'_> {
     /// content and drawn as nothing, with what lies between them and what
     /// a page break there costs.
     fn blanks(&mut self, block: &TextBlock, boxed: &BlockBox, blanks: &Blanks) {
-        if blanks.top > Abs::zero() {
-            self.pending.push(Event::Lead(blanks.top));
+        if !blanks.head.is_empty() {
+            self.pending.push(Event::Parts(blanks.head.clone()));
         }
         for (i, blank) in blanks.leaves.iter().enumerate() {
             let object = BlockObject {
@@ -2014,6 +2155,7 @@ impl Builder<'_> {
                 baselines: None,
                 display: None,
                 rule: None,
+                notes: blank.notes.clone(),
             };
             self.leaf(Leaf::Box(Arc::new(object)), Origin::Empty);
             if i == 0 {
@@ -2025,8 +2167,8 @@ impl Builder<'_> {
             before.forced |= blank.forced;
             before.parity = before.parity.or(blank.parity);
         }
-        if blanks.bottom > Abs::zero() {
-            self.pending.push(Event::Lead(blanks.bottom));
+        if !blanks.foot.is_empty() {
+            self.pending.push(Event::Parts(blanks.foot.clone()));
         }
     }
 
@@ -2046,6 +2188,7 @@ impl Builder<'_> {
             baselines: None,
             display: None,
             rule: rules.stroke.clone(),
+            notes: EcoVec::new(),
         });
         let count = rules.count;
         for line in 0..count {
@@ -2286,7 +2429,7 @@ impl Builder<'_> {
                         out.constraints.push(Constraint::KeepWithNext(b.span));
                     }
                 }
-                Event::Lead(h) => out.parts.push(Part::Lead(*h)),
+                Event::Parts(parts) => out.parts.extend(parts.iter().cloned()),
                 Event::Open(b, location) => {
                     out.parts.push(Part::Space(b.space_before));
                     out.parts.push(Part::Open(b.clone(), *location));

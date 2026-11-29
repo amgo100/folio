@@ -87,11 +87,12 @@ pub(in crate::layout) struct Piece {
 
 /// A line of a cell of a band: the cells and leaves that lead to it, the
 /// first of the band, the others of grids nested in it, the last leaf a
-/// paragraph's; and the line.
+/// paragraph's; and the line. A blank leaf of hidden content that holds
+/// the notes of its footnotes (SPEC §6.3) is one too, without a line.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(in crate::layout) struct CellLine {
     pub(in crate::layout) path: EcoVec<(usize, usize)>,
-    pub(in crate::layout) line: usize,
+    pub(in crate::layout) line: Option<usize>,
 }
 
 impl Placed {
@@ -273,7 +274,12 @@ impl<'a> Run<'a> {
                         if let Some((_, line)) = &leaf.line {
                             lines.push(CellLine {
                                 path: EcoVec::from([(c, leaf.item)]),
-                                line: *line,
+                                line: Some(*line),
+                            });
+                        } else if leaf.object.as_ref().is_some_and(|o| !o.notes.is_empty()) {
+                            lines.push(CellLine {
+                                path: EcoVec::from([(c, leaf.item)]),
+                                line: None,
                             });
                         } else if let Some(inner) = leaf.piece.as_ref().filter(|p| !p.repeat) {
                             for nested in &inner.lines {
@@ -614,7 +620,12 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let first = page.state == State::START && page.queue.is_empty();
     let height = page.master.body.size.height;
     let found = if run.get(0).is_some() {
-        break_page(&mut run, &mut notes, height, first)
+        let found = break_page(&mut run, &mut notes, height, first);
+        // The notes anchored after the break are the next page's; without
+        // them, the set is what the break's placement was made for, as the
+        // notes of a band may have been put before notes read earlier.
+        notes.keep_before(found.end);
+        found
     } else {
         // Only notes carried over are left: the page holds what fits of
         // them.
@@ -656,7 +667,15 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             .leaves
             .iter()
             .zip(&notes.runs)
-            .position(|(&m, run)| m > 0 && run.anchor.is_some())
+            .position(|(&m, run)| m > 0 && run.anchor.is_some() && !run.note.blank)
+            .or_else(|| {
+                found
+                    .notes
+                    .leaves
+                    .iter()
+                    .zip(&notes.runs)
+                    .position(|(&m, run)| m > 0 && run.anchor.is_some())
+            })
             .unwrap_or(0);
         let span = notes.runs.get(i).map_or(Span::detached(), |r| r.note.span);
         (span, found.notes.overflow)
@@ -668,7 +687,9 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             lines.push((leaf.item - start, *line, None));
         } else if let Some(piece) = &leaf.piece {
             for cell in &piece.lines {
-                lines.push((leaf.item - start, cell.line, Some(cell.path.clone())));
+                if let Some(line) = cell.line {
+                    lines.push((leaf.item - start, line, Some(cell.path.clone())));
+                }
             }
         }
     }

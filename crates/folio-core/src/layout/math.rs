@@ -306,11 +306,7 @@ pub(super) fn laid_image(
         binds: false,
         after: None,
     };
-    let item = FragmentItem::Image(ImageBox {
-        size,
-        image: image.loaded.image.clone(),
-        location,
-    });
+    let item = FragmentItem::Image(ImageBox::new(size, image.loaded.image.clone(), location));
     let items = EcoVec::from([(Point::new(Abs::zero(), -size.height), item)]);
     LaidImage { metrics, items }
 }
@@ -326,8 +322,10 @@ pub(super) fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
     let width = match &image.width {
         Value::Length(length) => *length,
         Value::Ratio(ratio) => line * ratio.get(),
-        Value::Number(number) => line * number.get(),
-        _ => natural.width.min(line - indent.max(Abs::zero())),
+        value => match crate::style::number(value) {
+            Some(number) => line * number,
+            None => natural.width.min(line - indent.max(Abs::zero())),
+        },
     }
     .max(Abs::zero())
     .min(max);

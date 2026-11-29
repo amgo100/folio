@@ -116,7 +116,7 @@ pub struct Pages {
 }
 
 /// The most `answer-scale` multiplies an answer's height by: more is
-/// taken as this, and the space is no taller than the body anyway.
+/// taken as this, and the space fits the body anyway.
 pub const MAX_ANSWER_SCALE: f64 = 100.0;
 
 /// The height layout gave a block whose content `hidden` or `answer-space`
@@ -132,9 +132,10 @@ pub struct SpaceHeight {
     /// How tall its content box is: for `hidden`, the border box of the
     /// content it held, measured in a discarded layout; for answer space,
     /// its ruled lines, its `answer-height`, or its content's height times
-    /// `answer-scale`. At most the body's height, but for hidden content,
-    /// ruled lines and answer space with `answer-breakable: true`, which
-    /// may be broken across pages.
+    /// `answer-scale`. At most the body's height, less the padding and
+    /// borders of the block and of the blocks open around it, but for
+    /// hidden content, ruled lines and answer space with
+    /// `answer-breakable: true`, which may be broken across pages.
     pub height: Abs,
 }
 
@@ -818,6 +819,9 @@ fn content_hash(fragment: &Fragment) -> u64 {
                     image.size.hash(h);
                     image.image.hash(h);
                 }
+                // A kind of item added to the interface later must be hashed
+                // here, without its sources, before any stage makes it.
+                _ => unreachable!("the page hash does not know this kind of item"),
             }
         }
     }
