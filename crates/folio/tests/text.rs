@@ -127,9 +127,10 @@ fn fallback_and_bidi() {
         faces(&world, paragraph),
         [
             "SourceSerif4-Regular: Peace is ",
-            // The space joins the Hebrew run before it, as in fallback.
-            "NewCM10-Regular: שלום ",
-            "SourceSerif4-Regular: in Hebrew."
+            // The space between the two faces stays in the first font of
+            // the chain.
+            "NewCM10-Regular: שלום",
+            "SourceSerif4-Regular:  in Hebrew."
         ]
     );
     let shaped = &paragraph.shaped;
