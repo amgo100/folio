@@ -272,17 +272,17 @@ fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
                         .fields
                         .iter()
                         .any(|(_, value)| matches!(value, Value::Content(_)));
-                    if builtin(child, "math") {
-                        if let Some(Value::Math(formula)) = child.field("tree") {
-                            inline(out, &formula.reading(&reader.number));
-                            continue;
-                        }
+                    if builtin(child, "math")
+                        && let Some(Value::Math(formula)) = child.field("tree")
+                    {
+                        inline(out, &formula.reading(&reader.number));
+                        continue;
                     }
-                    if builtin(child, "raw") {
-                        if let Some(Value::Str(text)) = child.field("text") {
-                            inline(out, text);
-                            continue;
-                        }
+                    if builtin(child, "raw")
+                        && let Some(Value::Str(text)) = child.field("text")
+                    {
+                        inline(out, text);
+                        continue;
                     }
                     if builtin(child, "image") && !has_content {
                         match child.field("alt") {
