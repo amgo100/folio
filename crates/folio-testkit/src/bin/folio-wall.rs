@@ -733,6 +733,28 @@ const WARM_FULL: Bounds = Bounds {
     gated: false,
 };
 
+/// The generated exam paper of the benchmarks, to compile in a fresh world.
+fn paper_project() -> Prepared {
+    Prepared::Project(refdoc::generate_paper(refdoc::PAPER_QUESTIONS))
+}
+
+/// Compiles a generated exam paper and its mark scheme one after the other
+/// in a fresh CI world, which runs the leak check in each compile (SPEC
+/// §6.4), as `compile_paper` of the instruction-count benchmarks does.
+fn compile_paper(prepared: Prepared) -> usize {
+    let Prepared::Project(project) = prepared else {
+        unreachable!("set up as a project")
+    };
+    let world = project.world(BuildMode::Ci);
+    let mut size = 0;
+    for variant in refdoc::PAPER_VARIANTS {
+        let variant = Name::new(variant).expect("a name");
+        let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+        size += compiled.output.map_or(0, |bytes| bytes.len());
+    }
+    size
+}
+
 fn scenarios() -> Vec<Scenario> {
     vec![
         Scenario {
@@ -818,6 +840,13 @@ fn scenarios() -> Vec<Scenario> {
             }),
             setup: reference_style_edit,
             run: recompile_after_edit,
+        },
+        Scenario {
+            name: "paper",
+            what: "the generated exam paper and its mark scheme, leak check on, in a fresh world",
+            bounds: None,
+            setup: paper_project,
+            run: compile_paper,
         },
         Scenario {
             name: "variants-one",
