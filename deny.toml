@@ -64,8 +64,8 @@ exceptions = [
 ]
 
 [licenses.private]
-# Workspace crates are not published and have no licence field until the
-# project licence is chosen (SPEC §16.1).
+# Workspace crates are Apache-2.0 but not published (SPEC §16.1): their
+# licence is Folio's own, so they are not checked against `allow`.
 ignore = true
 
 [bans]

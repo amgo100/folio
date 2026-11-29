@@ -12,7 +12,11 @@ edition = "2024"
 # `scripts/check.sh` checks the workspace with exactly this toolchain.
 rust-version = "1.95"
 repository = "https://github.com/amgo100/folio"
-# Nothing is published until the name is cleared (SPEC §16.1).
+# Folio's own code (SPEC §16.1, D-75-2); NOTICE lists what it carries
+# under other licences.
+license = "Apache-2.0"
+# Nothing goes to crates.io: releases are GitHub releases of the binary
+# only, and the name is not cleared (SPEC §16.1, D-75-1).
 publish = false
 
 [workspace.dependencies]

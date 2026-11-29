@@ -3,3 +3,5 @@ __pycache__/
 /tests/pdf/prototype/target
 # What `folio build` writes for the corpus.
 /tests/corpus/*/out/
+# What `folio build` writes for a guide example built in place.
+/docs/guide/examples/**/out/
