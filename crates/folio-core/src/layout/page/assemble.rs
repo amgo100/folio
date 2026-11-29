@@ -325,11 +325,11 @@ pub(super) fn lay(
                 None if object.rule.is_some() => {}
                 None => asm.add(
                     Point::new(x, y),
-                    FragmentItem::Object(ObjectBox {
-                        size: object.size,
-                        baseline: object.size.height,
-                        location: object.location,
-                    }),
+                    FragmentItem::Object(ObjectBox::new(
+                        object.size,
+                        object.size.height,
+                        object.location,
+                    )),
                 ),
             }
             match object.baselines {

@@ -306,11 +306,7 @@ pub(super) fn laid_image(
         binds: false,
         after: None,
     };
-    let item = FragmentItem::Image(ImageBox {
-        size,
-        image: image.loaded.image.clone(),
-        location,
-    });
+    let item = FragmentItem::Image(ImageBox::new(size, image.loaded.image.clone(), location));
     let items = EcoVec::from([(Point::new(Abs::zero(), -size.height), item)]);
     LaidImage { metrics, items }
 }

@@ -71,14 +71,14 @@ fn page(font: FontBytes<'_>) -> Fragment {
     );
     page.push(
         Point::new(Abs::pt(75.0), Abs::pt(25.0)),
-        FragmentItem::Object(ObjectBox {
-            size: Size::new(Abs::pt(20.0), Abs::pt(20.0)),
-            baseline: Abs::pt(20.0),
-            location: Location {
+        FragmentItem::Object(ObjectBox::new(
+            Size::new(Abs::pt(20.0), Abs::pt(20.0)),
+            Abs::pt(20.0),
+            Location {
                 source: SourceRef(43),
                 instance: 0,
             },
-        }),
+        )),
     );
     page
 }
