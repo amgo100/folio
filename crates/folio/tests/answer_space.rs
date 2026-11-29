@@ -780,3 +780,30 @@ fn a_formula_left_out_keeps_its_height() {
         assert!(exam.spaces[0].height > Abs::pt(11.0), "{display}");
     }
 }
+
+/// A full-page box inside hidden content is clamped as the shown one is,
+/// inside the padding and borders of the blocks around the hidden block,
+/// so that the paper and the mark scheme break alike (#577).
+#[test]
+fn a_full_page_box_in_hidden_content_is_clamped_as_shown() {
+    let text = "Before.\n\n#figure(class: \"o\")[#figure(class: \"h\")[\
+                #figure(class: \"w\")[]]]\n\nAfter.\n";
+    let world = world(
+        "figure.w { min-height: 250mm; padding: 6pt; }\n\
+         figure.o { border: 2pt solid #000000; padding: 5pt; }\n\
+         figure.h { display: hidden; }\n",
+        "figure.h { display: block; }\n",
+        text,
+    );
+    let exam = pages(&world, "exam");
+    let markscheme = pages(&world, "markscheme");
+    assert_eq!(exam.pages.len(), markscheme.pages.len());
+    assert_same(find(&exam, "After"), find(&markscheme, "After"), "After");
+    for variant in ["exam", "markscheme"] {
+        let found = diagnostics(&world, variant);
+        assert!(
+            found.iter().all(|d| !d.contains("does not fit on a page")),
+            "{variant}: {found:?}"
+        );
+    }
+}

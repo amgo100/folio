@@ -852,6 +852,7 @@ impl Flow {
             width,
             body: width,
             height,
+            outer: Abs::zero(),
             metrics: FaceMetrics::new(fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -1483,6 +1484,11 @@ struct Builder<'a> {
     /// padding and borders around the content box ([`Builder::room`]), so
     /// that a block's foot always fits on a page.
     height: Abs,
+    /// The padding and borders, top and bottom, of the blocks open around
+    /// the root of a builder of a cell or of measured content, which a
+    /// sized block inside it fits within with its own; zero for the
+    /// build's flow and a note's.
+    outer: Abs,
     metrics: FaceMetrics<'a>,
     /// The blocks open, outermost first, with their locations.
     stack: EcoVec<(Arc<BlockBox>, Location)>,
@@ -1586,6 +1592,7 @@ impl Builder<'_> {
             width: self.body,
             body: self.body,
             height: self.height,
+            outer: Abs::zero(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -1848,6 +1855,7 @@ impl Builder<'_> {
             width: self.width,
             body: self.body,
             height: self.height,
+            outer: self.open_insets(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
@@ -2005,7 +2013,8 @@ impl Builder<'_> {
                         blanks = blanks_of(&flow);
                     }
                 }
-                sized.min_height.min(self.room(Some(&sized))) + blanks.height()
+                // A hidden cell is set whole, as tall as the shown cell.
+                sized.min_height.min(self.height) + blanks.height()
             }
             SpaceKind::Answer if sized.rules.is_some() => {
                 let breakable = matches!(
@@ -2072,13 +2081,17 @@ impl Builder<'_> {
     /// around it and of `own`, the block itself where it is not yet open,
     /// so that the block's foot fits on a page with theirs.
     fn room(&self, own: Option<&BlockBox>) -> Abs {
-        let insets = self
-            .stack
+        let own = own.map_or(Abs::zero(), |b| b.inset().top + b.inset().bottom);
+        (self.height - self.open_insets() - own).max(Abs::zero())
+    }
+
+    /// The padding and borders, top and bottom, of the blocks open here,
+    /// with those around the builder's root.
+    fn open_insets(&self) -> Abs {
+        self.stack
             .iter()
             .map(|(b, _)| b.inset())
-            .chain(own.map(BlockBox::inset))
-            .fold(Abs::zero(), |sum, i| sum + i.top + i.bottom);
-        (self.height - insets).max(Abs::zero())
+            .fold(self.outer, |sum, i| sum + i.top + i.bottom)
     }
 
     /// The flow of `block` as a block `width` wide, built on its own to be
@@ -2100,6 +2113,7 @@ impl Builder<'_> {
             width,
             body: self.body,
             height: self.height,
+            outer: self.open_insets(),
             metrics: FaceMetrics::new(self.fonts),
             stack: EcoVec::new(),
             pending: Vec::new(),
