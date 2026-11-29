@@ -360,7 +360,7 @@ fn labels_attach_to_the_element_before_them() {
 fn labels(main: &str) -> Vec<(String, String)> {
     fn walk(content: &Content, out: &mut Vec<(String, String)>) {
         for node in content.nodes() {
-            if let folio_core::eval::Node::Element(element) = node {
+            if let Node::Element(element) = node {
                 if let Some(label) = &element.label {
                     out.push((element.name.to_string(), label.to_string()));
                 }
@@ -1646,7 +1646,7 @@ fn component_elements_make_instances() {
          exam.question(marks: 1, body: [\"Why?\"]), space]"
     );
     let element = content.nodes()[0].clone();
-    let folio::eval::Node::Element(element) = element else {
+    let Node::Element(element) = element else {
         panic!("not an element");
     };
     assert_eq!(element.field("marks"), Some(&Value::Int(3)));
