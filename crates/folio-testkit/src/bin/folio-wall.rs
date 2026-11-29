@@ -229,9 +229,16 @@ struct Watching {
 /// SPEC §15, whose preview the M1 exit check times.
 const WATCHED: &str = "acceptance";
 
-/// The edit `watch-edit` writes: a quantity in a question on the second
-/// page, under the figure of the sledge.
+/// The variant of [`WATCHED`] that `watch-edit` previews: the question
+/// paper, with its answer space.
+const WATCHED_VARIANT: &str = "exam";
+
+/// The edit `watch-edit` writes: a quantity in a part of question 3 on the
+/// third page, under the figure of the sledge.
 const WATCH_EDIT: (&str, &str) = ("sledge moves #qty(25,", "sledge moves #qty(26,");
+
+/// The page, counted from 0, that [`WATCH_EDIT`] changes.
+const WATCH_EDIT_PAGE: usize = 2;
 
 /// Copies a directory into another, recursively.
 fn copy_dir(from: &Path, to: &Path) {
@@ -254,6 +261,7 @@ fn watching() -> Prepared {
     copy_dir(&corpus::dir().join(WATCHED), dir.path());
     let (tx, rx) = std::sync::mpsc::channel();
     let options = folio_preview::Options::new(dir.path())
+        .variant(WATCHED_VARIANT)
         .system_fonts(false)
         .on_event(move |event| {
             if let Event::Updated(update) = event {
@@ -292,6 +300,7 @@ fn painting() -> Prepared {
     let (tx, rx) = std::sync::mpsc::channel();
     let (edits, edited_revisions) = std::sync::mpsc::channel();
     let options = folio_preview::Options::new(dir.path())
+        .variant(WATCHED_VARIANT)
         .system_fonts(false)
         .on_event(move |event| match event {
             Event::Updated(_) => {
@@ -304,8 +313,8 @@ fn painting() -> Prepared {
         });
     let preview = Preview::start(options).expect("the preview starts");
     rx.recv().expect("the first revision");
-    // The question under the figure of the sledge, on the second page.
-    let (painter, _) = Painter::start(&preview.url(), 1);
+    // The part under the figure of the sledge, on the third page.
+    let (painter, _) = Painter::start(&preview.url(), WATCH_EDIT_PAGE);
     // The revisions so far are not the edit's.
     while edited_revisions.try_recv().is_ok() {}
     let file = dir.path().join("main.fol");

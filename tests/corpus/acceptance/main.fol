@@ -1,84 +1,250 @@
 #doc(title: [Physics: Paper 1], subject: "A-level Physics practice paper: mechanics, electricity and waves")
 
 // The acceptance exam of SPEC §15: a question paper written as a physics
-// teacher would write it, with maths, quantities, references, footnotes
-// and figures. Its mark scheme follows with the exam component (M2).
+// teacher would write it, with maths, quantities, references, footnotes,
+// a table and figures, and its mark scheme from the same source through
+// the exam component (SPEC §13.1): the variant `exam` shows answer space
+// where `markscheme` shows the answers, mark codes and notes.
 
-*Time allowed:* 1 hour 15 minutes. *Total for this paper:* 50 marks.
+*Time allowed:* 1 hour 15 minutes. *Total for this paper:* #exam.total-marks() marks.
 
-Answer *all* questions. The marks for each question are shown in brackets.
+Answer *all* questions. The marks for each part are shown in brackets.
 
 - Use black ink or ball-point pen. You may use a pencil for diagrams.
 - Show your working in every calculation, and give units with your answers.
+- You may use a scientific calculator.#footnote[A calculator that can store text or formulae may not be used.]
 - Data and formulae that you may need are given at the end of the paper, on #ref(<sec:data>, form: "page").
 
-= Uniform acceleration <q:cyclist>
+#question(marks: 6)[
+  A cyclist rides along a straight, level road. She passes a marker post at #qty(4.0, "m s^-1") and then accelerates uniformly at #qty("0.80", "m s^-2") for #qty(6.0, "s").
 
-A cyclist rides along a straight, level road. She passes a marker post at #qty(4.0, "m s^-1") and then accelerates uniformly at #qty("0.80", "m s^-2") for #qty(6.0, "s").
+  #part(marks: 2)[
+    Calculate her speed at the end of the acceleration.
+    #answer(lines: 3)[
+      $v = u + a t = 4.0 + 0.80 times 6.0$ #mark("M1") \
+      $v = qty(8.8, "m s^-1")$ #mark("A1")
+    ]
+  ]
+  #part(marks: 2)[
+    Show that she travels about #qty(38, "m") while she accelerates.
+    #answer(lines: 3)[
+      $s = u t + 1/2 a t^2 = 4.0 times 6.0 + 1/2 times 0.80 times 6.0^2$ #mark("M1") \
+      $s = qty(38.4, "m")$ #mark("A1")
+      #markscheme-note[Or $s = 1/2 (u + v) t$ with $v$ from (a). The answer must be given to at least three significant figures.]
+    ]
+  ]
+  #part[
+    The combined mass of the cyclist and her bicycle is #qty(85, "kg"). Newton's second law relates the resultant force on a body to its acceleration: $vec(F) = m vec(a)$.
 
-+ Calculate her speed at the end of the acceleration. *[2]*
-+ Show that she travels about #qty(38, "m") while she accelerates. *[2]*
-+ The combined mass of the cyclist and her bicycle is #qty(85, "kg"). Newton's second law relates the resultant force on a body to its acceleration: $vec(F) = m vec(a)$.
-  + Explain why the law is written in terms of vectors. *[1]*
-  + Calculate the resultant force on the cyclist while she accelerates. *[1]*
+    #part(marks: 1)[
+      Explain why the law is written in terms of vectors.
+      #answer(lines: 2)[
+        Force and acceleration have direction as well as size, and the acceleration is in the direction of the resultant force. #mark("B1")
+      ]
+    ]
+    #part(marks: 1)[
+      Calculate the resultant force on the cyclist while she accelerates.
+      #answer(lines: 2)[
+        $F = m a = 85 times 0.80 = qty(68, "N")$ #mark("B1")
+      ]
+    ]
+  ]
+] <q:cyclist>
 
-= Projectile motion <q:ball>
+#question(marks: 8)[
+  A ball is kicked from level ground with a velocity of #qty(18, "m s^-1") at #qty(35, "deg") to the horizontal. Treat the ball as a particle, and ignore air resistance in parts (a) to (c). Use the equations of motion, (@eq:v[]) to (@eq:s2[]) on #ref(<eq:v>, form: "page").
 
-A ball is kicked from level ground with a velocity of #qty(18, "m s^-1") at #qty(35, "deg") to the horizontal.#footnote[Treat the ball as a particle, and ignore air resistance in parts (a) to (c).] Use the equations of motion, (@eq:v[]) to (@eq:s2[]) on #ref(<eq:v>, form: "page").
+  #part(marks: 2)[
+    Calculate the horizontal and vertical components of the ball's initial velocity.
+    #answer(lines: 3)[
+      Horizontal: $18 cos 35 degree = qty(14.7, "m s^-1")$ #mark("B1") \
+      Vertical: $18 sin 35 degree = qty(10.3, "m s^-1")$ #mark("B1")
+    ]
+  ]
+  #part(marks: 2)[
+    Show that the ball is in the air for about #qty(2.1, "s").
+    #answer(lines: 3)[
+      The ball lands when its vertical displacement is zero: $0 = 10.3 t - 1/2 times 9.81 t^2$ #mark("M1") \
+      $t = (2 times 10.3) / 9.81 = qty(2.10, "s")$ #mark("A1")
+    ]
+  ]
+  #part(marks: 2)[
+    Calculate the horizontal distance the ball travels before it lands.
+    #answer(lines: 3)[
+      $s = 14.7 times 2.10$ #mark("M1") $= qty(31, "m")$ #mark("A1")
+      #markscheme-note[Allow an error carried forward from (a) and (b).]
+    ]
+  ]
+  #part(marks: 2)[
+    State and explain how the distance would change if air resistance were not negligible.
+    #answer(lines: 4)[
+      The distance would be smaller. #mark("B1") Air resistance opposes the motion, so it reduces the horizontal velocity, and the time of flight, of the ball. #mark("B1")
+    ]
+  ]
+] <q:ball>
 
-+ Calculate the horizontal and vertical components of the ball's initial velocity. *[2]*
-+ Show that the ball is in the air for about #qty(2.1, "s"). *[2]*
-+ Calculate the horizontal distance the ball travels before it lands. *[2]*
-+ State and explain how the distance would change if air resistance were not negligible. *[2]*
+#question(marks: 7)[
+  A child pulls a sledge across level snow with a rope, as shown in @fig:sledge. The tension $T$ in the rope is #qty(40, "N") and the rope is at an angle $theta = qty(25, "deg")$ to the horizontal. The sledge has a mass of #qty(12, "kg") and moves at a constant velocity.
 
-= Forces in equilibrium <q:sledge>
+  #figure[#image("assets/sledge.svg", alt: "A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow.", width: 70%)][The forces on the sledge: the tension $T$, the weight $W$, the normal contact force $R$ and the friction $F$.] <fig:sledge>
 
-A child pulls a sledge across level snow with a rope, as shown in @fig:sledge. The tension $T$ in the rope is #qty(40, "N") and the rope is at an angle $theta = qty(25, "deg")$ to the horizontal. The sledge has a mass of #qty(12, "kg") and moves at a constant velocity.
+  #part(marks: 1)[
+    Explain why the resultant force on the sledge is zero.
+    #answer(lines: 2)[
+      The sledge moves at a constant velocity, so its acceleration is zero, and by Newton's second law so is the resultant force. #mark("B1")
+    ]
+  ]
+  #part(marks: 2)[
+    Calculate the frictional force $F$ on the sledge.
+    #answer(lines: 3)[
+      $F = T cos theta = 40 cos 25 degree$ #mark("C1") $= qty(36, "N")$ #mark("A1")
+    ]
+  ]
+  #part(marks: 2)[
+    Calculate the normal contact force $R$ on the sledge.
+    #answer(lines: 3)[
+      $R + T sin theta = m g$, so $R = 12 times 9.81 - 40 sin 25 degree$ #mark("M1") \
+      $R = qty(101, "N")$ #mark("A1")
+      #markscheme-note[Do not award the A1 for $R = qty(118, "N")$, which ignores the vertical component of the tension.]
+    ]
+  ]
+  #part(marks: 2)[
+    Calculate the work done by the tension in the rope as the sledge moves #qty(25, "m").
+    #answer(lines: 3)[
+      $W = F s cos theta = 40 times 25 times cos 25 degree$ #mark("M1") $= qty(910, "J")$ #mark("A1")
+    ]
+  ]
+] <q:sledge>
 
-#figure[#image("assets/sledge.svg", alt: "A sledge on level snow pulled by a rope to the right at an angle theta above the horizontal. Arrows show the tension T along the rope, the weight W straight down, the normal contact force R straight up and the friction F to the left along the snow.", width: 70%)][The forces on the sledge: the tension $T$, the weight $W$, the normal contact force $R$ and the friction $F$.] <fig:sledge>
+#question(marks: 7)[
+  A student makes a resistor from a wire of length #qty("1.50", "m") and cross-sectional area #qty("0.20", "mm^2"). The wire is made of constantan, a metal whose resistivity is #qty(4.9e-7, "ohm m").
 
-+ Explain why the resultant force on the sledge is zero. *[1]*
-+ Calculate the frictional force $F$ on the sledge. *[2]*
-+ Calculate the normal contact force $R$ on the sledge. *[2]*
-+ Calculate the work done by the tension in the rope as the sledge moves #qty(25, "m"). *[2]*
+  #part(marks: 2)[
+    Show that the resistance of the wire is about #qty(3.7, "ohm").
+    #answer(lines: 3)[
+      $A = qty(0.20e-6, "m^2")$ #mark("C1") \
+      $R = (rho L) / A = (4.9 times 10^-7 times 1.50) / (0.20 times 10^-6) = qty(3.68, "ohm")$ #mark("A1")
+    ]
+  ]
+  #part[
+    The wire is connected across a cell of electromotive force $epsilon = qty(1.50, "V")$ and internal resistance $r = qty(0.80, "ohm")$.
 
-= Resistivity and internal resistance <q:wire>
+    #part(marks: 2)[
+      Calculate the current in the wire.
+      #answer(lines: 3)[
+        $I = epsilon / (R + r) = 1.50 / (3.68 + 0.80)$ #mark("M1") $= qty(0.34, "A")$ #mark("A1")
+      ]
+    ]
+    #part(marks: 1)[
+      Calculate the potential difference across the terminals of the cell.
+      #answer(lines: 2)[
+        $V = epsilon - I r = 1.50 - 0.335 times 0.80 = qty(1.23, "V")$ #mark("B1")
+      ]
+    ]
+  ]
+  #part(marks: 2)[
+    Calculate the number of electrons that pass through the wire in #qty(2.0, "min").
+    #answer(lines: 3)[
+      $Delta Q = I Delta t = 0.335 times 120 = qty(40, "C")$ #mark("M1") \
+      $N = (Delta Q) / e = 40 / (1.60 times 10^-19) = 2.5 times 10^20$ #mark("A1")
+    ]
+  ]
+] <q:wire>
 
-A student makes a resistor from a wire of length #qty("1.50", "m") and cross-sectional area #qty("0.20", "mm^2"). The resistivity of the metal#footnote[The resistivity of constantan at #qty(20, "degC"). It changes little with temperature, which is why the alloy is used for resistors.] is #qty(4.9e-7, "ohm m").
+#question(marks: 8)[
+  A microphone connected to an oscilloscope detects the sound from a loudspeaker. @fig:trace shows the trace on the screen. The time-base is set to #qty("0.50", "ms") per division and the Y-gain to #qty(2.0, "V") per division.
 
-+ Show that the resistance of the wire is about #qty(3.7, "ohm"). *[2]*
-+ The wire is connected across a cell of electromotive force $epsilon = qty(1.50, "V")$ and internal resistance $r = qty(0.80, "ohm")$.
-  + Calculate the current in the wire. *[2]*
-  + Calculate the potential difference across the terminals of the cell. *[1]*
-+ Calculate the number of electrons that pass through the wire in #qty(2.0, "min"). *[2]*
+  #figure[#image("assets/trace.png", alt: "An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line.", width: 55%)][The trace on the oscilloscope screen.] <fig:trace>
 
-= Progressive waves <q:scope>
+  #part(marks: 2)[
+    Determine the frequency of the sound.
+    #answer(lines: 3)[
+      One cycle spans four divisions, so the period is $4 times qty(0.50, "ms") = qty(2.0, "ms")$ #mark("C1") \
+      $f = 1 / T = qty(500, "Hz")$ #mark("A1")
+    ]
+  ]
+  #part(marks: 1)[
+    Determine the peak voltage of the signal from the microphone.
+    #answer(lines: 2)[
+      $2.5 times qty(2.0, "V") = qty(5.0, "V")$ #mark("B1")
+    ]
+  ]
+  #part(marks: 2)[
+    The speed of sound in air is #qty(340, "m s^-1"). Calculate the wavelength of the sound.
+    #answer(lines: 3)[
+      $lambda = v / f = 340 / 500$ #mark("M1") $= qty(0.68, "m")$ #mark("A1")
+    ]
+  ]
+  #part(marks: 3)[
+    Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points.
+    #answer(lines: 5)[
+      In a progressive wave, the phase changes continuously from point to point along the wave, so neighbouring points within a wavelength are out of phase. #mark("B1") In a stationary wave, all points between two neighbouring nodes vibrate in phase, #mark("B1") and points on either side of a node are in antiphase. #mark("B1")
+    ]
+  ]
+] <q:scope>
 
-A microphone connected to an oscilloscope detects the sound from a loudspeaker. @fig:trace shows the trace on the screen. The time-base is set to #qty("0.50", "ms") per division and the Y-gain to #qty(2.0, "V") per division.
+#question(marks: 6)[
+  Light from a laser passes through two narrow slits, and the fringes are seen on a screen. The table gives the measurements.
 
-#figure[#image("assets/trace.png", alt: "An oscilloscope screen of ten by eight divisions showing a sine wave. One cycle spans four horizontal divisions, and the peaks are two and a half divisions above and below the centre line.", width: 55%)][The trace on the oscilloscope screen.] <fig:trace>
+  #grid(column-tracks: (auto, auto), header-rows: 1)[
+    | Quantity                               | Value                           |
+    | Wavelength of the light, $lambda$      | #qty(633, "nm")                 |
+    | Slit separation, $s$                   | #qty(0.25, "mm", pm: 0.01)      |
+    | Distance from the slits to the screen, $D$ | #qty(2.40, "m")             |
+  ]
 
-+ Determine the frequency of the sound. *[2]*
-+ Determine the peak voltage of the signal from the microphone. *[1]*
-+ The speed of sound in air is #qty(340, "m s^-1"). Calculate the wavelength of the sound. *[2]*
-+ Explain the difference between a progressive wave and a stationary wave in terms of the phase of neighbouring points. *[3]*
+  #part(marks: 2)[
+    Calculate the fringe separation $w$, using equation (@eq:young[]).
+    #answer(lines: 3)[
+      $w = (lambda D) / s = (633 times 10^-9 times 2.40) / (0.25 times 10^-3)$ #mark("C1") $= qty(6.1, "mm")$ #mark("A1")
+    ]
+  ]
+  #part(marks: 2)[
+    Explain why the two slits act as coherent sources.
+    #answer(lines: 3)[
+      The light from both slits comes from the same laser, so it has the same frequency, #mark("B1") and a constant phase difference between the slits. #mark("B1")
+    ]
+  ]
+  #part(marks: 2)[
+    Calculate the percentage uncertainty in $w$ that the uncertainty in $s$ alone gives.
+    #answer(lines: 3)[
+      $0.01 / 0.25 times 100 = 4 %$ #mark("M1") \
+      $w$ is inversely proportional to $s$, so the uncertainty in $w$ is also $4 %$. #mark("A1")
+    ]
+  ]
+] <q:slits>
 
-= Interference <q:slits>
+#question(marks: 8)[
+  A string of length #qty(0.65, "m") is stretched between two fixed points with a tension of #qty(52, "N"). Its mass per unit length is $mu = qty(1.2e-3, "kg m^-1")$. The frequency of its first harmonic is given by equation (@eq:string[]), which is $f = v/(2 L)$ for waves that travel along the string at the speed
 
-Light of wavelength #qty(633, "nm") from a laser passes through two narrow slits. The slit separation is $s = qty(0.25, "mm", pm: 0.01)$ and the fringes are seen on a screen at a distance $D = qty(2.40, "m")$ from the slits.
+  $ v = sqrt(T / mu) $
 
-+ Calculate the fringe separation $w$, using equation (@eq:young[]). *[2]*
-+ Explain why the two slits act as coherent sources. *[2]*
-+ Calculate the percentage uncertainty in $w$ that the uncertainty in $s$ alone gives. *[2]*
-
-= Stationary waves <q:string>
-
-A string of length #qty(0.65, "m") is stretched between two fixed points with a tension of #qty(52, "N"). Its mass per unit length is $mu = qty(1.2e-3, "kg m^-1")$. The frequency of its first harmonic is given by equation (@eq:string[]), which is $f = v/(2 L)$ for waves that travel along the string at the speed $v = sqrt(T/mu)$.
-
-+ Calculate the frequency of the first harmonic. *[3]*
-+ State the positions of the nodes and the antinodes when the string vibrates at its first harmonic. *[2]*
-+ The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer. *[2]*
-+ @q:ball[Question], on #ref(<q:ball>, form: "page"), assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question. *[1]*
+  #part(marks: 3)[
+    Calculate the frequency of the first harmonic.
+    #answer(lines: 4)[
+      $v = sqrt(52 / (1.2 times 10^-3))$ #mark("C1") $= qty(208, "m s^-1")$ #mark("C1") \
+      $f = v / (2 L) = 208 / 1.30 = qty(160, "Hz")$ #mark("A1")
+    ]
+  ]
+  #part(marks: 2)[
+    State the positions of the nodes and the antinodes when the string vibrates at its first harmonic.
+    #answer(lines: 3)[
+      A node at each fixed end of the string. #mark("B1") One antinode, at its centre. #mark("B1")
+    ]
+  ]
+  #part(marks: 2)[
+    The tension is increased to four times its value. State the new frequency of the first harmonic, and explain your answer.
+    #answer(lines: 3)[
+      The frequency is proportional to $sqrt(T)$, so it doubles, #mark("B1") to #qty(320, "Hz"). #mark("B1")
+    ]
+  ]
+  #part(marks: 1)[
+    @q:ball, on #ref(<q:ball>, form: "page"), assumed no air resistance. Suggest why a similar assumption is reasonable for the string in this question.
+    #answer(lines: 2)[
+      The string is thin and moves through a small amplitude, so the drag of the air on it is small compared with the tension. #mark("B1")
+    ]
+  ]
+] <q:string>
 
 = Data and formulae <sec:data>
 
