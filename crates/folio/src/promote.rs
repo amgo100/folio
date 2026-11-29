@@ -17,6 +17,7 @@ use std::fmt::{self, Display, Formatter};
 
 use ecow::{EcoString, eco_format};
 use folio_component::{LAYOUT_HINTS, QualifiedName, Target as OutputTarget};
+use folio_core::style::{Properties, Property};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::fmt::Edits;
 use folio_syntax::{LinkedNode, SyntaxKind};
@@ -537,6 +538,7 @@ fn override_args<'a>(call: &LinkedNode<'a>) -> Vec<LinkedNode<'a>> {
 
 /// The rules an element call's override arguments become.
 fn call_rules(world: &World, args: &[LinkedNode<'_>]) -> Result<Moved, PromoteError> {
+    let registry = registry(world);
     let mut moved = Moved::default();
     for arg in args {
         let named = arg
@@ -557,11 +559,12 @@ fn call_rules(world: &World, args: &[LinkedNode<'_>]) -> Result<Moved, PromoteEr
                     return Err(PromoteError::Script(item.to_untyped().full_text()));
                 };
                 let property = pair.name().get().clone();
-                let value = stylesheet_value(&property, pair.expr())?;
+                let value =
+                    stylesheet_value(self::property(&registry, &property), false, pair.expr())?;
                 declarations.push(Declaration { property, value });
             }
         } else {
-            let value = stylesheet_value(&field, named.expr())?;
+            let value = stylesheet_value(property(&registry, &field), true, named.expr())?;
             declarations.push(Declaration {
                 property: field,
                 value,
@@ -594,21 +597,29 @@ fn scope_of(world: &World, scope: &str) -> EcoString {
 }
 
 /// A value of content as a stylesheet writes it: a token reference
-/// `tok.warn` as `$warn`, a keyword given as a string (`"wrap"`) or a bare
-/// word as the word, a list as its items separated by commas, and anything
-/// else as written. A variable or a computation the stylesheet cannot read
-/// is refused.
-fn stylesheet_value(property: &str, expr: ast::Expr<'_>) -> Result<EcoString, PromoteError> {
+/// `tok.warn` as `$warn`, a keyword given as a string (`"bold"`) or, in a
+/// layout hint, as a bare word, as the word, a list as its items separated
+/// by commas, and anything else as written. Whether a word is a keyword is
+/// the property registry's to say ([`Property::keyword_form`]). A variable
+/// or a computation the stylesheet cannot read is refused.
+fn stylesheet_value(
+    property: Option<&Property>,
+    hint: bool,
+    expr: ast::Expr<'_>,
+) -> Result<EcoString, PromoteError> {
     let refuse = || PromoteError::Script(expr.to_untyped().full_text());
     Ok(match expr {
         ast::Expr::FieldAccess(access) => match access.target() {
             ast::Expr::Ident(ns) if ns.get() == "tok" => eco_format!("${}", access.field().get()),
             _ => return Err(refuse()),
         },
-        ast::Expr::Str(text) if is_keyword_property(property) && is_word(&text.get()) => text.get(),
-        // In the fields whose values content may write bare, a word is a
-        // keyword.
-        ast::Expr::Ident(ident) if is_keyword_property(property) => ident.get().clone(),
+        ast::Expr::Str(text) if property.is_some_and(|p| p.keyword_form(&text.get())) => text.get(),
+        // A layout hint may give a keyword bare, as a stylesheet does.
+        ast::Expr::Ident(ident)
+            if hint && property.is_some_and(|p| p.accepts_keyword(ident.get())) =>
+        {
+            ident.get().clone()
+        }
         ast::Expr::Ident(_) => return Err(refuse()),
         ast::Expr::Array(array) => {
             let mut items = Vec::new();
@@ -616,11 +627,11 @@ fn stylesheet_value(property: &str, expr: ast::Expr<'_>) -> Result<EcoString, Pr
                 let ast::ArrayItem::Pos(item) = item else {
                     return Err(refuse());
                 };
-                items.push(stylesheet_value(property, item)?);
+                items.push(stylesheet_value(property, hint, item)?);
             }
             items.join(", ").into()
         }
-        ast::Expr::Parenthesized(inner) => stylesheet_value(property, inner.expr())?,
+        ast::Expr::Parenthesized(inner) => stylesheet_value(property, hint, inner.expr())?,
         // Calls other than those of the standard library are scripts.
         ast::Expr::FuncCall(call) => match call.callee() {
             ast::Expr::Ident(name) if name.get() == "rgb" => expr.to_untyped().full_text(),
@@ -629,6 +640,19 @@ fn stylesheet_value(property: &str, expr: ast::Expr<'_>) -> Result<EcoString, Pr
         _ if is_literal(expr) => expr.to_untyped().full_text(),
         _ => return Err(refuse()),
     })
+}
+
+/// The properties a project's builds know: the built-in ones and those of
+/// its components.
+fn registry(world: &World) -> Properties {
+    let host = folio_core::db::component_host(world.db(), world.project());
+    Properties::new(host.as_ref(), std::iter::empty())
+}
+
+/// A property of the registry by the name content gives it.
+fn property<'p>(registry: &'p Properties, name: &str) -> Option<&'p Property> {
+    let name = QualifiedName::new(name)?;
+    registry.find(&name).map(|id| registry.get(id))
 }
 
 /// Whether an expression is a literal a stylesheet reads alike: a number,
@@ -647,22 +671,6 @@ fn is_literal(expr: ast::Expr<'_>) -> bool {
         ast::Expr::Parenthesized(inner) => is_literal(inner.expr()),
         _ => false,
     }
-}
-
-/// Whether a property takes keywords that content may give as strings:
-/// the fields content writes bare (SPEC §5.4).
-fn is_keyword_property(property: &str) -> bool {
-    matches!(
-        property,
-        "placement" | "side" | "wrap-shape" | "break-before" | "keep-with-next" | "align"
-    )
-}
-
-fn is_word(text: &str) -> bool {
-    !text.is_empty()
-        && text
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The rule of a scoped `#rule`: its declarations as written, its
@@ -733,12 +741,13 @@ fn label_of(
         return (label, false, None);
     }
     let label = fresh_label(world, call);
-    // In markup a label follows the call; in code it is the `id` field.
+    // In markup a label follows the call; in code, and where a label after
+    // it would be another element's, it is the `id` field.
     let in_markup = call
         .parent()
         .is_some_and(|p| p.kind() == SyntaxKind::Markup);
     let end = call.range().end;
-    if in_markup {
+    if in_markup && !in_labelled_markup(call) {
         edits.insert(end, eco_format!(" <{label}>"));
         (label, true, None)
     } else {
@@ -795,6 +804,9 @@ fn label_written(call: &LinkedNode<'_>) -> Option<EcoString> {
     let mut sibling = call.next_sibling();
     while let Some(node) = sibling {
         match node.kind() {
+            // At the end of the line of a heading, an item or a cell, the
+            // label is theirs.
+            SyntaxKind::Label if in_labelled_markup(call) && ends_line(&node) => return None,
             SyntaxKind::Label => {
                 return node.get().cast::<ast::Label<'_>>().map(|l| l.get().into());
             }
@@ -804,6 +816,42 @@ fn label_written(call: &LinkedNode<'_>) -> Option<EcoString> {
         sibling = node.next_sibling();
     }
     None
+}
+
+/// Whether a call stands in markup whose labels can be another element's:
+/// the body of a heading, the term or body of a list, enum or term item,
+/// whose first line's final label labels the item (SPEC §4.2, D-348-1,
+/// D-348-2), or a table cell, whose final label labels the cell (§7.4).
+/// Its label there is its `id` field.
+fn in_labelled_markup(call: &LinkedNode<'_>) -> bool {
+    call.parent()
+        .filter(|p| p.kind() == SyntaxKind::Markup)
+        .and_then(|markup| markup.parent())
+        .is_some_and(|container| {
+            matches!(
+                container.kind(),
+                SyntaxKind::Heading
+                    | SyntaxKind::ListItem
+                    | SyntaxKind::EnumItem
+                    | SyntaxKind::TermItem
+                    | SyntaxKind::TableRow
+            )
+        })
+}
+
+/// Whether nothing but spaces follows a node on its line of the markup.
+fn ends_line(node: &LinkedNode<'_>) -> bool {
+    let mut sibling = node.next_sibling_with_trivia();
+    while let Some(next) = sibling {
+        match next.kind() {
+            SyntaxKind::Space if !next.get().leaf_text().contains('\n') => {}
+            SyntaxKind::Space | SyntaxKind::Parbreak | SyntaxKind::LineComment => return true,
+            SyntaxKind::BlockComment => {}
+            _ => return false,
+        }
+        sibling = next.next_sibling_with_trivia();
+    }
+    true
 }
 
 /// The classes a call's `class` argument writes as a string.
@@ -1055,6 +1103,23 @@ pub fn apply(
     world: &mut World,
     promotion: &Promotion,
 ) -> Result<Vec<(EcoString, String)>, PromoteError> {
+    try_apply(world, promotion, true)
+}
+
+/// Checks a promotion as [`apply`] does, and leaves the world as it was
+/// either way: what the quick fix of strict mode checks before it offers
+/// a promotion (SPEC §5.5).
+pub fn check(world: &mut World, promotion: &Promotion) -> Result<(), PromoteError> {
+    try_apply(world, promotion, false).map(|_| ())
+}
+
+/// Makes a promotion's edits in the world and checks them ([`apply`]),
+/// keeping them only with `keep` and when the check passes.
+fn try_apply(
+    world: &mut World,
+    promotion: &Promotion,
+    keep: bool,
+) -> Result<Vec<(EcoString, String)>, PromoteError> {
     let builds: Vec<crate::BuildKey> = world
         .versioned_builds()
         .into_iter()
@@ -1094,21 +1159,29 @@ pub fn apply(
         }
         _ => Vec::new(),
     };
-    if after.is_err() || !differ.is_empty() {
-        for (path, text) in old {
-            match text {
-                Some(text) => {
-                    let _ = world.set_source(&path, &text);
-                }
-                None => {
-                    world.remove_source(&path);
-                }
-            }
-        }
+    let passed = after.is_ok() && differ.is_empty();
+    if !passed || !keep {
+        restore(world, old);
+    }
+    if !passed {
         after?;
         return Err(PromoteError::Changed(differ, winners));
     }
     Ok(new)
+}
+
+/// Gives files their old texts back, and removes those that had none.
+fn restore(world: &mut World, old: Vec<(EcoString, Option<String>)>) {
+    for (path, text) in old {
+        match text {
+            Some(text) => {
+                let _ = world.set_source(&path, &text);
+            }
+            None => {
+                world.remove_source(&path);
+            }
+        }
+    }
 }
 
 /// What a build shows: the content hashes of its pages, if it has them,
@@ -1180,9 +1253,12 @@ pub fn fix(world: &World, promotion: &Promotion, title: &str) -> Option<crate::F
 
 /// Gives each `strict-mode` diagnostic at a local override in content the
 /// quick fix that moves it into an id rule of the overrides sheet, when
-/// the project has one whose id rules strict mode allows. The fix does not
-/// check that the output stays the same, as `folio promote` does.
-pub fn add_fixes(world: &World, diagnostics: &mut [crate::Diagnostic]) {
+/// the project has one whose id rules strict mode allows, and the one that
+/// moves it into a rule for the element's class, when it has one. A fix is
+/// offered only when `folio promote` would make it: when [`check`] finds
+/// that it leaves every build's output as it was. The world is left as it
+/// was.
+pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
     let formatting = &world.manifest().formatting;
     if formatting.overrides_sheet.is_none() || !formatting.allow_overrides_sheet.v {
         return;
@@ -1194,35 +1270,27 @@ pub fn add_fixes(world: &World, diagnostics: &mut [crate::Diagnostic]) {
         let Some(location) = crate::diag::locate(world, diagnostic.span) else {
             continue;
         };
-        let Ok(promotion) = promote_at(world, &location.path, location.bytes.start, &PromoteTo::Id)
-        else {
-            continue;
+        let (path, byte) = (location.path, location.bytes.start);
+        let mut offered = |world: &mut World, to: PromoteTo, title: &str| {
+            let promotion = promote_at(world, &path, byte, &to).ok()?;
+            check(world, &promotion).ok()?;
+            fix(world, &promotion, title)
         };
-        if let Some(fix) = fix(
+        diagnostic.fixes.extend(offered(
             world,
-            &promotion,
+            PromoteTo::Id,
             "Move to an id rule in the overrides sheet",
-        ) {
-            diagnostic.fixes.push(fix);
-        }
+        ));
         // And to a rule for the element's class, when it has one.
-        if let Some(class) = class_at(world, &location.path, location.bytes.start)
-            && let Ok(promotion) = promote_at(
+        if let Some(class) = class_at(world, &path, byte) {
+            diagnostic.fixes.extend(offered(
                 world,
-                &location.path,
-                location.bytes.start,
-                &PromoteTo::Class {
+                PromoteTo::Class {
                     name: class.clone(),
                     sheet: None,
                 },
-            )
-            && let Some(fix) = fix(
-                world,
-                &promotion,
                 &format!("Move to a rule for class `{class}`"),
-            )
-        {
-            diagnostic.fixes.push(fix);
+            ));
         }
     }
 }

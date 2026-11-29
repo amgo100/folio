@@ -461,6 +461,57 @@ fn a_code_action_promotes_an_override() {
     client.shut_down();
 }
 
+/// The code action is checked as `folio promote` checks a move (SPEC
+/// §5.5): in a list item, where a label after the call would label the
+/// item, it gives the element an `id`; and where a scoped rule in content
+/// would win over the rule written, so the output would change, there is
+/// no action.
+#[test]
+fn a_code_action_is_offered_only_when_the_output_stays() {
+    let manifest = format!(
+        "{}styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n",
+        manifest(folio::VERSION)
+    );
+    let main = "- Item #strong(override: (font-size: 20pt))[big]\n\n\
+                #rule figure { space-before: 1pt; }\n\n\
+                #figure(override: (space-before: 40pt))[A] <fig:a>\n";
+    let dir = project(&manifest, main);
+    fs::create_dir_all(dir.path().join("styles")).unwrap();
+    fs::write(dir.path().join("styles/main.fsty"), "").unwrap();
+    fs::write(dir.path().join("styles/overrides.fsty"), "").unwrap();
+    let main_uri = uri(&dir.path().join("main.fol"));
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    let at = |client: &mut Client, line: u32, character: u32| {
+        client
+            .request(
+                "textDocument/codeAction",
+                json!({
+                    "textDocument": { "uri": main_uri },
+                    "range": {
+                        "start": { "line": line, "character": character },
+                        "end": { "line": line, "character": character },
+                    },
+                    "context": { "diagnostics": [] },
+                }),
+            )
+            .response_result
+            .expect("an answer")
+    };
+    let actions = at(&mut client, 0, 10);
+    assert_eq!(
+        actions[0]["edit"]["changes"][&main_uri],
+        json!([{
+            "range": { "start": { "line": 0, "character": 15 }, "end": { "line": 0, "character": 42 } },
+            "newText": "id: <strong:1>",
+        }])
+    );
+    // Asked again, as clients do when the cursor moves, the same answer.
+    assert_eq!(at(&mut client, 0, 11), actions);
+    assert_eq!(at(&mut client, 4, 10), json!([]));
+    client.shut_down();
+}
+
 /// A gate that holds the first query to run after it is armed until an
 /// edit asks the running queries to stop.
 #[derive(Default)]

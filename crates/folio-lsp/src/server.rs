@@ -98,6 +98,7 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         preview: None,
         clicks: clicks_tx,
         show_document,
+        promotions: (0, Vec::new()),
     };
     server.watch = watch_support(&params);
     #[allow(deprecated)]
@@ -213,6 +214,9 @@ struct Server<'a> {
     clicks: Sender<folio_preview::Source>,
     /// Whether the client can be asked to show a document.
     show_document: bool,
+    /// The promotions the code action checked in the current revision,
+    /// with whether `folio promote` would make them.
+    promotions: (u64, Vec<(folio::promote::Promotion, bool)>),
 }
 
 /// How the client can be asked to report changes to files.
@@ -374,12 +378,12 @@ impl Server<'_> {
     /// Answers `textDocument/codeAction`: at a local override, the action
     /// that moves it into an id rule of the overrides sheet, as `folio
     /// promote` does (SPEC §5.4); a quick fix of strict mode's error there
-    /// (SPEC §5.5). Unlike `folio promote`, it does not check that the
-    /// output stays the same.
+    /// (SPEC §5.5). Like `folio promote`, it is offered only when the
+    /// output stays the same ([`Self::promotion_passes`]).
     // `WorkspaceEdit::changes` is keyed by `Uri`, whose parsed parts are
     // cached inside it; the key is never changed while in the map.
     #[allow(clippy::mutable_key_type)]
-    fn code_action(&self, request: Request) -> Response {
+    fn code_action(&mut self, request: Request) -> Response {
         let id = request.id.clone();
         let params = match request.extract::<lsp::CodeActionParams>(req::CodeActionRequest::METHOD)
         {
@@ -407,6 +411,15 @@ impl Server<'_> {
         let Ok(promotion) =
             folio::promote::promote_at(world, &path, byte, &folio::promote::PromoteTo::Id)
         else {
+            return none();
+        };
+        if !self.promotion_passes(&promotion) {
+            return none();
+        }
+        let Some(project) = &self.project else {
+            return none();
+        };
+        let Some(world) = &project.world else {
             return none();
         };
         let open: HashMap<String, Uri> = self
@@ -456,6 +469,28 @@ impl Server<'_> {
             ..lsp::CodeAction::default()
         };
         Response::new_ok(id, vec![lsp::CodeActionOrCommand::CodeAction(action)])
+    }
+
+    /// Whether `folio promote` would make a promotion: whether it leaves
+    /// every build's output as it was (`folio::promote::check`). The
+    /// answer is kept for the revision, as clients ask for code actions
+    /// whenever the cursor moves. Checking makes the edits in the world and
+    /// takes them back, which cancels a check in progress, so the world is
+    /// checked again.
+    fn promotion_passes(&mut self, promotion: &folio::promote::Promotion) -> bool {
+        if self.promotions.0 != self.revision {
+            self.promotions = (self.revision, Vec::new());
+        }
+        if let Some((_, passes)) = self.promotions.1.iter().find(|(p, _)| p == promotion) {
+            return *passes;
+        }
+        let Some(world) = self.world_mut() else {
+            return false;
+        };
+        let passes = folio::promote::check(world, promotion).is_ok();
+        self.promotions.1.push((promotion.clone(), passes));
+        self.dirty = true;
+        passes
     }
 
     /// Answers `folio/overrides`: the local overrides that the last check
