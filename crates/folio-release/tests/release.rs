@@ -219,11 +219,28 @@ fn channel_serials_go_up() {
         "{}",
         stderr(&output)
     );
-    // Nor is `--first` when the channel cannot be read.
+    // Nor is anything written when the channel cannot be read.
     let output = first_again("ftp://example.org");
     assert!(!output.status.success());
     assert!(
         stderr(&output).contains("cannot tell"),
+        "{}",
+        stderr(&output)
+    );
+    let output = tool(&[
+        "channel",
+        "--previous",
+        path(&second),
+        "--security-fixes-from",
+        "0.2.0",
+        "--out",
+        path(&again),
+        "--channel-url",
+        "ftp://example.org",
+    ]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("cannot check"),
         "{}",
         stderr(&output)
     );
@@ -302,6 +319,26 @@ fn sign_checks_before_signing() {
         "{}",
         stderr(&output)
     );
+
+    // channel.toml alone names no version, so it is signed whatever the
+    // checkout's version.
+    let channel = dir.path().join("channel.toml");
+    fs::write(
+        &channel,
+        "version = 1\nserial = 3\nsecurity-fixes-from = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let output = tool(&[
+        "sign",
+        "--key",
+        path(&key),
+        "--version",
+        "99.0.0",
+        "--allow-untrusted-key",
+        path(&channel),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    fs::remove_file(dir.path().join("channel.toml.sig")).unwrap();
 
     // A key that the compiler does not trust signs only on request.
     let output = sign(&[], &[&binary]);

@@ -47,6 +47,11 @@ const KEY_HEADER: &str = "folio release key 1";
 /// The name of the channel's file about its releases.
 const CHANNEL_FILE: &str = "channel.toml";
 
+/// The first release, which published the first `channel.toml`. A checkout
+/// of a later version never writes serial 1 (`channel --first`), even where
+/// the channel's latest release seems to have no `channel.toml`.
+const FIRST_RELEASE: Version = Version::new(0, 1, 0);
+
 #[derive(Debug, Parser)]
 #[command(
     name = "folio-release",
@@ -346,7 +351,10 @@ fn channel_path(file: &Path, version: &Version) -> Result<String, String> {
 }
 
 fn sign(key: &Path, version: &Version, untrusted: bool, files: &[PathBuf]) -> Result<(), String> {
-    if version.to_string() != folio::VERSION {
+    let binaries = files
+        .iter()
+        .any(|f| f.file_name().is_some_and(|n| n != CHANNEL_FILE));
+    if binaries && version.to_string() != folio::VERSION {
         return Err(format!(
             "`--version {version}` is not the version of this checkout, {}; build, sign and \
              publish a release from its own commit",
@@ -382,19 +390,37 @@ fn sign(key: &Path, version: &Version, untrusted: bool, files: &[PathBuf]) -> Re
         }
         jobs.push((file, path, bytes, sig));
     }
-    for (file, path, bytes, sig) in jobs {
-        let signature = key
-            .sign(&toolchain::signed_message(&path, &bytes))
-            .to_bytes();
-        let text = format!("{}\n", hex(&signature));
-        toolchain::verify(&[public], &path, &bytes, text.as_bytes()).map_err(|e| e.to_string())?;
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&sig)
-            .and_then(|mut f| f.write_all(text.as_bytes()))
-            .map_err(|e| format!("cannot write `{}`: {e}", sig.display()))?;
-        eprintln!("signed `{}` as {path}", file.display());
+    // Every signature is written to a temporary file first, and they are
+    // moved into place together, so that a failure leaves no `.sig` behind.
+    let mut written: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let result = (|| {
+        for (file, path, bytes, sig) in &jobs {
+            let signature = key.sign(&toolchain::signed_message(path, bytes)).to_bytes();
+            let text = format!("{}\n", hex(&signature));
+            toolchain::verify(&[public], path, bytes, text.as_bytes())
+                .map_err(|e| e.to_string())?;
+            let mut temporary = sig.as_os_str().to_owned();
+            temporary.push(format!(".{}.tmp", std::process::id()));
+            let temporary = PathBuf::from(temporary);
+            fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temporary)
+                .and_then(|mut f| f.write_all(text.as_bytes()))
+                .map_err(|e| format!("cannot write `{}`: {e}", temporary.display()))?;
+            written.push((temporary, sig.clone()));
+            eprintln!("signed `{}` as {path}", file.display());
+        }
+        Ok(())
+    })();
+    if let Err(e) = result {
+        for (temporary, _) in &written {
+            let _ = fs::remove_file(temporary);
+        }
+        return Err(e);
+    }
+    for (temporary, sig) in &written {
+        fs::rename(temporary, sig).map_err(|e| format!("cannot write `{}`: {e}", sig.display()))?;
     }
     Ok(())
 }
@@ -474,6 +500,13 @@ fn channel(
     published: &Published,
 ) -> Result<(), String> {
     let serial = match previous {
+        None if Version::parse(folio::VERSION).is_ok_and(|v| v > FIRST_RELEASE) => {
+            return Err(format!(
+                "`--first` is for release {FIRST_RELEASE}; this checkout is {}, which comes \
+                 after it, so a channel.toml is published: pass it as `--previous`",
+                folio::VERSION
+            ));
+        }
         None => match published {
             Published::Nothing => 1,
             Published::Serial(serial) => {
@@ -516,9 +549,17 @@ fn channel(
                     ));
                 }
                 Published::Unknown(why) => {
-                    eprintln!("warning: cannot check the published channel.toml: {why}");
+                    return Err(format!(
+                        "cannot check that `{}` is the channel.toml published last, so the new \
+                         serial could be at or below the published one: {why}",
+                        path.display()
+                    ));
                 }
-                _ => {}
+                Published::Nothing => eprintln!(
+                    "warning: the channel's latest release has no channel.toml; publish the new \
+                     one there"
+                ),
+                Published::Serial(_) => {}
             }
             info.serial
                 .checked_add(1)
@@ -562,7 +603,7 @@ fn hex(bytes: &[u8]) -> String {
 
 fn unhex(text: &str) -> Option<Vec<u8>> {
     let text = text.trim();
-    if !text.is_ascii() || !text.len().is_multiple_of(2) {
+    if !text.bytes().all(|b| b.is_ascii_hexdigit()) || !text.len().is_multiple_of(2) {
         return None;
     }
     (0..text.len())

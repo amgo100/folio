@@ -114,9 +114,10 @@ scripts/release/build-macos.sh 0.1.0 ~/folio-release-0.1.0
 
 ### 4. Write `channel.toml` (Mac)
 
-`channel.sh` downloads the `channel.toml` that the channel publishes and
-refuses `--first` when there is one, or when it cannot tell, and a
-previous file older than the published one. For the first release:
+`channel.sh` downloads the `channel.toml` that the channel publishes, and
+writes nothing when it cannot. It refuses `--first` when the channel has a
+`channel.toml` or the checkout is a version after 0.1.0, and a previous
+file older than the published one. For the first release:
 
 ```bash
 scripts/release/channel.sh --first 0.1.0 ~/folio-release-0.1.0/channel.toml
