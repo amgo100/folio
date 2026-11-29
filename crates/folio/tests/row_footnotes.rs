@@ -146,8 +146,8 @@ fn the_notes_of_rows_with_many_lines_are_in_number_order() {
     let notes = notes(&pages);
     assert!(pages.pages.len() > 2, "{notes:?}");
     each_once_with_its_anchor(&pages, n - 1);
-    // A row taller than what is left of a page is divided by a page break,
-    // so each page sets the notes of the lines it holds, in number order.
+    // The rows break between pages wherever they must, so each page sets
+    // the notes of the lines it holds, in number order.
     for page in &notes {
         assert!(page.windows(2).all(|w| w[0] < w[1]), "{notes:?}");
     }
@@ -196,4 +196,7 @@ fn a_page_that_ends_before_a_later_part_of_the_row_keeps_its_notes() {
     let pages = pages(&world("grid { row-breakable: true; }\n", &text));
     assert!(pages.pages.len() > 1);
     each_once_with_its_anchor(&pages, 3);
+    let notes = notes(&pages);
+    assert_eq!(notes[0], vec![1, 3], "{notes:?}");
+    assert!(notes[1..].iter().any(|page| page.contains(&2)), "{notes:?}");
 }
