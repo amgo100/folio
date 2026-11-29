@@ -170,8 +170,8 @@ fn initial_values_and_text_properties_are_not_reported() {
 
 #[test]
 fn once_per_rule() {
-    // A selector list shares its declarations: one warning each.
-    // naming every subject it cannot apply to.
+    // A selector list shares its declarations: one warning each, naming
+    // every subject it cannot apply to.
     let messages = messages_of("strong, emph { background: #ffff00; }\n");
     assert_eq!(
         messages,
@@ -270,6 +270,16 @@ fn local_overrides() {
         messages[1].starts_with("`page-size` applies to pages only"),
         "{messages:#?}"
     );
+    // Repeated on many instances, it is reported once.
+    let messages = messages_in(
+        "A #styled(space-before: 1em)[one], #styled(space-before: 1em)[two].\n",
+        "",
+    );
+    assert_eq!(messages.len(), 1, "{messages:#?}");
+    // A scoped rule does not style pages.
+    let messages = messages_in("#rule page { page-size: A5; }\nText.\n", "");
+    assert_eq!(messages.len(), 1, "{messages:#?}");
+    assert!(messages[0].starts_with("a scoped rule in content does not style pages"));
     // A styled block takes block properties.
     let block = messages_in("#styled(space-before: 1em)[\n\nA block.\n\n]\n", "");
     assert!(block.is_empty(), "{block:#?}");

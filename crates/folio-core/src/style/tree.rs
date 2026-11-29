@@ -245,18 +245,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
     }
 
     let page = {
-        let view = NodeView {
-            subject: Subject {
-                name: NodeName::Page,
-                classes: EcoVec::new(),
-                label: None,
-                fields: EcoVec::new(),
-            },
-            pos: Position::default(),
-            prev: EcoVec::new(),
-            children: EcoVec::new(),
-        };
-        let key = MatchKey::new(db, build, view, None);
+        let key = MatchKey::new(db, build, super::rules::page_view(), None);
         let matched = match_node(db, key).clone();
         walker.compute(None, &matched, &EcoVec::new())
     };
@@ -797,6 +786,22 @@ impl<'a> Walker<'a> {
             return;
         }
         self.compiler.lint_rule(&compiled);
+        // A page is styled by the stylesheets' rules only (SPEC §5.4).
+        if let Some(rule) = compiled
+            .rules
+            .iter()
+            .chain(compiled.steps.iter().map(|s| &s.rule))
+            .find(|r| r.selector.subject().name == Some(NodeName::Page))
+        {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    rule.selector_span,
+                    "a scoped rule in content does not style pages, so this rule has no effect on them",
+                )
+                .with_hint("set page properties in a stylesheet's `page { .. }` rule"),
+            );
+        }
         for literal in literal_colours(rule) {
             diag::report(
                 self.db,

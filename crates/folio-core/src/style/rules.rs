@@ -299,6 +299,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
+        overrides_reported: RefCell::new(BTreeSet::new()),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -429,6 +430,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
+        overrides_reported: RefCell::new(BTreeSet::new()),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -519,6 +521,7 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
+        overrides_reported: RefCell::new(BTreeSet::new()),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -1010,6 +1013,10 @@ pub(super) struct Compiler<'a> {
     /// The elements whose `width` a declaration was reported at
     /// ([`Cascade::width_reported`]).
     pub(super) width_reported: RefCell<BTreeSet<QualifiedName>>,
+    /// The properties and elements whose own declarations were reported
+    /// as inapplicable ([`Self::lint_inapplicable_to`]): each pair once per
+    /// build, however many instances repeat it.
+    pub(super) overrides_reported: RefCell<BTreeSet<(QualifiedName, QualifiedName)>>,
 }
 
 impl<'a> Compiler<'a> {
@@ -1035,6 +1042,7 @@ impl<'a> Compiler<'a> {
             own: RefCell::new(None),
             reported: RefCell::new(cascade.reported.clone()),
             width_reported: RefCell::new(cascade.width_reported.clone()),
+            overrides_reported: RefCell::new(BTreeSet::new()),
         }
     }
 
@@ -1152,10 +1160,22 @@ impl<'a> Compiler<'a> {
             }
         }
         for why in merged {
-            if let Inapplicable::Width(names) = &why {
-                self.width_reported
-                    .borrow_mut()
-                    .extend(names.iter().cloned());
+            // A subject that is the element's name alone covers every
+            // instance: the text stage does not warn of them again. A
+            // narrower one (`figure.wide`) leaves it to warn of the rest.
+            if let Inapplicable::Width(_) = &why {
+                let mut reported = self.width_reported.borrow_mut();
+                for selector in selectors {
+                    if let Some((_, subject)) = selector.steps.last()
+                        && let Some(NodeName::Element(name)) = &subject.name
+                        && subject.classes.is_empty()
+                        && subject.label.is_none()
+                        && subject.attrs.is_empty()
+                        && subject.pseudos.is_empty()
+                    {
+                        reported.insert(name.clone());
+                    }
+                }
             }
             diag::report(self.db, why.diagnostic(property, all, span));
         }
@@ -1165,7 +1185,8 @@ impl<'a> Compiler<'a> {
     /// [`Self::lint_inapplicable`] for a declaration an element makes for
     /// itself, as an `override` field or a layout hint (SPEC §5.4): judged
     /// by the instance, whose kind evaluation chose. A page property on an
-    /// element and a block property on an inline instance are reported.
+    /// element and a block property on an inline instance are reported,
+    /// once per build, property and element. Whether it cannot apply.
     pub(super) fn lint_inapplicable_to(
         &self,
         property: &Property,
@@ -1186,7 +1207,13 @@ impl<'a> Compiler<'a> {
         if self.is_initial(property, Some(value), true) {
             return false;
         }
-        diag::report(self.db, why.diagnostic(property, true, span));
+        if self
+            .overrides_reported
+            .borrow_mut()
+            .insert((property.name.clone(), name.clone()))
+        {
+            diag::report(self.db, why.diagnostic(property, true, span));
+        }
         true
     }
 
@@ -1847,7 +1874,7 @@ fn plain_value(property: &Property, value: Option<&Declared>, content: bool) -> 
 
 /// The view of a page that rules are matched against (SPEC §7.1): no
 /// classes, label, fields, position, parent or children.
-fn page_view() -> NodeView {
+pub(super) fn page_view() -> NodeView {
     NodeView {
         subject: Subject {
             name: NodeName::Page,
