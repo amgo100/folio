@@ -620,7 +620,12 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let first = page.state == State::START && page.queue.is_empty();
     let height = page.master.body.size.height;
     let found = if run.get(0).is_some() {
-        break_page(&mut run, &mut notes, height, first)
+        let found = break_page(&mut run, &mut notes, height, first);
+        // The notes anchored after the break are the next page's; without
+        // them, the set is what the break's placement was made for, as the
+        // notes of a band may have been put before notes read earlier.
+        notes.keep_before(found.end);
+        found
     } else {
         // Only notes carried over are left: the page holds what fits of
         // them.
