@@ -374,7 +374,7 @@ pub fn rust_of_rules(rules: &[Rule], props: &Properties) -> String {
 }
 
 /// The Rust code of `component_rules.rs` for the default sheets of
-/// components, compiled: what [`precompiled`] finds them in.
+/// components, compiled: where `precompiled` finds them.
 pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> String {
     let mut out = String::new();
     out.push_str(
