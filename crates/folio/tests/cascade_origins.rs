@@ -362,6 +362,11 @@ fn hidden_content_may_override_with_a_token_of_another_variant() {
             format!("= Forces\n\n#in-variant(\"markscheme\")[{figure}]\n"),
             "",
         ),
+        // Inside an `#except-variant` of the exam.
+        (
+            format!("= Forces\n\n#except-variant(\"exam\")[{figure}]\n"),
+            "",
+        ),
     ] {
         let world = variant_world(&main, sheet, markscheme);
         assert_eq!(

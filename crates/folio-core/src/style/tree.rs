@@ -492,7 +492,7 @@ impl<'a> Walker<'a> {
             Child::Element(element) => self.inline(element, kept && !ruled_out),
             Child::Part(..) => Vec::new(),
         };
-        let base = local.clone();
+        let before_own = local.len();
         local.extend(own.iter().cloned());
         let mut style = self.compute(parent, &matched, &local);
         // An element the rules hide that shows itself again, by its own
@@ -502,7 +502,7 @@ impl<'a> Walker<'a> {
             && !self.displays_none(&style)
         {
             own = self.inline(element, true);
-            local = base;
+            local.truncate(before_own);
             local.extend(own.iter().cloned());
             style = self.compute(parent, &matched, &local);
         }
