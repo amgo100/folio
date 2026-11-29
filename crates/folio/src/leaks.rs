@@ -126,9 +126,10 @@ pub(crate) struct Hidden {
     /// The instances the variant shows whose fields shown other than as
     /// content (a formula's tree, a code block's text, an image) a
     /// placeholder, `hidden` or `answer-space` left out
-    /// ([`shown_field_names`]): their element is kept, as a space or a
+    /// ([`replaced_field_names`]): their element is kept, as a space or a
     /// placeholder, but nothing drawn from those fields may reach the
-    /// output (#564).
+    /// output (#564). A code block's glyphs name its own node, as a
+    /// placeholder's do, so only the text search finds them.
     emptied: HashSet<Location>,
     /// The text of what the variant does not show, in passages: each
     /// hidden element instance whole, and each run of hidden text in
@@ -136,6 +137,9 @@ pub(crate) struct Hidden {
     passages: Vec<(Span, EcoString)>,
     /// The text of what the variant shows.
     shown: String,
+    /// The nodes the variant shows: its elements and text nodes. The nodes
+    /// inside a formula are never among them.
+    shown_sources: HashSet<SourceRef>,
 }
 
 /// The hidden passages already noted, which another variant's tree may
@@ -165,6 +169,7 @@ impl Hidden {
         keep(shown, &mut kept, &mut text);
         let mut hidden = Hidden {
             shown: text,
+            shown_sources: kept.sources.clone(),
             ..Hidden::default()
         };
         let mut seen = HashSet::new();
@@ -226,12 +231,17 @@ impl Hidden {
         }
         // Fields that a placeholder, `hidden` or `answer-space` left out of
         // a shown element, such as a formula's.
+        let dropped = |field: &'static str| {
+            element.field(field).is_some() && !kept.fields.contains(&(element.location, field))
+        };
+        if element.location != Location::DETACHED
+            && replaced_field_names(element).iter().any(|&f| dropped(f))
+        {
+            self.emptied.insert(element.location);
+        }
         let mut removed = String::new();
         for &field in shown_field_names(element) {
-            if element.field(field).is_some() && !kept.fields.contains(&(element.location, field)) {
-                if element.location != Location::DETACHED {
-                    self.emptied.insert(element.location);
-                }
+            if dropped(field) {
                 shown_field(element.field(field), &mut removed);
             }
         }
@@ -346,7 +356,7 @@ impl Hidden {
 fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
     kept.locations.insert(element.location);
     kept.sources.insert(source_ref(element.span));
-    for &field in shown_field_names(element) {
+    for &field in replaced_field_names(element) {
         if element.field(field).is_some() {
             kept.fields.insert((element.location, field));
         }
@@ -418,6 +428,19 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
         "image" => &["alt"],
         "link" => &["dest"],
         _ => &[],
+    }
+}
+
+/// The fields a built-in element shows other than as content that Select
+/// leaves out with its content ([`shown_field_names`], and an image's file),
+/// by which an element kept as a space or a placeholder is emptied.
+fn replaced_field_names(element: &Element) -> &'static [&'static str] {
+    if element.name.namespace.is_some() {
+        return &[];
+    }
+    match element.name.name.as_str() {
+        "image" => &["path", "alt"],
+        _ => shown_field_names(element),
     }
 }
 
@@ -519,14 +542,17 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
     };
     // What is drawn from the fields of an instance that a space or a
     // placeholder emptied (#564): the glyphs in its box, or of its
-    // instance, that come from a node of the source other than the
-    // element's own, as a formula's do (a placeholder's text stands for
-    // the element), its images and its alternate description.
+    // instance, that come from a node the variant does not show, as a
+    // formula's do (a placeholder's text stands for the element, and a
+    // marker set in its box for the item it numbers, both shown), its
+    // images and its alternate description.
     let emptied = |location: Location| -> Option<Span> {
         (location != Location::DETACHED && hidden.emptied.contains(&location))
             .then(|| span(location.source))
     };
+    let shown = |source: SourceRef| hidden.shown_sources.contains(&source);
     let check = Check {
+        shown: &shown,
         instance: &instance,
         node: &node,
         emptied: &emptied,
@@ -555,6 +581,7 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
 /// What [`provenance`] asks of each item: whether an instance, a source
 /// node or an emptied instance is hidden, and where to report it.
 struct Check<'a> {
+    shown: &'a dyn Fn(SourceRef) -> bool,
     instance: &'a dyn Fn(Location) -> Option<Span>,
     node: &'a dyn Fn(SourceRef) -> Option<Span>,
     emptied: &'a dyn Fn(Location) -> Option<Span>,
@@ -569,6 +596,7 @@ fn fragment(
     found: &mut Found,
 ) {
     let Check {
+        shown,
         instance,
         node,
         emptied,
@@ -591,7 +619,7 @@ fn fragment(
                                 .map(|_| run.instance(i))
                                 .or(inside)?;
                             let source = glyph.source.0;
-                            (!source.is_detached() && source != of.source).then(|| span(of.source))
+                            (!source.is_detached() && !shown(source)).then(|| span(of.source))
                         });
                     if let Some(at) = at {
                         found.provenance(at, "the text of a page");
@@ -1057,6 +1085,45 @@ mod tests {
             Target::Pdf,
             Some(Name::new("exam").unwrap()),
         );
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
+    #[test]
+    fn an_image_whose_file_a_placeholder_left_out_is_emptied() {
+        // Without an `alt`, Select leaves out only its file. (An image is
+        // inline, so a space leaves it out whole.)
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "image { display: placeholder(\"[image]\"); }\n\
+                 @variant markscheme { image { display: auto; } }\n",
+            )
+            .unwrap();
+        world
+            .set_file(
+                "wave.svg",
+                b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\">\
+                  <rect width=\"20\" height=\"10\"/></svg>"
+                    .to_vec(),
+            )
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "Before.\n\n#figure[#image(\"wave.svg\")]\n\nAfter.\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let image = named(selected_root(db, exam).unwrap(), "image").unwrap();
+        assert!(hidden.emptied.contains(&image));
         assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
     }
 

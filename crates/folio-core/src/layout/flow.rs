@@ -1559,7 +1559,11 @@ impl Builder<'_> {
                 })),
                 // A space draws no formula: it shares its location with the
                 // display measured for it (#564).
-                None => match self.display(block, &boxed).filter(|_| space.is_none()) {
+                None => match space
+                    .is_none()
+                    .then(|| self.display(block, &boxed))
+                    .flatten()
+                {
                     Some(object) => Leaf::Box(Arc::new(object)),
                     // A block with nothing to set and a `min-height` is a
                     // box of that height, which a page break does not

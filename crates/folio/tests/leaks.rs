@@ -308,3 +308,15 @@ fn a_formula_left_out_is_not_drawn() {
         }
     }
 }
+
+#[test]
+fn a_placeholder_formula_with_a_marker_is_no_leak() {
+    // The marker of the item or question the formula starts is drawn in
+    // the formula's box, from the item's node, which the exam shows.
+    for main in ["+ $ x = 2 $\n+ Two.\n", "#question[\n  $ x = 2 $\n]\n"] {
+        let world = formulas("math { display: placeholder(\"[formula]\"); }", main);
+        let exam = drawn(&world, "exam");
+        assert!(exam.contains("[formula]"), "{main:?}: {exam}");
+        assert_eq!(leaks(&world, "exam"), [], "{main:?}: {exam}");
+    }
+}
