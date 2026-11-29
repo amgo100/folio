@@ -76,9 +76,10 @@ project is renamed before its first public release (SPEC §16.1).
   Fedora 40 or later. On an older system, build Folio from source
   (README.md).
 - **The binaries are not code-signed** for Windows or macOS, so each system
-  warns the first time you open one. The download is signed by the Folio
-  release key, which `folio toolchain install` checks, but the operating
-  system does not know that key. To open the binary the first time:
+  warns the first time you open one. Each binary has a signature by the
+  Folio release key beside it (`.sig`), which `folio toolchain install`
+  checks for the versions it installs, but the operating system does not
+  know that key. To open the binary the first time:
   - **Windows**: SmartScreen says "Windows protected your PC"; choose
     *More info*, then *Run anyway*.
   - **macOS**: after downloading, run

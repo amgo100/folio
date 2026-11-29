@@ -34,9 +34,8 @@ Check that it runs:
 folio --version
 ```
 
-The programs are signed by the Folio release key, which
-`folio toolchain install` checks, but not by Apple or Microsoft, so each
-system asks once before it runs one:
+The programs are not signed by Apple or Microsoft, so each system asks
+once before it runs one:
 
 - **macOS** stops a downloaded program that is not signed. Clear the
   download mark once, in Terminal, in the folder that holds `folio`:
