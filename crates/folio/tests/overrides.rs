@@ -555,3 +555,68 @@ fn a_panic_while_listing_is_an_internal_error() {
     armed.store(false, Ordering::SeqCst);
     assert_eq!(folio::overrides(&world, builds()).unwrap().len(), 1);
 }
+
+/// A project whose markscheme variant has an overlay stylesheet.
+fn overlay_world(main: &str, sheet: &str, overlay: &str) -> World {
+    const MANIFEST: &str = r#"
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+styles = ["styles/main.fsty"]
+
+[variants.exam]
+targets = ["pdf"]
+
+[variants.markscheme]
+targets = ["pdf"]
+styles = ["styles/markscheme.fsty"]
+"#;
+    let mut world = World::builder().build(MANIFEST, None).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("styles/main.fsty", sheet).unwrap();
+    world.set_source("styles/markscheme.fsty", overlay).unwrap();
+    world
+}
+
+#[test]
+fn a_variant_overlay_changes_the_token_a_styled_span_reads() {
+    // The §5.4 example: `tok.warn` resolves per build (D-341-2), so a
+    // variant overlay that redefines `$warn` recolours the span in that
+    // variant only, in both forms of overlay.
+    const BLUE: Color = Color::rgb(0x00, 0x00, 0xff);
+    let inline = "Please #styled(color: tok.warn, font-weight: 700)[read carefully] now.\n";
+    let block = "#styled(color: tok.warn)[First paragraph.\n\nSecond paragraph.]\n";
+    for main in [inline, block] {
+        let worlds = [
+            // An overlay stylesheet named for the variant in `folio.toml`.
+            overlay_world(main, "$warn: #d62728;\n", "$warn: #0000ff;\n"),
+            // An `@variant` block in the project stylesheet.
+            overlay_world(
+                main,
+                "$warn: #d62728;\n@variant markscheme { $warn: #0000ff; }\n",
+                "",
+            ),
+        ];
+        for world in &worlds {
+            for (variant, colour) in [("exam", RED), ("markscheme", BLUE)] {
+                let tree = styled(world, variant);
+                let spans = all(&tree, "styled");
+                assert_eq!(spans.len(), 1, "{variant}");
+                assert_eq!(
+                    get(&tree, spans[0], "color"),
+                    Value::Color(colour),
+                    "{variant}: {main:?}"
+                );
+                for paragraph in all(&tree, "paragraph") {
+                    let expected = if main == block { colour } else { Color::BLACK };
+                    assert_eq!(
+                        get(&tree, paragraph, "color"),
+                        Value::Color(expected),
+                        "{variant}: {main:?}"
+                    );
+                }
+            }
+        }
+    }
+}
