@@ -15,7 +15,9 @@ use super::base::Precompiled;
 use super::props::{
     Applies, PropId, Properties, Property, applies_to, by_group, confusable, not_implemented,
 };
-use super::selector::{AttrTest, Compound, Needs, NodeName, Pseudo, Selector, Specificity};
+use super::selector::{
+    AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity, Subject,
+};
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
 use crate::component::{ComponentHost, Reason};
@@ -141,6 +143,10 @@ pub struct Cascade {
     /// have reported: the styles stage reports each of the others once
     /// more at most, so each is reported once per build ([`by_group`]).
     pub(super) reported: BTreeSet<QualifiedName>,
+    /// The elements at whose `width` the stylesheets' declarations have
+    /// warned that it has no effect: the text stage does not warn of them
+    /// again.
+    pub(super) width_reported: BTreeSet<QualifiedName>,
 }
 
 /// What a subject compound requires most selectively.
@@ -167,42 +173,6 @@ impl IndexKey {
 }
 
 impl Cascade {
-    /// Whether the style stage warned at a declaration of `width` that it
-    /// has no effect on an element: one in a rule or `:step` rule of the
-    /// build whose subject names the element, judged as the lint judges it
-    /// (not the initial value, nor one that cannot be computed). The rules
-    /// of the base sheet and the components' default sheets are left out:
-    /// those compiled ahead of time are not linted in a build.
-    pub fn names_width(&self, element: &QualifiedName) -> bool {
-        let width = self.properties.builtin("width");
-        let property = self.properties.get(width);
-        self.rules
-            .iter()
-            .chain(self.step_rules.iter().map(|s| &s.rule))
-            .filter(|rule| {
-                !matches!(
-                    rule.priority.origin,
-                    Origin::Base | Origin::ComponentDefault
-                )
-            })
-            .any(|rule| {
-                rule.selector.steps.last().is_some_and(|(_, subject)| {
-                    matches!(&subject.name, Some(NodeName::Element(e)) if e == element)
-                }) && rule.declarations.iter().any(|decl| {
-                    let value = match &decl.value {
-                        DeclValue::Value(value) => Some(value),
-                        DeclValue::Template(_) => None,
-                    };
-                    decl.prop == width
-                        && match plain_value(property, value, false) {
-                            Plain::Value(value) => value != property.initial,
-                            Plain::Set => true,
-                            Plain::Unknown => false,
-                        }
-                })
-            })
-    }
-
     /// The rules that may match a node with a name, classes and label, by
     /// index, lowest priority first.
     pub fn candidates(
@@ -328,6 +298,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         applies: Cell::new(true),
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
+        width_reported: RefCell::new(BTreeSet::new()),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -419,6 +390,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     }
 
     let reported = cx.reported.take();
+    let width_reported = cx.width_reported.take();
     Cascade {
         properties,
         rules: rules.into_iter().collect(),
@@ -429,6 +401,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         parts,
         templates,
         reported,
+        width_reported,
     }
 }
 
@@ -455,6 +428,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         applies: Cell::new(true),
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
+        width_reported: RefCell::new(BTreeSet::new()),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -544,6 +518,7 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         applies: Cell::new(true),
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
+        width_reported: RefCell::new(BTreeSet::new()),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -1032,6 +1007,9 @@ pub(super) struct Compiler<'a> {
     /// The properties of groups no target reads that have been reported:
     /// each is reported once ([`by_group`]).
     pub(super) reported: RefCell<BTreeSet<QualifiedName>>,
+    /// The elements whose `width` a declaration was reported at
+    /// ([`Cascade::width_reported`]).
+    pub(super) width_reported: RefCell<BTreeSet<QualifiedName>>,
 }
 
 impl<'a> Compiler<'a> {
@@ -1056,6 +1034,7 @@ impl<'a> Compiler<'a> {
             applies: Cell::new(true),
             own: RefCell::new(None),
             reported: RefCell::new(cascade.reported.clone()),
+            width_reported: RefCell::new(cascade.width_reported.clone()),
         }
     }
 
@@ -1173,6 +1152,11 @@ impl<'a> Compiler<'a> {
             }
         }
         for why in merged {
+            if let Inapplicable::Width(names) = &why {
+                self.width_reported
+                    .borrow_mut()
+                    .extend(names.iter().cloned());
+            }
             diag::report(self.db, why.diagnostic(property, all, span));
         }
         all
@@ -1191,7 +1175,7 @@ impl<'a> Compiler<'a> {
     ) -> bool {
         let name = &element.name;
         let why = match applies_to(property) {
-            Applies::Pages => Inapplicable::OffPage,
+            Applies::Pages => Inapplicable::OffPage(vec![eco_format!("`{name}`")]),
             Applies::Blocks if element.kind == folio_component::ElementKind::Inline => {
                 Inapplicable::Inline(vec![name.clone()])
             }
@@ -1218,16 +1202,10 @@ impl<'a> Compiler<'a> {
             };
         }
         match applies {
-            // A page has no classes, label, fields, position, parent or
-            // siblings; a lone subject with none of these and no name is
-            // not judged.
-            Applies::Pages => (selector.steps.len() > 1
-                || subject.name.is_some()
-                || !subject.classes.is_empty()
-                || subject.label.is_some()
-                || !subject.attrs.is_empty()
-                || !subject.pseudos.is_empty())
-            .then_some(Inapplicable::OffPage),
+            // A selector that matches the page's view, as `[level!=1]`
+            // does, sets the page.
+            Applies::Pages => (!selector.matches(&[&page_view()]))
+                .then(|| Inapplicable::OffPage(vec![describe(subject)])),
             Applies::Blocks => match &subject.name {
                 Some(NodeName::Element(element)) if self.always_inline(element) => {
                     Some(Inapplicable::Inline(vec![element.clone()]))
@@ -1867,10 +1845,39 @@ fn plain_value(property: &Property, value: Option<&Declared>, content: bool) -> 
     }
 }
 
+/// The view of a page that rules are matched against (SPEC §7.1): no
+/// classes, label, fields, position, parent or children.
+fn page_view() -> NodeView {
+    NodeView {
+        subject: Subject {
+            name: NodeName::Page,
+            classes: EcoVec::new(),
+            label: None,
+            fields: EcoVec::new(),
+        },
+        pos: Position::default(),
+        prev: EcoVec::new(),
+        children: EcoVec::new(),
+    }
+}
+
+/// A subject compound written out for a warning: its element's name, its
+/// first class or its label, in code.
+fn describe(subject: &Compound) -> EcoString {
+    match (&subject.name, subject.classes.first(), &subject.label) {
+        (Some(NodeName::Element(name)), ..) => eco_format!("`{name}`"),
+        (Some(NodeName::Part(name)), ..) => eco_format!("`{name}`"),
+        (_, Some(class), _) => eco_format!("`.{class}`"),
+        (_, None, Some(label)) => eco_format!("`#{{{label}}}`"),
+        _ => "this selector's subject".into(),
+    }
+}
+
 /// Why a declaration cannot apply where it stands (SPEC §5.2, §7.9).
 enum Inapplicable {
-    /// A page property on something other than a page.
-    OffPage,
+    /// A page property on something other than a page: what the selectors
+    /// name, written out.
+    OffPage(Vec<EcoString>),
     /// Another property on a page.
     OnPage,
     /// A block property on elements that are always inline.
@@ -1886,14 +1893,22 @@ impl Inapplicable {
 
     /// Adds the names of another reason of the same kind.
     fn merge(&mut self, other: Self) {
-        if let (Self::Inline(names), Self::Inline(more)) | (Self::Width(names), Self::Width(more)) =
-            (self, other)
-        {
-            for name in more {
-                if !names.contains(&name) {
-                    names.push(name);
+        match (self, other) {
+            (Self::Inline(names), Self::Inline(more)) | (Self::Width(names), Self::Width(more)) => {
+                for name in more {
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
                 }
             }
+            (Self::OffPage(names), Self::OffPage(more)) => {
+                for name in more {
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1902,15 +1917,23 @@ impl Inapplicable {
     /// no effect on.
     fn diagnostic(&self, property: &Property, all: bool, span: Span) -> Diagnostic {
         let name = &property.name;
-        let list = |names: &[QualifiedName]| {
+        let join = |names: &[EcoString]| {
             let mut out = EcoString::new();
             for (i, n) in names.iter().enumerate() {
                 if i > 0 {
                     out.push_str(if i + 1 == names.len() { " and " } else { ", " });
                 }
-                out.push_str(&eco_format!("`{n}`"));
+                out.push_str(n);
             }
             out
+        };
+        let list = |names: &[QualifiedName]| {
+            join(
+                &names
+                    .iter()
+                    .map(|n| eco_format!("`{n}`"))
+                    .collect::<Vec<_>>(),
+            )
         };
         let effect = |on: &str| {
             if all {
@@ -1920,12 +1943,9 @@ impl Inapplicable {
             }
         };
         match self {
-            Self::OffPage => Diagnostic::warning(
+            Self::OffPage(what) => Diagnostic::warning(
                 span,
-                eco_format!(
-                    "`{name}` applies to pages only, {}",
-                    effect("what the other selectors match")
-                ),
+                eco_format!("`{name}` applies to pages only, {}", effect(&join(what))),
             )
             .with_hint("set it in the `page { .. }` rule"),
             Self::OnPage => Diagnostic::warning(

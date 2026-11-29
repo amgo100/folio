@@ -80,6 +80,10 @@ fn page_properties_outside_a_page_rule() {
     let messages = messages_in(MAIN, ".wide { page-size: A3; }\n");
     assert_eq!(messages.len(), 1, "{messages:#?}");
     assert!(messages[0].starts_with("`page-size` applies to pages only"));
+    // A selector that matches a page sets it: a page has no fields, so a
+    // `!=` test holds for it.
+    let messages = messages_in(MAIN, "[level!=1] { page-size: A5; }\n");
+    assert!(messages.is_empty(), "{messages:#?}");
     // Nor can a subject with a parent or a pseudo-class.
     for sheet in [
         "doc > .wide { margin-top: 30mm; }\n",
@@ -188,10 +192,7 @@ fn once_per_rule() {
     let messages = messages_of("page, doc { page-size: A5; }\n");
     assert_eq!(
         messages,
-        [
-            "`page-size` applies to pages only, so it has no effect on what the other \
-             selectors match"
-        ]
+        ["`page-size` applies to pages only, so it has no effect on `doc`"]
     );
 }
 
@@ -209,6 +210,13 @@ fn width_in_a_selector_list() {
             "`width` is not implemented yet for `figure` and `paragraph`, \
              so this declaration has no effect"
         ]
+    );
+    // Nor is a scoped rule's in content.
+    let messages = messages_in("#rule paragraph { width: 50%; }\nSome text.\n", "");
+    assert_eq!(messages.len(), 1, "{messages:#?}");
+    assert!(
+        messages[0].ends_with("so this declaration has no effect"),
+        "{messages:#?}"
     );
     // A `:step` rule is linted, and not repeated at the element either.
     let messages = messages_of("figure:step(1) { width: 50%; }\n");

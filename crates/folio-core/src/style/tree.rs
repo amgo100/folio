@@ -9,7 +9,7 @@
 //! whose views it changes; every other node finds its match memoised, even
 //! though the document tree it belongs to is new (SPEC §5.1).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -48,6 +48,10 @@ pub struct Styled {
     /// variant and target, collected for step styling like those of the
     /// cascade ([`Cascade::step_rules`]).
     pub step_rules: EcoVec<StepRule>,
+    /// The elements at whose `width` a declaration in a stylesheet or a
+    /// scoped rule warned that it has no effect, which the text stage does
+    /// not warn of again (SPEC §5.2).
+    pub width_reported: BTreeSet<QualifiedName>,
 }
 
 /// A node of the document tree with its computed style.
@@ -262,6 +266,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         page,
         root,
         step_rules: walker.step_rules,
+        width_reported: compiler.width_reported.take(),
     })
 }
 
@@ -1428,11 +1433,7 @@ fn name_of(child: Child<'_>) -> NodeName {
 }
 
 /// What selectors see of a node itself, whose name is `name`.
-fn subject(
-    child: Child<'_>,
-    name: NodeName,
-    fields: &std::collections::BTreeSet<EcoString>,
-) -> Subject {
+fn subject(child: Child<'_>, name: NodeName, fields: &BTreeSet<EcoString>) -> Subject {
     let Child::Element(element) = child else {
         return Subject {
             name,
