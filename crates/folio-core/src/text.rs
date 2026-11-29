@@ -1719,10 +1719,7 @@ impl Collector<'_> {
         }
         // A number a script shows, in the format of its text's language
         // (SPEC §4.4, D-575-2).
-        if is_builtin(&element.name, "number")
-            && let Some(eval::Value::Str(literal)) = element.field("value")
-            && let Ok(number) = folio_math::Number::parse(literal)
-        {
+        if let Some(number) = eval::script_number(element) {
             let lang = self.settings(style, element.span).lang;
             let marker = style.value(
                 self.props,

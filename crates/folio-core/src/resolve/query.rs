@@ -333,10 +333,7 @@ impl Pieces {
                     reading,
                 });
             }
-        } else if builtin(child, "number")
-            && let Some(Value::Str(literal)) = child.field("value")
-            && let Ok(number) = folio_math::Number::parse(literal)
-        {
+        } else if let Some(number) = crate::eval::script_number(child) {
             // A number a script shows, in the list's format (D-575-2).
             self.text(&crate::locale::number_text(&number, &reader.number));
         } else if builtin(child, "raw")

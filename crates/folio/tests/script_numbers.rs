@@ -146,7 +146,7 @@ fn numbers_in_plain_text_and_code() {
     );
 }
 
-/// A number is no formula: it is a `number` element, which `math`
+/// A number is no formula: it is a `script-number` element, which `math`
 /// selectors and queries do not reach.
 #[test]
 fn numbers_are_no_formulas() {
@@ -167,7 +167,10 @@ fn numbers_are_no_formulas() {
     let mut out = Vec::new();
     names(&content, &mut out);
     assert!(!out.iter().any(|name| name == "math"), "{out:?}");
-    assert_eq!(out.iter().filter(|name| *name == "number").count(), 2);
+    assert_eq!(
+        out.iter().filter(|name| *name == "script-number").count(),
+        2
+    );
 }
 
 /// A reference's supplement writes a number in the language of the
@@ -219,4 +222,61 @@ fn numbers_in_an_outline_follow_the_language() {
             == 2,
         "{paragraphs:?}"
     );
+}
+
+/// A label after a number labels the construct around it, as after the
+/// digits it shows; content holding a number can stand in an equation.
+#[test]
+fn a_number_is_text_to_labels_and_equations() {
+    let mut world = World::new(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en\"\nstyles = [\"main.fsty\"]\n",
+    )
+    .unwrap();
+    world
+        .set_source("main.fsty", "heading { numbering: \"1\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#let n = 3\n= Question #n <q>\n\nSee @q. #let c = [#n]\n$x = #c$\n",
+        )
+        .unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let problems: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity >= Severity::Warning)
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(problems.is_empty(), "{problems:?}");
+    let paragraphs: Vec<String> = folio::text(&world, Target::Pdf, None)
+        .unwrap()
+        .unwrap()
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().replace('\u{a0}', " "))
+        .collect();
+    assert!(
+        paragraphs.iter().any(|p| p.starts_with("See Section 1.")),
+        "{paragraphs:?}"
+    );
+}
+
+/// A project may still declare an element named `number`.
+#[test]
+fn a_project_may_declare_a_number_element() {
+    let world = world(
+        "en",
+        "#element number() { kind: inline }\n#number[x] and #(2)\n",
+    );
+    assert_eq!(shown_runs("en", "#(2)").len(), 1);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
 }

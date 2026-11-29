@@ -283,10 +283,10 @@ impl<'a> Vm<'a> {
     }
 
     /// A value shown in markup: content as is, strings as text, `none` as
-    /// nothing, numbers in the language of their text, and anything else as its code representation, counted
-    /// against the memory limit. Text of the content that records no node,
-    /// such as a string joined to content with `+`, is the text of the
-    /// expression that shows it.
+    /// nothing, numbers in the language of their text, and anything else
+    /// as its code representation, counted against the memory limit. Text
+    /// of the content that records no node, such as a string joined to
+    /// content with `+`, is the text of the expression that shows it.
     pub(super) fn display(&mut self, value: Value, span: Span) -> EvalResult<Content> {
         Ok(match value {
             Value::None => Content::new(),
@@ -328,7 +328,7 @@ impl<'a> Vm<'a> {
         })
     }
 
-    /// A number shown in markup: a `number` element, which the text stage
+    /// A number shown in markup: a `script-number` element, which the text stage
     /// writes in the language of its text, in the text's own font, with
     /// the language's decimal marker, a true minus and the shorter of its
     /// plain and power-of-ten forms, a float rounded to 15 significant
@@ -360,12 +360,16 @@ impl<'a> Vm<'a> {
             }
             _ => unreachable!("only numbers are displayed as numbers"),
         };
+        let literal = eco_format!("{number}");
         let text = crate::locale::number_text(&number, &folio_math::NumberFormat::POINT);
+        // The literal and the text are what the number's representation
+        // was, which the memory limit counts (SPEC §4.4).
+        self.alloc((literal.len() + text.len()) as u64, span)?;
         let body = Content::node(Node::Text { text, span });
         self.builtin(
-            "number",
+            super::content::SCRIPT_NUMBER,
             [
-                ("value", Value::Str(eco_format!("{number}"))),
+                ("value", Value::Str(literal)),
                 ("body", Value::Content(body)),
             ],
             span,
@@ -2491,7 +2495,7 @@ fn last_element(content: &Content) -> Option<&super::content::Element> {
         .rev()
         .find(|node| !matches!(node, Node::Space(_)))?
     {
-        Node::Element(element) => Some(element),
+        Node::Element(element) if !super::content::is_script_number(element) => Some(element),
         _ => None,
     }
 }

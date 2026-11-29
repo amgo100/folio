@@ -98,7 +98,7 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         // format of the language of its text; its body is the number with
         // a decimal point, for the stages that read content as plain text.
         // Only evaluation makes it.
-        element("number", ElementKind::Inline, false)
+        element(crate::eval::SCRIPT_NUMBER, ElementKind::Inline, false)
             .fields([FieldDecl::required(name("value"), FieldType::Str)])
             .body(content(Inline))
             .build(),

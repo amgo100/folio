@@ -2161,11 +2161,7 @@ fn write_without_notes(
             }
             // A number a script shows, in the format of the reference's
             // language, as the text stage writes it (D-575-2).
-            Node::Element(element)
-                if is_builtin(&element.name, "number")
-                    && let Some(Value::Str(literal)) = element.field("value")
-                    && let Ok(number) = folio_math::Number::parse(literal) =>
-            {
+            Node::Element(element) if let Some(number) = crate::eval::script_number(element) => {
                 out.push_str(&locale::number_text(&number, format));
             }
             Node::Element(element) => {
