@@ -396,3 +396,26 @@ fn unknown_tokens_in_shown_content_are_reported() {
         );
     }
 }
+
+/// An element the rules hide but its own `display` shows again is kept,
+/// so its unknown token is reported; and a hidden cell of a grid whose
+/// rules test columns is quiet like any hidden element (#513).
+#[test]
+fn hidden_content_is_judged_by_what_the_build_keeps() {
+    let world = variant_world(
+        "= Forces\n\n#figure(override: (display: \"block\", space-before: tok.ms-gap))[A ball.]\n",
+        "figure { display: none; }\n",
+        "$ms-gap: 7pt;\n",
+    );
+    let exam = messages(&world, "exam");
+    assert!(exam.iter().any(|m| m.contains("`tok.ms-gap`")), "{exam:?}");
+    let world = variant_world(
+        "= Forces\n\n#grid(column-tracks: (auto, 1fr))[\n#cell[A] \
+         #cell(class: \"ms\", override: (color: tok.ms-ink))[B]\n]\n",
+        ".ms { display: none; }\n@variant markscheme { .ms { display: block; } }\n\
+         cell:nth-col(2) { font-weight: 700; }\n",
+        "$ms-ink: #d62728;\n",
+    );
+    assert_eq!(messages(&world, "exam"), Vec::<String>::new());
+    assert_eq!(messages(&world, "markscheme"), Vec::<String>::new());
+}

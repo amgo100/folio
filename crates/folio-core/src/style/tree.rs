@@ -473,25 +473,39 @@ impl<'a> Walker<'a> {
                 local.extend(rule.declarations.iter().cloned());
             }
         }
-        let own = match child {
-            Child::Element(element) => {
-                // Whether the build keeps the element, as far as can be
-                // told: its own `display` is the rules', before the
-                // declarations it makes for itself. Asked only of an
-                // element whose own declarations name tokens.
-                let applies = !self.dropped
-                    && self.kept(element)
-                    && (!names_tokens(element) || {
-                        let ruled = self.compute(parent, &matched, &local);
-                        !self.displays_none(&ruled)
-                    });
-                self.inline(element, applies)
+        // Whether the build keeps the element, as far as can be told: its
+        // own `display` is first the rules', before the declarations it
+        // makes for itself. Asked only of an element whose own
+        // declarations name tokens.
+        let kept = match child {
+            Child::Element(element) => !self.dropped && self.kept(element),
+            Child::Part(..) => true,
+        };
+        let ruled_out = match child {
+            Child::Element(element) if kept && names_tokens(element) => {
+                let ruled = self.compute(parent, &matched, &local);
+                self.displays_none(&ruled)
             }
+            _ => false,
+        };
+        let mut own = match child {
+            Child::Element(element) => self.inline(element, kept && !ruled_out),
             Child::Part(..) => Vec::new(),
         };
+        let base = local.clone();
         local.extend(own.iter().cloned());
-
-        let style = self.compute(parent, &matched, &local);
+        let mut style = self.compute(parent, &matched, &local);
+        // An element the rules hide that shows itself again, by its own
+        // `display`, is kept: its declarations are checked after all.
+        if let Child::Element(element) = child
+            && ruled_out
+            && !self.displays_none(&style)
+        {
+            own = self.inline(element, true);
+            local = base;
+            local.extend(own.iter().cloned());
+            style = self.compute(parent, &matched, &local);
+        }
         // What this node holds is dropped with it.
         let dropped_above = self.dropped;
         self.dropped = dropped_above
@@ -922,8 +936,9 @@ impl<'a> Walker<'a> {
         let view = self.view(children, i, Role::Subject, &self.cascade.needs);
         let key = MatchKey::new(self.db, self.build, view, context);
         let matched = match_node(self.db, key).clone();
-        let applies = !self.dropped && self.kept(element);
-        let own: EcoVec<Decl> = self.inline(element, applies).into_iter().collect();
+        // A probe: the element's own errors are reported where it is
+        // styled, if the build keeps it.
+        let own: EcoVec<Decl> = self.inline(element, false).into_iter().collect();
         let style = self.compute(Some(parent), &matched, &own);
         self.displays_none(&style)
     }
@@ -1307,9 +1322,6 @@ fn holds_colour(value: &Value) -> bool {
     }
 }
 
-/// Whether a value is a token reference or a list with one as an item. It
-/// looks one level deep only: values can share parts, and a walk of all of
-/// them could take exponential time.
 /// Whether any field of an element names a token: in its `override`, a
 /// hint or a field of `styled`. It may name one in another field too.
 fn names_tokens(element: &Element) -> bool {
@@ -1319,6 +1331,9 @@ fn names_tokens(element: &Element) -> bool {
     })
 }
 
+/// Whether a value is a token reference or a list with one as an item. It
+/// looks one level deep only: values can share parts, and a walk of all of
+/// them could take exponential time.
 fn holds_token(value: &Value) -> bool {
     match value {
         Value::Token(_) => true,
