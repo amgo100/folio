@@ -27,6 +27,15 @@ use crate::db::{Db, Project, component_host, missing_source, source_file};
 use crate::locate::{Frame, Origin, item_key};
 use crate::project::ProjectPath;
 
+/// How many steps evaluation takes between checks for cancellation: a
+/// check reads an atomic flag, and this many steps take well under a
+/// millisecond in an optimised build.
+const CANCEL_STEPS: u64 = 1024;
+
+/// How many bytes evaluation counts against the memory limit between
+/// checks for cancellation ([`Vm::alloc`]).
+const CANCEL_BYTES: u64 = 64 * 1024;
+
 /// How much stack must be left before an expression is evaluated: enough
 /// for the frames between two expressions, a call through its query
 /// included, in a debug build.
@@ -80,6 +89,9 @@ pub(crate) struct Vm<'a> {
     /// What this evaluation has cost so far, including the calls and
     /// imports it made.
     pub(crate) cost: Cost,
+    /// The iterations of library functions' loops over large values,
+    /// which count no steps, made so far ([`Vm::tick`]).
+    ticks: u64,
     flow: Option<Flow>,
     /// Whether markup turns a construct that fails into an error marker
     /// instead of failing (SPEC §12.2). It is set for a file's own markup
@@ -194,6 +206,7 @@ impl<'a> Vm<'a> {
             },
             limits: *project.limits(db),
             cost: Cost::default(),
+            ticks: 0,
             flow: None,
             recover: false,
             recovered: IndexSet::new(),
@@ -208,20 +221,41 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// Counts one step against the limit.
+    /// Counts one step against the limit, and stops evaluation every
+    /// [`CANCEL_STEPS`] steps if an edit has cancelled it (SPEC §2.3).
     pub(crate) fn step(&mut self, span: Span) -> EvalResult<()> {
         self.cost.steps += 1;
         if self.cost.steps > self.limits.steps {
             return Err(steps_exceeded(span, self.limits).into());
         }
+        if self.cost.steps.is_multiple_of(CANCEL_STEPS) {
+            self.db.unwind_if_revision_cancelled();
+        }
         Ok(())
     }
 
+    /// Counts one iteration of a library function's loop over a large
+    /// value, which counts no step, and stops evaluation every
+    /// [`CANCEL_STEPS`] of them if an edit has cancelled it.
+    pub(crate) fn tick(&mut self) {
+        self.ticks += 1;
+        if self.ticks.is_multiple_of(CANCEL_STEPS) {
+            self.db.unwind_if_revision_cancelled();
+        }
+    }
+
     /// Counts bytes against the memory limit, before they are allocated.
+    /// Every [`CANCEL_BYTES`] counted is also a moment to stop evaluation
+    /// if an edit has cancelled it, as copying them takes time that counts
+    /// no steps.
     pub(crate) fn alloc(&mut self, bytes: u64, span: Span) -> EvalResult<()> {
-        self.cost.bytes = self.cost.bytes.saturating_add(bytes);
+        let before = self.cost.bytes;
+        self.cost.bytes = before.saturating_add(bytes);
         if self.cost.bytes > self.limits.memory {
             return Err(memory_exceeded(span, self.limits).into());
+        }
+        if before / CANCEL_BYTES != self.cost.bytes / CANCEL_BYTES {
+            self.db.unwind_if_revision_cancelled();
         }
         Ok(())
     }
@@ -239,7 +273,9 @@ impl<'a> Vm<'a> {
         // The text is written into a buffer that doubles as it grows, so
         // writing it takes up to three times its length for a moment.
         let limit = usize::try_from(self.remaining() / 3).unwrap_or(usize::MAX);
-        let Ok(repr) = value.repr_within(limit) else {
+        let db = self.db;
+        let check = &mut || db.unwind_if_revision_cancelled();
+        let Ok(repr) = value.repr_within(limit, check) else {
             return Err(memory_exceeded(span, self.limits).into());
         };
         self.alloc(repr.len() as u64, span)?;

@@ -393,7 +393,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop(
         "font",
         list(Str),
-        Value::Array(EcoVec::from([Value::Str("New Computer Modern".into())])),
+        Value::Array(EcoVec::from([
+            Value::Str("New Computer Modern".into()),
+            Value::Str(crate::fonts::SYMBOL_FONT.into()),
+        ])),
         Layout,
     );
     prop("font-size", Length, pt(11.0), Layout);

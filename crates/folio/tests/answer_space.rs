@@ -729,3 +729,31 @@ fn shared_numbers_do_not_count_measured_content_twice() {
     let exam = measured_text(&world, "exam").join(" | ");
     assert!(exam.contains("See Figure 3."), "{exam}");
 }
+
+#[test]
+fn a_formula_left_out_keeps_its_height() {
+    // #564: answer space on a display formula is blank space as tall as
+    // the formula, which the mark scheme shows.
+    for display in ["answer-space", "hidden"] {
+        let world = world(
+            &format!("math {{ display: {display}; }}\n"),
+            "math { display: auto; }\n",
+            "Before.\n\n$ a = \"ZTOP\" + sum_(i=1)^n x_i^2 / 2 $\n\nAfter.\n",
+        );
+        let exam = pages(&world, "exam");
+        let markscheme = pages(&world, "markscheme");
+        assert!(shown(&markscheme).contains("ZTOP"));
+        assert!(
+            !shown(&exam).contains("ZTOP"),
+            "{display}: {}",
+            shown(&exam)
+        );
+        assert_same(
+            find(&exam, "After"),
+            find(&markscheme, "After"),
+            &format!("the paragraph after a formula with `{display}`"),
+        );
+        assert_eq!(exam.spaces.len(), 1, "{display}");
+        assert!(exam.spaces[0].height > Abs::pt(11.0), "{display}");
+    }
+}

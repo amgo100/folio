@@ -770,7 +770,13 @@ pub fn write_checked_with(
         });
     }
     let first = render(document, true, check);
-    let (bytes, pdf_ua) = match first.result {
+    let first_result = match first.result {
+        // An element where PDF does not allow it, which the validator
+        // does not check, fails PDF/UA-1 as the errors it finds do.
+        Ok(_) if !first.missing.misplaced.is_empty() => Err(KrillaError::Validation(Vec::new())),
+        other => other,
+    };
+    let (bytes, pdf_ua) = match first_result {
         Ok(bytes) => (bytes, true),
         Err(KrillaError::Validation(errors)) => {
             // A failure the check did not foresee: the document is written
@@ -802,9 +808,11 @@ pub fn write_checked_with(
     })
 }
 
-/// Why a document is not PDF/UA-1, from the validator's errors, each once.
-/// `missing` holds the sources of the headings without text and the
-/// figures without descriptions, which the validator does not name.
+/// Why a document is not PDF/UA-1, from the validator's errors, each once,
+/// and from what the tagger found. `missing` holds the sources of the
+/// headings without text and the figures without descriptions, which the
+/// validator does not name, and of the elements that stand where PDF does
+/// not allow them, which it does not check.
 fn reasons(
     errors: &[ValidationError],
     missing: &tags::Missing,
@@ -830,6 +838,14 @@ fn reasons(
             if !why.contains(&warning) {
                 why.push(warning);
             }
+        }
+    }
+    // krilla's validator does not check where elements stand: the tagger
+    // does.
+    for &source in &missing.misplaced {
+        let warning = misplaced_element(source);
+        if !why.contains(&warning) {
+            why.push(warning);
         }
     }
     why
@@ -1926,6 +1942,18 @@ fn untitled_heading(source: SourceRef) -> Warning {
         source,
         message: "the PDF does not claim PDF/UA-1, because this heading has no text".into(),
         hint: Some("write the heading's text, or remove the heading".into()),
+    }
+}
+
+/// The warning for an element that stands where PDF does not allow it,
+/// such as a paragraph in a table's row, which PDF/UA-1 does not allow.
+fn misplaced_element(source: SourceRef) -> Warning {
+    Warning {
+        source,
+        message: "the PDF does not claim PDF/UA-1, because Folio cannot tag this content where \
+                  PDF/UA-1 allows it"
+            .into(),
+        hint: Some("the PDF is still tagged, as fully as Folio can tag it".into()),
     }
 }
 

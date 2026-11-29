@@ -33,6 +33,34 @@ A schedule is up to the machine that runs it, for example a `cron` entry
 that runs `scripts/fuzz.sh 600` and `scripts/bench.sh --wall` and mails
 failures.
 
+### Timing tests under load
+
+A few tests time what they check on the wall clock: `cargo test -p folio
+--test cancellation` (an edit stops a long query within milliseconds) and
+the save tests of `cargo test -p folio-preview --test preview` (a file saved
+in place is held until its writer closes it). They must pass when the
+machine is loaded, as when several workers share it during
+`scripts/check.sh`. The cancellation test lands each edit in a stage's own
+work, in a world brought through the stages before it, and gives each stage
+several attempts, one of which must stop in time, so that a thread the
+scheduler leaves waiting does not fail it. After changing one of them, or
+what it times, run it 20 times in a row with every core kept busy:
+
+```bash
+cargo test -p folio --test cancellation --no-run
+for i in $(seq $((2 * $(nproc)))); do yes > /dev/null & done
+for i in $(seq 20); do
+  cargo test -p folio --test cancellation || break
+  cargo test -p folio-preview --test preview saves_ || break
+done
+kill $(jobs -p)
+```
+
+`stress --cpu $((2 * $(nproc)))` or `stress-ng` gives the same load where
+installed. The release build of the cancellation test (`cargo test --release
+-p folio --test cancellation`) holds every compilation stage to 10 ms; that
+bound is for a quiet machine.
+
 ## Golden files
 
 Expected output lives in files and is compared exactly, except page
@@ -120,26 +148,35 @@ The command line names a project's outputs after its entry file
 
 ## The acceptance exam
 
-`tests/corpus/acceptance` is the acceptance exam of SPEC §15: a four-page
-A-level physics paper on mechanics, electricity and waves, written as a
-teacher would write it, that the M1 exit criteria are judged on. It uses
-inline and display maths with numbered, labelled equations and one
-`$:tex …$` equation; quantities, units and numbers (`#qty`, with an
-uncertainty and an angle) and a semantic vector; numbered questions
-(headings) with parts (nested enumerations); references to equations,
-figures and questions, with a supplement, and page references to a later
-and an earlier page; footnotes on three pages; a bulleted list with a
-marker; and two numbered figures: a force diagram with arrowheads as SVG
-(`assets/sledge.svg`, its letters drawn as strokes, since Folio does not
-set text in SVG yet) and an oscilloscope trace as PNG (`assets/trace.png`,
-generated: a sine of period 4 and amplitude 2.5 divisions on a 10 × 8
-grid). Its mark scheme comes with the exam component (M2).
+`tests/corpus/acceptance` is the acceptance exam of SPEC §15: an A-level
+physics paper on mechanics, electricity and waves, written as a teacher
+would write it, that the M1 and M2 exit criteria are judged on. It is
+written with the exam component (SPEC §13.1) and builds two variants in
+one numbering group: `exam`, the question paper of eight pages with ruled
+answer space, and `markscheme`, its mark scheme of seven pages with each
+answer in a box, its mark codes and notes for the marker. Seven questions
+(`#question(marks: n)`, each with its total line) hold parts and sub-parts
+(`#part(marks: n)`), each part an `#answer(lines: n)` with `#mark` codes
+and, in places, a `#markscheme-note`; the paper's total comes from
+`#exam.total-marks()`. It uses inline and display maths, a display inside
+a question and numbered, labelled equations in the data section (one of
+them `$:tex …$`); quantities, units and numbers (`#qty`, with an
+uncertainty and an angle) and a semantic vector; references to equations,
+figures and questions, and page references to a later and an earlier
+page; footnotes outside the questions and in a question, a part and an
+answer; a bulleted list with a marker; a table (`#grid`) inside a
+question; and two numbered figures inside questions: a force diagram
+with arrowheads as SVG (`assets/sledge.svg`, its letters drawn as
+strokes, as it was made before Folio set the text of SVG images in the
+project's fonts) and an oscilloscope trace as PNG (`assets/trace.png`, generated: a sine of
+period 4 and amplitude 2.5 divisions on a 10 × 8 grid).
 
 It is checked as every corpus document is (layout dumps and page images,
-PDF/UA-1, determinism, the command line), and its golden page images
-were reviewed by hand once; a change to them is reviewed as a change to
-what a teacher sees. The M1 exit check of `scripts/bench.sh --wall`
-(`watch-edit`) previews it.
+PDF/UA-1, determinism, the command line), and by `folio check --leaks`
+(`crates/folio-cli/tests/leaks.rs`); its golden page images are reviewed
+by hand, and a change to them is reviewed as a change to what a teacher
+sees. The M1 exit check of `scripts/bench.sh --wall` (`watch-edit`)
+previews its `exam` variant.
 
 Project names in the corpus have no hyphen: the command-line test reads
 the project from a digest's file name up to the first `-` or `.`.
@@ -249,9 +286,9 @@ the limits of SPEC §14.1 and §15:
   percentile: the M0 exit check (gated: 200 ms); the M1 exit check
   (`watch-edit`, gated: 80 ms), which serves the acceptance exam
   (below) with `folio watch`'s preview (`folio-preview`), watching a
-  temporary copy on disk, writes an edit of a quantity on its second page
-  to it and times until a websocket client has the display lists of the
-  pages the edit changed; the same edit timed to the completed canvas
+  temporary copy on disk, writes an edit of a quantity on the third page
+  of its question paper to it and times until a websocket client has the
+  display lists of the pages the edit changed; the same edit timed to the completed canvas
   (`watch-paint`, gated: 80 ms), until the viewer in Chromium, driven by
   `crates/folio-preview/tests/paint.cjs`, shows the edited page with every
   glyph drawn (some, at worst, from another quarter-pixel offset until the
