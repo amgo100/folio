@@ -374,3 +374,18 @@ fn a_note_repeating_a_template_is_no_leak() {
     let exam = leaks(&world, "exam");
     assert_eq!(exam, [], "{exam:?}");
 }
+
+#[test]
+fn an_answer_restating_a_reference_to_a_part_is_no_leak() {
+    // A part's reference is set as "Part a"; the answer writes it out,
+    // and the stem's own words around it.
+    let world = generated(
+        "#question[\n  #part(marks: 1)[State the law.\n    \
+         #answer(lines: 2)[Energy is conserved in every process.]] <p:law>\n]\n\n\
+         #question(marks: 2)[Explain your answer to @p:law in terms of energy.\n  \
+         #answer(lines: 3)[The answer to Part a in terms of energy is that it is conserved.]]\n",
+    );
+    let exam = drawn(&world, "exam");
+    assert!(exam.contains("Part\u{a0}a"), "{exam}");
+    assert_eq!(leaks(&world, "exam"), []);
+}

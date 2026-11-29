@@ -645,16 +645,30 @@ fn fragment(
     let inside = emptied(fragment.location())
         .map(|_| fragment.location())
         .or(inside);
-    for (_, item) in &fragment.items {
+    // The baseline of the last run: the runs of one line, split by style
+    // or font, join without a space, as a word may run across them.
+    let mut baseline = None;
+    for (at, item) in &fragment.items {
         match item {
             FragmentItem::Group(inner) => self::fragment(inner, check, inside, found),
             FragmentItem::Text(run) => {
-                found.drawn.push(' ');
+                if baseline != Some(at.y) {
+                    found.drawn.push(' ');
+                }
+                baseline = Some(at.y);
+                let mut cluster: Option<&Range<u32>> = None;
                 for (i, glyph) in run.glyphs.iter().enumerate() {
-                    let text = run
-                        .text
-                        .get(glyph.range.start as usize..glyph.range.end as usize)
-                        .unwrap_or_default();
+                    // The glyphs of one cluster share its text, which counts
+                    // once, as the PDF's text does.
+                    let repeated = cluster == Some(&glyph.range);
+                    cluster = Some(&glyph.range);
+                    let text = if repeated {
+                        ""
+                    } else {
+                        run.text
+                            .get(glyph.range.start as usize..glyph.range.end as usize)
+                            .unwrap_or_default()
+                    };
                     let at = instance(run.instance(i))
                         .or_else(|| node(glyph.source.0))
                         .or_else(|| {
@@ -731,9 +745,10 @@ fn tag(tag: &Tag, check: &Check<'_>, found: &mut Found) {
 /// or a page break, stands between: no run of shown text crosses it.
 const GAP: char = '\u{0}';
 
-/// The parts of the texts of a shown text node that the bytes a glyph
-/// names hold, compared as [`fold`] gives them, by node and bytes: worked
-/// out once for each, as the glyphs of a loop's instances name the same.
+/// The parts of the texts of a shown text node with several texts (a
+/// loop's) that the bytes a glyph names hold, compared as [`fold`] gives
+/// them, by node and bytes: worked out once for each, as the glyphs of the
+/// loop's instances name the same.
 type Parts = HashMap<(SourceRef, Range<u32>), HashSet<String>>;
 
 /// The text a glyph draws that the variant shows, which the text search
@@ -746,17 +761,19 @@ type Parts = HashMap<(SourceRef, Range<u32>), HashSet<String>>;
 /// - for a glyph from another node the variant shows, such as the element
 ///   of a reference, a list item's marker or a template's words, its text,
 ///   which the variant generates;
-/// - for any other glyph, none, unless it draws no letter or digit (a
-///   space, a mark), which stands as a space.
+/// - for any other glyph, none, unless it draws no letter or digit: a
+///   space stands as a space, and a mark as nothing.
 fn shows(
     hidden: &Hidden,
     parts: &mut Parts,
     glyph: &folio_component::Glyph,
     text: &str,
 ) -> Option<EcoString> {
-    // A space or a mark holds no letter or digit of anything hidden.
+    // A space or a mark holds no letter or digit of anything hidden: a
+    // space parts words, and a mark, as in `1(a)` or `Newton's`, does not.
     if fold(text).is_empty() {
-        return Some(" ".into());
+        let space = !text.is_empty() && text.chars().all(char::is_whitespace);
+        return Some(if space { " " } else { "" }.into());
     }
     let (source, range) = &glyph.source;
     if source.is_detached() {
@@ -765,21 +782,30 @@ fn shows(
     let Some(texts) = hidden.shown_texts.get(source) else {
         return hidden.shown_sources.contains(source).then(|| text.into());
     };
-    let parts = parts.entry((*source, range.clone())).or_insert_with(|| {
-        texts
-            .iter()
-            .map(|t| {
-                // A range past the node's text stands for the whole node.
-                fold(t.get(range.start as usize..range.end as usize).unwrap_or(t))
-            })
-            .collect()
-    });
+    // The part of each text that the glyph names.
+    let part = |t: &EcoString| {
+        // A range past the node's text stands for the whole node.
+        fold(t.get(range.start as usize..range.end as usize).unwrap_or(t))
+    };
     let drawn = fold(text);
+    // Most nodes have one text: compared directly, with nothing kept.
+    if texts.len() == 1 {
+        let part = texts.iter().next().map(part).unwrap_or_default();
+        return if drawn == part {
+            Some(text.into())
+        } else {
+            // A glyph that runs across two nodes, as a ligature, names the
+            // part of the first; the rest is the next node's, which may be
+            // hidden.
+            (!part.is_empty() && drawn.starts_with(&part)).then(|| part.into())
+        };
+    }
+    let parts = parts
+        .entry((*source, range.clone()))
+        .or_insert_with(|| texts.iter().map(part).collect());
     if parts.contains(&drawn) {
         return Some(text.into());
     }
-    // A glyph that runs across two nodes, as a ligature, names the part of
-    // the first; the rest is the next node's, which may be hidden.
     let mut first: Vec<&String> = parts
         .iter()
         .filter(|p| !p.is_empty() && drawn.starts_with(p.as_str()))
@@ -1183,7 +1209,8 @@ mod tests {
         // A ligature into the next node keeps only this node's part.
         assert_eq!(shows(text, 3..4, "dx").as_deref(), Some("d"));
         // A hyphen a break inserts.
-        assert_eq!(shows(text, 4..4, "-").as_deref(), Some(" "));
+        assert_eq!(shows(text, 4..4, "-").as_deref(), Some(""));
+        assert_eq!(shows(text, 4..5, " ").as_deref(), Some(" "));
         // Generated text of a shown element, and none of a node the
         // variant does not show or of no node.
         assert_eq!(
