@@ -136,18 +136,22 @@ fn install(args: &InstallArgs) -> ExitCode {
                 ],
             )
         }
-        Err(e @ InstallError::NoBinary { .. }) => fail(
-            e.to_string(),
-            &[
-                concat!(
-                    "check the version; if it was released for other platforms, build it from \
-                     source: ",
-                    env!("CARGO_PKG_REPOSITORY"),
-                    "#build-from-source"
-                ),
-                "or pass `--compiler current` to build, check or format with this Folio instead",
-            ],
-        ),
+        Err(e @ InstallError::NoBinary { .. }) => {
+            let source = format!(
+                "check the version; if it was released for other platforms, build it from \
+                 source at its tag `v{version}`: {}#build-from-source",
+                env!("CARGO_PKG_REPOSITORY")
+            );
+            let mut hints = vec![source.as_str()];
+            // Only a version the project pins can be built around this way.
+            if args.version.is_none() {
+                hints.push(
+                    "or pass `--compiler current` to build, check or format the project with \
+                     this Folio instead",
+                );
+            }
+            fail(e.to_string(), &hints)
+        }
         Err(e) => fail(e.to_string(), &[]),
     }
 }

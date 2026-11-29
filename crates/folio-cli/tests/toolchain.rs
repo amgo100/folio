@@ -88,17 +88,34 @@ impl FakeChannel {
     }
 }
 
-/// Reads `file://` URLs without `curl`, and reports a missing file as
-/// `curl` reports an HTTP 404.
+/// Reads `file://` URLs without `curl`.
 struct Local;
 
 impl Fetch for Local {
     fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
         let path = url.strip_prefix("file://").ok_or("not a file URL")?;
-        fs::read(path).map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => "(22) The requested URL returned error: 404".into(),
-            _ => e.to_string(),
-        })
+        fs::read(path).map_err(|e| e.to_string())
+    }
+}
+
+/// Serves a fake channel's directory at an HTTPS URL, and answers a
+/// missing file with an HTTP status as `curl` reports it (GitHub answers
+/// 404).
+struct Https<'a>(&'a FakeChannel, u16);
+
+impl Https<'_> {
+    const URL: &'static str = "https://releases.folio.test";
+
+    fn channel(&self) -> Channel {
+        Channel::new(Self::URL, &[key().verifying_key().to_bytes()]).unwrap()
+    }
+}
+
+impl Fetch for Https<'_> {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
+        let path = url.strip_prefix(Self::URL).ok_or("not the channel")?;
+        fs::read(format!("{}{path}", self.0.dir.path().display()))
+            .map_err(|_| format!("(22) The requested URL returned error: {}", self.1))
     }
 }
 
@@ -433,15 +450,35 @@ fn a_release_without_this_platform_has_no_binary() {
         &toolchains,
     ));
 
-    // A binary whose signature is missing is still a failed download.
+    // So it is when GitHub answers 404 for the binary.
+    let https = Https(&channel, 404);
+    no_binary(toolchain::install(
+        &version,
+        &https.channel(),
+        &https,
+        &toolchains,
+    ));
+
+    // Another answer is a failed download.
+    let https = Https(&channel, 500);
+    assert!(matches!(
+        toolchain::install(&version, &https.channel(), &https, &toolchains),
+        Err(InstallError::Download { .. })
+    ));
+
+    // A binary whose signature is missing is still a failed download, which
+    // keeps the channel file verified before it.
     let path = Channel::binary_path(&version);
     let file = channel.dir.path().join(&path);
     fs::create_dir_all(file.parent().unwrap()).unwrap();
     fs::write(&file, FAKE_COMPILER).unwrap();
+    channel.publish(2, "0.0.0");
     match install(&channel, "77.0.0", &toolchains) {
         Err(InstallError::Download { url, .. }) => assert!(url.ends_with(".sig"), "{url}"),
         other => panic!("{other:?}"),
     }
+    let keys = [key().verifying_key()];
+    assert_eq!(toolchains.channel_info(&keys).unwrap().serial, 2);
 
     // Without a channel file that verifies, nothing says the release lacks
     // this platform: a missing binary is not reached.
