@@ -254,12 +254,14 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> Outcome {
         match started_rx.recv_timeout(Duration::from_millis(100)) {
             Ok(started) => break started,
             Err(mpsc::RecvTimeoutError::Timeout) if !worker.is_finished() => {}
-            // Sent between the timeout and the check of the worker.
-            Err(_) if let Ok(started) = started_rx.try_recv() => break started,
-            // Its panic, or a run that never started `query`.
-            Err(_) => match worker.join() {
-                Err(panic) => std::panic::resume_unwind(panic),
-                Ok(_) => panic!("`{}` ran without starting `{name}`", stage.name),
+            Err(_) => match started_rx.try_recv() {
+                // Sent between the timeout and the check of the worker.
+                Ok(started) => break started,
+                // Its panic, or a run that never started `query`.
+                Err(_) => match worker.join() {
+                    Err(panic) => std::panic::resume_unwind(panic),
+                    Ok(_) => panic!("`{}` ran without starting `{name}`", stage.name),
+                },
             },
         }
     };
@@ -302,21 +304,30 @@ fn an_edit_stops_a_long_query_within_milliseconds() {
                 "{}: took {took:?}, an edit after {delay:?}: {outcome:?}",
                 stage.name
             );
+            // The stage ran faster than when it was timed, and was over
+            // before the edit or as it came: the next edit comes sooner.
+            // Each run stops after its stage, so an edit never lands in a
+            // later one. A stage that runs on regardless of an edit that
+            // comes in time makes it wait past the bound.
+            let missed = match outcome {
+                Outcome::Missed => true,
+                Outcome::Waited(waited, cancelled) => !cancelled && waited < bound,
+            };
+            if missed {
+                misses += 1;
+                assert!(
+                    misses <= MISSES,
+                    "`{}` was never cancelled: it was over before each edit, or ran to its \
+                     end after it, the last edit {delay:?} after its start",
+                    stage.name
+                );
+                delay /= 2;
+                continue;
+            }
             match outcome {
-                // The stage ran faster than when it was timed: the next
-                // edit comes sooner. Each run stops after its stage, so an
-                // edit never lands in a later one.
-                Outcome::Missed => {
-                    misses += 1;
-                    assert!(
-                        misses <= MISSES,
-                        "`{}` was over before every edit, the last {delay:?} after its start",
-                        stage.name
-                    );
-                    delay /= 2;
-                }
                 Outcome::Waited(waited, true) if waited < bound => break,
                 Outcome::Waited(waited, cancelled) => waits.push((waited, cancelled)),
+                Outcome::Missed => unreachable!(),
             }
         }
         assert!(
