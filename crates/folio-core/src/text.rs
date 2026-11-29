@@ -187,6 +187,58 @@ pub struct MathSettings {
     pub number: folio_math::NumberFormat,
 }
 
+/// What a formula is set with, from the computed style of its element.
+/// `vector` is the style of its part `vector`, where its formula has
+/// vectors, and `lang` the language of its text.
+pub(crate) fn math_settings(
+    style: &ComputedStyle,
+    vector: Option<&ComputedStyle>,
+    lang: &Lang,
+    props: &Properties,
+) -> MathSettings {
+    use folio_component::{Abs, Color, Paint};
+    use folio_math::layout::VectorStyle;
+
+    fn value<'a>(style: &'a ComputedStyle, props: &'a Properties, name: &str) -> Option<&'a Value> {
+        style.value(props, crate::style::builtin(props, name))
+    }
+    fn length(style: &ComputedStyle, props: &Properties, name: &str) -> Abs {
+        match value(style, props, name) {
+            Some(Value::Length(abs)) => *abs,
+            _ => Abs::zero(),
+        }
+    }
+    let value = |style: &'_ ComputedStyle, name: &str| value(style, props, name).cloned();
+    let fill = match value(style, "color") {
+        Some(Value::Color(color)) => Paint::Solid(color),
+        _ => Paint::Solid(Color::BLACK),
+    };
+    let families = match value(style, "math-font") {
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|v| match v {
+                Value::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::Str(s)) => EcoVec::from([s]),
+        _ => EcoVec::new(),
+    };
+    let vector = match vector.and_then(|v| value(v, "math-style")) {
+        Some(Value::Keyword(k)) if k.as_str() == "bold-italic" => VectorStyle::BoldItalic,
+        Some(Value::Keyword(k)) if k.as_str() == "arrow" => VectorStyle::Arrow,
+        _ => VectorStyle::BoldUpright,
+    };
+    MathSettings {
+        size: length(style, props, "font-size"),
+        fill,
+        leading: length(style, props, "leading"),
+        families,
+        vector,
+        number: crate::locale::number_format(lang, value(style, "decimal-marker").as_ref()),
+    }
+}
+
 /// The part of an inline formula an object character stands for.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct MathChunk {
@@ -1279,21 +1331,7 @@ impl Collector<'_> {
             // An outline or figure list (SPEC §4.5): a paragraph for each
             // entry Resolve listed, in the list's style.
             if is_builtin(&element.name, "outline") || is_builtin(&element.name, "list-of") {
-                if let Some(crate::resolve::QueryResult::List(entries)) =
-                    self.resolution.query(element.location).map(|q| &q.result)
-                {
-                    for entry in entries {
-                        let mut builder = self.builder();
-                        builder.push_part(
-                            &entry.text(),
-                            &node.style,
-                            element.span,
-                            TextSource::WHOLE,
-                            false,
-                        );
-                        self.finish(builder, &node.style, element);
-                    }
-                }
+                self.entries(element, node);
                 return;
             }
             // A bibliography (SPEC §4.5): a paragraph for each entry the
@@ -1733,6 +1771,53 @@ impl Collector<'_> {
         out.object(style, element, node.location);
     }
 
+    /// The entries of an outline or figure list (SPEC §4.5), each a
+    /// paragraph in the list's style: its marker, its title and its page.
+    /// A formula in a title is laid out by math layout as inline formulas
+    /// are, an object for each of its chunks, in the list's style (rules
+    /// that select the `math` element where it stands do not reach it),
+    /// and belongs to the list, as it is set there; its objects name the
+    /// formula's source.
+    fn entries(&mut self, element: &Element, node: &StyledNode) {
+        let Some(crate::resolve::QueryResult::List(entries)) = self
+            .resolution
+            .query(element.location)
+            .map(|q| q.result.clone())
+        else {
+            return;
+        };
+        let style = &node.style;
+        for entry in &entries {
+            let mut builder = self.builder();
+            let part = |builder: &mut Builder, text: &str| {
+                builder.push_part(text, style, element.span, TextSource::WHOLE, false);
+            };
+            part(&mut builder, entry.marker.as_deref().unwrap_or(""));
+            for piece in &entry.title {
+                match piece {
+                    crate::resolve::TitlePiece::Text(text) => part(&mut builder, text),
+                    crate::resolve::TitlePiece::Formula { math, .. } => {
+                        if let Some(formula) = self.formula(math, node, false) {
+                            let chunks =
+                                folio_math::layout::inline_chunks(&self.maths[formula].formula);
+                            for chunk in 0..chunks {
+                                builder.object_with(
+                                    style,
+                                    math,
+                                    node.location,
+                                    Some(MathChunk { formula, chunk }),
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            part(&mut builder, &eco_format!(", {}", entry.page));
+            self.finish(builder, style, element);
+        }
+    }
+
     /// The image of an `image` element, read, with the `width` and `alt`
     /// it asks for; `None`, with an error at the element, for a file that
     /// is not an image Folio reads. Evaluation checked that the file
@@ -1761,7 +1846,7 @@ impl Collector<'_> {
             loaded: loaded.clone(),
             width: node
                 .style
-                .value(self.props, crate::layout::builtin(self.props, "width"))
+                .value(self.props, crate::style::builtin(self.props, "width"))
                 .cloned()
                 .unwrap_or(Value::Auto),
             alt: match element.field("alt") {
@@ -1781,7 +1866,7 @@ impl Collector<'_> {
             return None;
         };
         let lang = self.settings(&node.style, element.span).lang;
-        let settings = crate::layout::math_settings(
+        let settings = math_settings(
             &node.style,
             node.vector_style().map(|v| &v.style),
             &lang,
@@ -1817,7 +1902,7 @@ impl Collector<'_> {
     /// style stage cannot tell, as it reports a declaration without knowing
     /// which elements it applies to.
     fn check_width(&mut self, element: &Element, style: &ComputedStyle) {
-        let width = style.value(self.props, crate::layout::builtin(self.props, "width"));
+        let width = style.value(self.props, crate::style::builtin(self.props, "width"));
         if width.is_none_or(|w| *w == Value::Auto) {
             return;
         }
@@ -1962,7 +2047,7 @@ impl Collector<'_> {
         if let Some(settings) = self.settings.get(style) {
             return settings.clone();
         }
-        let value = |name: &str| style.value(self.props, crate::layout::builtin(self.props, name));
+        let value = |name: &str| style.value(self.props, crate::style::builtin(self.props, name));
         let lang = match value("lang") {
             Some(Value::Str(tag)) => match Lang::new(tag) {
                 Some(lang) => lang,

@@ -249,3 +249,25 @@ fn scripts_on_both_sides_share_their_baselines() {
     let (mass, charge) = (find("238"), find("2"));
     assert!((mass.3 - charge.3).abs() < 0.01, "{runs:?}");
 }
+
+#[test]
+fn a_script_keeps_the_space_before_quoted_text() {
+    // `9.81 "m/s"^2` keeps the word space of `12 "m/s"` before its unit
+    // (#573), and quoted text with a script is spaced from what follows as
+    // quoted text without one is (SPEC §8.2).
+    let gap = |src: &str, before: &str| {
+        let runs = display_runs(src);
+        let at = runs.iter().position(|r| r.0 == before).unwrap();
+        ((runs[at].1 - runs[at - 1].2) * 1000.0).round() / 1000.0
+    };
+    let word = gap(r"12 \text{m/s}", "m/s");
+    assert!(word > 3.0, "{word}");
+    assert_eq!(gap(r"9.81 \text{m/s}^2", "m/s"), word);
+    assert_eq!(gap(r"9.81 \text{m}^2", "m"), word);
+    assert_eq!(gap(r"9.81 \text{m}_0", "m"), word);
+    // After the script, the word space adds to the space after a script.
+    assert_eq!(gap(r"\text{m} x", "𝑥"), word);
+    assert!(gap(r"\text{m}^2 x", "𝑥") > word);
+    // Text with pre-scripts is not spaced from what comes before it.
+    assert!(gap(r"3 {}^{1}_{0}\text{n}", "1") < word);
+}
