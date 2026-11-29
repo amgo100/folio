@@ -263,7 +263,7 @@ fn width_on_other_elements() {
 fn text_in_svg() {
     let svg = |text: &str| -> Vec<u8> {
         format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="'Source Sans 3'">{text}</text></svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="Source Sans 3">{text}</text></svg>"#
         )
         .into_bytes()
     };
