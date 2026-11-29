@@ -29,7 +29,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `font` | A family name or a list of them, tried in order for each character | `"New Computer Modern"` | yes | yes |
+| `font` | A family name or a list of them, tried in order for each character: only the characters the first family lacks take a later one | `"New Computer Modern", "STIX Two Math"` | yes | yes |
 | `font-size` | A positive length; `0`, a negative size, or one such as `1em - 8pt` that could be negative, is an error | `11pt` | yes | yes |
 | `font-weight` | `normal`, `bold`, or a whole number from 1 to 1000, such as `700` | `400` | yes | yes |
 | `font-style` | `normal`, `italic`, `oblique` | `normal` | yes | yes |
