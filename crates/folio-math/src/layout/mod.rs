@@ -837,11 +837,28 @@ pub(crate) struct Prepared {
     pub rclass: MathClass,
     pub lspace: f64,
     pub rspace: f64,
-    /// Whether it is spaced from its neighbours like a word: quoted text.
+    /// Whether it is spaced from its neighbours like a word: quoted text,
+    /// with or without scripts after it (`is_word`).
     spaced: bool,
     /// Whether it brings its own space and takes none from its left
     /// neighbour: the differential.
     explicit: bool,
+}
+
+/// Whether a node is spaced from its neighbours like a word: quoted text,
+/// also with scripts after it, so that `9.81 "m"^2` keeps the space of
+/// `12 "m"`. Text with pre-scripts (`""^degree "C"`, an isotope) is not:
+/// its left side is the pre-script.
+fn is_word(node: &Node) -> bool {
+    match node {
+        Node::Text(_) => true,
+        Node::Attach(attach) => {
+            attach.pre_sub.is_none()
+                && attach.pre_sup.is_none()
+                && matches!(attach.base.nodes(), [base] if is_word(base))
+        }
+        _ => false,
+    }
 }
 
 /// The classes of a node: its own, and those its left and right sides
@@ -920,7 +937,7 @@ pub(crate) fn prepare(nodes: &[Node], size: MathSize, closing: bool) -> Vec<Prep
             rclass,
             lspace: 0.0,
             rspace: 0.0,
-            spaced: matches!(node, Node::Text(_)),
+            spaced: is_word(node),
             explicit: matches!(node, Node::Differential(_)),
         };
         if let Some(prev) = out.last_mut() {
