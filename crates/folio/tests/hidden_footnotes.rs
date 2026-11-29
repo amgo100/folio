@@ -12,7 +12,8 @@ const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
 
 /// The answers hidden in the paper and shown in the mark scheme, as the
 /// issue that found the bug (#565) styles them.
-const STYLE: &str = "figure.answer { display: hidden; border: 0.5pt solid #808080; padding: 4pt; }\n";
+const STYLE: &str =
+    "figure.answer { display: hidden; border: 0.5pt solid #808080; padding: 4pt; }\n";
 const MARKSCHEME: &str = "figure.answer { display: block; }\n";
 
 fn world(text: &str) -> World {
