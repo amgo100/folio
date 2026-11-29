@@ -1,0 +1,10 @@
+#doc(title: [Further reading], subject: "Year 13 notes")
+
+= Reading
+
+Newton set out his laws of motion in the _Principia_ #cite(<newton1687>).
+Maxwell showed that light is an electromagnetic wave #cite(<maxwell1865>).
+
+= References
+
+#bibliography("refs.bib")
