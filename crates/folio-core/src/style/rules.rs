@@ -12,7 +12,9 @@ use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
 use folio_syntax::{Source, Span, SyntaxNode};
 
 use super::base::Precompiled;
-use super::props::{PropId, Properties, Property, by_group, confusable, not_implemented};
+use super::props::{
+    Applies, PropId, Properties, Property, applies_to, by_group, confusable, not_implemented,
+};
 use super::selector::{AttrTest, Compound, Needs, NodeName, Pseudo, Selector, Specificity};
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
@@ -165,6 +167,24 @@ impl IndexKey {
 }
 
 impl Cascade {
+    /// Whether a rule of the build whose subject names an element declares
+    /// a `width` other than `auto`: the style stage warned at that
+    /// declaration that it has no effect unless the element is an image.
+    pub fn names_width(&self, element: &QualifiedName) -> bool {
+        let width = self.properties.builtin("width");
+        self.rules.iter().any(|rule| {
+            rule.selector.steps.last().is_some_and(|(_, subject)| {
+                matches!(&subject.name, Some(NodeName::Element(e)) if e == element)
+            }) && rule.declarations.iter().any(|decl| {
+                decl.prop == width
+                    && !matches!(&decl.value, DeclValue::Value(value)
+                        if compute(value, folio_component::Abs::pt(10.0))
+                            .ok()
+                            .map(|v| coerce(v, &self.properties.get(width).ty, false))
+                            == Some(folio_component::Value::Auto))
+            })
+        })
+    }
     /// The rules that may match a node with a name, classes and label, by
     /// index, lowest priority first.
     pub fn candidates(
@@ -1077,13 +1097,154 @@ impl<'a> Compiler<'a> {
         let Some(rule) = first else {
             return;
         };
+        let selectors: Vec<&Selector> = compiled
+            .rules
+            .iter()
+            .chain(compiled.steps.iter().map(|s| &s.rule))
+            .map(|r| &r.selector)
+            .collect();
         for decl in &rule.declarations {
             let property = self.properties.get(decl.prop);
             let value = match &decl.value {
                 DeclValue::Value(value) => Some(value),
                 DeclValue::Template(_) => None,
             };
-            self.lint_not_implemented(property, value, false, decl.span);
+            // A declaration that cannot apply has no effect whether or not
+            // a stage reads its property: one warning says so.
+            if !self.lint_inapplicable(property, value, &selectors, decl.span) {
+                self.lint_not_implemented(property, value, false, decl.span);
+            }
+        }
+    }
+
+    /// Warns that a declaration of a rule cannot apply to what one of the
+    /// rule's selectors matches (SPEC §5.2, §7.9): a page property outside
+    /// a `page` rule, another property in one, a block property on an
+    /// element that is always inline, and `width` on an element other
+    /// than an image. Only a selector whose subject says enough is judged:
+    /// `.note { page-size: A5; }` cannot match a page, but `.note {
+    /// background: .. }` may match a block. A declaration of the initial
+    /// value is not reported. Whether it warned.
+    fn lint_inapplicable(
+        &self,
+        property: &Property,
+        value: Option<&Declared>,
+        selectors: &[&Selector],
+        span: Span,
+    ) -> bool {
+        let applies = applies_to(property);
+        if applies == Applies::Unjudged {
+            return false;
+        }
+        let Some(why) = selectors
+            .iter()
+            .find_map(|selector| self.inapplicable(applies, selector))
+        else {
+            return false;
+        };
+        if self.is_initial(property, value, false) {
+            return false;
+        }
+        diag::report(self.db, why.diagnostic(property, span));
+        true
+    }
+
+    /// [`Self::lint_inapplicable`] for a declaration an element makes for
+    /// itself, as an `override` field or a layout hint (SPEC §5.4): judged
+    /// by the instance, whose kind evaluation chose. A page property on an
+    /// element and a block property on an inline instance are reported.
+    pub(super) fn lint_inapplicable_to(
+        &self,
+        property: &Property,
+        value: &Declared,
+        element: &eval::Element,
+        span: Span,
+    ) -> bool {
+        let name = &element.name;
+        let why = match applies_to(property) {
+            Applies::Pages => Inapplicable::OffPage,
+            Applies::Blocks if element.kind == folio_component::ElementKind::Inline => {
+                Inapplicable::Inline(name.clone())
+            }
+            // `width` on an element is the text stage's to report, once
+            // per build and element (`crate::text`).
+            _ => return false,
+        };
+        if self.is_initial(property, Some(value), true) {
+            return false;
+        }
+        diag::report(self.db, why.diagnostic(property, span));
+        true
+    }
+
+    /// Why a property cannot apply to what a selector matches, if it cannot.
+    fn inapplicable(&self, applies: Applies, selector: &Selector) -> Option<Inapplicable> {
+        let (_, subject) = selector.steps.last()?;
+        let page = subject.name == Some(NodeName::Page);
+        // A compound selector with `page` in it was left out (`selector`).
+        if page {
+            return match applies {
+                Applies::Pages | Applies::Anywhere => None,
+                _ => Some(Inapplicable::OnPage),
+            };
+        }
+        match applies {
+            // A page has no classes, label or fields; a subject without a
+            // name or any of these is not judged.
+            Applies::Pages => (subject.name.is_some()
+                || !subject.classes.is_empty()
+                || subject.label.is_some()
+                || !subject.attrs.is_empty())
+            .then_some(Inapplicable::OffPage),
+            Applies::Blocks => match &subject.name {
+                Some(NodeName::Element(element)) if self.always_inline(element) => {
+                    Some(Inapplicable::Inline(element.clone()))
+                }
+                _ => None,
+            },
+            Applies::Images => match &subject.name {
+                Some(NodeName::Element(element))
+                    if !(element.namespace.is_none() && element.name.as_str() == "image") =>
+                {
+                    Some(Inapplicable::Width(element.clone()))
+                }
+                _ => None,
+            },
+            Applies::Elements | Applies::Anywhere | Applies::Unjudged => None,
+        }
+    }
+
+    /// Whether every instance of an element is inline, by its schema:
+    /// `raw` and `math` are blocks as displays, and `styled`, `in-variant`
+    /// and `except-variant` where they hold blocks (SPEC §4.3, §5.4, §6.2).
+    pub(super) fn always_inline(&self, element: &QualifiedName) -> bool {
+        let kind = match &element.namespace {
+            None => match builtin(element.name.as_str()) {
+                Some(builtin) => builtin.schema.kind,
+                None => return false,
+            },
+            Some(_) => match self.host.map(|h| h.element(element)) {
+                Some(Ok(resolved)) => resolved.item.kind,
+                _ => return false,
+            },
+        };
+        kind == folio_component::ElementKind::Inline
+            && !(element.namespace.is_none()
+                && matches!(
+                    element.name.as_str(),
+                    "raw" | "math" | "styled" | "in-variant" | "except-variant"
+                ))
+    }
+
+    /// Whether a declared value is the property's initial value, which
+    /// changes nothing wherever it stands. `content` says whether it comes
+    /// from content (see [`coerce`]). A value in `em` that is the initial
+    /// value at one font size only, or one that cannot be computed, is
+    /// not: it is judged as set. A render template is never initial.
+    fn is_initial(&self, property: &Property, value: Option<&Declared>, content: bool) -> bool {
+        match plain_value(property, value, content) {
+            Plain::Value(value) => value == property.initial,
+            Plain::Set | Plain::Unknown => false,
         }
     }
 
@@ -1158,25 +1319,13 @@ impl<'a> Compiler<'a> {
         if not_implemented(property, None).is_none() {
             return;
         }
-        // The value as plain data, compared with the initial one. It is
-        // computed at two font sizes: a value in ems that equals the
-        // initial value at one size is not initial at the other.
-        let at = |size: f64| {
-            value.map(|v| {
-                compute(v, folio_component::Abs::pt(size))
-                    .ok()
-                    .map(|v| coerce(v, &property.ty, content))
-            })
-        };
-        let (computed, other) = (at(10.0), at(13.0));
-        let value = match (&computed, &other) {
-            (Some(Some(a)), Some(Some(b))) if a == b => Some(a),
+        let plain = match plain_value(property, value, content) {
+            Plain::Value(value) => Some(value),
+            Plain::Set => None,
             // A value that cannot be computed at all is not judged.
-            (Some(None), Some(None)) => return,
-            // In ems, or computed at one size only: judged as set.
-            (Some(_), _) | (None, _) => None,
+            Plain::Unknown => return,
         };
-        if let Some(feature) = not_implemented(property, value) {
+        if let Some(feature) = not_implemented(property, plain.as_ref()) {
             // A drawing, animation or slide property: once per build.
             if by_group(property).is_some()
                 && !self.reported.borrow_mut().insert(property.name.clone())
@@ -1296,6 +1445,20 @@ impl<'a> Compiler<'a> {
                 step_spec = spec;
             }
             steps.push((combinator, compound));
+        }
+        // A page stands alone: no element is its parent or child, so a
+        // selector that relates it to another cannot match (SPEC §5.1).
+        if steps.len() > 1 && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page)) {
+            let message = "a page is not inside the document or around its elements, \
+                           so this selector cannot match and the rule is ignored";
+            if self.applies.get() {
+                diag::report(
+                    self.db,
+                    Diagnostic::warning(selector.span(), message)
+                        .with_hint("write page rules as `page { .. }`"),
+                );
+            }
+            return None;
         }
         Some((Selector { steps }, step_spec))
     }
@@ -1636,6 +1799,89 @@ impl<'a> Compiler<'a> {
 
     fn warn(&self, span: Span, message: impl Into<EcoString>) {
         diag::report(self.db, Diagnostic::warning(span, message));
+    }
+}
+
+/// A declared value as plain data, for comparing with a property's initial
+/// value.
+enum Plain {
+    /// The same value at every font size.
+    Value(folio_component::Value),
+    /// A value in `em` that differs by font size, or a render template.
+    Set,
+    /// A value that cannot be computed.
+    Unknown,
+}
+
+/// A declared value as plain data. It is computed at two font sizes: a
+/// value in ems that equals the initial value at one size is not initial
+/// at the other. `content` says whether it comes from content, which
+/// writes keywords as strings (see [`coerce`]).
+fn plain_value(property: &Property, value: Option<&Declared>, content: bool) -> Plain {
+    let Some(value) = value else {
+        return Plain::Set;
+    };
+    let at = |size: f64| {
+        compute(value, folio_component::Abs::pt(size))
+            .ok()
+            .map(|v| coerce(v, &property.ty, content))
+    };
+    match (at(10.0), at(13.0)) {
+        (Some(a), Some(b)) if a == b => Plain::Value(a),
+        (None, None) => Plain::Unknown,
+        _ => Plain::Set,
+    }
+}
+
+/// Why a declaration cannot apply where it stands (SPEC §5.2, §7.9).
+pub(super) enum Inapplicable {
+    /// A page property on something other than a page.
+    OffPage,
+    /// Another property on a page.
+    OnPage,
+    /// A block property on an element that is always inline.
+    Inline(QualifiedName),
+    /// `width` on an element other than an image.
+    Width(QualifiedName),
+}
+
+impl Inapplicable {
+    /// The warning at the declaration.
+    pub(super) fn diagnostic(&self, property: &Property, span: Span) -> Diagnostic {
+        let name = &property.name;
+        match self {
+            Self::OffPage => Diagnostic::warning(
+                span,
+                eco_format!("`{name}` applies to pages only, so this declaration has no effect"),
+            )
+            .with_hint("set it in the `page { .. }` rule"),
+            Self::OnPage => Diagnostic::warning(
+                span,
+                eco_format!("`{name}` does not apply to pages, so this declaration has no effect"),
+            )
+            .with_hint(
+                "a `page` rule takes the page properties (`page-size`, `margin-top` …), \
+                 `counter-reset` and `font-size`; style the document as `doc { .. }`",
+            ),
+            Self::Inline(element) => Diagnostic::warning(
+                span,
+                eco_format!(
+                    "`{name}` does not apply to `{element}`, which is inline, \
+                     so this declaration has no effect"
+                ),
+            )
+            .with_hint(
+                "the block properties apply to blocks; Folio does not draw boxes \
+                 around inline content yet",
+            ),
+            Self::Width(element) => Diagnostic::warning(
+                span,
+                eco_format!(
+                    "`width` is not implemented yet for `{element}`, so this declaration has no effect"
+                ),
+            )
+            .with_hint("only images are sized by `width` so far"),
+        }
     }
 }
 

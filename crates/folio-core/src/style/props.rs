@@ -309,6 +309,48 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     })
 }
 
+/// Where a built-in property applies (SPEC §5.2), for the warning that a
+/// declaration on what it cannot apply to has no effect (§7.9).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum Applies {
+    /// Pages only: the page group, set in `page { .. }`.
+    Pages,
+    /// Elements, not pages.
+    Elements,
+    /// Blocks: elements, but not those that are always inline. The block
+    /// group but `width`.
+    Blocks,
+    /// Images only, so far: `width`.
+    Images,
+    /// Elements and pages: `counter-reset` (`page { counter-reset:
+    /// footnote; }`) and `font-size`, the size a page's margins in `em`
+    /// are computed at.
+    Anywhere,
+    /// Not judged: a component's property, an export property, which only
+    /// Office writers read, and those of drawings, animation and slides,
+    /// which are reported as not implemented ([`by_group`]).
+    Unjudged,
+}
+
+/// Where a property applies.
+pub(super) fn applies_to(property: &Property) -> Applies {
+    if property.name.namespace.is_some() {
+        return Applies::Unjudged;
+    }
+    match property.group {
+        GroupId::PAGE => Applies::Pages,
+        GroupId::GRAPHICS | GroupId::ANIMATION | GroupId::SLIDES | GroupId::EXPORT => {
+            Applies::Unjudged
+        }
+        _ => match property.name.name.as_str() {
+            "counter-reset" | "font-size" => Applies::Anywhere,
+            "width" => Applies::Images,
+            _ if property.group == GroupId::BLOCK => Applies::Blocks,
+            _ => Applies::Elements,
+        },
+    }
+}
+
 /// A hint for a name that is not a property but is often meant as one
 /// (SPEC §5.1: one meaning per name).
 pub(super) fn confusable(name: &str) -> Option<EcoString> {

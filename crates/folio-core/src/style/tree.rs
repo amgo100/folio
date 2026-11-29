@@ -981,7 +981,7 @@ impl<'a> Walker<'a> {
             if field == "override" {
                 if let Value::Dict(dict) = value {
                     for (name, v) in dict.iter() {
-                        if let Some(decl) = self.inline_decl(key, name, v, element.span, applies) {
+                        if let Some(decl) = self.inline_decl(key, name, v, element, applies) {
                             ranked[2 + scoped].push(decl);
                         }
                     }
@@ -989,11 +989,11 @@ impl<'a> Walker<'a> {
             } else if styled && is_style_field(field) {
                 // Every property of `styled`, a hint's included, is its
                 // own declaration, the strongest form.
-                if let Some(decl) = self.inline_decl(key, field, value, element.span, applies) {
+                if let Some(decl) = self.inline_decl(key, field, value, element, applies) {
                     ranked[4].push(decl);
                 }
             } else if LAYOUT_HINTS.contains(&field)
-                && let Some(decl) = self.inline_decl(key, field, value, element.span, applies)
+                && let Some(decl) = self.inline_decl(key, field, value, element, applies)
             {
                 ranked[scoped].push(decl);
             }
@@ -1010,9 +1010,10 @@ impl<'a> Walker<'a> {
         key: &str,
         name: &str,
         value: &Value,
-        span: Span,
+        element: &Element,
         applies: bool,
     ) -> Option<Decl> {
+        let span = element.span;
         let prop = self.compiler.property_named(name, span)?;
         let property = self.cascade.properties.get(prop);
         let declared = self.resolve_tokens(value, span, applies)?;
@@ -1040,7 +1041,11 @@ impl<'a> Walker<'a> {
             return None;
         }
         // Reported only where the element is in the build (SPEC §7.9).
-        if applies {
+        if applies
+            && !self
+                .compiler
+                .lint_inapplicable_to(property, &declared, element, span)
+        {
             self.compiler
                 .lint_not_implemented(property, Some(&declared), true, span);
         }
