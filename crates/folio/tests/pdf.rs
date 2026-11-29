@@ -562,8 +562,8 @@ fn xmp_title(pdf: &[u8]) -> Option<String> {
 /// A title that is not shown as the document's title part, here because a
 /// render template sets it in its header, reads in the metadata as one
 /// that is: its formulas by their readings, its images by their `alt`
-/// text and its numbers in the document's format, without its notes
-/// (#414).
+/// text, its numbers and quotation marks in the document's language and
+/// its references by their resolved text, without its notes (#414).
 #[test]
 fn a_title_that_is_not_shown_reads_as_one_that_is() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -581,7 +581,7 @@ fn a_title_that_is_not_shown_reads_as_one_that_is() {
         .set_source(
             "main.fol",
             "#doc(title: [Energia $E = m c^2$ i #image(\"a.png\", alt: \"fala\") \
-             #(1.5)#footnote[Przypis.]])\n\nTekst.\n",
+             #(1.5)#footnote[Przypis.] \"gazu\" z @wstep])\n\n= Wstęp <wstep>\n\nTekst.\n",
         )
         .unwrap();
     world
@@ -598,6 +598,8 @@ fn a_title_that_is_not_shown_reads_as_one_that_is() {
     assert!(shown.contains("fala"), "{shown}");
     assert!(shown.contains("1,5"), "{shown}");
     assert!(!shown.contains("Przypis"), "{shown}");
+    assert!(shown.contains("\u{201E}gazu\u{201D}"), "{shown}");
+    assert!(shown.contains("rozdz."), "{shown}");
     assert_eq!(header, shown);
 }
 

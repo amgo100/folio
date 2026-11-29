@@ -240,26 +240,37 @@ impl Content {
 
     /// The text of the content as a reader takes it in, for the metadata of
     /// a document when the text stage has not set it (SPEC §11.1): as
-    /// [`Content::plain_text`] gives it, but a formula reads as its math
+    /// [`Content::plain_text`] gives it, but with quotation marks in the
+    /// language's form, an element that shows text Resolve gave it (a
+    /// reference, a citation, a total) as that text, a formula as its math
     /// tree's reading ([`folio_math::Formula::reading`]), an image as its
     /// `alt` text, code as its text and a number a script shows as the text
-    /// stage writes it, each in `number`'s format; a note is left out, as
-    /// it shows only its anchor. It is what the text of a shown block reads
+    /// stage writes it, each as [`Reader`] says; a note is left out, as it
+    /// shows only its anchor. It is what the text of a shown block reads
     /// as, so that one field reads the same whether it is shown or not.
-    pub fn reading(&self, number: &folio_math::NumberFormat) -> EcoString {
+    pub fn reading(&self, reader: &Reader<'_>) -> EcoString {
         let mut out = EcoString::new();
-        self.write_reading(number, &mut out);
+        self.write_reading(reader, &mut out);
         out
     }
 
-    fn write_reading(&self, number: &folio_math::NumberFormat, out: &mut EcoString) {
-        for node in &self.nodes {
+    fn write_reading(&self, reader: &Reader<'_>, out: &mut EcoString) {
+        for (i, node) in self.nodes.iter().enumerate() {
             match node {
                 Node::Text { text, .. } => out.push_str(text),
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
-                Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
-                Node::Element(element) => element_reading(element, number, out),
-                Node::Slot(slot) => slot.body.write_reading(number, out),
+                Node::Quote { double, .. } => {
+                    // Opening or closing by the text on either side, as the
+                    // text stage chooses.
+                    let after = match self.nodes.get(i + 1) {
+                        Some(Node::Text { text, .. }) => text.chars().next(),
+                        Some(Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_)) => Some(' '),
+                        _ => None,
+                    };
+                    out.push(reader.quotes.mark(*double, out.chars().last(), after));
+                }
+                Node::Element(element) => element_reading(element, reader, out),
+                Node::Slot(slot) => slot.body.write_reading(reader, out),
                 Node::Rule(_) => {}
             }
         }
@@ -535,9 +546,33 @@ pub(crate) fn is_script_number(element: &Element) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == SCRIPT_NUMBER
 }
 
+/// How [`Content::reading`] reads what the text stage would set.
+pub struct Reader<'a> {
+    /// How numbers read: in formulas and those a script shows.
+    pub number: folio_math::NumberFormat,
+    /// The language's quotation marks.
+    pub quotes: folio_text::Quotes,
+    /// The text of an element that shows text of its own, such as a
+    /// reference's, which Resolve gave it.
+    pub shown: &'a dyn Fn(&Element) -> Option<EcoString>,
+}
+
+impl Debug for Reader<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reader")
+            .field("number", &self.number)
+            .field("quotes", &self.quotes)
+            .finish_non_exhaustive()
+    }
+}
+
 /// Writes the reading of an element ([`Content::reading`]).
-fn element_reading(element: &Element, number: &folio_math::NumberFormat, out: &mut EcoString) {
+fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut EcoString) {
     if element.kind == ElementKind::Note {
+        return;
+    }
+    if let Some(text) = (reader.shown)(element) {
+        out.push_str(&text);
         return;
     }
     let builtin =
@@ -548,15 +583,16 @@ fn element_reading(element: &Element, number: &folio_math::NumberFormat, out: &m
         .fields
         .iter()
         .any(|(_, value)| matches!(value, Value::Content(_)));
+    // A number a script shows, which also has a body, for plain text.
     if let Some(value) = script_number(element) {
-        out.push_str(&crate::locale::number_text(&value, number));
+        out.push_str(&crate::locale::number_text(&value, &reader.number));
         return;
     }
     if !has_content {
         if builtin("math")
             && let Some(Value::Math(formula)) = element.field("tree")
         {
-            out.push_str(&formula.reading(number));
+            out.push_str(&formula.reading(&reader.number));
             return;
         }
         if builtin("image") {
@@ -574,7 +610,7 @@ fn element_reading(element: &Element, number: &folio_math::NumberFormat, out: &m
     }
     for (_, value) in element.fields.iter() {
         if let Value::Content(body) = value {
-            body.write_reading(number, out);
+            body.write_reading(reader, out);
         }
     }
 }

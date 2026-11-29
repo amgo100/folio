@@ -24,7 +24,7 @@
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{FontId, Location, QualifiedName, SourceRef, Target};
+use folio_component::{ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
 use folio_core::db::{Build, Bytes, Db, build_output, source_file};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
@@ -184,32 +184,9 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .map(|l| l.grids.iter().cloned().collect())
         .unwrap_or_default();
     let structure = structure(&text.root, text, &grids);
-    // A field that is not shown reads as a shown one would: its formulas
-    // by their readings, its images by their `alt` text and its numbers
-    // in the format of the document's language (#414).
-    // The number format of the document's root: its language's, or that
-    // its `decimal-marker` sets (SPEC §4.4).
-    let number = {
-        let default = folio_text::Lang::new(project.manifest(db).project.lang.v.as_str())
-            .unwrap_or_else(folio_text::Lang::english);
-        match step_styled(db, build) {
-            Some(styled) => {
-                let props = &styled.properties;
-                let style = &styled.root.style;
-                let lang = match style.value(props, props.builtin("lang")) {
-                    Some(folio_component::Value::Str(tag)) => {
-                        folio_text::Lang::new(tag).unwrap_or(default)
-                    }
-                    _ => default,
-                };
-                let marker = style.value(props, props.builtin("decimal-marker"));
-                folio_core::locale::number_format(&lang, marker)
-            }
-            None => folio_core::locale::number_format(&default, None),
-        }
-    };
+    // A field that is not shown reads as a shown one would (#414).
     let plain = |field: &str| match root.field(field) {
-        Some(Value::Content(content)) => Some(content.reading(&number)),
+        Some(Value::Content(content)) => Some(field_reading(db, build, content)),
         Some(Value::Str(text)) => Some(text.clone()),
         _ => None,
     };
@@ -260,6 +237,62 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     })
 }
 
+/// The text of a field of the document's root that the text stage has
+/// not set, as a shown block of it would read ([`Content::reading`]): its
+/// formulas by their readings, its images by their `alt` text, its
+/// references, citations and totals by the text Resolve gave them, and its
+/// numbers and quotation marks as the document's language writes them,
+/// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
+fn field_reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
+    let default = folio_text::Lang::new(build.project(db).manifest(db).project.lang.v.as_str())
+        .unwrap_or_else(folio_text::Lang::english);
+    let (lang, number) = match step_styled(db, build) {
+        Some(styled) => {
+            let props = &styled.properties;
+            let style = &styled.root.style;
+            let lang = match style.value(props, props.builtin("lang")) {
+                Some(folio_component::Value::Str(tag)) => {
+                    folio_text::Lang::new(tag).unwrap_or(default)
+                }
+                _ => default,
+            };
+            let marker = style.value(props, props.builtin("decimal-marker"));
+            let number = folio_core::locale::number_format(&lang, marker);
+            (lang, number)
+        }
+        None => {
+            let number = folio_core::locale::number_format(&default, None);
+            (default, number)
+        }
+    };
+    let resolution = resolution(db, build);
+    let shown = |element: &Element| {
+        let resolution = resolution?;
+        let builtin =
+            |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+        if builtin("cite") {
+            return resolution
+                .citation(element.location)
+                .map(|c| c.text.clone());
+        }
+        if builtin("ref") {
+            return resolution
+                .reference(element.location)
+                .map(|r| r.text.clone());
+        }
+        match resolution.query(element.location).map(|q| &q.result) {
+            Some(folio_core::resolve::QueryResult::Total(text)) => Some(text.clone()),
+            _ => None,
+        }
+    };
+    let reader = folio_core::eval::Reader {
+        number,
+        quotes: lang.quotes(),
+        shown: &shown,
+    };
+    content.reading(&reader)
+}
+
 /// Notes where the text of a block's paragraphs came from: each source
 /// node with the innermost element instance it is in.
 fn block_provenance(block: &TextBlock, text: &Text, out: &mut Vec<Provenance>) {
@@ -300,6 +333,9 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
                     source: source_ref(*span),
                     location,
                 }),
+                // A note shows only its anchor, which the reading leaves
+                // out (#414).
+                Node::Element(element) if element.kind == ElementKind::Note => {}
                 Node::Element(element) => {
                     out.push(Provenance {
                         source: source_ref(element.span),
