@@ -505,7 +505,7 @@ impl<'a> Tagger<'a> {
                     } else {
                         let at = place(&out.kind);
                         let source = source_of(&out.kind);
-                        if let Some(group) = group(out, &mut taken, &mut misplaced) {
+                        if let Some(group) = group(out, None, &mut taken, &mut misplaced) {
                             check(top, at, None, source, &mut misplaced);
                             tree.push(group);
                         }
@@ -644,8 +644,9 @@ fn check(
     }
 }
 
-/// A kid of a node, which is `parent` with its source, as a node of the
-/// tree, or `None` if it holds nothing.
+/// A kid of a node, which is `parent` with its source or that of the
+/// nearest node around it with one, as a node of the tree, or `None` if
+/// it holds nothing.
 fn kid_node(
     kid: Kid,
     parent: (Place, Option<SourceRef>),
@@ -656,7 +657,8 @@ fn kid_node(
         Kid::Node(index) => {
             let out = take(nodes, index);
             let (at, source) = (place(&out.kind), source_of(&out.kind));
-            (at, source, Node::Group(group(out, nodes, misplaced)?))
+            let inside = group(out, parent.1, nodes, misplaced)?;
+            (at, source, Node::Group(inside))
         }
         Kid::Content(id) | Kid::Annotation(id) => (Place::Content, None, Node::Leaf(id)),
     };
@@ -664,13 +666,16 @@ fn kid_node(
     Some(node)
 }
 
-/// A node as a tag group, or `None` if it holds nothing.
+/// A node as a tag group, or `None` if it holds nothing. `around` is the
+/// source of the nearest node around it that has one, where what stands
+/// misplaced in a node without a source is reported.
 fn group(
     out: Out<'_>,
+    around: Option<SourceRef>,
     nodes: &mut [Option<Out<'_>>],
     misplaced: &mut Vec<SourceRef>,
 ) -> Option<TagGroup> {
-    let parent = (place(&out.kind), source_of(&out.kind));
+    let parent = (place(&out.kind), source_of(&out.kind).or(around));
     let tag: TagKind = match out.kind {
         Kind::Top => KTag::Div.into(),
         Kind::Text => KTag::P.into(),

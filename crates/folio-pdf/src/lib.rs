@@ -1953,10 +1953,7 @@ fn misplaced_element(source: SourceRef) -> Warning {
         message: "the PDF does not claim PDF/UA-1, because Folio cannot tag this content where \
                   PDF/UA-1 allows it"
             .into(),
-        hint: Some(
-            "the PDF is still tagged; this is a limit of Folio, not an error in the document"
-                .into(),
-        ),
+        hint: Some("the PDF is still tagged, as fully as Folio can tag it".into()),
     }
 }
 
