@@ -88,7 +88,7 @@ use folio_text::Lang;
 pub use self::cite::{BibEntry, Bibliography, Citation};
 pub use self::numbering::Pattern;
 pub use self::page_refs::PageNumbers;
-pub use self::query::{Entry, Query, QueryResult};
+pub use self::query::{Entry, Query, QueryResult, TitlePiece};
 
 use crate::component::Reason;
 use crate::db::{Build, Db, component_host};
@@ -1390,7 +1390,7 @@ impl Walk<'_> {
                                 .then(|| m.text.clone())
                             });
                             let query::Title {
-                                text: title,
+                                pieces: title,
                                 no_alt: images,
                             } = query::title(element, &reader);
                             let title = if *drop_stop {
@@ -1408,7 +1408,7 @@ impl Walk<'_> {
                                 target: element.location,
                                 level: query::level(element),
                                 marker,
-                                title,
+                                title: title.into(),
                                 page: UNRESOLVED.into(),
                             })
                         })

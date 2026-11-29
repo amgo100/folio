@@ -54,8 +54,9 @@ pub struct Entry {
     /// Its marker as the document shows it, with the space after it
     /// (`2.1 `, `Figure 3: `), or `None` when it shows none.
     pub marker: Option<EcoString>,
-    /// Its title: its caption, or else the text of its body.
-    pub title: EcoString,
+    /// Its title: its caption, or else the text of its body, as text and
+    /// the formulas that stand in it.
+    pub title: EcoVec<TitlePiece>,
     /// The page it starts on, as the entry shows it (D-65-1), set by the
     /// page-number fixpoint like a page-number reference's
     /// ([`super::Resolution::set_pages`]); [`super::UNRESOLVED`] until a
@@ -63,16 +64,44 @@ pub struct Entry {
     pub page: EcoString,
 }
 
+/// A piece of an entry's title.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum TitlePiece {
+    /// Text.
+    Text(EcoString),
+    /// A formula, which the entry lays out as the element it lists does.
+    Formula {
+        /// Its `math` element.
+        math: Element,
+        /// Its reading, as its alternate description and a bookmark give
+        /// it (`E = m c^2`).
+        reading: EcoString,
+    },
+}
+
 impl Entry {
     /// The entry's text: its marker, its title, and its page after a
-    /// separator (`2.1 Forces, 4`, D-65-1).
+    /// separator (`2.1 Forces, 4`, D-65-1), with its formulas as their
+    /// readings.
     pub fn text(&self) -> EcoString {
         eco_format!(
             "{}{}, {}",
             self.marker.as_deref().unwrap_or(""),
-            self.title,
+            self.title_text(),
             self.page
         )
+    }
+
+    /// The title's text, with its formulas as their readings.
+    pub fn title_text(&self) -> EcoString {
+        let mut out = EcoString::new();
+        for piece in &self.title {
+            match piece {
+                TitlePiece::Text(text) => out.push_str(text),
+                TitlePiece::Formula { reading, .. } => out.push_str(reading),
+            }
+        }
+        out
     }
 }
 
@@ -155,20 +184,30 @@ pub(super) struct TitleReader<'a> {
 /// text.
 pub(super) struct Title {
     /// The title, its white space collapsed and trimmed.
-    pub text: EcoString,
+    pub pieces: Vec<TitlePiece>,
     /// The spans of the images without `alt` text in the content the
     /// title reads, which it shows nothing for.
     pub no_alt: Vec<Span>,
 }
 
+impl Title {
+    fn empty() -> Self {
+        Title {
+            pieces: Vec::new(),
+            no_alt: Vec::new(),
+        }
+    }
+}
+
 /// The title of an entry (SPEC §4.5): its caption, or else its body, as
-/// the document shows the text. A reference shows its text, a formula its
-/// reading (as a PDF bookmark gives it), code its text, an image its
-/// `alt` text or nothing, and notes and floats are left out; every other
-/// element gives the text of its fields of content, with a space on
-/// either side of a block. A body of several paragraphs or blocks gives
-/// its first that shows text, cut at [`TITLE_LENGTH`] characters (D-572-1); a caption, and a
-/// body of inline content such as a heading's, give all of their text.
+/// the document shows it. A reference shows its text, a formula itself
+/// (with its reading as its text), code its text, an image its `alt`
+/// text or nothing, and notes and floats are left out; every other
+/// element gives what its fields of content show, with a space on either
+/// side of a block. A body of several paragraphs or blocks gives its
+/// first that shows something, cut at [`TITLE_LENGTH`] characters
+/// (D-572-1); a caption, and a body of inline content such as a
+/// heading's, give all of theirs.
 pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
     let caption = match element.field("caption") {
         Some(Value::Content(content)) => Some(content),
@@ -178,10 +217,7 @@ pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
         return read(content.nodes(), reader);
     }
     let Some(Value::Content(body)) = element.field(BODY) else {
-        return Title {
-            text: EcoString::new(),
-            no_alt: Vec::new(),
-        };
+        return Title::empty();
     };
     let nodes = body.nodes();
     let splits = |node: &Node| match node {
@@ -193,7 +229,7 @@ pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
         return read(nodes, reader);
     }
     // The body's paragraphs of inline content and its blocks, in order:
-    // the first that shows text is the title.
+    // the first that shows something is the title.
     let mut start = 0;
     let mut segments = Vec::new();
     for (i, node) in nodes.iter().enumerate() {
@@ -216,15 +252,15 @@ pub(super) fn title(element: &Element, reader: &TitleReader<'_>) -> Title {
     for segment in segments {
         let title = read(segment, reader);
         no_alt.extend(title.no_alt);
-        if !title.text.is_empty() {
+        if !title.pieces.is_empty() {
             return Title {
-                text: cut(title.text, TITLE_LENGTH),
+                pieces: cut(title.pieces, TITLE_LENGTH),
                 no_alt,
             };
         }
     }
     Title {
-        text: EcoString::new(),
+        pieces: Vec::new(),
         no_alt,
     }
 }
@@ -238,121 +274,198 @@ fn is_block(element: &Element) -> bool {
             && matches!(element.field("block"), Some(Value::Bool(true))))
 }
 
-/// The title that nodes show, with its white space collapsed.
-fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
-    fn write(nodes: &[Node], reader: &TitleReader<'_>, out: &mut String, no_alt: &mut Vec<Span>) {
+/// The pieces of a title as they are read, text runs merged.
+#[derive(Default)]
+struct Pieces {
+    pieces: Vec<TitlePiece>,
+    no_alt: Vec<Span>,
+}
+
+impl Pieces {
+    fn text(&mut self, text: &str) {
+        if let Some(TitlePiece::Text(last)) = self.pieces.last_mut() {
+            last.push_str(text);
+        } else if !text.is_empty() {
+            self.pieces.push(TitlePiece::Text(text.into()));
+        }
+    }
+
+    fn write(&mut self, nodes: &[Node], reader: &TitleReader<'_>) {
         for node in nodes {
             match node {
-                Node::Text { text, .. } => out.push_str(text),
-                Node::Space(_) | Node::Parbreak(_) | Node::Linebreak(_) => out.push(' '),
-                Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
-                Node::Element(child) => {
-                    if matches!(child.kind, ElementKind::Note | ElementKind::Float) {
-                        continue;
-                    }
-                    if let Some(text) = (reader.shown)(child) {
-                        out.push_str(&text);
-                        continue;
-                    }
-                    // A formula, an image and code show what they stand
-                    // for where they stand, as the text around them puts
-                    // spaces; one that Select replaced by a placeholder
-                    // has lost it, and shows its body as other elements do.
-                    let block = is_block(child);
-                    let inline = |out: &mut String, text: &str| {
-                        if block {
-                            out.push(' ');
-                        }
-                        out.push_str(text);
-                        if block {
-                            out.push(' ');
-                        }
-                    };
-                    let has_content = child
-                        .fields
-                        .iter()
-                        .any(|(_, value)| matches!(value, Value::Content(_)));
-                    if builtin(child, "math")
-                        && let Some(Value::Math(formula)) = child.field("tree")
-                    {
-                        inline(out, &formula.reading(&reader.number));
-                        continue;
-                    }
-                    if builtin(child, "raw")
-                        && let Some(Value::Str(text)) = child.field("text")
-                    {
-                        inline(out, text);
-                        continue;
-                    }
-                    if builtin(child, "image") && !has_content {
-                        match child.field("alt") {
-                            Some(Value::Str(alt)) if !alt.trim().is_empty() => inline(out, alt),
-                            _ => no_alt.push(child.span),
-                        }
-                        continue;
-                    }
-                    if block {
-                        out.push(' ');
-                    }
-                    // As `Content::plain_text` writes it: the text of every
-                    // field of content.
-                    for (_, value) in child.fields.iter() {
-                        if let Value::Content(inner) = value {
-                            write(inner.nodes(), reader, out, no_alt);
-                        }
-                    }
-                    if block {
-                        out.push(' ');
-                    }
-                }
+                Node::Text { text, .. } => self.text(text),
+                Node::Space(_) | Node::Parbreak(_) | Node::Linebreak(_) => self.text(" "),
+                Node::Quote { double, .. } => self.text(if *double { "\"" } else { "'" }),
+                Node::Element(child) => self.element(child, reader),
                 Node::Slot(_) | Node::Rule(_) => {}
             }
         }
     }
-    let mut out = String::new();
-    let mut no_alt = Vec::new();
-    write(nodes, reader, &mut out, &mut no_alt);
-    Title {
-        text: collapse(&out),
-        no_alt,
+
+    fn element(&mut self, child: &Element, reader: &TitleReader<'_>) {
+        if matches!(child.kind, ElementKind::Note | ElementKind::Float) {
+            return;
+        }
+        if let Some(text) = (reader.shown)(child) {
+            self.text(&text);
+            return;
+        }
+        // A formula, an image and code stand where they are, as the text
+        // around them puts spaces, and a block apart from it; one that
+        // Select replaced by a placeholder has lost what it stands for,
+        // and shows its body as other elements do.
+        let block = is_block(child);
+        if block {
+            self.text(" ");
+        }
+        let has_content = child
+            .fields
+            .iter()
+            .any(|(_, value)| matches!(value, Value::Content(_)));
+        if builtin(child, "math")
+            && let Some(Value::Math(formula)) = child.field("tree")
+        {
+            self.pieces.push(TitlePiece::Formula {
+                math: child.clone(),
+                reading: collapse(&formula.reading(&reader.number)),
+            });
+        } else if builtin(child, "raw")
+            && let Some(Value::Str(text)) = child.field("text")
+        {
+            self.text(text);
+        } else if builtin(child, "image") && !has_content {
+            match child.field("alt") {
+                Some(Value::Str(alt)) if !alt.trim().is_empty() => self.text(alt),
+                _ => self.no_alt.push(child.span),
+            }
+        } else {
+            // As `Content::plain_text` writes it: the text of every field
+            // of content.
+            for (_, value) in child.fields.iter() {
+                if let Value::Content(inner) = value {
+                    self.write(inner.nodes(), reader);
+                }
+            }
+        }
+        if block {
+            self.text(" ");
+        }
     }
 }
 
-/// Text with each run of ASCII white space as one space, trimmed of all
-/// white space. A no-break space inside it, such as a reference's after
-/// its word, stays.
-fn collapse(text: &str) -> EcoString {
-    let text = text.trim();
+/// The title that nodes show, with its white space collapsed and trimmed.
+fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
+    let mut pieces = Pieces::default();
+    pieces.write(nodes, reader);
+    let mut out = pieces.pieces;
+    for piece in &mut out {
+        if let TitlePiece::Text(text) = piece {
+            *text = collapse_runs(text);
+        }
+    }
+    if let Some(TitlePiece::Text(first)) = out.first_mut() {
+        *first = first.trim_start().into();
+    }
+    if let Some(TitlePiece::Text(last)) = out.last_mut() {
+        *last = last.trim_end().into();
+    }
+    out.retain(|piece| !matches!(piece, TitlePiece::Text(text) if text.is_empty()));
+    Title {
+        pieces: out,
+        no_alt: pieces.no_alt,
+    }
+}
+
+/// Text with each run of ASCII white space as one space. A no-break
+/// space, such as a reference's after its word, stays.
+fn collapse_runs(text: &str) -> EcoString {
     let mut out = EcoString::new();
-    for word in text.split(|c: char| c.is_ascii_whitespace()) {
-        if word.is_empty() {
+    let mut space = false;
+    for c in text.chars() {
+        if c.is_ascii_whitespace() {
+            space = true;
             continue;
         }
-        if !out.is_empty() {
+        if space {
             out.push(' ');
+            space = false;
         }
-        out.push_str(word);
+        out.push(c);
+    }
+    if space {
+        out.push(' ');
     }
     out
 }
 
-/// A title cut to at most `max` characters before an ellipsis (D-572-1):
-/// at the last space at or before the cut, or at the cut where the text
-/// before it holds no space, without the spaces, commas, semicolons and
-/// colons before it, and with `…` after it. A title no longer than `max`
-/// is shown whole.
-pub(super) fn cut(title: EcoString, max: usize) -> EcoString {
-    let Some((end, next)) = title.char_indices().nth(max) else {
-        return title;
-    };
-    let head = &title[..end];
-    let at = if next == ' ' {
-        end
-    } else {
-        head.rfind(' ').filter(|&at| at > 0).unwrap_or(end)
-    };
-    let kept = head[..at].trim_end_matches([' ', ',', ';', ':']);
-    eco_format!("{kept}…")
+/// Text with each run of ASCII white space as one space, trimmed.
+fn collapse(text: &str) -> EcoString {
+    collapse_runs(text).trim().into()
+}
+
+/// The length of a piece in characters: a formula's is its reading's.
+fn length(piece: &TitlePiece) -> usize {
+    match piece {
+        TitlePiece::Text(text) => text.chars().count(),
+        TitlePiece::Formula { reading, .. } => reading.chars().count(),
+    }
+}
+
+/// A title cut to at most `max` characters before an ellipsis (D-572-1),
+/// a formula counting as its reading: at the last space at or before the
+/// cut, or before the formula the cut falls in, or at the cut where
+/// nothing before it in the title gives a place, without the spaces,
+/// commas, semicolons and colons before it, and with `…` after it. A
+/// title no longer than `max` is shown whole; a formula that starts it
+/// and is longer than `max` is shown whole before the ellipsis.
+pub(super) fn cut(pieces: Vec<TitlePiece>, max: usize) -> Vec<TitlePiece> {
+    if pieces.iter().map(length).sum::<usize>() <= max {
+        return pieces;
+    }
+    let mut used = 0;
+    let mut out: Vec<TitlePiece> = Vec::new();
+    for piece in pieces {
+        let n = length(&piece);
+        if used + n <= max {
+            used += n;
+            out.push(piece);
+            continue;
+        }
+        match piece {
+            TitlePiece::Text(text) => {
+                let (end, next) = text
+                    .char_indices()
+                    .nth(max - used)
+                    .expect("the text is longer than what is left");
+                let head = &text[..end];
+                let at = if next == ' ' {
+                    end
+                } else {
+                    match head.rfind(' ') {
+                        Some(at) if at > 0 || !out.is_empty() => at,
+                        None if !out.is_empty() => 0,
+                        _ => end,
+                    }
+                };
+                out.push(TitlePiece::Text(head[..at].into()));
+            }
+            formula @ TitlePiece::Formula { .. } => {
+                if out.is_empty() {
+                    out.push(formula);
+                }
+            }
+        }
+        break;
+    }
+    if let Some(TitlePiece::Text(last)) = out.last_mut() {
+        *last = last.trim_end_matches([' ', ',', ';', ':']).into();
+    }
+    out.retain(|piece| !matches!(piece, TitlePiece::Text(text) if text.is_empty()));
+    match out.last_mut() {
+        Some(TitlePiece::Text(last)) => last.push('…'),
+        _ => out.push(TitlePiece::Text("…".into())),
+    }
+    out
 }
 
 /// Whether an element is the built-in one of a name.
@@ -361,12 +474,19 @@ fn builtin(element: &Element, name: &str) -> bool {
 }
 
 /// A title without the single full stop that ends it, as `title-stop:
-/// drop` shows it (D-65-2): an ellipsis keeps its stops.
-pub(super) fn drop_stop(title: EcoString) -> EcoString {
-    match title.strip_suffix('.') {
-        Some(rest) if !rest.ends_with('.') => rest.trim_end().into(),
-        _ => title,
+/// drop` shows it (D-65-2): an ellipsis keeps its stops, and a title
+/// that ends in a formula has none to drop.
+pub(super) fn drop_stop(mut title: Vec<TitlePiece>) -> Vec<TitlePiece> {
+    if let Some(TitlePiece::Text(last)) = title.last_mut()
+        && let Some(rest) = last.strip_suffix('.')
+        && !rest.ends_with('.')
+    {
+        *last = rest.trim_end().into();
+        if last.is_empty() {
+            title.pop();
+        }
     }
+    title
 }
 
 /// The level of an entry: a heading's level, and 1 for every other

@@ -65,7 +65,7 @@ fn results(world: &World, variant: &str) -> Vec<Vec<String>> {
                         "{} {}|{}",
                         e.level,
                         e.marker.as_deref().unwrap_or("").replace('\u{a0}', "~"),
-                        e.title.replace("\u{a0}", "~")
+                        e.title_text().replace("\u{a0}", "~")
                     )
                 })
                 .collect(),
@@ -352,7 +352,7 @@ fn entries_drop_a_final_full_stop_unless_styled_to_keep_it() {
 fn titles_show_their_formulas() {
     let world = world(
         false,
-        "#outline(heading)\n\n= Alpha\n\n= Energy $E = m c^2$ here\n\n= $E = m c^2$\n\n= Omega\n",
+        "#doc(title: [Energy])\n\n#outline(heading)\n\n= Alpha\n\n= Energy $E = m c^2$ here\n\n= $E = m c^2$\n\n= Omega\n",
     );
     assert_eq!(
         results(&world, "exam"),
@@ -363,17 +363,36 @@ fn titles_show_their_formulas() {
             "1 4.~|Omega"
         ]]
     );
+    // Each entry sets its formulas as the heading does: the same objects,
+    // math chunks, in the same places.
+    // The document's title comes first.
     let text = paragraphs(&world, "exam");
-    assert_eq!(
-        &text[..4],
-        [
-            "1.~Alpha, 1",
-            "2.~Energy E = m c^2 here, 1",
-            "3.~E = m c^2, 1",
-            "4.~Omega, 1"
-        ],
-        "{text:?}"
+    for i in 1..5 {
+        assert_eq!(text[i], format!("{}, 1", text[i + 4]), "{text:?}");
+    }
+    assert!(text[3].contains('\u{FFFC}'), "{text:?}");
+    let set = folio::text(&world, Target::Pdf, Some(&name("exam")))
+        .unwrap()
+        .unwrap();
+    let chunks = |p: usize| {
+        set.paragraphs[p]
+            .objects
+            .iter()
+            .filter(|o| o.math.is_some())
+            .count()
+    };
+    assert_eq!(chunks(3), chunks(7));
+    assert!(chunks(3) > 0);
+    // The PDF keeps the reading as the formulas' alternate descriptions
+    // and the bookmarks, and claims PDF/UA-1.
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
     );
+    let pdf = String::from_utf8_lossy(compiled.output.as_deref().expect("a PDF")).into_owned();
+    assert!(pdf.contains("<pdfuaid:part>1</pdfuaid:part>"), "PDF/UA-1");
 }
 
 /// A formula's numbers read with the list's decimal marker.
@@ -571,4 +590,25 @@ fn a_hidden_caption_gives_no_entry() {
         )
         .unwrap();
     assert_eq!(results(&world, "exam"), [Vec::<String>::new()]);
+}
+
+/// D-572-1: a formula counts as its reading, and a cut never falls inside
+/// one; a title that ends in a formula and a full stop drops the stop.
+#[test]
+fn cuts_and_stops_around_formulas() {
+    let words = "word ".repeat(15);
+    let world = world(
+        false,
+        &format!(
+            "#element question() {{ kind: block }}\n#outline(question)\n\n#outline(heading)\n\n\
+             #question[\n  {words}$a + b + c$ more.\n\n  Next.\n]\n\n= Speed $v$.\n"
+        ),
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [
+            vec![format!("1 |{}…", words.trim_end())],
+            vec!["1 1.~|Speed v".to_string()]
+        ]
+    );
 }
