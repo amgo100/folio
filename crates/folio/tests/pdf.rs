@@ -550,6 +550,57 @@ fn metadata_title_as_shown() {
     assert!(text.contains("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">The \u{201C}ideal\u{201D} gas</rdf:li>"), "{text}");
 }
 
+/// The metadata title of a PDF, from its XMP.
+fn xmp_title(pdf: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(pdf);
+    let start = "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">";
+    let at = text.find(start)? + start.len();
+    let end = text[at..].find("</rdf:li>")?;
+    Some(text[at..at + end].to_string())
+}
+
+/// A title that is not shown as the document's title part, here because a
+/// render template sets it in its header, reads in the metadata as one
+/// that is: its formulas by their readings, its images by their `alt`
+/// text and its numbers in the document's format, without its notes
+/// (#414).
+#[test]
+fn a_title_that_is_not_shown_reads_as_one_that_is() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"pl\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.shown]\ntargets = [\"pdf\"]\n\n\
+                    [variants.header]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "@variant header { render doc { header: emph(field(title)); body: slot(); } }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Energia $E = m c^2$ i #image(\"a.png\", alt: \"fala\") \
+             #(1.5)#footnote[Przypis.]])\n\nTekst.\n",
+        )
+        .unwrap();
+    world
+        .set_file(
+            "a.png",
+            include_bytes!("../../../tests/corpus/figures/assets/wave.png").to_vec(),
+        )
+        .unwrap();
+    let shown = build_variant(&world, Some(&Name::new("shown").unwrap())).0;
+    let header = build_variant(&world, Some(&Name::new("header").unwrap())).0;
+    let shown = xmp_title(&shown).expect("a title when shown");
+    let header = xmp_title(&header).expect("a title in a header");
+    assert!(shown.contains("Energia E = m"), "{shown}");
+    assert!(shown.contains("fala"), "{shown}");
+    assert!(shown.contains("1,5"), "{shown}");
+    assert!(!shown.contains("Przypis"), "{shown}");
+    assert_eq!(header, shown);
+}
+
 /// A document without a title is written tagged, but cannot claim
 /// PDF/UA-1, which requires one; that is no warning.
 #[test]

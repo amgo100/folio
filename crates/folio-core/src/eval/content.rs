@@ -238,6 +238,33 @@ impl Content {
         }
     }
 
+    /// The text of the content as a reader takes it in, for the metadata of
+    /// a document when the text stage has not set it (SPEC §11.1): as
+    /// [`Content::plain_text`] gives it, but a formula reads as its math
+    /// tree's reading ([`folio_math::Formula::reading`]), an image as its
+    /// `alt` text, code as its text and a number a script shows as the text
+    /// stage writes it, each in `number`'s format; a note is left out, as
+    /// it shows only its anchor. It is what the text of a shown block reads
+    /// as, so that one field reads the same whether it is shown or not.
+    pub fn reading(&self, number: &folio_math::NumberFormat) -> EcoString {
+        let mut out = EcoString::new();
+        self.write_reading(number, &mut out);
+        out
+    }
+
+    fn write_reading(&self, number: &folio_math::NumberFormat, out: &mut EcoString) {
+        for node in &self.nodes {
+            match node {
+                Node::Text { text, .. } => out.push_str(text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
+                Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
+                Node::Element(element) => element_reading(element, number, out),
+                Node::Slot(slot) => slot.body.write_reading(number, out),
+                Node::Rule(_) => {}
+            }
+        }
+    }
+
     /// A compact description of the tree, for snapshot tests and debugging:
     /// `[heading(level: 2, body: [Forces]) <sec>, parbreak, "A ball"]`.
     pub fn repr(&self) -> EcoString {
@@ -506,6 +533,49 @@ pub(crate) const SCRIPT_NUMBER: &str = "script-number";
 /// Whether an element is a number a script shows ([`SCRIPT_NUMBER`]).
 pub(crate) fn is_script_number(element: &Element) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == SCRIPT_NUMBER
+}
+
+/// Writes the reading of an element ([`Content::reading`]).
+fn element_reading(element: &Element, number: &folio_math::NumberFormat, out: &mut EcoString) {
+    if element.kind == ElementKind::Note {
+        return;
+    }
+    let builtin = |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+    // An element that Select replaced by a placeholder has lost what it
+    // stands for, and reads as its content, as other elements do.
+    let has_content = element
+        .fields
+        .iter()
+        .any(|(_, value)| matches!(value, Value::Content(_)));
+    if let Some(value) = script_number(element) {
+        out.push_str(&crate::locale::number_text(&value, number));
+        return;
+    }
+    if !has_content {
+        if builtin("math")
+            && let Some(Value::Math(formula)) = element.field("tree")
+        {
+            out.push_str(&formula.reading(number));
+            return;
+        }
+        if builtin("image") {
+            if let Some(Value::Str(alt)) = element.field("alt") {
+                out.push_str(alt);
+            }
+            return;
+        }
+        if builtin("raw")
+            && let Some(Value::Str(text)) = element.field("text")
+        {
+            out.push_str(text);
+            return;
+        }
+    }
+    for (_, value) in element.fields.iter() {
+        if let Value::Content(body) = value {
+            body.write_reading(number, out);
+        }
+    }
 }
 
 /// The number a script shows, if the element is one.

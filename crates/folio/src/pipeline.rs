@@ -184,8 +184,32 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .map(|l| l.grids.iter().cloned().collect())
         .unwrap_or_default();
     let structure = structure(&text.root, text, &grids);
+    // A field that is not shown reads as a shown one would: its formulas
+    // by their readings, its images by their `alt` text and its numbers
+    // in the format of the document's language (#414).
+    // The number format of the document's root: its language's, or that
+    // its `decimal-marker` sets (SPEC §4.4).
+    let number = {
+        let default = folio_text::Lang::new(project.manifest(db).project.lang.v.as_str())
+            .unwrap_or_else(folio_text::Lang::english);
+        match step_styled(db, build) {
+            Some(styled) => {
+                let props = &styled.properties;
+                let style = &styled.root.style;
+                let lang = match style.value(props, props.builtin("lang")) {
+                    Some(folio_component::Value::Str(tag)) => {
+                        folio_text::Lang::new(tag).unwrap_or(default)
+                    }
+                    _ => default,
+                };
+                let marker = style.value(props, props.builtin("decimal-marker"));
+                folio_core::locale::number_format(&lang, marker)
+            }
+            None => folio_core::locale::number_format(&default, None),
+        }
+    };
     let plain = |field: &str| match root.field(field) {
-        Some(Value::Content(content)) => Some(content.plain_text()),
+        Some(Value::Content(content)) => Some(content.reading(&number)),
         Some(Value::Str(text)) => Some(text.clone()),
         _ => None,
     };
