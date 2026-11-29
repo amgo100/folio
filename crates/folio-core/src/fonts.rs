@@ -212,13 +212,20 @@ impl Fonts {
         names
     }
 
-    /// Splits text into runs set in one face each (SPEC §2.5). The text is
-    /// split into runs of one script, characters of no particular script
-    /// (spaces, punctuation, combining marks) joining the run around them;
-    /// a run is set in the first face of `chain` that has all its
-    /// characters, or else each character in the first face that has it.
-    /// `chain` holds indices into [`Self::faces`]; whitespace and invisible
-    /// formatting characters need no glyph.
+    /// Splits text into runs set in one face each (SPEC §2.5). Each cluster
+    /// is set in the first face of `chain` that has all its characters, so
+    /// only the characters the first face lacks take a later one; clusters
+    /// set in one face join in one run. A cluster is a character with the
+    /// combining marks and invisible joiners after it, or, in a script
+    /// whose letters join or combine (all but Latin, Greek, Cyrillic,
+    /// Armenian, Georgian, the Han ideographs, kana, Bopomofo and Yi), a
+    /// word of that script. A cluster no face has
+    /// whole is set in the first face that has all its characters any face
+    /// has, and the characters that face lacks each in the first face that
+    /// has it. Whitespace and invisible formatting characters need no glyph:
+    /// they take the face of the clusters around them, and between two
+    /// faces the one earlier in the chain. `chain` holds indices into
+    /// [`Self::faces`]; text no face has is a run with none.
     pub fn resolve(&self, chain: &[usize], text: &str) -> Vec<FontRun> {
         let fonts: Vec<Option<Font>> = chain.iter().map(|&i| self.faces[i].font()).collect();
         runs_in(&fonts, text)
@@ -311,53 +318,159 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Splits text into runs set in one font each, as [`Fonts::resolve`]
 /// does, with each run's font as its position in `fonts`.
 fn runs_in(fonts: &[Option<Font>], text: &str) -> Vec<(Range<usize>, Option<usize>)> {
-    let chain = 0..fonts.len();
+    use folio_text::Script;
     let has = |k: usize, c: char| fonts[k].as_ref().is_some_and(|f| f.has_char(c));
-    let mut out: Vec<(Range<usize>, Option<usize>)> = Vec::new();
-    let mut push = |range: Range<usize>, face: Option<usize>| match out.last_mut() {
-        Some((last, at)) if *at == face && last.end == range.start => {
-            last.end = range.end;
+    // The clusters, and the stretches of ignorable characters between
+    // them, whose font is chosen from the clusters around them.
+    let mut units: Vec<(Range<usize>, Unit)> = Vec::new();
+    for (i, c) in text.char_indices() {
+        let end = i + c.len_utf8();
+        let script = Script::from(c);
+        let word = (!simple_script(script)).then_some(script);
+        match units.last_mut() {
+            // A combining mark, or an invisible joiner or selector, stays
+            // in the cluster of the character before it.
+            Some((range, Unit::Cluster(_))) if script == Script::Inherited => range.end = end,
+            // So do the character after a zero-width joiner, an emoji
+            // modifier, and the second of a pair of regional indicators.
+            Some((range, Unit::Cluster(_))) if continues(&text[range.clone()], c) => {
+                range.end = end
+            }
+            // And a tatweel, which stretches the joining of a word.
+            Some((range, Unit::Cluster(Some(_)))) if c == '\u{640}' => range.end = end,
+            // So does a letter of a word in a script whose letters join or
+            // combine.
+            Some((range, Unit::Cluster(Some(s)))) if word == Some(*s) => range.end = end,
+            Some((range, Unit::Gap)) if ignorable(c) => range.end = end,
+            _ if ignorable(c) => units.push((i..end, Unit::Gap)),
+            _ => units.push((i..end, Unit::Cluster(word))),
         }
-        _ => out.push((range, face)),
-    };
-    for run in script_runs(text) {
-        let chars = || {
-            text[run.clone()]
-                .char_indices()
-                .filter(|&(_, c)| !ignorable(c))
-        };
-        if let Some(k) = chain.clone().find(|&k| chars().all(|(_, c)| has(k, c))) {
-            push(run, Some(k));
+    }
+    let first_with = |c: char| (0..fonts.len()).find(|&k| has(k, c));
+    // Each cluster in the first font that has all its characters; one that
+    // no font has whole, character by character, so that only what no font
+    // has goes without. Gaps have no font yet.
+    let mut faces: Vec<(Range<usize>, Option<Option<usize>>)> = Vec::new();
+    for (range, unit) in units {
+        if unit == Unit::Gap {
+            faces.push((range, None));
             continue;
         }
-        // Character by character. Ignorable characters join the run
-        // before them, or the first run when they lead.
-        let mut start = run.start;
+        let chars = || text[range.clone()].chars().filter(|&c| !ignorable(c));
+        if let Some(k) = (0..fonts.len()).find(|&k| chars().all(|c| has(k, c))) {
+            faces.push((range, Some(Some(k))));
+            continue;
+        }
+        // The first font that has every character some font has; only the
+        // characters it lacks take another, so that a word changes font as
+        // little as it can. Invisible characters stay with the character
+        // before them.
+        let best =
+            (0..fonts.len()).find(|&k| chars().all(|c| has(k, c) || first_with(c).is_none()));
+        let mut start = range.start;
         let mut face = None;
-        let mut first = true;
-        for (i, c) in text[run.clone()].char_indices() {
-            let i = run.start + i;
+        for (i, c) in text[range.clone()].char_indices() {
+            let i = range.start + i;
             if ignorable(c) {
                 continue;
             }
-            let here = chain.clone().find(|&k| has(k, c));
-            if !first && here != face {
-                push(start..i, face);
+            let here = best.filter(|&k| has(k, c)).or_else(|| first_with(c));
+            if i > start && here != face {
+                faces.push((start..i, Some(face)));
                 start = i;
             }
-            first = false;
             face = here;
         }
-        push(start..run.end, face);
+        faces.push((start..range.end, Some(face)));
+    }
+    if faces.iter().all(|(_, face)| face.is_none()) {
+        // Nothing that needs a glyph: all of it in the first font, if any.
+        return if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![(0..text.len(), (!fonts.is_empty()).then_some(0))]
+        };
+    }
+    let mut out: Vec<(Range<usize>, Option<usize>)> = Vec::new();
+    let mut push = |range: Range<usize>, face: Option<usize>| match out.last_mut() {
+        Some((last, at)) if *at == face && last.end == range.start => last.end = range.end,
+        _ => out.push((range, face)),
+    };
+    for (n, (range, face)) in faces.iter().enumerate() {
+        let face = face.unwrap_or_else(|| {
+            // A gap takes the font of the clusters around it; between two
+            // fonts, the one earlier in the chain, so that the spaces
+            // around a symbol set in a fallback stay in the main font.
+            let before = faces[..n].iter().rev().find_map(|(_, f)| *f);
+            let after = faces[n + 1..].iter().find_map(|(_, f)| *f);
+            match (before, after) {
+                (Some(a), Some(b)) => earlier(a, b),
+                (Some(f), None) | (None, Some(f)) => f,
+                (None, None) => None,
+            }
+        });
+        push(range.clone(), face);
     }
     out
 }
 
-/// Splits text into runs of one script, as shaping does.
-fn script_runs(text: &str) -> impl Iterator<Item = Range<usize>> {
-    folio_text::script_runs(text)
-        .into_iter()
-        .map(|(range, _)| range)
+/// What a stretch of text is to font fallback.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Unit {
+    /// A character with the combining marks and invisible joiners after
+    /// it, set in one font; in a script whose letters join or combine, a
+    /// word of that script, with the script.
+    Cluster(Option<folio_text::Script>),
+    /// Whitespace and invisible formatting characters, which need no
+    /// glyph.
+    Gap,
+}
+
+/// Whether the letters of a script are shaped one by one, so that a font
+/// may change between two of them without breaking a word's shape: Latin,
+/// Greek, Cyrillic, Armenian, Georgian, the Han ideographs, kana, Bopomofo
+/// and Yi, and characters of no script (symbols, punctuation, digits). Letters of other scripts join (Arabic),
+/// form conjuncts and take marks of their own (Devanagari, Hebrew points,
+/// Thai) or compose syllables (Hangul jamo), so a word of them is set in
+/// one font.
+fn simple_script(script: folio_text::Script) -> bool {
+    use folio_text::Script;
+    matches!(
+        script,
+        Script::Latin
+            | Script::Greek
+            | Script::Cyrillic
+            | Script::Armenian
+            | Script::Georgian
+            | Script::Han
+            | Script::Hiragana
+            | Script::Katakana
+            | Script::Bopomofo
+            | Script::Yi
+            | Script::Common
+            | Script::Inherited
+            | Script::Unknown
+    )
+}
+
+/// Whether a character continues the cluster before it although it is
+/// a character of its own: the character after a zero-width joiner, an
+/// emoji modifier, or the second of a pair of regional indicators.
+fn continues(cluster: &str, c: char) -> bool {
+    let regional = |c: char| matches!(c, '\u{1F1E6}'..='\u{1F1FF}');
+    cluster.ends_with('\u{200D}')
+        || matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
+        || (regional(c) && cluster.chars().count() == 1 && cluster.chars().all(regional))
+}
+
+/// Of two fonts by their position in a chain, the earlier; none, for text
+/// no font has, comes last.
+fn earlier(a: Option<usize>, b: Option<usize>) -> Option<usize> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(f), None) | (None, Some(f)) => Some(f),
+        (None, None) => None,
+    }
 }
 
 /// Whether a character is drawn without a glyph of its own: whitespace,
@@ -893,6 +1006,13 @@ fn check_face(db: &dyn Db, face: &Face, span: Span, mode: BuildMode, strict: boo
     }
 }
 
+/// The bundled family that ends the initial `font` chain and the chains
+/// of the `folio new` templates, so that the common symbols the text faces
+/// lack (`≤`, `≈`, `′`, `→`, arrows, operators, shapes, ticks and boxes)
+/// are set without a build error (SPEC §2.5). Of the bundled faces it
+/// covers most of these blocks.
+pub const SYMBOL_FONT: &str = "STIX Two Math";
+
 /// The family formulas are set in when no family of `math-font` is
 /// available, and the property's initial value (SPEC §8.2). It is bundled,
 /// so every build has it.
@@ -919,15 +1039,6 @@ pub(crate) fn math_face(fonts: &Fonts, families: &[EcoString]) -> Option<usize> 
 mod tests {
     use super::*;
 
-    #[test]
-    fn splits_scripts() {
-        let text = "Abc, αβγ. Def";
-        let runs: Vec<&str> = script_runs(text).map(|r| &text[r]).collect();
-        assert_eq!(runs, ["Abc, ", "αβγ. ", "Def"]);
-        assert_eq!(script_runs("1, 2").collect::<Vec<_>>(), vec![0..4]);
-        assert_eq!(script_runs("").count(), 0);
-    }
-
     /// Bundled faces, in the order the files give them.
     fn bundled_fonts() -> Fonts {
         let faces = folio_fonts::bundled()
@@ -945,6 +1056,148 @@ mod tests {
             faces,
             ..Fonts::default()
         }
+    }
+
+    /// The index among [`bundled_fonts`] of the first face of a bundled
+    /// file.
+    fn bundled(file: &str) -> usize {
+        let mut at = 0;
+        for f in folio_fonts::bundled() {
+            if f.origin().to_string().contains(file) {
+                return at;
+            }
+            at += f.faces().expect("bundled fonts parse").len();
+        }
+        panic!("no bundled file {file}");
+    }
+
+    /// The runs of a text as (text, position in the chain).
+    fn runs<'a>(fonts: &Fonts, chain: &[usize], text: &'a str) -> Vec<(&'a str, Option<usize>)> {
+        fonts
+            .resolve(chain, text)
+            .into_iter()
+            .map(|run| {
+                let k = run
+                    .face
+                    .map(|f| chain.iter().position(|&c| c == f).unwrap());
+                (&text[run.range], k)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_missing_characters_fall_back() {
+        let fonts = bundled_fonts();
+        let chain = [bundled("STIXTwoText-Regular"), bundled("STIXTwoMath")];
+        // One symbol the first face lacks leaves the sentence in it, the
+        // spaces around the symbol included (#576).
+        assert_eq!(
+            runs(&fonts, &chain, "Tick if A ≤ B holds."),
+            [
+                ("Tick if A ", Some(0)),
+                ("≤", Some(1)),
+                (" B holds.", Some(0))
+            ]
+        );
+        // Symbols side by side in the fallback share its run and the space
+        // between them.
+        assert_eq!(
+            runs(&fonts, &chain, "a → ≈ b"),
+            [("a ", Some(0)), ("→ ≈", Some(1)), (" b", Some(0))]
+        );
+        // Text all in the first face is one run, and so is text of spaces.
+        assert_eq!(
+            runs(&fonts, &chain, "Forces, αβγ."),
+            [("Forces, αβγ.", Some(0))]
+        );
+        assert_eq!(runs(&fonts, &chain, " \t"), [(" \t", Some(0))]);
+        assert_eq!(runs(&fonts, &chain, ""), []);
+        // A character no face has is a run of its own with none, and the
+        // spaces beside it stay in the face around them.
+        assert_eq!(
+            runs(&fonts, &chain, "x \u{10FFFD} y"),
+            [("x ", Some(0)), ("\u{10FFFD}", None), (" y", Some(0))]
+        );
+        // Leading and trailing spaces take the face of the text they touch.
+        assert_eq!(runs(&fonts, &chain, " ≤ "), [(" ≤ ", Some(1))]);
+    }
+
+    #[test]
+    fn clusters_stay_in_one_face() {
+        let fonts = bundled_fonts();
+        let chain = [bundled("STIXTwoText-Regular"), bundled("STIXTwoMath")];
+        let has = |k: usize, c: char| fonts.faces()[chain[k]].font().unwrap().has_char(c);
+        // A combining mark the first face lacks takes its base with it to
+        // the face that has both.
+        let mark = ('\u{300}'..='\u{36F}')
+            .chain('\u{20D0}'..='\u{20FF}')
+            .find(|&c| !has(0, c) && has(1, c))
+            .expect("a mark only the second face has");
+        assert!(has(0, 'v') && has(1, 'v'));
+        let text = format!("a v{mark} b");
+        assert_eq!(
+            runs(&fonts, &chain, &text),
+            [
+                ("a ", Some(0)),
+                (&text[2..3 + mark.len_utf8()], Some(1)),
+                (" b", Some(0))
+            ]
+        );
+        // A mark the first face has stays with its base there.
+        assert_eq!(runs(&fonts, &chain, "e\u{301}"), [("e\u{301}", Some(0))]);
+    }
+
+    #[test]
+    fn a_cluster_no_face_has_whole_falls_back_by_character() {
+        let fonts = bundled_fonts();
+        let chain = [bundled("SourceCodePro-Regular"), bundled("NewCMMath")];
+        let has = |k: usize, c: char| fonts.faces()[chain[k]].font().unwrap().has_char(c);
+        let base = 'ж';
+        assert!(has(0, base) && !has(1, base));
+        let mark = ('\u{300}'..='\u{36F}')
+            .chain('\u{20D0}'..='\u{20FF}')
+            .find(|&c| !has(0, c) && has(1, c))
+            .expect("a mark only the second face has");
+        // Only the mark takes the second face; the letter, which the
+        // first face has, is not reported missing.
+        let text = format!("{base}{mark}");
+        let at = base.len_utf8();
+        assert_eq!(
+            runs(&fonts, &chain, &text),
+            [(&text[..at], Some(0)), (&text[at..], Some(1))]
+        );
+    }
+
+    #[test]
+    fn a_word_of_a_script_that_combines_stays_in_one_face() {
+        let fonts = bundled_fonts();
+        let chain = [bundled("SourceSerif4-Regular"), bundled("NewCM10-Regular")];
+        // Hebrew points are of the Hebrew script, not combining marks of
+        // any script: the pointed word is one run.
+        let text = "Peace, שָׁלוֹם, is a word.";
+        assert_eq!(
+            runs(&fonts, &chain, text),
+            [
+                ("Peace, ", Some(0)),
+                ("שָׁלוֹם", Some(1)),
+                (", is a word.", Some(0))
+            ]
+        );
+        assert!(!simple_script(folio_text::Script::Arabic));
+        assert!(!simple_script(folio_text::Script::Devanagari));
+        assert!(simple_script(folio_text::Script::Latin));
+        // Text without spaces between words falls back by character.
+        assert!(simple_script(folio_text::Script::Han));
+        assert!(simple_script(folio_text::Script::Hiragana));
+    }
+
+    #[test]
+    fn emoji_sequences_and_flags_are_one_cluster() {
+        assert!(continues("👩\u{200D}", '🔬'));
+        assert!(continues("👍", '\u{1F3FD}'));
+        assert!(continues("🇵", '🇱'));
+        assert!(!continues("🇵🇱", '🇩'));
+        assert!(!continues("a", 'b'));
     }
 
     #[test]
