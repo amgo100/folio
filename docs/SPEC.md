@@ -1676,7 +1676,7 @@ The benchmarks at the M2 close (29 November 2026, #589). The instruction counts 
 | three variants against one | 1.37× / 1.35× / 1.32× | 2× (target 1.3×) | over the target, within the limit |
 | typing, 40 characters, edit to pages | **130.9 / 112.5 / 121.8 ms** | 80 ms | over the limit, on `main` too |
 
-The gated checks pass: `m0-exit` and `watch-edit`, the M1 exit check. Against the figures recorded after #409 (`tests/README.md`), every scenario is slower here, `m0-exit` by about half and `preview-edit` and typing by about two thirds. `main` is as slow as the branch, so the change came during M2 or from the machine, not from the dependency updates. Emit takes 130 ms (median) of the 275 ms full build. Finding the cause is #647.
+The gated checks pass: `m0-exit` and `watch-edit`, the M1 exit check. Against the figures recorded after #409 (`tests/README.md`), every scenario is slower here, `m0-exit` by about half and `preview-edit` and typing by about two thirds. `main` is as slow as the branch, so the change came during M2 or from the machine, not from the dependency updates. Emit takes 130 ms (median) of the 275 ms full build. Finding the cause is #647. `scripts/fuzz.sh 60` ran every one of its 14 targets for a minute on the same machine, with no failures.
 
 Typst's math layout was adapted to Folio's math tree in M1, which confirms that assumption (§8.2): the glyph, script, fraction, radical, delimiter, accent and table layout of Typst 0.15.1 carried over with its rules, and what Typst's content model and intermediate form gave it (classes, sizes, cramped styles, stretch requests, spacing) is read off the tree instead.
 
