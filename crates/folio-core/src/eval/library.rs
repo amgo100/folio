@@ -513,32 +513,32 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             };
             vm.alloc(2 * ITEM * items.len() as u64, span)?;
             let slice = items.as_slice();
-            record_shuffle(
-                vm,
-                span,
-                slice
-                    .iter()
-                    .map(|item| {
-                        // Content counts by its first element, as a block
-                        // item of a body does: the fingerprint of a loop's
-                        // items does not tell content apart.
-                        let first = match item {
-                            Value::Content(content) => first_element(content.nodes()),
-                            _ => None,
-                        };
-                        crate::variants::ShuffleItem {
-                            key: first.map_or_else(
-                                || item_key(item),
-                                crate::variants::shuffled_element_key,
-                            ),
-                            span: first.map(|e| e.span),
-                        }
-                    })
-                    .collect(),
-            );
+            let recorded = slice
+                .iter()
+                .map(|item| {
+                    vm.tick();
+                    // Content counts by its first element, as a block
+                    // item of a body does: the fingerprint of a loop's
+                    // items does not tell content apart.
+                    let first = match item {
+                        Value::Content(content) => first_element(content.nodes()),
+                        _ => None,
+                    };
+                    crate::variants::ShuffleItem {
+                        key: first
+                            .map_or_else(|| item_key(item), crate::variants::shuffled_element_key),
+                        span: first.map(|e| e.span),
+                    }
+                })
+                .collect();
+            record_shuffle(vm, span, recorded);
             let order = permutation(seed.as_bytes(), items.len());
             Ok(Value::Array(
-                order.into_iter().map(|i| slice[i].clone()).collect(),
+                order
+                    .into_iter()
+                    .inspect(|_| vm.tick())
+                    .map(|i| slice[i].clone())
+                    .collect(),
             ))
         }
         Value::Content(body) => {
@@ -548,26 +548,25 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             let nodes = body.nodes();
             vm.alloc(2 * ITEM * nodes.len() as u64, span)?;
             let groups = shuffle_groups(nodes);
-            record_shuffle(
-                vm,
-                span,
-                groups
-                    .iter()
-                    .map(|&(start, end)| {
-                        let first = first_element(&nodes[start..=end]);
-                        crate::variants::ShuffleItem {
-                            key: first.map_or(0, crate::variants::shuffled_element_key),
-                            span: first.map(|e| e.span),
-                        }
-                    })
-                    .collect(),
-            );
+            let recorded = groups
+                .iter()
+                .map(|&(start, end)| {
+                    vm.tick();
+                    let first = first_element(&nodes[start..=end]);
+                    crate::variants::ShuffleItem {
+                        key: first.map_or(0, crate::variants::shuffled_element_key),
+                        span: first.map(|e| e.span),
+                    }
+                })
+                .collect();
+            record_shuffle(vm, span, recorded);
             let order = permutation(seed.as_bytes(), groups.len());
             // The nodes between groups stay where they are; each group's
             // place takes the group the order puts there.
             let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
             let mut at = 0;
             for (&(start, end), from) in groups.iter().zip(order) {
+                vm.tick();
                 out.extend_from_slice(&nodes[at..start]);
                 let (from_start, from_end) = groups[from];
                 out.extend_from_slice(&nodes[from_start..=from_end]);
