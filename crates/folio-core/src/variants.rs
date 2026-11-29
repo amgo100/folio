@@ -10,7 +10,9 @@
 //! those items tells. [`check_pairing`] reports an instance that a shared
 //! counter counts, paired with an instance of another variant of its group
 //! that was made from other items: its numbering cannot be shared, so the
-//! build says so instead of numbering wrongly.
+//! build says so instead of numbering wrongly. [`check_shuffles`] reports a
+//! shuffle that reorders a different number of items in the variants of a
+//! group, whose versions would then take different orders (§6.4).
 
 pub mod common;
 pub mod select;
@@ -21,9 +23,10 @@ use ecow::EcoVec;
 use folio_component::{ElementKind, Location, Name, QualifiedName};
 use folio_syntax::Span;
 
-use crate::db::{Db, Project};
+use crate::db::{Db, Project, Read};
 use crate::diag::Diagnostic;
-use crate::eval::Element;
+use crate::eval::{Element, evaluate};
+use crate::locate::Origin;
 use crate::model::{document, visit_origins};
 
 /// Whether a shared counter counts an element: the counter named after
@@ -154,4 +157,235 @@ pub fn check_version_pairing(
         );
     }
     out
+}
+
+/// An item a shuffle reorders ([`ShuffleRecord`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ShuffleItem {
+    /// What tells the item apart from the others of its shuffle in every
+    /// variant: the location of the first element of a block item, or the
+    /// fingerprint of an array's item ([`crate::locate::item_key`]).
+    pub key: u64,
+    /// The span of the item's first element, if it holds one.
+    pub span: Option<Span>,
+}
+
+/// One call of `shuffle` with a seed, as evaluation recorded it: where it
+/// is, the origin key of the loop iterations and calls it was made in, and
+/// the items it reordered, in their source order.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ShuffleRecord {
+    /// The call.
+    pub span: Span,
+    /// The key of the origin it was evaluated at ([`origin_key`]).
+    pub origin: u64,
+    /// The items, in source order.
+    pub items: Vec<ShuffleItem>,
+}
+
+/// The shuffles an evaluation made: a salsa accumulator, stored with the
+/// memo of the file or call that made each, and collected for a variant
+/// from [`evaluate`] by [`check_shuffles`], outside queries.
+#[salsa::accumulator]
+#[derive(Debug)]
+pub struct Shuffled(pub ShuffleRecord);
+
+/// The key of an origin, with whether it is open, as one number: equal for
+/// the same loop iterations and calls in every variant.
+pub(crate) fn origin_key(origin: Origin) -> u64 {
+    origin.key() | (u64::from(origin.is_open()) << 63)
+}
+
+/// The key of a shuffled block item from its first element: its span and
+/// the key of its origin, not the items its loops iterated over.
+pub(crate) fn shuffled_element_key(element: &Element) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    element.span.hash(&mut hasher);
+    origin_key(element.origin).hash(&mut hasher);
+    hasher.finish()
+}
+
+/// A variant's shuffles: the item lists of each call, by the call's span
+/// and the key of its origin.
+type ShufflesOf<'db> = HashMap<(u64, u64), Vec<&'db [ShuffleItem]>>;
+
+/// The shuffles of each variant of `variant`'s numbering group, in the
+/// group's order, by call and origin, each with the item lists its calls
+/// reordered, sorted and without repeats (an evaluation that is retried
+/// for a variant records its shuffles again).
+fn shuffles<'db>(
+    db: &'db dyn Db,
+    project: Project,
+    variants: &[Name],
+    version: Option<&Name>,
+) -> Vec<ShufflesOf<'db>> {
+    variants
+        .iter()
+        .map(|v| {
+            let mut out = ShufflesOf::new();
+            for Shuffled(record) in
+                evaluate::accumulated::<Shuffled>(db, project, Some(v.clone()), version.cloned())
+            {
+                out.entry((record.span.into_raw().get(), record.origin))
+                    .or_default()
+                    .push(&record.items);
+            }
+            for lists in out.values_mut() {
+                lists.sort_by(|a, b| {
+                    a.len()
+                        .cmp(&b.len())
+                        .then_with(|| a.iter().map(|i| i.key).cmp(b.iter().map(|i| i.key)))
+                });
+                lists.dedup();
+            }
+            out
+        })
+        .collect()
+}
+
+/// The shuffles that reorder a different number of items in the variants
+/// of `variant`'s numbering group (SPEC §6.4), in `version`: the order a
+/// seed gives depends on the number of items alone, so each such shuffle
+/// puts the group's variants of one version in different orders. Each is a
+/// `variant-shuffle-differs` warning at the shuffle, naming the variants
+/// and the items only some of them shuffle, as content written with
+/// `#if variant == ..` inside a shuffle makes them.
+///
+/// It reads the accumulated shuffles of every variant's evaluation, so it
+/// runs outside queries, beside the build, as the pairing check does.
+pub fn check_shuffles(
+    db: &dyn Db,
+    project: Project,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> EcoVec<Diagnostic> {
+    let mut out = EcoVec::new();
+    let Some(variant) = variant else {
+        return out;
+    };
+    let manifest = project.manifest(db);
+    let Some(group) = manifest.numbering_group(variant.as_str()) else {
+        return out;
+    };
+    let variants: Vec<Name> = group.variants.iter().map(|v| v.v.clone()).collect();
+    if variants.len() < 2 || !variants.contains(variant) {
+        return out;
+    }
+    let all = shuffles(db, project, &variants, version);
+    let own = &all[variants.iter().position(|v| v == variant).unwrap_or(0)];
+    let mut keys: Vec<&(u64, u64)> = own.keys().collect();
+    keys.sort();
+    let mut reported = HashSet::new();
+    for key in keys {
+        // The variants that make this shuffle, with its item lists.
+        let having: Vec<(&Name, &Vec<&[ShuffleItem]>)> = variants
+            .iter()
+            .zip(&all)
+            .filter_map(|(v, shuffles)| shuffles.get(key).map(|lists| (v, lists)))
+            .collect();
+        let lengths =
+            |lists: &Vec<&[ShuffleItem]>| lists.iter().map(|l| l.len()).collect::<Vec<_>>();
+        let first = lengths(having[0].1);
+        if having.iter().all(|(_, lists)| lengths(lists) == first) {
+            continue;
+        }
+        let Some(span) = std::num::NonZeroU64::new(key.0).map(Span::from_raw) else {
+            continue;
+        };
+        if !reported.insert(key.0) {
+            continue;
+        }
+        let names: Vec<&Name> = having.iter().map(|(v, _)| *v).collect();
+        let counts: Vec<String> = having
+            .iter()
+            .map(|(v, lists)| {
+                let n = lists[0].len();
+                format!("{n} item{} in `{v}`", if n == 1 { "" } else { "s" })
+            })
+            .collect();
+        let mut diagnostic = Diagnostic::warning(
+            span,
+            format!(
+                "this shuffle reorders {}, so the variants {} of numbering group `{}` \
+                 take different orders",
+                listed(&counts),
+                listed(&names.iter().map(|v| format!("`{v}`")).collect::<Vec<_>>()),
+                group.name.v
+            ),
+        )
+        .with_code("variant-shuffle-differs");
+        // The items only some variants shuffle, from each variant's first
+        // list, in the order of the group's variants.
+        let mut named = HashSet::new();
+        for (v, lists) in &having {
+            for (i, item) in lists[0].iter().enumerate() {
+                if !named.insert(item.key) {
+                    continue;
+                }
+                let with: Vec<String> = having
+                    .iter()
+                    .filter(|(_, l)| l[0].iter().any(|other| other.key == item.key))
+                    .map(|(w, _)| format!("`{w}`"))
+                    .collect();
+                if with.len() == having.len() {
+                    continue;
+                }
+                let only = if with.len() == 1 {
+                    format!("{} only", with[0])
+                } else {
+                    listed(&with)
+                };
+                diagnostic = match item.span {
+                    Some(item_span) => diagnostic
+                        .with_related(item_span, format!("this item is shuffled in {only}")),
+                    None => diagnostic.with_related(
+                        span,
+                        format!("item {} of the list in `{v}` is shuffled in {only}", i + 1),
+                    ),
+                };
+            }
+        }
+        out.push(diagnostic.with_hint(
+            "the order a seed gives depends on how many items are shuffled: shuffle the same \
+             items in every variant, and write content for some variants with `#in-variant`, \
+             which moves with the item before it",
+        ));
+    }
+    out
+}
+
+/// The files that evaluating the other variants of `variant`'s numbering
+/// group read for [`check_shuffles`], so that a watcher checks the build
+/// again when one of them changes.
+pub fn shuffle_reads<'db>(
+    db: &'db dyn Db,
+    project: Project,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Vec<&'db Read> {
+    let Some(variant) = variant else {
+        return Vec::new();
+    };
+    let manifest = project.manifest(db);
+    let Some(group) = manifest.numbering_group(variant.as_str()) else {
+        return Vec::new();
+    };
+    group
+        .variants
+        .iter()
+        .filter(|v| v.v != *variant)
+        .flat_map(|v| {
+            evaluate::accumulated::<Read>(db, project, Some(v.v.clone()), version.cloned())
+        })
+        .collect()
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn listed(names: &[String]) -> String {
+    match names.split_last() {
+        Some((last, [])) => last.clone(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+        None => String::new(),
+    }
 }

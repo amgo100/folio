@@ -393,18 +393,36 @@ fn reads_common_tree(world: &World, build: folio_core::db::Build<'_>) -> bool {
 /// variants of its numbering group (SPEC §6.1). The check reads the other
 /// variants' documents, so it runs beside the build, not in it: what
 /// evaluating them reports belongs to their own builds.
+///
+/// It also checks that each shuffle reorders as many items in every variant
+/// of the group (SPEC §6.4).
 fn pairing(world: &World, variant: Option<&Name>) -> EcoVec<Diagnostic> {
-    folio_core::variants::check_pairing(world.db(), world.project(), variant.cloned()).clone()
+    let mut out =
+        folio_core::variants::check_pairing(world.db(), world.project(), variant.cloned()).clone();
+    out.extend(folio_core::variants::check_shuffles(
+        world.db(),
+        world.project(),
+        variant,
+        None,
+    ));
+    out
 }
 
 /// The files the pairing check read for the other variants of the group,
 /// so that a watcher checks the build again when one of them changes.
 fn pairing_reads<'a>(world: &'a World, variant: Option<&Name>) -> Vec<&'a Read> {
-    folio_core::variants::check_pairing::accumulated::<Read>(
+    let mut read = folio_core::variants::check_pairing::accumulated::<Read>(
         world.db(),
         world.project(),
         variant.cloned(),
-    )
+    );
+    read.extend(folio_core::variants::shuffle_reads(
+        world.db(),
+        world.project(),
+        variant,
+        None,
+    ));
+    read
 }
 
 /// The diagnostics a query and the queries it depends on reported, each
@@ -1194,13 +1212,20 @@ pub fn pages_versioned(
 
 /// [`pairing`] for a version: the version's variants pair with each other.
 fn version_pairing(world: &World, variant: Option<&Name>, version: &Name) -> EcoVec<Diagnostic> {
-    folio_core::variants::check_version_pairing(
+    let mut out = folio_core::variants::check_version_pairing(
         world.db(),
         world.project(),
         variant.cloned(),
         Some(version.clone()),
     )
-    .clone()
+    .clone();
+    out.extend(folio_core::variants::check_shuffles(
+        world.db(),
+        world.project(),
+        variant,
+        Some(version),
+    ));
+    out
 }
 
 /// [`pairing_reads`] for a version.
@@ -1209,12 +1234,19 @@ fn version_pairing_reads<'a>(
     variant: Option<&Name>,
     version: &Name,
 ) -> Vec<&'a Read> {
-    folio_core::variants::check_version_pairing::accumulated::<Read>(
+    let mut read = folio_core::variants::check_version_pairing::accumulated::<Read>(
         world.db(),
         world.project(),
         variant.cloned(),
         Some(version.clone()),
-    )
+    );
+    read.extend(folio_core::variants::shuffle_reads(
+        world.db(),
+        world.project(),
+        variant,
+        Some(version),
+    ));
+    read
 }
 
 /// Runs the queries of a stage function: as [`catch`] does, or, in a
