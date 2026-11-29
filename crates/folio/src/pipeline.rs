@@ -698,7 +698,9 @@ fn entry_links(
 /// the role of its element or part (SPEC §11.1), and a node for every
 /// inline formula, whose chunks are boxes too, and every image. A formula's
 /// text is its alternate description, a reading of its math tree
-/// ([`formula_alt`]). An image's is its `alt` text.
+/// ([`formula_alt`]). An image's is its `alt` text. A display that shows no
+/// formula of its own, as one whose formula a placeholder replaced, is a
+/// group of the text it shows (SPEC §6.3).
 ///
 /// A grid is a table (SPEC §7.4, §11.1): a `TR` for each of its rows, as
 /// `grids` place its cells, holding the cells that start in it, `TH` in
