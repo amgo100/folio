@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use ecow::EcoVec;
 use folio::diag;
-use folio::eval::{Content, Value};
+use folio::eval::{Content, Node, Value};
 use folio::{Date, Event, Limits, Name, Registry, Target, World};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, Declarations, ElementKind, ElementSchema,
@@ -125,12 +125,37 @@ impl Logged {
 }
 
 /// The text of content with runs of spaces collapsed and the ends trimmed.
+/// A number a script shows, an inline formula of the number (D-575-1),
+/// stands as the number `num` would be given: `-3`, `0.3`, `1e21`.
 fn plain(content: &Content) -> String {
-    content
-        .plain_text()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out = String::new();
+    write_plain(content, &mut out);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn write_plain(content: &Content, out: &mut String) {
+    for node in content.nodes() {
+        match node {
+            Node::Element(element) => {
+                if element.name.to_string() == "math"
+                    && let Some(Value::Math(formula)) = element.field("tree")
+                {
+                    let repr = formula.repr();
+                    match repr.strip_prefix("[qty(").and_then(|r| r.strip_suffix(")]")) {
+                        Some(number) => out.push_str(number),
+                        None => out.push_str(&repr),
+                    }
+                    continue;
+                }
+                for (_, value) in element.fields.iter() {
+                    if let Value::Content(body) = value {
+                        write_plain(body, out);
+                    }
+                }
+            }
+            other => out.push_str(&Content::node(other.clone()).plain_text()),
+        }
+    }
 }
 
 fn text(main: &str) -> String {
@@ -172,7 +197,7 @@ fn expressions() {
     );
     assert_eq!(
         text("#(2pt + 1pt) #(1cm / 1cm) #(50% * 2) #(90deg / 2) #(1fr + 1fr)"),
-        "3.0pt 1.0 100.0% 45.0deg 2.0fr"
+        "3.0pt 1 100.0% 45.0deg 2.0fr"
     );
     assert_eq!(
         text("#(1em + 2pt) #(2.4s + 600ms) #(5min / 2)"),
@@ -180,7 +205,7 @@ fn expressions() {
     );
     assert_eq!(
         text("#calc.pow(2, 10) #calc.sqrt(16) #calc.max(1, 5, 3) #calc.rem(7, 3)"),
-        "1024 4.0 5 1"
+        "1024 4 5 1"
     );
     assert_eq!(
         text("#type(1) #type(\"a\") #type(none) #repr((1,)) #repr((a: 1))"),
@@ -188,7 +213,7 @@ fn expressions() {
     );
     assert_eq!(
         text("#str(12) #int(\"7\") #float(3) #int(2.9)"),
-        "12 7 3.0 2"
+        "12 7 3 2"
     );
     assert_eq!(
         text("#rgb(\"1f5fa8\") #rgb(255, 0, 0)"),
@@ -736,7 +761,10 @@ fn a_failed_compound_assignment_keeps_the_variable() {
         ]
     );
     assert!(
-        repr.ends_with("\"1\", space, \"ab\", space, \"1\", space]"),
+        repr.ends_with(
+            "math(block: false, tree: formula([qty(1)])), space, \"ab\", space, \
+             math(block: false, tree: formula([qty(1)])), space]"
+        ),
         "{repr}"
     );
     // A sum that grows the place in place still works.
@@ -818,7 +846,7 @@ fn a_failed_binding_fails_its_uses_quietly() {
     )]);
     assert_eq!(messages, ["error: cannot add an int and a str"]);
     assert_eq!(repr.matches("error(").count(), 4, "{repr}");
-    assert!(repr.contains("\"2\""), "{repr}");
+    assert!(repr.contains("formula([qty(2)])"), "{repr}");
 
     // A function that uses it fails where it is made and where it is
     // called, quietly; a failed binding shadows a global of its name.
@@ -852,7 +880,7 @@ fn a_failed_binding_fails_its_uses_quietly() {
         ("lib.fol", "#let a = 1 / 0\n#let b = 2\n"),
     ]);
     assert_eq!(messages, ["error: cannot divide by zero"]);
-    assert!(repr.contains("\"2\""), "{repr}");
+    assert!(repr.contains("formula([qty(2)])"), "{repr}");
     assert_eq!(repr.matches("error(").count(), 2, "{repr}");
 }
 
@@ -1091,7 +1119,10 @@ fn calls_near_the_depth_limit_are_exact_at_any_depth() {
             "#let down(n) = if n == 0 { 0 } else { down(n - 1) + 1 }\n#let r = down(60)\n",
         ),
     ]);
-    assert!(repr.starts_with("[\"60\""), "{repr}");
+    assert!(
+        repr.starts_with("[math(block: false, tree: formula([qty(60)]))"),
+        "{repr}"
+    );
     assert_eq!(
         messages,
         ["error: calls and imports are nested more than 64 deep"],

@@ -223,14 +223,14 @@ fn polish_documents_get_polish_terms() {
 fn csl_json_and_bib_function() {
     let text = "\
 #let entries = bib(\"more.json\")
-#for e in entries [#e.key: #e.title (#e.year) by #e.authors.at(0).]
+#for e in entries [#e.key: #e.title (#str(e.year)) by #e.authors.at(0).]
 
 Maxwell #cite(<maxwell>).
 
 #bibliography(\"more.json\")
 
 #let books = bib(\"refs.bib\").filter(e => e.type == \"book\")
-#books.len() books.
+#str(books.len()) books.
 ";
     let world = world(text);
     assert_eq!(citations(&world, "exam")[0].1, "[1]");
