@@ -22,7 +22,10 @@ from the [releases page](https://github.com/amgo100/folio/releases):
 | --- | --- |
 | Linux on x86-64 | `folio-x86_64-linux` |
 | Windows on x86-64 | `folio-x86_64-windows.exe` |
-| macOS on Apple Silicon | `folio-aarch64-macos` |
+
+There is no file for macOS in Folio 0.1. On a Mac,
+[build Folio from source](../../README.md#build-from-source), or wait for
+a later release.
 
 The Linux file runs on Ubuntu 24.04, Debian 13, Fedora 40 or later
 (it needs glibc 2.39 or newer). On an older Linux,
@@ -36,18 +39,11 @@ Check that it runs:
 folio --version
 ```
 
-The programs are not signed by Apple or Microsoft, so each system asks
-once before it runs one:
+Each system needs one step before the program first runs:
 
-- **macOS** stops a downloaded program that is not signed. Clear the
-  download mark once, in Terminal, in the folder that holds `folio`:
-
-  ```sh
-  xattr -d com.apple.quarantine folio
-  ```
-
-- **Windows** may warn that the file came from the internet. Unblock it
-  once, in PowerShell, in the folder that holds `folio.exe`:
+- **Windows** may warn that the file came from the internet, as the
+  program is not signed by Microsoft. Unblock it once, in PowerShell, in
+  the folder that holds `folio.exe`:
 
   ```powershell
   Unblock-File .\folio.exe

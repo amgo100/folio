@@ -68,24 +68,23 @@ project is renamed before its first public release (SPEC §16.1).
 - **PDF only.** Word (DOCX), PowerPoint (PPTX) and live presentations are
   designed but not written yet: a build that asks for them reports that
   they are not supported.
+- **No macOS binary.** 0.1 ships binaries for Linux and Windows only. On
+  a Mac, build Folio from source ([README.md](README.md#build-from-source))
+  or wait for a later release (decision D-75-5).
 - **macOS output is not yet verified byte-identical** with Linux and
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS
-  (#316).
+  (#316), so a Folio built from source on a Mac may differ.
 - **The Linux binary needs glibc 2.39 or newer**: Ubuntu 24.04, Debian 13,
   Fedora 40 or later. On an older system, build Folio from source
   ([README.md](README.md#build-from-source)). Decision D-544-1 = A.
-- **The binaries are not code-signed** for Windows or macOS, so each system
-  warns the first time you open one. Each binary has a signature by the
+- **The binaries are not code-signed** for Windows, so it warns the first
+  time you open one. Each binary has a signature by the
   Folio release key beside it (`.sig`), which `folio toolchain install`
   checks for the versions it installs, but the operating system does not
   know that key. To open the binary the first time:
   - **Windows**: SmartScreen says "Windows protected your PC"; choose
     *More info*, then *Run anyway*.
-  - **macOS**: after downloading, run
-    `xattr -d com.apple.quarantine folio-aarch64-macos` in Terminal, or try
-    to open it once, then choose *Open Anyway* in *System Settings →
-    Privacy & Security*.
   - **Linux**: make it executable with `chmod +x folio-x86_64-linux`.
 - **One release key** signs releases, kept by the maintainer, who signs
   each release by hand.
