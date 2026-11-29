@@ -138,6 +138,8 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
     let top = height - placed.height;
     let mut y = top + footnote::SKIP;
     let mut last: Option<usize> = None;
+    // Whether a note that draws itself is placed, below the separator.
+    let mut shown = false;
     // Each note's items, with the leaf whose line anchors it.
     let mut sets: Vec<(Option<usize>, Items)> = Vec::new();
     for (i, (note, &m)) in notes.runs.iter().zip(&placed.leaves).enumerate() {
@@ -161,7 +163,12 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
         while !asm.open.is_empty() {
             asm.close(y, true);
         }
-        sets.push((note.anchor, asm.items));
+        // The note of hidden content keeps its space and draws nothing
+        // (SPEC §6.3).
+        if !note.note.blank {
+            shown = true;
+            sets.push((note.anchor, asm.items));
+        }
     }
 
     let mut asm = new_asm();
@@ -191,7 +198,7 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
     }
     // The separator, and the notes carried over, which no line on the page
     // anchors.
-    if last.is_some() {
+    if shown {
         let (pos, rule) = footnote::separator(top, page.width);
         asm.items.push((pos, rule));
     }

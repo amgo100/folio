@@ -187,6 +187,14 @@ impl<'a> NoteSet<'a> {
             }
             return;
         }
+        // A blank leaf of hidden content anchors the blank notes of what it
+        // stands for (SPEC §6.3).
+        if let super::flow::Leaf::Box(object) = &body.flow.items[leaf.item].leaf {
+            for note in &object.notes {
+                self.push(note, State::START, Some(k));
+            }
+            return;
+        }
         let Some((paragraph, line)) = &leaf.line else {
             return;
         };
