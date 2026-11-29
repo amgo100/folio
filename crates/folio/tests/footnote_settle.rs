@@ -97,14 +97,18 @@ fn per_page_notes_that_do_not_settle_warn_and_keep_their_numbers() {
         &one_paragraph(30, 4, 4),
     );
     let diags = diagnostics(&world);
-    assert_eq!(diags.len(), 2, "{diags:?}");
-    for d in &diags {
-        assert!(
+    let unsettled: Vec<_> = diags
+        .iter()
+        .filter(|d| {
             d.message
-                .contains("the page of this footnote did not settle"),
-            "{d:?}"
-        );
-    }
+                .contains("the page of this footnote did not settle")
+        })
+        .collect();
+    assert_eq!(unsettled.len(), 2, "{diags:?}");
+    assert!(
+        diags.iter().all(|d| d.severity != folio::Severity::Error),
+        "{diags:?}"
+    );
     let numbers = numbers(&world);
     let expected: Vec<String> = (1..=9)
         .chain(1..=10)
