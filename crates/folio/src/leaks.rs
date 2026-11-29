@@ -145,6 +145,10 @@ pub(crate) struct Hidden {
     /// The text of each text node the variant shows: one for each instance
     /// whose text differs, as in a loop.
     shown_texts: HashMap<SourceRef, HashSet<EcoString>>,
+    /// The shown elements whose text is worked out from the numbering
+    /// group's common tree, which other variants' content is in: `#total`
+    /// and components' aggregates. What they draw is not counted as shown.
+    common: HashSet<SourceRef>,
     /// Whether the tree walked is the variant's own document tree, the
     /// only one whose fields Select left out of the variant's (another
     /// variant may give an element a field that this one never had).
@@ -220,6 +224,16 @@ impl Hidden {
         // walked.
         hidden.shown_sources = kept.sources;
         hidden.shown_texts = kept.texts;
+        let host = folio_core::db::component_host(db, project).as_ref();
+        let aggregate = |element: &Element| match &element.name.namespace {
+            None => element.name.name.as_str() == "total",
+            Some(namespace) => host.is_some_and(|host| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+                    .is_some_and(|c| c.aggregate_decl(element.name.name.as_str()).is_some())
+            }),
+        };
+        common(shown, &aggregate, &mut hidden.common);
         Some(hidden)
     }
 
@@ -411,6 +425,26 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
     }
 }
 
+/// Notes the elements of a tree that `aggregate` says take their text from
+/// the common tree ([`Hidden::common`]).
+fn common(element: &Element, aggregate: &dyn Fn(&Element) -> bool, out: &mut HashSet<SourceRef>) {
+    if aggregate(element) {
+        out.insert(source_ref(element.span));
+    }
+    fn walk(content: &Content, aggregate: &dyn Fn(&Element) -> bool, out: &mut HashSet<SourceRef>) {
+        for node in content.nodes() {
+            match node {
+                Node::Element(inner) => common(inner, aggregate, out),
+                Node::Slot(slot) => walk(&slot.body, aggregate, out),
+                _ => {}
+            }
+        }
+    }
+    for inner in contents(element) {
+        walk(inner, aggregate, out);
+    }
+}
+
 /// Whether an element's text stands apart from the text around it, as a
 /// block's does: an inline element, such as emphasis, may be part of a
 /// word.
@@ -508,7 +542,7 @@ struct Found {
     reported: HashSet<(Span, &'static str, EcoString)>,
     diagnostics: EcoVec<Diagnostic>,
     /// The text of the pages that provenance traces to what the variant
-    /// shows ([`drawn`]), which the text search counts as shown.
+    /// shows ([`shows`]), which the text search counts as shown.
     drawn: String,
 }
 
@@ -590,7 +624,7 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
         emptied: &emptied,
     };
     for page in &document.pages {
-        fragment(page, &check, None, found);
+        fragment(page, &check, None, false, found);
         // Pages are apart: no run of shown text crosses from one to the
         // next.
         found.drawn.push(GAP);
@@ -625,11 +659,13 @@ struct Check<'a> {
 }
 
 /// Checks a fragment and what it holds; `inside` is the emptied instance
-/// whose box holds it, if any.
+/// whose box holds it, if any, and `in_hidden` whether a hidden box holds
+/// it.
 fn fragment(
     fragment: &folio_component::Fragment,
     check: &Check<'_>,
     inside: Option<Location>,
+    in_hidden: bool,
     found: &mut Found,
 ) {
     let Check {
@@ -639,8 +675,11 @@ fn fragment(
         node,
         emptied,
     } = check;
+    // A hidden box's text is not shown, whatever its glyphs name.
+    let mut in_hidden = in_hidden;
     if let Some(at) = instance(fragment.location()) {
         found.provenance(at, "a box on a page");
+        in_hidden = true;
     }
     let inside = emptied(fragment.location())
         .map(|_| fragment.location())
@@ -650,7 +689,11 @@ fn fragment(
     let mut baseline = None;
     for (at, item) in &fragment.items {
         match item {
-            FragmentItem::Group(inner) => self::fragment(inner, check, inside, found),
+            FragmentItem::Group(inner) => {
+                self::fragment(inner, check, inside, in_hidden, found);
+                // What follows a box starts a word of its own.
+                baseline = None;
+            }
             FragmentItem::Text(run) => {
                 if baseline != Some(at.y) {
                     found.drawn.push(' ');
@@ -683,7 +726,10 @@ fn fragment(
                             found.provenance(at, "the text of a page");
                             None
                         }
-                        None if inside.is_none() && emptied(run.instance(i)).is_none() => {
+                        None if !in_hidden
+                            && inside.is_none()
+                            && emptied(run.instance(i)).is_none() =>
+                        {
                             shows(glyph, text)
                         }
                         None => None,
@@ -771,12 +817,13 @@ fn shows(
 ) -> Option<EcoString> {
     // A space or a mark holds no letter or digit of anything hidden: a
     // space parts words, and a mark, as in `1(a)` or `Newton's`, does not.
-    if fold(text).is_empty() {
+    let drawn = fold(text);
+    if drawn.is_empty() {
         let space = !text.is_empty() && text.chars().all(char::is_whitespace);
         return Some(if space { " " } else { "" }.into());
     }
     let (source, range) = &glyph.source;
-    if source.is_detached() {
+    if source.is_detached() || hidden.common.contains(source) {
         return None;
     }
     let Some(texts) = hidden.shown_texts.get(source) else {
@@ -787,10 +834,14 @@ fn shows(
         // A range past the node's text stands for the whole node.
         fold(t.get(range.start as usize..range.end as usize).unwrap_or(t))
     };
-    let drawn = fold(text);
-    // Most nodes have one text: compared directly, with nothing kept.
+    // Most nodes have one text: compared directly, with nothing kept, and
+    // first as bytes.
     if texts.len() == 1 {
-        let part = texts.iter().next().map(part).unwrap_or_default();
+        let t = texts.iter().next().expect("one text");
+        if t.get(range.start as usize..range.end as usize) == Some(text) {
+            return Some(text.into());
+        }
+        let part = part(t);
         return if drawn == part {
             Some(text.into())
         } else {
@@ -1223,6 +1274,41 @@ mod tests {
             shows(SourceRef::DETACHED, 0..0, "\u{a0}").as_deref(),
             Some(" ")
         );
+    }
+
+    #[test]
+    fn an_aggregate_is_not_counted_as_shown() {
+        // Its value comes from the numbering group's common tree, which
+        // other variants' content is in.
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("paper.fsty", "").unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "Total: #exam.total-marks().\n\n#question(marks: 2)[Why?\n  \
+                 #answer(lines: 2)[Because.]]\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let total = named(selected_root(db, exam).unwrap(), "total-marks").unwrap();
+        assert!(hidden.common.contains(&total.source));
+        let glyph = folio_component::Glyph {
+            id: 0,
+            x_advance: folio_component::Em::new(0.0),
+            x_offset: folio_component::Em::new(0.0),
+            y_offset: folio_component::Em::new(0.0),
+            range: 0..1,
+            source: (total.source, 0..1),
+        };
+        assert_eq!(shows(&hidden, &mut Parts::new(), &glyph, "2"), None);
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
     }
 
     #[test]
