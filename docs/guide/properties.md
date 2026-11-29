@@ -61,7 +61,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 | `space-before` | A length | `0pt` | no | yes |
 | `space-after` | A length | `0pt` | no | yes |
 | `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm` | `0pt` | no | yes |
-| `border` | `none`, or a width, a style and a colour, each at most once and in any order: `0.5pt solid $accent`. The styles are `solid`, `dashed`, `dotted`, `none` and `hidden`; a width must not be negative | `none` | no | yes |
+| `border` | `none`, or at most one width, one style and one colour, in any order: `0.5pt solid $accent`, `1pt dashed`. The styles are `solid`, `dashed`, `dotted`, `none` and `hidden`; a width must not be negative | `none` | no | yes |
 | `border-top` | As `border`; `auto` takes `border`'s value | `auto` | no | yes |
 | `border-right` | As `border-top` | `auto` | no | yes |
 | `border-bottom` | As `border-top` | `auto` | no | yes |

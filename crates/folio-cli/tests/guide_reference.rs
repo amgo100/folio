@@ -3,9 +3,11 @@
 //! `docs/guide/examples/stylesheets` and `docs/guide/examples/cli` builds
 //! with the `folio` binary without errors or warnings, or, for the projects
 //! that show a diagnostic, fails with that diagnostic; the property
-//! reference lists every property of the registry and no other; the options
-//! that `cli.md` lists for each command are those its `--help` prints; and
-//! the outputs the guide quotes are those the commands give.
+//! reference lists every property of the registry and no other, each in its
+//! group and inheriting as it does (its values, initial value and status in
+//! 0.1 are written by hand and not checked); `cli.md` has a section for
+//! each command and lists the options and arguments its `--help` prints;
+//! and the outputs the guide quotes are those the commands give.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -307,10 +309,9 @@ fn component_properties_are_documented() {
         let mut warnings = Vec::new();
         loader.load(&mut world, &mut warnings).unwrap();
         let variant = world.manifest().variants.first().map(|v| v.name.v.clone());
-        let Some(styled) = folio::styles(&world, folio::Target::Pdf, variant.as_ref()).unwrap()
-        else {
-            continue;
-        };
+        let styled = folio::styles(&world, folio::Target::Pdf, variant.as_ref())
+            .unwrap()
+            .unwrap_or_else(|| panic!("{project} cannot be styled"));
         for (_, property) in styled.properties.iter() {
             let name = property.name.to_string();
             if folio::style::Properties::is_office(&name) {
@@ -324,28 +325,65 @@ fn component_properties_are_documented() {
     }
 }
 
-/// The options a help text lists, such as `--variant`, without `--help`.
-fn help_options(help: &str) -> BTreeSet<String> {
+/// The lines of a help text's section, such as `Commands:` or
+/// `Arguments:`, up to the blank line that ends it.
+fn help_section<'a>(help: &'a str, title: &str) -> Vec<&'a str> {
+    help.lines()
+        .skip_while(|l| !l.starts_with(title))
+        .skip(1)
+        .take_while(|l| !l.trim().is_empty())
+        .collect()
+}
+
+/// What a help text lists: its options, such as `--variant` (without
+/// `--help`), and its arguments, such as `<SELECTOR>` and `[DIR]...`.
+fn help_names(help: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for line in help.lines() {
         let line = line.trim_start();
-        let line = line.strip_prefix("-h, ").unwrap_or(line);
-        if let Some(rest) = line.strip_prefix("--") {
-            let name: String = rest
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
-                .collect();
-            if name != "help" {
-                out.insert(format!("--{name}"));
-            }
+        if !line.starts_with('-') {
+            continue;
+        }
+        // `-h, --help`, or any other short form before the long one.
+        let Some(at) = line.find("--") else {
+            continue;
+        };
+        let name: String = line[at + 2..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+        if name != "help" {
+            out.insert(format!("--{name}"));
+        }
+    }
+    for line in help_section(help, "Arguments:") {
+        // A long help text writes each description on the next lines.
+        if let Some(name) = line
+            .split_whitespace()
+            .next()
+            .filter(|n| n.starts_with('<') || n.starts_with('['))
+        {
+            out.insert(name.to_owned());
         }
     }
     out
 }
 
-/// The commands `cli.md` has a section for, with the options the first
-/// cells of its tables name.
-fn documented_options() -> BTreeMap<String, BTreeSet<String>> {
+/// The commands of a help text's `Commands:` section, without `help` and
+/// those not yet supported.
+fn help_commands(help: &str) -> BTreeSet<String> {
+    help_section(help, "Commands:")
+        .into_iter()
+        .filter(|l| !l.contains("not yet supported"))
+        .filter_map(|l| l.split_whitespace().next())
+        .filter(|name| *name != "help")
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The commands `cli.md` has a section for, with the options and arguments
+/// the first cells of its tables name.
+fn documented_commands() -> BTreeMap<String, BTreeSet<String>> {
     let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut command: Option<String> = None;
     for line in page("cli.md").lines() {
@@ -363,53 +401,53 @@ fn documented_options() -> BTreeMap<String, BTreeSet<String>> {
             continue;
         };
         let first = row.split(" | ").next().unwrap();
-        let mut rest = first;
-        while let Some(at) = rest.find("`--") {
-            let name: String = rest[at + 1..]
-                .chars()
-                .take_while(|c| *c == '-' || c.is_ascii_alphanumeric())
-                .collect();
+        // The code spans of the first cell: `--variant <VARIANT>`, `[DIR]`.
+        for (i, span) in first.split('`').enumerate() {
+            if i % 2 == 0 {
+                continue;
+            }
+            let word = span.split_whitespace().next().unwrap_or_default();
+            let name = if let Some(rest) = word.strip_prefix("--") {
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| *c == '-' || c.is_ascii_alphanumeric())
+                    .collect();
+                format!("--{name}")
+            } else if word.starts_with('<') || word.starts_with('[') {
+                word.to_owned()
+            } else {
+                continue;
+            };
             out.get_mut(command).unwrap().insert(name);
-            rest = &rest[at + 3..];
         }
     }
     out
 }
 
 #[test]
-fn cli_options_match_help() {
-    let documented = documented_options();
-    // Every command that 0.1 supports has a section.
-    let top = folio_plain(&["--help"]);
+fn cli_commands_match_help() {
+    let documented = documented_commands();
+    // Every command that 0.1 supports has a section, a command with
+    // subcommands one for each of them.
     let mut supported = BTreeSet::new();
-    let mut in_commands = false;
-    for line in top.lines() {
-        if line.starts_with("Commands:") {
-            in_commands = true;
-            continue;
-        }
-        if in_commands {
-            let Some(name) = line.split_whitespace().next() else {
-                break;
-            };
-            if name != "help" && !line.contains("not yet supported") {
-                supported.insert(name.to_owned());
-            }
+    for command in help_commands(&folio_plain(&["--help"])) {
+        let subcommands = help_commands(&folio_plain(&[&command, "--help"]));
+        if subcommands.is_empty() {
+            supported.insert(command);
+        } else {
+            supported.extend(subcommands.iter().map(|sub| format!("{command} {sub}")));
         }
     }
-    let sections: BTreeSet<String> = documented
-        .keys()
-        .map(|c| c.split(' ').next().unwrap().to_owned())
-        .collect();
+    let sections: BTreeSet<String> = documented.keys().cloned().collect();
     assert_eq!(sections, supported, "the commands of cli.md");
 
-    for (command, options) in &documented {
+    for (command, names) in &documented {
         let mut args: Vec<&str> = command.split(' ').collect();
         args.push("--help");
-        let help = help_options(&folio_plain(&args));
+        let help = help_names(&folio_plain(&args));
         assert_eq!(
-            options, &help,
-            "the options cli.md lists for `folio {command}`, and those `--help` prints"
+            names, &help,
+            "the options and arguments cli.md lists for `folio {command}`, and those `--help` prints"
         );
     }
 }

@@ -278,7 +278,7 @@ path = "out/{stem}-{variant}.{ext}"
 allow = ["kinetic energy"]
 ```
 
-[`examples/cli/shuffled`](examples/cli/shuffled/) adds versions, a numbering group and `[components]`.
+[`examples/cli/shuffled`](examples/cli/shuffled/) adds versions and a numbering group.
 
 Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the project. An unknown key is an error, and every error in the file is reported at once.
 
@@ -314,7 +314,7 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 
 | Key | Meaning |
 | --- | --- |
-| `disable` | First-party components to switch off, such as `["plot"]`. First-party components are on by default and need no declaration |
+| `disable` | First-party components to switch off, such as `["exam"]`. First-party components are on by default and need no declaration. The names `exam`, `multicol`, `plot`, `timer` and `inputs` are accepted, but 0.1 has only the exam component, so disabling the others changes nothing |
 | `"<name>" = { path = ".." }` or `{ version = ".." }` | A third-party component. Accepted, but 0.1 cannot load one: the build fails with "component `<name>` cannot be loaded" |
 
 ### `[formatting]`

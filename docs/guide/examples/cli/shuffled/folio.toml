@@ -5,9 +5,6 @@ compiler = "0.0.0"
 lang = "en-GB"
 versions = ["A", "B"]
 
-[components]
-disable = ["plot"]
-
 [variants.exam]
 targets = ["pdf"]
 
