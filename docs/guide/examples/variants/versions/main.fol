@@ -1,0 +1,32 @@
+#doc(title: [Forces], subject: "Year 11 physics")
+
+This is version #version.
+
+// The questions come in a different order in each version, and each
+// version's mark scheme follows its own order.
+#shuffle(seed: version)[
+  #question(marks: 2)[
+    A stone falls from rest for 3.0 s. Find its speed.
+    #answer(lines: 2)[$v = g t = 29$ m/s #mark("M1") #mark("A1")]
+  ]
+  #question(marks: 1)[
+    Give the unit of momentum in base units.
+    #answer(lines: 1)[#unit("kg m s^-1") #mark("B1")]
+  ]
+  #question(marks: 1)[
+    Name the force that keeps a satellite in orbit.
+    #answer(lines: 1)[Gravity #mark("B1")]
+  ]
+]
+
+// A question bank: each version takes the same questions in its own order.
+#let bank = (
+  (text: [State Newton's first law of motion.], answer: [A body stays at rest or moves at constant velocity unless a resultant force acts on it.]),
+  (text: [State the principle of conservation of momentum.], answer: [The total momentum of a system stays the same unless an external force acts on it.]),
+)
+#for q in shuffle(bank, seed: version) [
+  #question(marks: 1)[
+    #q.text
+    #answer(lines: 2)[#q.answer #mark("B1")]
+  ]
+]

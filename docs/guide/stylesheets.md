@@ -1,0 +1,411 @@
+# Stylesheets
+
+Content says what things are; stylesheets say how they look. A stylesheet is a `.fsty` file of rules, much like CSS:
+
+```
+@import "tokens.fsty";
+
+page {
+  page-size: A4;
+  margin-top: 18mm;
+  margin-bottom: 18mm;
+  margin-inner: 20mm;
+  margin-outer: 20mm;
+  counter-reset: footnote;
+}
+
+doc {
+  font: "Source Serif 4";
+  font-size: $body-size;
+}
+
+heading {
+  font: "Source Sans 3";
+  color: $accent;
+  numbering: "1.";
+}
+
+heading + paragraph {
+  space-before: 0pt;
+}
+
+figure.key {
+  padding: 2mm;
+  border: 0.5pt solid $accent;
+}
+```
+
+This is part of [`examples/stylesheets/first-sheet`](examples/stylesheets/first-sheet/), a handout you can build:
+
+```sh
+folio build --root docs/guide/examples/stylesheets/first-sheet
+```
+
+The rest of this page explains each piece. [The property reference](properties.md) lists every property.
+
+## Where stylesheets come from
+
+A project lists its stylesheets in `folio.toml`:
+
+```toml
+[project]
+styles = ["styles/handout.fsty"]        # every build reads these, in order
+
+[variants.markscheme]
+targets = ["pdf"]
+styles = ["styles/markscheme.fsty"]     # only the mark scheme reads this
+
+[formatting]
+overrides-sheet = "styles/overrides.fsty"   # rules for single elements
+```
+
+- A stylesheet can read another with `@import "tokens.fsty";` at its top level. The path is relative to the stylesheet that imports it.
+- `@import` inside an `@variant` or `@target` block is a syntax error.
+- A stylesheet reached twice (listed and imported, or imported by two sheets) is read once.
+- A project with no stylesheets builds too: Folio's [base stylesheet](#the-base-stylesheet) gives every element a readable look.
+
+## Rules and selectors
+
+A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`. A selector names the elements the rule styles.
+
+| Selector | Matches |
+| --- | --- |
+| `heading` | Every element of that name |
+| `.key` | Every element with the class `key` (`#figure(class: "key")[..]` in content) |
+| `figure.key` | Figures with the class `key` |
+| `#{fig:plates}` | The element labelled `<fig:plates>`. The braces are needed because labels may contain `:` |
+| `heading[level=1]` | Headings whose field `level` is 1. The tests are `=`, `!=`, `<`, `<=`, `>`, `>=` |
+| `figure[caption]` | Figures that have a caption |
+| `question answer` | An `answer` anywhere inside a `question` |
+| `figure > caption` | A `caption` directly inside a `figure` |
+| `heading + paragraph` | A paragraph straight after a heading |
+| `paragraph:first`, `paragraph:last` | The first or last paragraph among its siblings |
+| `enum-item:nth(2)` | The second item among its siblings (counting from 1) |
+| `cell:nth-col(1)` | The cells of a table's first column |
+| `question:has(figure)` | A question with a figure directly inside it |
+
+- Several selectors can share one block: `list, enum, terms { .. }`.
+- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`.
+- An element of a component can be named with its namespace: `exam.question`. A plain `question` works too while no other component uses that name.
+- An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
+- There is no `~` (general sibling) selector, and `:has` looks only at direct children.
+- `:step(..)` is accepted for slides, which 0.1 does not build.
+
+The element names (`doc`, `title`, `heading`, `paragraph`, `list`, `list-item`, `enum`, `enum-item`, `terms`, `terms-item`, `term`, `figure`, `caption`, `grid`, `cell`, `strong`, `emph`, `raw`, `footnote`, `math`, `image` and more) are those of the [markup guide](markup.md).
+
+## Values
+
+Values are written as in the scripting language of content:
+
+| Kind | Examples |
+| --- | --- |
+| Length | `11pt`, `20mm`, `2cm`, `1in`, `1.2em`, `0` (a zero needs no unit) |
+| Ratio | `60%` |
+| Colour | `rgb("1f5fa8")`, `#1f5fa8` |
+| String | `"Source Serif 4"`, `"1."` |
+| Keyword | `bold`, `center`, `solid`, `A4` |
+| List | `"Source Code Pro", "New Computer Modern"`, or `2mm 4mm` for `padding` |
+| Arithmetic | `$body-size * 0.9`, `1em + 2pt` |
+
+- A bare word is a keyword, never a variable: stylesheets have no variables, only [tokens](#tokens).
+- Colour names such as `red` are keywords, not colours, so `color: red;` is an error.
+- A property that takes a list takes a single item as a list of one.
+- A length in `em` is relative to the element's font size. For `font-size` it is relative to the parent's font size, so `font-size: 1.2em` makes text 20% larger than its surroundings.
+- A value that does not fit its property is an error at the declaration, and the declaration is ignored. So is an unknown property:
+
+```
+error: unknown property `colour`
+  ┌─ styles/typo.fsty:2:3
+  │
+2 │   colour: rgb("1f5fa8");
+  │   ^^^^^^
+  │
+  = hint: the property is spelt `color`
+```
+
+[`examples/stylesheets/unknown-property`](examples/stylesheets/unknown-property/) shows that error on purpose: its build fails.
+
+- Lengths must lie within ±1,000,000pt and numbers must be finite. Nothing on a real page comes near that limit.
+- Some properties check more than the kind of value. These are errors too: a `font-size` that is not positive, a negative `leading`, `widows` or `orphans`, a `font-weight` outside 1 to 1000, more than four `padding` lengths, and a border with more than one width, style or colour, a negative width, or a style other than `solid`, `dashed`, `dotted`, `none` and `hidden`.
+- A property that Folio 0.1 accepts but does not lay out yet, such as `header`, `placement: top` or `stroke`, gives a warning that the declaration has no effect. The [property reference](properties.md) marks each one.
+
+## Tokens
+
+A token is a value with a name, defined once and used in many rules:
+
+```
+$accent: rgb("1f5fa8");
+$body-size: 11pt;
+
+heading { color: $accent; }
+figure > caption { font-size: $body-size * 0.9; }
+```
+
+- A token is defined at the top level of any stylesheet of the build, and can be used in every other one.
+- A token defined twice takes the definition from the higher [origin](#the-cascade), and the later one among those. A variant's stylesheet can therefore redefine a project token for that variant.
+- In content, outside a `#rule`, a token is written `tok.accent`, because `$` starts maths there: `#styled(color: tok.accent)[..]`. See [local overrides](#local-overrides).
+- An unknown token is an error at the declaration that uses it. In a rule that only applies to one variant or target, a token only that variant or target defines is fine.
+
+## The cascade
+
+When several rules set the same property on an element, the cascade decides which wins:
+
+1. **Origin** first. From weakest to strongest:
+
+   | Origin | What it is |
+   | --- | --- |
+   | Initial values | The property's *Initial* in the [reference](properties.md) |
+   | Base stylesheet | Folio's own sheet, always on |
+   | Component defaults | The stylesheets of components in use, such as the exam component |
+   | Imported sheets | Sheets reached only through `@import` |
+   | Project sheets | `project.styles` |
+   | Variant overlay | A variant's `styles`, and `@variant` blocks |
+   | Target overlay | `@target` blocks |
+   | Overrides sheet | `formatting.overrides-sheet` |
+   | Local overrides | Overrides written in content |
+
+2. **Specificity** next, within one origin: a label (`#{..}`) beats classes, attribute tests and pseudo-classes, which beat element names. `heading[level=1]` beats `heading`.
+3. **Source order** last: the later rule wins.
+
+There is no `!important`.
+
+### The base stylesheet
+
+Folio ships one stylesheet, always on, at the lowest origin. It gives a project without stylesheets the look of a printed school handout:
+
+- a bold, larger document title;
+- bold headings sized by level, with more space above than below, kept with what follows;
+- space between paragraphs and no indent;
+- indented lists, with items marked •, – and ◦ and enum items numbered *1.*, *(a)* and *(i)* by depth;
+- centred figures with space around them, and a figure with a caption kept together;
+- tables with light rules above, below and under the header rows;
+- bold `strong`, italic `emph`, and code in Source Code Pro;
+- footnotes numbered through the document with small raised numbers.
+
+Any rule in a project sheet beats the base sheet whatever its specificity, so you restyle only what you want to change. To undo something, set it back: `strong { font-weight: normal; }`. It numbers no headings: add `heading { numbering: "1."; }` if you want numbers.
+
+### Inheritance
+
+Text, paragraph, graphics and math properties inherit: set `font` on `doc` and every element uses it unless a rule says otherwise. Block, numbering and page properties do not: `space-before` on a section does not reach its paragraphs. The [property reference](properties.md) says which is which.
+
+## Page setup
+
+The `page` rule sets up every page of a build:
+
+```
+page {
+  page-size: A4;
+  margin-top: 18mm;
+  margin-bottom: 18mm;
+  margin-inner: 20mm;
+  margin-outer: 20mm;
+  counter-reset: footnote;
+}
+```
+
+- `page-size` takes `A3`, `A4`, `A5`, `letter`, `legal`, or a width and a height: `page-size: 210mm 297mm;`. Each side is kept between 3pt and 14,400pt, PDF's limits, with a warning.
+- `margin-inner` is the left margin and `margin-outer` the right margin of every page. Pages are one-sided in 0.1.
+- `counter-reset: footnote;` in `page` numbers footnotes from 1 on every page. Without it they are numbered through the document.
+- To start an element on a new page, give it `break-before: page` (or `odd-page`, `even-page`) in a rule.
+
+What 0.1 does not do yet, each with a warning:
+
+- `header`, `footer`, `content`, `margin-column` and `baseline-grid`.
+- `page:first`, `page:left`, `page:nth(2)` and other pages chosen by position.
+- Named page masters such as `page.landscape`.
+
+## Numbering
+
+Headings, figures, equations, footnotes and list items are numbered by their stylesheet:
+
+```
+heading { numbering: "1."; }
+heading[level=2] { numbering: "1.1"; }
+enum enum { numbering: "(a)"; }
+figure { ref-format: number; }
+```
+
+- `numbering` takes a pattern string: `"1."`, `"(a)"`, `"i"`, `"A"`, `"1.1"`, or `none`.
+- `marker` replaces the number shown before an element: `list-item { marker: "–"; }`.
+- `counter-reset` restarts counters on an element: `heading[level=1] { counter-reset: figure; }` numbers figures from 1 in each chapter. A component's counter is written as a string: `counter-reset: "exam.question";`.
+- `ref-format: number` makes a reference such as `@fig:plates` show *2* rather than *Figure 2*.
+
+## Variant and target scoping
+
+One source can give several outputs, called variants, such as a question paper and its mark scheme ([the variants guide](variants.md)). Stylesheets can style each one differently.
+
+A variant's own stylesheets go in `folio.toml`:
+
+```toml
+[project]
+styles = ["styles/paper.fsty"]
+
+[variants.markscheme]
+targets = ["pdf"]
+styles = ["styles/markscheme.fsty"]
+```
+
+A block inside any stylesheet can apply to some variants or targets only:
+
+```
+@variant markscheme {
+  heading {
+    color: $mark;
+  }
+}
+
+@target docx, pptx {
+  heading {
+    font-size: 14pt;
+  }
+}
+```
+
+- Both take a comma-separated list: `@variant markscheme, teacher { .. }`.
+- Their rules rank as the variant or target overlay, above the project's plain rules.
+- A variant's stylesheets also rank as the variant overlay, so their tokens win over the project's.
+- `@target docx` and `@target pptx` blocks are checked but have no output yet: 0.1 writes PDF only.
+
+[`examples/stylesheets/variants`](examples/stylesheets/variants/) builds a paper and a mark scheme from one source with both kinds of scoping.
+
+## Local overrides
+
+Sometimes one figure needs more space, or one phrase needs a warning colour. A local override changes the look of one element or passage from the content itself, without a new rule in a stylesheet. Overrides use the same properties and checks as stylesheets, and they beat every stylesheet.
+
+| Form | Example | Styles |
+| --- | --- | --- |
+| Id rule in the overrides sheet | `#{fig:uniform} { space-after: 2em; }` in the overrides sheet | One labelled element |
+| Scoped rule | `#rule strong { color: $warn; }` in content | Its selector, inside the element that holds the rule |
+| Layout hint | `#figure(keep-with-next: true)[..]` | One element |
+| Override field | `#figure(override: (space-before: 2em))[..]` | One element |
+| Styled span or block | `#styled(color: tok.warn)[every unit]` | The content it wraps |
+
+The forms are listed weakest first. [`examples/stylesheets/overrides`](examples/stylesheets/overrides/) uses all five:
+
+```
+#rule @variant teacher strong { color: $warn; }
+
+The electric field strength at a point is the force per unit *positive* charge.
+
+#figure(caption: [Field lines between two plates.], keep-with-next: true, override@teacher: (space-before: 2em))[
+  Field lines run from the positive plate to the negative plate.
+] <fig:plates>
+
+Read #styled(color: tok.warn)[every unit] in the answer carefully.
+```
+
+- **Layout hints** are the fields `placement`, `side`, `width`, `wrap-shape`, `column-tracks`, `break-before` and `keep-with-next`, given to an element directly. `width` and `column-tracks` size an element; the others place it or break the page around it.
+- **Scoped rules** are written exactly as in a stylesheet: `$warn` is a token and `#d62728` a colour. A rule moves between content and a stylesheet unchanged.
+- **Tokens elsewhere in content** are written `tok.warn`. A script cannot compute with them: `tok.size * 1.2` is an error. Use a scoped rule for that.
+- **Scoping**: `override@teacher: (..)`, `keep-with-next@exam: true` and `#rule @variant teacher ..` or `#rule @target pdf ..` apply only in that variant or target.
+- **On one element**, the forms rank by kind, not by the order you write them: hints, then scoped hints, then `override`, then scoped `override`. `#figure(override: (width: 40%), width: 30%)` gets 40%.
+- `#styled` cannot be scoped to a variant or target. Use a scoped rule.
+- A colour written out in an override, such as `#styled(color: rgb("d62728"))`, gives the warning `override-literal`, which suggests a token instead.
+
+### Listing overrides
+
+Overrides are allowed in a project's default mode, but Folio keeps track of them. `folio check --report overrides` lists every one, by file and line:
+
+```
+$ folio check --report overrides
+main.fol:5:2: scoped-rule @variant teacher strong: color
+main.fol:9:2: hint figure <fig:plates>: keep-with-next
+main.fol:9:2: override @teacher figure <fig:plates>: space-before
+main.fol:13:7: styled: color
+styles/overrides.fsty:1:1: id-rule #{fig:uniform}: space-after
+```
+
+Each line gives the place, the form, the scope, what it styles, the label and the properties. With `--diagnostics json` the list is the `overrides` field of the [JSON document](../diagnostics-json.md).
+
+## Strict mode
+
+Strict mode makes stylesheets the only source of formatting. It suits a department's shared question bank: every question looks the same because no question can carry its own formatting.
+
+```toml
+[formatting]
+mode = "strict"                           # "local" (the default) or "strict"
+strict-paths = ["questions/**"]           # optional: only these files are strict
+overrides-sheet = "styles/overrides.fsty"
+allow-overrides-sheet = true              # the default
+```
+
+| Key | Meaning | When left out |
+| --- | --- | --- |
+| `mode` | `"local"` or `"strict"` | `"local"` |
+| `strict-paths` | Content files that are strict, as patterns: `*` within a folder, `**` across folders, `?` and `[...]`. A pattern that names a folder names what is in it. An error unless `mode = "strict"` | Every file is strict |
+| `overrides-sheet` | The stylesheet that holds id rules for single elements | No overrides sheet |
+| `allow-overrides-sheet` | Whether the overrides sheet may hold id rules in strict mode | `true` |
+| `allow-local-packages` | Accepted, but has no effect in 0.1: it warns "`allow-local-packages` is not implemented yet, so it has no effect" | `false` |
+
+In a strict file, these are errors with the code `strict-mode`:
+
+- a scoped rule (`#rule`);
+- a `#styled` span or block;
+- an `override` field;
+- a layout hint other than `width` and `column-tracks`;
+- any field scoped to a variant or target, `width@markscheme` and `column-tracks@exam` included.
+
+So `#grid(column-tracks: (2fr, 1fr))` and an image's `width: 60%` are allowed: they are part of what the content is, like an image's size. A size that differs by variant goes in a rule instead: `@variant markscheme { #{fig:graph} { width: 80%; } }`.
+
+With `allow-overrides-sheet = false`, an id rule in the overrides sheet is an error too. Id rules in the project's other stylesheets are ordinary rules.
+
+[`examples/stylesheets/strict-error`](examples/stylesheets/strict-error/) shows the error on purpose:
+
+```
+error[strict-mode]: the layout hint `keep-with-next` of `figure` is a local override, which strict mode does not allow
+  ┌─ main.fol:3:54
+  │
+3 │ #figure(caption: [Two trolleys before a collision.], keep-with-next: true)[
+  │                                                      ^^^^^^^^^^^^^^^^^^^^
+  │
+  = hint: move it to a stylesheet: a rule for a class the element is given, or an id rule (`#{label} { .. }`) in the overrides sheet
+  = fix: Move to an id rule in the overrides sheet
+```
+
+[`examples/stylesheets/strict`](examples/stylesheets/strict/) is the same kind of project done right: a class rule in the house style and an id rule in the overrides sheet.
+
+More about strict mode:
+
+- When the project has an overrides sheet that may hold id rules, the error comes with a fix that moves the override there. An editor connected to `folio lsp` offers it as a quick fix; `folio promote` makes the same move from the command line.
+- The check reads calls as written. An element reached through a variable or `.with` is not seen.
+- In strict mode the lint `presentational-class` warns about class names that describe a look, such as `red`, `bold` or `big-text`. Name what the thing is instead: `key`, `data`, `warning`.
+- Strict mode also checks every variant for leaks: content a variant hides must not reach its output ([the variants guide](variants.md)).
+- `folio build --strict` forces strict mode for one build, for example before sharing a question bank. `folio build --strict=report` lists the violations as warnings and builds anyway, in the project's own mode.
+
+## Promoting an override
+
+`folio promote` moves a local override out of content into a stylesheet. Give it the file and line where the override starts:
+
+```sh
+folio promote main.fol:9
+```
+
+On the overrides example this removes the hint and the override from the figure:
+
+```
+#figure(caption: [Field lines between two plates.])[
+  Field lines run from the positive plate to the negative plate.
+] <fig:plates>
+```
+
+and adds rules at the end of the overrides sheet:
+
+```
+#{fig:plates} {
+  keep-with-next: true;
+}
+
+@variant teacher {
+  #{fig:plates} {
+    space-before: 2em;
+  }
+}
+```
+
+- By default the override becomes an id rule in the overrides sheet. An element without a label gets one, such as `<figure:3>`.
+- With `--class roomy` it becomes a rule for the class `roomy` instead, in the first stylesheet of `project.styles` (or the one `--sheet` names), and the element is given `class: "roomy"`.
+- A scoped `#rule` moves as a rule for what it styles inside the element around it, such as `#{fig:plates} strong { .. }`.
+- Overrides scoped to a variant or target go into `@variant` and `@target` blocks. `tok.warn` is written `$warn`.
+- `folio promote` refuses, and changes no file, when the move would change any PDF build's pages (another rule would win over the moved one), when a value is computed by the script, for a `#styled` span (wrap its content in an element first), and for an id rule when the project has no overrides sheet or a strict one that may hold no id rules.
+
+The [command-line guide](cli.md#folio-promote) lists its options.

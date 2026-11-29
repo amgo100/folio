@@ -1,0 +1,202 @@
+# Property reference
+
+Every property a stylesheet can set in Folio 0.1, in the groups the compiler keeps them in. [Stylesheets](stylesheets.md) explains how rules, the cascade and tokens work; this page lists what the rules can say.
+
+```
+heading {
+  font: "Source Sans 3";
+  font-size: 13pt;
+  space-before: 12pt;
+  keep-with-next: true;
+}
+```
+
+The [first example](examples/stylesheets/first-sheet/) builds a handout with a stylesheet like this one.
+
+How to read the tables:
+
+- **Values** gives the kinds of value a property takes. A value of the wrong kind is an error at the declaration, and the declaration is ignored.
+- **Initial** is the value where no rule sets one. Folio's base stylesheet sets some of these for particular elements (headings are bold, lists are indented): see [the base stylesheet](stylesheets.md#the-base-stylesheet).
+- **Inherited** says whether an element without a value takes its parent's. Text, paragraph, graphics and math properties inherit; the others do not.
+- **In 0.1** says what Folio 0.1 does with the property:
+  - *yes*: it takes effect.
+  - *warns*: the compiler accepts it, but nothing reads it yet. A declaration that sets it to anything but its initial value gets the warning "`<property>` is not implemented yet, so this declaration has no effect". For the graphics, animation and slides groups the warning comes once per build and property, at the first declaration that sets it.
+  - *ignored*: it changes only Office files (the export group), which 0.1 does not write. Builds ignore it without a warning.
+
+Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is relative to the element's font size (for `font-size`, to its parent's). A zero needs no unit. Colours are written `rgb("1f5fa8")` or `#1f5fa8`; colour names such as `red` are not colours.
+
+## Text
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `font` | A family name or a list of them, tried in order for each character | `"New Computer Modern"` | yes | yes |
+| `font-size` | A positive length; `0`, a negative size, or one such as `1em - 8pt` that could be negative, is an error | `11pt` | yes | yes |
+| `font-weight` | `normal`, `bold`, or a whole number from 1 to 1000, such as `700` | `400` | yes | yes |
+| `font-style` | `normal`, `italic`, `oblique` | `normal` | yes | yes |
+| `tracking` | A length added between letters | `0pt` | yes | yes |
+| `baseline-shift` | A length: positive raises text, negative lowers it, and the line grows to fit | `0pt` | yes | yes |
+| `features` | `none`, or a list of OpenType feature tags such as `"smcp"` | `none` | yes | yes |
+| `lang` | `auto`, or a language tag such as `"pl"`, for hyphenation and quotation marks | `auto` (the project's `lang`) | yes | yes |
+| `citation-style` | The name of a bundled citation style: `"ieee"`, `"apa"`, `"chicago-author-date"` … Read on `doc` | `"ieee"` | yes | yes |
+| `color` | A colour | black | yes | yes |
+
+## Paragraph
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `leading` | A length that is not negative: the space between lines | `0.65em` | yes | yes |
+| `indent` | A length: the first line's indent | `0pt` | yes | yes |
+| `align` | `start`, `center`, `end` | `start` | yes | yes |
+| `justify` | `true`, `false` | `true` | yes | yes |
+| `hyphenate` | `auto`, `true`, `false` | `auto` | yes | yes |
+| `protrusion` | `true`, `false`: punctuation and hyphens hang into the margin | `false` | yes | yes |
+| `widows` | A whole number of lines, not negative | `2` | yes | yes |
+| `orphans` | A whole number of lines, not negative | `2` | yes | yes |
+| `grid-snap` | `true`, `false` | `true` | yes | warns |
+
+## Block
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `space-before` | A length | `0pt` | no | yes |
+| `space-after` | A length | `0pt` | no | yes |
+| `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm` | `0pt` | no | yes |
+| `border` | `none`, or at most one width, one style and one colour, in any order: `0.5pt solid $accent`, `1pt dashed`. The styles are `solid`, `dashed`, `dotted`, `none` and `hidden`; a width must not be negative | `none` | no | yes |
+| `border-top` | As `border`; `auto` takes `border`'s value | `auto` | no | yes |
+| `border-right` | As `border-top` | `auto` | no | yes |
+| `border-bottom` | As `border-top` | `auto` | no | yes |
+| `border-left` | As `border-top` | `auto` | no | yes |
+| `background` | `none`, or a colour | `none` | no | yes |
+| `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
+| `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
+| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column` | `auto` | no | yes; `column` falls where `auto` would, with a warning |
+| `breakable` | `true`, `false` | `true` | no | yes |
+| `trailer` | A render template set after the block | `none` | no | warns |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number | `auto` | no | images only; a warning on other elements |
+| `min-height` | A length: the least height of the content box | `0pt` | no | yes |
+| `rule-lines` | `none`, or a number of ruled lines after the content | `none` | no | yes |
+| `rule-spacing` | A length: the distance between ruled lines | `8mm` | no | yes |
+| `rule-stroke` | `auto` (0.5pt solid black), `none`, or a border such as `0.4pt dashed` | `auto` | no | yes |
+| `rule-breakable` | `true`, `false`: a page break may fall between ruled lines | `false` | no | yes |
+| `answer-height` | `auto` (the height of the answer it replaces), or a length | `auto` | no | yes |
+| `answer-scale` | A number that multiplies the answer space's height | `1` | no | yes |
+| `answer-breakable` | `true`, `false`: a page break may divide an answer space | `false` | no | yes |
+
+`rule-*` and `answer-*` belong to answer space in exams: see the [exam guide](exam.md).
+
+## Numbering
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `numbering` | `none`, or a pattern string: `"1."`, `"(a)"`, `"i"`, `"1.1"` | `none` | no | yes |
+| `counter-reset` | `none`, a counter name such as `figure`, a component's counter as a string such as `"exam.question"`, or a list of them | `none` | no | yes |
+| `marker` | `auto` (the element's number), `none`, or a string set in its place, such as `"•"` | `auto` | no | yes |
+| `marker-position` | `auto`, `inside`, or `hanging` with a length | `auto` | no | `inside` only; `hanging` warns |
+| `ref-format` | `auto` (word and number: *Figure 2*), `number` (the number alone) | `auto` | no | yes |
+| `title-stop` | `drop`, `keep`: whether outlines drop a full stop that ends a title | `drop` | no | yes |
+
+## Visibility
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `display` | `auto`, `none`, `block`, `inline`, `hidden`, `answer-space`, or `placeholder("…")` | `auto` | no | yes |
+| `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
+
+`display` is how variants hide content: see the [variants guide](variants.md).
+
+## Templates
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `template` | `auto` (the element's default render template), `none`, or a template's name | `auto` | no | yes |
+
+## Placement
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `placement` | `auto`, `here`, `top`, `bottom`, `page`, `wrap`, `margin` | `auto` | no | `here` only; the others warn |
+| `side` | `auto`, `inner`, `outer`, `left`, `right` | `auto` | no | warns |
+| `float-order` | Not settled yet | `auto` | no | warns |
+| `wrap` | Not settled yet | `none` | no | warns |
+| `wrap-gap` | A length | `6pt` | no | warns |
+| `wrap-shape` | Not settled yet | `auto` | no | warns |
+| `column-tracks` | A table's column widths: a number of equal columns, or a list of `auto`, lengths and `fr` shares such as `(auto, 1fr, 2fr)` | `auto` | no | yes |
+| `row-tracks` | A table's row heights, written as `column-tracks` | `auto` | no | yes |
+| `row-breakable` | `true`, `false`: a table row may break across pages | `false` | no | yes |
+| `header-rule` | `none`, or a border, written as `border`, drawn under a table's header rows | `none` | no | yes |
+
+## Page
+
+Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#page-setup).
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `page-size` | `A3`, `A4`, `A5`, `letter`, `legal`, or a width and a height: `210mm 297mm` | `A4` | no | yes |
+| `margin-top` | A length | `20mm` | no | yes |
+| `margin-bottom` | A length | `20mm` | no | yes |
+| `margin-inner` | A length: the left margin of every page | `20mm` | no | yes |
+| `margin-outer` | A length: the right margin of every page | `20mm` | no | yes |
+| `margin-column` | Not settled yet | `none` | no | warns |
+| `baseline-grid` | `none`, or a length | `none` | no | warns |
+| `header` | A render template | `none` | no | warns |
+| `footer` | A render template | `none` | no | warns |
+| `content` | A render template | `none` | no | warns |
+
+## Graphics
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `stroke` | A stroke | `auto` | yes | warns |
+| `stroke-color` | `auto`, or a colour | `auto` | yes | warns |
+| `stroke-width` | `auto`, or a length | `auto` | yes | warns |
+| `fill` | `none`, `auto`, or a colour | `auto` | yes | warns |
+| `symbol` | Not settled yet | `auto` | yes | warns |
+| `head` | Not settled yet | `none` | yes | warns |
+| `palette` | Not settled yet | `auto` | yes | warns |
+
+## Animation
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `entrance` | Not settled yet | `none` | no | warns |
+| `exit` | Not settled yet | `none` | no | warns |
+| `emphasis-effect` | Not settled yet | `none` | no | warns |
+| `state-effect` | Not settled yet | `none` | no | warns |
+| `transition` | Not settled yet | `none` | no | warns |
+| `duration` | `auto`, or a duration such as `0.5s` | `auto` | no | warns |
+
+## Slides
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `reveal` | `true`, `false` | `false` | no | warns |
+| `animation` | Not settled yet | `none` | no | warns |
+| `live-static` | Not settled yet | `auto` | no | warns |
+| `overflow` | Not settled yet | `auto` | no | warns |
+| `reserve` | Not settled yet | `auto` | no | warns |
+| `fallback` | Not settled yet | `auto` | no | warns |
+| `slide-role` | Not settled yet | `auto` | no | warns |
+| `slide-layout` | Not settled yet | `auto` | no | warns |
+| `slide-overflow` | Not settled yet | `auto` | no | warns |
+| `slide-break` | Not settled yet | `none` | no | warns |
+| `slide-fit-margin` | `auto`, or a length | `auto` | no | warns |
+
+## Export
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
+| `export-as` | Not settled yet | `auto` | no | ignored |
+| `docx-*`, `pptx-*` | Any value: any name that starts with `docx-` or `pptx-` is a property | `none` | no | ignored |
+
+## Math
+
+| Property | Values | Initial | Inherited | In 0.1 |
+| --- | --- | --- | --- | --- |
+| `math-font` | A family with an OpenType MATH table, or a list of them | `"New Computer Modern Math"` | yes | yes |
+| `math-style` | How vectors are set (`math.vector { .. }`): `auto` (bold upright), `bold-upright`, `bold-italic`, `arrow` | `auto` | yes | yes |
+| `decimal-marker` | `auto` (from the language), `point`, `comma` | `auto` | yes | yes |
+
+## Component properties
+
+A component can add a group of its own, named after its namespace. The exam component, the only first-party component in 0.1, adds no properties: it styles its elements with the properties above.

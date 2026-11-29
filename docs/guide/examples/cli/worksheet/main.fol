@@ -1,0 +1,13 @@
+#doc(title: [Work and energy])
+
+= Questions
+
++ Define the kinetic energy of a body.
++ A cyclist of mass 70 kg rides at 8.0 m/s. Calculate the cyclist's kinetic energy.
+
+#in-variant("answers")[
+  = Answers
+
+  + The energy a body has because it is moving.
+  + $E = 1/2 m v^2 = 2240$ J, so about 2.2 kJ.
+]

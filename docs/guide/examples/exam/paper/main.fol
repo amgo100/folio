@@ -1,0 +1,42 @@
+#doc(title: [Electricity: Test 2], subject: "Year 12 physics")
+
+Answer *all* questions. The total mark for this paper is #exam.total-marks().
+
+#question[
+  A cell of electromotive force #qty(1.5, "V") is connected to a resistor of
+  #qty(10, "ohm").
+
+  #part(marks: 2)[
+    Calculate the current in the resistor.
+    #answer(lines: 3)[
+      $I = V / R = 0.15$ A #mark("M1") #mark("A1")
+    ]
+  ]
+  #part[
+    The resistor is replaced by a lamp.
+
+    #part(marks: 1)[
+      State what happens to the current when the lamp warms up.
+      #answer(lines: 1)[It falls. #mark("B1")]
+    ]
+    #part(marks: 2)[
+      Explain your answer to part (b)(i).
+      #answer(lines: 3)[
+        The resistance of the filament rises with temperature #mark("M1"),
+        so for the same voltage the current is smaller #mark("A1").
+        #markscheme-note[Do not accept "the lamp uses up current".]
+      ]
+    ]
+  ]
+] <q:cell>
+
+#question(marks: 3)[
+  Define the ohm, and explain why a voltmeter needs a high resistance.
+  #answer(lines: 4)[
+    One volt per ampere #mark("B1"). A voltmeter in parallel takes little
+    current #mark("M1"), so it does not change the voltage it measures
+    #mark("A1").
+  ]
+]
+
+@q:cell is about a cell; question 2 is about meters.

@@ -1,0 +1,35 @@
+#doc(title: [Equations of motion], subject: "Year 12 notes")
+
+= Inline and display maths
+
+Inline maths sits in a line of text: a body with speed $u$ and acceleration
+$a$ reaches $v = u + a t$ after a time $t$.
+
+Display maths has spaces inside the dollar signs:
+
+$ s = u t + 1/2 a t^2 $
+
+= Lines, alignment and labels
+
+$ v &= u + a t <eq:v> \
+  s &= u t + 1/2 a t^2 <eq:s> \
+  v^2 &= u^2 + 2 a s <eq:v2> $
+
+@eq:v2 follows from @eq:v and @eq:s.
+
+Greek letters, roots, vectors and operators have names: $lambda$,
+$sqrt(l / g)$, $vec(F) = m vec(a)$, $sum_(i=1)^n m_i$ and $sin theta$.
+
+= LaTeX
+
+$:tex \frac{1}{2} m v^2 = m g h $
+
+= Quantities and units
+
+The acceleration of free fall is #qty(9.81, "m s^-2"). Light travels at
+#qty(3.00e8, "m s^-1"). A length of #qty(2.31, "m", pm: 0.02) has an
+uncertainty, and #qty(14.679, "s", digits: 3) is rounded to three
+significant figures. The unit of momentum is #unit("kg m s^-1"), and
+Avogadro's number is #num(6.02e23).
+
+In an equation: $V = qty(2.0, "mA") times qty(4.7, "kohm") = qty(9.4, "V")$.

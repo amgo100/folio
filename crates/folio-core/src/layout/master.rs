@@ -330,6 +330,15 @@ fn padding(value: Option<&Value>) -> Sides<Abs> {
 /// `dashed`, `dotted`, `none`) and a colour, in any order and each
 /// optional (`1.5pt solid $accent`). A thickness alone is solid black; a
 /// colour or style alone is a point thick. `None` for no border.
+/// The word of a keyword or string.
+fn item_word(value: &Value) -> &str {
+    match value {
+        Value::Keyword(k) => k.as_str(),
+        Value::Str(s) => s.as_str(),
+        _ => "",
+    }
+}
+
 pub(super) fn stroke(value: &Value) -> Option<Stroke> {
     let items: &[Value] = match value {
         Value::Array(items) => items,
@@ -343,12 +352,14 @@ pub(super) fn stroke(value: &Value) -> Option<Stroke> {
         match item {
             Value::Length(l) => thickness = Some(*l),
             Value::Color(c) => color = Some(*c),
-            Value::Keyword(k) => match k.as_str() {
+            // Content writes the style as a string (SPEC §4.2).
+            Value::Keyword(_) | Value::Str(_) => match item_word(item) {
                 "none" | "hidden" => return None,
                 "dashed" => style = "dashed",
                 "dotted" => style = "dotted",
                 _ => style = "solid",
             },
+            Value::None => return None,
             _ => {}
         }
     }

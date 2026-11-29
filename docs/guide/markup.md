@@ -1,0 +1,322 @@
+# Markup
+
+Content files (`.fol`) say what things are: a heading, a list, an
+equation, a question. Stylesheets (`.fsty`) say how they look. A short
+document:
+
+```fol
+#doc(title: [Circular motion], subject: "Year 12 notes")
+
+= Angular speed <sec:angular>
+
+A body moving in a circle at constant speed is _accelerating_, because the
+direction of its velocity changes. This is the *key idea* of the topic.
+```
+
+The examples on this page are the projects in
+[`examples/markup`](examples/markup/): [`basics`](examples/markup/basics/),
+[`maths`](examples/markup/maths/), [`figures`](examples/markup/figures/),
+[`citations`](examples/markup/citations/) and
+[`scripting`](examples/markup/scripting/). The markup follows
+[Typst](https://typst.app)'s where Folio has no reason to differ. The full
+rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
+
+## The document
+
+`#doc(...)` at the top of the entry file gives the document's title and
+subject. The title is set at the top of the first page, and both go into
+the PDF's metadata. Everything after it is the document's body.
+
+## Paragraphs
+
+Text separated by a blank line is a paragraph. A single line break inside a
+paragraph is a space, so you can break lines wherever you like in the
+source:
+
+```fol
+A blank line starts a new paragraph. Line breaks inside a paragraph are
+spaces.
+```
+
+`//` starts a comment, which runs to the end of the line and reaches no
+output; `/* … */` comments out several lines.
+
+```fol
+// A comment: Folio leaves it out of every output.
+```
+
+## Headings
+
+A line that starts with `=` is a heading. `==` is a heading one level
+down, and `===` one more:
+
+```fol
+= Angular speed <sec:angular>
+…
+== What to remember
+```
+
+A heading holds everything after it up to the next heading of the same
+level or higher, so headings make sections. Headings are not numbered
+unless a stylesheet numbers them; the examples here do so with
+`heading { numbering: "1."; }`, which numbers them *1.*, *1.1.* and so on.
+
+## Emphasis and strong text
+
+`_text_` is emphasis and `*text*` is strong text. They say what the text
+is; the stylesheet decides the look, which is italic and bold by default.
+
+## Lists
+
+```fol
+- The speed is constant.
+- The velocity is not.
+  - Its direction is always along the tangent.
+
++ Measure the radius of the circle.
++ Time ten revolutions.
++ Divide by ten to find the period.
+
+/ Period: the time for one revolution.
+/ Frequency: the number of revolutions per second.
+```
+
+`-` starts a bullet item, `+` a numbered item and `/ term:` a term with its
+description. Indent an item by two spaces to put it inside the item above.
+Numbered items count from 1 in each list.
+
+For questions with marks and answers, use the
+[exam component](exam.md) rather than a numbered list.
+
+## Raw text and code
+
+Text in backticks is set as written, in a monospaced font: `` `main.fol` ``.
+Three backticks start a block of code, with an optional language name:
+
+````fol
+```python
+period = 12.0 / 10
+print(period)
+```
+````
+
+## Labels and references
+
+A label names an element so that the text can refer to it. Write it in
+angle brackets after the element: at the end of a heading's line, after a
+figure or after an equation's line. `@name` refers to it:
+
+```fol
+The resultant force points to the centre of the circle, as
+@sec:angular explains.#footnote[A force towards the centre is called
+_centripetal_.] @sec:force[Part] gives the formula in words, and
+@sec:angular[] is the number alone.
+```
+
+This prints *as Section 1 explains*, *Part 2 gives …* and *1 is the number
+alone*: `@name` gives the element's word and number, `@name[Word]` puts
+your word in place of Folio's, and `@name[]` gives the number alone. The
+words come from the document's language (*Section*, *Figure*, *Equation*,
+*Question*; in Polish *rozdz.*, *rys.*, *wzór*, *zad.*).
+
+A label is letters, digits, `-`, `_` and `:`, such as `fig:ramp` or
+`q-3`. A reference to a label that no element has is a warning, and prints
+*??*.
+
+`#ref(<sec:angular>, form: "page")` prints the page the element starts on,
+such as *page 2*.
+
+## Footnotes
+
+`#footnote[...]` straight after a word sets a numbered note at the foot of
+the page, as in the example above. Notes are numbered through the
+document. A note too long for its page continues on the next one.
+
+## Maths
+
+Maths goes between dollar signs. With no spaces inside the dollar signs it
+sits in the line; with a space after the first and before the last it is a
+display, on a line of its own:
+
+```fol
+Inline maths sits in a line of text: a body with speed $u$ and acceleration
+$a$ reaches $v = u + a t$ after a time $t$.
+
+Display maths has spaces inside the dollar signs:
+
+$ s = u t + 1/2 a t^2 $
+```
+
+Single letters are variables, set in italics. Write a product with spaces:
+`a t` is *a* times *t*, while `at` is an error, since no name `at` exists.
+Text in quotes is set upright: `$12 "m/s"$`.
+
+- `^` and `_` make superscripts and subscripts: `t^2`, `x_1`. Brackets
+  group a longer script, and are not printed: `x^(a + b)`. A sign belongs
+  to the script after it: `10^-3`.
+- `/` makes a fraction: `1/2 a t^2`, `(m v - m u) / t`.
+- Names give Greek letters, operators and functions: `lambda`, `theta`,
+  `sin`, `sqrt(l / g)`, `sum_(i=1)^n`, `integral_0^T`, `abs(x)`, `vec(F)`.
+
+```fol
+Greek letters, roots, vectors and operators have names: $lambda$,
+$sqrt(l / g)$, $vec(F) = m vec(a)$, $sum_(i=1)^n m_i$ and $sin theta$.
+```
+
+Vectors are bold and upright by default.
+
+### Several lines
+
+In a display, `\` ends a line and `&` marks the point where the lines line
+up. A label at the end of a line numbers that line and lets the text refer
+to it:
+
+```fol
+$ v &= u + a t <eq:v> \
+  s &= u t + 1/2 a t^2 <eq:s> \
+  v^2 &= u^2 + 2 a s <eq:v2> $
+
+@eq:v2 follows from @eq:v and @eq:s.
+```
+
+Equations are numbered only if a stylesheet numbers them, as the example
+does with `math { numbering: "(1)"; }`. When some lines of a display have
+labels, only those lines are numbered.
+
+### LaTeX
+
+A formula that starts with `$:tex` is read as LaTeX, so a formula copied
+from elsewhere can be pasted as it is:
+
+```fol
+$:tex \frac{1}{2} m v^2 = m g h $
+```
+
+It covers the common commands of LaTeX and amsmath: fractions, roots,
+scripts, matrices, `align`, `cases`, delimiters, accents, operators and
+`\text`. An unknown command is an error that suggests the nearest known
+one. The full rules are in [SPEC §8.1](../SPEC.md#81-input).
+
+## Quantities and units
+
+`qty(value, "unit")` writes a quantity: the number and its unit, upright,
+with the right spaces between them. `unit` writes a unit alone and `num` a
+number alone. In text, write them with `#`; in maths, without:
+
+```fol
+The acceleration of free fall is #qty(9.81, "m s^-2"). Light travels at
+#qty(3.00e8, "m s^-1"). A length of #qty(2.31, "m", pm: 0.02) has an
+uncertainty, and #qty(14.679, "s", digits: 3) is rounded to three
+significant figures. The unit of momentum is #unit("kg m s^-1"), and
+Avogadro's number is #num(6.02e23).
+```
+
+This prints *9.81 m s⁻²*, *3.00 × 10⁸ m s⁻¹*, *(2.31 ± 0.02) m*, *14.7 s*,
+*kg m s⁻¹* and *6.02 × 10²³*.
+
+- A unit is symbols separated by spaces, each with an optional power:
+  `"kg m^2 s^-1"`. `ohm`, `deg`, `degC` and `micro` name symbols that are
+  hard to type, and a prefix may stand before `ohm`: `kohm` is kΩ.
+- A number keeps the digits you wrote: `3.00e8` keeps its zeros.
+  `digits: 3` rounds to three significant figures. `pm:` gives an
+  uncertainty.
+- Numbers follow the document's language: a decimal point in English, a
+  comma in Polish. Long numbers are grouped in threes: *15 000*.
+
+```fol
+In an equation: $V = qty(2.0, "mA") times qty(4.7, "kohm") = qty(9.4, "V")$.
+```
+
+## Images and figures
+
+`#image("path")` places a picture: SVG, PNG, JPEG, WebP, GIF or PDF. Give
+every image a description in `alt:` for readers who cannot see it, and a
+`width` as a percentage of the line or as a length. `#figure[...][...]`
+holds an image and its caption:
+
+```fol
+@fig:ramp shows the forces on a block resting on a rough ramp.
+
+#figure[#image("assets/ramp.svg", alt: "A block on a ramp, with its weight straight down, the normal force at right angles to the ramp and friction up the slope", width: 60%)][The forces on the block.] <fig:ramp>
+```
+
+The caption starts with the figure's word and number (*Figure 1: The forces
+on the block.*) when a stylesheet numbers figures, as the example does
+with `figure { numbering: "1"; }`. An image in a line of text, without a
+figure, is set in the line:
+
+```fol
+#image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
+```
+
+In 0.1 a figure stays where it is written; it does not float to the top of
+a page.
+
+## Citations
+
+`#cite(<key>)` cites an entry of a BibTeX (`.bib`) or CSL-JSON file, and
+`#bibliography("file")` prints the list of the works cited:
+
+```fol
+Newton set out his laws of motion in the _Principia_ #cite(<newton1687>).
+…
+#bibliography("refs.bib")
+```
+
+The style is IEEE by default. A stylesheet chooses another with the
+`citation-style` property of `doc`; the example uses APA:
+
+```fsty
+doc { font: "Source Serif 4"; font-size: 11pt; citation-style: "apa"; }
+```
+
+`@newton1687` is a reference to a label, not a citation: always write
+`#cite(<...>)`. In 0.1 citations and the bibliography are plain text, with
+no italics.
+
+## Scripting
+
+`#` also starts code. `#let` names a value or a function, `#if` chooses
+content and `#for` repeats it:
+
+```fol
+#let g = 9.81
+#let period(l) = 2 * calc.pi * calc.sqrt(l / g)
+
+A pendulum #qty(0.50, "m") long has a period of
+#qty(calc.round(period(0.50), digits: 2), "s").
+
+#if g > 9 [
+  On Earth, $g$ is about #qty(g, "m s^-2").
+] else [
+  This is not the Earth.
+]
+```
+
+In maths, a single letter is always a variable: `$g$` above is the
+letter *g*, not 9.81. A longer name bound with `#let` is its value:
+
+```fol
+#let length = 1.20
+The string is $L = length$ m long.
+```
+
+This prints *L = 1.2 m*: a number a script computes or binds is written in
+its shortest form. To keep the digits as written, use `qty` with a string,
+such as `#qty("1.20", "m")`.
+
+Data files drive content: `csv`, `json`, `toml`, `yaml` and `bib` read a
+file of the project. Here each row of a CSV file becomes a list item:
+
+```fol
+#let rows = csv("results.csv")
+#for row in rows.slice(1) [
+  - A length of #qty(row.at(0), "m") gave a period of #qty(row.at(1), "s").
+]
+```
+
+Scripts cannot read the clock, the network or files outside the project,
+so a project builds the same way on every computer. The date scripts see
+as `today` comes from `project.today` in `folio.toml` or from `--today` on
+the command line. [SPEC §4.4](../SPEC.md#44-scripting-and-data) has the
+details.
