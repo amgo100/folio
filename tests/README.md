@@ -193,10 +193,24 @@ and commit the input to `fuzz/regressions/<target>/` with the fix;
 `folio_testkit::refdoc` generates the reference document of SPEC §14.1
 (100 A4 pages, 30 figures, 400 display equations, 20 tables) and smaller
 documents in the same proportions, the same on every machine. Equations
-and tables are stand-ins of about their size until math (M1) and tables
-(M2) land; replace a stand-in when its feature does, and re-tune
-`refdoc::CHARS_PER_PAGE` if `cargo test -p folio-testkit --test refdoc`
-says the page count is off.
+are numbered display formulas, and running text holds inline ones. Tables
+are `#grid` tables with a `|---|` header row; every fourth table, from the
+second, has 45 rows, more than the 35 or so a page holds, so it breaks
+across pages and its header repeats. Figures' bodies are text, stand-ins
+of about their size until graphics (M4) land; replace the stand-in when
+they do, and re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p
+folio-testkit --test refdoc` says the page count is off.
+
+`refdoc::generate_paper` generates an exam paper written with the exam
+component (SPEC §13.1), built as `exam` and `markscheme` in one numbering
+group: questions with parts and subparts, marks, answers that are ruled
+answer space (with formulas) or measured answer space (text alone) in the
+paper and boxes with mark codes and notes in the mark scheme, data tables,
+display equations, a block the paper hides (`display: hidden`), a project
+element (`#element info`) with a render template, references to questions
+and `#exam.total-marks()`. Until #564 and #565 are fixed, it has no
+footnotes, and formulas only inline in ruled answer space: none in measured
+answer space or hidden content.
 
 `refdoc::generate_variants` generates the same document with three
 variants (`exam`, `markscheme` with a stylesheet overlay that sets it at
@@ -216,6 +230,7 @@ The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`
 | `check_after_edit reference` | The check path (`folio check`): the reference document checked again after the same one-word edit, every stage before Emit and the PDF writer's check, without writing the PDF. |
 | `restyle reference` | The preview path after a stylesheet edit: the reference document's body font size changes from 11pt to 12pt. |
 | `compile_variants one`, `three` | The ten-page document with three variants from source to PDF in a fresh world: the teacher's variant alone, and all three one after another. |
+| `compile_paper exam_and_markscheme` | The generated exam paper (15 questions, about ten pages) and its mark scheme from source to PDF, one after the other, in a fresh CI world, which runs the leak check in every compile: tables, render templates, answer space and hidden blocks measured in discarded layouts, the common tree, and the exam component's lints and aggregate. |
 | `parse reference` | Parsing the reference document's markup. |
 
 Callgrind counts only the benchmark's own thread. The benchmarks run with
@@ -251,7 +266,9 @@ the limits of SPEC §14.1 and §15:
   preview of the M1 exit check: 80 ms), one-word edit checked without
   emit (reported only), stylesheet edit, and the ratio of
   three variants in parallel to the teacher's variant alone (all but the
-  M0 exit check are release criteria and only reported);
+  M0 exit check are release criteria and only reported); and the generated
+  exam paper and its mark scheme compiled as `compile_paper` does
+  (`paper`, reported only);
 - stages of the reference document's PDF build: the median and 95th
   percentile of applying the edit, `evaluate`, `document`, `style`,
   `text`, `lines`, `pages` and emit (with the build's checks), for a full
