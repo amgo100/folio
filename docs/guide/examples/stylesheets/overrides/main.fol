@@ -1,0 +1,17 @@
+#doc(title: [Electric fields])
+
+= Field strength
+
+#rule @variant teacher strong { color: $warn; }
+
+The electric field strength at a point is the force per unit *positive* charge.
+
+#figure(caption: [Field lines between two plates.], keep-with-next: true, override@teacher: (space-before: 2em))[
+  Field lines run from the positive plate to the negative plate.
+] <fig:plates>
+
+Read #styled(color: tok.warn)[every unit] in the answer carefully.
+
+#figure(caption: [A uniform field.])[
+  The field between the plates is uniform.
+] <fig:uniform>

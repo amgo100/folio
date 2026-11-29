@@ -1,0 +1,38 @@
+#doc(title: [Circular motion], subject: "Year 12 notes")
+
+// A comment: Folio leaves it out of every output.
+
+= Angular speed <sec:angular>
+
+A body moving in a circle at constant speed is _accelerating_, because the
+direction of its velocity changes. This is the *key idea* of the topic.
+
+A blank line starts a new paragraph. Line breaks inside a paragraph are
+spaces.
+
+== What to remember
+
+- The speed is constant.
+- The velocity is not.
+  - Its direction is always along the tangent.
+
++ Measure the radius of the circle.
++ Time ten revolutions.
++ Divide by ten to find the period.
+
+/ Period: the time for one revolution.
+/ Frequency: the number of revolutions per second.
+
+= Centripetal force <sec:force>
+
+The resultant force points to the centre of the circle, as
+@sec:angular explains.#footnote[A force towards the centre is called
+_centripetal_.] @sec:force[Part] gives the formula in words, and
+@sec:angular[] is the number alone.
+
+Write a file name or code as raw text: `main.fol`.
+
+```python
+period = 12.0 / 10
+print(period)
+```

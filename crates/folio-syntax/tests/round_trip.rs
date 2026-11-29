@@ -263,3 +263,35 @@ fn reparse_is_local_and_reuses_untouched_nodes() {
     assert!(reparsed.start > block_start, "reparsed {reparsed:?}");
     assert!(reparsed.end < source.text().find("#answer").unwrap());
 }
+
+/// A raw block whose first line is only whitespace, with no line after it,
+/// keeps that whitespace in every mode (#543): the lexer skips the line and
+/// the final trimmed leaf holds it.
+#[test]
+fn raw_blocks_keep_a_first_line_of_whitespace() {
+    for text in [
+        "``` \n```",
+        "```  \t\n```",
+        "```js \n```",
+        "``` \n  ```",
+        "``@```` \n````@\n62\n",
+    ] {
+        for (mode, tree) in [
+            ("markup", parse(text)),
+            ("code", folio_syntax::parse_code(text)),
+            ("stylesheet", parse_stylesheet(text)),
+        ] {
+            assert_eq!(tree.full_text(), text, "{mode}");
+            check_lengths(&tree);
+        }
+    }
+    // The whitespace is trimmed, not text.
+    let raw = parse("``` \n```");
+    let raw = raw.children().next().unwrap();
+    assert_eq!(raw.kind(), SyntaxKind::Raw);
+    assert!(
+        raw.children()
+            .all(|c| matches!(c.kind(), SyntaxKind::RawDelim | SyntaxKind::RawTrimmed)),
+        "{raw:#?}"
+    );
+}

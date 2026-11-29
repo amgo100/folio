@@ -1,0 +1,11 @@
+page { page-size: A4; margin-top: 20mm; margin-bottom: 20mm; margin-inner: 20mm; margin-outer: 20mm; }
+doc { font: "Source Serif 4"; font-size: 11pt; }
+heading { font: "Source Sans 3"; }
+figure { numbering: "1"; }
+
+// The exam shows ruled lines where the answer goes, and hides the answer.
+figure.answer { display: answer-space; rule-lines: 3; }
+
+@variant markscheme {
+  figure.answer { display: block; border: 0.5pt solid; padding: 4pt; }
+}

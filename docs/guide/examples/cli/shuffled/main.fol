@@ -1,0 +1,15 @@
+#doc(title: [Electricity quiz])
+
+#let bank = (
+  (q: [State Ohm's law.], a: [Current is proportional to potential difference at constant temperature.]),
+  (q: [Define electric current.], a: [The rate of flow of charge.]),
+  (q: [State the unit of resistance.], a: [The ohm.]),
+)
+
+#for item in shuffle(bank, seed: version) [
+  = Question
+
+  #item.q
+
+  #in-variant("markscheme")[#item.a]
+]

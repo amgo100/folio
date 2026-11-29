@@ -1,0 +1,38 @@
+@import "tokens.fsty";
+
+page {
+  page-size: A4;
+  margin-top: 18mm;
+  margin-bottom: 18mm;
+  margin-inner: 20mm;
+  margin-outer: 20mm;
+  counter-reset: footnote;
+}
+
+doc {
+  font: "Source Serif 4";
+  font-size: $body-size;
+}
+
+heading {
+  font: "Source Sans 3";
+  color: $accent;
+  numbering: "1.";
+}
+
+heading + paragraph {
+  space-before: 0pt;
+}
+
+figure.key {
+  padding: 2mm;
+  border: 0.5pt solid $accent;
+}
+
+figure > caption {
+  font-size: $body-size * 0.9;
+}
+
+cell:nth-col(1) {
+  font-weight: bold;
+}

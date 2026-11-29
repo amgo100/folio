@@ -1,0 +1,40 @@
+# Folio user guide
+
+Folio turns one source into a question paper and its mark scheme, as PDF.
+This guide is for the teacher who writes the paper, and for the AI coding
+agent who helps them. It describes Folio 0.1.
+
+Every page starts with a short example. Every example is a real project in
+[`examples/`](examples/), and a test builds each one, so what the guide
+shows is what Folio 0.1 does.
+
+## Pages
+
+1. [Getting started](getting-started.md): install Folio, make an exam with
+   `folio new exam`, build it, and preview it as you type.
+2. [Markup](markup.md): paragraphs, headings, lists, emphasis, labels and
+   references, footnotes, maths, quantities and units, images and figures,
+   citations, and scripting.
+3. [Variants](variants.md): the exam and the mark scheme from one source,
+   shared numbering, content for one variant only, shuffled versions, and
+   the leak check.
+4. [The exam component](exam.md): questions, parts, marks, answer lines,
+   the mark scheme, its table and the paper's total.
+5. [Stylesheets](stylesheets.md): how a document looks: fonts, pages,
+   spacing, numbering and the look of each variant.
+6. [The command line](cli.md): every `folio` command and its options.
+
+## Words this guide uses
+
+| Word | Meaning |
+| --- | --- |
+| Project | A folder with a `folio.toml` file, content files (`.fol`) and stylesheets (`.fsty`) |
+| Element | A kind of thing in a document: a heading, a paragraph, a figure, a question |
+| Variant | A named output of one source, such as `exam` or `markscheme` |
+| Numbering group | Variants that number their questions, figures or equations alike |
+| Version | One order of a shuffled paper, such as A or B |
+| Label | A name given to an element, such as `<fig:ramp>`, that references use |
+
+The full rules are in the [specification](../SPEC.md). Each page links to
+the sections it summarises. The specification also describes later
+releases, so where it and this guide differ, the guide says what 0.1 does.

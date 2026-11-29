@@ -1,0 +1,10 @@
+#figure(caption: [Results of the heating experiment.], class: "data")[
+  #grid(column-tracks: (2fr, 1fr), header-rows: 1)[
+    | Time / s | Temperature / °C |
+    |----------|------------------|
+    | 0        | 20.0             |
+    | 60       | 24.5             |
+  ]
+] <fig:heating>
+
+Use the results to estimate the specific heat capacity of the block.

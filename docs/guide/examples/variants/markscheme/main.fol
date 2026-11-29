@@ -1,0 +1,19 @@
+#doc(title: [Forces quiz], subject: "Year 12 physics")
+
+#except-variant("markscheme")[Answer all questions in the spaces provided.]#in-variant("markscheme")[Mark scheme. M marks are for method, A marks for accuracy.]
+
+= Questions
+
++ A ball is dropped from rest. Find its speed after 2.0 s.
+
+  #figure(class: "answer", caption: [Speed of the ball.])[$v = u + a t = 9.8 times 2.0 = 19.6$ m/s. M1 A1.]
+
++ State Newton's third law of motion.
+
+  #figure(class: "answer", caption: [Newton's third law.])[Equal and opposite forces, B1, on different bodies, B1.]
+
+#in-variant("markscheme")[
+  Examiner's note: accept $g = 9.81$ m/s² in question 1.
+
+  Total: 4 marks.
+]

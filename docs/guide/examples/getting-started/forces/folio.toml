@@ -1,0 +1,19 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.1.0"
+lang = "en-GB"
+styles = ["styles/exam.fsty"]
+
+# The question paper and its mark scheme, from the same source: the paper
+# shows answer space where the mark scheme shows the answers.
+[variants.exam]
+targets = ["pdf"]
+
+[variants.markscheme]
+targets = ["pdf"]
+
+# Both number their questions and parts alike.
+[numbering-groups.paper]
+variants = ["exam", "markscheme"]
+shared-counters = ["question", "part"]

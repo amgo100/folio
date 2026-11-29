@@ -1,0 +1,3 @@
+// Tokens: values defined once and reused.
+$accent: rgb("1f5fa8");
+$body-size: 11pt;

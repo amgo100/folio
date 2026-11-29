@@ -1,0 +1,9 @@
+#doc(title: [Free fall], subject: "Topic 3: the equations of uniformly accelerated motion")
+
+#question(marks: 2)[
+  A ball falls from rest through 20 m. Find its speed when it lands.
+  #answer(lines: 3)[
+    $v = sqrt(2 g s) = 20$ m/s #mark("M1") #mark("A1")
+    #markscheme-note[Award the marks only for working that uses the equations of uniformly accelerated motion.]
+  ]
+]

@@ -1,0 +1,20 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/worksheet.fsty"]
+today = 2026-11-24
+
+[variants.student]
+targets = ["pdf"]
+
+[variants.answers]
+targets = ["pdf"]
+styles = ["styles/answers.fsty"]
+
+[output]
+path = "out/{stem}-{variant}.{ext}"
+
+[leaks]
+allow = ["kinetic energy"]
