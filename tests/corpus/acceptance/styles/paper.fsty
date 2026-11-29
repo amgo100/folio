@@ -20,6 +20,7 @@ figure > caption { font-style: italic; }
 question math { numbering: none; }
 #{sec:data} { counter-reset: equation; }
 
-// A part stays on one page with its answer space or answer; a question
-// still breaks between its parts.
+// A part stays on one page with its answer space or answer; a question,
+// and a part with parts, still break between their parts.
 part > stack > grid { row-breakable: false; }
+part:has(part) > stack > grid { row-breakable: true; }

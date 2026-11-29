@@ -111,7 +111,7 @@ Answer *all* questions. The marks for each part are shown in brackets.
   #part(marks: 2)[
     Calculate the work done by the tension in the rope as the sledge moves #qty(25, "m").
     #answer(lines: 3)[
-      $W = F s cos theta = 40 times 25 times cos 25 degree$ #mark("M1") $= qty(910, "J")$ #mark("A1")
+      Work done $= T s cos theta = 40 times 25 times cos 25 degree$ #mark("M1") $= qty(910, "J")$ #mark("A1")
     ]
   ]
 ] <q:sledge>

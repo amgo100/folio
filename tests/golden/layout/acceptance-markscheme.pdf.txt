@@ -702,35 +702,35 @@ page 3 595.28 × 841.89, 26 line(s)
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:113:6
                               shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:113:6
                               box (7.10, 10.40) 406.42 × 18.15 main.fol:114:7 baselines 11.96..11.96
-                                box (0.00, 4.73) 25.17 × 7.29 main.fol:114:7
-                                  text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 11.14 1 glyph(s) "𝑊"
-                                  text (14.20, 7.23) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
-                                box (25.17, 4.07) 49.91 × 8.04 main.fol:114:7
-                                  text (0.00, 7.89) STIXTwoMath-Regular 11.00 w 7.13 1 glyph(s) "𝐹"
-                                  text (7.13, 7.89) STIXTwoMath-Regular 11.00 w 4.25 1 glyph(s) "𝑠"
-                                  text (13.21, 7.89) STIXTwoMath-Regular 11.00 w 14.90 3 glyph(s) "cos"
-                                  text (29.95, 7.89) STIXTwoMath-Regular 11.00 w 5.93 1 glyph(s) "𝜃"
-                                  text (38.93, 7.89) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
-                                box (75.08, 4.86) 23.70 × 7.38 main.fol:114:7
+                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 53.66 10 glyph(s) "Work done "
+                                box (53.66, 7.61) 10.98 × 4.35 main.fol:114:17
+                                  text (0.00, 4.35) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
+                                box (64.63, 4.07) 50.20 × 8.04 main.fol:114:17
+                                  text (0.00, 7.89) STIXTwoMath-Regular 11.00 w 7.43 1 glyph(s) "𝑇"
+                                  text (7.43, 7.89) STIXTwoMath-Regular 11.00 w 4.25 1 glyph(s) "𝑠"
+                                  text (13.50, 7.89) STIXTwoMath-Regular 11.00 w 14.90 3 glyph(s) "cos"
+                                  text (30.24, 7.89) STIXTwoMath-Regular 11.00 w 5.93 1 glyph(s) "𝜃"
+                                  text (39.23, 7.89) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
+                                box (114.84, 4.86) 23.70 × 7.38 main.fol:114:17
                                   text (0.00, 7.10) STIXTwoMath-Regular 11.00 w 10.89 2 glyph(s) "40"
                                   text (13.33, 7.10) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "×"
-                                box (98.78, 4.87) 23.70 × 7.37 main.fol:114:7
+                                box (138.54, 4.87) 23.70 × 7.37 main.fol:114:17
                                   text (0.00, 7.08) STIXTwoMath-Regular 11.00 w 10.89 2 glyph(s) "25"
                                   text (13.33, 7.08) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "×"
-                                box (122.48, 4.28) 32.13 × 7.82 main.fol:114:7
+                                box (162.23, 4.28) 32.13 × 7.82 main.fol:114:17
                                   text (0.00, 7.68) STIXTwoMath-Regular 11.00 w 14.90 3 glyph(s) "cos"
                                   text (16.74, 7.68) STIXTwoMath-Regular 11.00 w 10.89 2 glyph(s) "25"
                                   text (27.63, 7.68) STIXTwoMath-Regular 11.00 w 4.50 1 glyph(s) "°"
-                                text (154.60, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
-                                text (157.19, 11.96) STIXTwoText-Regular 9.35 w 13.00 2 glyph(s) "M1"
-                                text (170.19, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
-                                box (172.77, 7.61) 10.98 × 4.35 main.fol:114:73
+                                text (194.36, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
+                                text (196.95, 11.96) STIXTwoText-Regular 9.35 w 13.00 2 glyph(s) "M1"
+                                text (209.94, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
+                                box (212.53, 7.61) 10.98 × 4.35 main.fol:114:81
                                   text (0.00, 4.35) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
-                                box (183.75, 4.73) 22.52 × 7.37 main.fol:114:73
+                                box (223.50, 4.73) 22.52 × 7.37 main.fol:114:81
                                   text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 16.34 3 glyph(s) "910"
                                   text (18.17, 7.23) STIXTwoMath-Regular 11.00 w 4.36 1 glyph(s) "J"
-                                text (206.27, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
-                                text (208.86, 11.96) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
+                                text (246.03, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
+                                text (248.61, 11.96) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
                         box (446.13, 0.00) 13.08 × 57.10 main.fol:111:4 baselines 11.96..11.96
                           box (0.00, 0.00) 13.08 × 18.15 main.fol:111:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
