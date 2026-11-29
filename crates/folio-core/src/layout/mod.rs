@@ -195,8 +195,8 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         for (object, metrics) in paragraph.objects.iter().zip(&mut objects) {
             if let Some(image) = &object.image {
                 *metrics = match &image.width {
-                    Value::Ratio(_) => ObjectMetrics::default(),
-                    width if crate::style::number(width).is_some() => ObjectMetrics::default(),
+                    // Sized by their lines, as `math::image_size` reads them.
+                    Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
                     _ => {
                         math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics
                     }
