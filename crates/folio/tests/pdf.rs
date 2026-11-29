@@ -854,3 +854,305 @@ fn a_heading_of_an_undescribed_image_is_untitled_at_the_heading() {
     assert!(heading.contains("main.fol:3:1\n"), "{heading}");
     assert!(!String::from_utf8_lossy(&pdf).contains("pdfuaid"));
 }
+
+/// The structure tree of a PDF as krilla writes it, its structure elements
+/// uncompressed: each element on a line of its own, indented by depth, as
+/// its type, with its title (`T`) and its alternate description (`Alt`).
+/// Marked content and annotations are left out.
+fn structure_tree(pdf: &[u8]) -> String {
+    let text = String::from_utf8_lossy(pdf);
+    // Each object's dictionary, by number.
+    let mut objects: HashMap<u32, &str> = HashMap::new();
+    let mut rest: &str = &text;
+    while let Some(at) = rest.find(" 0 obj") {
+        let number = rest[..at]
+            .rsplit(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|n| n.parse().ok());
+        let body = &rest[at + 6..];
+        let end = body.find("endobj").unwrap_or(body.len());
+        if let Some(number) = number {
+            objects.insert(number, &body[..end]);
+        }
+        rest = &body[end..];
+    }
+    // The value of `key` in a dictionary, up to the next key.
+    fn value<'a>(dict: &'a str, key: &str) -> Option<&'a str> {
+        let at = dict.find(key)? + key.len();
+        Some(&dict[at..])
+    }
+    // A string at the start of `s`: literal, unescaped, or hexadecimal
+    // UTF-16 with its byte order mark.
+    fn string(s: &str) -> String {
+        if let Some(hex) = s.strip_prefix("<FEFF") {
+            let hex = &hex[..hex.find('>').unwrap()];
+            let units: Vec<u16> = (0..hex.len())
+                .step_by(4)
+                .map(|i| u16::from_str_radix(&hex[i..i + 4], 16).unwrap())
+                .collect();
+            return String::from_utf16(&units).unwrap();
+        }
+        let mut out = String::new();
+        let mut chars = s.strip_prefix('(').unwrap_or(s).chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => out.extend(chars.next()),
+                ')' => break,
+                c => out.push(c),
+            }
+        }
+        out
+    }
+    // The objects that `/K` refers to, in order, past the dictionaries of
+    // marked content and annotations it holds.
+    fn kids(dict: &str) -> Vec<u32> {
+        let Some(k) = value(dict, "/K") else {
+            return Vec::new();
+        };
+        let k = k.trim_start();
+        let (list, single) = match k.strip_prefix('[') {
+            Some(list) => (list, false),
+            None => (k, true),
+        };
+        let mut out = Vec::new();
+        let mut tokens: Vec<&str> = Vec::new();
+        let mut depth = 0;
+        let bytes = list.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if list[i..].starts_with("<<") {
+                depth += 1;
+                i += 2;
+            } else if list[i..].starts_with(">>") {
+                depth -= 1;
+                i += 2;
+                if depth < 0 {
+                    break;
+                }
+            } else if depth == 0 && (bytes[i] == b']' || bytes[i] == b'/') {
+                break;
+            } else if depth == 0 && bytes[i].is_ascii_alphanumeric() {
+                let start = i;
+                while i < bytes.len() && bytes[i].is_ascii_alphanumeric() {
+                    i += 1;
+                }
+                tokens.push(&list[start..i]);
+                if single && tokens.len() == 3 {
+                    break;
+                }
+            } else {
+                i += 1;
+            }
+        }
+        for window in tokens.windows(3) {
+            if window[1] == "0" && window[2] == "R" {
+                out.push(window[0].parse().unwrap());
+            }
+        }
+        out
+    }
+    fn show(objects: &HashMap<u32, &str>, number: u32, depth: usize, out: &mut String) {
+        let dict = objects[&number];
+        let role = value(dict, "/S/")
+            .map(|s| {
+                s.split(|c: char| !c.is_ascii_alphanumeric())
+                    .next()
+                    .unwrap()
+            })
+            .unwrap_or("?");
+        out.push_str(&"  ".repeat(depth));
+        out.push_str(role);
+        // The string after `key`, which is followed by `(` or `<`.
+        let text = |key: &str| {
+            dict.match_indices(key)
+                .map(|(at, _)| &dict[at + key.len()..])
+                .find(|v| v.starts_with('(') || v.starts_with('<'))
+                .map(string)
+        };
+        if let Some(t) = text("/T") {
+            out.push_str(&format!(" \"{t}\""));
+        }
+        if let Some(alt) = text("/Alt") {
+            out.push_str(&format!(" alt=\"{alt}\""));
+        }
+        out.push('\n');
+        for kid in kids(dict) {
+            if objects
+                .get(&kid)
+                .is_some_and(|d| d.contains("/Type/StructElem"))
+            {
+                show(objects, kid, depth + 1, out);
+            }
+        }
+    }
+    let root = objects
+        .values()
+        .find(|d| d.contains("/Type/StructTreeRoot"))
+        .expect("a structure tree");
+    let mut out = String::new();
+    for kid in kids(root) {
+        show(&objects, kid, 0, &mut out);
+    }
+    out
+}
+
+/// A question of the exam component, whose default template sets its
+/// number and body in the cells of a grid, holding a heading, a figure, a
+/// formula, a list, a table with a header row and a part.
+const QUESTION: &str = "#doc(title: [Waves])
+
+#question(marks: 2)[
+  = Waves on a string
+
+  A wave travels along a string.
+
+  #figure[#image(\"wave.svg\", alt: \"A sine wave\", width: 30%)][A wave]
+
+  Its speed is $v = f lambda$.
+
+  - It is transverse.
+  - It carries energy.
+
+  #grid(column-tracks: (1fr, 1fr), header-rows: 1)[
+    | Quantity | Value |
+    | Frequency | 5 Hz |
+  ]
+
+  #part(marks: 2)[
+    Find the wavelength.
+  ]
+]
+";
+
+/// A world with `main` as its entry and a small SVG image, `wave.svg`.
+fn world_with_wave(main: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+    let mut world = World::new(manifest).unwrap();
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><path d="M0 5 Q10 0 20 5 T40 5" fill="none" stroke="black"/></svg>"#;
+    world.set_file("wave.svg", svg.to_vec()).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+/// The content of a render template's grid cells is tagged as it is
+/// outside one, each cell's in its own cell: the question's number and
+/// body, and the part's number, text and marks (#567).
+#[test]
+fn content_in_template_cells_is_tagged_in_its_cell() {
+    let world = world_with_wave(QUESTION);
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  Div
+    Div
+      Div
+        Table
+          TR
+            TD
+            TD
+              Sect
+                H1 \"Waves on a string\"
+                P
+                Div
+                  P
+                    Figure alt=\"A sine wave\"
+                  Caption
+                P
+                  Formula alt=\"v = f λ\"
+                L
+                  LI
+                    LBody
+                      P
+                  LI
+                    LBody
+                      P
+                Table
+                  TR
+                    TH
+                      P
+                    TH
+                      P
+                  TR
+                    TD
+                      P
+                    TD
+                      P
+                Div
+                  Div
+                    Div
+                      Table
+                        TR
+                          TD
+                          TD
+                            P
+                          TD
+                            Div
+                              P
+    Div
+      P
+";
+    assert_eq!(tree, expected, "{tree}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"));
+    assert!(text.contains("/Title(Waves on a string)"), "a bookmark");
+}
+
+/// A question broken across pages keeps its number in the first cell and
+/// its body in the second on every page, and a template grid of two rows
+/// tags each row's cells in their own row (#567).
+#[test]
+fn template_cells_continue_across_pages_and_rows() {
+    let body = "The string vibrates. ".repeat(40);
+    let paragraphs: String = (0..8).map(|i| format!("  {i}. {body}\n\n")).collect();
+    let main = format!(
+        "#doc(title: [Waves])\n\n#element pair() {{\n  kind: block\n  body: blocks\n}}\n\n#question(marks: 1)[\n{paragraphs}  = Last\n\n  The end.\n]\n\n#pair[Inside.]\n"
+    );
+    let mut world = world_with_wave(&main);
+    world
+        .set_source(
+            "pair.fsty",
+            "render pair { body: grid(\"a\", \"b\", \"c\", slot(), columns: 1fr 1fr); }\n",
+        )
+        .unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"pair.fsty\"]\n";
+    world.set_manifest(manifest).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.matches("/Type/Page/").count() >= 2, "several pages");
+    let tree = structure_tree(&pdf);
+    let question = format!(
+        "\
+Document
+  Title
+  Div
+    Div
+      Div
+        Table
+          TR
+            TD
+            TD
+{}              Sect
+                H1 \"Last\"
+                P
+",
+        "              L\n".to_string()
+            + &"                LI\n                  LBody\n                    P\n".repeat(8)
+    );
+    assert!(tree.starts_with(&question), "{tree}");
+    let pair = "\
+  Div
+    Table
+      TR
+        TD
+        TD
+      TR
+        TD
+        TD
+          P
+";
+    assert!(tree.ends_with(pair), "{tree}");
+}
