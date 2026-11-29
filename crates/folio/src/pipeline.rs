@@ -962,7 +962,9 @@ fn role(element: &QualifiedName, part: Option<&str>) -> Role {
 /// space, objects (U+FFFC) left out, and `None` if nothing is left.
 fn clean(text: EcoString) -> Option<EcoString> {
     let words: Vec<&str> = text
-        .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+        // A narrow no-break space joins the parts of a number (`12 345`,
+        // `1 × 10²¹`; SPEC §4.4) and stays.
+        .split(|c: char| (c.is_whitespace() && c != '\u{202F}') || c == '\u{FFFC}')
         .filter(|w| !w.is_empty())
         .collect();
     (!words.is_empty()).then(|| words.join(" ").into())
