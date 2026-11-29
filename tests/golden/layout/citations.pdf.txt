@@ -30,12 +30,10 @@ page 1 419.53 × 595.28, 18 line(s)
           text (232.93, 33.82) SourceSerif4-Regular 10.00 w 68.31 15 glyph(s) " once you have."
         box (0.00, 160.58) 334.49 × 20.21 main.fol:10:1 baselines 13.61..13.61
           text (0.00, 13.61) SourceSerif4-Regular 10.00 w 98.52 23 glyph(s) "The reading list holds "
-          box (98.52, 6.95) 5.00 × 6.88 main.fol:10:25
-            text (0.00, 6.66) NewCMMath-Regular 10.00 w 5.00 1 glyph(s) "3"
+          text (98.52, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "3"
           text (103.52, 13.61) SourceSerif4-Regular 10.00 w 104.07 24 glyph(s) " books, the oldest from "
-          box (207.59, 6.85) 20.13 × 6.98 main.fol:10:61
-            text (0.00, 6.76) NewCMMath-Regular 10.00 w 20.13 4 glyph(s) "1687"
-          text (227.72, 13.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
+          text (207.59, 13.61) SourceSerif4-Regular 10.00 w 20.00 4 glyph(s) "1687"
+          text (227.59, 13.61) SourceSerif4-Regular 10.00 w 3.00 1 glyph(s) "."
       box (0.00, 233.23) 334.49 × 176.78 main.fol:12:1 baselines 16.72..173.77
         box (0.00, 0.00) 334.49 × 24.32 main.fol:12:1 baselines 16.72..16.72 keep penalty 10000
           text (0.00, 16.72) SourceSerif4-Bold 13.00 w 66.60 10 glyph(s) "References"

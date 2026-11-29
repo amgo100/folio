@@ -119,12 +119,10 @@ page 2 595.28 × 841.89, 30 line(s)
             box (0.00, 0.00) 466.89 × 16.50 main.fol:53:5 baselines 10.87..10.87
               text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "1.\u{a0}"
               text (9.75, 10.87) STIXTwoText-Regular 10.00 w 94.80 23 glyph(s) "Time to reach the sea: "
-              box (104.55, 4.21) 17.78 × 6.88 main.fol:53:29
-                text (0.00, 6.66) NewCMMath-Regular 10.00 w 17.78 4 glyph(s) "3.98"
-              text (122.33, 10.87) STIXTwoText-Regular 10.00 w 39.89 11 glyph(s) " s; speed: "
-              box (162.22, 4.11) 17.78 × 6.98 main.fol:53:106
-                text (0.00, 6.76) NewCMMath-Regular 10.00 w 17.78 4 glyph(s) "27.1"
-              text (180.00, 10.87) STIXTwoText-Regular 10.00 w 270.32 63 glyph(s) " m/s. Award one mark for each, and one for using g = 9.81 m/s²."
+              text (104.55, 10.87) STIXTwoText-Regular 10.00 w 17.30 4 glyph(s) "3.98"
+              text (121.85, 10.87) STIXTwoText-Regular 10.00 w 39.89 11 glyph(s) " s; speed: "
+              text (161.74, 10.87) STIXTwoText-Regular 10.00 w 17.30 4 glyph(s) "27.1"
+              text (179.04, 10.87) STIXTwoText-Regular 10.00 w 270.32 63 glyph(s) " m/s. Award one mark for each, and one for using g = 9.81 m/s²."
           box (15.00, 22.50) 466.89 × 16.50 main.fol:54:3 baselines 10.87..10.87
             box (0.00, 0.00) 466.89 × 16.50 main.fol:54:5 baselines 10.87..10.87
               text (0.00, 10.87) STIXTwoText-Regular 10.00 w 9.75 3 glyph(s) "2.\u{a0}"
@@ -139,12 +137,9 @@ page 2 595.28 × 841.89, 30 line(s)
               text (9.75, 10.87) STIXTwoText-Regular 10.00 w 233.51 56 glyph(s) "Resultant force: 5400 N, towards the centre of the bend."
         box (0.00, 118.74) 481.89 × 13.25 main.fol:58:3 baselines 10.87..10.87
           text (0.00, 10.87) STIXTwoText-Regular 10.00 w 133.69 35 glyph(s) "Section B, first projectile: range "
-          box (133.69, 4.21) 17.78 × 6.88 main.fol:58:39
-            text (0.00, 6.66) NewCMMath-Regular 10.00 w 17.78 4 glyph(s) "6.55"
-          text (151.47, 10.87) STIXTwoText-Regular 10.00 w 91.09 19 glyph(s) " m, maximum height "
-          box (242.56, 4.21) 22.78 × 6.88 main.fol:58:111
-            text (0.00, 6.66) NewCMMath-Regular 10.00 w 22.78 5 glyph(s) "0.596"
-          text (265.34, 10.87) STIXTwoText-Regular 10.00 w 73.22 19 glyph(s) " m, time of flight "
-          box (338.56, 4.11) 22.91 × 6.98 main.fol:58:197
-            text (0.00, 6.76) NewCMMath-Regular 10.00 w 22.91 5 glyph(s) "0.697"
-          text (361.47, 10.87) STIXTwoText-Regular 10.00 w 8.75 3 glyph(s) " s."
+          text (133.69, 10.87) STIXTwoText-Regular 10.00 w 17.30 4 glyph(s) "6.55"
+          text (150.99, 10.87) STIXTwoText-Regular 10.00 w 91.09 19 glyph(s) " m, maximum height "
+          text (242.08, 10.87) STIXTwoText-Regular 10.00 w 22.25 5 glyph(s) "0.596"
+          text (264.33, 10.87) STIXTwoText-Regular 10.00 w 73.22 19 glyph(s) " m, time of flight "
+          text (337.55, 10.87) STIXTwoText-Regular 10.00 w 22.25 5 glyph(s) "0.697"
+          text (359.80, 10.87) STIXTwoText-Regular 10.00 w 8.75 3 glyph(s) " s."
