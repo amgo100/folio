@@ -571,7 +571,7 @@ pub(crate) struct Request {
 
 impl Request {
     pub(crate) fn of(style: &ComputedStyle, props: &Properties) -> Self {
-        let families = match style.value(props, crate::layout::builtin(props, "font")) {
+        let families = match style.value(props, crate::style::builtin(props, "font")) {
             Some(Value::Array(items)) => items
                 .iter()
                 .filter_map(|v| match v {
@@ -582,12 +582,12 @@ impl Request {
             Some(Value::Str(s)) => EcoVec::from([s.clone()]),
             _ => EcoVec::new(),
         };
-        let weight = match style.value(props, crate::layout::builtin(props, "font-weight")) {
+        let weight = match style.value(props, crate::style::builtin(props, "font-weight")) {
             Some(Value::Int(n)) => u16::try_from((*n).clamp(1, 1000)).unwrap_or(400),
             Some(Value::Keyword(k)) if k.as_str() == "bold" => 700,
             _ => 400,
         };
-        let style = match style.value(props, crate::layout::builtin(props, "font-style")) {
+        let style = match style.value(props, crate::style::builtin(props, "font-style")) {
             Some(Value::Keyword(k)) if k.as_str() == "italic" => FontStyle::Italic,
             Some(Value::Keyword(k)) if k.as_str() == "oblique" => FontStyle::Oblique,
             _ => FontStyle::Normal,

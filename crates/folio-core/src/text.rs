@@ -1761,7 +1761,7 @@ impl Collector<'_> {
             loaded: loaded.clone(),
             width: node
                 .style
-                .value(self.props, crate::layout::builtin(self.props, "width"))
+                .value(self.props, crate::style::builtin(self.props, "width"))
                 .cloned()
                 .unwrap_or(Value::Auto),
             alt: match element.field("alt") {
@@ -1817,7 +1817,7 @@ impl Collector<'_> {
     /// style stage cannot tell, as it reports a declaration without knowing
     /// which elements it applies to.
     fn check_width(&mut self, element: &Element, style: &ComputedStyle) {
-        let width = style.value(self.props, crate::layout::builtin(self.props, "width"));
+        let width = style.value(self.props, crate::style::builtin(self.props, "width"));
         if width.is_none_or(|w| *w == Value::Auto) {
             return;
         }
@@ -1962,7 +1962,7 @@ impl Collector<'_> {
         if let Some(settings) = self.settings.get(style) {
             return settings.clone();
         }
-        let value = |name: &str| style.value(self.props, crate::layout::builtin(self.props, name));
+        let value = |name: &str| style.value(self.props, crate::style::builtin(self.props, name));
         let lang = match value("lang") {
             Some(Value::Str(tag)) => match Lang::new(tag) {
                 Some(lang) => lang,
