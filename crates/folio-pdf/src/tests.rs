@@ -1571,3 +1571,75 @@ fn a_figure_is_embedded_when_the_claim_fails() {
     assert_eq!(checked.warnings.len(), 1, "{:?}", checked.warnings);
     assert!(checked.warnings[0].message.contains("heading has no text"));
 }
+
+/// A table and a cell, with `stray` text in the table's box outside its
+/// cell when given.
+fn table_with(stray: Option<&str>) -> (Vec<Fragment>, Tag) {
+    let one = Span2 {
+        rows: 1,
+        columns: 1,
+    };
+    let row = Tag {
+        boxless: true,
+        children: vec![tag(Role::TableCell(one), 3, vec![])],
+        ..Tag::new(Role::TableRow, at(2))
+    };
+    let structure = tag(Role::Document, 1, vec![tag(Role::Table, 2, vec![row])]);
+    let mut items: Vec<FragmentItem> = stray.map(|text| run(text, 2)).into_iter().collect();
+    items.push(boxed(3, vec![run("Cell", 3)]));
+    (vec![page(vec![boxed(1, vec![boxed(2, items)])])], structure)
+}
+
+/// Content that the tagger can only place where PDF does not allow it,
+/// here text of a table outside its cells, which would be a `P` in a
+/// `Table`, is foreseen by the check: the PDF is written tagged without
+/// claiming PDF/UA-1, with a warning at the table, although krilla's
+/// validator does not check where elements stand (#566).
+#[test]
+fn misplaced_elements_do_not_claim_pdf_ua_1() {
+    let (pages, structure) = table_with(None);
+    let clean = document(&pages, &structure);
+    assert!(preflight(&clean).pdf_ua);
+    let written = write(&clean).unwrap();
+    assert!(written.pdf_ua, "{:?}", written.warnings);
+    assert_eq!(tagged(&clean).0, "Table\n  TR\n    TD\n      ·\n");
+
+    let (pages, structure) = table_with(Some("Stray"));
+    let stray = document(&pages, &structure);
+    let checked = preflight(&stray);
+    assert!(!checked.pdf_ua);
+    let written = write(&stray).unwrap();
+    assert!(!written.pdf_ua);
+    assert_eq!(written.warnings, checked.warnings);
+    assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+    assert_eq!(written.warnings[0].source, SourceRef(2));
+    assert!(
+        written.warnings[0]
+            .message
+            .contains("cannot tag this content")
+    );
+    let pdf = text(&written.bytes);
+    assert!(!pdf.contains("pdfuaid:part"));
+    assert!(pdf.contains("/S/TD"));
+}
+
+/// A claim the check did not foresee is still not made: an element where
+/// PDF does not allow it, found only while writing, writes the file again
+/// without the claim.
+#[test]
+fn misplaced_elements_found_while_writing_drop_the_claim() {
+    let (pages, structure) = table_with(Some("Stray"));
+    let stray = document(&pages, &structure);
+    let (clean, _) = table_with(None);
+    let unforeseen = preflight(&document(&clean, &structure));
+    assert!(unforeseen.pdf_ua);
+    let written = write_checked(&stray, &unforeseen).unwrap();
+    assert!(!written.pdf_ua);
+    assert!(
+        written
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("cannot tag this content"))
+    );
+    assert!(!text(&written.bytes).contains("pdfuaid:part"));
+}

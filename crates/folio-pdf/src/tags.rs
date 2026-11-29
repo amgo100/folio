@@ -74,6 +74,10 @@ pub(crate) struct Missing {
     pub(crate) untitled: Vec<SourceRef>,
     /// Figures with content but no alternate description.
     pub(crate) undescribed: Vec<SourceRef>,
+    /// Elements that stand where PDF does not allow them ([`Place`]),
+    /// such as a paragraph in a table's row: the element's source, or
+    /// that of the element around it.
+    pub(crate) misplaced: Vec<SourceRef>,
 }
 
 /// A heading for the outline: its level, text, page and top.
@@ -481,20 +485,30 @@ impl<'a> Tagger<'a> {
     pub(crate) fn finish(self, lang: Option<&str>) -> Finished {
         let mut tree = TagTree::new().with_lang(lang.map(String::from));
         let mut taken: Vec<Option<Out<'a>>> = self.nodes.into_iter().map(Some).collect();
+        let mut misplaced = Vec::new();
+        let top = Place::Other;
         // The document's node is the tree's root `Document`; content the
         // top holds directly (none, from the page builder) goes in a `P`.
         for kid in take(&mut taken, Self::TOP).kids {
             match kid {
                 Kid::Node(node) => {
                     let out = take(&mut taken, node);
-                    if matches!(out.kind, Kind::Input(tag) if tag.role == Role::Document) {
+                    if let Kind::Input(tag) = out.kind
+                        && tag.role == Role::Document
+                    {
+                        let parent = (top, Some(tag.source));
                         for kid in out.kids {
-                            if let Some(node) = kid_node(kid, &mut taken) {
+                            if let Some(node) = kid_node(kid, parent, &mut taken, &mut misplaced) {
                                 tree.push(node);
                             }
                         }
-                    } else if let Some(group) = group(out, &mut taken) {
-                        tree.push(group);
+                    } else {
+                        let at = place(&out.kind);
+                        let source = source_of(&out.kind);
+                        if let Some(group) = group(out, &mut taken, &mut misplaced) {
+                            check(top, at, None, source, &mut misplaced);
+                            tree.push(group);
+                        }
                     }
                 }
                 Kid::Content(id) | Kid::Annotation(id) => {
@@ -508,6 +522,7 @@ impl<'a> Tagger<'a> {
             missing: Missing {
                 untitled: self.untitled,
                 undescribed: self.undescribed,
+                misplaced,
             },
         }
     }
@@ -545,15 +560,117 @@ fn take<'a>(nodes: &mut [Option<Out<'a>>], index: usize) -> Out<'a> {
     nodes[index].take().expect("a node is written once")
 }
 
-fn kid_node(kid: Kid, nodes: &mut [Option<Out<'_>>]) -> Option<Node> {
-    match kid {
-        Kid::Node(index) => group(take(nodes, index), nodes).map(Node::Group),
-        Kid::Content(id) | Kid::Annotation(id) => Some(Node::Leaf(id)),
+/// What PDF allows around and inside a structure element: tables hold
+/// rows, rows cells, lists items and items their labels and bodies (ISO
+/// 32000-1 §14.8.4.3, which PDF/UA-1 §7.2 asks to be followed).
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum Place {
+    /// A `Table`, which holds rows and a caption.
+    Table,
+    /// A `TR`, which holds cells.
+    Row,
+    /// A `TH` or `TD`, in a row.
+    Cell,
+    /// An `L`, which holds items, lists and a caption.
+    List,
+    /// An `LI`, in a list, which holds a label and a body.
+    Item,
+    /// An `Lbl` or `LBody`, in an item.
+    ItemPart,
+    /// A `Caption`, which a table or list may hold.
+    Caption,
+    /// Marked content or an annotation.
+    Content,
+    /// Any other element.
+    Other,
+}
+
+/// What a node written is, for [`check`].
+fn place(kind: &Kind<'_>) -> Place {
+    match kind {
+        Kind::ListBody => Place::ItemPart,
+        Kind::Top | Kind::Text | Kind::Link => Place::Other,
+        Kind::Input(tag) => match tag.role {
+            Role::Table => Place::Table,
+            Role::TableRow => Place::Row,
+            Role::TableHeader(_) | Role::TableCell(_) => Place::Cell,
+            Role::List(_) => Place::List,
+            Role::ListItem => Place::Item,
+            Role::Label => Place::ItemPart,
+            Role::Caption => Place::Caption,
+            _ => Place::Other,
+        },
     }
 }
 
+/// The source of a node written for an element of the input.
+fn source_of(kind: &Kind<'_>) -> Option<SourceRef> {
+    match kind {
+        Kind::Input(tag) => Some(tag.source),
+        _ => None,
+    }
+}
+
+/// Notes a node that stands where PDF does not allow it, a `child` in a
+/// `parent`, at its source or, without one, its parent's.
+fn check(
+    parent: Place,
+    child: Place,
+    parent_source: Option<SourceRef>,
+    child_source: Option<SourceRef>,
+    misplaced: &mut Vec<SourceRef>,
+) {
+    let inside = match parent {
+        Place::Table => matches!(child, Place::Row | Place::Caption),
+        Place::Row => child == Place::Cell,
+        Place::List => matches!(child, Place::Item | Place::List | Place::Caption),
+        Place::Item => child == Place::ItemPart,
+        _ => true,
+    };
+    let around = match child {
+        Place::Row => parent == Place::Table,
+        Place::Cell => parent == Place::Row,
+        Place::Item => parent == Place::List,
+        Place::ItemPart => parent == Place::Item,
+        _ => true,
+    };
+    if !(inside && around) {
+        let source = child_source
+            .or(parent_source)
+            .unwrap_or(SourceRef::DETACHED);
+        if !misplaced.contains(&source) {
+            misplaced.push(source);
+        }
+    }
+}
+
+/// A kid of a node, which is `parent` with its source, as a node of the
+/// tree, or `None` if it holds nothing.
+fn kid_node(
+    kid: Kid,
+    parent: (Place, Option<SourceRef>),
+    nodes: &mut [Option<Out<'_>>],
+    misplaced: &mut Vec<SourceRef>,
+) -> Option<Node> {
+    let (at, source, node) = match kid {
+        Kid::Node(index) => {
+            let out = take(nodes, index);
+            let (at, source) = (place(&out.kind), source_of(&out.kind));
+            (at, source, Node::Group(group(out, nodes, misplaced)?))
+        }
+        Kid::Content(id) | Kid::Annotation(id) => (Place::Content, None, Node::Leaf(id)),
+    };
+    check(parent.0, at, parent.1, source, misplaced);
+    Some(node)
+}
+
 /// A node as a tag group, or `None` if it holds nothing.
-fn group(out: Out<'_>, nodes: &mut [Option<Out<'_>>]) -> Option<TagGroup> {
+fn group(
+    out: Out<'_>,
+    nodes: &mut [Option<Out<'_>>],
+    misplaced: &mut Vec<SourceRef>,
+) -> Option<TagGroup> {
+    let parent = (place(&out.kind), source_of(&out.kind));
     let tag: TagKind = match out.kind {
         Kind::Top => KTag::Div.into(),
         Kind::Text => KTag::P.into(),
@@ -597,7 +714,7 @@ fn group(out: Out<'_>, nodes: &mut [Option<Out<'_>>]) -> Option<TagGroup> {
     let children: Vec<Node> = out
         .kids
         .into_iter()
-        .filter_map(|kid| kid_node(kid, nodes))
+        .filter_map(|kid| kid_node(kid, parent, nodes, misplaced))
         .collect();
     (!children.is_empty()).then(|| TagGroup::with_children(tag, children))
 }
