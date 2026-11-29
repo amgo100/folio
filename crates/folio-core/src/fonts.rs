@@ -571,7 +571,7 @@ pub(crate) struct Request {
 
 impl Request {
     pub(crate) fn of(style: &ComputedStyle, props: &Properties) -> Self {
-        let families = match style.value(props, crate::layout::builtin(props, "font")) {
+        let families = match style.value(props, crate::style::builtin(props, "font")) {
             Some(Value::Array(items)) => items
                 .iter()
                 .filter_map(|v| match v {
@@ -582,12 +582,12 @@ impl Request {
             Some(Value::Str(s)) => EcoVec::from([s.clone()]),
             _ => EcoVec::new(),
         };
-        let weight = match style.value(props, crate::layout::builtin(props, "font-weight")) {
+        let weight = match style.value(props, crate::style::builtin(props, "font-weight")) {
             Some(Value::Int(n)) => u16::try_from((*n).clamp(1, 1000)).unwrap_or(400),
             Some(Value::Keyword(k)) if k.as_str() == "bold" => 700,
             _ => 400,
         };
-        let style = match style.value(props, crate::layout::builtin(props, "font-style")) {
+        let style = match style.value(props, crate::style::builtin(props, "font-style")) {
             Some(Value::Keyword(k)) if k.as_str() == "italic" => FontStyle::Italic,
             Some(Value::Keyword(k)) if k.as_str() == "oblique" => FontStyle::Oblique,
             _ => FontStyle::Normal,
@@ -734,7 +734,7 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
     // text are.
     if matches!(build.target(db), Target::Pdf | Target::Live) {
         for math in &text.maths {
-            if let Some(face) = crate::layout::math_face(fonts, &math.settings.families)
+            if let Some(face) = math_face(fonts, &math.settings.families)
                 && used.insert(face)
             {
                 check_face(db, &fonts.faces[face], math.span, mode, strict, pdf);
@@ -891,6 +891,28 @@ fn check_face(db: &dyn Db, face: &Face, span: Span, mode: BuildMode, strict: boo
             .with_hint("choose another font for this text"),
         );
     }
+}
+
+/// The family formulas are set in when no family of `math-font` is
+/// available, and the property's initial value (SPEC §8.2). It is bundled,
+/// so every build has it.
+pub const MATH_FONT: &str = "New Computer Modern Math";
+
+/// The face of the first family of a `math-font` chain that the build has,
+/// with the family, as an index into [`Fonts::faces`].
+pub(crate) fn chosen_family(fonts: &Fonts, families: &[EcoString]) -> Option<(usize, EcoString)> {
+    let variant = FontVariant::default();
+    families
+        .iter()
+        .find_map(|family| Some((fonts.select(family, variant)?, family.clone())))
+}
+
+/// The face formulas set with a `math-font` chain are set in: that of its
+/// first available family, else New Computer Modern Math.
+pub(crate) fn math_face(fonts: &Fonts, families: &[EcoString]) -> Option<usize> {
+    chosen_family(fonts, families)
+        .map(|(face, _)| face)
+        .or_else(|| fonts.select(MATH_FONT, FontVariant::default()))
 }
 
 #[cfg(test)]

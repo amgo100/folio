@@ -59,7 +59,8 @@ In the **folio** environment these are already installed. Elsewhere, run them fi
 - `crates/folio-testkit/src/refdoc.rs`: changing it changes every benchmark's workload.
 - `crates/folio-core/src/style/tree.rs`, `style/rules.rs`: the styled tree, matching and the cascade.
 - `crates/folio-core/src/text.rs`: collection, pairing by location, shaping; touched by most text, layout and diagnostics work.
-- `crates/folio-core/src/layout/` (`mod.rs`, `page.rs`, `flow.rs`, `cache.rs`): the layout stage.
+- `crates/folio-core/src/layout/` (`mod.rs`, `flow.rs`, `cache.rs`, and `page/`: `mod.rs` for the pages and their report, `run.rs` for the `Run` builder and `break_page`, `assemble.rs` for assembling and drawing a page, `cache.rs` for the page cache): the layout stage.
+- `crates/folio-core/src/style/base_rules.rs`, `style/component_rules.rs`: generated from `style/base.fsty` and the first-party components' stylesheets (`exam.fsty`); regenerate, never hand-merge: a branch that changes a sheet regenerates them, and a merge that conflicts in them takes the default branch's version and regenerates.
 - `crates/folio/src/lib.rs`, `crates/folio/src/pipeline.rs`: public API and the compile root.
 - `crates/folio-cli/src/cli/`: the command line.
 - `crates/folio-text/src/cache.rs`: shaping pool and cache.

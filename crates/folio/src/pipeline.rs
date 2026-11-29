@@ -787,7 +787,11 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
     let mut tag = Tag::new(role, located(block.span, block.location));
     match role {
         Role::Heading => tag.text = block_text(block, text),
-        Role::Formula => tag.text = display_math(block, text).and_then(formula_alt),
+        // A space shows no formula, though it shares its location with the
+        // display measured for it (#564).
+        Role::Formula if !is_space(block, text) => {
+            tag.text = display_math(block, text).and_then(formula_alt)
+        }
         _ => {}
     }
     // A render template's row sets its cells side by side: it is layout,
@@ -851,6 +855,14 @@ fn display_math<'a>(block: &TextBlock, text: &'a Text) -> Option<&'a TextMath> {
         .iter()
         .find(|m| m.span == block.span && m.location == block.location)
         .or_else(|| text.maths.iter().find(|m| m.span == block.span))
+}
+
+/// Whether `block` is one whose content `hidden` or `answer-space` left out
+/// (SPEC §6.3).
+fn is_space(block: &TextBlock, text: &Text) -> bool {
+    text.spaces
+        .iter()
+        .any(|s| s.location == block.location && s.part == block.part)
 }
 
 /// The alternate description of a formula: a reading of its evaluated
