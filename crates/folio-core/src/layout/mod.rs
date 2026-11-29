@@ -100,8 +100,7 @@ pub use self::flow::{KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Rules, Sides};
 use self::math::maths;
-pub use self::math::{Display, LaidMath, MATH_FONT, Maths, Number};
-pub(crate) use self::math::{math_face, math_settings};
+pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::page::{
     FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
     SizeBlock, SizeObject, SpaceHeight, pages, pages_through, paginate,
@@ -114,6 +113,8 @@ pub use self::paragraph::{
 /// The objects the [`Regions::object`] hook sizes, here so that the test
 /// hooks' types are all in this module.
 pub use crate::text::TextObject;
+
+pub use crate::fonts::MATH_FONT;
 
 pub(crate) use self::flow::Fx;
 pub(crate) use crate::style::builtin;

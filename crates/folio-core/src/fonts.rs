@@ -734,7 +734,7 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
     // text are.
     if matches!(build.target(db), Target::Pdf | Target::Live) {
         for math in &text.maths {
-            if let Some(face) = crate::layout::math_face(fonts, &math.settings.families)
+            if let Some(face) = math_face(fonts, &math.settings.families)
                 && used.insert(face)
             {
                 check_face(db, &fonts.faces[face], math.span, mode, strict, pdf);
@@ -891,6 +891,28 @@ fn check_face(db: &dyn Db, face: &Face, span: Span, mode: BuildMode, strict: boo
             .with_hint("choose another font for this text"),
         );
     }
+}
+
+/// The family formulas are set in when no family of `math-font` is
+/// available, and the property's initial value (SPEC §8.2). It is bundled,
+/// so every build has it.
+pub const MATH_FONT: &str = "New Computer Modern Math";
+
+/// The face of the first family of a `math-font` chain that the build has,
+/// with the family, as an index into [`Fonts::faces`].
+pub(crate) fn chosen_family(fonts: &Fonts, families: &[EcoString]) -> Option<(usize, EcoString)> {
+    let variant = FontVariant::default();
+    families
+        .iter()
+        .find_map(|family| Some((fonts.select(family, variant)?, family.clone())))
+}
+
+/// The face formulas set with a `math-font` chain are set in: that of its
+/// first available family, else New Computer Modern Math.
+pub(crate) fn math_face(fonts: &Fonts, families: &[EcoString]) -> Option<usize> {
+    chosen_family(fonts, families)
+        .map(|(face, _)| face)
+        .or_else(|| fonts.select(MATH_FONT, FontVariant::default()))
 }
 
 #[cfg(test)]

@@ -187,6 +187,58 @@ pub struct MathSettings {
     pub number: folio_math::NumberFormat,
 }
 
+/// What a formula is set with, from the computed style of its element.
+/// `vector` is the style of its part `vector`, where its formula has
+/// vectors, and `lang` the language of its text.
+pub(crate) fn math_settings(
+    style: &ComputedStyle,
+    vector: Option<&ComputedStyle>,
+    lang: &Lang,
+    props: &Properties,
+) -> MathSettings {
+    use folio_component::{Abs, Color, Paint};
+    use folio_math::layout::VectorStyle;
+
+    fn value<'a>(style: &'a ComputedStyle, props: &'a Properties, name: &str) -> Option<&'a Value> {
+        style.value(props, crate::style::builtin(props, name))
+    }
+    fn length(style: &ComputedStyle, props: &Properties, name: &str) -> Abs {
+        match value(style, props, name) {
+            Some(Value::Length(abs)) => *abs,
+            _ => Abs::zero(),
+        }
+    }
+    let value = |style: &'_ ComputedStyle, name: &str| value(style, props, name).cloned();
+    let fill = match value(style, "color") {
+        Some(Value::Color(color)) => Paint::Solid(color),
+        _ => Paint::Solid(Color::BLACK),
+    };
+    let families = match value(style, "math-font") {
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|v| match v {
+                Value::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::Str(s)) => EcoVec::from([s]),
+        _ => EcoVec::new(),
+    };
+    let vector = match vector.and_then(|v| value(v, "math-style")) {
+        Some(Value::Keyword(k)) if k.as_str() == "bold-italic" => VectorStyle::BoldItalic,
+        Some(Value::Keyword(k)) if k.as_str() == "arrow" => VectorStyle::Arrow,
+        _ => VectorStyle::BoldUpright,
+    };
+    MathSettings {
+        size: length(style, props, "font-size"),
+        fill,
+        leading: length(style, props, "leading"),
+        families,
+        vector,
+        number: crate::locale::number_format(lang, value(style, "decimal-marker").as_ref()),
+    }
+}
+
 /// The part of an inline formula an object character stands for.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct MathChunk {
@@ -1781,7 +1833,7 @@ impl Collector<'_> {
             return None;
         };
         let lang = self.settings(&node.style, element.span).lang;
-        let settings = crate::layout::math_settings(
+        let settings = math_settings(
             &node.style,
             node.vector_style().map(|v| &v.style),
             &lang,
