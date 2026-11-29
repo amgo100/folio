@@ -734,8 +734,8 @@ fn a_failed_compound_assignment_keeps_the_variable() {
     );
     assert!(
         repr.ends_with(
-            "number(value: \"1\", body: [\"1\"]), space, \"ab\", space, \
-             number(value: \"1\", body: [\"1\"]), space]"
+            "script-number(value: \"1\", body: [\"1\"]), space, \"ab\", space, \
+             script-number(value: \"1\", body: [\"1\"]), space]"
         ),
         "{repr}"
     );
@@ -1092,7 +1092,7 @@ fn calls_near_the_depth_limit_are_exact_at_any_depth() {
         ),
     ]);
     assert!(
-        repr.starts_with("[number(value: \"60\", body: [\"60\"])"),
+        repr.starts_with("[script-number(value: \"60\", body: [\"60\"])"),
         "{repr}"
     );
     assert_eq!(
