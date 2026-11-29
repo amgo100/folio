@@ -376,3 +376,54 @@ fn a_signed_release_installs() {
     let toolchains = Toolchains::new(cache.path());
     assert!(toolchain::install(&version, &channel, &Local, &toolchains).is_err());
 }
+
+/// Installs a release directory made by the scripts, as the rehearsal in
+/// docs/release.md does: `FOLIO_REHEARSAL_DIR` names the directory,
+/// `FOLIO_REHEARSAL_PUBLIC_KEY` the public key (64 hexadecimal digits) and
+/// `FOLIO_REHEARSAL_VERSION` the version. Downloads through `curl` from a
+/// `file://` channel, as `folio toolchain install` does, then runs the
+/// installed binary. Skipped unless the directory is named.
+#[test]
+fn a_rehearsed_release_installs() {
+    let Ok(dir) = std::env::var("FOLIO_REHEARSAL_DIR") else {
+        return;
+    };
+    let Some(host) = host_target() else { return };
+    let dir = PathBuf::from(dir);
+    let hex = std::env::var("FOLIO_REHEARSAL_PUBLIC_KEY").unwrap();
+    let public: [u8; 32] = (0..32)
+        .map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let version = Version::parse(&std::env::var("FOLIO_REHEARSAL_VERSION").unwrap()).unwrap();
+    let asset = stdout(&tool(&["asset-name", host])).trim().to_owned();
+
+    let site = tempfile::tempdir().unwrap();
+    for (name, at) in [
+        (asset.as_str(), Channel::binary_path(&version)),
+        ("channel.toml", Channel::info_path()),
+    ] {
+        let to = site.path().join(&at);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        for suffix in ["", ".sig"] {
+            fs::copy(
+                dir.join(format!("{name}{suffix}")),
+                format!("{}{suffix}", to.display()),
+            )
+            .unwrap();
+        }
+    }
+    let url = format!("file://{}", site.path().display());
+    let channel = Channel::new(&url, &[public]).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let toolchains = Toolchains::new(cache.path());
+    let installed = toolchain::install(&version, &channel, &toolchain::Curl, &toolchains).unwrap();
+    assert!(!installed.already);
+    let output = Command::new(&installed.path)
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(stdout(&output).trim(), format!("folio {version}"));
+}

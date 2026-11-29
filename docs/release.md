@@ -189,9 +189,13 @@ scripts/release/keygen.sh "$key_dir/test.key"
 scripts/release/build-linux-windows.sh --allow-dirty 0.0.0 "$key_dir/release"
 scripts/release/channel.sh --first 0.0.0 "$key_dir/release/channel.toml"
 scripts/release/sign.sh "$key_dir/test.key" 0.0.0 "$key_dir/release" --allow-untrusted-key
+# Install the Linux binary from a local channel, through curl, as
+# `folio toolchain install` does, and run it.
+FOLIO_REHEARSAL_DIR="$key_dir/release" FOLIO_REHEARSAL_VERSION=0.0.0 \
+FOLIO_REHEARSAL_PUBLIC_KEY=$(scripts/release/tool.sh public-key --hex "$key_dir/test.key") \
+    cargo test -p folio-release --test release a_rehearsed_release_installs
 rm -rf "$key_dir"
 ```
 
-`cargo test -p folio-release` does the same with fake binaries and
-installs the result from a local channel with `folio toolchain install`'s
-code.
+Without those variables, `cargo test -p folio-release` does the same with
+fake binaries, which `scripts/check.sh` runs.

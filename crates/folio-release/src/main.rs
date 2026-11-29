@@ -70,6 +70,10 @@ enum Command {
     PublicKey {
         /// The private key file.
         key: PathBuf,
+        /// Print it as 64 hexadecimal digits, as `verify --public-key`
+        /// takes it.
+        #[arg(long)]
+        hex: bool,
     },
     /// Sign release files: write `<file>.sig` beside each.
     Sign {
@@ -154,9 +158,12 @@ fn main() -> ExitCode {
 fn run(command: Command) -> Result<(), String> {
     match command {
         Command::Keygen { key } => keygen(&key),
-        Command::PublicKey { key } => {
-            let key = read_key(&key)?;
-            println!("{}", rust_key(&key.verifying_key()));
+        Command::PublicKey { key, hex: as_hex } => {
+            let public = read_key(&key)?.verifying_key();
+            match as_hex {
+                true => println!("{}", hex(public.as_bytes())),
+                false => println!("{}", rust_key(&public)),
+            }
             Ok(())
         }
         Command::Sign {

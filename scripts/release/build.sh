@@ -51,6 +51,9 @@ cargo_home=${CARGO_HOME:-$HOME/.cargo}
 sep=$(printf '\037')
 # Only for the builds of `folio`: the release tool builds without them.
 remap="--remap-path-prefix=$root=/folio$sep--remap-path-prefix=$cargo_home=/cargo"
+# The same for the C code that build scripts compile (through the `cc`
+# crate, which reads CFLAGS).
+cmap="-fdebug-prefix-map=$root=/folio -fdebug-prefix-map=$cargo_home=/cargo"
 
 for target in "$@"; do
     name=$("$tool" asset-name "$target")
@@ -59,7 +62,7 @@ for target in "$@"; do
         exit 1
     fi
     echo "==> folio $version for $target"
-    CARGO_ENCODED_RUSTFLAGS=$remap cargo build --release --locked --manifest-path "$root/Cargo.toml" \
+    CARGO_ENCODED_RUSTFLAGS=$remap CFLAGS="${CFLAGS:-} $cmap" cargo build --release --locked --manifest-path "$root/Cargo.toml" \
         --target-dir "$root/target/release-dist/build" \
         --target "$target" -p folio-cli --bin folio
     case "$target" in *windows*) exe=folio.exe ;; *) exe=folio ;; esac
