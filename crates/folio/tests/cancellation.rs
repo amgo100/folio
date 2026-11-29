@@ -278,7 +278,17 @@ fn took(stage: &Stage) -> Duration {
     (stage.warm)(&world);
     let start = Instant::now();
     (stage.run)(&world).unwrap();
-    start.elapsed()
+    let took = start.elapsed();
+    // A document that fails would end its stage early, every edit then
+    // coming too late.
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        !compiled.has_errors(),
+        "{}: {:?}",
+        stage.name,
+        compiled.diagnostics
+    );
+    took
 }
 
 /// Starts `stage` on a fresh world of `source` brought through the stages
@@ -346,11 +356,6 @@ fn wait(stage: &Stage, delay: Duration) -> Outcome {
 /// stage is over is made again sooner ([`MISSES`]).
 #[test]
 fn an_edit_stops_a_long_query_within_milliseconds() {
-    let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", &document()).unwrap();
-    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
-    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
-    drop(world);
     for stage in &STAGES {
         let took = took(stage);
         // A floor, so that a short query is not held to a bound shorter

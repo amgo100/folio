@@ -1891,7 +1891,13 @@ fn array_method(
         "slice" => {
             let (start, end) = slice_bounds(args, items.len(), span)?;
             vm.alloc(ITEM * (end - start) as u64, span)?;
-            Value::Array(items[start..end].iter().cloned().collect())
+            Value::Array(
+                items[start..end]
+                    .iter()
+                    .inspect(|_| vm.tick())
+                    .cloned()
+                    .collect(),
+            )
         }
         "contains" => {
             let value: Value = args.expect("value")?;
@@ -2003,7 +2009,7 @@ fn array_method(
         }
         "rev" => {
             vm.alloc(ITEM * items.len() as u64, span)?;
-            Value::Array(items.iter().rev().cloned().collect())
+            Value::Array(items.iter().rev().inspect(|_| vm.tick()).cloned().collect())
         }
         "join" => {
             let sep: Option<Value> = args.find()?;
@@ -2057,6 +2063,7 @@ fn array_method(
                     .iter()
                     .enumerate()
                     .map(|(i, v)| {
+                        vm.tick();
                         Value::Array(Array::from([
                             Value::Int(start.saturating_add(i as i64)),
                             v.clone(),
@@ -2072,7 +2079,10 @@ fn array_method(
                 items
                     .iter()
                     .zip(other.iter())
-                    .map(|(a, b)| Value::Array(Array::from([a.clone(), b.clone()])))
+                    .map(|(a, b)| {
+                        vm.tick();
+                        Value::Array(Array::from([a.clone(), b.clone()]))
+                    })
                     .collect(),
             )
         }
