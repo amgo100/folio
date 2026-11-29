@@ -152,8 +152,9 @@ fn errors_point_past_the_mark() {
     // YAML, on the first line.
     let world = self::world("#yaml(\"d.yaml\")\n", &[("d.yaml", "a: [1, 2\n")]);
     let (message, bytes) = error_in_file(&world);
-    assert!(message.contains("(line "), "{message}");
-    assert!(bytes.start >= 3, "{message}: {bytes:?}");
+    assert!(message.ends_with("(line 2, column 1)"), "{message}");
+    // The end of the text, 9 bytes after the mark.
+    assert_eq!(bytes, 12..12, "{message}");
     // UTF-8 that breaks off after the mark counts from the text too.
     let mut world = self::world("#read(\"d.txt\")\n", &[]);
     world
@@ -179,6 +180,7 @@ fn errors_point_past_the_mark() {
             .unwrap_or_else(|| panic!("{errors:?}"));
         let resolved = diag::resolve_in_file(&world, error);
         let bytes = &resolved.related[0].location.bytes;
-        assert!(bytes.start >= 3, "{}: {bytes:?}", error.message);
+        // The end of the text, 34 bytes after the mark.
+        assert_eq!(*bytes, 37..37, "{}", error.message);
     }
 }

@@ -685,7 +685,11 @@ fn parse_hex(hex: &str) -> StrResult<Color> {
 fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile)> {
     let (bytes, span, id, _) = load_named(vm, args)?;
     let (bytes, start) = match bytes.strip_prefix(BOM) {
-        Some(rest) => (Bytes::from(rest), BOM.len()),
+        Some(rest) => {
+            // The text after the mark is a copy, which counts too.
+            vm.alloc(rest.len() as u64, span)?;
+            (Bytes::from(rest), BOM.len())
+        }
         None => (bytes, 0),
     };
     Ok((bytes, span, DataFile { id, start }))
