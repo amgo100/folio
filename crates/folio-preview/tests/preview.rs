@@ -1710,3 +1710,65 @@ fn the_first_version_is_previewed_with_every_versions_diagnostics() {
     );
     preview.stop();
 }
+
+#[test]
+fn the_errors_of_builds_not_written_follow_the_preview_s() {
+    // The exam is previewed; the mark scheme alone has an error, which the
+    // check of the preview does not find.
+    let dir = project("exam");
+    let main = dir.path().join("main.fol");
+    let mut text = std::fs::read_to_string(&main).unwrap();
+    text.push_str("\n#if variant == \"markscheme\" [#nowhere]\n");
+    std::fs::write(&main, text).unwrap();
+    let unshown: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sink = unshown.clone();
+    let (preview, events) = start(dir.path(), |o| {
+        o.watch(false)
+            .idle(Duration::from_millis(200))
+            .on_outputs(move |outputs: &Outputs| {
+                let mut sink = sink.lock().unwrap();
+                sink.extend(outputs.unshown.iter().map(|d| d.message.to_string()));
+            })
+    });
+    let nowhere = |diagnostics: &[folio::Diagnostic]| {
+        diagnostics
+            .iter()
+            .filter(|d| d.message.contains("nowhere"))
+            .count()
+    };
+    let first = updated(&events, |u| u.pages > 0);
+    assert_eq!(nowhere(&first.diagnostics), 0, "{first:?}");
+
+    // Once the outputs are written, the same revision again, with no
+    // pages and the mark scheme's error after the preview's diagnostics.
+    let second = updated(&events, |u| u.revision == first.revision);
+    assert!(
+        second.lists.is_empty() && second.spans.is_empty(),
+        "{second:?}"
+    );
+    assert_eq!(second.pages, first.pages);
+    assert_eq!(
+        second.diagnostics[..first.diagnostics.len()],
+        first.diagnostics
+    );
+    assert_eq!(nowhere(&second.diagnostics), 1, "{second:?}");
+    assert_eq!(
+        *unshown.lock().unwrap(),
+        ["unknown variable: nowhere"],
+        "the hook is handed them first"
+    );
+
+    // A client is sent them too, as the viewer lists them.
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    let messages: Vec<&str> = received.update["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["message"].as_str())
+        .collect();
+    assert!(
+        messages.iter().any(|m| m.contains("nowhere")),
+        "{messages:?}"
+    );
+}
