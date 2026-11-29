@@ -80,6 +80,18 @@ fn page_properties_outside_a_page_rule() {
     let messages = messages_in(MAIN, ".wide { page-size: A3; }\n");
     assert_eq!(messages.len(), 1, "{messages:#?}");
     assert!(messages[0].starts_with("`page-size` applies to pages only"));
+    // Nor can a subject with a parent or a pseudo-class.
+    for sheet in [
+        "doc > .wide { margin-top: 30mm; }\n",
+        ":first { page-size: A5; }\n",
+    ] {
+        let messages = messages_in(MAIN, sheet);
+        assert_eq!(messages.len(), 1, "{sheet}: {messages:#?}");
+        assert!(
+            messages[0].contains("applies to pages only"),
+            "{messages:#?}"
+        );
+    }
 }
 
 #[test]
@@ -155,13 +167,52 @@ fn initial_values_and_text_properties_are_not_reported() {
 #[test]
 fn once_per_rule() {
     // A selector list shares its declarations: one warning each.
+    // naming every subject it cannot apply to.
     let messages = messages_of("strong, emph { background: #ffff00; }\n");
-    assert_eq!(messages.len(), 1, "{messages:#?}");
+    assert_eq!(
+        messages,
+        [
+            "`background` does not apply to `strong` and `emph`, which are inline, \
+             so this declaration has no effect"
+        ]
+    );
     // A rule that the property applies to in one selector and not in the
     // other is still reported: the declaration is lost on `strong`.
     let messages = messages_of("heading, strong { background: #ffff00; }\n");
+    assert_eq!(
+        messages,
+        [
+            "`background` does not apply to `strong`, which is inline, so it has no effect on `strong`"
+        ]
+    );
+    let messages = messages_of("page, doc { page-size: A5; }\n");
+    assert_eq!(
+        messages,
+        [
+            "`page-size` applies to pages only, so it has no effect on what the other \
+             selectors match"
+        ]
+    );
+}
+
+#[test]
+fn width_in_a_selector_list() {
+    // Every element the list names is reported at the declaration, and the
+    // text stage does not repeat it at the elements.
+    let messages = messages_in(
+        "= Forces\n\nText.\n\n#figure[Body][Caption]\n",
+        "figure, paragraph { width: 50%; }\n",
+    );
+    assert_eq!(
+        messages,
+        [
+            "`width` is not implemented yet for `figure` and `paragraph`, \
+             so this declaration has no effect"
+        ]
+    );
+    // A `:step` rule is linted, and not repeated at the element either.
+    let messages = messages_of("figure:step(1) { width: 50%; }\n");
     assert_eq!(messages.len(), 1, "{messages:#?}");
-    assert!(messages[0].contains("`strong`"));
 }
 
 #[test]
