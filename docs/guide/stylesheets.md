@@ -126,7 +126,8 @@ error: unknown property `colour`
 [`examples/stylesheets/unknown-property`](examples/stylesheets/unknown-property/) shows that error on purpose: its build fails.
 
 - Lengths must lie within ±1,000,000pt and numbers must be finite. Nothing on a real page comes near that limit.
-- A property that Folio 0.1 accepts but does not lay out yet, such as `header` or `placement: top`, gives a warning that the declaration has no effect. The [property reference](properties.md) marks each one.
+- Some properties check more than the kind of value. These are errors too: a `font-size` that is not positive, a negative `leading`, `widows` or `orphans`, a `font-weight` outside 1 to 1000, more than four `padding` lengths, and a border that is not a width, a style (`solid`, `dashed`, `dotted`, `none`, `hidden`) and a colour, each at most once.
+- A property that Folio 0.1 accepts but does not lay out yet, such as `header`, `placement: top` or `stroke`, gives a warning that the declaration has no effect. The [property reference](properties.md) marks each one.
 
 ## Tokens
 

@@ -20,8 +20,8 @@ How to read the tables:
 - **Inherited** says whether an element without a value takes its parent's. Text, paragraph, graphics and math properties inherit; the others do not.
 - **In 0.1** says what Folio 0.1 does with the property:
   - *yes*: it takes effect.
-  - *warns*: the compiler accepts it, but nothing reads it yet. A declaration that sets it to anything but its initial value gets the warning "`<property>` is not implemented yet, so this declaration has no effect".
-  - *ignored*: it belongs to a target or feature that 0.1 does not have (drawings, slides, animation, Office export). PDF builds ignore it without a warning.
+  - *warns*: the compiler accepts it, but nothing reads it yet. A declaration that sets it to anything but its initial value gets the warning "`<property>` is not implemented yet, so this declaration has no effect". For the graphics, animation and slides groups the warning comes once per build and property, at the first declaration that sets it.
+  - *ignored*: it changes only Office files (the export group), which 0.1 does not write. Builds ignore it without a warning.
 
 Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is relative to the element's font size (for `font-size`, to its parent's). A zero needs no unit. Colours are written `rgb("1f5fa8")` or `#1f5fa8`; colour names such as `red` are not colours.
 
@@ -30,8 +30,8 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 | Property | Values | Initial | Inherited | In 0.1 |
 | --- | --- | --- | --- | --- |
 | `font` | A family name or a list of them, tried in order for each character | `"New Computer Modern"` | yes | yes |
-| `font-size` | A length | `11pt` | yes | yes |
-| `font-weight` | `normal`, `bold`, or a number such as `700` | `400` | yes | yes |
+| `font-size` | A positive length; `0`, a negative size, or one such as `1em - 8pt` that could be negative, is an error | `11pt` | yes | yes |
+| `font-weight` | `normal`, `bold`, or a whole number from 1 to 1000, such as `700` | `400` | yes | yes |
 | `font-style` | `normal`, `italic`, `oblique` | `normal` | yes | yes |
 | `tracking` | A length added between letters | `0pt` | yes | yes |
 | `baseline-shift` | A length: positive raises text, negative lowers it, and the line grows to fit | `0pt` | yes | yes |
@@ -44,14 +44,14 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 | Property | Values | Initial | Inherited | In 0.1 |
 | --- | --- | --- | --- | --- |
-| `leading` | A length: the space between lines | `0.65em` | yes | yes |
+| `leading` | A length that is not negative: the space between lines | `0.65em` | yes | yes |
 | `indent` | A length: the first line's indent | `0pt` | yes | yes |
 | `align` | `start`, `center`, `end` | `start` | yes | yes |
 | `justify` | `true`, `false` | `true` | yes | yes |
 | `hyphenate` | `auto`, `true`, `false` | `auto` | yes | yes |
 | `protrusion` | `true`, `false`: punctuation and hyphens hang into the margin | `false` | yes | yes |
-| `widows` | A whole number of lines | `2` | yes | yes |
-| `orphans` | A whole number of lines | `2` | yes | yes |
+| `widows` | A whole number of lines, not negative | `2` | yes | yes |
+| `orphans` | A whole number of lines, not negative | `2` | yes | yes |
 | `grid-snap` | `true`, `false` | `true` | yes | warns |
 
 ## Block
@@ -60,8 +60,8 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 | --- | --- | --- | --- | --- |
 | `space-before` | A length | `0pt` | no | yes |
 | `space-after` | A length | `0pt` | no | yes |
-| `padding` | One length for every side, or a list of up to four, as in CSS: `2mm 4mm` | `0pt` | no | yes |
-| `border` | `none`, or a width, a style and a colour: `0.5pt solid $accent` | `none` | no | yes |
+| `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm` | `0pt` | no | yes |
+| `border` | `none`, or a width, a style and a colour, each at most once and in any order: `0.5pt solid $accent`. The styles are `solid`, `dashed`, `dotted`, `none` and `hidden`; a width must not be negative | `none` | no | yes |
 | `border-top` | As `border`; `auto` takes `border`'s value | `auto` | no | yes |
 | `border-right` | As `border-top` | `auto` | no | yes |
 | `border-bottom` | As `border-top` | `auto` | no | yes |
@@ -69,7 +69,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 | `background` | `none`, or a colour | `none` | no | yes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
-| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column` (the same as `auto` in a single column) | `auto` | no | yes |
+| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column` | `auto` | no | yes; `column` falls where `auto` would, with a warning |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `trailer` | A render template set after the block | `none` | no | warns |
 | `width` | `auto`, a length, a ratio such as `60%`, or a number | `auto` | no | images only; a warning on other elements |
@@ -123,7 +123,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 | `column-tracks` | A table's column widths: a number of equal columns, or a list of `auto`, lengths and `fr` shares such as `(auto, 1fr, 2fr)` | `auto` | no | yes |
 | `row-tracks` | A table's row heights, written as `column-tracks` | `auto` | no | yes |
 | `row-breakable` | `true`, `false`: a table row may break across pages | `false` | no | yes |
-| `header-rule` | `none`, or a border drawn under a table's header rows | `none` | no | yes |
+| `header-rule` | `none`, or a border, written as `border`, drawn under a table's header rows | `none` | no | yes |
 
 ## Page
 
@@ -146,40 +146,40 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 | Property | Values | Initial | Inherited | In 0.1 |
 | --- | --- | --- | --- | --- |
-| `stroke` | A stroke | `auto` | yes | ignored |
-| `stroke-color` | `auto`, or a colour | `auto` | yes | ignored |
-| `stroke-width` | `auto`, or a length | `auto` | yes | ignored |
-| `fill` | `none`, `auto`, or a colour | `auto` | yes | ignored |
-| `symbol` | Not settled yet | `auto` | yes | ignored |
-| `head` | Not settled yet | `none` | yes | ignored |
-| `palette` | Not settled yet | `auto` | yes | ignored |
+| `stroke` | A stroke | `auto` | yes | warns |
+| `stroke-color` | `auto`, or a colour | `auto` | yes | warns |
+| `stroke-width` | `auto`, or a length | `auto` | yes | warns |
+| `fill` | `none`, `auto`, or a colour | `auto` | yes | warns |
+| `symbol` | Not settled yet | `auto` | yes | warns |
+| `head` | Not settled yet | `none` | yes | warns |
+| `palette` | Not settled yet | `auto` | yes | warns |
 
 ## Animation
 
 | Property | Values | Initial | Inherited | In 0.1 |
 | --- | --- | --- | --- | --- |
-| `entrance` | Not settled yet | `none` | no | ignored |
-| `exit` | Not settled yet | `none` | no | ignored |
-| `emphasis-effect` | Not settled yet | `none` | no | ignored |
-| `state-effect` | Not settled yet | `none` | no | ignored |
-| `transition` | Not settled yet | `none` | no | ignored |
-| `duration` | `auto`, or a duration such as `0.5s` | `auto` | no | ignored |
+| `entrance` | Not settled yet | `none` | no | warns |
+| `exit` | Not settled yet | `none` | no | warns |
+| `emphasis-effect` | Not settled yet | `none` | no | warns |
+| `state-effect` | Not settled yet | `none` | no | warns |
+| `transition` | Not settled yet | `none` | no | warns |
+| `duration` | `auto`, or a duration such as `0.5s` | `auto` | no | warns |
 
 ## Slides
 
 | Property | Values | Initial | Inherited | In 0.1 |
 | --- | --- | --- | --- | --- |
-| `reveal` | `true`, `false` | `false` | no | ignored |
-| `animation` | Not settled yet | `none` | no | ignored |
-| `live-static` | Not settled yet | `auto` | no | ignored |
-| `overflow` | Not settled yet | `auto` | no | ignored |
-| `reserve` | Not settled yet | `auto` | no | ignored |
-| `fallback` | Not settled yet | `auto` | no | ignored |
-| `slide-role` | Not settled yet | `auto` | no | ignored |
-| `slide-layout` | Not settled yet | `auto` | no | ignored |
-| `slide-overflow` | Not settled yet | `auto` | no | ignored |
-| `slide-break` | Not settled yet | `none` | no | ignored |
-| `slide-fit-margin` | `auto`, or a length | `auto` | no | ignored |
+| `reveal` | `true`, `false` | `false` | no | warns |
+| `animation` | Not settled yet | `none` | no | warns |
+| `live-static` | Not settled yet | `auto` | no | warns |
+| `overflow` | Not settled yet | `auto` | no | warns |
+| `reserve` | Not settled yet | `auto` | no | warns |
+| `fallback` | Not settled yet | `auto` | no | warns |
+| `slide-role` | Not settled yet | `auto` | no | warns |
+| `slide-layout` | Not settled yet | `auto` | no | warns |
+| `slide-overflow` | Not settled yet | `auto` | no | warns |
+| `slide-break` | Not settled yet | `none` | no | warns |
+| `slide-fit-margin` | `auto`, or a length | `auto` | no | warns |
 
 ## Export
 
