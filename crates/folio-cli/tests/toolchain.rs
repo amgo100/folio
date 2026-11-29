@@ -412,7 +412,8 @@ fn a_release_without_this_platform_has_no_binary() {
             assert_eq!(
                 e.to_string(),
                 format!(
-                    "Folio 77.0.0 has no binary for this platform (`{}`); nothing was installed",
+                    "the release channel has no Folio 77.0.0 for this platform (`{}`): that \
+                     version was not released, or not for this platform; nothing was installed",
                     toolchain::asset_name()
                 )
             );
