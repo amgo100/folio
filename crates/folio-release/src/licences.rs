@@ -106,7 +106,72 @@ pub(crate) fn collect(root: &Path, target: &str) -> Result<String, String> {
     for file in extras {
         append_file(&mut text, &mut printed, &file, root, "Folio")?;
     }
+
+    // The standard library, which every Rust binary links, and on
+    // Windows the MinGW-w64 runtime that the GNU target links.
+    let _ = write!(text, "\n{RULE}\nThe Rust standard library\n");
+    let sysroot = rust_sysroot()?;
+    let notices = sysroot.join("share/doc/rust/COPYRIGHT-library.html");
+    if notices.is_file() {
+        append_file(&mut text, &mut printed, &notices, &sysroot, "Rust")?;
+    } else {
+        warn_missing(&mut text, &notices, STD_NOTICES);
+    }
+    if target.ends_with("-windows-gnu") {
+        let _ = write!(text, "\n{RULE}\nThe MinGW-w64 runtime\n");
+        let notices = Path::new(MINGW_NOTICES);
+        if notices.is_file() {
+            append_file(
+                &mut text,
+                &mut printed,
+                notices,
+                Path::new("/"),
+                "MinGW-w64",
+            )?;
+        } else {
+            warn_missing(&mut text, notices, MINGW_SOURCE);
+        }
+    }
     Ok(text)
+}
+
+/// Where the standard library's notices are published, for a toolchain
+/// that does not ship them.
+const STD_NOTICES: &str = "https://github.com/rust-lang/rust/blob/main/COPYRIGHT-library.html";
+
+/// The copyright file of the MinGW-w64 runtime, as Debian and Ubuntu
+/// install it with `mingw-w64`.
+const MINGW_NOTICES: &str = "/usr/share/doc/mingw-w64-common/copyright";
+
+/// Where the MinGW-w64 runtime's notices are published.
+const MINGW_SOURCE: &str = "https://sourceforge.net/p/mingw-w64/mingw-w64/ci/master/tree/COPYING";
+
+/// Notes in the text, and on standard error, that a notices file is not on
+/// this machine.
+fn warn_missing(text: &mut String, file: &Path, source: &str) {
+    eprintln!(
+        "warning: `{}` is missing, so the licences file names {source} instead of its text",
+        file.display()
+    );
+    let _ = writeln!(
+        text,
+        "\nThe notices are not on the machine that built this file; they are at\n{source}"
+    );
+}
+
+/// The sysroot of the toolchain that builds the binary.
+fn rust_sysroot() -> Result<PathBuf, String> {
+    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+    let output = Command::new(rustc)
+        .args(["--print", "sysroot"])
+        .output()
+        .map_err(|e| format!("cannot run `rustc --print sysroot`: {e}"))?;
+    if !output.status.success() {
+        return Err("`rustc --print sysroot` failed".into());
+    }
+    Ok(PathBuf::from(
+        String::from_utf8_lossy(&output.stdout).trim(),
+    ))
 }
 
 /// The packages outside the workspace that the binary links: those that

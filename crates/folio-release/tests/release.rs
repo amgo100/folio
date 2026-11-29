@@ -144,6 +144,12 @@ fn channel_serials_go_up() {
     assert_eq!(info.serial, 1);
     assert_eq!(info.security_fixes_from, Version::new(0, 1, 0));
 
+    // Published, as the next release finds it.
+    let site = PathBuf::from(url.strip_prefix("file://").unwrap());
+    let latest = site.join(Channel::info_path());
+    fs::create_dir_all(latest.parent().unwrap()).unwrap();
+    fs::copy(&first, &latest).unwrap();
+
     let second = dir.path().join("second.toml");
     let next = |out: &Path, floor: &str| {
         tool(&[
@@ -188,9 +194,6 @@ fn channel_serials_go_up() {
 
     // Once the channel publishes serial 2, `--first` and the older first
     // file are refused.
-    let site = PathBuf::from(url.strip_prefix("file://").unwrap());
-    let latest = site.join(Channel::info_path());
-    fs::create_dir_all(latest.parent().unwrap()).unwrap();
     fs::copy(&second, &latest).unwrap();
     let again = dir.path().join("again.toml");
     let first_again = |url: &str| {
@@ -241,6 +244,15 @@ fn channel_serials_go_up() {
     assert!(!output.status.success());
     assert!(
         stderr(&output).contains("cannot check"),
+        "{}",
+        stderr(&output)
+    );
+    // Nor when the latest release has lost its channel.toml.
+    fs::remove_file(&latest).unwrap();
+    let output = next(&again, "0.2.0");
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("has no channel.toml"),
         "{}",
         stderr(&output)
     );

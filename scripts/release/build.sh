@@ -53,7 +53,8 @@ sep=$(printf '\037')
 remap="--remap-path-prefix=$root=/folio$sep--remap-path-prefix=$cargo_home=/cargo"
 # The same for the C code that build scripts compile (through the `cc`
 # crate, which reads CFLAGS).
-cmap="-fdebug-prefix-map=$root=/folio -fdebug-prefix-map=$cargo_home=/cargo"
+# -ffile-prefix-map covers debug information and `__FILE__` alike.
+cmap="-ffile-prefix-map=$root=/folio -ffile-prefix-map=$cargo_home=/cargo"
 
 for target in "$@"; do
     name=$("$tool" asset-name "$target")
@@ -64,10 +65,14 @@ for target in "$@"; do
     echo "==> folio $version for $target"
     # `cc` reads only the first of CFLAGS_<target>, CFLAGS_<target_with_
     # underscores>, TARGET_CFLAGS and CFLAGS that is set: the builder's
-    # flags from the first of the last three that is set, and the mapping,
-    # go in the first, set through `env` as its name has hyphens.
+    # flags from that one, and the mapping, go in the first, through `env`
+    # and `printenv` as its name has hyphens.
     target_us=$(printf '%s' "$target" | tr - _)
-    eval "user_cflags=\${CFLAGS_$target_us:-\${TARGET_CFLAGS:-\${CFLAGS:-}}}"
+    if printenv "CFLAGS_$target" >/dev/null; then
+        user_cflags=$(printenv "CFLAGS_$target")
+    else
+        eval "user_cflags=\${CFLAGS_$target_us:-\${TARGET_CFLAGS:-\${CFLAGS:-}}}"
+    fi
     env "CFLAGS_$target=$user_cflags $cmap" \
         CARGO_ENCODED_RUSTFLAGS="$remap" cargo build --release --locked --manifest-path "$root/Cargo.toml" \
         --target-dir "$root/target/release-dist/build" \

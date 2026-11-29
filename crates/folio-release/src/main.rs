@@ -402,13 +402,21 @@ fn sign(key: &Path, version: &Version, untrusted: bool, files: &[PathBuf]) -> Re
             let mut temporary = sig.as_os_str().to_owned();
             temporary.push(format!(".{}.tmp", std::process::id()));
             let temporary = PathBuf::from(temporary);
-            fs::OpenOptions::new()
+            let write = fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .open(&temporary)
-                .and_then(|mut f| f.write_all(text.as_bytes()))
-                .map_err(|e| format!("cannot write `{}`: {e}", temporary.display()))?;
-            written.push((temporary, sig.clone()));
+                .and_then(|mut f| {
+                    f.write_all(text.as_bytes())?;
+                    f.sync_all()
+                })
+                .map_err(|e| format!("cannot write `{}`: {e}", temporary.display()));
+            // Recorded before the result is checked, so that the file of a
+            // failed write is removed too.
+            if write.is_ok() || temporary.exists() {
+                written.push((temporary, sig.clone()));
+            }
+            write?;
             eprintln!("signed `{}` as {path}", file.display());
         }
         Ok(())
@@ -419,8 +427,17 @@ fn sign(key: &Path, version: &Version, untrusted: bool, files: &[PathBuf]) -> Re
         }
         return Err(e);
     }
-    for (temporary, sig) in &written {
-        fs::rename(temporary, sig).map_err(|e| format!("cannot write `{}`: {e}", sig.display()))?;
+    for (i, (temporary, sig)) in written.iter().enumerate() {
+        if let Err(e) = fs::rename(temporary, sig) {
+            // Undo: no signature of this run stays.
+            for (_, done) in &written[..i] {
+                let _ = fs::remove_file(done);
+            }
+            for (left, _) in &written[i..] {
+                let _ = fs::remove_file(left);
+            }
+            return Err(format!("cannot write `{}`: {e}", sig.display()));
+        }
     }
     Ok(())
 }
@@ -555,10 +572,14 @@ fn channel(
                         path.display()
                     ));
                 }
-                Published::Nothing => eprintln!(
-                    "warning: the channel's latest release has no channel.toml; publish the new \
-                     one there"
-                ),
+                Published::Nothing => {
+                    return Err(format!(
+                        "the channel's latest release has no channel.toml, so `{}` cannot be \
+                         checked against it; put the last published channel.toml back in the \
+                         latest release first",
+                        path.display()
+                    ));
+                }
                 Published::Serial(_) => {}
             }
             info.serial

@@ -17,7 +17,7 @@ tool="$(dirname "$0")/tool.sh"
 set -- "$@" "$dir/channel.toml"
 binaries=0
 for f in "$dir"/folio-*; do
-    case "$f" in *.sig) continue ;; esac
+    case "$f" in *.sig | *.tmp) continue ;; esac
     [ -f "$f" ] || continue
     set -- "$@" "$f"
     binaries=$((binaries + 1))

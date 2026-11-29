@@ -49,4 +49,4 @@ From a checkout, `cargo run --bin folio -- build --root tests/corpus/exam` build
 
 ## Licence
 
-Folio is licensed under the [Apache License, Version 2.0](LICENSE). It includes code derived from Typst and patched copies of other crates, bundles fonts under their own licences, and carries citation styles under CC BY-SA 3.0; [NOTICE](NOTICE) lists them. Each release also carries the licences of the crates its binaries are built from.
+Folio is licensed under the [Apache License, Version 2.0](LICENSE). It includes code derived from Typst and patched copies of other crates, bundles fonts under their own licences, and carries citation styles under CC BY-SA 3.0; [NOTICE](NOTICE) lists them. Each release also carries the licences of the crates and runtime libraries its binaries are built from.

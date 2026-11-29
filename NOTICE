@@ -7,8 +7,9 @@ Folio includes code derived from third-party projects, bundles fonts and
 carries citation style data, listed below with their licences. The full
 licence texts and the upstream notices are kept in `third_party/<project>/`
 and `crates/folio-fonts/bundled/licences/`. A release carries this file and
-LICENSE beside its binaries, with the licence texts of these works and of
-every crate the binaries are built from (THIRD-PARTY-LICENCES-<target>.txt,
+LICENSE beside its binaries, with the licence texts of these works, of
+every crate the binaries are built from, of the Rust standard library and,
+for Windows, of the MinGW-w64 runtime (THIRD-PARTY-LICENCES-<target>.txt,
 made by `scripts/release/build.sh`).
 
 ================================================================================
