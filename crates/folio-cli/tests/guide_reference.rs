@@ -36,10 +36,12 @@ const SHOWS_ERROR: &[(&str, &str)] = &[
     ),
 ];
 
-/// Runs `folio` in a directory.
+/// Runs `folio` in a directory with the running compiler, whatever version
+/// the example pins.
 fn folio(dir: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_folio"))
         .args(args)
+        .args(["--compiler", "current"])
         .arg("--color")
         .arg("never")
         .current_dir(dir)
@@ -66,11 +68,15 @@ fn stdout(output: &Output) -> String {
     String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
-/// Copies a directory and everything in it.
+/// Copies a directory and everything in it but the output folders a
+/// reader who builds an example in place gets.
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
+        if entry.file_name() == "out" && entry.path().is_dir() {
+            continue;
+        }
         let target = to.join(entry.file_name());
         if entry.file_type().unwrap().is_dir() {
             copy_dir(&entry.path(), &target);
@@ -449,5 +455,27 @@ fn cli_commands_match_help() {
             names, &help,
             "the options and arguments cli.md lists for `folio {command}`, and those `--help` prints"
         );
+    }
+}
+
+/// Every relative link of these pages leads to a file or folder that
+/// exists.
+#[test]
+fn relative_links_exist() {
+    for name in ["stylesheets.md", "properties.md", "cli.md"] {
+        let text = page(name);
+        let mut rest = text.as_str();
+        while let Some(at) = rest.find("](") {
+            rest = &rest[at + 2..];
+            let target = &rest[..rest.find(')').unwrap()];
+            let path = target.split('#').next().unwrap();
+            if path.is_empty() || path.contains("://") {
+                continue;
+            }
+            assert!(
+                guide().join(path).exists(),
+                "{name} links to `{target}`, which does not exist"
+            );
+        }
     }
 }
