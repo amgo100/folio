@@ -817,8 +817,7 @@ fn shows(
 ) -> Option<EcoString> {
     // A space or a mark holds no letter or digit of anything hidden: a
     // space parts words, and a mark, as in `1(a)` or `Newton's`, does not.
-    let drawn = fold(text);
-    if drawn.is_empty() {
+    if !text.chars().any(char::is_alphanumeric) {
         let space = !text.is_empty() && text.chars().all(char::is_whitespace);
         return Some(if space { " " } else { "" }.into());
     }
@@ -829,19 +828,20 @@ fn shows(
     let Some(texts) = hidden.shown_texts.get(source) else {
         return hidden.shown_sources.contains(source).then(|| text.into());
     };
-    // The part of each text that the glyph names.
-    let part = |t: &EcoString| {
-        // A range past the node's text stands for the whole node.
-        fold(t.get(range.start as usize..range.end as usize).unwrap_or(t))
-    };
-    // Most nodes have one text: compared directly, with nothing kept, and
-    // first as bytes.
+    fn bytes<'a>(t: &'a str, range: &Range<u32>) -> Option<&'a str> {
+        t.get(range.start as usize..range.end as usize)
+    }
+    // Most glyphs draw the very bytes they name: taken without folding.
+    if texts.iter().any(|t| bytes(t, range) == Some(text)) {
+        return Some(text.into());
+    }
+    // The part of each text that the glyph names, as [`fold`] gives it; a
+    // range past the node's text stands for the whole node.
+    let part = |t: &EcoString| fold(bytes(t, range).unwrap_or(t));
+    let drawn = fold(text);
+    // Most nodes have one text: compared directly, with nothing kept.
     if texts.len() == 1 {
-        let t = texts.iter().next().expect("one text");
-        if t.get(range.start as usize..range.end as usize) == Some(text) {
-            return Some(text.into());
-        }
-        let part = part(t);
+        let part = texts.iter().next().map(part).unwrap_or_default();
         return if drawn == part {
             Some(text.into())
         } else {
