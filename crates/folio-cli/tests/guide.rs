@@ -252,7 +252,13 @@ fn the_getting_started_project_is_the_exam_template() {
     // The template pins the running compiler, the example the release.
     let pin = |text: String| -> String {
         text.lines()
-            .map(|l| if l.starts_with("compiler = ") { "compiler = …" } else { l })
+            .map(|l| {
+                if l.starts_with("compiler = ") {
+                    "compiler = …"
+                } else {
+                    l
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n")
     };
