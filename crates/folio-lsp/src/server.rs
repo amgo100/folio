@@ -449,9 +449,13 @@ impl Server<'_> {
                 lsp::CodeActionKind::QUICKFIX
             }),
             diagnostics: (!strict.is_empty()).then_some(strict),
-            data: edit
-                .is_none()
-                .then(|| serde_json::json!({ "uri": uri, "position": params.range.start })),
+            data: edit.is_none().then(|| {
+                serde_json::json!({
+                    "uri": uri,
+                    "position": params.range.start,
+                    "revision": self.revision,
+                })
+            }),
             edit,
             ..lsp::CodeAction::default()
         };
@@ -470,7 +474,10 @@ impl Server<'_> {
                     return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string());
                 }
             };
+        let revision = self.revision;
+        // The place names an override only in the revision it was offered in.
         let place = action.data.take().and_then(|data| {
+            (data.get("revision")?.as_u64()? == revision).then_some(())?;
             let uri: Uri = serde_json::from_value(data.get("uri")?.clone()).ok()?;
             let position: lsp::Position =
                 serde_json::from_value(data.get("position")?.clone()).ok()?;
@@ -480,7 +487,7 @@ impl Server<'_> {
         let Some(promotion) = promotion else {
             self.show(
                 lsp::MessageType::WARNING,
-                "Folio: there is no local override there now".into(),
+                "Folio: the document changed since the action was offered: ask for it again".into(),
             );
             return Response::new_ok(id, action);
         };

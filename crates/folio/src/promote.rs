@@ -825,7 +825,9 @@ fn label_written(world: &World, call: &LinkedNode<'_>) -> Option<EcoString> {
             }
         }
     }
-    let mut sibling = call.next_sibling();
+    // A label on the next line follows the call too; one after a blank
+    // line follows nothing.
+    let mut sibling = call.next_sibling_with_trivia();
     while let Some(node) = sibling {
         match node.kind() {
             // At the end of the line of a heading, an item or a cell, the
@@ -836,10 +838,10 @@ fn label_written(world: &World, call: &LinkedNode<'_>) -> Option<EcoString> {
             SyntaxKind::Label => {
                 return node.get().cast::<ast::Label<'_>>().map(|l| l.get().into());
             }
-            SyntaxKind::Space if !node.get().leaf_text().contains('\n') => {}
+            SyntaxKind::Space | SyntaxKind::LineComment | SyntaxKind::BlockComment => {}
             _ => return None,
         }
-        sibling = node.next_sibling();
+        sibling = node.next_sibling_with_trivia();
     }
     None
 }
