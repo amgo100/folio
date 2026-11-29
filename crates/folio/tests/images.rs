@@ -136,6 +136,23 @@ fn widths() {
     assert!(close(sizes[0].2, line / 2.0), "{sizes:?}");
 }
 
+/// A width written as an integer is the same number of lines' widths as
+/// the float (#569).
+#[test]
+fn an_integer_width_is_a_number() {
+    let line = 80.0 / 25.4 * 72.0;
+    let world = world(
+        true,
+        "#image(\"a.png\", alt: \"p\", width: 1)\n\n#image(\"a.png\", alt: \"p\", width: 1.0)\n\n\
+         #image(\"a.png\", alt: \"p\", width: 0)\n",
+    );
+    let sizes = images(&world);
+    let close = |a: f64, b: f64| (a - b).abs() < 0.02;
+    assert!(close(sizes[0].1, line), "{sizes:?}");
+    assert_eq!(sizes[0], sizes[1]);
+    assert!(close(sizes[2].1, 0.0), "{sizes:?}");
+}
+
 fn world_with_wide_image() -> World {
     let mut world = world(true, "#image(\"wide.svg\", alt: \"w\")\n");
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="500"/>"#;

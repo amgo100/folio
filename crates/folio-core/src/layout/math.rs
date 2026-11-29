@@ -326,8 +326,10 @@ pub(super) fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
     let width = match &image.width {
         Value::Length(length) => *length,
         Value::Ratio(ratio) => line * ratio.get(),
-        Value::Number(number) => line * number.get(),
-        _ => natural.width.min(line - indent.max(Abs::zero())),
+        value => match crate::style::number(value) {
+            Some(number) => line * number,
+            None => natural.width.min(line - indent.max(Abs::zero())),
+        },
     }
     .max(Abs::zero())
     .min(max);

@@ -2027,10 +2027,9 @@ impl Builder<'_> {
                 let height = match value("answer-height") {
                     Some(Value::Length(height)) => *height,
                     _ => {
-                        let scale = match value("answer-scale") {
-                            Some(Value::Number(n)) => n.get().clamp(0.0, MAX_ANSWER_SCALE),
-                            _ => 1.0,
-                        };
+                        let scale = value("answer-scale")
+                            .and_then(crate::style::number)
+                            .map_or(1.0, |n| n.clamp(0.0, MAX_ANSWER_SCALE));
                         let inset = sized.inset();
                         let content = space.measure.as_ref().map_or(Abs::zero(), |m| {
                             let (_, height, _) =

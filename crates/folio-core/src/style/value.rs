@@ -161,6 +161,19 @@ fn bounded(pt: f64) -> Result<f64, EcoString> {
     }
 }
 
+/// The number a computed value holds, for a property whose type takes a
+/// number: an integer is a number too, so `answer-scale: 2` reads as
+/// `answer-scale: 2.0` does. `None` for a value of another kind.
+pub fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) => Some(n.get()),
+        // Integers within 2^53 are exact as floats; a larger one is a
+        // number as far as a float can say.
+        Value::Int(n) => Some(*n as f64),
+        _ => None,
+    }
+}
+
 /// Coerces a computed value to a property's type where it is written in
 /// another form: a zero without a unit is a length (`indent: 0`), and a
 /// single item of a property that takes a list is a list of one
