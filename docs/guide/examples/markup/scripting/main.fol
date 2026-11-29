@@ -1,0 +1,25 @@
+#doc(title: [Pendulum results], subject: "Year 12 practical")
+
+#let g = 9.81
+#let period(l) = 2 * calc.pi * calc.sqrt(l / g)
+
+= Theory
+
+A pendulum #qty(0.50, "m") long has a period of
+#qty(calc.round(period(0.50), digits: 2), "s").
+
+#if g > 9 [
+  On Earth, $g$ is about #qty(g, "m s^-2").
+] else [
+  This is not the Earth.
+]
+
+#let length = 1.20
+The string is $L = length$ m long.
+
+= Results
+
+#let rows = csv("results.csv")
+#for row in rows.slice(1) [
+  - A length of #qty(row.at(0), "m") gave a period of #qty(row.at(1), "s").
+]

@@ -1,0 +1,11 @@
+#doc(title: [Forces on a ramp], subject: "Year 12 notes")
+
+= A block on a ramp
+
+@fig:ramp shows the forces on a block resting on a rough ramp.
+
+#figure[#image("assets/ramp.svg", alt: "A block on a ramp, with its weight straight down, the normal force at right angles to the ramp and friction up the slope", width: 60%)][The forces on the block.] <fig:ramp>
+
+A small picture can stand in a line, like this arrow
+#image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
+between two words.

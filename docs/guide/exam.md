@@ -1,0 +1,196 @@
+# The exam component
+
+The exam component writes question papers and their mark schemes. A
+question with its marks, its answer space and its answer:
+
+```fol
+#question(marks: 3)[
+  Define the ohm, and explain why a voltmeter needs a high resistance.
+  #answer(lines: 4)[
+    One volt per ampere #mark("B1"). A voltmeter in parallel takes little
+    current #mark("M1"), so it does not change the voltage it measures
+    #mark("A1").
+  ]
+]
+```
+
+The exam shows the question, four ruled lines and *(Total for Question 2:
+3 marks)*. The mark scheme shows the answer in a box, with the mark codes,
+in place of the lines.
+
+The component comes with Folio and needs no setup. The examples on this
+page are in [`examples/exam`](examples/exam/):
+[`paper`](examples/exam/paper/) (a paper and its mark scheme) and
+[`table`](examples/exam/table/) (the same paper with its mark scheme as a
+table). The full rules are in
+[SPEC §13.1](../SPEC.md#131-exam).
+
+## A project for an exam
+
+`folio new exam` makes a project ready for the component (see
+[getting started](getting-started.md)). What matters is a variant named
+`markscheme`, which the component's own stylesheet shows answers in, and a
+numbering group, so both variants number questions and parts alike:
+
+```toml
+[variants.exam]
+targets = ["pdf"]
+
+[variants.markscheme]
+targets = ["pdf"]
+
+[numbering-groups.paper]
+variants = ["exam", "markscheme"]
+shared-counters = ["question", "part"]
+```
+
+Every variant other than `markscheme` is a paper for students: it shows
+answer space and hides answers, mark codes and notes.
+
+## Questions and parts
+
+`#question[...]` is a question. `#part[...]` inside it is a part, and a
+part inside a part is a sub-part:
+
+```fol
+#question[
+  A cell of electromotive force #qty(1.5, "V") is connected to a resistor of
+  #qty(10, "ohm").
+
+  #part(marks: 2)[
+    Calculate the current in the resistor.
+    …
+  ]
+  #part[
+    The resistor is replaced by a lamp.
+
+    #part(marks: 1)[
+      State what happens to the current when the lamp warms up.
+      …
+    ]
+    #part(marks: 2)[
+      Explain your answer to part (b)(i).
+      …
+    ]
+  ]
+] <q:cell>
+```
+
+Questions are numbered *1*, *2*, *3* through the paper. Parts are numbered
+*(a)*, *(b)* within their question, and sub-parts *(i)*, *(ii)* within
+their part. The parts of the next question start again at *(a)*.
+
+A label after a question or part lets the text refer to it:
+
+```fol
+@q:cell is about a cell; question 2 is about meters.
+```
+
+`@q:cell` prints *Question 1*. A reference to a part prints *Part a*,
+without the brackets; write `part (@p:lamp[])` to get *part (a)*.
+
+## Marks
+
+`marks:` gives a question's or a part's marks. It is a number, so half
+marks work: `marks: 1.5`.
+
+- A part with marks shows them in brackets at the end of its first line:
+  *[2]*.
+- A question with marks shows *(Total for Question 2: 3 marks)* after it.
+- A question or part without `marks:` counts the marks of its parts.
+
+You can give a question's total and its parts' marks both. If they
+disagree, Folio warns, and says what the parts add up to:
+
+```text
+warning[exam.marks-sum]: the question has 3 marks, but its parts have 2.5 marks (field `marks`)
+  ...
+  = hint: set `marks: 2.5`, or leave `marks` out to count the parts' marks
+```
+
+## The paper's total
+
+`#exam.total-marks()` prints the marks of the whole paper. Each mark is
+counted once, whether a question gives its total, its parts' marks, or
+both:
+
+```fol
+Answer *all* questions. The total mark for this paper is #exam.total-marks().
+```
+
+In the `paper` example this prints *8*, in the exam and the mark scheme
+alike.
+
+## Answers
+
+`#answer(lines: n)[...]` holds the answer to a question or part:
+
+```fol
+#answer(lines: 3)[
+  $I = V / R = 0.15$ A #mark("M1") #mark("A1")
+]
+```
+
+- The exam shows `n` ruled lines, 8 mm apart, in place of the answer. The
+  lines stay together on one page.
+- The mark scheme shows the answer in a framed box, without the lines.
+- An answer without `lines:` is as tall as its content would be: an empty
+  space in the exam, the answer in the mark scheme.
+- `lines` is at most 40. Outside 1 to 40 Folio warns and sets no lines.
+
+The answer's text never reaches the exam's PDF, not even as hidden text
+(see [the leak check](variants.md#the-leak-check)).
+
+## Mark codes and notes for the marker
+
+`#mark("M1")` is a mark code in an answer. The mark scheme sets it as a
+small badge; the exam leaves it out.
+
+`#markscheme-note[...]` inside an answer is a note for the marker, set in
+italics in the mark scheme only:
+
+```fol
+#markscheme-note[Do not accept "the lamp uses up current".]
+```
+
+## The mark scheme
+
+By default the mark scheme is the paper with its answers: every question
+and part with its text, and each answer in a box under it.
+
+Exam boards often set the mark scheme as a table instead: a row for each
+question and part, with its number, its answer and its marks. The
+`markscheme-table` template does this. Add a stylesheet for the mark
+scheme:
+
+```toml
+[variants.markscheme]
+targets = ["pdf"]
+styles = ["styles/markscheme.fsty"]
+```
+
+```fsty
+@variant markscheme {
+  question, part { template: markscheme-table; show-only: answer part; }
+}
+```
+
+`template: markscheme-table` sets each question and part as a row.
+`show-only: answer part` keeps their answers and parts and leaves out the
+question's own text, so a row holds the number, the answer and the marks.
+
+## Known limits in 0.1
+
+- A question that gives no `marks:` of its own, because only its parts
+  carry marks, shows no *(Total for Question N: M marks)* line, and its
+  row in the mark-scheme table shows no marks. The paper's total still
+  counts its parts. Give the question `marks:` as well to show its total.
+- The mark-scheme table has three columns: number, answer and marks. It
+  cannot yet split the answer into separate columns for the answer, the
+  marks awarded and guidance.
+- The words of the total line, *Total for* and *mark* or *marks*, are in
+  English whatever the document's language. In a Polish paper the line
+  reads *(Total for zad. 1: 3 marks)*.
+- *Turn over* at the foot of a page and *Question N continues on the next
+  page* are not set yet.
+- The exam component builds PDF only.
