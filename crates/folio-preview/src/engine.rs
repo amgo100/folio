@@ -22,7 +22,7 @@
 //! or to finish, [`MAX_DEFER`] at first, so that saves faster than a check
 //! still update the preview.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -35,7 +35,8 @@ use folio::diag::{Files, TextFiles};
 use folio::loader::{self, LoadError, Loader, ProjectErrors};
 use folio::span_map;
 use folio::{
-    BuildMode, Diagnostic, FileId, FontCache, Name, PROJECT_FONT_DIR, Pages, Source, Target, World,
+    BuildMode, Diagnostic, FileId, FontCache, LayoutDiagnostics, Name, PROJECT_FONT_DIR, Pages,
+    Source, Target, World,
 };
 use folio_component::FontId;
 use folio_render::{DisplayList, wire};
@@ -141,6 +142,9 @@ pub(crate) struct Published {
     pub(crate) banner: Option<String>,
     /// The diagnostics, resolved.
     pub(crate) diagnostics: Arc<Vec<folio::diag::Resolved>>,
+    /// How many of the first diagnostics are those of the check; those
+    /// after them are of the builds not written ([`Outputs::unshown`]).
+    pub(crate) checked: usize,
     /// The fonts that the pages' glyph runs name, by id.
     pub(crate) fonts: Arc<FontTable>,
     /// A number that changes whenever the font ids may name other faces
@@ -1299,7 +1303,7 @@ impl Engine {
             && count == old.pages.len()
             && lists.is_empty()
             && spans.is_empty()
-            && *old.diagnostics == resolved;
+            && old.diagnostics.get(..old.checked) == Some(&resolved[..]);
         let overlays = match unchanged {
             true => old.overlays.clone(),
             false => Arc::new(Vec::new()),
@@ -1311,6 +1315,7 @@ impl Engine {
             target: frame.target,
             pages,
             banner: frame.banner.clone(),
+            checked: resolved.len(),
             diagnostics: Arc::new(resolved),
             fonts: if frame.pages.is_some() {
                 frame.fonts
@@ -1408,6 +1413,7 @@ impl Engine {
             pages,
             banner: first.banner,
             diagnostics: old.diagnostics.clone(),
+            checked: old.checked,
             fonts: first.fonts,
             font_generation: old.font_generation + u64::from(first.fonts_changed),
             layout: Some(Arc::new(Layout {
@@ -1474,13 +1480,14 @@ impl Engine {
         }
         let mut merged = (*self.checked.1).clone();
         merged.extend(unshown.iter().cloned());
+        // `checked` keeps the check's alone, which the next check's are
+        // compared with.
         let mut resolved = (*old.diagnostics).clone();
         resolved.extend(unshown.iter().map(|d| folio::diag::resolve(&*files, d)));
         // The overlays stay: the diagnostics they index are those before.
         let mut next = (*old).clone();
         next.diagnostics = Arc::new(resolved);
         self.publish.send_replace(Arc::new(next));
-        self.checked.1 = Arc::new(merged.clone());
         self.settings.emit(Event::Updated(Arc::new(Update {
             revision,
             pages: old.pages.len(),
@@ -1566,8 +1573,10 @@ impl Engine {
 }
 
 /// The diagnostics of the builds with errors, which are not written, that
-/// `shown` does not hold, each once, in the order of the builds.
+/// `shown` does not hold, each once, in the order of the builds; without
+/// the layout details that `folio build` leaves out (SPEC §7.9).
 fn unshown(outputs: &[(folio::Output, Option<String>)], shown: &[Diagnostic]) -> Vec<Diagnostic> {
+    let mut seen: HashSet<&Diagnostic> = shown.iter().collect();
     let mut unshown: Vec<Diagnostic> = Vec::new();
     let failed = outputs
         .iter()
@@ -1575,7 +1584,7 @@ fn unshown(outputs: &[(folio::Output, Option<String>)], shown: &[Diagnostic]) ->
         .filter(|compiled| compiled.has_errors());
     for compiled in failed {
         for diagnostic in &compiled.diagnostics {
-            if !shown.contains(diagnostic) && !unshown.contains(diagnostic) {
+            if LayoutDiagnostics::Serious.shows(diagnostic) && seen.insert(diagnostic) {
                 unshown.push(diagnostic.clone());
             }
         }
@@ -1912,7 +1921,7 @@ fn entry(pages: &Pages, index: usize) -> PageEntry {
             _ => None,
         })
         .collect();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     images.retain(|image| seen.insert(*image));
     // Without images, the two encodings are the same.
     let whole = OnceLock::new();

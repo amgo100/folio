@@ -105,13 +105,15 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
                 // Once the pin changes, this version no longer writes what
                 // `folio build` would.
                 let mut stopped = stopped.lock().unwrap_or_else(|e| e.into_inner());
+                // The errors of the builds are shown all the same, as the
+                // preview shows them.
+                unwritten(outputs, &shown, color);
                 if *stopped {
                     return;
                 }
                 if !current && pin_changed(&root, pin.as_ref(), color) {
                     *stopped = true;
                 } else {
-                    unwritten(outputs, &shown, color);
                     write_outputs(&root, outputs, color);
                 }
             }
@@ -207,7 +209,11 @@ fn pin_changed(root: &Path, started: Option<&Version>, color: bool) -> bool {
 struct Shown {
     revision: u64,
     pages: usize,
-    diagnostics: Vec<Diagnostic>,
+    /// The diagnostics of the check of the revision.
+    checked: Vec<Diagnostic>,
+    /// The diagnostics of the builds not written that followed them
+    /// ([`Outputs::unshown`]).
+    added: Vec<Diagnostic>,
     banner: Option<String>,
 }
 
@@ -218,51 +224,73 @@ fn updated(event: &Event, shown: &Mutex<Option<Shown>>, color: bool) {
         return;
     };
     let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
-    let same = shown
-        .as_ref()
-        .is_some_and(|s| s.diagnostics == update.diagnostics && s.banner == update.banner);
-    if !same {
-        print(&*update.files, &update.diagnostics, color);
-        summary(update.pages, &update.diagnostics, update.banner.as_deref());
+    if let Some(s) = shown.as_ref() {
+        // The diagnostics of the builds not written, added to those of the
+        // check once the outputs were written: already printed.
+        if s.revision == update.revision
+            && !s.added.is_empty()
+            && update.diagnostics.len() == s.checked.len() + s.added.len()
+            && update.diagnostics.starts_with(&s.checked)
+            && update.diagnostics.ends_with(&s.added)
+        {
+            return;
+        }
+    }
+    // A check that gives what the last one gave prints nothing; those of
+    // the builds not written stay shown until the outputs are written
+    // again.
+    let mut added = Vec::new();
+    match shown.take() {
+        Some(s) if s.checked == update.diagnostics && s.banner == update.banner => {
+            added = s.added;
+        }
+        _ => {
+            print(&*update.files, &update.diagnostics, color);
+            match &update.banner {
+                Some(banner) => errln!("{banner}"),
+                None => counts(update.pages, &update.diagnostics),
+            }
+        }
     }
     *shown = Some(Shown {
         revision: update.revision,
         pages: update.pages,
-        diagnostics: update.diagnostics.clone(),
+        checked: update.diagnostics.clone(),
+        added,
         banner: update.banner.clone(),
     });
 }
 
 /// Prints the diagnostics of the builds that are not written which the
-/// preview did not show ([`Outputs::unshown`]), and the summary line with
-/// them counted, before the outputs are written. The preview then sends
-/// them in an update of the same revision, which this has shown already.
-/// Nothing is printed when the terminal shows another revision.
+/// preview did not show ([`Outputs::unshown`]), when they differ from those
+/// last printed, and the line that counts them with the preview's, before
+/// the outputs are written. The preview then sends them in an update of
+/// the same revision, which this has shown already. For a revision the
+/// terminal does not show, which an edit has overtaken, it prints them
+/// alone.
 fn unwritten(outputs: &Outputs, shown: &Mutex<Option<Shown>>, color: bool) {
-    if outputs.unshown.is_empty() {
-        return;
-    }
     let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
     let Some(shown) = shown
         .as_mut()
         .filter(|shown| shown.revision == outputs.revision)
     else {
+        print(&*outputs.files, &outputs.unshown, color);
         return;
     };
+    if shown.added == outputs.unshown {
+        return;
+    }
     print(&*outputs.files, &outputs.unshown, color);
-    shown.diagnostics.extend(outputs.unshown.iter().cloned());
-    summary(shown.pages, &shown.diagnostics, shown.banner.as_deref());
+    shown.added.clone_from(&outputs.unshown);
+    let all: Vec<Diagnostic> = shown.checked.iter().chain(&shown.added).cloned().collect();
+    counts(shown.pages, &all);
 }
 
-/// Prints the line that sums up a revision: its banner, or how many pages,
-/// errors and warnings it has.
-fn summary(pages: usize, diagnostics: &[Diagnostic], banner: Option<&str>) {
+/// Prints how many pages, errors and warnings a revision has.
+fn counts(pages: usize, diagnostics: &[Diagnostic]) {
     let errors = diagnostics.iter().filter(|d| d.is_error()).count();
     let warnings = diagnostics.len() - errors;
-    match banner {
-        Some(banner) => errln!("{banner}"),
-        None => errln!("{pages} page(s), {errors} error(s), {warnings} warning(s)"),
-    }
+    errln!("{pages} page(s), {errors} error(s), {warnings} warning(s)");
 }
 
 /// The name of a build in messages, as `folio build` names it.
