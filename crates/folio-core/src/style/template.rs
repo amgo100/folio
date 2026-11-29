@@ -119,9 +119,9 @@ enum Item {
     Slot(Name),
     /// `strong`, `emph` or `badge`: inline items in a style.
     Inline(Inline, EcoVec<Item>),
-    /// `row`, `stack` or `grid`: blocks of items. A grid's columns are the
-    /// value its `columns` argument gives, `column-tracks` as a stylesheet
-    /// writes them.
+    /// `row`, `stack` or `grid`: blocks of items. A grid's `columns`
+    /// argument declares its `column-tracks`, as a stylesheet writes them;
+    /// its cells flow across the tracks of the computed value.
     Layout(Layout, EcoVec<EcoVec<Item>>, Option<Declared>, Span),
     /// `box(..)`: a block.
     Box(EcoVec<Item>),
@@ -1397,12 +1397,11 @@ impl<R: Restyle> Expander<'_, '_, R> {
         };
         let (style, cx) = self.restyle.restyle(name, at.cx, &at.block, extra);
         // A template's cells flow row by row across the grid's columns: as
-        // many as its `columns` give, or one.
-        let count = match columns {
-            Some(Declared::List(tracks)) => tracks.len().max(1),
-            // `columns: 3`, a number of `auto` tracks.
-            Some(Declared::Value(eval::Value::Int(n))) => usize::try_from(*n).unwrap_or(1).max(1),
-            _ => 1,
+        // many tracks as its computed `column-tracks` give, or one.
+        let count = match layout {
+            Layout::Grid => super::tree::column_count(&style, self.restyle.props())
+                .clamp(1, crate::text::MAX_TRACKS),
+            Layout::Row | Layout::Stack => 1,
         };
         let children = shown
             .iter()

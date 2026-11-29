@@ -848,17 +848,7 @@ impl<'a> Walker<'a> {
                 }
             })
             .collect();
-        // Only the number of tracks matters here, not their sizes.
-        let given = style
-            .value(props, props.builtin("column-tracks"))
-            .and_then(|v| {
-                parse_tracks(
-                    v,
-                    folio_component::Abs::pt(10.0),
-                    folio_component::Abs::zero(),
-                )
-            })
-            .map_or(0, |tracks| tracks.len());
+        let given = column_count(style, props);
         let asked = specs
             .iter()
             .map(|s| s.column.unwrap_or(1).saturating_sub(1) + s.colspan.min(MAX_TRACKS))
@@ -1119,25 +1109,32 @@ impl<'a> Restyle for Walker<'a> {
         let name = NodeName::Element(QualifiedName::unqualified(
             Name::new("cell").expect("an identifier"),
         ));
-        let need = self.cascade.needs.of(&name).need(Role::Subject).column;
-        let view = NodeView {
+        // The column is in the view of each role whose rules need it, as
+        // the subject (`cell:nth-col(2)`) or as the context of what the cell
+        // holds (`cell:nth-col(2) > strong`), so the memoised matches are
+        // keyed by it only there (#429, #537).
+        let needs = self.cascade.needs.of(&name);
+        let view = |role: Role| NodeView {
             subject: Subject {
-                name,
+                name: name.clone(),
                 classes: EcoVec::new(),
                 label: None,
                 fields: EcoVec::new(),
             },
             pos: Position {
-                column: if need { column } else { 0 },
+                column: if needs.need(role).column { column } else { 0 },
                 ..Position::default()
             },
             prev: EcoVec::new(),
             children: EcoVec::new(),
         };
-        let key = MatchKey::new(self.db, self.build, view.clone(), cx);
+        let key = MatchKey::new(self.db, self.build, view(Role::Subject), cx);
         let matched = match_node(self.db, key).clone();
         let style = self.compute(Some(parent), &matched, &EcoVec::new());
-        (style, Some(ContextKey::new(self.db, view, cx)))
+        (
+            style,
+            Some(ContextKey::new(self.db, view(Role::Context), cx)),
+        )
     }
 
     fn plain(&mut self, parent: &ComputedStyle, extra: EcoVec<Decl>) -> ComputedStyle {
@@ -1164,6 +1161,23 @@ impl<'a> Restyle for Walker<'a> {
     fn props(&self) -> &Properties {
         &self.cascade.properties
     }
+}
+
+/// The number of tracks the computed `column-tracks` of a grid gives,
+/// `repeat(..)` counted out, or 0 when it gives none: the columns its cells
+/// flow across, for `:nth-col` (SPEC §7.4). Only the number of tracks
+/// matters, not their sizes.
+pub(super) fn column_count(style: &ComputedStyle, props: &Properties) -> usize {
+    style
+        .value(props, props.builtin("column-tracks"))
+        .and_then(|v| {
+            parse_tracks(
+                v,
+                folio_component::Abs::pt(10.0),
+                folio_component::Abs::zero(),
+            )
+        })
+        .map_or(0, |tracks| tracks.len())
 }
 
 /// The parts of an element that the variant removes, which its template

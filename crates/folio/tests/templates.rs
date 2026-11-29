@@ -852,3 +852,67 @@ fn template_grid_cells_have_columns() {
     let pt = |n| Some(folio_component::Value::Length(folio_component::Abs::pt(n)));
     assert_eq!(indents, [pt(0.0), pt(5.0), pt(0.0)]);
 }
+
+/// The indent of the first text in each cell of the grid that starts a
+/// template's body, for a grid given as `grid` and the rules in `rules`.
+fn template_cell_texts(grid: &str, rules: &str) -> Vec<Option<folio_component::Value>> {
+    fn first_text(pieces: &[folio::style::Piece]) -> Option<&folio::style::ComputedStyle> {
+        pieces.iter().find_map(|piece| match piece {
+            folio::style::Piece::Text { style, .. } => Some(style),
+            folio::style::Piece::Block(block) => first_text(&block.children),
+            _ => None,
+        })
+    }
+    let style = format!(
+        "{TEMPLATES}\n\
+         render example as table {{ body: {grid}; }}\n\
+         example {{ template: table; }}\n{rules}"
+    );
+    let content = format!("{CONTENT}\n#example[#statement[A] #solution[B]]\n");
+    let world = world(&style, &content);
+    let styled = styles(&world);
+    let example = styled
+        .nodes()
+        .into_iter()
+        .find(|n| matches!(&n.name, NodeName::Element(e) if e.to_string() == "project.example"))
+        .unwrap();
+    let body = example.template.as_ref().unwrap().body.as_ref().unwrap();
+    let folio::style::Piece::Block(grid) = &body[0] else {
+        panic!("{body:?}")
+    };
+    let props = &styled.properties;
+    grid.children
+        .iter()
+        .map(|cell| {
+            let folio::style::Piece::Block(cell) = cell else {
+                panic!("{cell:?}")
+            };
+            first_text(&cell.children)
+                .and_then(|style| style.value(props, props.builtin("indent")).cloned())
+        })
+        .collect()
+}
+
+/// A rule whose context is a cell of a template's grid by its column
+/// matches what the cell holds, and `repeat(..)` counts as the tracks it
+/// gives (SPEC §5.3, §7.4).
+#[test]
+fn template_grid_columns_reach_contexts_and_count_repeats() {
+    let pt = |n| Some(folio_component::Value::Length(folio_component::Abs::pt(n)));
+    // `cell:nth-col(2) > strong`: the cell is the rule's context.
+    assert_eq!(
+        template_cell_texts(
+            "grid(strong(\"a\"), strong(\"b\"), strong(\"c\"), columns: 2)",
+            "cell:nth-col(2) > strong { indent: 5pt; }\n"
+        ),
+        [pt(0.0), pt(5.0), pt(0.0)]
+    );
+    // `repeat(3, 1fr)` is three columns, so the fourth cell starts a row.
+    assert_eq!(
+        template_cell_texts(
+            "grid(\"a\", \"b\", \"c\", \"d\", columns: repeat(3, 1fr))",
+            "cell:nth-col(3) { indent: 5pt; }\n"
+        ),
+        [pt(0.0), pt(0.0), pt(5.0), pt(0.0)]
+    );
+}
