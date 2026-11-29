@@ -6,7 +6,21 @@ Its primary use is teaching material: exams with mark schemes, notes and handout
 
 ## Status
 
-Early implementation: M0 "Skeleton" and M1 "Math, preview, diagnostics" are done. Folio builds tagged PDF with math, quantities and units, references and footnotes, previews documents in the browser as they are edited, and reports diagnostics on the command line and through a language server. DOCX, PPTX and live presentations are not written yet. The full design is in [docs/SPEC.md](docs/SPEC.md); implementation follows the roadmap in §15. Attribution for third-party code is in [NOTICE](NOTICE).
+Release 0.1 is being prepared: an exam and its mark scheme, from one source, to PDF. M0 "Skeleton" and M1 "Math, preview, diagnostics" are done, and M2 "Structure and variants" is nearly done. Folio builds tagged PDF with math, quantities and units, references and footnotes, tables, citations, and exams with their mark schemes as variants of one source; it previews documents in the browser as they are edited, and reports diagnostics on the command line and through a language server. DOCX, PPTX and live presentations are not written yet. [CHANGELOG.md](CHANGELOG.md) lists what each release brings and its known limitations. The full design is in [docs/SPEC.md](docs/SPEC.md); implementation follows the roadmap in §15.
+
+"Folio" is a working name: releases are published only as GitHub releases of this repository until the project is renamed (SPEC §16.1).
+
+## Install
+
+Download the binary for your platform from the [releases](https://github.com/amgo100/folio/releases): `folio-x86_64-linux`, `folio-x86_64-windows.exe` or `folio-aarch64-macos` (Apple Silicon). Rename it to `folio` (`folio.exe` on Windows) and put it in a directory on your `PATH`. `SHA256SUMS` beside them gives each file's SHA-256 hash.
+
+The binaries are not code-signed for Windows or macOS, so the system warns the first time you open one:
+
+- **Windows**: SmartScreen says "Windows protected your PC"; choose *More info*, then *Run anyway*.
+- **macOS**: run `xattr -d com.apple.quarantine folio` in Terminal, or open it once, then choose *Open Anyway* in *System Settings → Privacy & Security*.
+- **Linux**: make it executable with `chmod +x folio`.
+
+A project pins the compiler version that builds it; `folio toolchain install` installs a pinned version, checking its signature with the Folio release key. To build from source instead, install Rust and run `cargo build --release --locked --bin folio`. [docs/release.md](docs/release.md) describes how releases are made.
 
 ## Usage
 
@@ -30,3 +44,7 @@ folio watch --variant markscheme --port 8080
 ```
 
 From a checkout, `cargo run --bin folio -- build --root tests/corpus/exam` builds the example exam. `folio --help` and `folio <command> --help` list every flag.
+
+## Licence
+
+Folio is licensed under the [Apache License, Version 2.0](LICENSE). It includes code derived from Typst and patched copies of other crates, bundles fonts under their own licences, and carries citation styles under CC BY-SA 3.0; [NOTICE](NOTICE) lists them. Each release also carries the licences of the crates its binaries are built from.

@@ -1,0 +1,76 @@
+#!/bin/sh
+# Builds the release binaries of `folio` for some targets into a release
+# directory, with LICENSE, NOTICE and each target's third-party licences, and
+# prints the SHA-256 of each binary. build-linux-windows.sh and
+# build-macos.sh call it; docs/release.md says when.
+#
+# The build is `cargo build --release --locked` from a clean checkout of the
+# version's commit, in a target directory of its own. Paths into the
+# checkout and into Cargo's home are remapped, so that the binaries do not
+# carry the builder's directories (or user name).
+#
+# Usage: scripts/release/build.sh [--allow-dirty] <version> <out-dir> <target>...
+#   --allow-dirty  build from a checkout with uncommitted changes (a rehearsal)
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+tool="$root/scripts/release/tool.sh"
+
+allow_dirty=false
+if [ "${1:-}" = "--allow-dirty" ]; then allow_dirty=true; shift; fi
+[ $# -ge 3 ] || {
+    echo "usage: $0 [--allow-dirty] <version> <out-dir> <target>..." >&2
+    exit 2
+}
+version=$1 out=$2
+shift 2
+
+workspace_version=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' \
+    "$root/Cargo.toml")
+if [ "$workspace_version" != "$version" ]; then
+    echo "the workspace is version $workspace_version, not $version" >&2
+    exit 1
+fi
+if ! $allow_dirty && [ -n "$(git -C "$root" status --porcelain)" ]; then
+    echo "the checkout has uncommitted changes; build a release from a clean one" >&2
+    exit 1
+fi
+commit=$(git -C "$root" rev-parse HEAD)
+
+for target in "$@"; do
+    # Fails here, before any build, for a target that is not released.
+    "$tool" asset-name "$target" >/dev/null
+    if command -v rustup >/dev/null 2>&1 &&
+        ! rustup target list --installed | grep -qx "$target"; then
+        echo "the Rust target $target is not installed: rustup target add $target" >&2
+        exit 1
+    fi
+done
+
+mkdir -p "$out"
+cargo_home=${CARGO_HOME:-$HOME/.cargo}
+sep=$(printf '\037')
+# Only for the builds of `folio`: the release tool builds without them.
+remap="--remap-path-prefix=$root=/folio$sep--remap-path-prefix=$cargo_home=/cargo"
+
+for target in "$@"; do
+    name=$("$tool" asset-name "$target")
+    if [ -e "$out/$name" ]; then
+        echo "$out/$name exists already; build into an empty directory" >&2
+        exit 1
+    fi
+    echo "==> folio $version for $target"
+    CARGO_ENCODED_RUSTFLAGS=$remap cargo build --release --locked --manifest-path "$root/Cargo.toml" \
+        --target-dir "$root/target/release-dist/build" \
+        --target "$target" -p folio-cli --bin folio
+    case "$target" in *windows*) exe=folio.exe ;; *) exe=folio ;; esac
+    cp "$root/target/release-dist/build/$target/release/$exe" "$out/$name"
+    "$tool" licences --target "$target" --out "$out/THIRD-PARTY-LICENCES-$target.txt"
+done
+cp "$root/LICENSE" "$root/NOTICE" "$out/"
+
+echo
+echo "built folio $version from $commit into $out"
+echo "SHA-256:"
+for target in "$@"; do
+    "$tool" hash "$out/$("$tool" asset-name "$target")"
+done

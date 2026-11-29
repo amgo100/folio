@@ -1,0 +1,378 @@
+//! The release tool (docs/release.md): the key it makes stays out of
+//! repositories and is never overwritten or printed, `channel.toml` serials
+//! only go up, and a release it signs installs with `folio toolchain
+//! install`'s code against a local channel.
+//!
+//! Every key here is made by the test in a temporary directory, which is
+//! deleted with it.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use folio::toolchain::{self, Channel, Fetch, Toolchains};
+use semver::Version;
+
+fn tool(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_folio-release"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn stdout(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+fn path(p: &Path) -> &str {
+    p.to_str().unwrap()
+}
+
+/// Makes a key in `dir` and returns its file and its public half.
+fn keygen(dir: &Path) -> (PathBuf, [u8; 32]) {
+    let key = dir.join("release.key");
+    let output = tool(&["keygen", path(&key)]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    (key, parse_public(&stdout(&output)))
+}
+
+/// Reads a public key printed as an entry of `RELEASE_KEYS`.
+fn parse_public(text: &str) -> [u8; 32] {
+    let inner = text
+        .trim()
+        .strip_prefix('[')
+        .and_then(|t| t.strip_suffix("],"))
+        .unwrap_or_else(|| panic!("not a `RELEASE_KEYS` entry: {text}"));
+    let bytes: Vec<u8> = inner
+        .split(", ")
+        .map(|b| u8::from_str_radix(b.strip_prefix("0x").unwrap(), 16).unwrap())
+        .collect();
+    bytes.try_into().unwrap()
+}
+
+#[test]
+fn keygen_prints_only_the_public_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (key, public) = keygen(dir.path());
+    let text = fs::read_to_string(&key).unwrap();
+    let private = text.lines().nth(1).unwrap();
+    assert_eq!(private.len(), 64);
+    let output = tool(&["public-key", path(&key)]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(parse_public(&stdout(&output)), public);
+    assert!(!stdout(&output).contains(private) && !stderr(&output).contains(private));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&key).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "only the owner reads the key");
+    }
+}
+
+#[test]
+fn keygen_never_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let (key, _) = keygen(dir.path());
+    let before = fs::read(&key).unwrap();
+    let output = tool(&["keygen", path(&key)]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("never overwrites"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(fs::read(&key).unwrap(), before);
+}
+
+#[test]
+fn keygen_refuses_repositories() {
+    // A Git repository anywhere above the file.
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join(".git")).unwrap();
+    fs::create_dir(dir.path().join("keys")).unwrap();
+    let key = dir.path().join("keys/release.key");
+    let output = tool(&["keygen", path(&key)]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("inside the repository"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!key.exists());
+
+    // This tool's own workspace, even where it is not a Git checkout.
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let key = target.join("release-keygen-test.key");
+    let output = tool(&["keygen", path(&key)]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("inside the repository"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!key.exists());
+}
+
+#[test]
+fn channel_serials_go_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first.toml");
+    let output = tool(&[
+        "channel",
+        "--first",
+        "--security-fixes-from",
+        "0.1.0",
+        "--out",
+        path(&first),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let info = toolchain::ChannelInfo::parse(&fs::read_to_string(&first).unwrap()).unwrap();
+    assert_eq!(info.serial, 1);
+    assert_eq!(info.security_fixes_from, Version::new(0, 1, 0));
+
+    let second = dir.path().join("second.toml");
+    let next = |out: &Path, floor: &str| {
+        tool(&[
+            "channel",
+            "--previous",
+            path(&first),
+            "--security-fixes-from",
+            floor,
+            "--out",
+            path(out),
+        ])
+    };
+    let output = next(&second, "0.2.0");
+    assert!(output.status.success(), "{}", stderr(&output));
+    let info = toolchain::ChannelInfo::parse(&fs::read_to_string(&second).unwrap()).unwrap();
+    assert_eq!(info.serial, 2);
+
+    // The output is never overwritten.
+    let output = next(&second, "0.2.0");
+    assert!(!output.status.success());
+    // `security-fixes-from` never goes down.
+    let lower = dir.path().join("lower.toml");
+    let output = next(&lower, "0.0.9");
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("never goes down"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!lower.exists());
+    // Either the previous file or `--first`.
+    let output = tool(&[
+        "channel",
+        "--security-fixes-from",
+        "0.1.0",
+        "--out",
+        path(&lower),
+    ]);
+    assert!(!output.status.success());
+}
+
+#[test]
+fn asset_names_are_what_install_looks_for() {
+    for (target, name) in [
+        ("x86_64-unknown-linux-gnu", "folio-x86_64-linux"),
+        ("x86_64-pc-windows-gnu", "folio-x86_64-windows.exe"),
+        ("aarch64-apple-darwin", "folio-aarch64-macos"),
+    ] {
+        let output = tool(&["asset-name", target]);
+        assert!(output.status.success(), "{}", stderr(&output));
+        assert_eq!(stdout(&output).trim(), name);
+    }
+    if let Some(host) = host_target() {
+        let output = tool(&["asset-name", host]);
+        assert_eq!(stdout(&output).trim(), toolchain::asset_name());
+    }
+    assert!(
+        !tool(&["asset-name", "riscv64gc-unknown-linux-gnu"])
+            .status
+            .success()
+    );
+}
+
+/// The release target this test runs on, if it is one.
+fn host_target() -> Option<&'static str> {
+    if cfg!(all(
+        target_os = "linux",
+        target_arch = "x86_64",
+        target_env = "gnu"
+    )) {
+        Some("x86_64-unknown-linux-gnu")
+    } else if cfg!(all(
+        target_os = "windows",
+        target_arch = "x86_64",
+        target_env = "gnu"
+    )) {
+        Some("x86_64-pc-windows-gnu")
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        Some("aarch64-apple-darwin")
+    } else {
+        None
+    }
+}
+
+#[test]
+fn sign_checks_before_signing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (key, _) = keygen(dir.path());
+    let binary = dir.path().join("folio-x86_64-linux");
+    fs::write(&binary, b"binary").unwrap();
+    let sign = |extra: &[&str], files: &[&Path]| {
+        let mut args = vec!["sign", "--key", path(&key), "--version", "0.1.0"];
+        args.extend_from_slice(extra);
+        args.extend(files.iter().map(|f| path(f)));
+        tool(&args)
+    };
+
+    // A key that the compiler does not trust signs only on request.
+    let output = sign(&[], &[&binary]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("RELEASE_KEYS"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!dir.path().join("folio-x86_64-linux.sig").exists());
+
+    // A file that is not a release file, or an invalid channel.toml, stops
+    // the whole run before anything is signed.
+    let other = dir.path().join("folio.exe");
+    fs::write(&other, b"other").unwrap();
+    let output = sign(&["--allow-untrusted-key"], &[&binary, &other]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("not a release file"),
+        "{}",
+        stderr(&output)
+    );
+    let channel = dir.path().join("channel.toml");
+    fs::write(&channel, "version = 1\n").unwrap();
+    let output = sign(&["--allow-untrusted-key"], &[&binary, &channel]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("not a valid channel.toml"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!dir.path().join("folio-x86_64-linux.sig").exists());
+
+    // A signature is never overwritten.
+    let output = sign(&["--allow-untrusted-key"], &[&binary]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = sign(&["--allow-untrusted-key"], &[&binary]);
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("exists already"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+/// Reads `file://` URLs without `curl`.
+struct Local;
+
+impl Fetch for Local {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
+        let path = url.strip_prefix("file://").ok_or("not a file URL")?;
+        fs::read(path).map_err(|e| e.to_string())
+    }
+}
+
+/// A release made with the tool installs with the code of `folio
+/// toolchain install`, from a channel laid out as GitHub releases are.
+#[test]
+fn a_signed_release_installs() {
+    let Some(host) = host_target() else { return };
+    let keys = tempfile::tempdir().unwrap();
+    let (key, public) = keygen(keys.path());
+
+    let release = tempfile::tempdir().unwrap();
+    let dir = release.path();
+    let asset = stdout(&tool(&["asset-name", host])).trim().to_owned();
+    let binary = dir.join(&asset);
+    fs::write(&binary, b"the compiler").unwrap();
+    let channel_toml = dir.join("channel.toml");
+    let output = tool(&[
+        "channel",
+        "--first",
+        "--security-fixes-from",
+        "0.1.0",
+        "--out",
+        path(&channel_toml),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let output = tool(&[
+        "sign",
+        "--key",
+        path(&key),
+        "--version",
+        "0.1.0",
+        "--allow-untrusted-key",
+        path(&channel_toml),
+        path(&binary),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let hex: String = public.iter().map(|b| format!("{b:02x}")).collect();
+    let output = tool(&[
+        "verify",
+        "--public-key",
+        &hex,
+        "--version",
+        "0.1.0",
+        path(&channel_toml),
+        path(&binary),
+    ]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    // A binary signed for one version does not verify as another.
+    let output = tool(&[
+        "verify",
+        "--public-key",
+        &hex,
+        "--version",
+        "0.1.1",
+        path(&binary),
+    ]);
+    assert!(!output.status.success());
+
+    // The channel: binaries under their version's tag, channel.toml in the
+    // latest release.
+    let site = tempfile::tempdir().unwrap();
+    let version = Version::new(0, 1, 0);
+    for (file, at) in [
+        (binary, Channel::binary_path(&version)),
+        (channel_toml, Channel::info_path()),
+    ] {
+        let to = site.path().join(&at);
+        fs::create_dir_all(to.parent().unwrap()).unwrap();
+        fs::copy(&file, &to).unwrap();
+        fs::copy(
+            format!("{}.sig", file.display()),
+            format!("{}.sig", to.display()),
+        )
+        .unwrap();
+    }
+    let url = format!("file://{}", site.path().display());
+    let channel = Channel::new(&url, &[public]).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let toolchains = Toolchains::new(cache.path());
+    let installed = toolchain::install(&version, &channel, &Local, &toolchains).unwrap();
+    assert!(!installed.already);
+    assert_eq!(installed.info.unwrap().serial, 1);
+    assert_eq!(fs::read(&installed.path).unwrap(), b"the compiler");
+
+    // A key the channel does not trust installs nothing.
+    let others = keys.path().join("other");
+    fs::create_dir(&others).unwrap();
+    let (_, other) = keygen(&others);
+    let channel = Channel::new(&url, &[other]).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let toolchains = Toolchains::new(cache.path());
+    assert!(toolchain::install(&version, &channel, &Local, &toolchains).is_err());
+}

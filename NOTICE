@@ -1,9 +1,15 @@
 Folio
 https://github.com/amgo100/folio
+Copyright The Folio authors.
+Licensed under the Apache License, Version 2.0: LICENSE
 
-Folio includes code derived from third-party projects, listed below with
-their licences. The full licence texts and the upstream notices are kept in
-`third_party/<project>/`.
+Folio includes code derived from third-party projects, bundles fonts and
+carries citation style data, listed below with their licences. The full
+licence texts and the upstream notices are kept in `third_party/<project>/`
+and `crates/folio-fonts/bundled/licences/`. A release carries this file and
+LICENSE beside its binaries, with the licence texts of these works and of
+every crate the binaries are built from (THIRD-PARTY-LICENCES-<target>.txt,
+made by `scripts/release/build.sh`).
 
 ================================================================================
 Typst
@@ -106,3 +112,10 @@ project. The collection is under CC BY-SA 3.0, not hayagriva's licence. Each
 style's authors and contributors are recorded in the style itself (its
 `<info>` block), which hayagriva's `ArchivedStyle::get` returns; hayagriva's
 own NOTICE lists the same terms.
+
+The styles and locales are data that Folio reads, not Folio's code. The
+binary carries them alongside its Apache-2.0 code, and they stay under
+CC BY-SA 3.0: Folio's licence does not apply to them (decision D-61-6,
+#530). Their sources are the Citation Style Language project's repositories,
+https://github.com/citation-style-language/styles and
+https://github.com/citation-style-language/locales.
