@@ -333,6 +333,12 @@ impl Pieces {
                     reading,
                 });
             }
+        } else if builtin(child, "number")
+            && let Some(Value::Str(literal)) = child.field("value")
+            && let Ok(number) = folio_math::Number::parse(literal)
+        {
+            // A number a script shows, in the list's format (D-575-2).
+            self.text(&crate::locale::number_text(&number, &reader.number));
         } else if builtin(child, "raw")
             && let Some(Value::Str(text)) = child.field("text")
         {

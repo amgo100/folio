@@ -160,7 +160,7 @@ fn a_change_that_is_too_deep_changes_nothing() {
     // than the limit fails and leaves it as it was: after `k` pushes it is
     // `k + 1` deep, and pushing it into itself again would make it `k + 2`.
     let main = format!(
-        "#let a = ()\n#for i in range({}) {{ a.push(a) }}\n#str(a.len())\n",
+        "#let a = ()\n#for i in range({}) {{ a.push(a) }}\n#a.len()\n",
         MAX_NESTING + 10
     );
     let (errors, text) = compile(&main);
@@ -175,7 +175,7 @@ fn a_compound_assignment_that_is_too_deep_changes_nothing() {
     // keeps its value rather than losing it to `none`.
     let main = format!(
         "#let deep = ()\n#for i in range({}) {{ deep = (deep,) }}\n\
-         #let a = (x: (1,))\n#{{ a.x += (deep,) }}\n#str(a.x.len())\n",
+         #let a = (x: (1,))\n#{{ a.x += (deep,) }}\n#a.x.len()\n",
         MAX_NESTING - 2
     );
     let (errors, text) = compile(&main);

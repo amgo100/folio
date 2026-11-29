@@ -724,7 +724,7 @@ fn the_design_examples_lay_out_alike_in_both_forms() {
 fn data_rows_take_a_header_and_come_before_the_body() {
     same_pages(
         "#grid(column-tracks: 2, header-rows: 1)[\n\
-         \x20 #cell[a] #cell[b]\n  #cell[#(1)] #cell[#(2)]\n  #cell[#(3)] #cell[]\n  #cell[x] #cell[y]\n]\n",
+         \x20 #cell[a] #cell[b]\n  #cell[1] #cell[2]\n  #cell[3] #cell[]\n  #cell[x] #cell[y]\n]\n",
         "#grid(header: ([a], \"b\"), rows: ((1, 2), (3,)))[\n  | x | y |\n]\n",
         &[],
     );
@@ -875,7 +875,7 @@ fn a_body_of_pipe_rows_gives_the_grid_its_columns() {
     // starts a row of the grid.
     same_pages(
         "#grid(column-tracks: 3)[\n\
-         \x20 #cell[#(1)] #cell[#(2)]\n  #cell(column: 1)[#(3)] #cell[#(4)]\n  #cell(column: 1)[a] #cell[b] #cell[c]\n]\n",
+         \x20 #cell[1] #cell[2]\n  #cell(column: 1)[3] #cell[4]\n  #cell(column: 1)[a] #cell[b] #cell[c]\n]\n",
         "#grid(column-tracks: 3, rows: ((1, 2), (3, 4)))[\n  | a | b | c |\n]\n",
         &[],
     );

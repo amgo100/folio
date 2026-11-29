@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use ecow::EcoVec;
 use folio::diag;
-use folio::eval::{Content, Node, Value};
+use folio::eval::{Content, Value};
 use folio::{Date, Event, Limits, Name, Registry, Target, World};
 use folio_component::{
     Body, Component, ComponentManifest, ComponentName, Declarations, ElementKind, ElementSchema,
@@ -125,40 +125,12 @@ impl Logged {
 }
 
 /// The text of content with runs of spaces collapsed and the ends trimmed.
-/// A number a script shows, an inline formula of the number (D-575-1),
-/// stands as the number `num` would be given: `-3`, `0.3`, `1e21`.
 fn plain(content: &Content) -> String {
-    let mut out = String::new();
-    write_plain(content, &mut out);
-    out.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
-fn write_plain(content: &Content, out: &mut String) {
-    for node in content.nodes() {
-        match node {
-            Node::Element(element) => {
-                if element.name.to_string() == "math"
-                    && let Some(Value::Math(formula)) = element.field("tree")
-                {
-                    let repr = formula.repr();
-                    match repr
-                        .strip_prefix("[qty(")
-                        .and_then(|r| r.strip_suffix(")]"))
-                    {
-                        Some(number) => out.push_str(number),
-                        None => out.push_str(&repr),
-                    }
-                    continue;
-                }
-                for (_, value) in element.fields.iter() {
-                    if let Value::Content(body) = value {
-                        write_plain(body, out);
-                    }
-                }
-            }
-            other => out.push_str(&Content::node(other.clone()).plain_text()),
-        }
-    }
+    content
+        .plain_text()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn text(main: &str) -> String {
@@ -240,7 +212,7 @@ fn bindings_functions_and_control_flow() {
 #let add5 = add.with(5)
 #add5(b: 10)
 ";
-    assert_eq!(text(main), "2 3 6 10 4 3 0134 3628800 18 15");
+    assert_eq!(text(main), "2 3 6 10 4 3 0134 3 628 800 18 15");
 }
 
 #[test]
@@ -299,7 +271,7 @@ fn edge_cases_of_operators_and_places() {
     // Division rounds down, the remainder keeps the dividend's sign.
     assert_eq!(
         text("#calc.quo(-7, 2) #calc.quo(7, -2) #calc.quo(7, 2) #calc.rem(-7, 2)"),
-        "-4 -4 3 -1"
+        "−4 −4 3 −1"
     );
     // A result that is not a number is an error, not zero.
     assert_eq!(
@@ -360,7 +332,7 @@ fn labels_attach_to_the_element_before_them() {
 fn labels(main: &str) -> Vec<(String, String)> {
     fn walk(content: &Content, out: &mut Vec<(String, String)>) {
         for node in content.nodes() {
-            if let Node::Element(element) = node {
+            if let folio_core::eval::Node::Element(element) = node {
                 if let Some(label) = &element.label {
                     out.push((element.name.to_string(), label.to_string()));
                 }
@@ -762,8 +734,8 @@ fn a_failed_compound_assignment_keeps_the_variable() {
     );
     assert!(
         repr.ends_with(
-            "math(block: false, tree: formula([qty(1)])), space, \"ab\", space, \
-             math(block: false, tree: formula([qty(1)])), space]"
+            "number(value: \"1\", body: [\"1\"]), space, \"ab\", space, \
+             number(value: \"1\", body: [\"1\"]), space]"
         ),
         "{repr}"
     );
@@ -846,7 +818,7 @@ fn a_failed_binding_fails_its_uses_quietly() {
     )]);
     assert_eq!(messages, ["error: cannot add an int and a str"]);
     assert_eq!(repr.matches("error(").count(), 4, "{repr}");
-    assert!(repr.contains("formula([qty(2)])"), "{repr}");
+    assert!(repr.contains("\"2\""), "{repr}");
 
     // A function that uses it fails where it is made and where it is
     // called, quietly; a failed binding shadows a global of its name.
@@ -880,7 +852,7 @@ fn a_failed_binding_fails_its_uses_quietly() {
         ("lib.fol", "#let a = 1 / 0\n#let b = 2\n"),
     ]);
     assert_eq!(messages, ["error: cannot divide by zero"]);
-    assert!(repr.contains("formula([qty(2)])"), "{repr}");
+    assert!(repr.contains("\"2\""), "{repr}");
     assert_eq!(repr.matches("error(").count(), 2, "{repr}");
 }
 
@@ -1120,7 +1092,7 @@ fn calls_near_the_depth_limit_are_exact_at_any_depth() {
         ),
     ]);
     assert!(
-        repr.starts_with("[math(block: false, tree: formula([qty(60)]))"),
+        repr.starts_with("[number(value: \"60\", body: [\"60\"])"),
         "{repr}"
     );
     assert_eq!(
@@ -1452,7 +1424,7 @@ fn step_counts_do_not_depend_on_memoisation() {
     assert!(cold.contains("exceeded the limit of 5000 steps"), "{cold}");
 
     let mut warm = limited(limits, &[("main.fol", &once)]);
-    assert_eq!(warm.text(None), "499500");
+    assert_eq!(warm.text(None), "499 500");
     warm.world.set_source("main.fol", &twice).unwrap();
     assert_eq!(warm.errors(), cold);
 }
@@ -1646,7 +1618,7 @@ fn component_elements_make_instances() {
          exam.question(marks: 1, body: [\"Why?\"]), space]"
     );
     let element = content.nodes()[0].clone();
-    let Node::Element(element) = element else {
+    let folio::eval::Node::Element(element) = element else {
         panic!("not an element");
     };
     assert_eq!(element.field("marks"), Some(&Value::Int(3)));

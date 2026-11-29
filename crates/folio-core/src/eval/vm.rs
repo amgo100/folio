@@ -283,7 +283,7 @@ impl<'a> Vm<'a> {
     }
 
     /// A value shown in markup: content as is, strings as text, `none` as
-    /// nothing, numbers as `num` writes them, and anything else as its code representation, counted
+    /// nothing, numbers in the language of their text, and anything else as its code representation, counted
     /// against the memory limit. Text of the content that records no node,
     /// such as a string joined to content with `+`, is the text of the
     /// expression that shows it.
@@ -328,44 +328,48 @@ impl<'a> Vm<'a> {
         })
     }
 
-    /// A number shown in markup: an inline formula of the number, as
-    /// `num` without options makes it, so that it is written in the
-    /// language of its text, with a true minus and the shorter of its
-    /// plain and power-of-ten forms (D-575-1, D-324-2), a float rounded to
-    /// 15 significant figures first. A float that is
-    /// not finite has no such form and keeps its code representation.
+    /// A number shown in markup: a `number` element, which the text stage
+    /// writes in the language of its text, in the text's own font, with
+    /// the language's decimal marker, a true minus and the shorter of its
+    /// plain and power-of-ten forms, a float rounded to 15 significant
+    /// figures first (D-575-1, D-575-2, D-324-2). A float that is not
+    /// finite has no such form and keeps its code representation.
     fn display_number(&mut self, value: &Value, span: Span) -> EvalResult<Content> {
-        if let Value::Float(f) = value
-            && !f.get().is_finite()
-        {
-            return Ok(Content::node(Node::Text {
-                text: self.repr(value, span)?,
-                span,
-            }));
-        }
         let number = match value {
-            // A float is first rounded to 15 significant figures, as many
-            // as every float holds, so that the error of binary
-            // arithmetic does not show: `0.1 + 0.2` is `0.3`. Rust writes
-            // the digits itself, the same on every platform.
+            Value::Int(n) => folio_math::Number::from_int(*n),
             Value::Float(f) => {
-                // Next to the largest float, rounding up can overflow; the
-                // float is then written as it is.
+                // Rounding to as many figures as every float holds hides
+                // the error of binary arithmetic: `0.1 + 0.2` is `0.3`.
+                // Rust writes the digits itself, the same on every
+                // platform. Next to the largest float, rounding up can
+                // overflow; the float is then written as it is.
                 let rounded = format!("{:.14e}", f.get())
                     .parse::<f64>()
                     .ok()
                     .filter(|r| r.is_finite())
                     .unwrap_or(f.get());
-                folio_math::Number::from_float(rounded).expect("the float is finite")
+                match folio_math::Number::from_float(rounded) {
+                    Some(number) => number,
+                    None => {
+                        return Ok(Content::node(Node::Text {
+                            text: self.repr(value, span)?,
+                            span,
+                        }));
+                    }
+                }
             }
-            _ => super::math::number_of(value, span)?,
+            _ => unreachable!("only numbers are displayed as numbers"),
         };
-        let quantity = super::math::quantity(Some((number, span)), None, None, None, span)?;
-        let formula = folio_math::Formula::row(
-            folio_math::Row::new([folio_math::Node::Quantity(Arc::new(quantity))]),
+        let text = crate::locale::number_text(&number, &folio_math::NumberFormat::POINT);
+        let body = Content::node(Node::Text { text, span });
+        self.builtin(
+            "number",
+            [
+                ("value", Value::Str(eco_format!("{number}"))),
+                ("body", Value::Content(body)),
+            ],
             span,
-        );
-        self.math_content(formula, false, span)
+        )
     }
 
     /// Counts what a call or import cost against the limits.

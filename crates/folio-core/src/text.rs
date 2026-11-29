@@ -1717,6 +1717,22 @@ impl Collector<'_> {
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }
+        // A number a script shows, in the format of its text's language
+        // (SPEC §4.4, D-575-2).
+        if is_builtin(&element.name, "number")
+            && let Some(eval::Value::Str(literal)) = element.field("value")
+            && let Ok(number) = folio_math::Number::parse(literal)
+        {
+            let lang = self.settings(style, element.span).lang;
+            let marker = style.value(
+                self.props,
+                crate::style::builtin(self.props, "decimal-marker"),
+            );
+            let format = crate::locale::number_format(&lang, marker);
+            let text = crate::locale::number_text(&number, &format);
+            out.push_part(&text, style, element.span, TextSource::WHOLE, false);
+            return;
+        }
         // A reference shows the text Resolve gave it.
         if is_builtin(&element.name, "ref") {
             let text = self

@@ -77,11 +77,11 @@ fn error_in_file(world: &World) -> (String, std::ops::Range<usize>) {
 #[test]
 fn every_reader_leaves_out_the_mark() {
     let world = world(
-        "#str(read(\"a.txt\").len()) \
-         #str(csv(\"a.csv\").at(0).at(0).len()) \
-         #str(json(\"a.json\").x) \
-         #str(toml(\"a.toml\").x) \
-         #str(yaml(\"a.yaml\").x) \
+        "#read(\"a.txt\").len() \
+         #csv(\"a.csv\").at(0).at(0).len() \
+         #json(\"a.json\").x \
+         #toml(\"a.toml\").x \
+         #yaml(\"a.yaml\").x \
          #bib(\"a.bib\").at(0).key \
          #bib(\"b.json\").at(0).key\n",
         &[
