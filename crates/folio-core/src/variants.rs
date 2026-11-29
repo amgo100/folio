@@ -229,11 +229,15 @@ fn shuffles<'db>(
                     .push(&record.items);
             }
             for lists in out.values_mut() {
-                lists.sort_by(|a, b| {
-                    a.len()
-                        .cmp(&b.len())
-                        .then_with(|| a.iter().map(|i| i.key).cmp(b.iter().map(|i| i.key)))
-                });
+                // By length, then by the spans of their items, so that the
+                // diagnostics come in an order no hash decides; a stable
+                // sort keeps the order of evaluation among the rest.
+                let spans = |l: &[ShuffleItem]| -> Vec<Option<u64>> {
+                    l.iter()
+                        .map(|i| i.span.map(|s| s.into_raw().get()))
+                        .collect()
+                };
+                lists.sort_by(|a, b| a.len().cmp(&b.len()).then_with(|| spans(a).cmp(&spans(b))));
                 lists.dedup();
             }
             out
@@ -267,6 +271,11 @@ pub fn check_shuffles(
     };
     let variants: Vec<Name> = group.variants.iter().map(|v| v.v.clone()).collect();
     if variants.len() < 2 || !variants.contains(variant) {
+        return out;
+    }
+    // A variant that shuffles nothing has nothing to compare, and need not
+    // evaluate the others.
+    if !shuffles_any(db, project, variant, version) {
         return out;
     }
     let all = shuffles(db, project, &variants, version);
@@ -384,6 +393,9 @@ pub fn shuffle_reads<'db>(
     let Some(group) = manifest.numbering_group(variant.as_str()) else {
         return Vec::new();
     };
+    if !shuffles_any(db, project, variant, version) {
+        return Vec::new();
+    }
     group
         .variants
         .iter()
@@ -392,6 +404,13 @@ pub fn shuffle_reads<'db>(
             evaluate::accumulated::<Read>(db, project, Some(v.v.clone()), version.cloned())
         })
         .collect()
+}
+
+/// Whether `variant`'s evaluation in `version` made any shuffle with a
+/// seed.
+fn shuffles_any(db: &dyn Db, project: Project, variant: &Name, version: Option<&Name>) -> bool {
+    !evaluate::accumulated::<Shuffled>(db, project, Some(variant.clone()), version.cloned())
+        .is_empty()
 }
 
 /// `a`, `a and b`, `a, b and c`.
