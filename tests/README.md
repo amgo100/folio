@@ -195,11 +195,11 @@ and commit the input to `fuzz/regressions/<target>/` with the fix;
 documents in the same proportions, the same on every machine. Equations
 are numbered display formulas, and running text holds inline ones. Tables
 are `#grid` tables with a `|---|` header row; every fourth table, from the
-second, has 45 rows, more than a page holds, so it breaks across pages and
-its header repeats. Figures' bodies are text, stand-ins of about their
-size until graphics (M4) land; replace the stand-in when they do, and
-re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p folio-testkit --test
-refdoc` says the page count is off.
+second, has 45 rows, more than the 35 or so a page holds, so it breaks
+across pages and its header repeats. Figures' bodies are text, stand-ins
+of about their size until graphics (M4) land; replace the stand-in when
+they do, and re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p
+folio-testkit --test refdoc` says the page count is off.
 
 `refdoc::generate_paper` generates an exam paper written with the exam
 component (SPEC §13.1), built as `exam` and `markscheme` in one numbering
@@ -208,8 +208,9 @@ answer space (with formulas) or measured answer space (text alone) in the
 paper and boxes with mark codes and notes in the mark scheme, data tables,
 display equations, a block the paper hides (`display: hidden`), a project
 element (`#element info`) with a render template, references to questions
-and `#exam.total-marks()`. It keeps formulas and footnotes out of answer
-space and hidden content until #564 and #565 are fixed.
+and `#exam.total-marks()`. Until #564 and #565 are fixed, it has no
+footnotes, and formulas only inline in ruled answer space: none in measured
+answer space or hidden content.
 
 `refdoc::generate_variants` generates the same document with three
 variants (`exam`, `markscheme` with a stylesheet overlay that sets it at

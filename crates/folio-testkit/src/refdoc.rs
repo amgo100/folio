@@ -76,7 +76,8 @@ const EQUATION_CHARS: usize = 380;
 const TABLE_CHARS: usize = 100;
 /// A table's row, its header included.
 const TABLE_ROW_CHARS: usize = 90;
-/// The data rows of a long table, which is taller than a page.
+/// The data rows of a long table: about 35 fill a page of the reference
+/// document, so it always breaks across pages.
 pub const LONG_TABLE_ROWS: usize = 45;
 
 /// The project's manifest: one document, built as PDF.
@@ -221,8 +222,10 @@ render info {
 ///
 /// Its answers are answer space in the paper: ruled lines for those with
 /// formulas and measured space for those of text alone, and the paper
-/// hides each third question's guidance for the examiner. It holds no
-/// formula and no footnote inside answer space or hidden content.
+/// hides each third question's guidance for the examiner. Only the ruled
+/// answer space holds formulas, and inline ones; no display formula is in
+/// answer space or hidden content, no formula at all in measured answer
+/// space or hidden content, and no footnote anywhere (#564, #565).
 pub fn generate_paper(questions: usize) -> Project {
     Project {
         name: format!("paper-{questions}"),

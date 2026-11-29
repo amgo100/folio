@@ -225,3 +225,13 @@ fn paper() {
     };
     assert!(text(&exam) < text(&markscheme));
 }
+
+/// The paper the benchmarks compile, which reaches later sections and
+/// references than [`paper`]'s, compiles without a diagnostic.
+#[test]
+fn benchmarked_paper() {
+    let world = refdoc::generate_paper(refdoc::PAPER_QUESTIONS).world(BuildMode::Ci);
+    for (variant, messages) in diagnostics(&world) {
+        assert!(messages.is_empty(), "{variant:?}: {messages:?}");
+    }
+}
