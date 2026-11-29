@@ -270,7 +270,9 @@ pub(crate) fn mul(lhs: V, rhs: V) -> StrResult<V> {
             V::Content(c)
         }
         (V::Str(s), n @ V::Int(_)) | (n @ V::Int(_), V::Str(s)) => {
-            V::Str(s.repeat(repetitions(&n)?))
+            // `str::repeat` doubles what it has copied, where `EcoString`'s
+            // pushes the string once for each repetition.
+            V::Str(s.as_str().repeat(repetitions(&n)?).into())
         }
         (V::Array(a), n @ V::Int(_)) | (n @ V::Int(_), V::Array(a)) => {
             let n = repetitions(&n)?;
@@ -419,7 +421,7 @@ pub(crate) fn compare(lhs: &V, rhs: &V) -> StrResult<Ordering> {
 /// A value's representation for an error message, or the name of its type
 /// when the representation is long.
 pub(crate) fn short_repr(value: &V) -> EcoString {
-    match value.repr_within(80) {
+    match value.repr_within(80, &mut || {}) {
         Ok(repr) => repr,
         Err(_) => a_type(value.type_name()).into(),
     }
