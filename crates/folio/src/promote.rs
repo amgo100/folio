@@ -253,7 +253,7 @@ pub fn promote(
             return Err(PromoteError::Ambiguous(columns));
         }
     };
-    promote_found(world, path, text, found, to)
+    promote_found(world, path, text, found, to, &[])
 }
 
 /// Promotes the innermost local override around a byte of a content file:
@@ -264,6 +264,18 @@ pub fn promote_at(
     path: &str,
     byte: usize,
     to: &PromoteTo,
+) -> Result<Promotion, PromoteError> {
+    promote_at_reserving(world, path, byte, to, &[])
+}
+
+/// [`promote_at`], with labels it may not generate: those of other fixes
+/// offered beside it.
+fn promote_at_reserving(
+    world: &World,
+    path: &str,
+    byte: usize,
+    to: &PromoteTo,
+    reserved: &[EcoString],
 ) -> Result<Promotion, PromoteError> {
     let source = content_source(world, path)?;
     let root = LinkedNode::new(source.root());
@@ -277,7 +289,7 @@ pub fn promote_at(
         .into_iter()
         .min_by_key(|f| f.node().range().len())
         .ok_or(PromoteError::NoOverride)?;
-    promote_found(world, path, source.text(), innermost, to)
+    promote_found(world, path, source.text(), innermost, to, reserved)
 }
 
 /// The source of a content file of the project.
@@ -295,6 +307,7 @@ fn promote_found(
     text: &str,
     found: Found<'_>,
     to: &PromoteTo,
+    reserved: &[EcoString],
 ) -> Result<Promotion, PromoteError> {
     let mut content = Edits::new();
     let (owner, moved) = match &found {
@@ -350,7 +363,7 @@ fn promote_found(
                 .into();
             match &owner {
                 Some(call) => {
-                    let (label, generated, arg) = label_of(world, call, &mut content);
+                    let (label, generated, arg) = label_of(world, call, &mut content, reserved);
                     added = arg;
                     (
                         sheet,
@@ -421,7 +434,7 @@ fn promote_found(
             if let PromoteTo::Class { name, .. } = to {
                 classes.push(name.clone());
             }
-            let label = label.clone().or_else(|| label_written(call));
+            let label = label.clone().or_else(|| label_written(world, call));
             Some(RuleTarget {
                 element: element.clone(),
                 label,
@@ -736,11 +749,12 @@ fn label_of(
     world: &World,
     call: &LinkedNode<'_>,
     edits: &mut Edits,
+    reserved: &[EcoString],
 ) -> (EcoString, bool, Option<EcoString>) {
-    if let Some(label) = label_written(call) {
+    if let Some(label) = label_written(world, call) {
         return (label, false, None);
     }
-    let label = fresh_label(world, call);
+    let label = fresh_label(world, call, reserved);
     // In markup a label follows the call; in code, and where a label after
     // it would be another element's, it is the `id` field.
     let in_markup = call
@@ -756,9 +770,9 @@ fn label_of(
     }
 }
 
-/// A label no element of the project has: the element's name and the first
-/// free number, `figure:1`.
-fn fresh_label(world: &World, call: &LinkedNode<'_>) -> EcoString {
+/// A label no element of the project has, and not one of `reserved`: the
+/// element's name and the first free number, `figure:1`.
+fn fresh_label(world: &World, call: &LinkedNode<'_>, reserved: &[EcoString]) -> EcoString {
     let short = call
         .get()
         .cast::<ast::FuncCall<'_>>()
@@ -779,15 +793,16 @@ fn fresh_label(world: &World, call: &LinkedNode<'_>) -> EcoString {
         .find(|label| {
             let written = format!("<{label}>");
             let quoted = format!("\"{label}\"");
-            !taken
-                .iter()
-                .any(|t| t.contains(&written) || t.contains(&quoted))
+            !reserved.contains(label)
+                && !taken
+                    .iter()
+                    .any(|t| t.contains(&written) || t.contains(&quoted))
         })
         .expect("a free number")
 }
 
 /// The label written for a call: after it in markup, or as its `id`.
-fn label_written(call: &LinkedNode<'_>) -> Option<EcoString> {
+fn label_written(world: &World, call: &LinkedNode<'_>) -> Option<EcoString> {
     if let Some(args) = call.children().find(|c| c.kind() == SyntaxKind::Args) {
         for arg in args.children() {
             if let Some(named) = arg.get().cast::<ast::Named<'_>>()
@@ -805,8 +820,12 @@ fn label_written(call: &LinkedNode<'_>) -> Option<EcoString> {
     while let Some(node) = sibling {
         match node.kind() {
             // At the end of the line of a heading, an item or a cell, the
-            // label is theirs.
-            SyntaxKind::Label if in_labelled_markup(call) && ends_line(&node) => return None,
+            // label is theirs, unless a block before it keeps it.
+            SyntaxKind::Label
+                if in_labelled_markup(call) && ends_line(&node) && !is_block_call(world, call) =>
+            {
+                return None;
+            }
             SyntaxKind::Label => {
                 return node.get().cast::<ast::Label<'_>>().map(|l| l.get().into());
             }
@@ -837,6 +856,16 @@ fn in_labelled_markup(call: &LinkedNode<'_>) -> bool {
                     | SyntaxKind::TableRow
             )
         })
+}
+
+/// Whether a call makes a block element, such as a figure, which keeps a
+/// label after it in an item or a cell (D-348-1, SPEC §7.4).
+fn is_block_call(world: &World, call: &LinkedNode<'_>) -> bool {
+    call.get()
+        .cast::<ast::FuncCall<'_>>()
+        .and_then(|c| element_of(world, c.callee()))
+        .and_then(|name| folio_core::model::schema(world.db(), world.project(), &name))
+        .is_some_and(|schema| folio_core::model::is_block(schema.kind))
 }
 
 /// Whether nothing but spaces follows a node on its line of the markup.
@@ -1129,8 +1158,11 @@ fn try_apply(
     let mut old = Vec::new();
     let mut new = Vec::new();
     for (path, edits) in &promotion.files {
-        let text = world.source(path).map(|s| s.text().to_owned());
-        let changed = edits.apply(text.as_deref().unwrap_or(""));
+        let text = world.source(path).map(|s| {
+            let start = crate::diag::Files::text_start(&*world, s.id());
+            (s.text().to_owned(), start)
+        });
+        let changed = edits.apply(text.as_ref().map_or("", |(t, _)| t.as_str()));
         world
             .set_source(path, &changed)
             .map_err(|_| PromoteError::NoFile(path.clone()))?;
@@ -1170,12 +1202,15 @@ fn try_apply(
     Ok(new)
 }
 
-/// Gives files their old texts back, and removes those that had none.
-fn restore(world: &mut World, old: Vec<(EcoString, Option<String>)>) {
+/// Gives files their old texts back, with the bytes before them in their
+/// files on disk (a byte order mark), and removes those that had none.
+fn restore(world: &mut World, old: Vec<(EcoString, Option<(String, usize)>)>) {
     for (path, text) in old {
         match text {
-            Some(text) => {
-                let _ = world.set_source(&path, &text);
+            Some((text, start)) => {
+                if let Ok(id) = world.set_source(&path, &text) {
+                    world.set_text_start(id, start);
+                }
             }
             None => {
                 world.remove_source(&path);
@@ -1263,8 +1298,23 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
     if formatting.overrides_sheet.is_none() || !formatting.allow_overrides_sheet.v {
         return;
     }
+    let wanted =
+        |d: &crate::Diagnostic| d.code.as_deref() == Some(crate::STRICT_MODE) && d.fixes.is_empty();
+    if !diagnostics.iter().any(wanted) {
+        return;
+    }
+    // The checks edit sources and take the edits back, which renumbers the
+    // spans of what they reparse: the diagnostics point by byte range.
+    for diagnostic in diagnostics.iter_mut() {
+        as_range(world, &mut diagnostic.span);
+        for related in diagnostic.related.make_mut() {
+            as_range(world, &mut related.span);
+        }
+    }
+    // The labels the fixes generate, which each fix leaves to the others.
+    let mut reserved: Vec<EcoString> = Vec::new();
     for diagnostic in diagnostics {
-        if diagnostic.code.as_deref() != Some(crate::STRICT_MODE) || !diagnostic.fixes.is_empty() {
+        if !wanted(diagnostic) {
             continue;
         }
         let Some(location) = crate::diag::locate(world, diagnostic.span) else {
@@ -1272,9 +1322,11 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
         };
         let (path, byte) = (location.path, location.bytes.start);
         let mut offered = |world: &mut World, to: PromoteTo, title: &str| {
-            let promotion = promote_at(world, &path, byte, &to).ok()?;
+            let promotion = promote_at_reserving(world, &path, byte, &to, &reserved).ok()?;
             check(world, &promotion).ok()?;
-            fix(world, &promotion, title)
+            let fix = fix(world, &promotion, title)?;
+            reserved.extend(promotion.label);
+            Some(fix)
         };
         diagnostic.fixes.extend(offered(
             world,
@@ -1292,6 +1344,16 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
                 &format!("Move to a rule for class `{class}`"),
             ));
         }
+    }
+}
+
+/// A span as the byte range it points to now, which stays valid after an
+/// edit that is taken back.
+fn as_range(world: &World, span: &mut folio_syntax::DiagSpan) {
+    if let folio_syntax::DiagSpanKind::Number { .. } = span.get()
+        && let Some(at) = crate::diag::locate(world, *span)
+    {
+        *span = folio_syntax::DiagSpan::from_range(at.id, at.bytes);
     }
 }
 

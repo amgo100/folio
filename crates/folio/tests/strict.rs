@@ -528,8 +528,13 @@ fn fixed(world: &mut World) -> Vec<folio::Diagnostic> {
     };
     let before = texts(world);
     folio::promote::add_fixes(world, &mut diagnostics);
-    // Checking the fixes leaves the world as it was.
+    // Checking the fixes leaves the world as it was, and the diagnostics
+    // pointing where they did.
     assert_eq!(texts(world), before);
+    for diagnostic in &diagnostics {
+        let at = folio::diag::locate(world, diagnostic.span).expect("a place");
+        assert_eq!(at.path, "main.fol");
+    }
     diagnostics
 }
 
@@ -646,4 +651,59 @@ fn a_quick_fix_that_changes_the_output_is_not_offered() {
         .map(|f| f.title.as_str())
         .collect();
     assert_eq!(titles, ["Move to an id rule in the overrides sheet"]);
+}
+
+/// A block in an item keeps the label after it (D-348-1): the rule is for
+/// that label, and the call gets no `id`.
+#[test]
+fn a_block_in_an_item_keeps_its_label() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "- #figure(override: (space-before: 4pt))[A] <fig:a>\n",
+        )],
+    );
+    let diagnostics = fixed(&mut world);
+    make(&mut world, &diagnostics[0].fixes[0]);
+    assert_eq!(
+        world.source("main.fol").unwrap().text(),
+        "- #figure[A] <fig:a>\n"
+    );
+    assert_eq!(
+        world.source("styles/overrides.fsty").unwrap().text(),
+        "#{fig:a} {\n  space-before: 4pt;\n}\n"
+    );
+}
+
+/// The fixes of one check generate different labels, so that making them
+/// all labels each element once.
+#[test]
+fn the_fixes_of_a_check_generate_different_labels() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "- #strong(override: (font-size: 20pt))[a]\n- #strong(override: (font-size: 9pt))[b]\n",
+        )],
+    );
+    let diagnostics = fixed(&mut world);
+    assert_eq!(diagnostics.len(), 2);
+    let added: Vec<String> = diagnostics
+        .iter()
+        .map(|d| {
+            d.fixes[0]
+                .edits
+                .iter()
+                .map(|e| e.replacement.to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    assert!(added[0].contains("<strong:1>"), "{added:?}");
+    assert!(added[1].contains("<strong:2>"), "{added:?}");
 }
