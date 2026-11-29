@@ -127,8 +127,22 @@ pub(crate) struct Summary {
 
 impl Library {
     /// Reads a bibliography file by its extension: `.bib` is BibTeX,
-    /// `.json` CSL-JSON.
+    /// `.json` CSL-JSON. A leading UTF-8 byte order mark is not part of
+    /// the data; the ranges of errors count it, as bytes in the file.
     pub(crate) fn parse(path: &str, bytes: &[u8]) -> Result<Self, LibraryError> {
+        const BOM: &[u8] = b"\xEF\xBB\xBF";
+        let (bytes, start) = match bytes.strip_prefix(BOM) {
+            Some(rest) => (rest, BOM.len()),
+            None => (bytes, 0),
+        };
+        Self::parse_text(path, bytes).map_err(|mut err| {
+            err.range = err.range.map(|r| r.start + start..r.end + start);
+            err
+        })
+    }
+
+    /// Reads a bibliography file's bytes after any byte order mark.
+    fn parse_text(path: &str, bytes: &[u8]) -> Result<Self, LibraryError> {
         let ext = path
             .rsplit_once('.')
             .map(|(_, ext)| ext.to_ascii_lowercase());
