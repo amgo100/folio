@@ -6,14 +6,15 @@ platform, each with its signature, and the channel's `channel.toml`, which
 `folio toolchain install` reads (SPEC §14.3). Nothing goes to crates.io or
 npm (SPEC §16.1).
 
-Who does what (decisions D-75-3 and D-75-4):
+Who does what (decisions D-75-3, D-75-4 and D-75-5):
 
 - The **release key**'s private half lives only on the maintainer's Mac. The
   maintainer signs every release by hand; nobody else signs, and no cloud
   session, agent or CI ever sees the key.
 - The **Linux and Windows** binaries are built in a Claude Code cloud
-  session, the **macOS** binary on the maintainer's Mac. There is no hosted
-  CI and no Windows or macOS code signing.
+  session. Release 0.1 has no macOS binary (D-75-5); see
+  [Adding macOS back](#adding-macos-back). There is no hosted CI and no
+  Windows code signing.
 
 The tools are in `scripts/release/`, thin wrappers around `folio-release`
 (`crates/folio-release`), which builds from the checkout:
@@ -22,7 +23,7 @@ The tools are in `scripts/release/`, thin wrappers around `folio-release`
 | --- | --- |
 | `keygen.sh <key-file>` | Makes the release key. Writes the private half to a new file, which must be outside every repository and is never overwritten, and prints the public half as a `RELEASE_KEYS` entry. |
 | `build-linux-windows.sh <version>` | Builds `folio-x86_64-linux` and `folio-x86_64-windows.exe` (Linux only). |
-| `build-macos.sh <version>` | Builds `folio-aarch64-macos` (macOS only). |
+| `build-macos.sh <version>` | Builds `folio-aarch64-macos` (macOS only). Not used for 0.1. |
 | `channel.sh <previous \| --first> <security-fixes-from> <out>` | Writes the next `channel.toml`, with a serial one above the last published one. |
 | `sign.sh <key-file> <version> <dir>` | Writes the `.sig` of `channel.toml` and of each binary in a release directory, checks them, and writes `SHA256SUMS`. |
 | `tool.sh <command>` | Runs `folio-release` itself: `public-key`, `verify`, `hash`, `asset-name`, `licences`. |
@@ -102,22 +103,13 @@ scripts/release/tool.sh hash ~/folio-release-0.1.0/folio-x86_64-*
 
 The hashes must match the ones the build printed.
 
-### 3. Build macOS (Mac)
-
-On the Mac, in a clean checkout of the release commit, with Rust from
-rustup:
-
-```bash
-rustup target add aarch64-apple-darwin
-scripts/release/build-macos.sh 0.1.0 ~/folio-release-0.1.0
-```
-
-### 4. Write `channel.toml` (Mac)
+### 3. Write `channel.toml` (Mac)
 
 `channel.sh` downloads the `channel.toml` that the channel publishes, and
 writes nothing when it cannot. It refuses `--first` when the channel has a
-`channel.toml` or the checkout is a version after 0.1.0, and a previous
-file older than the published one. For the first release:
+`channel.toml` or the checkout is a version after 0.1.0, and refuses a
+previous file older than the published one, or any previous file when the
+latest release has no `channel.toml`. For the first release:
 
 ```bash
 scripts/release/channel.sh --first 0.1.0 ~/folio-release-0.1.0/channel.toml
@@ -134,12 +126,12 @@ scripts/release/channel.sh /tmp/previous-channel.toml 0.1.0 \
     ~/folio-release-0.2.0/channel.toml
 ```
 
-### 5. Sign (Mac)
+### 4. Sign (Mac)
 
 ```bash
 scripts/release/sign.sh ~/.folio-release/release.key 0.1.0 ~/folio-release-0.1.0
 (cd ~/folio-release-0.1.0 && "$OLDPWD/scripts/release/tool.sh" verify --version 0.1.0 \
-    channel.toml folio-x86_64-linux folio-x86_64-windows.exe folio-aarch64-macos)
+    channel.toml folio-x86_64-linux folio-x86_64-windows.exe)
 ```
 
 `sign.sh` refuses a version other than the checkout's, so sign from the
@@ -148,7 +140,7 @@ checkout's `RELEASE_KEYS` does not hold, since such a release would not
 install; and never overwrites a `.sig`. `verify` checks the signatures against
 `RELEASE_KEYS`.
 
-### 6. Tag and publish (Mac)
+### 5. Tag and publish (Mac)
 
 1. Tag the release commit and push the tag:
 
@@ -159,7 +151,7 @@ install; and never overwrites a `.sig`. `verify` checks the signatures against
 
 2. On GitHub, create a release from the tag `v0.1.0`, titled
    "Folio 0.1.0", with the version's section of `CHANGELOG.md` as its notes.
-   Upload every file of the release directory: the three binaries and
+   Upload every file of the release directory: the two binaries and
    their `.sig` files, `channel.toml` and `channel.toml.sig`,
    `SHA256SUMS`, `LICENSE`, `NOTICE` and the `THIRD-PARTY-LICENCES-*.txt`
    files.
@@ -167,22 +159,37 @@ install; and never overwrites a `.sig`. `verify` checks the signatures against
    `folio toolchain install` reads `channel.toml` from
    `releases/latest/download/`, which skips both.
 
-### 7. Check the release
+### 6. Check the release
 
-With a `folio` built from the release commit (or the downloaded binary for
-your platform), install the release into a fresh cache:
+With a `folio` built from the release commit (on the Mac, built from
+source as `README.md` says; on Linux or Windows, the downloaded binary
+will do), install the release into a fresh cache:
 
 ```bash
 FOLIO_CACHE_DIR=$(mktemp -d) folio toolchain install 0.1.0
 ```
 
-It must report the version installed. Then add a new `## Unreleased`
+It must report the version installed. On the Mac it cannot install 0.1.0,
+which has no macOS binary, so run this check on Linux or Windows. Then add a new `## Unreleased`
 section to `CHANGELOG.md` and delete `target/release-dist`.
+
+## Adding macOS back
+
+Release 0.1 ships no macOS binary (decision D-75-5). To add one in a later
+release, the tools need no change: `build-macos.sh` builds
+`folio-aarch64-macos` on the Mac (with `rustup target add
+aarch64-apple-darwin`) into the release directory, and `sign.sh` signs
+every `folio-*` binary it finds there. Put the step back between building
+Linux and Windows and writing `channel.toml`, add the file to the `verify`
+example and to the release's upload list, and add macOS to the install
+sections of `README.md`, `CHANGELOG.md` and `docs/guide/getting-started.md`.
+Until #316 is done, macOS output is not verified byte-identical, which the
+changelog says.
 
 ## Changing what the channel says between releases
 
 To raise `security-fixes-from` without a release, write a new
-`channel.toml` from the published one (step 4), sign it alone with
+`channel.toml` from the published one (step 3), sign it alone with
 `scripts/release/tool.sh sign --key ~/.folio-release/release.key --version
 <latest version> channel.toml`, and replace `channel.toml` and its `.sig` in
 the latest release.
