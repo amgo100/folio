@@ -540,7 +540,8 @@ fn element_reading(element: &Element, number: &folio_math::NumberFormat, out: &m
     if element.kind == ElementKind::Note {
         return;
     }
-    let builtin = |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+    let builtin =
+        |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
     // An element that Select replaced by a placeholder has lost what it
     // stands for, and reads as its content, as other elements do.
     let has_content = element
