@@ -223,7 +223,7 @@ allow = ["the equations of uniformly accelerated motion"]
 The phrases are compared by their letters and digits alone, without case,
 spaces or punctuation.
 
-In 0.1, a leak is reported at the first piece of the hidden element, which
+At present a leak is reported at the first piece of the hidden element, which
 may be a line or two before the words it quotes; here the words are in the
 `#markscheme-note` on the next line. The 30-letter search can also run a
 letter or two past an allowed phrase into the text around it, so give the

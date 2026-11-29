@@ -15,47 +15,38 @@ with the answers and mark codes. The project these commands make is in
 
 ## Install Folio
 
-Folio 0.1 is one program, `folio`. Download the file for your system
-from the [releases page](https://github.com/amgo100/folio/releases):
+Folio is one program, `folio`. There is no download yet: releases are
+paused for now, so you build the program from its source. It takes a few
+minutes, once. Folio is developed and tested on Linux; building it on
+macOS and Windows should work but is not yet checked.
 
-| System | File |
+First install what the build needs:
+
+| System | What to install |
 | --- | --- |
-| Linux on x86-64 | `folio-x86_64-linux` |
-| Windows on x86-64 | `folio-x86_64-windows.exe` |
+| Every system | Rust 1.95 or newer, with [rustup](https://rustup.rs), and Git |
+| macOS | The Xcode command-line tools: `xcode-select --install` |
+| Windows | Microsoft's C++ build tools, which the rustup installer offers to install |
 
-There is no file for macOS in Folio 0.1. On a Mac,
-[build Folio from source](../../README.md#build-from-source), or wait for
-a later release.
+Then get the source, a checkout of the repository, and build it:
 
-The Linux file runs on Ubuntu 24.04, Debian 13, Fedora 40 or later
-(it needs glibc 2.39 or newer). On an older Linux,
-[build Folio from source](../../README.md#build-from-source).
+```sh
+git clone https://github.com/amgo100/folio.git
+cd folio
+cargo build --release --locked --bin folio
+```
 
-The file is the program itself, with nothing to unpack. Rename it to
-`folio` (`folio.exe` on Windows) and put it in a folder on your `PATH`.
-Check that it runs:
+The program is `target/release/folio` (`target\release\folio.exe` on
+Windows). Put it in a folder on your `PATH`, and check that it runs:
 
 ```sh
 folio --version
 ```
 
-Each system needs one step before the program first runs:
+The [README](../../README.md#install) has the same steps.
 
-- **Windows** may warn that the file came from the internet, as the
-  program is not signed by Microsoft. Unblock it once, in PowerShell, in
-  the folder that holds `folio.exe`:
-
-  ```powershell
-  Unblock-File .\folio.exe
-  ```
-
-  If Windows shows "Windows protected your PC" instead, choose
-  **More info** and then **Run anyway**.
-
-- **Linux** needs the file marked as a program, in the folder that holds
-  `folio`: `chmod +x folio`.
-
-Folio needs no network and no other software. Its fonts are built in.
+Folio needs no network once it is built, and no other software. Its fonts
+are built in.
 
 ## Make a project
 
@@ -76,7 +67,7 @@ declares two variants:
 [project]
 entry = "main.fol"
 edition = "2027"
-compiler = "0.1.0"
+compiler = "0.0.0"
 lang = "en-GB"
 styles = ["styles/exam.fsty"]
 

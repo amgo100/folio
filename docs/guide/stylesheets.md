@@ -89,7 +89,7 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 - An element of a component can be named with its namespace: `exam.question`. A plain `question` works too while no other component uses that name.
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
-- `:step(..)` is accepted for slides, which 0.1 does not build.
+- `:step(..)` is accepted for slides, which Folio does not build at present.
 
 The element names (`doc`, `title`, `heading`, `paragraph`, `list`, `list-item`, `enum`, `enum-item`, `terms`, `terms-item`, `term`, `figure`, `caption`, `grid`, `cell`, `strong`, `emph`, `raw`, `footnote`, `math`, `image` and more) are those of the [markup guide](markup.md).
 
@@ -127,7 +127,7 @@ error: unknown property `colour`
 
 - Lengths must lie within ±1,000,000pt and numbers must be finite. Nothing on a real page comes near that limit.
 - Some properties check more than the kind of value. These are errors too: a `font-size` that is not positive, a negative `leading`, `widows` or `orphans`, a `font-weight` outside 1 to 1000, more than four `padding` lengths, and a border with more than one width, style or colour, a negative width, or a style other than `solid`, `dashed`, `dotted`, `none` and `hidden`.
-- A property that Folio 0.1 accepts but does not lay out yet, such as `header`, `placement: top` or `stroke`, gives a warning that the declaration has no effect. The [property reference](properties.md) marks each one.
+- A property that Folio accepts but does not lay out yet, such as `header`, `placement: top` or `stroke`, gives a warning that the declaration has no effect. The [property reference](properties.md) marks each one.
 
 ## Tokens
 
@@ -204,11 +204,11 @@ page {
 ```
 
 - `page-size` takes `A3`, `A4`, `A5`, `letter`, `legal`, or a width and a height: `page-size: 210mm 297mm;`. Each side is kept between 3pt and 14,400pt, PDF's limits, with a warning.
-- `margin-inner` is the left margin and `margin-outer` the right margin of every page. Pages are one-sided in 0.1.
+- `margin-inner` is the left margin and `margin-outer` the right margin of every page. Pages are one-sided at present.
 - `counter-reset: footnote;` in `page` numbers footnotes from 1 on every page. Without it they are numbered through the document.
 - To start an element on a new page, give it `break-before: page` (or `odd-page`, `even-page`) in a rule.
 
-What 0.1 does not do yet, each with a warning:
+What Folio does not do yet, each with a warning:
 
 - `header`, `footer`, `content`, `margin-column` and `baseline-grid`.
 - `page:first`, `page:left`, `page:nth(2)` and other pages chosen by position.
@@ -264,7 +264,7 @@ A block inside any stylesheet can apply to some variants or targets only:
 - Both take a comma-separated list: `@variant markscheme, teacher { .. }`.
 - Their rules rank as the variant or target overlay, above the project's plain rules.
 - A variant's stylesheets also rank as the variant overlay, so their tokens win over the project's.
-- `@target docx` and `@target pptx` blocks are checked but have no output yet: 0.1 writes PDF only.
+- `@target docx` and `@target pptx` blocks are checked but have no output yet: at present Folio writes PDF only.
 
 [`examples/stylesheets/variants`](examples/stylesheets/variants/) builds a paper and a mark scheme from one source with both kinds of scoping.
 
@@ -335,7 +335,7 @@ allow-overrides-sheet = true              # the default
 | `strict-paths` | Content files that are strict, as patterns: `*` within a folder, `**` across folders, `?` and `[...]`. A pattern that names a folder names what is in it. An error unless `mode = "strict"` | Every file is strict |
 | `overrides-sheet` | The stylesheet that holds id rules for single elements | No overrides sheet |
 | `allow-overrides-sheet` | Whether the overrides sheet may hold id rules in strict mode | `true` |
-| `allow-local-packages` | Accepted, but has no effect in 0.1: it warns "`allow-local-packages` is not implemented yet, so it has no effect" | `false` |
+| `allow-local-packages` | Accepted, but has no effect at present: it warns "`allow-local-packages` is not implemented yet, so it has no effect" | `false` |
 
 In a strict file, these are errors with the code `strict-mode`:
 
