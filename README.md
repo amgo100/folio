@@ -6,7 +6,7 @@ Its primary use is teaching material: exams with mark schemes, notes and handout
 
 ## Status
 
-Release 0.1 is being prepared: an exam and its mark scheme, from one source, to PDF. M0 "Skeleton" and M1 "Math, preview, diagnostics" are done, and M2 "Structure and variants" is nearly done. Folio builds tagged PDF with math, quantities and units, references and footnotes, tables, citations, and exams with their mark schemes as variants of one source; it previews documents in the browser as they are edited, and reports diagnostics on the command line and through a language server. DOCX, PPTX and live presentations are not written yet. [CHANGELOG.md](CHANGELOG.md) lists what each release brings and its known limitations. The full design is in [docs/SPEC.md](docs/SPEC.md); implementation follows the roadmap in §15.
+Release 0.1 is being prepared: an exam and its mark scheme, from one source, to PDF. M0 "Skeleton" and M1 "Math, preview, diagnostics" are done, and M2 "Structure and variants" is nearly done. Folio builds tagged PDF with math, quantities and units, references and footnotes, tables, citations, and exams with their mark schemes as variants of one source; it previews documents in the browser as they are edited, and reports diagnostics on the command line and through a language server. DOCX, PPTX and live presentations are not written yet. The [user guide](docs/guide/README.md) shows how to write documents with Folio, from installing it to exams with mark schemes. [CHANGELOG.md](CHANGELOG.md) lists what each release brings and its known limitations. The full design is in [docs/SPEC.md](docs/SPEC.md); implementation follows the roadmap in §15.
 
 "Folio" is a working name: releases are published only as GitHub releases of this repository until the project is renamed (SPEC §16.1).
 
@@ -23,6 +23,8 @@ The binaries are not code-signed for Windows or macOS, so the system warns the f
 A project pins the compiler version that builds it; `folio toolchain install` installs a pinned version, checking its signature with the Folio release key. To build from source instead, install Rust and run `cargo build --release --locked --bin folio`. [docs/release.md](docs/release.md) describes how releases are made.
 
 ## Usage
+
+The [user guide](docs/guide/README.md) explains the commands below step by step, starting with [Getting started](docs/guide/getting-started.md).
 
 A project is a directory with a `folio.toml` manifest; `tests/corpus` holds examples. Build the `folio` binary from this repository and run it in a project directory, or point it at one with `--root`:
 

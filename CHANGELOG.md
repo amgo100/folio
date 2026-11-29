@@ -7,6 +7,8 @@ with it. The design is in [docs/SPEC.md](docs/SPEC.md); the roadmap in its
 ## 0.1.0 (unreleased)
 
 The first release: an exam and its mark scheme, from one source, to PDF.
+The [user guide](docs/guide/README.md) shows how to install Folio and
+write with it, starting with [Getting started](docs/guide/getting-started.md).
 
 "Folio" is a working name. This release is published only as a GitHub
 release of this repository, with nothing on crates.io or npm, and the
