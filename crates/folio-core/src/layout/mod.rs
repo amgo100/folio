@@ -87,9 +87,8 @@ mod paragraph;
 mod set;
 
 use std::collections::{HashMap, HashSet};
-use std::hash::BuildHasherDefault;
 use std::ops::Range;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ecow::{EcoVec, eco_format};
@@ -101,8 +100,7 @@ pub use self::flow::{KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Rules, Sides};
 use self::math::maths;
-pub use self::math::{Display, LaidMath, MATH_FONT, Maths, Number};
-pub(crate) use self::math::{math_face, math_settings};
+pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::page::{
     FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
     SizeBlock, SizeObject, SpaceHeight, pages, pages_through, paginate,
@@ -116,11 +114,16 @@ pub use self::paragraph::{
 /// hooks' types are all in this module.
 pub use crate::text::TextObject;
 
+pub use crate::fonts::MATH_FONT;
+
+pub(crate) use self::flow::Fx;
+pub(crate) use crate::style::builtin;
+
 use crate::db::{Build, Db, Project};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, fonts};
 use crate::pipeline::step_styled;
-use crate::style::{ComputedStyle, PropId, Properties};
+use crate::style::{ComputedStyle, Properties};
 use crate::text::{Text, TextBlock, TextFlow, TextParagraph, TextSource, text};
 
 /// How long total fit may take for a paragraph on the editor's typing path
@@ -504,34 +507,6 @@ fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle 
 
 use self::master::length;
 
-/// The id of a built-in property, as [`Properties::builtin`] finds it, from
-/// a table made once. Every registry registers the built-in properties
-/// first and in one order, so their ids are the same in all of them; an id
-/// whose property in `props` has another name is looked up in `props`
-/// instead. Layout, the text stage and font
-/// selection look built-in properties up by name for every block, paragraph
-/// and segment, some 500,000 times per edit of the reference document, and
-/// a hash of the name costs less than the registry's search (#409).
-pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
-    type Ids = HashMap<String, PropId, BuildHasherDefault<flow::Fx>>;
-    static IDS: LazyLock<Ids> = LazyLock::new(|| {
-        Properties::new(None, std::iter::empty())
-            .iter()
-            .map(|(id, property)| (property.name.to_string(), id))
-            .collect()
-    });
-    // Every registry holds every built-in property, so `id` is in range.
-    match IDS.get(name) {
-        Some(&id) if is_named(props.get(id), name) => id,
-        _ => props.builtin(name),
-    }
-}
-
-/// Whether a property is the built-in one of a name.
-fn is_named(property: &crate::style::Property, name: &str) -> bool {
-    property.name.namespace.is_none() && property.name.name.as_str() == name
-}
-
 /// The codes of the layout diagnostics (SPEC §7.9,
 /// `docs/diagnostics-json.md`).
 pub mod codes {
@@ -721,24 +696,4 @@ fn narrow(
     let bytes = crate::span_map::text_range(file, source.span, source.within(part))?;
     let sub = SubRange::new(bytes.start - node.start, bytes.end - node.start)?;
     Some(DiagSpan::from_span(source.span, Some(sub)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The table of [`builtin`] holds for a registry with more than the
-    /// built-in properties: those come after them.
-    #[test]
-    fn builtin_ids_are_the_same_in_every_registry() {
-        let names = ["docx-custom", "pptx-custom"].map(|n| Name::new(n).expect("a name"));
-        let props = Properties::new(None, names);
-        let plain = Properties::new(None, std::iter::empty());
-        assert!(props.iter().count() > plain.iter().count());
-        for (id, property) in plain.iter() {
-            let name = property.name.name.as_str();
-            assert_eq!(builtin(&props, name), id, "{name}");
-            assert_eq!(props.builtin(name), id, "{name}");
-        }
-    }
 }

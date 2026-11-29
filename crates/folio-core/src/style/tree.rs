@@ -19,6 +19,7 @@ use folio_syntax::{Span, SyntaxNode};
 use folio_text::Lang;
 
 use super::computed::{ComputedStyle, Styler};
+use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
 use super::rules::{Cascade, Compiler, Decl, DeclValue, Origin, Rule, StepRule, cascade};
@@ -28,7 +29,6 @@ use super::value::{Declared, Values, check_property};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
-use crate::layout::{parse_tracks, place};
 use crate::locate::StyledChildren;
 use crate::model::document;
 use crate::project::ProjectPath;
