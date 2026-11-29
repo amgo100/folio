@@ -620,3 +620,52 @@ fn a_variant_overlay_changes_the_token_a_styled_span_reads() {
         }
     }
 }
+
+/// The source text the first error of the exam build whose message starts
+/// with `prefix` points at.
+#[track_caller]
+fn error_text(world: &World, main: &str, prefix: &str) -> String {
+    let compiled = folio::compile(world, Target::Pdf, Some(&name("exam"))).unwrap();
+    let error = compiled
+        .diagnostics
+        .iter()
+        .find(|d| d.severity.name() == "error" && d.message.starts_with(prefix))
+        .unwrap_or_else(|| panic!("no `{prefix}` error: {:?}", compiled.diagnostics));
+    let location = locate(world, error.span).unwrap();
+    assert_eq!(location.path, "main.fol");
+    main[location.bytes].to_string()
+}
+
+#[test]
+fn styled_field_errors_point_at_the_field() {
+    // An unknown property and a wrong value are errors at the field of
+    // `styled` or the entry of `override` (#372), not at the element.
+    for (main, prefix, at) in [
+        (
+            "Read #styled(font-weight: 700, colr: \"red\")[this].\n",
+            "unknown property `colr`",
+            "colr",
+        ),
+        (
+            "Read #styled(font-weight: 700, font-size: \"big\")[this].\n",
+            "wrong value for `font-size`",
+            "\"big\"",
+        ),
+        (
+            "Read #figure(width: 50%, override: (space-after: 1pt, colr: \"red\"))[].\n",
+            "unknown property `colr`",
+            "colr",
+        ),
+        (
+            "Read #figure(width: 50%, override: (space-after: 1pt, font-size: \"big\"))[].\n",
+            "wrong value for `font-size`",
+            "\"big\"",
+        ),
+    ] {
+        let text = error_text(&world(main, &[]), main, prefix);
+        assert!(text.contains(at), "{main:?}: {text:?}");
+        for other in ["font-weight", "space-after", "width", "[this]", "[]"] {
+            assert!(!text.contains(other), "{main:?}: {text:?}");
+        }
+    }
+}
