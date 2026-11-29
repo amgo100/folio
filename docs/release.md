@@ -81,7 +81,7 @@ key in a later release.
 In a cloud session on the release commit:
 
 ```bash
-apt-get install -y mingw-w64
+apt-get update && apt-get install -y mingw-w64
 rustup target add x86_64-pc-windows-gnu
 scripts/release/build-linux-windows.sh 0.1.0
 ```

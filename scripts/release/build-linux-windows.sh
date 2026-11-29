@@ -2,7 +2,7 @@
 # Builds the Linux (x86-64) and Windows (x86-64) binaries of a release, in a
 # cloud session (docs/release.md). Windows is cross-compiled, which needs the
 # MinGW-w64 linker and the Rust target:
-#   apt-get install -y mingw-w64
+#   apt-get update && apt-get install -y mingw-w64
 #   rustup target add x86_64-pc-windows-gnu
 # Prints the SHA-256 of each binary.
 # Usage: scripts/release/build-linux-windows.sh [--allow-dirty] <version> [out-dir]
@@ -19,7 +19,7 @@ if [ "$(uname -s)" != Linux ]; then
     exit 1
 fi
 if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-    echo "the MinGW-w64 linker is missing: apt-get install -y mingw-w64" >&2
+    echo "the MinGW-w64 linker is missing: apt-get update && apt-get install -y mingw-w64" >&2
     exit 1
 fi
 exec "$root/scripts/release/build.sh" $dirty "$version" "$out" \
