@@ -33,6 +33,34 @@ A schedule is up to the machine that runs it, for example a `cron` entry
 that runs `scripts/fuzz.sh 600` and `scripts/bench.sh --wall` and mails
 failures.
 
+### Timing tests under load
+
+A few tests time what they check on the wall clock: `cargo test -p folio
+--test cancellation` (an edit stops a long query within milliseconds) and
+the save tests of `cargo test -p folio-preview --test preview` (a file saved
+in place is held until its writer closes it). They must pass when the
+machine is loaded, as when several workers share it during
+`scripts/check.sh`. The cancellation test lands each edit in a stage's own
+work, in a world brought through the stages before it, and gives each stage
+several attempts, one of which must stop in time, so that a thread the
+scheduler leaves waiting does not fail it. After changing one of them, or
+what it times, run it 20 times in a row with every core kept busy:
+
+```bash
+cargo test -p folio --test cancellation --no-run
+for i in $(seq $((2 * $(nproc)))); do yes > /dev/null & done
+for i in $(seq 20); do
+  cargo test -p folio --test cancellation || break
+  cargo test -p folio-preview --test preview saves_ || break
+done
+kill $(jobs -p)
+```
+
+`stress --cpu $((2 * $(nproc)))` or `stress-ng` gives the same load where
+installed. The release build of the cancellation test (`cargo test --release
+-p folio --test cancellation`) holds every compilation stage to 10 ms; that
+bound is for a quiet machine.
+
 ## Golden files
 
 Expected output lives in files and is compared exactly, except page
