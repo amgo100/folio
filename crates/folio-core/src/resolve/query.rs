@@ -325,10 +325,14 @@ impl Pieces {
         if builtin(child, "math")
             && let Some(Value::Math(formula)) = child.field("tree")
         {
-            self.pieces.push(TitlePiece::Formula {
-                math: child.clone(),
-                reading: collapse(&formula.reading(&reader.number)),
-            });
+            // An empty formula shows nothing.
+            let reading = collapse(&formula.reading(&reader.number));
+            if !reading.is_empty() {
+                self.pieces.push(TitlePiece::Formula {
+                    math: child.clone(),
+                    reading,
+                });
+            }
         } else if builtin(child, "raw")
             && let Some(Value::Str(text)) = child.field("text")
         {
@@ -413,18 +417,19 @@ fn length(piece: &TitlePiece) -> usize {
 
 /// A title cut to at most `max` characters before an ellipsis (D-572-1),
 /// a formula counting as its reading: at the last space at or before the
-/// cut, or before the formula the cut falls in, or at the cut where
-/// nothing before it in the title gives a place, without the spaces,
-/// commas, semicolons and colons before it, and with `…` after it. A
-/// title no longer than `max` is shown whole; a formula that starts it
-/// and is longer than `max` is shown whole before the ellipsis.
+/// cut, or at the cut where no space comes before it, without the
+/// spaces, commas, semicolons and colons before it, and with `…` after
+/// it. A cut never falls inside a formula: where the cut falls in one
+/// with no space before it, the title stops before it, or shows it whole
+/// when it starts the title. A title no longer than `max` is shown whole.
 pub(super) fn cut(pieces: Vec<TitlePiece>, max: usize) -> Vec<TitlePiece> {
     if pieces.iter().map(length).sum::<usize>() <= max {
         return pieces;
     }
     let mut used = 0;
     let mut out: Vec<TitlePiece> = Vec::new();
-    for piece in pieces {
+    let last = pieces.len() - 1;
+    for (i, piece) in pieces.into_iter().enumerate() {
         let n = length(&piece);
         if used + n <= max {
             used += n;
@@ -438,20 +443,21 @@ pub(super) fn cut(pieces: Vec<TitlePiece>, max: usize) -> Vec<TitlePiece> {
                     .nth(max - used)
                     .expect("the text is longer than what is left");
                 let head = &text[..end];
-                let at = if next == ' ' {
-                    end
-                } else {
-                    match head.rfind(' ') {
-                        Some(at) if at > 0 || !out.is_empty() => at,
-                        None if !out.is_empty() => 0,
-                        _ => end,
-                    }
-                };
-                out.push(TitlePiece::Text(head[..at].into()));
+                if next == ' ' {
+                    out.push(TitlePiece::Text(head.into()));
+                } else if let Some(at) = head.rfind(' ').filter(|&at| at > 0 || !out.is_empty()) {
+                    out.push(TitlePiece::Text(head[..at].into()));
+                } else if !back_to_space(&mut out) {
+                    out.push(TitlePiece::Text(head.into()));
+                }
             }
             formula @ TitlePiece::Formula { .. } => {
-                if out.is_empty() {
+                if !back_to_space(&mut out) && out.is_empty() {
                     out.push(formula);
+                    // A formula that is the whole title loses nothing.
+                    if i == last {
+                        return out;
+                    }
                 }
             }
         }
@@ -466,6 +472,23 @@ pub(super) fn cut(pieces: Vec<TitlePiece>, max: usize) -> Vec<TitlePiece> {
         _ => out.push(TitlePiece::Text("…".into())),
     }
     out
+}
+
+/// Cuts the pieces kept so far at their last space, leaving out what
+/// comes after it; `false`, leaving them as they are, where they hold no
+/// space past their start.
+fn back_to_space(out: &mut Vec<TitlePiece>) -> bool {
+    for i in (0..out.len()).rev() {
+        if let TitlePiece::Text(text) = &out[i]
+            && let Some(at) = text.rfind(' ').filter(|&at| at > 0 || i > 0)
+        {
+            let kept: EcoString = text[..at].into();
+            out.truncate(i);
+            out.push(TitlePiece::Text(kept));
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether an element is the built-in one of a name.

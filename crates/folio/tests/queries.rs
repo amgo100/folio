@@ -612,3 +612,26 @@ fn cuts_and_stops_around_formulas() {
         ]
     );
 }
+
+/// D-572-1: where the cut falls in a word after a formula, or in a
+/// formula, the title goes back to the last space before; an empty
+/// formula shows nothing, so the next paragraph is the title.
+#[test]
+fn cuts_go_back_to_the_last_space_across_formulas() {
+    let words = "word ".repeat(14);
+    let long = "x".repeat(20);
+    let world = world(
+        false,
+        &format!(
+            "#element question() {{ kind: block }}\n#outline(question)\n\n\
+             #question[\n  {words}pre$a$-{long}\n\n  Next.\n]\n\n\
+             #question[\n  {words}pre$a + b + c + d$\n\n  Next.\n]\n\n\
+             #question[\n  $ $\n\n  Real title.\n]\n"
+        ),
+    );
+    let cut = format!("1 |{}…", words.trim_end());
+    assert_eq!(
+        results(&world, "exam"),
+        [vec![cut.clone(), cut, "1 |Real title".to_string()]]
+    );
+}

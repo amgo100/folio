@@ -1773,9 +1773,11 @@ impl Collector<'_> {
 
     /// The entries of an outline or figure list (SPEC §4.5), each a
     /// paragraph in the list's style: its marker, its title and its page.
-    /// A formula in a title is laid out as the element it lists lays it
-    /// out, in the list's style, an object for each of its chunks, and
-    /// belongs to the list, as it is set there.
+    /// A formula in a title is laid out by math layout as inline formulas
+    /// are, an object for each of its chunks, in the list's style (rules
+    /// that select the `math` element where it stands do not reach it),
+    /// and belongs to the list, as it is set there; its objects name the
+    /// formula's source.
     fn entries(&mut self, element: &Element, node: &StyledNode) {
         let Some(crate::resolve::QueryResult::List(entries)) = self
             .resolution
