@@ -1199,3 +1199,62 @@ fn a_template_row_that_starts_a_page_is_its_own_row() {
     let pair = "  Div\n    Table\n      TR\n        TD\n        TD\n      TR\n        TD\n          P\n        TD\n";
     assert_eq!(tree.matches(pair).count(), 30, "{tree}");
 }
+
+/// Footnotes inside an exam question, a list in it, a part and an answer
+/// are `Note` elements where their anchors are, inside the cells of the
+/// templates' grids, never in a row; both variants claim PDF/UA-1 with no
+/// warning. With `FOLIO_PDF_OUT` set, the PDFs go there too, for
+/// `tests/pdf/corpus.py` to check with veraPDF (#566).
+#[test]
+fn footnotes_in_a_question_are_notes_in_its_cells() {
+    let main = "#doc(title: [Waves])
+
+#question[
+  A wave travels.#footnote[Along a string.]
+
+  - It is transverse.#footnote[The string moves across.]
+
+  #part(marks: 1)[Find its speed.#footnote[Use $v = f lambda$.]
+    #answer[$v = 2 \"m/s\"$#footnote[Accept 2.0 m/s.] #mark(\"B1\")]
+  ]
+]
+";
+    let mut world = world_with_wave(main);
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    world.set_manifest(manifest).unwrap();
+    for (variant, notes) in [("exam", 3), ("markscheme", 4)] {
+        let name = Name::new(variant).unwrap();
+        let (pdf, diagnostics) = build_variant(&world, Some(&name));
+        assert!(diagnostics.is_empty(), "{variant}: {diagnostics:#?}");
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"), "{variant}");
+        let tree = structure_tree(&pdf);
+        assert_eq!(tree.matches("Note\n").count(), notes, "{variant}: {tree}");
+        // Every note is in a paragraph, and no row holds anything but
+        // cells.
+        let lines: Vec<&str> = tree.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            let depth = line.len() - line.trim_start().len();
+            let parent = lines[..i]
+                .iter()
+                .rev()
+                .find(|l| l.len() - l.trim_start().len() < depth)
+                .map(|l| l.trim());
+            if line.trim() == "Note" {
+                assert_eq!(parent, Some("P"), "{variant}: {tree}");
+            }
+            if parent == Some("TR") {
+                assert!(matches!(line.trim(), "TD" | "TH"), "{variant}: {tree}");
+            }
+        }
+        if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
+            fs::create_dir_all(&out).unwrap();
+            fs::write(out.join(format!("question-notes-{variant}.pdf")), &pdf).unwrap();
+            fs::write(
+                out.join(format!("question-notes-{variant}.txt")),
+                expected_text(&world, Some(&name)),
+            )
+            .unwrap();
+        }
+    }
+}
