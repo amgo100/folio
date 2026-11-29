@@ -81,6 +81,31 @@ fn notes(pages: &Pages) -> Vec<Vec<usize>> {
         .collect()
 }
 
+/// Checks that the notes `1..=count` are each set once, on the page of
+/// their anchors, which the body marks with the word `Anchork` before
+/// them.
+fn each_once_with_its_anchor(pages: &Pages, count: usize) {
+    let notes = notes(pages);
+    let mut all = notes.concat();
+    all.sort_unstable();
+    assert_eq!(all, (1..=count).collect::<Vec<_>>(), "{notes:?}");
+    for (p, page) in pages.pages.iter().enumerate() {
+        let mut found = Vec::new();
+        runs(&page.fragment, Point::zero(), &mut found);
+        let text: String = found
+            .iter()
+            .map(|(_, t)| t.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        for &n in &notes[p] {
+            assert!(
+                text.contains(&format!("Anchor{n}.")),
+                "note {n} is on page {p} without its anchor: {notes:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_notes_of_a_row_are_in_number_order() {
     // The issue's example: the first cell's note is on its third line, the
@@ -100,7 +125,7 @@ fn the_notes_of_a_row_are_in_number_order() {
 fn the_notes_of_rows_with_many_lines_are_in_number_order() {
     // Rows whose cells hold notes at different lines, several to a cell.
     let mut text =
-        String::from("Intro.#footnote[Nnote1 zero]\n\n#grid(column-tracks: (1fr, 1fr, 1fr))[\n");
+        String::from("Anchor1.#footnote[Nnote1 zero]\n\n#grid(column-tracks: (1fr, 1fr, 1fr))[\n");
     let mut n = 2;
     for row in 0..3 {
         let mut cells = Vec::new();
@@ -108,7 +133,7 @@ fn the_notes_of_rows_with_many_lines_are_in_number_order() {
             let mut content = String::new();
             for k in 0..(1 + (row + cell) % 3) {
                 content.push_str(&prose(4 + 3 * ((row + cell + k) % 4)));
-                content.push_str(&format!(".#footnote[Nnote{n} x] "));
+                content.push_str(&format!(" Anchor{n}.#footnote[Nnote{n} x] "));
                 n += 1;
             }
             cells.push(format!("#cell[{content}]"));
@@ -119,7 +144,8 @@ fn the_notes_of_rows_with_many_lines_are_in_number_order() {
     text.push_str("]\n");
     let pages = pages(&world("", &text));
     let notes = notes(&pages);
-    assert_eq!(notes.concat().len(), n - 1, "{notes:?}");
+    assert!(pages.pages.len() > 2, "{notes:?}");
+    each_once_with_its_anchor(&pages, n - 1);
     // A row taller than what is left of a page is divided by a page break,
     // so each page sets the notes of the lines it holds, in number order.
     for page in &notes {
@@ -137,7 +163,7 @@ fn the_notes_of_a_breakable_row_are_in_number_order() {
         let mut content = String::new();
         for k in 0..12 {
             content.push_str(&prose(6 + 5 * ((cell + k) % 3)));
-            content.push_str(&format!(".#footnote[Nnote{n} x] "));
+            content.push_str(&format!(" Anchor{n}.#footnote[Nnote{n} x] "));
             n += 1;
         }
         cells.push(format!("#cell[{content}]"));
@@ -149,9 +175,25 @@ fn the_notes_of_a_breakable_row_are_in_number_order() {
     let pages = pages(&world("grid { row-breakable: true; }\n", &text));
     let notes = notes(&pages);
     assert!(pages.pages.len() > 1, "{notes:?}");
-    assert_eq!(notes.concat().len(), n - 1, "{notes:?}");
+    each_once_with_its_anchor(&pages, n - 1);
     // On each page, the notes it sets are in number order.
     for page in &notes {
         assert!(page.windows(2).all(|w| w[0] < w[1]), "{notes:?}");
     }
+}
+
+#[test]
+fn a_page_that_ends_before_a_later_part_of_the_row_keeps_its_notes() {
+    // The second cell's note is on its first line, the first cell's on a
+    // line in a later part of the band, past the page's end: the page sets
+    // the second cell's note, the next the first cell's.
+    let first = format!("{} Anchor2.#footnote[Nnote2 x]", prose(260));
+    let second = "Short Anchor3.#footnote[Nnote3 x]".to_string();
+    let text = format!(
+        "Anchor1.#footnote[Nnote1 x]\n\n#grid(column-tracks: (1fr, 1fr))[\n\
+         #cell[{first}] #cell[{second}]\n]\n"
+    );
+    let pages = pages(&world("grid { row-breakable: true; }\n", &text));
+    assert!(pages.pages.len() > 1);
+    each_once_with_its_anchor(&pages, 3);
 }

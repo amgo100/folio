@@ -115,7 +115,11 @@ type BandKey = (usize, Vec<(usize, usize)>, usize, usize);
 #[derive(Debug, Clone, Default)]
 pub(super) struct Placement {
     /// How many leaves of each note it places, in the order of the set's
-    /// runs; the runs past the end place none.
+    /// runs when it was made; the runs past the end place none. The notes
+    /// of a band may be put before notes read earlier
+    /// ([`NoteSet::insert`]), so a placement made at an earlier break fits
+    /// the set once the notes anchored after that break are left out
+    /// ([`NoteSet::keep_before`]).
     pub leaves: Vec<usize>,
     /// How tall the notes are with the separator: zero when none is placed.
     pub height: Abs,
@@ -253,6 +257,18 @@ impl<'a> NoteSet<'a> {
         self.link(at);
         if at + 1 < self.runs.len() {
             self.link(at + 1);
+        }
+    }
+
+    /// Leaves out the notes anchored in leaf `end` of the body's run or
+    /// after it, which belong to the next page, and spaces the rest again.
+    pub(super) fn keep_before(&mut self, end: usize) {
+        let before = self.runs.len();
+        self.runs.retain(|run| run.anchor.is_none_or(|k| k < end));
+        if self.runs.len() != before {
+            for i in 0..self.runs.len() {
+                self.link(i);
+            }
         }
     }
 
