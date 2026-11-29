@@ -80,6 +80,8 @@ enum Outcome {
 struct Stage {
     /// The name the stage is reported by.
     name: &'static str,
+    /// The document it runs on.
+    source: fn() -> String,
     /// The query whose start the edit's delay counts from.
     query: &'static str,
     /// Runs the stages before it in the world.
@@ -94,6 +96,35 @@ struct Stage {
 
 fn compile(world: &World) -> Result<(), Cancelled> {
     folio::compile(world, Target::Pdf, None).map(drop)
+}
+
+/// A script whose evaluation is long: a loop of many steps.
+fn script_loop() -> String {
+    "#let x = 0\n#while x < 400000 { x += 1 }\n".into()
+}
+
+/// A script whose evaluation makes a long string, a copy at a time, each
+/// counting a step but taking time as long as what it copies.
+fn script_string() -> String {
+    "#let t = \"ab\" * 16384\n#let s = \"\"\n#for i in range(32) { s = s + t }\n#s.len()\n".into()
+}
+
+/// A script whose evaluation writes the representation of an array that
+/// holds one array many times, longer than the memory it takes.
+fn script_repr() -> String {
+    "#let a = (1, 2)\n#for i in range(20) { a = (a, a) }\n#repr(a).len()\n".into()
+}
+
+/// A script whose evaluation joins a long array, a loop of the library
+/// that counts no steps.
+fn script_join() -> String {
+    "#range(250000).map(str).join(\",\").len()\n".into()
+}
+
+fn nothing(_: &World) {}
+
+fn run_evaluate(world: &World) -> Result<(), Cancelled> {
+    stopped(folio::evaluate(world, None))
 }
 
 /// A stage function's result, as cancelled or not.
@@ -150,9 +181,43 @@ fn check(world: &World) {
 /// The long queries of a compilation, and the preview's first pages.
 /// Queries start before those they call, so each is warmed through the
 /// ones it calls: `pages` starts before `lines`, and `lines` before `text`.
-const STAGES: [Stage; 6] = [
+const STAGES: [Stage; 10] = [
+    // Evaluation, in loops of the script and of the library (SPEC §4.4).
+    Stage {
+        source: script_loop,
+        name: "a loop",
+        query: "evaluate",
+        warm: nothing,
+        run: run_evaluate,
+        millis: true,
+    },
+    Stage {
+        source: script_string,
+        name: "a long string",
+        query: "evaluate",
+        warm: nothing,
+        run: run_evaluate,
+        millis: false,
+    },
+    Stage {
+        source: script_repr,
+        name: "a long representation",
+        query: "evaluate",
+        warm: nothing,
+        run: run_evaluate,
+        millis: true,
+    },
+    Stage {
+        source: script_join,
+        name: "a long join",
+        query: "evaluate",
+        warm: nothing,
+        run: run_evaluate,
+        millis: true,
+    },
     // Evaluation and styling run inside `text`, before its own work.
     Stage {
+        source: document,
         name: "text",
         query: "text",
         warm: styles,
@@ -160,6 +225,7 @@ const STAGES: [Stage; 6] = [
         millis: true,
     },
     Stage {
+        source: document,
         name: "lines",
         query: "lines",
         warm: text,
@@ -167,6 +233,7 @@ const STAGES: [Stage; 6] = [
         millis: true,
     },
     Stage {
+        source: document,
         name: "pages",
         query: "pages",
         warm: lines,
@@ -174,6 +241,7 @@ const STAGES: [Stage; 6] = [
         millis: true,
     },
     Stage {
+        source: document,
         name: "pdf_check",
         query: "pdf_check",
         warm: pages,
@@ -181,6 +249,7 @@ const STAGES: [Stage; 6] = [
         millis: true,
     },
     Stage {
+        source: document,
         name: "emit",
         query: "emit",
         warm: check,
@@ -192,6 +261,7 @@ const STAGES: [Stage; 6] = [
     // the only one it calls by name, so it is warmed through `text` and
     // its delay counts from the start of `lines`.
     Stage {
+        source: document,
         name: "the first pages",
         query: "lines",
         warm: text,
@@ -200,32 +270,31 @@ const STAGES: [Stage; 6] = [
     },
 ];
 
-/// How long each stage's own work takes in a fresh world brought through
-/// the stages before it, in the order of [`STAGES`].
-fn took(source: &str) -> [Duration; 6] {
+/// How long a stage's own work takes in a fresh world brought through the
+/// stages before it.
+fn took(stage: &Stage) -> Duration {
     let mut world = World::new(MANIFEST).unwrap();
-    world.set_source("main.fol", source).unwrap();
-    let time = |f: fn(&World)| {
-        let start = Instant::now();
-        f(&world);
-        start.elapsed()
-    };
-    styles(&world);
-    let text = time(text);
-    let lines = time(lines);
-    let pages = time(pages);
-    let check = time(check);
-    let emit = time(|world| {
-        let compiled = folio::compile(world, Target::Pdf, None).unwrap();
-        assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
-    });
-    [text, lines, pages, check, emit, lines + pages]
+    world.set_source("main.fol", &(stage.source)()).unwrap();
+    (stage.warm)(&world);
+    let start = Instant::now();
+    (stage.run)(&world).unwrap();
+    let took = start.elapsed();
+    // A document that fails would end its stage early, every edit then
+    // coming too late.
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        !compiled.has_errors(),
+        "{}: {:?}",
+        stage.name,
+        compiled.diagnostics
+    );
+    took
 }
 
 /// Starts `stage` on a fresh world of `source` brought through the stages
 /// before it, on another thread; once its query has run for `delay`,
 /// edits the world and returns what became of the edit.
-fn wait(source: &str, stage: &Stage, delay: Duration) -> Outcome {
+fn wait(stage: &Stage, delay: Duration) -> Outcome {
     let (started_tx, started_rx) = mpsc::channel();
     let started_tx = Mutex::new(started_tx);
     // Armed once the world has been brought up to the stage.
@@ -243,7 +312,7 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> Outcome {
         })
         .build(MANIFEST, None)
         .unwrap();
-    world.set_source("main.fol", source).unwrap();
+    world.set_source("main.fol", &(stage.source)()).unwrap();
     (stage.warm)(&world);
     armed.store(true, Ordering::SeqCst);
 
@@ -287,8 +356,8 @@ fn wait(source: &str, stage: &Stage, delay: Duration) -> Outcome {
 /// stage is over is made again sooner ([`MISSES`]).
 #[test]
 fn an_edit_stops_a_long_query_within_milliseconds() {
-    let source = document();
-    for (stage, took) in STAGES.iter().zip(took(&source)) {
+    for stage in &STAGES {
+        let took = took(stage);
         // A floor, so that a short query is not held to a bound shorter
         // than a scheduler's time slice.
         let mut bound = (took / 4).max(Duration::from_millis(50));
@@ -299,7 +368,7 @@ fn an_edit_stops_a_long_query_within_milliseconds() {
         let mut delay = took / 2;
         let mut misses = 0;
         while waits.len() < ATTEMPTS {
-            let outcome = wait(&source, stage, delay);
+            let outcome = wait(stage, delay);
             eprintln!(
                 "{}: took {took:?}, an edit after {delay:?}: {outcome:?}",
                 stage.name
