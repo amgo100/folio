@@ -163,11 +163,12 @@ a question and numbered, labelled equations in the data section (one of
 them `$:tex …$`); quantities, units and numbers (`#qty`, with an
 uncertainty and an angle) and a semantic vector; references to equations,
 figures and questions, and page references to a later and an earlier
-page; footnotes outside the questions; a bulleted list with a marker; a
-table (`#grid`) inside a question; and two numbered figures inside
-questions: a force diagram with arrowheads as SVG (`assets/sledge.svg`,
-its letters drawn as strokes, since Folio does not set text in SVG yet)
-and an oscilloscope trace as PNG (`assets/trace.png`, generated: a sine of
+page; footnotes outside the questions and in a question, a part and an
+answer; a bulleted list with a marker; a table (`#grid`) inside a
+question; and two numbered figures inside questions: a force diagram
+with arrowheads as SVG (`assets/sledge.svg`, its letters drawn as
+strokes, as it was made before Folio set the text of SVG images in the
+project's fonts) and an oscilloscope trace as PNG (`assets/trace.png`, generated: a sine of
 period 4 and amplitude 2.5 divisions on a 10 × 8 grid).
 
 It is checked as every corpus document is (layout dumps and page images,
