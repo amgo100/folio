@@ -343,3 +343,46 @@ fn unbreakable_ruled_lines_in_an_unbreakable_block_warn_once() {
         .count();
     assert_eq!(broken, 1, "{diags:?}");
 }
+
+/// A full-page box with a border and padding, alone or inside a block with
+/// its own, fits the body: its content box is clamped to what the body
+/// leaves inside the padding and borders of the block and of the blocks
+/// around it (#577).
+#[test]
+fn a_full_page_box_with_padding_and_a_border_fits_the_body() {
+    let cases = [
+        (
+            "figure.w { min-height: 250mm; border: 1pt solid #000000; padding: 6pt; }\n",
+            "#figure(class: \"w\")[]\n",
+        ),
+        (
+            "figure.w { display: answer-space; answer-height: 250mm; \
+             border: 1pt solid #000000; padding: 6pt; }\n",
+            "#figure(class: \"w\")[Answer.]\n",
+        ),
+        (
+            "figure.w { min-height: 250mm; border: 1pt solid #000000; padding: 6pt; }\n\
+             figure.o { border: 2pt solid #000000; padding: 5pt; }\n",
+            "#figure(class: \"o\")[#figure(class: \"w\")[]]\n",
+        ),
+        (
+            "figure.w { display: answer-space; answer-height: 250mm; \
+             border: 1pt solid #000000; padding: 6pt; }\n\
+             figure.o { border: 2pt solid #000000; padding: 5pt; }\n",
+            "#figure(class: \"o\")[#figure(class: \"w\")[Answer.]]\n",
+        ),
+    ];
+    for (style, text) in cases {
+        let world = world(style, &format!("Before.\n\n{text}\nAfter.\n"));
+        let diags = diagnostics(&world);
+        assert!(
+            diags
+                .iter()
+                .all(|d| d.code.as_deref() != Some("page-overflow")),
+            "{style}: {diags:?}"
+        );
+        // The box fills a page of its own, between the text before it
+        // and after it.
+        assert_eq!(pages(&world).pages.len(), 3, "{style}");
+    }
+}

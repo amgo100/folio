@@ -1479,8 +1479,9 @@ struct Builder<'a> {
     /// The width of the page's body, which a footnote's note is as wide
     /// as, also where content is measured in a block of another width.
     body: Abs,
-    /// The height of the body: no `min-height` is taller, so that a block's
-    /// foot always fits on a page.
+    /// The height of the body: no `min-height` is taller than it, less the
+    /// padding and borders around the content box ([`Builder::room`]), so
+    /// that a block's foot always fits on a page.
     height: Abs,
     metrics: FaceMetrics<'a>,
     /// The blocks open, outermost first, with their locations.
@@ -1648,7 +1649,7 @@ impl Builder<'_> {
         if let Some(rules) = &boxed.rules {
             self.rules(block, &boxed, rules);
         }
-        let min_height = boxed.min_height.min(self.height);
+        let min_height = boxed.min_height.min(self.room(None));
         if self.items.len() == before {
             let size = self.sizes.block.and_then(|f| f(block));
             let leaf = match size {
@@ -2004,7 +2005,7 @@ impl Builder<'_> {
                         blanks = blanks_of(&flow);
                     }
                 }
-                sized.min_height.min(self.height) + blanks.height()
+                sized.min_height.min(self.room(Some(&sized))) + blanks.height()
             }
             SpaceKind::Answer if sized.rules.is_some() => {
                 let breakable = matches!(
@@ -2015,8 +2016,9 @@ impl Builder<'_> {
                 );
                 let rules = sized.rules.as_mut().expect("checked");
                 rules.breakable |= breakable;
+                let room = self.room(Some(&sized));
                 let rules = sized.rules.as_ref().expect("checked");
-                (rules.spacing * rules.count as f64).max(sized.min_height.min(self.height))
+                (rules.spacing * rules.count as f64).max(sized.min_height.min(room))
             }
             SpaceKind::Answer => {
                 let value = |name: &str| {
@@ -2047,12 +2049,12 @@ impl Builder<'_> {
                     // ruled lines with `rule-breakable: true`.
                     let spacing =
                         length(&block.style, self.props, "rule-spacing").max(Abs::pt(1.0));
-                    blanks = slices(full, spacing, self.height);
+                    blanks = slices(full, spacing, self.room(Some(&sized)));
                     sized.min_height = Abs::zero();
                     blanks.height()
                 } else {
                     sized.min_height = full;
-                    full.min(self.height)
+                    full.min(self.room(Some(&sized)))
                 }
             }
         };
@@ -2063,6 +2065,20 @@ impl Builder<'_> {
             height,
         });
         (self.shared.block(Arc::new(sized), self.now), Some(blanks))
+    }
+
+    /// The height the content box of a sized block may take (SPEC §6.3):
+    /// the body's height, less the padding and borders of the blocks open
+    /// around it and of `own`, the block itself where it is not yet open,
+    /// so that the block's foot fits on a page with theirs.
+    fn room(&self, own: Option<&BlockBox>) -> Abs {
+        let insets = self
+            .stack
+            .iter()
+            .map(|(b, _)| b.inset())
+            .chain(own.map(BlockBox::inset))
+            .fold(Abs::zero(), |sum, i| sum + i.top + i.bottom);
+        (self.height - insets).max(Abs::zero())
     }
 
     /// The flow of `block` as a block `width` wide, built on its own to be
