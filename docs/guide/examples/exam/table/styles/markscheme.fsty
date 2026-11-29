@@ -1,0 +1,5 @@
+// The mark scheme as a table: a row for each question and part, with its
+// number, its answer and its marks. The question's own text is left out.
+@variant markscheme {
+  question, part { template: markscheme-table; show-only: answer part; }
+}
