@@ -756,14 +756,14 @@ fn hyphens_from_whole_nodes_stay_text() {
 /// around it is tagged as before.
 #[test]
 fn objects_are_empty_frames() {
-    let object = FragmentItem::Object(folio_component::ObjectBox {
-        size: Size::new(Abs::pt(30.0), Abs::pt(32.0)),
-        baseline: Abs::pt(24.0),
-        location: Location {
+    let object = FragmentItem::Object(folio_component::ObjectBox::new(
+        Size::new(Abs::pt(30.0), Abs::pt(32.0)),
+        Abs::pt(24.0),
+        Location {
             source: SourceRef(13),
             instance: 0,
         },
-    });
+    ));
     let plain = [one_page()];
     let mut pages = [one_page()];
     let FragmentItem::Group(body) = &mut pages[0].items.make_mut()[0].1 else {
@@ -1511,11 +1511,11 @@ fn pdf_figure(version: &[u8]) -> folio_component::Image {
 /// A page whose image (of node 5) shows `image`, in a document that
 /// cannot claim PDF/UA-1 for a heading without text, and its structure.
 fn figure_page(image: folio_component::Image) -> (Vec<Fragment>, Tag) {
-    let figure = FragmentItem::Image(ImageBox {
-        size: Size::new(Abs::pt(100.0), Abs::pt(50.0)),
+    let figure = FragmentItem::Image(ImageBox::new(
+        Size::new(Abs::pt(100.0), Abs::pt(50.0)),
         image,
-        location: at(5),
-    });
+        at(5),
+    ));
     let structure = tag(
         Role::Document,
         1,

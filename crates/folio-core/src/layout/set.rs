@@ -380,11 +380,11 @@ impl Runs<'_> {
         }
         self.out.push((
             Point::new(pen, top),
-            FragmentItem::Object(ObjectBox {
-                size: Size::new(m.width, m.ascent + m.descent),
-                baseline: m.ascent,
-                location: object.location,
-            }),
+            FragmentItem::Object(ObjectBox::new(
+                Size::new(m.width, m.ascent + m.descent),
+                m.ascent,
+                object.location,
+            )),
         ));
         pen + m.width + tracking
     }
