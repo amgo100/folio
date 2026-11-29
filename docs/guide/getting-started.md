@@ -24,7 +24,9 @@ from the [releases page](https://github.com/amgo100/folio/releases):
 | Windows on x86-64 | `folio-x86_64-windows.exe` |
 | macOS on Apple Silicon | `folio-aarch64-macos` |
 
-<!-- D-544-1: the Linux build's minimum glibc goes here once decided. -->
+The Linux file runs on Ubuntu 24.04, Debian 13, Fedora 40 or later
+(it needs glibc 2.39 or newer). On an older Linux,
+[build Folio from source](../../README.md#build-from-source).
 
 The file is the program itself, with nothing to unpack. Rename it to
 `folio` (`folio.exe` on Windows) and put it in a folder on your `PATH`.

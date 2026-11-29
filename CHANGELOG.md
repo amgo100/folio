@@ -74,7 +74,7 @@ project is renamed before its first public release (SPEC §16.1).
   (#316).
 - **The Linux binary needs glibc 2.39 or newer**: Ubuntu 24.04, Debian 13,
   Fedora 40 or later. On an older system, build Folio from source
-  (README.md).
+  ([README.md](README.md#build-from-source)). Decision D-544-1 = A.
 - **The binaries are not code-signed** for Windows or macOS, so each system
   warns the first time you open one. Each binary has a signature by the
   Folio release key beside it (`.sig`), which `folio toolchain install`

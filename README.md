@@ -12,7 +12,7 @@ Release 0.1 is being prepared: an exam and its mark scheme, from one source, to 
 
 ## Install
 
-Download the binary for your platform from the [releases](https://github.com/amgo100/folio/releases): `folio-x86_64-linux`, `folio-x86_64-windows.exe` or `folio-aarch64-macos` (Apple Silicon). The Linux binary needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 or later). Rename it to `folio` (`folio.exe` on Windows) and put it in a directory on your `PATH`. `SHA256SUMS` beside them gives each file's SHA-256 hash.
+Download the binary for your platform from the [releases](https://github.com/amgo100/folio/releases): `folio-x86_64-linux`, `folio-x86_64-windows.exe` or `folio-aarch64-macos` (Apple Silicon). The Linux binary needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 or later); on an older Linux, [build from source](#build-from-source). Rename it to `folio` (`folio.exe` on Windows) and put it in a directory on your `PATH`. `SHA256SUMS` beside them gives each file's SHA-256 hash.
 
 The binaries are not code-signed for Windows or macOS, so the system warns the first time you open one:
 
@@ -20,7 +20,27 @@ The binaries are not code-signed for Windows or macOS, so the system warns the f
 - **macOS**: run `xattr -d com.apple.quarantine folio` in Terminal, or open it once, then choose *Open Anyway* in *System Settings → Privacy & Security*.
 - **Linux**: make it executable with `chmod +x folio`.
 
-A project pins the compiler version that builds it; `folio toolchain install` installs a pinned version, checking its signature with the Folio release key. To build from source instead, install Rust and run `cargo build --release --locked --bin folio`. [docs/release.md](docs/release.md) describes how releases are made.
+A project pins the compiler version that builds it; `folio toolchain install` installs a pinned version, checking its signature with the Folio release key. [docs/release.md](docs/release.md) describes how releases are made.
+
+### Build from source
+
+On a system the binaries do not cover, such as a Linux older than the ones above, build `folio` yourself:
+
+1. Install Rust with [rustup](https://rustup.rs) (Rust 1.95 or newer), and Git.
+2. Get the source of the release, for example version 0.1.0:
+
+   ```bash
+   git clone --branch v0.1.0 https://github.com/amgo100/folio.git
+   cd folio
+   ```
+
+3. Build it, which takes a few minutes:
+
+   ```bash
+   cargo build --release --locked --bin folio
+   ```
+
+4. The program is `target/release/folio`: put it in a directory on your `PATH`.
 
 ## Usage
 
