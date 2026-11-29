@@ -1659,7 +1659,7 @@ impl Builder<'_> {
                     baselines: None,
                     display: None,
                     rule: None,
-                    notes: EcoVec::new(),
+                    notes: space.as_ref().map(|b| b.notes.clone()).unwrap_or_default(),
                 })),
                 // A space draws no formula: it shares its location with the
                 // display measured for it (#564).
