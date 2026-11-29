@@ -31,24 +31,60 @@ fn errors(style: &str) -> Vec<String> {
 #[test]
 fn values_that_would_draw_garbage_are_errors() {
     for (style, expected) in [
-        ("paragraph { font-size: -5pt; }", "a font size must be positive"),
-        ("paragraph { font-size: 0pt; }", "a font size must be positive"),
-        ("paragraph { font-size: 0; }", "a font size must be positive"),
-        ("paragraph { font-size: -1em; }", "a font size must be positive"),
-        ("paragraph { leading: -100pt; }", "the leading must not be negative"),
+        (
+            "paragraph { font-size: -5pt; }",
+            "a font size must be positive",
+        ),
+        (
+            "paragraph { font-size: 0pt; }",
+            "a font size must be positive",
+        ),
+        (
+            "paragraph { font-size: 0; }",
+            "a font size must be positive",
+        ),
+        (
+            "paragraph { font-size: -1em; }",
+            "a font size must be positive",
+        ),
+        (
+            "paragraph { leading: -100pt; }",
+            "the leading must not be negative",
+        ),
         ("paragraph { widows: -1; }", "`widows` counts lines"),
         ("paragraph { orphans: -2; }", "`orphans` counts lines"),
-        ("paragraph { font-weight: 99999; }", "a font weight is from 1 to 1000"),
-        ("paragraph { font-weight: 0; }", "a font weight is from 1 to 1000"),
+        (
+            "paragraph { font-weight: 99999; }",
+            "a font weight is from 1 to 1000",
+        ),
+        (
+            "paragraph { font-weight: 0; }",
+            "a font weight is from 1 to 1000",
+        ),
         (
             "paragraph { padding: 1pt 2pt 3pt 4pt 5pt 6pt; }",
             "`padding` takes one to four lengths, not 6",
         ),
-        ("paragraph { border: banana; }", "`banana` is not a border style"),
-        ("paragraph { border-top: 3; }", "a border is a width, a style and a colour"),
-        ("paragraph { border: 1pt 2pt solid; }", "one width, one style and one colour"),
-        ("paragraph { border-left: -1pt solid; }", "must not be negative"),
-        ("paragraph { border: auto; }", "a border is a width, a style and a colour"),
+        (
+            "paragraph { border: banana; }",
+            "`banana` is not a border style",
+        ),
+        (
+            "paragraph { border-top: 3; }",
+            "a border is a width, a style and a colour",
+        ),
+        (
+            "paragraph { border: 1pt 2pt solid; }",
+            "one width, one style and one colour",
+        ),
+        (
+            "paragraph { border-left: -1pt solid; }",
+            "must not be negative",
+        ),
+        (
+            "paragraph { border: auto; }",
+            "a border is a width, a style and a colour",
+        ),
     ] {
         let errors = errors(style);
         assert!(

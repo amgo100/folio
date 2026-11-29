@@ -35,6 +35,9 @@ zune-jpeg.workspace = true
 
 [dev-dependencies]
 ecow.workspace = true
+# The first-party components whose default sheets are compiled ahead of
+# time (tests/component_rules.rs).
+folio-component-exam.workspace = true
 proptest.workspace = true
 semver.workspace = true
 

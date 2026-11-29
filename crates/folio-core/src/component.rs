@@ -390,11 +390,19 @@ impl Display for ResolveError {
 impl std::error::Error for ResolveError {}
 
 /// A component's default stylesheet (SPEC §3.2), parsed when the component
-/// is hosted, with what is wrong with it.
+/// is hosted, with what is wrong with it. A sheet compiled ahead of time
+/// (`style::precompiled`, #438) is not parsed: its rules are known, and it
+/// was checked when they were compiled.
 #[derive(Debug, Clone)]
 pub struct DefaultSheet {
-    /// The parsed stylesheet. Its spans are detached: it is in no project.
-    pub source: Source,
+    /// Its text.
+    pub text: EcoString,
+    /// The parsed stylesheet, unless it is compiled ahead of time. Its
+    /// spans are detached: it is in no project.
+    pub source: Option<Source>,
+    /// Its rules compiled ahead of time, when its text is that of a sheet
+    /// compiled so.
+    pub(crate) precompiled: Option<&'static crate::style::Precompiled>,
     /// Its errors, each naming the component and, where it has one, the
     /// byte range in the sheet. A sheet with errors is left out of every
     /// cascade; a component that registered cleanly but has one is a bug
@@ -405,15 +413,23 @@ pub struct DefaultSheet {
 /// Default sheets are equal when their text is: the rest is parsed from it.
 impl PartialEq for DefaultSheet {
     fn eq(&self, other: &Self) -> bool {
-        self.source.text() == other.source.text()
+        self.text == other.text
     }
 }
 
 impl Eq for DefaultSheet {}
 
 impl DefaultSheet {
-    fn parse(component: &ComponentName, text: &str) -> Self {
-        let source = Source::detached_stylesheet(text);
+    fn parse(component: &ComponentName, text: &EcoString) -> Self {
+        if let Some(precompiled) = crate::style::precompiled(component.as_str(), text) {
+            return Self {
+                text: text.clone(),
+                source: None,
+                precompiled: Some(precompiled),
+                errors: Vec::new(),
+            };
+        }
+        let source = Source::detached_stylesheet(text.as_str());
         let error = |message: &str, range: Option<Range<usize>>| match range {
             Some(r) => eco_format!(
                 "component `{component}`: default stylesheet, bytes {}..{}: {message}",
@@ -442,14 +458,22 @@ impl DefaultSheet {
                 errors.push(error(&message, range));
             }
         }
-        Self { source, errors }
+        Self {
+            text: text.clone(),
+            source: Some(source),
+            precompiled: None,
+            errors,
+        }
     }
 }
 
 /// What the host rejects in a default stylesheet's items, inside overlay
 /// blocks too: imports, and targets that do not exist. Variants a project
 /// does not declare are allowed: their blocks do not match.
-fn check_items<'a>(items: impl Iterator<Item = StyleItem<'a>>, out: &mut Vec<(Span, EcoString)>) {
+pub(crate) fn check_items<'a>(
+    items: impl Iterator<Item = StyleItem<'a>>,
+    out: &mut Vec<(Span, EcoString)>,
+) {
     for item in items {
         match item {
             StyleItem::Import(import) => out.push((

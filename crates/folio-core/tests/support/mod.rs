@@ -61,6 +61,13 @@ compiler = \"0.0.0\"
 /// A database with a project whose entry file is `script`.
 #[allow(dead_code, reason = "not every test here needs a project")]
 pub(crate) fn project(script: &str, limits: Limits) -> (impl Db, Project) {
+    project_with(script, limits, Registry::default())
+}
+
+/// A database with a project whose entry file is `script`, hosting the
+/// components of `registry`.
+#[allow(dead_code, reason = "not every test here needs one")]
+pub(crate) fn project_with(script: &str, limits: Limits, registry: Registry) -> (impl Db, Project) {
     let db = Database::default();
     let manifest = Manifest::parse(MANIFEST, FileId::from_raw(NonZeroU16::MIN)).unwrap();
     let path = ProjectPath::new("main.fol").unwrap();
@@ -77,7 +84,7 @@ pub(crate) fn project(script: &str, limits: Limits) -> (impl Db, Project) {
         EcoVec::new(),
         EcoVec::new(),
         BuildMode::Build,
-        Registry::default(),
+        registry,
         None,
         limits,
     );

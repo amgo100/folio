@@ -332,3 +332,95 @@ fn unknown_tokens_are_reported_where_the_rule_applies() {
     let (exam, _) = build(&world, "exam");
     assert!(exam.iter().any(|m| m.contains("`$missing`")), "{exam:?}");
 }
+
+/// The messages of a variant's diagnostics.
+fn messages(world: &World, variant: &str) -> Vec<String> {
+    build(world, variant).0
+}
+
+/// A content `override` may use a token only one variant defines when the
+/// other builds drop the element: by `display: none`, on it or an
+/// ancestor, or by a variant condition (#513).
+#[test]
+fn hidden_content_may_override_with_a_token_of_another_variant() {
+    let markscheme = "$ms-gap: 7pt;\n$ms-ink: #d62728;\n";
+    let figure = "#figure(override: (space-before: tok.ms-gap))[A ball.]";
+    for (main, sheet) in [
+        // Hidden by the exam's rules.
+        (
+            format!("= Forces\n\n{figure}\n"),
+            "figure { display: none; }\n@variant markscheme { figure { display: block; } }\n",
+        ),
+        // Inside a block the exam hides.
+        (
+            "= Forces\n\n#figure(class: \"ms\")[A #strong(override: (color: tok.ms-ink))[ball].]\n"
+                .to_string(),
+            ".ms { display: none; }\n@variant markscheme { .ms { display: block; } }\n",
+        ),
+        // Inside an `#in-variant` of the mark scheme.
+        (
+            format!("= Forces\n\n#in-variant(\"markscheme\")[{figure}]\n"),
+            "",
+        ),
+        // Inside an `#except-variant` of the exam.
+        (
+            format!("= Forces\n\n#except-variant(\"exam\")[{figure}]\n"),
+            "",
+        ),
+    ] {
+        let world = variant_world(&main, sheet, markscheme);
+        assert_eq!(
+            messages(&world, "exam"),
+            Vec::<String>::new(),
+            "{main}{sheet}"
+        );
+        assert_eq!(
+            messages(&world, "markscheme"),
+            Vec::<String>::new(),
+            "{main}{sheet}"
+        );
+    }
+}
+
+/// An unknown token in content the build shows is still reported, and so
+/// is one in content a build keeps only for its space (#513).
+#[test]
+fn unknown_tokens_in_shown_content_are_reported() {
+    let figure = "#figure(override: (space-before: tok.ms-gap))[A ball.]";
+    for sheet in ["", "figure { display: answer-space; }\n"] {
+        let world = variant_world(&format!("= Forces\n\n{figure}\n"), sheet, "$ms-gap: 7pt;\n");
+        let exam = messages(&world, "exam");
+        assert!(
+            exam.iter().any(|m| m.contains("`tok.ms-gap`")),
+            "{sheet}: {exam:?}"
+        );
+        assert_eq!(
+            messages(&world, "markscheme"),
+            Vec::<String>::new(),
+            "{sheet}"
+        );
+    }
+}
+
+/// An element the rules hide but its own `display` shows again is kept,
+/// so its unknown token is reported; and a hidden cell of a grid whose
+/// rules test columns is quiet like any hidden element (#513).
+#[test]
+fn hidden_content_is_judged_by_what_the_build_keeps() {
+    let world = variant_world(
+        "= Forces\n\n#figure(override: (display: \"block\", space-before: tok.ms-gap))[A ball.]\n",
+        "figure { display: none; }\n",
+        "$ms-gap: 7pt;\n",
+    );
+    let exam = messages(&world, "exam");
+    assert!(exam.iter().any(|m| m.contains("`tok.ms-gap`")), "{exam:?}");
+    let world = variant_world(
+        "= Forces\n\n#grid(column-tracks: (auto, 1fr))[\n#cell[A] \
+         #cell(class: \"ms\", override: (color: tok.ms-ink))[B]\n]\n",
+        ".ms { display: none; }\n@variant markscheme { .ms { display: block; } }\n\
+         cell:nth-col(2) { font-weight: 700; }\n",
+        "$ms-ink: #d62728;\n",
+    );
+    assert_eq!(messages(&world, "exam"), Vec::<String>::new());
+    assert_eq!(messages(&world, "markscheme"), Vec::<String>::new());
+}

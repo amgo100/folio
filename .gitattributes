@@ -9,3 +9,6 @@ crates/folio/tests/determinism/** text eol=lf
 tests/golden/** text eol=lf
 # Fuzz inputs are bytes, whatever they look like.
 fuzz/regressions/** -text
+# The default stylesheets of first-party components are compiled ahead of
+# time and used only when their text matches byte for byte (#438).
+crates/folio-component-*/src/*.fsty text eol=lf
