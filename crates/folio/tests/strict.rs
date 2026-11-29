@@ -456,7 +456,7 @@ fn strict_errors_have_a_quick_fix() {
         .filter(|d| d.code.as_deref() == Some("strict-mode"))
         .collect();
     assert_eq!(diagnostics.len(), 1);
-    folio::promote::add_fixes(&world, &mut diagnostics);
+    folio::promote::add_fixes(&mut world, &mut diagnostics);
     let fix = &diagnostics[0].fixes[0];
     assert_eq!(fix.title, "Move to an id rule in the overrides sheet");
     // Make the edits, by file.
@@ -484,7 +484,7 @@ fn strict_errors_have_a_quick_fix() {
 /// the override into a rule for that class.
 #[test]
 fn a_class_quick_fix_when_the_element_has_a_class() {
-    let world = world(
+    let mut world = world(
         Some("strict"),
         true,
         "",
@@ -499,7 +499,7 @@ fn a_class_quick_fix_when_the_element_has_a_class() {
         .into_iter()
         .filter(|d| d.code.as_deref() == Some("strict-mode"))
         .collect();
-    folio::promote::add_fixes(&world, &mut diagnostics);
+    folio::promote::add_fixes(&mut world, &mut diagnostics);
     let titles: Vec<&str> = diagnostics[0]
         .fixes
         .iter()
@@ -512,4 +512,242 @@ fn a_class_quick_fix_when_the_element_has_a_class() {
             "Move to a rule for class `wide`"
         ]
     );
+}
+
+/// Strict mode's errors in a world, with their quick fixes.
+fn fixed(world: &mut World) -> Vec<folio::Diagnostic> {
+    let mut diagnostics: Vec<folio::Diagnostic> = folio::check(world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("strict-mode"))
+        .collect();
+    let texts = |world: &World| {
+        ["main.fol", "styles/main.fsty", "styles/overrides.fsty"]
+            .map(|p| world.source(p).unwrap().text().to_owned())
+    };
+    let before = texts(world);
+    folio::promote::add_fixes(world, &mut diagnostics);
+    // Checking the fixes leaves the world as it was, and the diagnostics
+    // pointing where they did.
+    assert_eq!(texts(world), before);
+    for diagnostic in &diagnostics {
+        let at = folio::diag::locate(world, diagnostic.span).expect("a place");
+        assert_eq!(at.path, "main.fol");
+    }
+    diagnostics
+}
+
+/// Makes a quick fix's edits in the world.
+fn make(world: &mut World, fix: &folio::Fix) {
+    for path in ["main.fol", "styles/main.fsty", "styles/overrides.fsty"] {
+        let id = world.id(path).unwrap();
+        let text = world.source(path).unwrap().text().to_owned();
+        let mut edits = folio_syntax::fmt::Edits::new();
+        for edit in &fix.edits {
+            if let folio_syntax::DiagSpanKind::Range { id: file, range } = edit.span.get()
+                && file == id
+            {
+                edits.replace(range, edit.replacement.clone());
+            }
+        }
+        world.set_source(path, &edits.apply(&text)).unwrap();
+    }
+}
+
+/// The pages of the world's PDF build.
+fn hashes(world: &World) -> Vec<u64> {
+    folio::pages(world, Target::Pdf, None)
+        .unwrap()
+        .unwrap()
+        .hashes
+        .iter()
+        .copied()
+        .collect()
+}
+
+/// In a list item's or a heading's first line, where a label at its end
+/// labels the item or the heading (D-348-1, D-348-2), the quick fix gives
+/// the element its label as its `id`, and the output stays the same.
+#[test]
+fn the_quick_fix_labels_the_element_in_an_item_or_heading() {
+    for (main, call) in [
+        (
+            "- Item with #strong(override: (font-size: 20pt))[big]\n",
+            "#strong(id: <strong:1>)[big]",
+        ),
+        (
+            "= Heading #emph(override: (font-size: 14pt))[e]\n\nText.\n",
+            "#emph(id: <emph:1>)[e]",
+        ),
+        (
+            "+ An item #strong(override: (font-size: 20pt))[big] <item>\n",
+            "#strong(id: <strong:1>)[big] <item>",
+        ),
+    ] {
+        let mut world = world(Some("strict"), true, "", &[("main.fol", main)]);
+        let pages = hashes(&world);
+        let diagnostics = fixed(&mut world);
+        assert_eq!(diagnostics.len(), 1, "{main}");
+        let fix = diagnostics[0].fixes.first().expect("a quick fix");
+        make(&mut world, fix);
+        let text = world.source("main.fol").unwrap().text().to_owned();
+        assert!(text.contains(call), "{text}");
+        assert!(coded(&world).is_empty(), "{:?}", coded(&world));
+        assert_eq!(hashes(&world), pages, "{main}");
+    }
+}
+
+/// Keywords content gives as strings, alone or in a border, are written
+/// bare in the rule, which compiles and keeps the output.
+#[test]
+fn the_quick_fix_writes_keywords_bare() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[
+            ("styles/main.fsty", "$warn: #c00000;\n"),
+            (
+                "main.fol",
+                "#figure(override: (font-weight: \"bold\", font-style: \"italic\", \
+                 border: (1pt, \"solid\", tok.warn)))[A ball.] <fig:a>\n",
+            ),
+        ],
+    );
+    let pages = hashes(&world);
+    let diagnostics = fixed(&mut world);
+    let fix = diagnostics[0].fixes.first().expect("a quick fix");
+    make(&mut world, fix);
+    assert_eq!(
+        world.source("styles/overrides.fsty").unwrap().text(),
+        "#{fig:a} {\n  font-weight: bold;\n  font-style: italic;\n  border: 1pt, solid, $warn;\n}\n"
+    );
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    assert!(!checked.has_errors(), "{:?}", checked.diagnostics);
+    assert_eq!(hashes(&world), pages);
+}
+
+/// A quick fix that `folio promote` would refuse, as another rule would
+/// win over the moved declaration, is not offered.
+#[test]
+fn a_quick_fix_that_changes_the_output_is_not_offered() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[
+            ("styles/main.fsty", "#{fig:a} {\n  space-before: 1pt;\n}\n"),
+            (
+                "main.fol",
+                "#figure(class: \"wide\", override: (space-before: 40pt))[A] <fig:a>\n",
+            ),
+        ],
+    );
+    let diagnostics = fixed(&mut world);
+    let titles: Vec<&str> = diagnostics[0]
+        .fixes
+        .iter()
+        .map(|f| f.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Move to an id rule in the overrides sheet"]);
+}
+
+/// A block in an item keeps the label after it (D-348-1): the rule is for
+/// that label, and the call gets no `id`.
+#[test]
+fn a_block_in_an_item_keeps_its_label() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "- #figure(override: (space-before: 4pt))[A] <fig:a>\n",
+        )],
+    );
+    let diagnostics = fixed(&mut world);
+    make(&mut world, &diagnostics[0].fixes[0]);
+    assert_eq!(
+        world.source("main.fol").unwrap().text(),
+        "- #figure[A] <fig:a>\n"
+    );
+    assert_eq!(
+        world.source("styles/overrides.fsty").unwrap().text(),
+        "#{fig:a} {\n  space-before: 4pt;\n}\n"
+    );
+}
+
+/// The fixes of one check generate different labels, so that making them
+/// all labels each element once.
+#[test]
+fn the_fixes_of_a_check_generate_different_labels() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "- #strong(override: (font-size: 20pt))[a]\n- #strong(override: (font-size: 9pt))[b]\n",
+        )],
+    );
+    let diagnostics = fixed(&mut world);
+    assert_eq!(diagnostics.len(), 2);
+    let added: Vec<String> = diagnostics
+        .iter()
+        .map(|d| {
+            d.fixes[0]
+                .edits
+                .iter()
+                .map(|e| e.replacement.to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect();
+    assert!(added[0].contains("<strong:1>"), "{added:?}");
+    assert!(added[1].contains("<strong:2>"), "{added:?}");
+}
+
+/// A label on a later line of an item, or in a term, labels the call
+/// before it (D-348-1 gives the item only its first line's): the rule is
+/// for it, and the call gets no `id`.
+#[test]
+fn a_label_on_a_later_line_or_in_a_term_is_the_calls() {
+    for (main, after) in [
+        (
+            "- First line\n  #strong(override: (font-size: 20pt))[x] <b>\n",
+            "- First line\n  #strong[x] <b>\n",
+        ),
+        (
+            "/ #strong(override: (font-size: 20pt))[t] <b>: description\n",
+            "/ #strong[t] <b>: description\n",
+        ),
+    ] {
+        let mut world = world(Some("strict"), true, "", &[("main.fol", main)]);
+        let diagnostics = fixed(&mut world);
+        make(&mut world, &diagnostics[0].fixes[0]);
+        assert_eq!(world.source("main.fol").unwrap().text(), after);
+        assert_eq!(
+            world.source("styles/overrides.fsty").unwrap().text(),
+            "#{b} {\n  font-size: 20pt;\n}\n"
+        );
+    }
+}
+
+/// Two diagnostics at one override share its fixes, with one label.
+#[test]
+fn diagnostics_at_one_override_share_its_fix() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "#figure(placement: top, override: (space-before: 4pt))[A]\n",
+        )],
+    );
+    let diagnostics = fixed(&mut world);
+    assert_eq!(diagnostics.len(), 2);
+    assert_eq!(diagnostics[0].fixes, diagnostics[1].fixes);
+    assert!(!diagnostics[0].fixes.is_empty());
 }

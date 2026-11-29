@@ -256,7 +256,7 @@ fn run(
     }
     // Strict mode's errors at overrides in content come with the quick fix
     // that `folio promote` makes (SPEC §5.5).
-    folio::promote::add_fixes(&world, &mut diagnostics);
+    folio::promote::add_fixes(&mut world, &mut diagnostics);
     report.diagnostics(&world, &diagnostics);
 
     // No output replaces a file that any build of the run reads.

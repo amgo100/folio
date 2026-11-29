@@ -698,7 +698,9 @@ fn entry_links(
 /// the role of its element or part (SPEC §11.1), and a node for every
 /// inline formula, whose chunks are boxes too, and every image. A formula's
 /// text is its alternate description, a reading of its math tree
-/// ([`formula_alt`]). An image's is its `alt` text.
+/// ([`formula_alt`]). An image's is its `alt` text. A display that shows no
+/// formula of its own, as one whose formula a placeholder replaced, is a
+/// group of the text it shows (SPEC §6.3).
 ///
 /// A grid is a table (SPEC §7.4, §11.1): a `TR` for each of its rows, as
 /// `grids` place its cells, holding the cells that start in it, `TH` in
@@ -791,9 +793,14 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
         Role::Heading => tag.text = block_text(block, text),
         // A space shows no formula, though it shares its location with the
         // display measured for it (#564).
-        Role::Formula if !is_space(block, text) => {
-            tag.text = display_math(block, text).and_then(formula_alt)
-        }
+        Role::Formula if !is_space(block, text) => match display_math(block, text) {
+            Some(math) => tag.text = formula_alt(math),
+            // A display whose formula a placeholder replaced shows the
+            // placeholder's text, not a formula: it is a group, its text in
+            // a paragraph, read as the text it shows (SPEC §6.3, §11.1). It
+            // never takes another instance's reading (#618).
+            None => tag.role = Role::Group,
+        },
         _ => {}
     }
     // A render template's row sets its cells side by side: it is layout,
@@ -851,12 +858,22 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
 
 /// The formula of a display, a block of a `math` element: that of its
 /// instance, so that each instance of a formula made in a loop or by a
-/// closure reads as evaluation made it.
+/// closure reads as evaluation made it; by its span alone only for a block
+/// without a location. `None` for a display whose formula a placeholder
+/// replaced.
 fn display_math<'a>(block: &TextBlock, text: &'a Text) -> Option<&'a TextMath> {
+    let at = |m: &&TextMath| m.span == block.span;
+    if block.location == Location::DETACHED {
+        return text.maths.iter().find(at);
+    }
+    // A block with a location reads only its own instance's formula: one
+    // of the same span may be another instance, shown elsewhere or
+    // measured for a space, whose reading this variant need not show
+    // (#618).
     text.maths
         .iter()
-        .find(|m| m.span == block.span && m.location == block.location)
-        .or_else(|| text.maths.iter().find(|m| m.span == block.span))
+        .filter(at)
+        .find(|m| m.location == block.location)
 }
 
 /// Whether `block` is one whose content `hidden` or `answer-space` left out
