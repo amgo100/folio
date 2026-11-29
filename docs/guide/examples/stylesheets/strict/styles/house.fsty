@@ -1,0 +1,6 @@
+$accent: rgb("1f5fa8");
+
+figure.data {
+  border-left: 1.5pt solid $accent;
+  padding: 0pt 0pt 0pt 3mm;
+}

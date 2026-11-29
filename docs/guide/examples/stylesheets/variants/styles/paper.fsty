@@ -1,0 +1,22 @@
+$mark: rgb("b02a2a");
+
+doc {
+  font: "Source Serif 4";
+  font-size: 11pt;
+}
+
+heading {
+  font: "Source Sans 3";
+}
+
+@variant markscheme {
+  heading {
+    color: $mark;
+  }
+}
+
+@target docx, pptx {
+  heading {
+    font-size: 14pt;
+  }
+}

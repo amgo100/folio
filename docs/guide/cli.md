@@ -1,0 +1,368 @@
+# The command line
+
+Folio is one program, `folio`, with a command for each job. To build a worksheet and its answers into PDFs:
+
+```sh
+$ folio build --root docs/guide/examples/cli/worksheet
+wrote out/main-student.pdf
+wrote out/main-answers.pdf
+```
+
+[`examples/cli/worksheet`](examples/cli/worksheet/) is that project. Inside a project folder you can leave out `--root`: Folio uses the current folder, or the nearest folder above it that holds a `folio.toml`.
+
+| Command | What it does |
+| --- | --- |
+| [`folio build`](#folio-build) | Builds the outputs |
+| [`folio check`](#folio-check) | Reports problems without writing anything |
+| [`folio watch`](#folio-watch) | Rebuilds on every save and shows a live preview |
+| [`folio fmt`](#folio-fmt) | Lays out `.fol` and `.fsty` files in the standard way |
+| [`folio new`](#folio-new) | Creates a project from a template |
+| [`folio query`](#folio-query) | Lists elements as JSON |
+| [`folio promote`](#folio-promote) | Moves a local override into a stylesheet |
+| [`folio fonts lock`](#folio-fonts-lock) | Locks system fonts in `folio.lock` |
+| [`folio toolchain install`](#folio-toolchain-install) | Installs another compiler version |
+| [`folio lsp`](#folio-lsp) | Runs the language server for an editor |
+
+`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version. `folio present` and `folio components` are listed too, but 0.1 answers "not yet supported".
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success. Warnings do not change it. |
+| 1 | The command found errors: a build with an error, a file `folio fmt --check` would change, an override `folio promote` cannot move, a project that cannot be read. |
+| 2 | The command line is wrong: an unknown option, a bad value, a command or option that is not supported yet, an unknown `folio new` template, or a `folio query` selector that is not a selector. |
+| 101 | The compiler crashed. Please report it. |
+
+## Diagnostics
+
+Folio reports problems as diagnostics on standard error, with the source line and a pointer:
+
+```
+error: unknown property `colour`
+  ┌─ styles/typo.fsty:2:3
+  │
+2 │   colour: rgb("1f5fa8");
+  │   ^^^^^^
+  │
+  = hint: the property is spelt `color`
+```
+
+- An **error** stops the build: no output is written for it. A **warning** does not.
+- Some diagnostics have a code in brackets, such as `error[strict-mode]` or `warning[override-literal]`.
+- A `= fix:` line names a change that a language-server editor can make for you.
+- `--color` chooses when to colour them: `auto` (when standard error is a terminal and `NO_COLOR` is not set), `always` or `never`.
+- `--diagnostics json` writes one JSON document to standard error when the command ends, instead of the excerpts. It is described in [diagnostics-json.md](../diagnostics-json.md). An AI agent or a script should use this form.
+
+## Choosing builds
+
+A build is one variant for one target, such as the mark scheme as a PDF. `folio build`, `folio check` and `folio query` run every build the manifest declares unless you choose some:
+
+| Option | Meaning |
+| --- | --- |
+| `--variant <VARIANT>` | Only this variant; repeat for several |
+| `--versions <VERSION>` | Only this version of a shuffled paper; repeat for several |
+| `--target <TARGET>` | Only this target (`pdf`, `docx`, `pptx`, `live`); repeat for several |
+| `--today <DATE>` | The date that scripts see as `today`, such as `2026-11-24`; it replaces `project.today` |
+| `--root <DIR>` | The project folder [default: the current folder or the nearest one above it that holds `folio.toml`] |
+| `--compiler <VERSION>` | `current` builds with the running `folio` instead of the version `folio.toml` pins |
+
+```sh
+folio build --variant answers
+folio build --root docs/guide/examples/cli/shuffled --versions B --variant exam
+```
+
+## `folio build`
+
+Builds the outputs and writes them where `[output] path` says (by default `out/`).
+
+| Option | Meaning |
+| --- | --- |
+| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+| `--diagnostics <FORMAT>` | `human` (the default) or `json` |
+| `--strict[=report]` | Force strict mode for this build: formatting in content is an error. With `=report` the violations are warnings and the build goes on ([strict mode](stylesheets.md#strict-mode)) |
+| `--strict-a11y` | Require alt text. Not yet supported: exit code 2 |
+
+- It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
+- It never writes outside the project folder, and never over the manifest, the lockfile, a content file, a stylesheet, a hidden file or a font in `fonts/`.
+- Only PDF is written in 0.1. A `docx` or `pptx` target checks the document and warns that it writes no file. A `live` target lays the document out and warns that it presents nothing.
+
+## `folio check`
+
+Runs every build up to the point of writing and reports the same diagnostics as `folio build`, but writes nothing. It is the quick way to find problems after an edit.
+
+| Option | Meaning |
+| --- | --- |
+| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+| `--diagnostics <FORMAT>` | `human` (the default) or `json` |
+| `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, and keeps and unbreakable blocks that a page break split. Overfull lines and content too tall for a page are always reported |
+| `--leaks` | Also check that content a variant hides reaches none of its outputs. Always on in strict mode |
+| `--report overrides` | Also list the local overrides, one per line on standard output, or as the `overrides` field with `--diagnostics json` ([listing overrides](stylesheets.md#listing-overrides)) |
+
+`folio build` also leaves out the softer layout problems; only `folio check --layout` shows them.
+
+## `folio watch`
+
+Rebuilds on every save and serves a live preview in the browser:
+
+```
+$ folio watch
+Preview at http://127.0.0.1:42195/?token=eacab18b…
+Press Ctrl-C to stop.
+1 page(s), 0 error(s), 0 warning(s)
+wrote out/main-student.pdf
+wrote out/main-answers.pdf
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--variant <VARIANT>` | The variant to preview [default: the first the manifest builds for PDF] |
+| `--versions <VERSION>` | The version of a shuffled paper to preview [default: the first]; the diagnostics shown are those of every version |
+| `--root <DIR>` | The project folder |
+| `--port <PORT>` | The port to serve the preview on, on 127.0.0.1 [default: any free one] |
+| `--today <DATE>` | The date that scripts see as `today` |
+| `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+- Open the printed address, token included, in a browser. The preview only answers on your own computer (127.0.0.1) and only with the token.
+- Diagnostics appear on standard error whenever they change.
+- After a second without changes, it writes the outputs of every build without errors, as `folio build` does.
+- Ctrl-C stops it.
+
+## `folio fmt`
+
+Rewrites the project's `.fol` and `.fsty` files in the canonical layout. It changes only spaces and line breaks, never what a file means.
+
+| Option | Meaning |
+| --- | --- |
+| `--check` | Change no file: report each file that is not formatted as an `unformatted` error, and exit with code 1 if there is one |
+| `--root <DIR>` | The project folder |
+| `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+| `--diagnostics <FORMAT>` | `human` (the default) or `json` |
+
+- It formats the files a build reads, and prints `formatted <file>` for each one it changes.
+- A file with syntax errors is left alone, and its errors are reported.
+
+## `folio new`
+
+Creates a project from a template:
+
+```sh
+folio new exam physics-test
+folio new notes
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `<TEMPLATE>` | `exam` (a question paper and its mark scheme) or `notes` |
+| `[DIR]` | The folder to create the project in [default: one named after the template, in the current folder] |
+
+- The project uses only bundled fonts and the exam component, so it builds at once, without a network.
+- The folder may already hold other files, but `folio new` refuses, writing nothing, if it holds a `folio.toml` or a file it would write (exit code 1).
+- `folio new slides` answers that slides come in a later milestone (exit code 2).
+
+## `folio query`
+
+Prints the elements a selector matches, with their fields and numbers, as one JSON document on standard output. An AI agent can use it to find every question, figure or label without reading the source.
+
+```sh
+folio query heading --variant answers
+folio query 'figure[caption]'
+```
+
+| Argument or option | Meaning |
+| --- | --- |
+| `<SELECTOR>` | The elements to find, as a [stylesheet selector](stylesheets.md#rules-and-selectors): `question`, `exam.part[marks>=2]`, `heading:first` |
+| `--variant`, `--versions`, `--target`, `--today`, `--root`, `--compiler` | See [choosing builds](#choosing-builds) |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+| `--diagnostics <FORMAT>` | `human` (the default), or `json` to put diagnostics only into the document |
+
+- Each variant is queried once, at its first target: elements and their numbers do not depend on the target.
+- The document is described in [query-json.md](../query-json.md).
+- Exit code 1 when a build has errors, 2 when the selector is not a selector.
+
+## `folio promote`
+
+Moves a local override out of content into a stylesheet ([promoting an override](stylesheets.md#promoting-an-override)):
+
+```sh
+folio promote main.fol:9
+folio promote main.fol:9 --class roomy
+```
+
+| Argument or option | Meaning |
+| --- | --- |
+| `<FILE:LINE>` | Where the override starts, as `file:line` or `file:line:column`: an element call with layout hints or `override`, or a scoped `#rule` |
+| `--class <NAME>` | Move it into a rule for this class, which the element is given, instead of an id rule in the overrides sheet |
+| `--sheet <FILE>` | The stylesheet for the class rule [default: the first of `project.styles`] |
+| `--root <DIR>` | The project folder |
+| `--compiler <VERSION>` | `current` runs the running `folio` instead of the pinned version |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+| `--diagnostics <FORMAT>` | `human` (the default) or `json` |
+
+It prints `wrote <file>` for each file it changes. When the move would change the output, or cannot be made, it writes nothing and exits with code 1.
+
+## `folio fonts lock`
+
+Locks the system fonts a project uses, so that the project builds the same on another computer:
+
+```sh
+folio fonts lock
+folio fonts lock "Libertinus Serif"
+```
+
+| Argument or option | Meaning |
+| --- | --- |
+| `[FAMILY]...` | The families to lock, every face of each that the system has [default: every system font the project's builds set text in] |
+| `--update` | Lock a face again when its installed file no longer has the hash it is locked by |
+| `--root <DIR>` | The project folder |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+- It records each face in `folio.lock` by the hash of its file, and copies the file into Folio's font cache. It never copies fonts into the project.
+- It skips a font whose licence forbids embedding it in a PDF.
+- It never changes an existing lock without `--update`. A locked face whose installed file has changed is an error.
+- Bundled fonts and fonts in the project's `fonts/` folder need no lock. See [fonts](#fonts).
+
+## `folio toolchain install`
+
+Downloads a compiler version from the Folio release channel, checks its signature and installs it, so that projects pinning that version can build.
+
+| Argument or option | Meaning |
+| --- | --- |
+| `[VERSION]` | The version, such as `1.2.0` [default: the version the project's `folio.toml` pins] |
+| `--root <DIR>` | The project whose pin to install when no version is given |
+| `--color <WHEN>` | `auto`, `always` or `never` |
+
+When a project pins a version other than the running one, `folio build`, `check`, `fmt` and `watch` hand the command to that version if it is installed. If it is not, they stop with an error that suggests `folio toolchain install`, or `--compiler current` to build with the running version.
+
+In 0.1, `folio toolchain install` refuses every version: "this Folio trusts no release key, so it cannot verify a release to install". 0.1 is the first release, so there is no other version to install yet.
+
+## `folio lsp`
+
+Runs the language server, which an editor starts to show diagnostics as you type and to offer quick fixes.
+
+| Option | Meaning |
+| --- | --- |
+| `--root <DIR>` | The project folder [default: the nearest one from the editor's workspace folder up, or from the first file it opens] |
+| `--stdio` | Talk to the editor over standard input and output, the only way there is; editors pass it |
+
+You do not run it yourself: the editor does. Through it the editor can also open the live preview, where clicking a page jumps to its source. [`crates/folio-lsp/vscode`](../../crates/folio-lsp/vscode/) holds a development extension for VS Code.
+
+## `folio.toml`
+
+Every project has a `folio.toml` in its top folder. This is the manifest of [`examples/cli/worksheet`](examples/cli/worksheet/):
+
+```toml
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/worksheet.fsty"]
+today = 2026-11-24
+
+[variants.student]
+targets = ["pdf"]
+
+[variants.answers]
+targets = ["pdf"]
+styles = ["styles/answers.fsty"]
+
+[output]
+path = "out/{stem}-{variant}.{ext}"
+
+[leaks]
+allow = ["kinetic energy"]
+```
+
+[`examples/cli/shuffled`](examples/cli/shuffled/) adds versions and a numbering group.
+
+Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the project. An unknown key is an error, and every error in the file is reported at once.
+
+### `[project]`
+
+| Key | Meaning | When left out |
+| --- | --- | --- |
+| `entry` | The content file the build starts from | Required |
+| `edition` | The language edition: `"2027"` | Required |
+| `compiler` | The exact compiler version, such as `"0.1.0"` | Required |
+| `lang` | The document language, such as `"en-GB"` or `"pl"`: words such as *Figure*, quotation marks, hyphenation, the decimal marker | `"en"` |
+| `styles` | Stylesheets every build reads, in order | None |
+| `today` | The date that scripts see as `today`, written as a TOML date: `2026-11-24` | `--today` gives it |
+| `versions` | The versions of a shuffled paper, such as `["A", "B"]`: every variant is built once for each | One build per variant |
+
+### `[variants.<name>]`
+
+| Key | Meaning | When left out |
+| --- | --- | --- |
+| `targets` | One or more of `"pdf"`, `"docx"`, `"pptx"`, `"live"`. Only PDF writes a file in 0.1 | Required |
+| `styles` | Stylesheets only this variant reads, after `project.styles` | None |
+
+Without any variant, the document is built once, for PDF. See [the variants guide](variants.md).
+
+### `[numbering-groups.<name>]`
+
+| Key | Meaning |
+| --- | --- |
+| `variants` | Variants that number alike, such as a paper and its mark scheme. A variant is in one group at most |
+| `shared-counters` | The counters they share: `["heading", "figure"]`, or a component's counter such as `"question"` |
+
+### `[components]`
+
+| Key | Meaning |
+| --- | --- |
+| `disable` | First-party components to switch off, such as `["exam"]`. First-party components are on by default and need no declaration. The names `exam`, `multicol`, `plot`, `timer` and `inputs` are accepted, but 0.1 has only the exam component, so disabling the others changes nothing |
+| `"<name>" = { path = ".." }` or `{ version = ".." }` | A third-party component. Accepted, but 0.1 cannot load one: the build fails with "component `<name>` cannot be loaded" |
+
+### `[formatting]`
+
+`mode`, `strict-paths`, `overrides-sheet`, `allow-overrides-sheet` and `allow-local-packages`: see [strict mode](stylesheets.md#strict-mode). `allow-local-packages` is accepted but warns "`allow-local-packages` is not implemented yet, so it has no effect".
+
+### `[output]`
+
+| Key | Meaning | When left out |
+| --- | --- | --- |
+| `path` | Where each output is written, with the placeholders `{stem}` (the entry file's name without `.fol`), `{variant}`, `{version}` and `{ext}` | `"out/{stem}-{variant}-{version}.{ext}"` |
+
+A placeholder with nothing to fill it is left out with one separator next to it, so the default gives `out/main.pdf` for a project without variants or versions. Two outputs with the same path are an error.
+
+### `[leaks]`
+
+| Key | Meaning |
+| --- | --- |
+| `allow` | Phrases the leak check may find in any output without reporting a leak, such as a question's wording that the mark scheme repeats |
+
+## `folio.lock`
+
+`folio.lock` sits beside `folio.toml`. It pins the fonts that a build would otherwise take from the computer, so that the project gives the same PDF everywhere. Folio writes it; do not edit it by hand.
+
+```toml
+version = 1
+
+[[font]]
+family = "Libertinus Serif"
+postscript-name = "LibertinusSerif-Regular"
+hash = "sha256:…"
+```
+
+- `[[font]]` locks one font face by the SHA-256 hash of its file. `folio fonts lock` adds the entries.
+- A locked font that cannot be found, or whose file has another hash, is an error at its entry.
+- A project that uses only bundled fonts and project fonts needs no `folio.lock`. Projects made by `folio new` have none.
+- The lockfile format also has `[[component]]`, `[[package]]` and `[bindings]` entries for third-party components and packages, which 0.1 cannot load.
+
+## Fonts
+
+A build looks for a font family in this order:
+
+1. **Bundled fonts**, which every copy of Folio has: New Computer Modern and New Computer Modern Math, STIX Two Text and STIX Two Math, Source Serif 4, Source Sans 3 and Source Code Pro.
+2. **Project fonts**: font files in the project's `fonts/` folder.
+3. **Locked fonts** from `folio.lock`, read from the font cache.
+4. **System fonts** installed on the computer.
+
+- A system font that `folio.lock` does not lock gives a warning in a build, because another computer may not have it, and an error in strict mode. `folio watch` allows it.
+- A family that no font has is a warning. A character that no font of the `font` chain has is an error, never an empty box: add a font that has it to `font`.
+- A font whose licence forbids embedding is an error in a PDF build.
+- Folio's cache folder holds the font cache and the installed compiler versions. It is `$FOLIO_CACHE_DIR` when that is set, and otherwise `folio` in your user cache folder: `~/.cache` on Linux, `~/Library/Caches` on macOS, `%LOCALAPPDATA%` on Windows.

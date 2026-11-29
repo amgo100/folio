@@ -1,0 +1,12 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/house.fsty"]
+
+[formatting]
+mode = "strict"
+strict-paths = ["questions/**"]
+overrides-sheet = "styles/overrides.fsty"
+allow-overrides-sheet = true

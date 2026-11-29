@@ -1,0 +1,7 @@
+= Momentum
+
+#figure(caption: [Two trolleys before a collision.], keep-with-next: true)[
+  Trolley A moves towards trolley B, which is at rest.
+] <fig:trolleys>
+
+The total momentum before the collision equals the total momentum after it.
