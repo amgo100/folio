@@ -134,9 +134,8 @@ fn block_properties_on_inline_elements() {
     assert!(messages[4].starts_with("`min-height` does not apply to `emph`"));
     // Elements that may be blocks are not judged by their name: a display
     // formula, a raw block, a styled block.
-    let messages = messages_of(
-        "math, raw, styled, in-variant { background: #ffff00; space-before: 1em; }\n",
-    );
+    let messages =
+        messages_of("math, raw, styled, in-variant { background: #ffff00; space-before: 1em; }\n");
     assert!(messages.is_empty(), "{messages:#?}");
 }
 
@@ -175,7 +174,10 @@ fn width_on_other_elements() {
         "`width` is not implemented yet for `figure`, so this declaration has no effect"
     );
     let world = world(MAIN, "figure { width: 50%; }\n");
-    assert_eq!(at(&world, "figure { width: 50%; }\n", &warnings[0]), "width: 50%;");
+    assert_eq!(
+        at(&world, "figure { width: 50%; }\n", &warnings[0]),
+        "width: 50%;"
+    );
     // A class rule cannot be judged: the text stage warns at the element.
     let messages = messages_in(
         "= Forces\n\n#figure(class: \"wide\")[Body][Caption]\n",

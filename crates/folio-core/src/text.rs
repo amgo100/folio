@@ -1914,9 +1914,7 @@ impl Collector<'_> {
         }
         // Every target: no writer reads it either.
         let name = &element.name;
-        if self.reported.insert(eco_format!("width:{name}"))
-            && !self.width_reported(element)
-        {
+        if self.reported.insert(eco_format!("width:{name}")) && !self.width_reported(element) {
             diag::report(
                 self.db,
                 Diagnostic::warning(

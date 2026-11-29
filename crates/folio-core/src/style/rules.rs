@@ -173,9 +173,9 @@ impl Cascade {
     pub fn names_width(&self, element: &QualifiedName) -> bool {
         let width = self.properties.builtin("width");
         self.rules.iter().any(|rule| {
-            rule.selector.steps.last().is_some_and(|(_, subject)| {
-                matches!(&subject.name, Some(NodeName::Element(e)) if e == element)
-            }) && rule.declarations.iter().any(|decl| {
+            rule.selector.steps.last().is_some_and(
+                |(_, subject)| matches!(&subject.name, Some(NodeName::Element(e)) if e == element),
+            ) && rule.declarations.iter().any(|decl| {
                 decl.prop == width
                     && !matches!(&decl.value, DeclValue::Value(value)
                         if compute(value, folio_component::Abs::pt(10.0))
@@ -1217,7 +1217,7 @@ impl<'a> Compiler<'a> {
     /// Whether every instance of an element is inline, by its schema:
     /// `raw` and `math` are blocks as displays, and `styled`, `in-variant`
     /// and `except-variant` where they hold blocks (SPEC §4.3, §5.4, §6.2).
-    pub(super) fn always_inline(&self, element: &QualifiedName) -> bool {
+    fn always_inline(&self, element: &QualifiedName) -> bool {
         let kind = match &element.namespace {
             None => match builtin(element.name.as_str()) {
                 Some(builtin) => builtin.schema.kind,
@@ -1236,15 +1236,17 @@ impl<'a> Compiler<'a> {
                 ))
     }
 
-    /// Whether a declared value is the property's initial value, which
-    /// changes nothing wherever it stands. `content` says whether it comes
-    /// from content (see [`coerce`]). A value in `em` that is the initial
-    /// value at one font size only, or one that cannot be computed, is
-    /// not: it is judged as set. A render template is never initial.
+    /// Whether a declared value is not reported where it cannot apply: the
+    /// property's initial value, which changes nothing wherever it stands,
+    /// or a value that cannot be computed, which is not judged. `content`
+    /// says whether it comes from content (see [`coerce`]). A value in `em`
+    /// that is the initial value at one font size only is judged as set,
+    /// and so is a render template.
     fn is_initial(&self, property: &Property, value: Option<&Declared>, content: bool) -> bool {
         match plain_value(property, value, content) {
             Plain::Value(value) => value == property.initial,
-            Plain::Set | Plain::Unknown => false,
+            Plain::Unknown => true,
+            Plain::Set => false,
         }
     }
 
@@ -1834,7 +1836,7 @@ fn plain_value(property: &Property, value: Option<&Declared>, content: bool) -> 
 }
 
 /// Why a declaration cannot apply where it stands (SPEC §5.2, §7.9).
-pub(super) enum Inapplicable {
+enum Inapplicable {
     /// A page property on something other than a page.
     OffPage,
     /// Another property on a page.
@@ -1847,7 +1849,7 @@ pub(super) enum Inapplicable {
 
 impl Inapplicable {
     /// The warning at the declaration.
-    pub(super) fn diagnostic(&self, property: &Property, span: Span) -> Diagnostic {
+    fn diagnostic(&self, property: &Property, span: Span) -> Diagnostic {
         let name = &property.name;
         match self {
             Self::OffPage => Diagnostic::warning(
