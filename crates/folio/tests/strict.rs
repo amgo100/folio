@@ -707,3 +707,47 @@ fn the_fixes_of_a_check_generate_different_labels() {
     assert!(added[0].contains("<strong:1>"), "{added:?}");
     assert!(added[1].contains("<strong:2>"), "{added:?}");
 }
+
+/// A label on a later line of an item, or in a term, labels the call
+/// before it (D-348-1 gives the item only its first line's): the rule is
+/// for it, and the call gets no `id`.
+#[test]
+fn a_label_on_a_later_line_or_in_a_term_is_the_calls() {
+    for (main, after) in [
+        (
+            "- First line\n  #strong(override: (font-size: 20pt))[x] <b>\n",
+            "- First line\n  #strong[x] <b>\n",
+        ),
+        (
+            "/ #strong(override: (font-size: 20pt))[t] <b>: description\n",
+            "/ #strong[t] <b>: description\n",
+        ),
+    ] {
+        let mut world = world(Some("strict"), true, "", &[("main.fol", main)]);
+        let diagnostics = fixed(&mut world);
+        make(&mut world, &diagnostics[0].fixes[0]);
+        assert_eq!(world.source("main.fol").unwrap().text(), after);
+        assert_eq!(
+            world.source("styles/overrides.fsty").unwrap().text(),
+            "#{b} {\n  font-size: 20pt;\n}\n"
+        );
+    }
+}
+
+/// Two diagnostics at one override share its fixes, with one label.
+#[test]
+fn diagnostics_at_one_override_share_its_fix() {
+    let mut world = world(
+        Some("strict"),
+        true,
+        "",
+        &[(
+            "main.fol",
+            "#figure(placement: top, override: (space-before: 4pt))[A]\n",
+        )],
+    );
+    let diagnostics = fixed(&mut world);
+    assert_eq!(diagnostics.len(), 2);
+    assert_eq!(diagnostics[0].fixes, diagnostics[1].fixes);
+    assert!(!diagnostics[0].fixes.is_empty());
+}

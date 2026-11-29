@@ -279,17 +279,19 @@ fn promote_at_reserving(
 ) -> Result<Promotion, PromoteError> {
     let source = content_source(world, path)?;
     let root = LinkedNode::new(source.root());
+    let innermost = innermost(world, &root, byte).ok_or(PromoteError::NoOverride)?;
+    promote_found(world, path, source.text(), innermost, to, reserved)
+}
+
+/// The innermost local override around a byte of a file.
+fn innermost<'a>(world: &World, root: &LinkedNode<'a>, byte: usize) -> Option<Found<'a>> {
     let mut found = Vec::new();
-    collect(world, &root, 0..source.text().len() + 1, &mut found);
+    collect(world, root, 0..root.len() + 1, &mut found);
     found.retain(|f| {
         let range = f.node().range();
         range.start <= byte && byte <= range.end
     });
-    let innermost = found
-        .into_iter()
-        .min_by_key(|f| f.node().range().len())
-        .ok_or(PromoteError::NoOverride)?;
-    promote_found(world, path, source.text(), innermost, to, reserved)
+    found.into_iter().min_by_key(|f| f.node().range().len())
 }
 
 /// The source of a content file of the project.
@@ -577,7 +579,8 @@ fn call_rules(world: &World, args: &[LinkedNode<'_>]) -> Result<Moved, PromoteEr
                 declarations.push(Declaration { property, value });
             }
         } else {
-            let value = stylesheet_value(property(&registry, &field), true, named.expr())?;
+            let bare = BARE_KEYWORD_HINTS.contains(&field.as_str());
+            let value = stylesheet_value(property(&registry, &field), bare, named.expr())?;
             declarations.push(Declaration {
                 property: field,
                 value,
@@ -593,6 +596,11 @@ fn call_rules(world: &World, args: &[LinkedNode<'_>]) -> Result<Moved, PromoteEr
     moved.blocks.sort_by_key(|(scope, ..)| scope.is_some());
     Ok(moved)
 }
+
+/// The layout hints whose value content may write as a bare word, which
+/// evaluation reads as a keyword when no variable has the name: those of
+/// `KEYWORD_FIELDS` in the core's evaluator that are hints.
+const BARE_KEYWORD_HINTS: &[&str] = &["placement", "side", "wrap-shape", "break-before"];
 
 /// A field's scope as an overlay block names it: `variant markscheme` for
 /// a variant the manifest declares, `target pptx` for a target.
@@ -627,7 +635,8 @@ fn stylesheet_value(
             _ => return Err(refuse()),
         },
         ast::Expr::Str(text) if property.is_some_and(|p| p.keyword_form(&text.get())) => text.get(),
-        // A layout hint may give a keyword bare, as a stylesheet does.
+        // A hint that may give a keyword bare, as a stylesheet does
+        // (`placement: wrap`), when no variable has the name.
         ast::Expr::Ident(ident)
             if hint && property.is_some_and(|p| p.accepts_keyword(ident.get())) =>
         {
@@ -821,9 +830,7 @@ fn label_written(world: &World, call: &LinkedNode<'_>) -> Option<EcoString> {
         match node.kind() {
             // At the end of the line of a heading, an item or a cell, the
             // label is theirs, unless a block before it keeps it.
-            SyntaxKind::Label
-                if in_labelled_markup(call) && ends_line(&node) && !is_block_call(world, call) =>
-            {
+            SyntaxKind::Label if takes_label(&node) && !is_block_call(world, call) => {
                 return None;
             }
             SyntaxKind::Label => {
@@ -856,6 +863,44 @@ fn in_labelled_markup(call: &LinkedNode<'_>) -> bool {
                     | SyntaxKind::TableRow
             )
         })
+}
+
+/// Whether a label in markup labels the heading, item or cell whose markup
+/// it is in, not the element before it: it ends a heading or a cell, or
+/// the first line of a list or enum item's body or a term item's
+/// description (SPEC §4.2, §7.4, D-348-1, D-348-2).
+fn takes_label(label: &LinkedNode<'_>) -> bool {
+    let Some(markup) = label.parent().filter(|p| p.kind() == SyntaxKind::Markup) else {
+        return false;
+    };
+    let Some(container) = markup.parent() else {
+        return false;
+    };
+    // Whether a line break comes before the label in the markup.
+    let first_line = || {
+        !markup
+            .children()
+            .take_while(|c| c.range().start < label.range().start)
+            .any(|c| {
+                c.kind() == SyntaxKind::Parbreak
+                    || (c.kind() == SyntaxKind::Space && c.get().leaf_text().contains('\n'))
+            })
+    };
+    match container.kind() {
+        SyntaxKind::Heading | SyntaxKind::TableRow => ends_line(label),
+        SyntaxKind::ListItem | SyntaxKind::EnumItem => ends_line(label) && first_line(),
+        // The description, not the term, is the item's body.
+        SyntaxKind::TermItem => {
+            let description = container
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::Markup)
+                .last();
+            description.is_some_and(|d| d.range() == markup.range())
+                && ends_line(label)
+                && first_line()
+        }
+        _ => false,
+    }
 }
 
 /// Whether a call makes a block element, such as a figure, which keeps a
@@ -1163,10 +1208,15 @@ fn try_apply(
             (s.text().to_owned(), start)
         });
         let changed = edits.apply(text.as_ref().map_or("", |(t, _)| t.as_str()));
-        world
-            .set_source(path, &changed)
-            .map_err(|_| PromoteError::NoFile(path.clone()))?;
-        old.push((path.clone(), text));
+        let unreadable = world
+            .unreadable_sources()
+            .find(|(p, _)| p.as_str() == path.as_str())
+            .map(|(_, why)| why.clone());
+        if world.set_source(path, &changed).is_err() {
+            restore(world, old);
+            return Err(PromoteError::NoFile(path.clone()));
+        }
+        old.push((path.clone(), text, unreadable));
         new.push((path.clone(), changed));
     }
     let after = outcomes(world, &builds);
@@ -1202,10 +1252,20 @@ fn try_apply(
     Ok(new)
 }
 
-/// Gives files their old texts back, with the bytes before them in their
-/// files on disk (a byte order mark), and removes those that had none.
-fn restore(world: &mut World, old: Vec<(EcoString, Option<(String, usize)>)>) {
-    for (path, text) in old {
+/// The text of a file before a promotion's edits, with the bytes before it
+/// in its file on disk (a byte order mark), and why the loader could not
+/// take the file, if it could not.
+type Old = (
+    EcoString,
+    Option<(String, usize)>,
+    Option<folio_core::db::Unreadable>,
+);
+
+/// Gives files their old texts back, with the bytes before them, removes
+/// those that had none, and records again why the loader could not take
+/// one.
+fn restore(world: &mut World, old: Vec<Old>) {
+    for (path, text, unreadable) in old {
         match text {
             Some((text, start)) => {
                 if let Ok(id) = world.set_source(&path, &text) {
@@ -1215,6 +1275,9 @@ fn restore(world: &mut World, old: Vec<(EcoString, Option<(String, usize)>)>) {
             None => {
                 world.remove_source(&path);
             }
+        }
+        if unreadable.is_some() {
+            world.set_unreadable(&path, unreadable);
         }
     }
 }
@@ -1310,9 +1373,17 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
         for related in diagnostic.related.make_mut() {
             as_range(world, &mut related.span);
         }
+        for fix in diagnostic.fixes.make_mut() {
+            for edit in fix.edits.make_mut() {
+                as_range(world, &mut edit.span);
+            }
+        }
     }
-    // The labels the fixes generate, which each fix leaves to the others.
+    // The labels the fixes generate, which each fix leaves to the others,
+    // and the fixes offered for each override, by file, where the override
+    // starts and title: several diagnostics at one override share them.
     let mut reserved: Vec<EcoString> = Vec::new();
+    let mut offers: Vec<((EcoString, usize, String), Option<crate::Fix>)> = Vec::new();
     for diagnostic in diagnostics {
         if !wanted(diagnostic) {
             continue;
@@ -1321,12 +1392,27 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
             continue;
         };
         let (path, byte) = (location.path, location.bytes.start);
+        let Some(start) = world.source(&path).and_then(|source| {
+            innermost(world, &LinkedNode::new(source.root()), byte).map(|f| f.node().range().start)
+        }) else {
+            continue;
+        };
         let mut offered = |world: &mut World, to: PromoteTo, title: &str| {
-            let promotion = promote_at_reserving(world, &path, byte, &to, &reserved).ok()?;
-            check(world, &promotion).ok()?;
-            let fix = fix(world, &promotion, title)?;
-            reserved.extend(promotion.label);
-            Some(fix)
+            let key = (path.clone(), start, title.to_owned());
+            if let Some((_, fix)) = offers.iter().find(|(k, _)| *k == key) {
+                return fix.clone();
+            }
+            let made = promote_at_reserving(world, &path, byte, &to, &reserved)
+                .ok()
+                .and_then(|promotion| {
+                    // The fix first: it needs every file in the world.
+                    let fix = fix(world, &promotion, title)?;
+                    check(world, &promotion).ok()?;
+                    reserved.extend(promotion.label);
+                    Some(fix)
+                });
+            offers.push((key, made.clone()));
+            made
         };
         diagnostic.fixes.extend(offered(
             world,
