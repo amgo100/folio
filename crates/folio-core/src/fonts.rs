@@ -218,9 +218,11 @@ impl Fonts {
     /// set in one face join in one run. A cluster is a character with the
     /// combining marks and invisible joiners after it, or, in a script
     /// whose letters join or combine (all but Latin, Greek, Cyrillic,
-    /// Armenian and Georgian), a word of that script. A cluster no face has
-    /// whole is set character by character in the first face that has
-    /// each. Whitespace and invisible formatting characters need no glyph:
+    /// Armenian, Georgian, the Han ideographs, kana, Bopomofo and Yi), a
+    /// word of that script. A cluster no face has
+    /// whole is set in the first face that has all its characters any face
+    /// has, and the characters that face lacks each in the first face that
+    /// has it. Whitespace and invisible formatting characters need no glyph:
     /// they take the face of the clusters around them, and between two
     /// faces the one earlier in the chain. `chain` holds indices into
     /// [`Self::faces`]; text no face has is a run with none.
@@ -329,6 +331,13 @@ fn runs_in(fonts: &[Option<Font>], text: &str) -> Vec<(Range<usize>, Option<usiz
             // A combining mark, or an invisible joiner or selector, stays
             // in the cluster of the character before it.
             Some((range, Unit::Cluster(_))) if script == Script::Inherited => range.end = end,
+            // So do the character after a zero-width joiner, an emoji
+            // modifier, and the second of a pair of regional indicators.
+            Some((range, Unit::Cluster(_))) if continues(&text[range.clone()], c) => {
+                range.end = end
+            }
+            // And a tatweel, which stretches the joining of a word.
+            Some((range, Unit::Cluster(Some(_)))) if c == '\u{640}' => range.end = end,
             // So does a letter of a word in a script whose letters join or
             // combine.
             Some((range, Unit::Cluster(Some(s)))) if word == Some(*s) => range.end = end,
@@ -352,7 +361,12 @@ fn runs_in(fonts: &[Option<Font>], text: &str) -> Vec<(Range<usize>, Option<usiz
             faces.push((range, Some(Some(k))));
             continue;
         }
-        // Invisible characters stay with the character before them.
+        // The first font that has every character some font has; only the
+        // characters it lacks take another, so that a word changes font as
+        // little as it can. Invisible characters stay with the character
+        // before them.
+        let best =
+            (0..fonts.len()).find(|&k| chars().all(|c| has(k, c) || first_with(c).is_none()));
         let mut start = range.start;
         let mut face = None;
         for (i, c) in text[range.clone()].char_indices() {
@@ -360,7 +374,7 @@ fn runs_in(fonts: &[Option<Font>], text: &str) -> Vec<(Range<usize>, Option<usiz
             if ignorable(c) {
                 continue;
             }
-            let here = first_with(c);
+            let here = best.filter(|&k| has(k, c)).or_else(|| first_with(c));
             if i > start && here != face {
                 faces.push((start..i, Some(face)));
                 start = i;
@@ -414,8 +428,8 @@ enum Unit {
 
 /// Whether the letters of a script are shaped one by one, so that a font
 /// may change between two of them without breaking a word's shape: Latin,
-/// Greek, Cyrillic, Armenian and Georgian, and characters of no script
-/// (symbols, punctuation, digits). Letters of other scripts join (Arabic),
+/// Greek, Cyrillic, Armenian, Georgian, the Han ideographs, kana, Bopomofo
+/// and Yi, and characters of no script (symbols, punctuation, digits). Letters of other scripts join (Arabic),
 /// form conjuncts and take marks of their own (Devanagari, Hebrew points,
 /// Thai) or compose syllables (Hangul jamo), so a word of them is set in
 /// one font.
@@ -428,10 +442,25 @@ fn simple_script(script: folio_text::Script) -> bool {
             | Script::Cyrillic
             | Script::Armenian
             | Script::Georgian
+            | Script::Han
+            | Script::Hiragana
+            | Script::Katakana
+            | Script::Bopomofo
+            | Script::Yi
             | Script::Common
             | Script::Inherited
             | Script::Unknown
     )
+}
+
+/// Whether a character continues the cluster before it although it is
+/// a character of its own: the character after a zero-width joiner, an
+/// emoji modifier, or the second of a pair of regional indicators.
+fn continues(cluster: &str, c: char) -> bool {
+    let regional = |c: char| matches!(c, '\u{1F1E6}'..='\u{1F1FF}');
+    cluster.ends_with('\u{200D}')
+        || matches!(c, '\u{1F3FB}'..='\u{1F3FF}')
+        || (regional(c) && cluster.chars().count() == 1 && cluster.chars().all(regional))
 }
 
 /// Of two fonts by their position in a chain, the earlier; none, for text
@@ -1157,6 +1186,18 @@ mod tests {
         assert!(!simple_script(folio_text::Script::Arabic));
         assert!(!simple_script(folio_text::Script::Devanagari));
         assert!(simple_script(folio_text::Script::Latin));
+        // Text without spaces between words falls back by character.
+        assert!(simple_script(folio_text::Script::Han));
+        assert!(simple_script(folio_text::Script::Hiragana));
+    }
+
+    #[test]
+    fn emoji_sequences_and_flags_are_one_cluster() {
+        assert!(continues("👩\u{200D}", '🔬'));
+        assert!(continues("👍", '\u{1F3FD}'));
+        assert!(continues("🇵", '🇱'));
+        assert!(!continues("🇵🇱", '🇩'));
+        assert!(!continues("a", 'b'));
     }
 
     #[test]
