@@ -1331,21 +1331,7 @@ impl Collector<'_> {
             // An outline or figure list (SPEC §4.5): a paragraph for each
             // entry Resolve listed, in the list's style.
             if is_builtin(&element.name, "outline") || is_builtin(&element.name, "list-of") {
-                if let Some(crate::resolve::QueryResult::List(entries)) =
-                    self.resolution.query(element.location).map(|q| &q.result)
-                {
-                    for entry in entries {
-                        let mut builder = self.builder();
-                        builder.push_part(
-                            &entry.text(),
-                            &node.style,
-                            element.span,
-                            TextSource::WHOLE,
-                            false,
-                        );
-                        self.finish(builder, &node.style, element);
-                    }
-                }
+                self.entries(element, node);
                 return;
             }
             // A bibliography (SPEC §4.5): a paragraph for each entry the
@@ -1783,6 +1769,53 @@ impl Collector<'_> {
         }
         self.not_laid_out(element);
         out.object(style, element, node.location);
+    }
+
+    /// The entries of an outline or figure list (SPEC §4.5), each a
+    /// paragraph in the list's style: its marker, its title and its page.
+    /// A formula in a title is laid out by math layout as inline formulas
+    /// are, an object for each of its chunks, in the list's style (rules
+    /// that select the `math` element where it stands do not reach it),
+    /// and belongs to the list, as it is set there; its objects name the
+    /// formula's source.
+    fn entries(&mut self, element: &Element, node: &StyledNode) {
+        let Some(crate::resolve::QueryResult::List(entries)) = self
+            .resolution
+            .query(element.location)
+            .map(|q| q.result.clone())
+        else {
+            return;
+        };
+        let style = &node.style;
+        for entry in &entries {
+            let mut builder = self.builder();
+            let part = |builder: &mut Builder, text: &str| {
+                builder.push_part(text, style, element.span, TextSource::WHOLE, false);
+            };
+            part(&mut builder, entry.marker.as_deref().unwrap_or(""));
+            for piece in &entry.title {
+                match piece {
+                    crate::resolve::TitlePiece::Text(text) => part(&mut builder, text),
+                    crate::resolve::TitlePiece::Formula { math, .. } => {
+                        if let Some(formula) = self.formula(math, node, false) {
+                            let chunks =
+                                folio_math::layout::inline_chunks(&self.maths[formula].formula);
+                            for chunk in 0..chunks {
+                                builder.object_with(
+                                    style,
+                                    math,
+                                    node.location,
+                                    Some(MathChunk { formula, chunk }),
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            part(&mut builder, &eco_format!(", {}", entry.page));
+            self.finish(builder, style, element);
+        }
     }
 
     /// The image of an `image` element, read, with the `width` and `alt`
