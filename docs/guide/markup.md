@@ -293,7 +293,17 @@ A pendulum #qty(0.50, "m") long has a period of
 ]
 ```
 
-Names bound with `#let` can be used in maths, as `g` is above.
+In maths, a single letter is always a variable: `$g$` above is the
+letter *g*, not 9.81. A longer name bound with `#let` is its value:
+
+```fol
+#let length = 1.20
+The string is $L = length$ m long.
+```
+
+This prints *L = 1.2 m*: a number a script computes or binds is written in
+its shortest form. To keep the digits as written, use `qty` with a string,
+such as `#qty("1.20", "m")`.
 
 Data files drive content: `csv`, `json`, `toml`, `yaml` and `bib` read a
 file of the project. Here each row of a CSV file becomes a list item:

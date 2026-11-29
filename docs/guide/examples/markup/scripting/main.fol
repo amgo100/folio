@@ -14,6 +14,9 @@ A pendulum #qty(0.50, "m") long has a period of
   This is not the Earth.
 ]
 
+#let length = 1.20
+The string is $L = length$ m long.
+
 = Results
 
 #let rows = csv("results.csv")

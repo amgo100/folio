@@ -43,7 +43,7 @@ once before it runs one:
 - **Windows** may warn that the file came from the internet. Unblock it
   once, in PowerShell, in the folder that holds `folio.exe`:
 
-  ```sh
+  ```powershell
   Unblock-File .\folio.exe
   ```
 

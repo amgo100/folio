@@ -37,11 +37,20 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-/// Copies a directory and everything in it.
+/// Whether a path is a build's output folder, which a reader who builds an
+/// example where it is gets, and which is no part of the example.
+fn is_output(path: &Path) -> bool {
+    path.is_dir() && path.file_name().is_some_and(|name| name == "out")
+}
+
+/// Copies a directory and everything in it but its output folder.
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
+        if is_output(&entry.path()) {
+            continue;
+        }
         let target = to.join(entry.file_name());
         if entry.file_type().unwrap().is_dir() {
             copy_dir(&entry.path(), &target);
@@ -51,11 +60,15 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// The files under a directory, sorted, as paths relative to it.
+/// The files under a directory but its output folder, sorted, as paths
+/// relative to it.
 fn files(dir: &Path) -> Vec<PathBuf> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
+            if is_output(&path) {
+                continue;
+            }
             if path.is_dir() {
                 walk(root, &path, out);
             } else {
@@ -249,18 +262,18 @@ fn the_getting_started_project_is_the_exam_template() {
     let made = dir.path().join("made");
     let example = guide().join("examples/getting-started/forces");
     assert_eq!(files(&made), files(&example));
-    // The template pins the running compiler, the example the release.
+    // The template pins the running compiler, the example the release:
+    // the files are the same byte for byte but for that line's value.
     let pin = |text: String| -> String {
-        text.lines()
+        text.split_inclusive('\n')
             .map(|l| {
                 if l.starts_with("compiler = ") {
-                    "compiler = …"
+                    "compiler = …\n"
                 } else {
                     l
                 }
             })
-            .collect::<Vec<_>>()
-            .join("\n")
+            .collect()
     };
     for file in files(&made) {
         let made = fs::read_to_string(made.join(&file)).unwrap();

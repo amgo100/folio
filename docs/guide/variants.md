@@ -81,9 +81,13 @@ With a blank line or a block inside, they are blocks of their own:
 
 ### 3. By script
 
-`#if variant == "markscheme" [ … ]` works too, since scripts can read the
-variant's name. Use it only for content a script makes; the first two ways
-keep numbering and the leak check simplest.
+Scripts can read the variant's name as `variant`. Use it only for content a
+script makes. An `#if` that only tests the variant is a warning that
+suggests `#in-variant` instead:
+
+```text
+warning[variant-condition]: this `if` only tests whether the variant is "markscheme", which the content can say without a script
+```
 
 ## Stylesheets for one variant
 
@@ -219,8 +223,8 @@ allow = ["the equations of uniformly accelerated motion"]
 The phrases are compared by their letters and digits alone, without case,
 spaces or punctuation.
 
-In 0.1, a leak is reported where the hidden element starts, which may be a
-line or two before the words it quotes; here the words are in the
+In 0.1, a leak is reported at the first piece of the hidden element, which
+may be a line or two before the words it quotes; here the words are in the
 `#markscheme-note` on the next line. The 30-letter search can also run a
 letter or two past an allowed phrase into the text around it, so give the
 whole phrase the error quotes, or a little more.
