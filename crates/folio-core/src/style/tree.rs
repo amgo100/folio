@@ -228,6 +228,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         expansions: HashMap::new(),
         unknown_templates: std::collections::HashSet::new(),
         cell_columns: HashMap::new(),
+        dropped: false,
     };
 
     // Scoped rules in content are rare: when there are none, matching them
@@ -404,6 +405,12 @@ struct Walker<'a> {
     /// The column each block of a grid starts in, counted from 1, by its
     /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
     cell_columns: HashMap<Location, u32>,
+    /// Whether the build drops the nodes being walked, as far as the style
+    /// stage can tell before Select: an ancestor is an `#in-variant` of
+    /// another variant or an `#except-variant` of this one, or computes
+    /// `display: none`. An unknown token in the `override` or hints of such
+    /// a node is not reported (SPEC §5.4, #513).
+    dropped: bool,
 }
 
 /// What an expansion depends on.
@@ -466,13 +473,44 @@ impl<'a> Walker<'a> {
                 local.extend(rule.declarations.iter().cloned());
             }
         }
-        let own = match child {
-            Child::Element(element) => self.inline(element),
+        // Whether the build keeps the element, as far as can be told: its
+        // own `display` is first the rules', before the declarations it
+        // makes for itself. Asked only of an element whose own
+        // declarations name tokens.
+        let kept = match child {
+            Child::Element(element) => !self.dropped && self.kept(element),
+            Child::Part(..) => true,
+        };
+        let ruled_out = match child {
+            Child::Element(element) if kept && names_tokens(element) => {
+                let ruled = self.compute(parent, &matched, &local);
+                self.displays_none(&ruled)
+            }
+            _ => false,
+        };
+        let mut own = match child {
+            Child::Element(element) => self.inline(element, kept && !ruled_out),
             Child::Part(..) => Vec::new(),
         };
+        let before_own = local.len();
         local.extend(own.iter().cloned());
-
-        let style = self.compute(parent, &matched, &local);
+        let mut style = self.compute(parent, &matched, &local);
+        // An element the rules hide that shows itself again, by its own
+        // `display`, is kept: its declarations are checked after all.
+        if let Child::Element(element) = child
+            && ruled_out
+            && !self.displays_none(&style)
+        {
+            own = self.inline(element, true);
+            local.truncate(before_own);
+            local.extend(own.iter().cloned());
+            style = self.compute(parent, &matched, &local);
+        }
+        // What this node holds is dropped with it.
+        let dropped_above = self.dropped;
+        self.dropped = dropped_above
+            || matches!(child, Child::Element(element) if !self.kept(element))
+            || self.displays_none(&style);
         if context.is_none() {
             self.root_style = Some(style.clone());
         }
@@ -530,6 +568,7 @@ impl<'a> Walker<'a> {
             self.scoped_chain.pop();
         }
         self.scoped.truncate(mark);
+        self.dropped = dropped_above;
         if let Child::Element(element) = child
             && holds_vector(element)
         {
@@ -897,8 +936,15 @@ impl<'a> Walker<'a> {
         let view = self.view(children, i, Role::Subject, &self.cascade.needs);
         let key = MatchKey::new(self.db, self.build, view, context);
         let matched = match_node(self.db, key).clone();
-        let own: EcoVec<Decl> = self.inline(element).into_iter().collect();
+        // A probe: the element's own errors are reported where it is
+        // styled, if the build keeps it.
+        let own: EcoVec<Decl> = self.inline(element, false).into_iter().collect();
         let style = self.compute(Some(parent), &matched, &own);
+        self.displays_none(&style)
+    }
+
+    /// Whether a style computes `display: none`.
+    fn displays_none(&self, style: &ComputedStyle) -> bool {
         let props = &self.cascade.properties;
         match style.value(props, props.builtin("display")) {
             Some(folio_component::Value::None) => true,
@@ -911,8 +957,10 @@ impl<'a> Walker<'a> {
     /// fields and layout hints (SPEC §5.4), checked against their
     /// properties, lowest priority first. They rank by form, not by the
     /// order the fields are written in: hints, then scoped hints, then
-    /// `override`, then scoped `override@…`.
-    fn inline(&self, element: &Element) -> Vec<Decl> {
+    /// `override`, then scoped `override@…`. Where the element does not
+    /// `apply` to the build, an unknown token leaves its declaration out
+    /// without a word, as in a rule of another variant (SPEC §5.4).
+    fn inline(&self, element: &Element, applies: bool) -> Vec<Decl> {
         // One list per form, in rank order: [hint, scoped hint, override,
         // scoped override, the fields of `styled`].
         let mut ranked: [Vec<Decl>; 5] = Default::default();
@@ -933,7 +981,7 @@ impl<'a> Walker<'a> {
             if field == "override" {
                 if let Value::Dict(dict) = value {
                     for (name, v) in dict.iter() {
-                        if let Some(decl) = self.inline_decl(key, name, v, element.span) {
+                        if let Some(decl) = self.inline_decl(key, name, v, element.span, applies) {
                             ranked[2 + scoped].push(decl);
                         }
                     }
@@ -941,11 +989,11 @@ impl<'a> Walker<'a> {
             } else if styled && is_style_field(field) {
                 // Every property of `styled`, a hint's included, is its
                 // own declaration, the strongest form.
-                if let Some(decl) = self.inline_decl(key, field, value, element.span) {
+                if let Some(decl) = self.inline_decl(key, field, value, element.span, applies) {
                     ranked[4].push(decl);
                 }
             } else if LAYOUT_HINTS.contains(&field)
-                && let Some(decl) = self.inline_decl(key, field, value, element.span)
+                && let Some(decl) = self.inline_decl(key, field, value, element.span, applies)
             {
                 ranked[scoped].push(decl);
             }
@@ -957,10 +1005,17 @@ impl<'a> Walker<'a> {
     /// warning a stylesheet's declaration would give if no stage reads its
     /// property yet. The span is the element's, since instances do not keep
     /// the spans of their arguments.
-    fn inline_decl(&self, key: &str, name: &str, value: &Value, span: Span) -> Option<Decl> {
+    fn inline_decl(
+        &self,
+        key: &str,
+        name: &str,
+        value: &Value,
+        span: Span,
+        applies: bool,
+    ) -> Option<Decl> {
         let prop = self.compiler.property_named(name, span)?;
         let property = self.cascade.properties.get(prop);
-        let declared = self.resolve_tokens(value, span)?;
+        let declared = self.resolve_tokens(value, span, applies)?;
         if holds_colour(value) {
             diag::report(
                 self.db,
@@ -996,12 +1051,13 @@ impl<'a> Walker<'a> {
     /// The declared value of a field's value, with its token references
     /// (`tok.warn`, SPEC §5.4) resolved against the build's tokens: as the
     /// whole value, or as items of a list. `None` after an error, such as
-    /// an unknown token, which is reported at `span`.
-    fn resolve_tokens(&self, value: &Value, span: Span) -> Option<Declared> {
+    /// an unknown token, which is reported at `span` where the element
+    /// `applies` to the build and left unreported where it does not.
+    fn resolve_tokens(&self, value: &Value, span: Span, applies: bool) -> Option<Declared> {
         if !holds_token(value) {
             return Some(Declared::Value(value.clone()));
         }
-        let values = Values::new(self.compiler.values, self.file_of(span));
+        let values = Values::new(self.compiler.values, self.file_of(span)).applying(applies);
         resolve_tokens(&values, value, span)
     }
 
@@ -1264,6 +1320,15 @@ fn holds_colour(value: &Value) -> bool {
         Value::Array(items) => items.iter().any(|v| matches!(v, Value::Color(_))),
         _ => false,
     }
+}
+
+/// Whether any field of an element names a token: in its `override`, a
+/// hint or a field of `styled`. It may name one in another field too.
+fn names_tokens(element: &Element) -> bool {
+    element.fields.iter().any(|(_, value)| match value {
+        Value::Dict(dict) => dict.iter().any(|(_, v)| holds_token(v)),
+        value => holds_token(value),
+    })
 }
 
 /// Whether a value is a token reference or a list with one as an item. It
