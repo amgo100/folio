@@ -1,7 +1,7 @@
 //! Conformance of a test component with the M2 interface additions (SPEC
 //! §3.2, #337, #72): a default stylesheet, a lint over the instance view,
-//! the lint diagnostics it returns, and aggregates with the fields they
-//! read.
+//! the lint diagnostics it returns, aggregates with the fields they
+//! read, and the layout types a component builds with constructors.
 
 use ecow::EcoVec;
 use folio_component::{
@@ -294,4 +294,39 @@ fn aggregate_declarations_are_checked() {
     let mut ids = totals([AggregateDecl::new(name("total-marks")).reading([name("id")])]);
     ids.lint_reads = LintReads::Fields(EcoVec::from([name("class")]));
     Registry::new().register(ids).unwrap();
+}
+
+/// A component builds the layout types of the interface with constructors
+/// and matches items with an arm for kinds added later, so a field or kind
+/// added in a later compiler version does not break it (SPEC §3.2, D-587-1).
+#[test]
+fn layout_types_are_built_with_constructors() {
+    use folio_component::{
+        Abs, Fragment, FragmentItem, Image, ImageBox, ImageFormat, ObjectBox, Point, Size,
+    };
+    let size = Size::new(Abs::pt(20.0), Abs::pt(10.0));
+    let object = ObjectBox::new(size, Abs::pt(8.0), location(7));
+    assert_eq!(
+        (object.size, object.baseline, object.location),
+        (size, Abs::pt(8.0), location(7))
+    );
+    let image = Image::new(std::sync::Arc::from(&b"png"[..]), ImageFormat::Png);
+    let figure = ImageBox::new(size, image.clone(), location(8));
+    assert_eq!(
+        (figure.size, &figure.image, figure.location),
+        (size, &image, location(8))
+    );
+    let mut fragment = Fragment::new(size).with_location(location(6));
+    fragment.push(Point::zero(), FragmentItem::Object(object));
+    fragment.push(Point::zero(), FragmentItem::Image(figure));
+    let boxes: Vec<Location> = fragment
+        .items
+        .iter()
+        .filter_map(|(_, item)| match item {
+            FragmentItem::Object(object) => Some(object.location),
+            FragmentItem::Image(image) => Some(image.location),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(boxes, [location(7), location(8)]);
 }

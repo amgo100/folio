@@ -71,7 +71,7 @@ fn shapes(fragment: &Fragment, at: Point, out: &mut Vec<(Point, Abs)>) {
                 out.push((here, width));
             }
             FragmentItem::Object(_) => panic!("a sized block draws no object frame"),
-            FragmentItem::Text(_) | FragmentItem::Image(_) => {}
+            _ => {}
         }
     }
 }

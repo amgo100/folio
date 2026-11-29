@@ -476,6 +476,11 @@ fn dump_items(
                 }
                 out.push('\n');
             }
+            // A kind of item added to the interface later, until the dump
+            // learns it.
+            other => {
+                let _ = writeln!(out, "{indent}item {} {other:?}", point(*pos));
+            }
         }
     }
 }

@@ -784,6 +784,8 @@ fn fragment(
                     found.provenance(at, "an image");
                 }
             }
+            // A kind of item the writer does not draw shows nothing.
+            _ => {}
         }
     }
 }

@@ -818,6 +818,11 @@ fn content_hash(fragment: &Fragment) -> u64 {
                     image.size.hash(h);
                     image.image.hash(h);
                 }
+                // A kind of item added to the interface later, whole.
+                other => {
+                    5u8.hash(h);
+                    other.hash(h);
+                }
             }
         }
     }
