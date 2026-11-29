@@ -469,6 +469,7 @@ fn range(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     let mut out = Array::new();
     let mut x = start;
     while (step > 0 && x < end) || (step < 0 && x > end) {
+        vm.tick();
         out.push(Value::Int(x));
         match x.checked_add(step) {
             Some(next) => x = next,
@@ -1915,16 +1916,26 @@ fn array_method(
         "slice" => {
             let (start, end) = slice_bounds(args, items.len(), span)?;
             vm.alloc(ITEM * (end - start) as u64, span)?;
-            Value::Array(items[start..end].iter().cloned().collect())
+            Value::Array(
+                items[start..end]
+                    .iter()
+                    .inspect(|_| vm.tick())
+                    .cloned()
+                    .collect(),
+            )
         }
         "contains" => {
             let value: Value = args.expect("value")?;
-            Value::Bool(items.iter().any(|item| ops::equal(item, &value)))
+            Value::Bool(items.iter().any(|item| {
+                vm.tick();
+                ops::equal(item, &value)
+            }))
         }
         "find" | "position" => {
             let func: Func = args.expect("function")?;
             let mut found = Value::None;
             for (i, item) in items.iter().enumerate() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? {
                     found = if name == "find" {
                         item.clone()
@@ -1940,6 +1951,7 @@ fn array_method(
             let func: Func = args.expect("function")?;
             let mut out = Array::new();
             for item in items.iter() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? {
                     vm.alloc(ITEM, span)?;
                     out.push(item.clone());
@@ -1955,6 +1967,8 @@ fn array_method(
             let mut out = Array::with_capacity(items.len());
             let outer = vm.origin;
             for (i, item) in items.iter().enumerate() {
+                // A call of a library function counts no step.
+                vm.tick();
                 vm.origin = outer.within(Frame::Iteration {
                     span,
                     index: i as u64,
@@ -1973,6 +1987,7 @@ fn array_method(
             let func: Func = args.expect("function")?;
             let outer = vm.origin;
             for (i, item) in items.iter().enumerate() {
+                vm.tick();
                 vm.origin = outer.within(Frame::Iteration {
                     span,
                     index: i as u64,
@@ -1989,6 +2004,7 @@ fn array_method(
             let want = name == "any";
             let mut result = !want;
             for item in items.iter() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? == want {
                     result = want;
                     break;
@@ -2011,18 +2027,20 @@ fn array_method(
                 ast::BinOp::Mul
             };
             for item in iter {
+                vm.tick();
                 acc = vm.apply(op, acc, item, span)?;
             }
             acc
         }
         "rev" => {
             vm.alloc(ITEM * items.len() as u64, span)?;
-            Value::Array(items.iter().rev().cloned().collect())
+            Value::Array(items.iter().rev().inspect(|_| vm.tick()).cloned().collect())
         }
         "join" => {
             let sep: Option<Value> = args.find()?;
             let mut acc = Value::None;
             for (i, item) in items.into_iter().enumerate() {
+                vm.tick();
                 if i > 0
                     && let Some(sep) = &sep
                 {
@@ -2040,6 +2058,7 @@ fn array_method(
             vm.alloc(3 * ITEM * items.len() as u64, span)?;
             let mut keyed = Vec::with_capacity(items.len());
             for item in items.iter() {
+                vm.tick();
                 let k = match &key {
                     Some(f) => call_with(vm, f, std::slice::from_ref(item), span)?,
                     None => item.clone(),
@@ -2047,7 +2066,10 @@ fn array_method(
                 keyed.push((k, item.clone()));
             }
             let mut error = None;
+            // A sort stops at a cancellation unwinding from a comparison,
+            // which leaves the items in some order.
             keyed.sort_by(|(a, _), (b, _)| {
+                vm.tick();
                 ops::compare(a, b).unwrap_or_else(|e| {
                     error.get_or_insert(e);
                     Ordering::Equal
@@ -2066,6 +2088,7 @@ fn array_method(
                     .iter()
                     .enumerate()
                     .map(|(i, v)| {
+                        vm.tick();
                         Value::Array(Array::from([
                             Value::Int(start.saturating_add(i as i64)),
                             v.clone(),
@@ -2081,7 +2104,10 @@ fn array_method(
                 items
                     .iter()
                     .zip(other.iter())
-                    .map(|(a, b)| Value::Array(Array::from([a.clone(), b.clone()])))
+                    .map(|(a, b)| {
+                        vm.tick();
+                        Value::Array(Array::from([a.clone(), b.clone()]))
+                    })
                     .collect(),
             )
         }
@@ -2101,6 +2127,7 @@ fn array_method(
 /// every item it visits, arrays too, before it goes on.
 fn flatten(vm: &mut Vm<'_>, items: &Array, out: &mut Array, span: Span) -> EvalResult<()> {
     for item in items {
+        vm.tick();
         vm.alloc(ITEM, span)?;
         match item {
             Value::Array(inner) => flatten(vm, inner, out, span)?,

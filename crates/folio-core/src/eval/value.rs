@@ -14,6 +14,10 @@ use super::content::Content;
 use super::vm::NativeFn;
 use crate::project::{Date, ProjectPath};
 
+/// How many bytes of a representation are written between calls of the
+/// check that cancels it ([`Value::repr_within`]).
+const REPR_CHECK_BYTES: usize = 64 * 1024;
+
 /// A value: what an expression evaluates to.
 ///
 /// Equality and hashing are structural, so values can be keys of memoised
@@ -121,14 +125,39 @@ impl Value {
     /// A value can hold one part many times, as `(a, a)` does, so its
     /// representation can be exponentially longer than the memory it takes.
     /// Every part writes at least one byte, so the work this does is bounded
-    /// by the limit too.
-    pub(crate) fn repr_within(&self, limit: usize) -> Result<EcoString, TooLong> {
+    /// by the limit too. `check` is called every [`REPR_CHECK_BYTES`]
+    /// bytes or so of an array's, a dictionary's or arguments' items, so
+    /// that a long representation can be cancelled.
+    pub(crate) fn repr_within(
+        &self,
+        limit: usize,
+        check: &mut dyn FnMut(),
+    ) -> Result<EcoString, TooLong> {
         let mut out = EcoString::new();
-        self.write_repr(&mut out, limit)?;
+        self.write_repr_checked(&mut out, limit, check)?;
         Ok(out)
     }
 
     pub(crate) fn write_repr(&self, out: &mut EcoString, limit: usize) -> Result<(), TooLong> {
+        self.write_repr_checked(out, limit, &mut || {})
+    }
+
+    fn write_repr_checked(
+        &self,
+        out: &mut EcoString,
+        limit: usize,
+        check: &mut dyn FnMut(),
+    ) -> Result<(), TooLong> {
+        // Writes an item, calling `check` when the text has passed into
+        // another block of `REPR_CHECK_BYTES` bytes.
+        let mut item = |value: &Value, out: &mut EcoString| {
+            let block = out.len() / REPR_CHECK_BYTES;
+            value.write_repr_checked(out, limit, check)?;
+            if out.len() / REPR_CHECK_BYTES != block {
+                check();
+            }
+            Ok(())
+        };
         if out.len() > limit {
             return Err(TooLong);
         }
@@ -156,11 +185,11 @@ impl Value {
             Self::Content(c) => c.write_repr(out, limit)?,
             Self::Array(items) => {
                 out.push('(');
-                for (i, item) in items.iter().enumerate() {
+                for (i, entry) in items.iter().enumerate() {
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    item.write_repr(out, limit)?;
+                    item(entry, out)?;
                 }
                 if items.len() == 1 {
                     out.push(',');
@@ -183,7 +212,7 @@ impl Value {
                         write_str_repr(out, key, limit)?;
                     }
                     out.push_str(": ");
-                    value.write_repr(out, limit)?;
+                    item(value, out)?;
                 }
                 out.push(')');
             }
@@ -197,7 +226,7 @@ impl Value {
                     if let Some(name) = &arg.name {
                         write!(out, "{name}: ").unwrap();
                     }
-                    arg.value.write_repr(out, limit)?;
+                    item(&arg.value, out)?;
                 }
                 out.push(')');
             }
@@ -209,7 +238,7 @@ impl Value {
                     if i > 0 {
                         out.push_str(", ");
                     }
-                    arg.write_repr(out, limit)?;
+                    item(arg, out)?;
                 }
                 out.push(')');
             }
