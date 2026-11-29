@@ -1,5 +1,10 @@
 # Releasing Folio
 
+> **Releases are paused** (decision D-75-6, SPEC §14.3). Development stays
+> private, Release 0.1 is not cut, and no release key exists. This
+> checklist and the tools it names stay in the tree, and apply when
+> releases resume.
+
 The checklist for publishing a release, in the order the maintainer runs
 it. A release is a GitHub release of this repository: one `folio` binary per
 platform, each with its signature, and the channel's `channel.toml`, which

@@ -281,3 +281,18 @@ fn the_getting_started_project_is_the_exam_template() {
         assert_eq!(pin(made), pin(example), "{}", file.display());
     }
 }
+
+/// Releases are paused (decision D-75-6): Getting started installs Folio
+/// by building it from source, and sends no reader to a release download.
+#[test]
+fn getting_started_builds_from_source() {
+    let text = fs::read_to_string(guide().join("getting-started.md")).unwrap();
+    assert!(
+        text.contains("cargo build --release --locked --bin folio"),
+        "getting-started.md does not give the build command"
+    );
+    assert!(
+        !text.contains("/releases"),
+        "getting-started.md links to a release download"
+    );
+}
