@@ -136,6 +136,9 @@ impl crate::Tree {
                     (opt.font_resolver.select_fallback)(c, used_fonts, db)
                 }),
             },
+            // Folio: a nested drawing draws no COLR glyphs, which would add
+            // nodes beyond the limit of the drawing that holds it.
+            folio_no_colr: true,
             ..Options::default()
         };
 

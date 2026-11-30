@@ -426,6 +426,11 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         #[cfg(feature = "text")]
         opt.fontdb.clone(),
     );
+    // Folio: no COLR glyphs at all when the options say so.
+    #[cfg(feature = "text")]
+    if opt.folio_no_colr {
+        cache.colr_nodes = MAX_COLR_NODES;
+    }
 
     for node in svg_doc.descendants() {
         if let Some(tag) = node.tag_name() {

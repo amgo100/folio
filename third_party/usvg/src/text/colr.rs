@@ -281,13 +281,17 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
             None => return,
         };
         builder.finish();
-        self.charge(self.path_buf.len());
+        if !self.charge(self.path_buf.len()) {
+            self.path_buf.clear();
+        }
 
         // We have to write outline using the current transform.
         self.outline_transform = self.transform;
     }
 
     fn push_layer(&mut self, mode: ttf_parser::colr::CompositeMode) {
+        // Folio: the group counts against the glyph's budget.
+        self.charge(64);
         self.svg.start_element("g");
 
         use ttf_parser::colr::CompositeMode;
@@ -375,6 +379,8 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
             x_min, y_min, x_max, y_min, x_max, y_max, x_min, y_max
         );
 
+        // Folio: counts against the glyph's budget, as `push_clip` does.
+        self.charge(clip_path.len() + 64);
         self.clip_with_path(&clip_path);
     }
 }

@@ -1876,6 +1876,8 @@ impl RecursionStack {
             self.cut_short = true;
             Err(())
         } else if self.len == self.stack.len() {
+            // Folio: a glyph deeper than the stack is cut short too.
+            self.cut_short = true;
             Err(())
         } else {
             self.visits += 1;

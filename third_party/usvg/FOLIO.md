@@ -26,7 +26,9 @@ carries a comment that starts with `Folio:`.
   of the outlines it builds and of the path data it writes, and 64 for each
   element), and the COLR glyphs of one drawing may add 200,000 nodes
   (`MAX_COLR_NODES`), after which no more are painted; a glyph past either
-  is drawn with its plain outline.
+  is drawn with its plain outline. An SVG image nested in a drawing
+  draws its COLR glyphs with their outlines (`Options::folio_no_colr`), so
+  that it cannot add nodes past the limit of the drawing that holds it.
 - `src/text/flatten.rs`: no bitmap glyphs (`CBDT`, `sbix`, `EBDT`,
   `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
   figures' rasters, and SVG glyphs were parsed with options that load the

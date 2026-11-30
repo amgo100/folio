@@ -487,6 +487,33 @@ fn nested_colr_layers_stop() {
     assert!(d < 210_000, "{d} nodes");
 }
 
+/// An SVG image nested in a drawing draws its COLR glyphs with their
+/// outlines, so that it cannot add nodes past the limit of the drawing that
+/// holds it (SPEC §14.3, #531).
+#[test]
+fn nested_drawings_draw_no_colr() {
+    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(font);
+    let inner = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">D</text></svg>"#;
+    let escaped: String = inner
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | '"' | '#' | ' ' | '%' => format!("%{:02X}", c as u32),
+            c => c.to_string(),
+        })
+        .collect();
+    let nodes = |svg: &str| count(usvg::Tree::from_str(svg, &options).unwrap().root());
+    let direct = nodes(inner);
+    let nested = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><image width="100" height="50" href="data:image/svg+xml,{escaped}"/></svg>"#
+    );
+    let nested = nodes(&nested);
+    // In colour on its own, as its outline when nested.
+    assert!(direct > 1_000, "{direct} nodes");
+    assert!(nested < 20, "{nested} nodes");
+}
+
 /// The nodes of a group and everything in it, its clip paths and masks and
 /// text drawn as paths included.
 fn count(group: &usvg::Group) -> usize {
@@ -502,6 +529,10 @@ fn count(group: &usvg::Group) -> usize {
             .map(|node| match node {
                 usvg::Node::Group(inner) => count(inner),
                 usvg::Node::Text(text) => count(text.flattened()),
+                usvg::Node::Image(image) => match image.kind() {
+                    usvg::ImageKind::SVG(tree) => 1 + count(tree.root()),
+                    _ => 1,
+                },
                 _ => 1,
             })
             .sum::<usize>()
