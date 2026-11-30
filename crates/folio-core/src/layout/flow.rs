@@ -1190,6 +1190,29 @@ fn leaf_height(leaf: &Leaf) -> Abs {
     }
 }
 
+/// The text of a running mark from its paragraph's text: without the
+/// placeholders of inline objects (formulas, images, footnote anchors),
+/// and with runs of breakable spaces made one, no-break spaces kept.
+fn mark_text(text: &str) -> EcoString {
+    let breakable = |c: char| {
+        c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{2060}')
+    };
+    let mut out = EcoString::new();
+    let mut space = false;
+    for c in text.chars().filter(|&c| c != folio_text::OBJECT) {
+        if breakable(c) {
+            space = !out.is_empty();
+        } else {
+            if space {
+                out.push(' ');
+                space = false;
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// The first paragraph of `block`, in document order, as an index into the
 /// build's text.
 fn first_paragraph(block: &TextBlock) -> Option<usize> {
@@ -1717,7 +1740,7 @@ impl Builder<'_> {
         }
         let paragraph = first_paragraph(block)?;
         let text = self.text.paragraphs.get(paragraph)?.shaped.text();
-        let text: EcoString = text.split_whitespace().collect::<Vec<_>>().join(" ").into();
+        let text = mark_text(text);
         Some(Mark::new(block.element.clone(), text, block.location, true))
     }
 

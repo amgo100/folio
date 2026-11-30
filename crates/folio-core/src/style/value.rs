@@ -19,7 +19,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, Name, PropertyType, Ratio, Scalar, Value};
+use folio_component::{Abs, Name, PropertyType, QualifiedName, Ratio, Scalar, Value};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{Span, SyntaxNode};
 
@@ -502,7 +502,8 @@ fn out_of_range(
                 // A running mark names one element (SPEC §7.8).
                 Value::Call(name, args) if matches!(name.as_str(), "first-mark" | "last-mark") => {
                     match args.as_slice() {
-                        [Value::Keyword(_) | Value::Str(_)] => None,
+                        [Value::Keyword(_)] => None,
+                        [Value::Str(element)] if QualifiedName::new(element).is_some() => None,
                         _ => Some(eco_format!(
                             "`{name}(..)` names one element, such as `{name}(section)` or \
                              `{name}(\"exam.question\")`"

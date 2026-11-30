@@ -226,3 +226,31 @@ fn a_component_fills_a_footer() {
         "{diagnostics:?}"
     );
 }
+
+/// A mark's text leaves out inline objects and keeps no-break spaces, and
+/// a mark function names a valid element.
+#[test]
+fn mark_text_and_names() {
+    let marked = world(
+        "page header { content: last-mark(heading); }\n",
+        "= Energy $E = m c^2$ of #qty(10, \"kg\")\n\nText.\n",
+        false,
+    );
+    let header = furniture(&pages(&marked).pages[0]);
+    assert!(!header.contains('\u{fffc}'), "{header:?}");
+    assert!(header.starts_with("Energy"), "{header:?}");
+    let wrong = world(
+        "page header { content: first-mark(\"exam.\"); }\n",
+        "Text.\n",
+        false,
+    );
+    let diagnostics = folio::compile(&wrong, Target::Pdf, None)
+        .unwrap()
+        .diagnostics;
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("names one element")),
+        "{diagnostics:?}"
+    );
+}
