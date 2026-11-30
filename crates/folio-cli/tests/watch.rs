@@ -296,7 +296,7 @@ fn a_failed_write_is_tried_again_once_the_project_is_quiet() {
     });
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut seen = Vec::new();
-    let mut wait_for = |want: &str, seen: &mut Vec<String>| loop {
+    let wait_for = |want: &str, seen: &mut Vec<String>| loop {
         let left = deadline.saturating_duration_since(Instant::now());
         let line = lines
             .recv_timeout(left)
