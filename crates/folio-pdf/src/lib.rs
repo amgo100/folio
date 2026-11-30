@@ -1688,34 +1688,40 @@ impl Writer<'_> {
         // content of its `Reference`.
         let mut pieces: Vec<(Range<usize>, Option<usize>, Option<Location>)> =
             Vec::with_capacity(1);
-        // A copy's text links nowhere: it is an artifact.
+        // A copy's text links nowhere and is no anchor: it is an artifact.
         let linked = !self.links.sources.is_empty() && self.in_artifact == 0;
-        let links = if linked {
-            // Assigned in the page's order before it was drawn.
-            match self.assigned.get(&RunAt::new(run, at)) {
-                Some(links) => links.clone(),
-                None => self.run_links(run, repeated),
+        // A note's own marker, drawn with the notes, is no anchor's.
+        let anchored = self.tagger.has_feet() && self.in_artifact == 0 && !self.in_feet;
+        if !linked && !anchored {
+            // Without links or anchors, a run is one piece.
+            if !run.glyphs.is_empty() {
+                pieces.push((0..run.glyphs.len(), None, None));
             }
         } else {
-            vec![None; run.glyphs.len()]
-        };
-        let mut instance = None;
-        let mut entries = run.instances.iter().peekable();
-        for (i, (glyph, link)) in run.glyphs.iter().zip(links).enumerate() {
-            while let Some((_, location)) = entries.next_if(|(from, _)| *from as usize <= i) {
-                instance = Some(*location).filter(|l| *l != Location::DETACHED);
-            }
-            // A note's own marker, drawn with the notes, is no anchor's.
-            let anchor = if self.in_artifact == 0 && !self.in_feet {
-                self.tagger.anchor(node, glyph.source.0, instance)
-            } else {
-                None
-            };
-            match pieces.last_mut() {
-                Some((range, last, previous)) if *last == link && *previous == anchor => {
-                    range.end = i + 1;
+            let links = if linked {
+                // Assigned in the page's order before it was drawn.
+                match self.assigned.get(&RunAt::new(run, at)) {
+                    Some(links) => links.clone(),
+                    None => self.run_links(run, repeated),
                 }
-                _ => pieces.push((i..i + 1, link, anchor)),
+            } else {
+                vec![None; run.glyphs.len()]
+            };
+            let mut instance = None;
+            let mut entries = run.instances.iter().peekable();
+            for (i, (glyph, link)) in run.glyphs.iter().zip(links).enumerate() {
+                while let Some((_, location)) = entries.next_if(|(from, _)| *from as usize <= i) {
+                    instance = Some(*location).filter(|l| *l != Location::DETACHED);
+                }
+                let anchor = anchored
+                    .then(|| self.tagger.anchor(node, glyph.source.0, instance))
+                    .flatten();
+                match pieces.last_mut() {
+                    Some((range, last, previous)) if *last == link && *previous == anchor => {
+                        range.end = i + 1;
+                    }
+                    _ => pieces.push((i..i + 1, link, anchor)),
+                }
             }
         }
         let Some(font) = self.font(run) else {

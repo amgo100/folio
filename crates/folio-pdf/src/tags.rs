@@ -19,9 +19,11 @@
 //! beside a display that starts it (SPEC §4.5, D-326-1), and a `Link`
 //! around the text of each link, with its annotations (one for each page it
 //! is on) first, as PDF/UA-1 asks (§7.18.5), and a `Reference` around the
-//! marker of each footnote's anchor, in the text around it (SPEC §7.8). Such
-//! markers of a display's lead are drawn in a
-//! box without a source inside the display's: the tagger takes that box for
+//! marker of each footnote's anchor, in the text around it, with the
+//! footnote's `Note` right after it (SPEC §7.8).
+//!
+//! The markers of a list item set beside a display are drawn in a box
+//! without a source inside the display's: the tagger takes that box for
 //! the item's `Lbl`, before its `LBody`, so that the number is not part of
 //! the `Formula` (#407), or, outside a list item, for a `P` before the
 //! display. A heading is `H1` to `H6` by the sections around
@@ -66,7 +68,9 @@ pub(crate) struct Tagger<'a> {
     /// The node written for each footnote's note entered, by its location,
     /// with the page it was entered on: a box of the note on a later page
     /// continues it.
-    notes: HashMap<Location, (usize, usize)>,
+    notes: HashMap<Location, usize>,
+    /// The page each note in [`Self::notes`] was entered on, by its node.
+    note_pages: HashMap<usize, usize>,
     /// The `Reference` written last, with the footnote whose anchor's
     /// marker it holds: the next piece of the same marker goes in it while
     /// nothing has been added after it.
@@ -172,6 +176,7 @@ impl<'a> Tagger<'a> {
             links: Vec::new(),
             feet: HashMap::new(),
             notes: HashMap::new(),
+            note_pages: HashMap::new(),
             reference: None,
             anchors: HashMap::new(),
         };
@@ -224,9 +229,9 @@ impl<'a> Tagger<'a> {
     /// the paragraph it broke in goes on (SPEC §7.8).
     pub(crate) fn start_note(&mut self, node: usize) {
         self.leading = self
-            .notes
-            .values()
-            .any(|&(note, page)| note == node && page < self.page);
+            .note_pages
+            .get(&node)
+            .is_some_and(|&page| page < self.page);
     }
 
     /// Notes that the walk has passed content or the end of a box, so the
@@ -250,8 +255,11 @@ impl<'a> Tagger<'a> {
         // What is left of a note on a later page is drawn in the body, not
         // in its anchor's paragraph: it continues the note entered before,
         // its first box at the top of the note (SPEC §7.8).
-        if let Some(&(note, page)) = self.notes.get(&location)
-            && page < self.page
+        if let Some(&note) = self.notes.get(&location)
+            && self
+                .note_pages
+                .get(&note)
+                .is_some_and(|&page| page < self.page)
             && note != node
         {
             return note;
@@ -411,17 +419,10 @@ impl<'a> Tagger<'a> {
         let children = out.children;
         let tag = &children[index];
         let sections = out.sections + u16::from(tag.role == Role::Section);
-        let parent = self.container(node, tag.role);
-        let child = self.push(Kind::Input(tag), &tag.children, sections, Some(parent));
-        // A note found behind the cursor goes before the nodes entered
-        // after it in document order, so the tree keeps the source's order.
-        let later: Vec<usize> = self.nodes[node].entered[index + 1..]
-            .iter()
-            .flatten()
-            .copied()
-            .collect();
-        // A note goes right after its anchor's `Reference`, so that it is
-        // read where it is anchored, before the rest of the anchor's line.
+        // A note goes right after its anchor's `Reference`, in the node
+        // that holds it, such as the `P` of text a `Div` holds directly, so
+        // that it is read where it is anchored, before the rest of the
+        // anchor's line.
         let location = Location {
             source: tag.source,
             instance: tag.instance,
@@ -430,7 +431,20 @@ impl<'a> Tagger<'a> {
             .foot
             .then(|| self.anchors.get(&location))
             .flatten()
-            .copied();
+            .and_then(|&r| Some((self.nodes[r].parent?, r)));
+        let parent = match reference {
+            Some((holder, _)) => holder,
+            None => self.container(node, tag.role),
+        };
+        let child = self.push(Kind::Input(tag), &tag.children, sections, Some(parent));
+        // A note found behind the cursor goes before the nodes entered
+        // after it in document order, so the tree keeps the source's order.
+        let later: Vec<usize> = self.nodes[node].entered[index + 1..]
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        let reference = reference.map(|(_, r)| r);
         let kids = &mut self.nodes[parent].kids;
         let after = reference.and_then(|r| {
             kids.iter()
@@ -450,7 +464,8 @@ impl<'a> Tagger<'a> {
         }
         out.entered[index] = Some(child);
         if tag.foot {
-            self.notes.insert(location, (child, self.page));
+            self.notes.insert(location, child);
+            self.note_pages.insert(child, self.page);
         }
         if tag.role == Role::Heading {
             self.nodes[child].top = Some((self.page, pt(y)));
@@ -472,11 +487,20 @@ impl<'a> Tagger<'a> {
             .is_some_and(|instances| instances.contains(&location.instance))
     }
 
+    /// Whether the document has footnotes, whose anchors' markers runs
+    /// may hold.
+    pub(crate) fn has_feet(&self) -> bool {
+        !self.feet.is_empty()
+    }
+
     /// The footnote whose anchor's marker a glyph of `source` drawn in a
     /// box of `node` is, by the footnote's location: a glyph of a
     /// footnote's source outside its note. `instance` is the element
     /// instance the glyph names, if any, which tells apart the footnotes
-    /// of one source; without it, the source's first.
+    /// of one source, as a loop makes them. Without it, the glyph goes on
+    /// the marker of the `Reference` written last, if that is of the same
+    /// source and nothing but its note came after it, or else starts the
+    /// marker of the source's first footnote without one.
     pub(crate) fn anchor(
         &self,
         node: usize,
@@ -492,10 +516,36 @@ impl<'a> Tagger<'a> {
             }
             at = self.nodes[n].parent;
         }
-        let instance = instance
-            .filter(|i| i.source == source && instances.contains(&i.instance))
-            .map_or(instances[0], |i| i.instance);
+        if let Some(instance) =
+            instance.filter(|i| i.source == source && instances.contains(&i.instance))
+        {
+            return Some(instance);
+        }
+        if let Some((at, r)) = self.reference
+            && at.source == source
+            && let Some(holder) = self.nodes[r].parent
+            && self.continues(holder, r, at)
+        {
+            return Some(at);
+        }
+        let instance = instances
+            .iter()
+            .copied()
+            .find(|&instance| !self.anchors.contains_key(&Location { source, instance }))
+            .unwrap_or(instances[0]);
         Some(Location { source, instance })
+    }
+
+    /// Whether the `Reference` `r` of the footnote `anchor` is the last
+    /// thing `holder` holds but the footnote's `Note`, so that the next
+    /// piece of the anchor's marker goes on in it.
+    fn continues(&self, holder: usize, r: usize, anchor: Location) -> bool {
+        let note = self.notes.get(&anchor).copied();
+        let kids = &self.nodes[holder].kids;
+        let is = |kid: Option<&Kid>, node: Option<usize>| matches!((kid, node), (Some(Kid::Node(n)), Some(m)) if *n == m);
+        let len = kids.len();
+        is(kids.last(), Some(r))
+            || (len >= 2 && is(kids.last(), note) && is(kids.get(len - 2), Some(r)))
     }
 
     /// Adds marked content to `node`: to the `Link` of run `link` in it,
@@ -514,9 +564,8 @@ impl<'a> Tagger<'a> {
         if link.is_none()
             && let Some(anchor) = anchor
         {
-            let last = self.nodes[target].kids.last();
             let reference = match self.reference {
-                Some((at, r)) if at == anchor && matches!(last, Some(Kid::Node(n)) if *n == r) => r,
+                Some((at, r)) if at == anchor && self.continues(target, r, at) => r,
                 _ => {
                     let sections = self.nodes[target].sections;
                     let r = self.push(Kind::Reference, &[], sections, Some(target));

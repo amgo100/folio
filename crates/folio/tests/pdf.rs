@@ -1038,6 +1038,40 @@ Document
     assert_eq!(tree, expected, "{tree}");
 }
 
+/// A footnote anchored in text that an element holds directly, in the `P`
+/// the writer puts that text in, has its `Note` there, right after its
+/// anchor's `Reference` (#305).
+#[test]
+fn a_note_in_text_a_div_holds_follows_its_reference() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Motion])\n\n#element tip() {\n  kind: block\n  body: inline\n}\n\n\
+             #tip[The ball falls.#footnote[Ignore air resistance.] It lands.]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  Div
+    P
+      Reference
+      Note
+        P
+";
+    assert_eq!(tree, expected, "{tree}");
+}
+
 /// A document whose only formulas are quantities, with no letter of the
 /// maths alphabets (#387): its quantities are formulas, whose text is
 /// marked for `tests/pdf/corpus.py` to compare as maths. With
