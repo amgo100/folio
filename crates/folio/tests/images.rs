@@ -153,7 +153,7 @@ fn an_integer_width_is_a_number() {
     // A width of 0 is an error at the hint (D-640-1), which is left out: the
     // image keeps its natural size rather than vanishing.
     assert!(close(sizes[2].1, 180.0), "{sizes:?}");
-    let compiled = folio::compile(&world, folio::Target::Pdf, None).unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(
         compiled.diagnostics.iter().any(|d| d
             .message
