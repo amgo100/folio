@@ -432,6 +432,9 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             continue;
         }
         let mut cell_run = Run::new(&page, &cell.flow, start.state.clone(), false);
+        // The boundary after the part is the one before the next leaf,
+        // which the run gives without reading it, not the flow's end,
+        // which closes every block of the cell (#593).
         cell_run.get(kept - 1);
         let complete = kept == piece.total[c];
         let floor = if !complete || (cell.last && !piece.fresh) {

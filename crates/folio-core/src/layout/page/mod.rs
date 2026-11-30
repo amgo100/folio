@@ -451,9 +451,10 @@ struct PageOut {
     queue: EcoVec<Carried>,
     /// The source of a footnote that overflows the page, and by how much.
     note_overflow: Option<(Span, Abs)>,
-    /// What went wrong with the layout containers on the page (SPEC
-    /// §3.3): the source of each problem and what to report.
-    containers: EcoVec<(Span, EcoString)>,
+    /// What else the page reports as `page-overflow` warnings: problems of
+    /// the layout containers on it (SPEC §3.3) and page breaks it could not
+    /// make, each with its source.
+    reports: EcoVec<(Span, EcoString)>,
     /// For each layout container the page sets, its leaf counted from the
     /// page's first, and the leaves of its child flow it sets there.
     inner: EcoVec<(usize, EcoVec<usize>)>,
@@ -1608,7 +1609,7 @@ fn report(db: &dyn Db, out: &PageOut) {
             .with_hint("make it smaller, or the page's margins"),
         );
     }
-    for (span, message) in &out.containers {
+    for (span, message) in &out.reports {
         diag::report(
             db,
             Diagnostic::warning(*span, message.clone()).with_code(codes::PAGE_OVERFLOW),
