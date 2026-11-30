@@ -240,3 +240,33 @@ fn an_edit_that_forces_a_full_reparse_reuses_calls_of_unchanged_closures() {
     folio::compile(&world, Target::Pdf, None).unwrap();
     assert_eq!(counts.lock().unwrap().get("call_closure"), Some(&1));
 }
+
+/// Styling finds where a call wrote its fields in the call's syntax (#372),
+/// for its diagnostics: here the raw colour's warning. An edit that leaves
+/// the document as it was, such as one in a comment, still does not style
+/// the build again.
+#[test]
+fn a_comment_edit_does_not_restyle_fields_written_in_calls() {
+    let main = "// A note to self.\n\n\
+                Read #styled(font-weight: 700)[this] first.\n\n\
+                #figure(width: 50%, override: (space-after: 4pt, fill: rgb(\"ffff00\")))[Body][Caption]\n";
+    let (mut world, counts) = counted(main);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("a raw colour for `fill`")),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(counts.lock().unwrap().get("styles"), Some(&1));
+    assert_eq!(counts.lock().unwrap().get("calls_in"), Some(&1));
+    counts.lock().unwrap().clear();
+
+    let range = find(main, "note");
+    world.edit_source("main.fol", range, "memo").unwrap();
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    let counts = counts.lock().unwrap();
+    assert_eq!(counts.get("styles"), None, "{counts:?}");
+}

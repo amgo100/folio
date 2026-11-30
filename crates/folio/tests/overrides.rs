@@ -555,3 +555,164 @@ fn a_panic_while_listing_is_an_internal_error() {
     armed.store(false, Ordering::SeqCst);
     assert_eq!(folio::overrides(&world, builds()).unwrap().len(), 1);
 }
+
+/// A project whose markscheme variant has an overlay stylesheet.
+fn overlay_world(main: &str, sheet: &str, overlay: &str) -> World {
+    const MANIFEST: &str = r#"
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+styles = ["styles/main.fsty"]
+
+[variants.exam]
+targets = ["pdf"]
+
+[variants.markscheme]
+targets = ["pdf"]
+styles = ["styles/markscheme.fsty"]
+"#;
+    let mut world = World::builder().build(MANIFEST, None).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("styles/main.fsty", sheet).unwrap();
+    world.set_source("styles/markscheme.fsty", overlay).unwrap();
+    world
+}
+
+#[test]
+fn a_variant_overlay_changes_the_token_a_styled_span_reads() {
+    // The §5.4 example: `tok.warn` resolves per build (D-341-2), so a
+    // variant overlay that redefines `$warn` recolours the span in that
+    // variant only, in both forms of overlay.
+    const BLUE: Color = Color::rgb(0x00, 0x00, 0xff);
+    let inline = "Please #styled(color: tok.warn, font-weight: 700)[read carefully] now.\n";
+    let block = "#styled(color: tok.warn)[First paragraph.\n\nSecond paragraph.]\n";
+    for main in [inline, block] {
+        let worlds = [
+            // An overlay stylesheet named for the variant in `folio.toml`.
+            overlay_world(main, "$warn: #d62728;\n", "$warn: #0000ff;\n"),
+            // An `@variant` block in the project stylesheet.
+            overlay_world(
+                main,
+                "$warn: #d62728;\n@variant markscheme { $warn: #0000ff; }\n",
+                "",
+            ),
+        ];
+        for world in &worlds {
+            for (variant, colour) in [("exam", RED), ("markscheme", BLUE)] {
+                let tree = styled(world, variant);
+                let spans = all(&tree, "styled");
+                assert_eq!(spans.len(), 1, "{variant}");
+                assert_eq!(
+                    get(&tree, spans[0], "color"),
+                    Value::Color(colour),
+                    "{variant}: {main:?}"
+                );
+                for paragraph in all(&tree, "paragraph") {
+                    let expected = if main == block { colour } else { Color::BLACK };
+                    assert_eq!(
+                        get(&tree, paragraph, "color"),
+                        Value::Color(expected),
+                        "{variant}: {main:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The source text the first diagnostic of the exam build with
+/// `severity` whose message starts with `prefix` points at.
+#[track_caller]
+fn diagnostic_text(world: &World, main: &str, severity: &str, prefix: &str) -> String {
+    let compiled = folio::compile(world, Target::Pdf, Some(&name("exam"))).unwrap();
+    let found = compiled
+        .diagnostics
+        .iter()
+        .find(|d| d.severity.name() == severity && d.message.starts_with(prefix))
+        .unwrap_or_else(|| panic!("no `{prefix}` {severity}: {:?}", compiled.diagnostics));
+    let location = locate(world, found.span).unwrap();
+    assert_eq!(location.path, "main.fol");
+    main[location.bytes].to_string()
+}
+
+#[test]
+fn styled_field_errors_point_at_the_field() {
+    // An unknown property and a wrong value are errors at the field of
+    // `styled` or the entry of `override` (#372), not at the element.
+    for (main, prefix, at) in [
+        (
+            "Read #styled(font-weight: 700, colr: \"red\")[this].\n",
+            "unknown property `colr`",
+            "colr",
+        ),
+        (
+            "Read #styled(font-weight: 700, font-size: \"big\")[this].\n",
+            "wrong value for `font-size`",
+            "\"big\"",
+        ),
+        (
+            "Read #styled(font-weight: 700, color: tok.nope)[this].\n",
+            "unknown token `tok.nope`",
+            "tok.nope",
+        ),
+        (
+            "Read #figure(width: 50%, override: (space-after: 1pt, colr: \"red\"))[].\n",
+            "unknown property `colr`",
+            "colr",
+        ),
+        (
+            "Read #figure(width: 50%, override: (space-after: 1pt, font-size: \"big\"))[].\n",
+            "wrong value for `font-size`",
+            "\"big\"",
+        ),
+    ] {
+        let text = diagnostic_text(&world(main, &[]), main, "error", prefix);
+        assert!(text.contains(at), "{main:?}: {text:?}");
+        for other in ["font-weight", "space-after", "width", "[this]", "[]"] {
+            assert!(!text.contains(other), "{main:?}: {text:?}");
+        }
+    }
+    // An entry a spread after it may replace is reported at the field.
+    let main = "#let base = (space-after: 1pt)\n\
+                Read #figure(width: 50%, override: (font-size: \"big\", ..base))[].\n";
+    let text = diagnostic_text(
+        &world(main, &[]),
+        main,
+        "error",
+        "wrong value for `font-size`",
+    );
+    assert!(text.starts_with("override: ("), "{text:?}");
+    // So is one a computed key after it may replace.
+    let main = "#let k = \"space-after\"\n\
+                Read #figure(width: 50%, override: (font-size: \"big\", (k): 1pt))[].\n";
+    let text = diagnostic_text(
+        &world(main, &[]),
+        main,
+        "error",
+        "wrong value for `font-size`",
+    );
+    assert!(text.starts_with("override: ("), "{text:?}");
+    // So are the warnings for a property that cannot apply to the
+    // instance, and for a raw colour.
+    for (main, prefix, at) in [
+        (
+            "Read #styled(font-weight: 700, space-before: 1em)[this].\n",
+            "`space-before` does not apply",
+            "space-before: 1em",
+        ),
+        (
+            "Read #figure(width: 50%, override: (space-after: 1pt, page-size: \"A5\"))[].\n",
+            "`page-size` applies to pages only",
+            "page-size: \"A5\"",
+        ),
+        (
+            "Read #figure(width: 50%, override: (space-after: 1pt, fill: rgb(\"ffff00\")))[].\n",
+            "a raw colour for `fill`",
+            "fill: rgb(\"ffff00\")",
+        ),
+    ] {
+        let text = diagnostic_text(&world(main, &[]), main, "warning", prefix);
+        assert_eq!(text, at, "{main:?}");
+    }
+}
