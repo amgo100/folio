@@ -393,8 +393,8 @@ fn an_answer_restating_a_reference_to_a_part_is_no_leak() {
 /// A number a script shows that a placeholder replaces (#655, SPEC §6.3)
 /// shows the placeholder's text on the page and in every reading of it:
 /// the document's title, a reference's supplement and an outline entry.
-/// `hidden`, which leaves an inline element's content out the same way,
-/// shows nothing. The written file holds none of the number's digits, and
+/// `hidden`, which leaves an inline element out whole (with a warning,
+/// SPEC §6.3), shows nothing. The written file holds none of the number's digits, and
 /// the leak check reports nothing.
 #[test]
 fn a_script_number_a_placeholder_replaces_shows_none_of_its_digits() {
