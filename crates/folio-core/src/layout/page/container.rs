@@ -1,0 +1,398 @@
+//! Laying out a layout container's leaf in a region (SPEC §3.3): the
+//! container is called with the space left on the page, and lays its child
+//! flow out through the core's [`LayoutCx`], which breaks the child flow as
+//! the page builder breaks a page.
+
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::{
+    Abs, ChildFlow, ContainerResult, ContainerState, FlowPiece, FlowPosition, Fragment,
+    IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
+};
+use folio_syntax::Span;
+
+use super::super::container::{ContainerLeaf, Containers};
+use super::super::flow::Caches;
+use super::run::{PageRequest, layout_page};
+use super::{CellAt, State};
+
+/// The data of a [`ContainerState`] that the core gives a container that
+/// failed to place anything in a fresh region: the core lays the rest of
+/// its flow out itself, as one column, from the state's only position.
+const FALLBACK: i64 = i64::MIN;
+
+/// A container's part in a region.
+#[derive(Debug, Clone)]
+pub(in crate::layout) struct Laid {
+    /// What it places, as wide as the element's content box in the region.
+    pub(in crate::layout) fragment: Fragment,
+    /// Where it continues in the next region, where it breaks.
+    pub(in crate::layout) resume: Option<ContainerState>,
+    /// The leaves of the child flow it places, wholly or in part, in order:
+    /// where the blocks in it are placed (`place`).
+    pub(in crate::layout) items: EcoVec<usize>,
+    /// What to report: the source of each problem and what it is.
+    pub(in crate::layout) reports: EcoVec<(Span, EcoString)>,
+}
+
+/// Lays out `leaf` from `resume` (its start when `None`) in a region
+/// `width` wide with `room` left in it and fresh regions `full` high after
+/// it; `must` for a fresh region, which the container must place something
+/// in. `None` where nothing fits in a region that is not fresh: the leaf
+/// moves to the next. A container that places nothing in a fresh region,
+/// or breaks without moving on, is a conformance failure: the core lays its
+/// flow out itself from there, so that layout always ends (SPEC §3.3).
+#[allow(clippy::too_many_arguments)]
+pub(in crate::layout) fn lay_container(
+    leaf: &ContainerLeaf,
+    caches: Caches<'_>,
+    width: Abs,
+    room: Abs,
+    full: Abs,
+    must: bool,
+    resume: Option<&ContainerState>,
+) -> Option<Laid> {
+    let containers = caches.containers;
+    let mut cx = Cx {
+        leaf,
+        caches,
+        containers,
+        items: EcoVec::new(),
+        reports: EcoVec::new(),
+        lost: false,
+    };
+    let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
+    let room = room.max(Abs::zero());
+    let size = Size::new(width, room);
+    if let Some(state) = resume.filter(|s| s.data.as_slice() == [FALLBACK]) {
+        let from = state.positions.first();
+        return Some(fallback(cx, &flow, from, size));
+    }
+    let Some(container) = containers.get(leaf.index) else {
+        // A container its component does not give: laid out as one column.
+        let from = resume.and_then(|s| earliest(s, leaf.flow.items.len()));
+        return Some(fallback(cx, &flow, from.as_ref(), size));
+    };
+    let regions = Regions::new(size, full, must);
+    let result = container.layout(&flow, &regions, resume, &mut cx);
+    let laid = match result {
+        ContainerResult::Done(fragment) => Some((fragment, None)),
+        ContainerResult::Break {
+            fragment,
+            resume: next,
+        } if !must || Some(&next) != resume => Some((fragment, Some(next))),
+        _ => None,
+    };
+    match laid {
+        Some((fragment, resume)) => Some(cx.finish(fragment, resume)),
+        None if !must => None,
+        None => {
+            // Nothing placed, or no progress, in a fresh region: the core
+            // continues from the earliest place the container stood at,
+            // or from the start.
+            let from = resume.and_then(|s| earliest(s, leaf.flow.items.len()));
+            let name = containers.name(leaf.index);
+            let cx = Cx {
+                items: EcoVec::new(),
+                reports: EcoVec::from([(
+                    leaf.span,
+                    eco_format!(
+                        "the layout container `{name}` placed nothing on a fresh page; its \
+                         content is set as one column from there"
+                    ),
+                )]),
+                lost: false,
+                ..cx
+            };
+            Some(fallback(cx, &flow, from.as_ref(), size))
+        }
+    }
+}
+
+/// The whole of `leaf` as one column `width` wide, without its container:
+/// how a container is set inside a table cell or a note, whose flows are
+/// read whole, when the container does not fit it in one region as tall
+/// as its content set as one column.
+pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, width: Abs) -> Laid {
+    let cx = Cx {
+        leaf,
+        caches,
+        containers: caches.containers,
+        items: EcoVec::new(),
+        reports: EcoVec::new(),
+        lost: false,
+    };
+    let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
+    let size = Size::new(width, Abs::inf());
+    let mut laid = fallback(cx, &flow, None, size);
+    laid.resume = None;
+    laid
+}
+
+/// The earliest place in the child flow that a container's state holds,
+/// of the positions the core gave it; `None` for the start where it holds
+/// none the core can read.
+fn earliest(state: &ContainerState, len: usize) -> Option<FlowPosition> {
+    state
+        .positions
+        .iter()
+        .map(|p| decode(p, len))
+        .filter(|s| s.item < len)
+        .min_by_key(|s| (s.item, s.line))
+        .map(|s| encode(&s))
+}
+
+/// The core's layout of a container's flow from `from` as one column in a
+/// region of `size`, taking at least its first line or block.
+fn fallback(mut cx: Cx<'_>, flow: &ChildFlow, from: Option<&FlowPosition>, size: Size) -> Laid {
+    let piece = cx.flow_into(flow, from, size, true);
+    let resume = piece
+        .next
+        .map(|next| ContainerState::new(EcoVec::from([next]), EcoVec::from([FALLBACK])));
+    cx.finish(piece.fragment, resume)
+}
+
+/// The core's services to a container laying out one leaf.
+struct Cx<'a> {
+    leaf: &'a ContainerLeaf,
+    caches: Caches<'a>,
+    containers: &'a Containers,
+    /// The leaves of the child flow placed so far.
+    items: EcoVec<usize>,
+    /// What the layout of the child flow found to report.
+    reports: EcoVec<(Span, EcoString)>,
+    /// Whether notes were carried past a region.
+    lost: bool,
+}
+
+impl Cx<'_> {
+    /// The container's part, with what its child flow's layout found.
+    fn finish(mut self, fragment: Fragment, resume: Option<ContainerState>) -> Laid {
+        if self.lost {
+            let name = self.containers.name(self.leaf.index);
+            self.reports.push((
+                self.leaf.span,
+                eco_format!(
+                    "a footnote inside the layout container `{name}` does not fit in its \
+                     region, and what does not fit is left out: notes continued from a \
+                     container's region are not implemented yet"
+                ),
+            ));
+        }
+        let mut items: Vec<usize> = self.items.into_iter().collect();
+        items.sort_unstable();
+        items.dedup();
+        Laid {
+            fragment,
+            resume,
+            items: items.into_iter().collect(),
+            reports: self.reports,
+        }
+    }
+}
+
+impl LayoutCx for Cx<'_> {
+    fn flow_into(
+        &mut self,
+        _flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece {
+        let leaf = self.leaf;
+        let flow = &leaf.flow;
+        let state = from.map_or(State::START, |p| decode(p, flow.items.len()));
+        if state.item >= flow.items.len() {
+            return FlowPiece::new(
+                Fragment::new(Size::new(size.width, Abs::zero())),
+                None,
+                true,
+            );
+        }
+        // The child flow was built in a body `body` wide, the content box
+        // `width` wide in it: a region as much wider as the column is than
+        // the content box makes its blocks and lines the column's width.
+        let width = (size.width + (leaf.body - leaf.width)).max(Abs::zero());
+        let page = PageRequest {
+            flow,
+            caches: self.caches,
+            region: Size::new(width, size.height),
+            state: state.clone(),
+            queue: &[],
+            width,
+            body: leaf.body,
+            reserve: None,
+        };
+        let (out, _, _) = layout_page(&page);
+        if out.overflow.is_some() && !force {
+            // Nothing fits: the flow continues where it stood.
+            return FlowPiece::new(
+                Fragment::new(Size::new(size.width, Abs::zero())),
+                Some(encode(&state)),
+                true,
+            );
+        }
+        if !out.queue.is_empty() {
+            self.lost = true;
+        }
+        if let Some((span, by)) = out.overflow {
+            self.reports.push((
+                span,
+                eco_format!(
+                    "this does not fit in its region of a layout container: it is {:.1}pt \
+                     taller than the space left for it",
+                    by.to_pt()
+                ),
+            ));
+        }
+        if let Some((span, by)) = out.note_overflow {
+            self.reports.push((
+                span,
+                eco_format!(
+                    "this footnote does not fit in the region of its anchor: it is {:.1}pt \
+                     taller than the space left for it",
+                    by.to_pt()
+                ),
+            ));
+        }
+        self.reports.extend(out.containers.iter().cloned());
+        let mut next = out.next;
+        next.item += state.item;
+        let end = if next.line > 0 || !next.band.is_empty() || next.container.is_some() {
+            next.item + 1
+        } else {
+            next.item
+        };
+        self.items.extend(state.item..end.min(flow.items.len()));
+        let next = (next.item < flow.items.len()).then(|| encode(&next));
+        // The column's content, from the left of the content box.
+        let inner = out.fragment;
+        let mut fragment = Fragment::new(Size::new(size.width, out.used));
+        fragment.first_baseline = inner.first_baseline;
+        fragment.last_baseline = inner.last_baseline;
+        fragment.push_fragment(Point::new(-leaf.x, Abs::zero()), inner);
+        FlowPiece::new(fragment, next, false)
+    }
+
+    fn measure(&mut self, _flow: &ChildFlow) -> IntrinsicSizes {
+        // The width the content was built for, until containers are sized
+        // inside `auto` tracks (SPEC §7.4).
+        IntrinsicSizes::new(self.leaf.width, self.leaf.width)
+    }
+
+    fn value(&self, _flow: &ChildFlow, property: &str) -> Option<Value> {
+        self.containers.value(self.leaf, property)
+    }
+}
+
+/// A state of the child flow as a position a container keeps: its leaf,
+/// line and width, then each cell of a band it starts inside, then the
+/// state of a container nested in it.
+fn encode(state: &State) -> FlowPosition {
+    let mut code = EcoVec::new();
+    encode_into(state, &mut code);
+    FlowPosition::new(code)
+}
+
+fn encode_into(state: &State, code: &mut EcoVec<u64>) {
+    code.push(state.item as u64);
+    code.push(state.line as u64);
+    code.push(state.width.to_pt().to_bits());
+    code.push(state.band.len() as u64);
+    for cell in &state.band {
+        code.push(cell.wait.to_pt().to_bits());
+        encode_into(&cell.state, code);
+    }
+    match &state.container {
+        None => code.push(0),
+        Some(inner) => {
+            code.push(1);
+            code.push(inner.positions.len() as u64);
+            for position in &inner.positions {
+                code.push(position.code.len() as u64);
+                code.extend(position.code.iter().copied());
+            }
+            code.push(inner.data.len() as u64);
+            code.extend(inner.data.iter().map(|&d| d as u64));
+        }
+    }
+}
+
+/// The state a position encodes, or the end of a flow of `len` leaves
+/// where it encodes none, as a position a container made up would.
+fn decode(position: &FlowPosition, len: usize) -> State {
+    let mut code = position.code.iter().copied();
+    decode_from(&mut code).unwrap_or(State::end(len))
+}
+
+fn decode_from(code: &mut impl Iterator<Item = u64>) -> Option<State> {
+    let item = usize::try_from(code.next()?).ok()?;
+    let line = usize::try_from(code.next()?).ok()?;
+    let width = Abs::pt(f64::from_bits(code.next()?));
+    let cells = code.next()?;
+    let mut band = EcoVec::new();
+    for _ in 0..cells.min(1 << 16) {
+        let wait = Abs::pt(f64::from_bits(code.next()?));
+        let state = decode_from(code)?;
+        band.push(CellAt { state, wait });
+    }
+    let container = match code.next()? {
+        0 => None,
+        _ => {
+            let mut positions = EcoVec::new();
+            for _ in 0..code.next()?.min(1 << 16) {
+                let len = code.next()?.min(1 << 20);
+                let mut inner = EcoVec::new();
+                for _ in 0..len {
+                    inner.push(code.next()?);
+                }
+                positions.push(FlowPosition::new(inner));
+            }
+            let mut data = EcoVec::new();
+            for _ in 0..code.next()?.min(1 << 16) {
+                data.push(code.next()? as i64);
+            }
+            Some(ContainerState::new(positions, data))
+        }
+    };
+    (width.is_finite()).then_some(State {
+        item,
+        line,
+        width,
+        band,
+        container,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn positions_round_trip() {
+        let inner = State {
+            item: 2,
+            line: 1,
+            width: Abs::pt(120.5),
+            band: EcoVec::new(),
+            container: Some(ContainerState::new(
+                EcoVec::from([FlowPosition::new(EcoVec::from([4, 5]))]),
+                EcoVec::from([-3]),
+            )),
+        };
+        let state = State {
+            item: 7,
+            line: 0,
+            width: Abs::zero(),
+            band: EcoVec::from([CellAt {
+                state: inner,
+                wait: Abs::pt(3.0),
+            }]),
+            container: None,
+        };
+        assert_eq!(decode(&encode(&state), 9), state);
+        assert_eq!(
+            decode(&FlowPosition::new(EcoVec::from([1])), 9),
+            State::end(9)
+        );
+    }
+}
