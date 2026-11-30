@@ -45,6 +45,9 @@ const DISPLAYS: &[&str] = &[
     r"\overline{AB} + \underline{x} + \overbrace{a + b + c}^{3} + \underbrace{x + y}_{2}",
     // Alphabets.
     r"\mathbb{R} \mathcal{L} \mathfrak{g} \mathbf{F} \mathsf{A} \mathtt{x} \alpha \beta \Gamma \Delta \theta",
+    // Binomials at the stack gaps, a box, cancel strokes, a phantom, limits
+    // over any body and an arrow grown to its annotations (#456).
+    r"\binom{n}{k} + \tbinom{n}{2} = \boxed{E = m c^2} + \frac{\cancel{a} b}{\bcancel{a} \xcancel{c}} + x\phantom{yy}z + \overset{!}{x} \quad A \xrightarrow[\Delta]{\text{heat}} B",
     // Relations and binary operators spaced, and a unary minus.
     r"-a \le b \ne c \cdot d \times e \pm f \to g \Rightarrow h",
 ];

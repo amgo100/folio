@@ -458,3 +458,156 @@ fn deep_formulas_stop_at_the_nesting_limit() {
         "{errors:?}"
     );
 }
+
+// ---- Binomials, cancel strokes, limits, `lr` and `op` (#456) ----
+
+#[test]
+fn binomials_cancel_strokes_and_limits() {
+    assert_eq!(tree("$binom(n, k)$"), "[binom([n], [k])]");
+    assert_eq!(
+        tree("$cancel(x) cancel(y, inverted: #true) cancel(z, cross: #true)$"),
+        "[cancel([x]), cancel([y], inverted), cancel([z], cross)]"
+    );
+    assert_eq!(
+        tree("$limits(x)^a limits(arrow.r)_\"heat\"$"),
+        "[attach([limits([x])], sup: [a]), attach([limits([rel(→)])], sub: [text(\"heat\")])]"
+    );
+    assert_eq!(tree("$ohm triangle arrow.t.r$"), "[Ω, sym(△), rel(↗)]");
+    // Dots chosen by context (D-456-2): centred beside an operator or a
+    // relation, low elsewhere.
+    assert_eq!(
+        formulas("$a + dots + z$ $x, dots, z$ $(dots)$ $dots.h + dots.c$"),
+        [
+            "[a, vary(+), sym(⋯), vary(+), z]",
+            "[x, punct(,), sym(…), punct(,), z]",
+            "[delim('(', [sym(…)], ')')]",
+            "[sym(…), vary(+), sym(⋯)]",
+        ]
+    );
+    // Past spaces and through scripts; a unary sign is no operator.
+    assert_eq!(
+        formulas("$a + thin dots$ $x =^\"def\" dots$ $(-dots, -1)$"),
+        [
+            "[a, vary(+), space(\u{2009}), sym(⋯)]",
+            "[x, attach([rel(=)], sup: [text(\"def\")]), sym(⋯)]",
+            "[delim('(', [vary(−), sym(…), punct(,), vary(−), num(1)], ')')]",
+        ]
+    );
+}
+
+#[test]
+fn lr_and_custom_operators() {
+    assert_eq!(
+        tree("$lr([0, 1)) lr(|x|)$"),
+        "[delim('[', [num(0), punct(,), num(1)], ')'), delim('|', [x], '|')]"
+    );
+    // Brackets already paired at the ends give the outer delimiters.
+    assert_eq!(
+        tree("$lr((a)(b))$"),
+        "[delim('(', [a, close()), open((), b], ')')]"
+    );
+    assert_eq!(
+        tree("$op(\"argmax\")_x f op(\"Res\", limits: #true)$"),
+        "[attach([op(argmax)], sub: [x]), f, op(Res, limits)]"
+    );
+    assert_eq!(
+        errors("$op(x)$ $op(\"a b\")$ $cancel(x, cross: 1)$ $lr(a b)$ $binom(n)$"),
+        [
+            error("expected the operator's name in quotes", "x"),
+            error("an operator's name is made of letters", "\"a b\""),
+            error("expected `#true` or `#false`", "1"),
+            error("`lr` takes a body between delimiters", "lr(a b)"),
+            error("`binom` takes an upper and a lower row", "binom(n)"),
+        ]
+    );
+    assert_eq!(
+        errors("$cancel(x, cross: #true, cross: #false)$"),
+        [error("duplicate argument: cross", "cross")]
+    );
+}
+
+// ---- Codes (D-456-1) ----
+
+#[test]
+fn math_errors_have_codes() {
+    let world = world(
+        "$as$ $frac$ $frac(a)$ $(a & b)$ $#(1, 2)$ \
+         $:tex \\fracc{1}{2}$ $:tex \\begin{foo} x \\end{foo}$ $:tex \\middle|$ $:tex x^2^3$",
+    );
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let codes: Vec<Option<&str>> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .map(|d| d.code.as_deref())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            Some("math-unknown-name"),
+            Some("math-not-called"),
+            Some("math-arguments"),
+            Some("math-misplaced"),
+            Some("math-misplaced"),
+            Some("tex-unknown-command"),
+            Some("tex-unknown-environment"),
+            Some("tex-unsupported"),
+            Some("tex-syntax"),
+        ]
+    );
+}
+
+// ---- Nuclides (D-475-1) ----
+
+#[test]
+fn nuclides_build_what_pre_scripts_build() {
+    // The same node as pre-scripts on an empty text.
+    assert_eq!(
+        tree("$nuclide(\"U\", 235, 92)$"),
+        tree("$\"\"_92^235 \"U\"$")
+    );
+    assert_eq!(
+        tree("$nuclide(\"U\", a: 235, z: 92)$"),
+        "[attach([text(\"U\")], pre-sub: [num(92)], pre-sup: [num(235)])]"
+    );
+    assert_eq!(
+        tree("$nuclide(\"C\", 14)$"),
+        "[attach([text(\"C\")], pre-sup: [num(14)])]"
+    );
+    // Particles with their usual numbers.
+    assert_eq!(
+        tree("$nuclide(\"alpha\") nuclide(\"beta\") nuclide(\"n\") nuclide(\"p\") nuclide(\"e\")$"),
+        "[attach([text(\"α\")], pre-sub: [num(2)], pre-sup: [num(4)]), \
+         attach([text(\"β\")], pre-sub: [vary(−), num(1)], pre-sup: [num(0)]), \
+         attach([text(\"n\")], pre-sub: [num(0)], pre-sup: [num(1)]), \
+         attach([text(\"p\")], pre-sub: [num(1)], pre-sup: [num(1)]), \
+         attach([text(\"e\")], pre-sub: [vary(−), num(1)], pre-sup: [num(0)])]"
+    );
+    assert_eq!(tree("$nuclide(\"beta\")$"), tree("$\"\"_(-1)^0 \"β\"$"));
+    // A script's value, and scripts after the symbol.
+    assert_eq!(
+        tree("#let sym = \"U\"\n#let mass = 238\n$nuclide(sym, mass, 92)^(2+)$"),
+        "[attach([attach([text(\"U\")], pre-sub: [num(92)], pre-sup: [num(238)])], \
+         sup: [num(2), vary(+)])]"
+    );
+    assert_eq!(
+        errors(
+            "$nuclide(\"C\")$ $nuclide(U, 14)$ $nuclide(\"C\", -1)$ \
+             $nuclide(\"C\", 14, z: 6, a: 14)$ $nuclide(\"C-14\", 14)$ \
+             $nuclide(\"C\", z: 6)$"
+        ),
+        [
+            error("`nuclide` takes a mass number", "nuclide(\"C\")"),
+            error("expected the symbol in quotes", "U"),
+            error("expected a mass number: an integer of 0 or more", "-1"),
+            error("the mass number `a` is given twice", "a: 14"),
+            error("a nuclide's symbol is made of letters", "\"C-14\""),
+            error("`nuclide` takes a mass number", "nuclide(\"C\", z: 6)"),
+        ]
+    );
+    // A closure's parameters are bound in its equations.
+    assert_eq!(
+        tree("#let iso(sym, mass) = $nuclide(sym, mass)$\n#iso(\"C\", 14)"),
+        "[attach([text(\"C\")], pre-sup: [num(14)])]"
+    );
+}

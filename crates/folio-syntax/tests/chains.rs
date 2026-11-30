@@ -460,3 +460,165 @@ fn a_sign_binds_in_a_chain_error_only_after_a_script_operator() {
         assert_eq!(errors(&source), [DEEP]);
     });
 }
+
+#[test]
+fn long_unary_chains_give_one_error() {
+    small_stack(|| {
+        // Prefixes past the depth limit (#410): the rest of them and their
+        // operand become one error, and what follows parses as usual.
+        for prefix in ["not ", "-", "+", "- ", "not -"] {
+            for n in [300, 3000, 100_000] {
+                let text = format!(
+                    "#let a = ({}x.f(1) and y)\n#b\n#{{\n  {}x\n  y + 1\n}}\n",
+                    prefix.repeat(n),
+                    prefix.repeat(n),
+                );
+                assert_eq!(check(text), [DEEP; 2], "{prefix:?} × {n}");
+            }
+        }
+    });
+}
+
+#[test]
+fn unary_chains_within_the_limit_parse() {
+    for prefix in ["not ", "-", "+", "- ", "not -"] {
+        let text = format!("#({}x)\n", prefix.repeat(100));
+        assert_eq!(check(text), Vec::<String>::new(), "{prefix:?}");
+    }
+}
+
+#[test]
+fn a_unary_chain_without_an_operand_leaves_the_delimiter() {
+    small_stack(|| {
+        // The prefixes past the limit and the missing operand are one error,
+        // and the closing delimiter and what follows parse as usual.
+        for (open, close) in [("#(", ")"), ("#(", ", 1)"), ("#{", "}"), ("#f[#(", ")]")] {
+            for prefix in ["-", "not "] {
+                let text = format!("{open}{}{close}\n#b\n", prefix.repeat(300));
+                let errors = check(text);
+                assert_eq!(errors, [DEEP], "{open:?} {prefix:?}");
+            }
+        }
+    });
+}
+
+#[test]
+fn the_operand_of_a_unary_chain_is_parsed_in_its_own_mode() {
+    small_stack(|| {
+        // An equation, a content block or an `if` as the operand ends where
+        // it ends, inside the chain's one error; what follows parses.
+        for (open, operand, close) in [
+            ("#(", "$a + b$", ")"),
+            ("#(", "[it's \"x]", ")"),
+            ("#{ ", "if a { b } else { c }", " }"),
+            ("#(", "x == $a$", " and y)"),
+        ] {
+            for n in [300, 301, 3000] {
+                let text = format!(
+                    "{open}{}{operand}{close}\n= Heading\nmore #b\n",
+                    "-".repeat(n)
+                );
+                assert_eq!(check(text.clone()), [DEEP], "{operand:?} × {n}");
+                let text = text.replace('-', "not ");
+                assert_eq!(check(text), [DEEP], "not {operand:?} × {n}");
+            }
+        }
+    });
+}
+
+#[test]
+fn unary_chains_in_their_own_operands_stay_bounded() {
+    small_stack(|| {
+        // Each operand opens brackets past the room it is given and starts
+        // another chain there: the parser's calls stay bounded.
+        let levels = 12;
+        let text = format!(
+            "#({}x{})\n#b\n",
+            format!("{}{}", "-".repeat(300), "(".repeat(40)).repeat(levels),
+            ")".repeat(40 * levels),
+        );
+        let errors = check(text);
+        assert_eq!(errors, [DEEP], "{} errors", errors.len());
+    });
+}
+
+#[test]
+fn a_unary_chain_starting_at_the_limit_gives_one_error() {
+    small_stack(|| {
+        // Brackets around the chain put its first prefix at, just before
+        // and just past the depth limit; the operators after the operand
+        // bind around the chain, and become part of its error.
+        for depth in 250..260 {
+            for prefix in ["-", "not "] {
+                for operand in ["x", "x and y", "-x + y", "x.f(1) == y"] {
+                    let text = format!(
+                        "#{}{}{operand}{}\n#b\n",
+                        "(".repeat(depth),
+                        prefix.repeat(300),
+                        ")".repeat(depth)
+                    );
+                    assert_eq!(
+                        check(text),
+                        [DEEP],
+                        "{prefix:?} {operand:?} in {depth} brackets"
+                    );
+                }
+            }
+        }
+    });
+}
+
+#[test]
+fn the_operand_of_a_cut_chain_takes_what_its_loosest_prefix_takes() {
+    small_stack(|| {
+        // `not -x == y` reads as `not (-x == y)`: the comparison is part
+        // of the error, and nothing is left to the brackets around it.
+        let text = format!("#({}not -x == y)\n", "-".repeat(300));
+        let source = Source::detached(text);
+        assert_eq!(errors(&source), [DEEP]);
+        let mut stack = vec![source.root()];
+        while let Some(node) = stack.pop() {
+            if node.kind() == folio_syntax::SyntaxKind::Error {
+                assert!(node.leaf_text().ends_with("not -x == y"));
+            }
+            stack.extend(node.children());
+        }
+    });
+}
+
+#[test]
+fn reparsing_near_a_cut_unary_chain_matches_a_full_parse() {
+    // Edits in a content-block operand of a cut chain, at its first prefix
+    // and after it: the incremental tree is the fresh one.
+    for depth in [0, 200, 254, 255] {
+        for n in [100, 300] {
+            let text = format!(
+                "#{}{}[a b] and [c]{}\nd\n",
+                "(".repeat(depth + 1),
+                "-".repeat(n),
+                ")".repeat(depth + 1)
+            );
+            for (target, with) in [
+                ("a b", "#[x]"),
+                ("a b", "it's $y"),
+                ("c]", "#{1 + 2}"),
+                ("---", "+"),
+                ("d\n", "e "),
+            ] {
+                let mut source = Source::detached(text.clone());
+                let at = text.find(target).unwrap();
+                source.edit(at..at + 1, with);
+                let fresh = Source::detached(source.text().to_string());
+                assert_eq!(
+                    errors(&source),
+                    errors(&fresh),
+                    "{n} in {depth}, {target:?} → {with:?}"
+                );
+                assert!(
+                    source.root().spanless_eq(fresh.root()),
+                    "{n} in {depth}, {target:?} → {with:?}"
+                );
+            }
+        }
+    }
+}

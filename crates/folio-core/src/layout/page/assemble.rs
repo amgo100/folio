@@ -116,11 +116,10 @@ impl Assembler {
     }
 }
 
-/// Assembles the page `found` breaks `run` at, with its notes, `notes`
-/// placed as it says.
+/// Assembles the body of the page `found` breaks `run` at, with its notes,
+/// `notes` placed as it says: the page's master places it (`dress`).
 pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first: bool) -> Fragment {
     let page = run.page;
-    let master = &page.master;
     let widen = page.width - page.body;
     let new_asm = || Assembler {
         open: Vec::new(),
@@ -133,7 +132,7 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
     // The notes, set from the top of their area at the foot of the body:
     // each the items of its boxes, positioned from the top-left of the
     // body.
-    let height = master.body.size.height;
+    let height = page.region.height;
     let placed = &found.notes;
     let top = height - placed.height;
     let mut y = top + footnote::SKIP;
@@ -202,8 +201,7 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
         asm.items.extend(items);
     }
 
-    let body = master.body;
-    let mut content = Fragment::new(Size::new(page.width, body.size.height));
+    let mut content = Fragment::new(Size::new(page.width, page.region.height));
     for (pos, item) in asm.items {
         content.push(pos, item);
     }
@@ -211,9 +209,7 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
         content.first_baseline = first;
         content.last_baseline = last;
     }
-    let mut fragment = Fragment::new(master.size);
-    fragment.push_fragment(body.origin, content);
-    fragment
+    content
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of

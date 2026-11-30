@@ -277,6 +277,19 @@ pub(super) fn check_width(value: &Declared) -> Result<Value, EcoString> {
     }
 }
 
+/// A warning about a value its property's readers can use, but not as
+/// written: a `lang` whose language is not an ISO 639 code (D-591-1).
+pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString> {
+    match (
+        property.name.namespace.is_none(),
+        property.name.name.as_str(),
+        computed,
+    ) {
+        (true, "lang", Value::Str(tag)) => crate::locale::unknown_language(tag),
+        _ => None,
+    }
+}
+
 /// The border styles layout draws (`layout::master::stroke`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
@@ -601,6 +614,8 @@ pub(super) struct Tokens {
     values: RefCell<HashMap<EcoString, Option<Declared>>>,
     /// The tokens being evaluated, to find cycles.
     active: RefCell<Vec<EcoString>>,
+    /// The tokens defined in terms of themselves, sorted ([`Self::cycles`]).
+    cyclic: Vec<EcoString>,
 }
 
 impl Tokens {
@@ -612,15 +627,18 @@ impl Tokens {
         // A stable sort keeps source order within an origin, so a later
         // definition replaces an earlier one as the map is built.
         defs.sort_by_key(|(_, def)| def.origin);
-        let this = Self {
+        let mut this = Self {
             defs: defs.into_iter().collect(),
             values: RefCell::default(),
             active: RefCell::default(),
+            cyclic: Vec::new(),
         };
         // A token in a cycle has no value: [`Self::report_cycles`] reports
-        // it where it is defined, so a use of it says nothing more.
-        for name in this.cycles() {
-            this.values.borrow_mut().insert(name, None);
+        // it where it is defined, so a use of it says nothing more. Most
+        // tables have no token that names another, and are not searched.
+        this.cyclic = this.cycles();
+        for name in &this.cyclic {
+            this.values.borrow_mut().insert(name.clone(), None);
         }
         this
     }
@@ -679,8 +697,8 @@ impl Tokens {
     /// Reports each token defined in terms of itself where it is defined,
     /// whether or not a rule uses it (SPEC §5.1, #591).
     pub(super) fn report_cycles(&self, db: &dyn Db) {
-        for name in self.cycles() {
-            let def = &self.defs[&name];
+        for name in &self.cyclic {
+            let def = &self.defs[name];
             diag::report(
                 db,
                 EvalError::new(

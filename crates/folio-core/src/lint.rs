@@ -33,11 +33,13 @@ use crate::eval::{Content, Element, Node, Value};
 use crate::model::document;
 use crate::project::{FormattingMode, PathPattern, Spanned};
 
-/// Runs the lints of the components a build uses, over its variant's
-/// document tree, and reports what they find. The document tree is the same
-/// for every target of a variant, so the lints run once per variant. A
-/// build whose components declare no elements has nothing to lint, and
-/// does not read the document tree here.
+/// Runs the lints of the components a build uses, over what its variant
+/// shows: the document tree after Select, as every later stage reads it,
+/// so a lint sees no part that the variant hides, replaces or condenses
+/// away (#606). A build that cannot be styled lints its document tree. A
+/// lint whose view is the same in every target of a variant reuses its
+/// result (`run_lint`). A build whose components declare no elements has
+/// nothing to lint, and does not read the tree here.
 pub fn check_lints(db: &dyn Db, build: Build<'_>) {
     for &file in build_files(db, build) {
         if file.path(db).extension() == Some("fol") {
@@ -52,12 +54,7 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
         .as_ref()
         .is_some_and(|host| host.components().any(has_elements));
     if linted {
-        lint_variant(
-            db,
-            project,
-            build.variant(db).clone(),
-            build.version(db).clone(),
-        );
+        lint_variant(db, build.base(db));
     }
 }
 
@@ -333,12 +330,22 @@ fn has_elements(component: &Registered) -> bool {
 }
 
 #[salsa::tracked]
-fn lint_variant(db: &dyn Db, project: Project, variant: Option<Name>, version: Option<Name>) {
+fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
+    let project = build.project(db);
     let Some(host) = component_host(db, project).as_ref() else {
         return;
     };
-    let Some(document) = document(db, project, variant, version) else {
-        return;
+    let root = match crate::pipeline::selected_root(db, build) {
+        Some(root) => root,
+        None => match document(
+            db,
+            project,
+            build.variant(db).clone(),
+            build.version(db).clone(),
+        ) {
+            Some(doc) => &doc.root,
+            None => return,
+        },
     };
     for component in host.components().filter(|c| has_elements(c)) {
         let namespace = component.manifest.namespace();
@@ -346,7 +353,7 @@ fn lint_variant(db: &dyn Db, project: Project, variant: Option<Name>, version: O
         let lint_reads = &component.declarations.lint_reads;
         let view = view(
             component,
-            &document.root,
+            root,
             &|field| lint_reads.reads(field),
             &mut spans,
         );
@@ -767,10 +774,17 @@ fn content_formatting(db: &dyn Db, file: SourceFile) -> EcoVec<Formatting> {
                     && let Some(callee) = callee_name(call.callee())
                 {
                     out.push(Formatting::Call(callee.clone(), node.span()));
+                    let mut named = Vec::new();
                     for arg in call.args().items() {
-                        let ast::Arg::Named(named) = arg else {
-                            continue;
-                        };
+                        match arg {
+                            ast::Arg::Named(arg) => named.push(arg),
+                            // A dictionary spread into the call gives its
+                            // pairs as named arguments, as written (#591).
+                            ast::Arg::Spread(spread) => spread_pairs(spread.expr(), &mut named),
+                            ast::Arg::Pos(_) => {}
+                        }
+                    }
+                    for named in named {
                         let field = named.name().get().clone();
                         // A sizing hint is allowed as the instance's own
                         // size; limited to a variant or target, it is
@@ -798,6 +812,26 @@ fn content_formatting(db: &dyn Db, file: SourceFile) -> EcoVec<Formatting> {
     let mut out = EcoVec::new();
     walk(file.source(db).root(), &mut out);
     out
+}
+
+/// The named pairs of a dictionary literal spread into a call
+/// (`..(override: ov)`), and of the literals spread into it in turn. A
+/// spread of anything else, such as a variable, is not seen, as a
+/// variable holding an element is not (SPEC §5.5).
+fn spread_pairs<'a>(expr: Expr<'a>, out: &mut Vec<ast::Named<'a>>) {
+    match expr {
+        Expr::Dict(dict) => {
+            for item in dict.items() {
+                match item {
+                    ast::DictItem::Named(named) => out.push(named),
+                    ast::DictItem::Spread(spread) => spread_pairs(spread.expr(), out),
+                    ast::DictItem::Keyed(_) => {}
+                }
+            }
+        }
+        Expr::Parenthesized(inner) => spread_pairs(inner.expr(), out),
+        _ => {}
+    }
 }
 
 /// A callee as written, when it may name an element: `figure`,
