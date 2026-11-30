@@ -300,7 +300,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     Some(match property.name.name.as_str() {
         // Markers are set inside the first line until layout hangs them.
         "marker-position" => "hanging markers",
-        "trailer" => "block trailers",
         "grid-snap" | "baseline-grid" => "the baseline grid",
         // SPEC §7.1: a block widened into a margin column, which needs
         // margin columns laid out.

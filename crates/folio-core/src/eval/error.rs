@@ -25,6 +25,10 @@ pub struct EvalError {
     /// The check that reported it, for the errors that have a code: those
     /// of equations (`math-unknown-name`, `tex-unknown-command`, …).
     pub code: Option<EcoString>,
+    /// Whether it is a warning: something evaluation went on past, as
+    /// written, that is likely not what was meant. Evaluation reports a
+    /// warning with its recovered errors, and it never stops anything.
+    pub warning: bool,
 }
 
 impl EvalError {
@@ -38,6 +42,15 @@ impl EvalError {
             related: EcoVec::new(),
             trace: EcoVec::new(),
             code: None,
+            warning: false,
+        }
+    }
+
+    /// A warning without hints or trace ([`EvalError::warning`]).
+    pub fn warning(span: Span, message: impl Into<EcoString>) -> Self {
+        Self {
+            warning: true,
+            ..Self::new(span, message)
         }
     }
 
@@ -96,10 +109,12 @@ pub struct Tracepoint {
 /// ends show next to the error.
 impl From<EvalError> for Diagnostic {
     fn from(error: EvalError) -> Self {
-        let mut diag = Diagnostic::error(
-            DiagSpan::from_span(error.span, error.sub_range),
-            error.message,
-        );
+        let at = DiagSpan::from_span(error.span, error.sub_range);
+        let mut diag = if error.warning {
+            Diagnostic::warning(at, error.message)
+        } else {
+            Diagnostic::error(at, error.message)
+        };
         for hint in error.hints {
             diag = diag.with_hint(hint);
         }

@@ -1910,3 +1910,72 @@ fn a_label_after_an_inline_formula_labels_nothing() {
         pairs(&[("cell", "a")])
     );
 }
+
+/// Cases where Folio's markup follows Typst's silently (#599): a `;` after
+/// an embedded call is text (D-599-1, where Folio differs from Typst), and
+/// a number after `#`, an element shown rather than called and a body on
+/// the line after a call draw warnings.
+#[test]
+fn silent_cases_from_typst() {
+    let rendered = |main: &str| {
+        let logged = Logged::new(MANIFEST, &[("main.fol", main)]);
+        let compiled = folio::compile(&logged.world, Target::Pdf, None).unwrap();
+        diag::render(&logged.world, &compiled.diagnostics, false)
+    };
+    let messages = |main: &str| -> Vec<String> {
+        rendered(main)
+            .lines()
+            .filter(|l| l.starts_with("error") || l.starts_with("warning"))
+            .map(str::to_owned)
+            .collect()
+    };
+    // A semicolon after a call in markup is text; a statement still ends
+    // at one.
+    assert_eq!(text("#let x = 2; #x; then #(1 + 1);"), "2; then 2;");
+    assert!(messages("#let x = 2; #x;").is_empty());
+    // A number after `#` shows without its hash sign, with a warning.
+    assert_eq!(
+        messages("Question #1 costs #3.50."),
+        [
+            "warning: `#1` is a number, shown without its `#`",
+            "warning: `#3.50` is a number, shown without its `#`"
+        ]
+    );
+    let warned = rendered("Question #1 is done.");
+    assert!(warned.contains("write `\\#1` for a hash sign"), "{warned}");
+    // `#1.` is the float `1.`, which takes the full stop with it.
+    let warned = rendered("Question #1.");
+    assert!(
+        warned.contains("the `.` after the digits is part of the number"),
+        "{warned}"
+    );
+    assert!(messages("Question \\#1 and #(1).").is_empty());
+    // An element shown rather than called, bare or written apart from its
+    // arguments.
+    let shown = "warning: `strong` is shown as text, not called";
+    assert_eq!(messages("A #strong here."), [shown]);
+    assert_eq!(messages("A #strong (delta: 300)[x] here."), [shown]);
+    assert!(rendered("A #strong here.").contains("call it: `#strong[..]`"));
+    // A body on the line after a call is text.
+    assert!(messages("#heading(level: 2)\n[Body]\n").contains(
+        &"warning: this `[` is text, not the body of the call on the line before".to_string()
+    ));
+    assert!(
+        !messages("#heading(level: 2)[Body]\n[x]\n")
+            .iter()
+            .any(|m| m.contains("is text, not the body"))
+    );
+    // Bracketed text after a call that takes no body is text, as meant.
+    assert!(messages("#let f(..args) = [ok]\n#f(1)\n[2] Jones\n").is_empty());
+    // Numbers with units, and a `;` after code that shows nothing.
+    assert_eq!(
+        messages("A #50% share."),
+        ["warning: `#50%` is a number, shown without its `#`"]
+    );
+    assert_eq!(
+        messages("#let xs = ()\n#xs.push(1); done"),
+        ["warning: this `;` is text, shown after the code before it"]
+    );
+    // An element reached through its component is named as written.
+    assert!(rendered("A #calc.max here.").contains("`calc.max` is shown as text"));
+}

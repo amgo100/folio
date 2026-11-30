@@ -225,6 +225,10 @@ pub(super) struct ParagraphInfo {
     pub hooked: bool,
     /// The footnotes anchored in it, in the order of the text (SPEC §7.8).
     pub notes: EcoVec<Anchor>,
+    /// Where the `align-end` block trailer it ends with starts in its
+    /// text (SPEC §5.1, §5.2), which its line sets flush with the end of
+    /// the slot.
+    pub trailer: Option<usize>,
 }
 
 /// A footnote anchored in a paragraph: where its anchor is, and its note.
@@ -2710,6 +2714,7 @@ impl Builder<'_> {
                 objects,
                 hooked,
                 notes,
+                trailer: paragraph.trailer,
             },
             self.now,
         );

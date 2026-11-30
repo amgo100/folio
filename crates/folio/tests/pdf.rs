@@ -1452,9 +1452,6 @@ Document
                           TD
                           TD
                             P
-                          TD
-                            Div
-                              P
     Div
       P
 ";
@@ -1592,7 +1589,7 @@ fn a_part_broken_across_pages_reads_in_order() {
     assert!(pages.pages.len() >= 2, "the part breaks");
     // The structure tree, which assistive technology reads, keeps the
     // order of the cells: the body's paragraphs, both pages of the first,
-    // in its cell, then the marks.
+    // in its cell; the marks end the last, as its trailer (D-609-1).
     let tree = structure_tree(&pdf);
     let part = "\
                     Table
@@ -1601,15 +1598,19 @@ fn a_part_broken_across_pages_reads_in_order() {
                         TD
                           P
                           P
-                        TD
-                          Div
-                            P
 ";
     assert!(tree.ends_with(part), "{tree}");
     // The content, which `pdftotext` reads, is in drawing order: the marks
-    // on the first page, before what is left of the body on the next.
+    // on the last page, after the body's text.
     let drawn = folio_pdf::extract_text(&pdf).unwrap().pages;
-    assert!(drawn[0].contains("[2]"), "{drawn:#?}");
+    let last = drawn.last().unwrap();
+    assert!(!drawn[0].contains("[2]"), "{drawn:#?}");
+    assert!(
+        last.find("3.7")
+            .zip(last.find("[2]"))
+            .is_some_and(|(a, b)| a < b),
+        "{drawn:#?}"
+    );
     // The first whole word on the next page, past a hyphenated word's end.
     let next = drawn[1]
         .split_whitespace()
@@ -1625,7 +1626,7 @@ fn a_part_broken_across_pages_reads_in_order() {
         .collect::<Vec<_>>()
         .join(" ");
     let marks = flat.find("[2]").unwrap();
-    assert!(flat[marks..].contains(next), "{flat}");
+    assert!(flat[..marks].contains(next), "{flat}");
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
         write_out(&out, "broken-part", &pdf, &world, None);
     }
