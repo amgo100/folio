@@ -98,7 +98,11 @@ fn sources(dir: &Path) -> BTreeMap<String, String> {
 /// reproducible (SPEC §2.4).
 fn world(dir: &Path, sources: &BTreeMap<String, String>) -> World {
     let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
-    let lockfile = fs::read_to_string(dir.join("folio.lock")).ok();
+    let lockfile = match fs::read_to_string(dir.join("folio.lock")) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: cannot read folio.lock: {e}", dir.display()),
+    };
     let mut world = World::builder()
         .mode(BuildMode::Ci)
         .build(&manifest, lockfile.as_deref())

@@ -1011,10 +1011,19 @@ fn remove_lines(text: &str, range: Range<usize>) -> String {
 /// [`with_snippet_images`] gave it, which it does not use until an edit
 /// inserts them.
 fn files_with(project: &corpus::Project, extensions: &[&str]) -> Vec<String> {
+    // The paths of each project's own files, read once.
+    static OWN: OnceLock<BTreeMap<String, Vec<String>>> = OnceLock::new();
+    let own = OWN.get_or_init(|| {
+        corpus::projects()
+            .into_iter()
+            .map(|p| (p.name, p.files.into_keys().collect()))
+            .collect()
+    });
     let given = |path: &str| {
-        SNIPPET_IMAGES
-            .iter()
-            .any(|&(owner, image)| image == path && owner != project.name)
+        SNIPPET_IMAGES.iter().any(|&(_, image)| image == path)
+            && !own
+                .get(&project.name)
+                .is_some_and(|files| files.iter().any(|own| own == path))
     };
     project
         .files

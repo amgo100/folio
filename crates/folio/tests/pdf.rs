@@ -30,7 +30,11 @@ fn corpus() -> PathBuf {
 /// file, its fonts, and its other files, such as images, as data files.
 fn project(dir: &Path) -> World {
     let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
-    let lockfile = fs::read_to_string(dir.join("folio.lock")).ok();
+    let lockfile = match fs::read_to_string(dir.join("folio.lock")) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: cannot read folio.lock: {e}", dir.display()),
+    };
     let mut world = World::builder()
         .build(&manifest, lockfile.as_deref())
         .unwrap();
