@@ -91,6 +91,11 @@ fn formatting_is_idempotent_and_keeps_meaning() {
     }
 }
 
+/// The range of an unsound edit and whether it is the cause.
+fn cause(at: fmt::Unsound) -> (std::ops::Range<usize>, bool) {
+    (at.range, at.cause)
+}
+
 /// The edits of `text` that make each `(at, replaced, with)` change.
 fn edits(text: &str, changes: &[(&str, usize, &str)]) -> fmt::Edits {
     let mut edits = fmt::Edits::new();
@@ -115,13 +120,13 @@ fn the_unsound_edit_is_named() {
     all.extend(later);
     let at = text.find("Word").unwrap() + 4;
     assert_eq!(
-        fmt::unsound_edit(&root, &edits(text, &all)),
-        Some(at..at + 1)
+        fmt::unsound_edit(&root, &edits(text, &all)).map(cause),
+        Some((at..at + 1, true))
     );
     // The same edit alone, and first.
     assert_eq!(
-        fmt::unsound_edit(&root, &edits(text, &[joined])),
-        Some(at..at + 1)
+        fmt::unsound_edit(&root, &edits(text, &[joined])).map(cause),
+        Some((at..at + 1, true))
     );
     // Edits that keep the meaning name nothing.
     let mut kept: Vec<_> = sound.to_vec();
@@ -143,8 +148,8 @@ fn an_edit_that_breaks_the_syntax_is_named() {
     ];
     let at = text.find("heading").unwrap() + 7;
     assert_eq!(
-        fmt::unsound_edit(&root, &edits(text, &changes)),
-        Some(at..at + 2)
+        fmt::unsound_edit(&root, &edits(text, &changes)).map(cause),
+        Some((at..at + 2, true))
     );
 }
 
@@ -158,8 +163,8 @@ fn an_edit_unsound_only_after_another_is_named() {
     let changes = [("Word", 1, ""), ("Word ", 1, "")];
     let at = text.find("Word ").unwrap() + 5;
     assert_eq!(
-        fmt::unsound_edit(&root, &edits(text, &changes)),
-        Some(at..at + 1)
+        fmt::unsound_edit(&root, &edits(text, &changes)).map(cause),
+        Some((at..at + 1, true))
     );
 }
 
@@ -175,4 +180,18 @@ fn files_that_format_soundly_name_no_edit() {
     assert_eq!(fmt::unsound_at(&root), None);
     let edits = edits("#let = \n", &[("#let", 1, "")]);
     assert_eq!(fmt::unsound_edit(&root, &edits), None);
+}
+
+#[test]
+fn an_edit_that_is_not_the_only_cause_says_so() {
+    // Two edits that each change the meaning: the first is named, but the
+    // other alone changes the meaning too, so it is not the cause alone.
+    let text = "Word one twothree.\n";
+    let root = parse(text);
+    let changes = [("Word", 1, ""), ("two", 0, " ")];
+    let at = text.find("Word").unwrap() + 4;
+    assert_eq!(
+        fmt::unsound_edit(&root, &edits(text, &changes)).map(cause),
+        Some((at..at + 1, false))
+    );
 }

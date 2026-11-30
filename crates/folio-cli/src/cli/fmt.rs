@@ -197,15 +197,20 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
 fn unsound(id: FileId, path: &str, root: &SyntaxNode) -> Diagnostic {
     let at = fmt::unsound_at(root);
     let error = Diagnostic::error(
-        DiagSpan::from_range(id, at.clone().unwrap_or(0..0)),
+        DiagSpan::from_range(id, at.as_ref().map_or(0..0, |at| at.range.clone())),
         format!(
             "formatting {path} would change what it means, so it is left as it is; this is a \
              bug in Folio"
         ),
     );
     match at {
+        Some(at) if at.cause => error.with_hint(
+            "the formatting of the whitespace here changes it; the rest of the formatting \
+             keeps the meaning",
+        ),
         Some(_) => error.with_hint(
-            "the formatting before this place keeps the meaning; with the change here, it does not",
+            "the meaning starts to change with the formatting of the whitespace here, \
+             together with formatting elsewhere",
         ),
         None => error,
     }
