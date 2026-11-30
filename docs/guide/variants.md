@@ -200,7 +200,7 @@ without its allowlist, the paper's subject and a note for the marker share
 six words:
 
 ```text
-error[leak-text]: text that variant `exam` does not show is in its PDF: “the equations of uniformly accelerated”
+error[leak-text]: text that variant `exam` does not show is in its PDF: “the equations of uniformly accelerated motion.”
   ┌─ main.fol:7:22
   │
 7 │     #markscheme-note[Award the marks only for working that uses the equations of uniformly accelerated motion.]
@@ -225,8 +225,6 @@ allow = ["the equations of uniformly accelerated motion"]
 ```
 
 The phrases are compared by their letters and digits alone, without case,
-spaces or punctuation.
-
-The 30-letter search can also run a letter or two past an allowed phrase
-into the text around it, so give the whole phrase the error quotes, or a
-little more.
+spaces or punctuation. A phrase that covers the words an error quotes
+silences it. A long quote ends in an ellipsis; then allow the whole
+passage it starts.
