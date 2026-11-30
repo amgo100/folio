@@ -278,8 +278,27 @@ fn edge_cases_of_operators_and_places() {
         messages("#calc.pow(-8, 0.5)"),
         ["error: the result is not a number"]
     );
+    // And so is one too large to be finite, as for integers (D-595-1).
+    for overflow in [
+        "#calc.exp(1000)",
+        "#(1e308 * 10)",
+        "#float(\"1e400\")",
+        "#float(\"inf\")",
+        "#calc.pow(10.0, 400)",
+    ] {
+        assert_eq!(
+            messages(overflow),
+            ["error: the result is too large"],
+            "{overflow}"
+        );
+    }
     assert_eq!(
-        messages("#(calc.exp(1000) - calc.exp(1000))"),
+        messages("#calc.pow(10, 400)"),
+        ["error: the result is too large"]
+    );
+    assert_eq!(messages("#(1e400)"), ["error: the number is too large"]);
+    assert_eq!(
+        messages("#float(\"nan\")"),
         ["error: the result is not a number"]
     );
 }

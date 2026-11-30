@@ -1107,7 +1107,11 @@ impl<'a> Vm<'a> {
             ast::Expr::Auto(_) => Ok(Value::Auto),
             ast::Expr::Bool(v) => Ok(Value::Bool(v.get())),
             ast::Expr::Int(v) => Ok(Value::Int(v.get())),
-            ast::Expr::Float(v) => Ok(Value::Float(Scalar::new(v.get()))),
+            // A literal too large to be finite, such as `1e400`, is an
+            // error like arithmetic that overflows (D-595-1).
+            ast::Expr::Float(v) => ops::finite(v.get())
+                .map_err(|_| "the number is too large".into())
+                .at(span),
             ast::Expr::Numeric(v) => {
                 let (value, unit) = v.get();
                 Ok(numeric(value, unit))
