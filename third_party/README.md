@@ -129,8 +129,9 @@ which every way of computing `powi` gives exactly.
 
 Still unpatched, and outside what the corpus uses: krilla's sweep
 gradients (one `atan2`; Folio draws none). `zune-jpeg`, which decodes
-JPEG images in PDF figures, and `hayro-jbig2` keep their SIMD paths, which
-compute in integers only.
+JPEG images in PDF figures, plain JPEG figures and, through resvg's
+`raster-images`, the JPEGs SVG figures embed for page images (#766), and
+`hayro-jbig2` keep their SIMD paths, which compute in integers only.
 
 The copies are not workspace members (`exclude` in the root `Cargo.toml`):
 they keep their own lints, and `cargo test --workspace` does not run their
