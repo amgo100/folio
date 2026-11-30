@@ -270,7 +270,7 @@ The style is IEEE by default. A stylesheet chooses another with the
 `citation-style` property of `doc`; the example uses APA:
 
 ```fsty
-doc { font: "Source Serif 4"; font-size: 11pt; citation-style: "apa"; }
+doc { font: "Source Serif 4", "STIX Two Math"; font-size: 11pt; citation-style: "apa"; }
 ```
 
 `@newton1687` is a reference to a label, not a citation: always write
