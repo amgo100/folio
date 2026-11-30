@@ -16,6 +16,10 @@ D-300-1, #531). Each changed place carries a comment that starts with
 - `src/lib.rs`: `Transform::new_rotate` and `Transform::new_skew`, which
   turn and skew the layers of COLR v1 glyphs, with `libm::cosf`,
   `libm::sinf` and `libm::tanf`.
+- `src/tables/colr.rs`: a COLR glyph stops painting after 10,000 paints
+  (`MAX_PAINTS`). Upstream bounds only the depth of its paint graph, so
+  nested lists of 255 layers each painted 255 to the power of their depth
+  times, and a bad font could hang a build (Folio's SPEC §14.3).
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/ttf-parser.patch` in Folio's

@@ -459,3 +459,18 @@ fn spot_fill(t: f32) -> String {
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     format!("fill=\"#{:02x}{:02x}{:02x}\"", byte(r), byte(g), byte(b))
 }
+
+/// A COLR glyph that would paint 255 to the fifth power times, through
+/// five levels of 255 layers (`data/colr-nested.py`), stops after the
+/// paints ttf-parser's copy allows, so that a bad font cannot hang a build
+/// (SPEC §14.3, #531).
+#[test]
+fn nested_colr_layers_stop() {
+    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(font);
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">B</text></svg>"#;
+    let tree = usvg::Tree::from_str(svg, &options).unwrap();
+    // The glyph is drawn, as far as its paints allow.
+    assert!(tree.root().has_children());
+}

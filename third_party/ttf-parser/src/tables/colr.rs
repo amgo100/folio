@@ -886,6 +886,7 @@ impl<'a> Table<'a> {
         let mut recursion_stack = RecursionStack {
             stack: [0; 64],
             len: 0,
+            visits: 0,
         };
 
         self.paint_impl(
@@ -1831,10 +1832,17 @@ impl<'a> Table<'a> {
     }
 }
 
+// Folio: the most paints one glyph draws. Without it, nested layer lists
+// of 255 layers each paint 255^depth times, which would hang a build on a
+// bad font (Folio's SPEC §14.3, #531).
+const MAX_PAINTS: usize = 10_000;
+
 struct RecursionStack {
     // The limit of 64 is chosen arbitrarily and not from the spec. But we have to stop somewhere...
     stack: [usize; 64],
     len: usize,
+    // Folio: the paints visited so far, at most `MAX_PAINTS`.
+    visits: usize,
 }
 
 impl RecursionStack {
@@ -1845,9 +1853,11 @@ impl RecursionStack {
 
     #[inline]
     pub fn push(&mut self, offset: usize) -> Result<(), ()> {
-        if self.len == self.stack.len() {
+        // Folio: a glyph stops painting after `MAX_PAINTS` paints.
+        if self.len == self.stack.len() || self.visits == MAX_PAINTS {
             Err(())
         } else {
+            self.visits += 1;
             self.stack[self.len] = offset;
             self.len += 1;
             Ok(())

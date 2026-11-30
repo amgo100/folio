@@ -373,7 +373,8 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
 
 /// The fonts text in a build's SVG images is set in, for the PDF writer
 /// and for `folio-render` (SPEC §11.1): none when no SVG image of it has
-/// text, as only such a document needs them.
+/// text, as only such a document needs them. Warns of the colour fonts
+/// with bitmap or SVG glyphs that are left out.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFonts {
     let Some(text) = text(db, build).as_ref() else {
@@ -388,6 +389,7 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
     if !svg_text {
         return folio_pdf::SvgFonts::none();
     }
+    warn_colour_svg_fonts(db, build, text);
     let families = svg_families(db, build).clone();
     let key = SvgFontsKey::new(db, build.project(db), families);
     // Text that is not drawn: a warning at each image that has some.
@@ -400,8 +402,8 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             diag::report(
                 db,
                 Diagnostic::warning(at, "text in this SVG image cannot be drawn").with_hint(
-                    "the project pins no font that can set it: fonts that cannot be read are \
-                     left out",
+                    "the project pins no font that can set it: colour fonts with bitmap or SVG \
+                     glyphs are left out, and so are fonts that cannot be read",
                 ),
             );
             continue;
@@ -420,7 +422,8 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             Diagnostic::warning(at, message).with_hint(
                 "SVG text is set in the families it names that the project pins, else in \
                  the first family of the document's `font`, and falls back to faces that \
-                 have its characters; fonts that cannot be read are left out",
+                 have its characters; colour fonts with bitmap or SVG glyphs and fonts that \
+                 cannot be read are left out",
             ),
         );
     }
@@ -538,6 +541,89 @@ fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts
         )
     });
     folio_pdf::SvgFonts::new(faces, family.as_deref())
+}
+
+/// Warns, at each SVG image with text, of the colour fonts that its text
+/// would be set in but is not, as colour fonts with bitmap or SVG glyphs
+/// (`CBDT`, `sbix`, `SVG `; [`folio_pdf::is_bitmap_or_svg_colour`]) are
+/// left out of SVG text
+/// (SPEC §11.1): the families of the document's `font` and those the
+/// drawing names that only colour faces of the project answer to, by any
+/// of their names, each as it is first written.
+fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
+    let fonts = fonts(db, build.project(db));
+    // Family names compared as font lookup compares them.
+    let fold = |name: &str| name.trim().to_lowercase();
+    // Every name each readable pinned face answers to, folded, and whether
+    // it is a colour face. A face that cannot be read sets no text, as
+    // `svg_fonts` leaves it out.
+    let pinned: Vec<(Vec<String>, bool)> = fonts
+        .faces()
+        .iter()
+        .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
+        .filter_map(|face| face.font())
+        .map(|font| {
+            let names = font.info().families.iter().map(|name| fold(name)).collect();
+            (names, folio_pdf::is_bitmap_or_svg_colour(&font))
+        })
+        .collect();
+    // The names that only colour faces answer to.
+    let mut colour: Vec<&str> = pinned
+        .iter()
+        .filter(|(_, is_colour)| *is_colour)
+        .flat_map(|(names, _)| names.iter().map(String::as_str))
+        .filter(|name| {
+            pinned
+                .iter()
+                .filter(|(names, _)| names.iter().any(|n| n == name))
+                .all(|(_, is_colour)| *is_colour)
+        })
+        .collect();
+    colour.sort_unstable();
+    colour.dedup();
+    if colour.is_empty() {
+        return;
+    }
+    let families = svg_families(db, build);
+    for object in text.paragraphs.iter().flat_map(|p| &p.objects) {
+        let Some(image) = object.image.as_ref().filter(|image| image.loaded.text) else {
+            continue;
+        };
+        let named_in_svg = svg_image_families(db, SvgImage::new(db, image.loaded.image.clone()));
+        // Each colour family named, as the document or the drawing first
+        // writes it, unless every face that answers to it has been warned
+        // of already (by another of its names).
+        let mut warned: Vec<usize> = Vec::new();
+        let named = families
+            .iter()
+            .map(EcoString::as_str)
+            .chain(named_in_svg.iter().map(String::as_str));
+        for family in named {
+            let folded = fold(family);
+            if colour.binary_search(&folded.as_str()).is_err() {
+                continue;
+            }
+            let faces: Vec<usize> = (0..pinned.len())
+                .filter(|&i| pinned[i].0.contains(&folded))
+                .collect();
+            if faces.iter().all(|i| warned.contains(i)) {
+                continue;
+            }
+            warned.extend(faces);
+            let message = eco_format!(
+                "the text of this SVG image is not set in `{family}`, a colour font with \
+                 bitmap or SVG glyphs"
+            );
+            diag::report(
+                db,
+                Diagnostic::warning(DiagSpan::from(span(source_ref(object.span))), message)
+                    .with_hint(
+                        "Folio does not draw bitmap or SVG colour glyphs in SVG images yet; \
+                         the text falls back to the project's other fonts",
+                    ),
+            );
+        }
+    }
 }
 
 /// The PDF writer's check of a build ([`folio_pdf::preflight`]), which

@@ -27,14 +27,20 @@ The text of SVG figures is set by `usvg` with `ttf-parser`, which also
 reads the colour glyphs of fonts that have them. A COLR v1 glyph turns and
 skews its layers with `ttf_parser::Transform::new_rotate` and `new_skew`,
 which took sines, cosines and tangents from the platform; the copy takes
-them from `libm` (#531). Its other colour formats need nothing more:
-`CBDT` and `sbix` glyphs are images, which usvg places with
-`tiny-skia-path`'s transforms and which krilla and resvg decode in
-integers, and `SVG ` glyphs are drawings that the patched `usvg` parses.
+them from `libm` (#531), and stops a glyph after 10,000 paints, as fonts
+are files Folio does not trust (SPEC §14.3). Faces with the other colour
+formats (`CBDT`, `sbix`, `SVG `) stay out of SVG text
+(`folio_pdf::is_bitmap_or_svg_colour`): their glyph bitmaps would escape
+the limits figures' rasters are held to, and usvg reads SVG glyphs with
+its default options, which load the files they name.
 `tests/corpus/figures/assets/label.svg` sets text in a COLR v1 font,
 `tests/corpus/figures/fonts/FolioColour.ttf`, written by `colour-font.py`
 beside the drawing. The copy of `usvg` also sends the two warnings of its
 COLR drawing to the `log` crate rather than to standard output.
+
+cargo-deny matches RustSec advisories only against registry releases, so
+it does not check the copies: when a crate here gets an advisory, check by
+hand whether it reaches the copy.
 
 PDF figures that Folio converts to SVG (under PDF/A or PDF/UA, or when
 their PDF version is newer than the output's; SPEC §11.1) are read by
