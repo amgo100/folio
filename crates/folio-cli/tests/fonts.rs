@@ -166,6 +166,51 @@ fn locks_the_system_fonts_a_project_uses() {
 }
 
 #[test]
+fn locks_the_fonts_of_every_version() {
+    let machine = Machine::new(&[("FiraMath-Regular.otf", fira())]);
+    // Only version B sets text in the system font, through `version`.
+    let dir = project("Source Serif 4");
+    let manifest = fs::read_to_string(dir.path().join("folio.toml")).unwrap();
+    fs::write(
+        dir.path().join("folio.toml"),
+        format!("{manifest}versions = [\"A\", \"B\"]\n"),
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("main.fol"),
+        "= Waves\n\nA wave carries energy.\n\n\
+         #if version == \"B\" [#styled(font: \"Fira Math\")[A wave carries momentum.]]\n",
+    )
+    .unwrap();
+    let output = machine.folio(dir.path(), &["check"]);
+    assert!(
+        stderr(&output).contains("`FiraMath-Regular` is a system font"),
+        "{}",
+        stderr(&output)
+    );
+
+    let output = machine.folio(dir.path(), &["fonts", "lock"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("locked `FiraMath-Regular` (family `Fira Math`)"),
+        "{}",
+        stderr(&output)
+    );
+    let lock = fs::read_to_string(dir.path().join("folio.lock")).unwrap();
+    assert!(
+        lock.contains("postscript-name = \"FiraMath-Regular\""),
+        "{lock}"
+    );
+    let output = machine.folio(dir.path(), &["check"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(
+        !stderr(&output).contains("is a system font"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
 fn locks_families_by_name() {
     let machine = Machine::new(&[("FiraMath-Regular.otf", fira())]);
     // The project uses no system font, but the family is asked for.

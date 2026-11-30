@@ -1257,6 +1257,29 @@ pub fn pages_versioned(
     })
 }
 
+/// [`text`] for a version of a shuffled paper (SPEC §6.4): the paragraphs
+/// of a variant of the world's document for a target, as the version sets
+/// them; `version` is `None` for a project without versions, as in
+/// [`World::versioned_builds`]. Fails as [`text`] does.
+pub fn text_versioned(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+    version: Option<&Name>,
+) -> Result<Option<Text>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::versioned(
+            db,
+            world.project(),
+            target,
+            variant.cloned(),
+            version.cloned(),
+        );
+        folio_core::text::text(db, build).clone()
+    })
+}
+
 /// [`pairing`] for a version: the version's variants pair with each other.
 fn version_pairing(world: &World, variant: Option<&Name>, version: &Name) -> EcoVec<Diagnostic> {
     let mut out = folio_core::variants::check_version_pairing(

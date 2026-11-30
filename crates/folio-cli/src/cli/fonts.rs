@@ -4,7 +4,7 @@
 //! text in the same faces.
 //!
 //! Without families, it locks every system face that a build of the
-//! project sets text or formulas in; with families, every system face of
+//! project, in any of its versions, sets text or formulas in; with families, every system face of
 //! them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
 //! writes (D-396-2 = A). It stores files in the font cache only, never in
 //! the project, and skips a face whose licence forbids embedding (D-396-3 =
@@ -153,12 +153,23 @@ fn lock(args: &LockArgs) -> ExitCode {
         }
     };
     if args.families.is_empty() {
-        for (variant, target) in world.builds() {
-            let name = match &variant {
+        // Every version of a shuffled paper: a script that reads `version`
+        // can set text in one version that the others do not (SPEC §6.4).
+        for build in world.versioned_builds() {
+            let (variant, target) = (&build.variant, build.target);
+            let mut name = match variant {
                 Some(variant) => format!("{variant} ({target})"),
                 None => format!("the document ({target})"),
             };
-            let text = match folio::text(&world, target, variant.as_ref()) {
+            if let Some(version) = &build.version {
+                name = format!("{name}, version {version}");
+            }
+            let text = match folio::text_versioned(
+                &world,
+                target,
+                variant.as_ref(),
+                build.version.as_ref(),
+            ) {
                 Ok(Some(text)) => text,
                 // Its text is unknown, so are its fonts.
                 Ok(None) => {
