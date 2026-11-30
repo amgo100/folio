@@ -1,5 +1,7 @@
 #doc(title: [Pendulum results], subject: "Year 12 practical")
 
+Written up on #today. Hand in by #today.display("numeric").
+
 #let g = 9.81
 #let period(l) = 2 * calc.pi * calc.sqrt(l / g)
 
