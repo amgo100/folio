@@ -508,8 +508,9 @@ struct Walker<'a> {
     /// Expanded templates, by template, element context, style and the
     /// values of the fields the template reads.
     expansions: HashMap<ExpansionKey<'a>, Arc<Expansion>>,
-    /// The `trailer` declarations compiled, by declaration and element.
-    trailers: HashMap<(SyntaxNode, QualifiedName), Option<Arc<Template>>>,
+    /// The `trailer` declarations compiled, by declaration, element and
+    /// the component whose default sheet declares it, if one does.
+    trailers: HashMap<(SyntaxNode, QualifiedName, Option<Name>), Option<Arc<Template>>>,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
@@ -855,14 +856,20 @@ impl<'a> Walker<'a> {
             return None;
         }
         let declaration = declaration.clone();
-        let key = (declaration.clone(), element.name.clone());
+        // A trailer a component's parsed default sheet declares is
+        // compiled as that sheet's text: its tokens are the component's
+        // and its errors name it (#784). A sheet compiled ahead of time
+        // has no text, and was checked when it was compiled.
+        let owner = self.component_sheet_of(&declaration);
+        let key = (
+            declaration.clone(),
+            element.name.clone(),
+            owner.as_ref().map(|(namespace, _)| namespace.clone()),
+        );
         let compiled = match self.trailers.get(&key) {
             Some(compiled) => compiled.clone(),
             None => {
-                // A trailer a component's default sheet declares is
-                // compiled as that sheet's text: its tokens are the
-                // component's and its errors name it (#784).
-                let (file, sheet) = match self.component_sheet_of(&declaration) {
+                let (file, sheet) = match owner {
                     Some((namespace, sheet)) => (
                         ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
                             .expect("a valid project path"),
@@ -1050,7 +1057,6 @@ impl<'a> Walker<'a> {
         self.compiled.insert(node.span(), compiled.rules);
     }
 
-    /// The path of the file a span is in, or the entry file's.
     /// The component whose parsed default sheet holds `node`, a `trailer`
     /// declaration, with that sheet: its namespace and text. `None` for a
     /// declaration in a file of the project, or in a sheet compiled ahead
@@ -1065,12 +1071,12 @@ impl<'a> Walker<'a> {
         }
         let project = self.build.project(self.db);
         let host = crate::db::component_host(self.db, project).as_ref()?;
-        // Every detached source has the same id: the sheet is the one
-        // whose node with this span is this declaration.
+        // Every detached source has the same id, and sheets alike number
+        // alike: the sheet is the one whose tree holds this very node.
         host.stylesheets().find_map(|(component, sheet)| {
             let source = sheet.source.as_ref()?;
             let found = source.find(span)?;
-            (found.get() == node).then(|| {
+            found.get().is_same(node).then(|| {
                 (
                     component.manifest.namespace(),
                     crate::component::ComponentText::Sheet(
@@ -1082,6 +1088,7 @@ impl<'a> Walker<'a> {
         })
     }
 
+    /// The path of the file a span is in, or the entry file's.
     fn file_of(&self, span: Span) -> ProjectPath {
         let project = self.build.project(self.db);
         span.id()
