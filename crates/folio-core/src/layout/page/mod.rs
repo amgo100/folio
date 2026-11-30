@@ -993,6 +993,8 @@ fn build_pages(
     // What each flow's pages place first, by the flow (#690).
     let mut placed: Vec<(HashSet<usize>, HashSet<Location>)> = Vec::new();
     let mut seen: (HashSet<usize>, HashSet<Location>) = Default::default();
+    // Only builds whose masters differ in width report by placement.
+    let track = super::masters_vary(styled, props);
     loop {
         let LayoutPart { state, queue } = &mut layout;
         // The master the leaf the page starts at asks for: the last
@@ -1136,15 +1138,17 @@ fn build_pages(
         } else {
             end
         };
-        if placed.len() <= current {
-            placed.resize_with(current + 1, Default::default);
+        if track {
+            if placed.len() <= current {
+                placed.resize_with(current + 1, Default::default);
+            }
+            place(
+                flow,
+                state.item..end.min(flow.items.len()),
+                &mut seen,
+                &mut placed[current],
+            );
         }
-        place(
-            flow,
-            state.item..end.min(flow.items.len()),
-            &mut seen,
-            &mut placed[current],
-        );
         pages.push(Page {
             fragment,
             lines,
