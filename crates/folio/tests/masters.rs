@@ -456,6 +456,10 @@ fn page_selectors_and_values_that_cannot_apply_are_reported() {
             "page footer { content: page-number(1); }\n",
             "takes no arguments",
         ),
+        (
+            "page footer { border: 1pt solid #000000; }\n",
+            "header or footer",
+        ),
     ] {
         let world = world(style, "Text.\n\n#figure[F.]\n");
         let found = messages(&world);

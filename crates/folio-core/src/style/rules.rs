@@ -1230,6 +1230,11 @@ impl<'a> Compiler<'a> {
                 _ => Some(Inapplicable::OnPage),
             };
         }
+        // A page's header and footer take `content` and the text and
+        // paragraph properties; their boxes are not drawn.
+        if is_furniture(&selector.steps) && matches!(applies, Applies::Blocks | Applies::Images) {
+            return Some(Inapplicable::Furniture);
+        }
         match applies {
             Applies::Furniture if is_furniture(&selector.steps) => None,
             Applies::Furniture => Some(Inapplicable::OffFurniture(vec![describe(subject)])),
@@ -1963,6 +1968,8 @@ enum Inapplicable {
     OnPage,
     /// `content` on something other than a page or its header or footer.
     OffFurniture(Vec<EcoString>),
+    /// A block property on a page's header or footer.
+    Furniture,
     /// A block property on elements that are always inline.
     Inline(Vec<QualifiedName>),
     /// `width` on elements other than an image.
@@ -2042,6 +2049,17 @@ impl Inapplicable {
             .with_hint(
                 "set what a header or footer prints in `page header { .. }` or \
                  `page footer { .. }`, and what a blank page prints in `page.blank { .. }`",
+            ),
+            Self::Furniture => Diagnostic::warning(
+                span,
+                eco_format!(
+                    "`{name}` does not apply to a page's header or footer, {}",
+                    effect("headers and footers")
+                ),
+            )
+            .with_hint(
+                "a header or footer takes `content` and the text properties, such as \
+                 `font-size` and `align`",
             ),
             Self::OnPage => Diagnostic::warning(
                 span,
