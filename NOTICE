@@ -4,13 +4,15 @@ Copyright The Folio authors.
 Licensed under the Apache License, Version 2.0: LICENSE
 
 Folio includes code derived from third-party projects, bundles fonts and
-carries citation style data, listed below with their licences. The full
-licence texts and the upstream notices are kept in `third_party/<project>/`
-and `crates/folio-fonts/bundled/licences/`. A release carries this file and
-LICENSE beside its binaries, with the licence texts of these works, of
-every crate the binaries are built from, of the Rust standard library and,
-for Windows, of the MinGW-w64 runtime (THIRD-PARTY-LICENCES-<target>.txt,
-made by `scripts/release/build.sh`).
+carries citation style data, listed below with their licences; the
+repository also carries fonts that only its tests use, which releases do
+not include (under "Test and corpus fonts"). The full licence texts and the
+upstream notices are kept in `third_party/<project>/`,
+`crates/folio-fonts/bundled/licences/` and beside the test fonts. A release
+carries this file and LICENSE beside its binaries, with the licence texts of
+the works it includes, of every crate the binaries are built from, of the
+Rust standard library and, for Windows, of the MinGW-w64 runtime
+(THIRD-PARTY-LICENCES-<target>.txt, made by `scripts/release/build.sh`).
 
 ================================================================================
 Typst
@@ -116,7 +118,8 @@ the files are unmodified.
 
 * Fira Math 0.3.4: https://github.com/firamath/firamath
   Copyright (C) 2018--2020 by Xiangdong Zeng. SIL Open Font License 1.1.
-  Two copies:
+  Two identical copies, whose release and SHA-256 are recorded in
+  crates/folio-math/tests/fonts/README.md:
   - crates/folio-math/tests/fonts/FiraMath-Regular.otf, a test font of the
     math layout (crates/folio-math/tests/fonts/README.md), with its licence
     in crates/folio-math/tests/fonts/OFL-FiraMath.txt;
