@@ -1027,8 +1027,9 @@ pub(super) struct Compiler<'a> {
     /// rule being compiled: its unqualified names resolve there first, then
     /// to the built-in ones, never through the lockfile (SPEC §3.2).
     pub(super) own: RefCell<Option<Name>>,
-    /// The component and the parsed default stylesheet whose rules are
-    /// being compiled, which what is reported about them names (#386).
+    /// The component's text whose rules or template are being compiled:
+    /// its default stylesheet or one of its render templates, which what
+    /// is reported about them names (#386, #777).
     pub(super) sheet: RefCell<Option<ComponentText>>,
     /// The properties of groups no target reads that have been reported:
     /// each is reported once ([`by_group`]).
@@ -2034,7 +2035,7 @@ impl<'a> Compiler<'a> {
     }
 
     /// Reports a diagnostic, naming the component and the place in its
-    /// default stylesheet when it is about one (#386).
+    /// default stylesheet or template when it is about one (#386, #777).
     fn report(&self, diagnostic: Diagnostic) {
         let diagnostic = match &*self.sheet.borrow() {
             Some(text) => text.locate(diagnostic),

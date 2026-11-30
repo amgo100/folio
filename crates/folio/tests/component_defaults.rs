@@ -551,8 +551,10 @@ fn first_party_sheets_are_precompiled() {
     }
 }
 
-/// A component with an element `item` and one render template for it.
+/// A component with an element `item` and one render template for it,
+/// named if `name` is.
 struct Templated {
+    name: Option<&'static str>,
     parts: &'static str,
 }
 
@@ -570,8 +572,11 @@ impl Component for Templated {
         item.body = Body::Content(ContentKind::Blocks);
         let mut declarations = Declarations::new();
         declarations.elements = EcoVec::from([item]);
-        declarations.templates =
-            EcoVec::from([folio_component::TemplateDecl::new(name("item"), self.parts)]);
+        let decl = match self.name {
+            Some(n) => folio_component::TemplateDecl::named(name("item"), name(n), self.parts),
+            None => folio_component::TemplateDecl::new(name("item"), self.parts),
+        };
+        declarations.templates = EcoVec::from([decl]);
         declarations
     }
 }
@@ -593,9 +598,33 @@ fn errors_in_component_templates_name_the_component() {
     );
 
     // A template the component declares: bytes in its declared parts.
+    // A named template names itself.
+    let mut registry = Registry::new();
+    registry
+        .register(Templated {
+            name: Some("short"),
+            parts: "body: slot(nope);",
+        })
+        .unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", "#exam.item[A]\n").unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    let named = folio::compile(&world, Target::Pdf, Some(&name("exam")))
+        .unwrap()
+        .diagnostics;
+    assert!(
+        named.iter().any(|d| d
+            .message
+            .starts_with("component `exam`: template for `item` as `short`, bytes ")),
+        "{named:?}"
+    );
+
     let parts = "body: slot(nope);";
     let mut registry = Registry::new();
-    registry.register(Templated { parts }).unwrap();
+    registry.register(Templated { name: None, parts }).unwrap();
     let mut world = World::builder()
         .components(registry)
         .build(MANIFEST, None)

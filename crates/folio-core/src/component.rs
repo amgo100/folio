@@ -514,13 +514,23 @@ impl ComponentText {
             Self::Sheet(_, source) => source,
             Self::Template(template) => &template.source,
         };
-        let range = match diagnostic.span.get() {
+        // Every detached source has the same id: a span number is this
+        // text's only if this text has a node with it.
+        let here = |span: &folio_syntax::DiagSpan| match span.get() {
             DiagSpanKind::Number { id, num, sub_range } if id == source.id() => {
-                source.range(num, sub_range)
+                source.range(num, sub_range).map(Some)
             }
-            DiagSpanKind::Detached => None,
-            _ => return diagnostic,
+            DiagSpanKind::Range { id, range } if id == source.id() => Some(Some(range)),
+            DiagSpanKind::Detached => Some(None),
+            _ => None,
         };
+        let Some(range) = here(&diagnostic.span) else {
+            return diagnostic;
+        };
+        // Related places in the text cannot be shown either.
+        diagnostic
+            .related
+            .retain(|related| !matches!(here(&related.span), Some(Some(_))));
         let (component, hint) = match self {
             Self::Sheet(component, _) => {
                 diagnostic.message = sheet_message(component, &diagnostic.message, range);
@@ -530,7 +540,7 @@ impl ComponentText {
                 // The template's text is `render <element> { <parts> }`:
                 // positions count within the parts it declares.
                 let parts = &template.decl.parts;
-                let start = source.text().len() - parts.len() - "\n}\n".len();
+                let start = template.parts_start;
                 let range = range.and_then(|r| {
                     let r = r.start.checked_sub(start)?..r.end.checked_sub(start)?;
                     (r.end <= parts.len()).then_some(r)
@@ -604,6 +614,8 @@ pub struct Template {
     /// The parsed template: `render <namespace>.<element> [as <name>] {
     /// <parts> }`.
     pub source: Source,
+    /// Where the declared parts start in the parsed text.
+    pub(crate) parts_start: usize,
 }
 
 /// Templates are equal when their declarations are: the parsed source is
@@ -687,6 +699,7 @@ impl Template {
             component: component.clone(),
             decl: decl.clone(),
             source,
+            parts_start: header.len(),
         })
     }
 }

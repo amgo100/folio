@@ -953,8 +953,9 @@ pub(super) struct Values<'a> {
     /// stylesheets define, so an unknown token there is not reported
     /// (SPEC §5.1, #389); its other errors are.
     pub(super) applies: bool,
-    /// The component and the parsed default stylesheet whose values are
-    /// evaluated, which what is reported about them names (#386).
+    /// The component's text whose values are evaluated: its default
+    /// stylesheet or one of its render templates, which what is reported
+    /// about them names (#386, #777).
     pub(super) sheet: Option<crate::component::ComponentText>,
 }
 
@@ -970,14 +971,15 @@ impl<'a> Values<'a> {
         }
     }
 
-    /// The same, for the values of a component's default stylesheet.
+    /// The same, for the values of a component's default stylesheet or
+    /// one of its render templates.
     pub(super) fn in_sheet(mut self, sheet: Option<crate::component::ComponentText>) -> Self {
         self.sheet = sheet;
         self
     }
 
     /// Reports a diagnostic, naming the component and the place in its
-    /// default stylesheet when it is about one (#386).
+    /// default stylesheet or template when it is about one (#386, #777).
     fn report_diagnostic(&self, diagnostic: diag::Diagnostic) {
         let diagnostic = match &self.sheet {
             Some(text) => text.locate(diagnostic),
