@@ -758,6 +758,25 @@ pub fn paginate(
     .0
 }
 
+/// Makes a page cache forget the pages no call has asked for in a while
+/// when it is dropped, however the call of the page builder that holds it
+/// ends.
+struct Sweep<'a> {
+    cache: &'a PageCache,
+    now: u64,
+    /// Whether the call is one that sweeps: a call that lays out the first
+    /// pages only forgets nothing.
+    on: bool,
+}
+
+impl Drop for Sweep<'_> {
+    fn drop(&mut self) {
+        if self.on {
+            self.cache.sweep(self.now);
+        }
+    }
+}
+
 /// What the page builder reads of the stages before it.
 struct Input<'a> {
     text: &'a Text,
@@ -776,7 +795,9 @@ struct Input<'a> {
 type Notes<'a> = dyn FnMut(&PageOut, &[(usize, &ParagraphLayout)]) + 'a;
 
 /// Builds the pages, through the page with index `last` when it is given,
-/// calling `check` before each, which may unwind, and `notes` with each
+/// calling `check` before each page, before each block of the flows it
+/// builds and between the paragraphs it breaks, which may unwind, and
+/// `notes` with each
 /// page and the paragraphs, by index, whose lines it reports; with whether
 /// the pages are all the build's.
 fn build_pages(
@@ -804,10 +825,12 @@ fn build_pages(
         None => cache.tick(),
         Some(_) => cache.now(),
     };
-    let sweep = |now| {
-        if last.is_none() {
-            cache.sweep(now);
-        }
+    // The cache forgets what it would have however the call ends: an
+    // edit that stops it, or a panic, unwinds through the guard (#261).
+    let _sweep = Sweep {
+        cache,
+        now,
+        on: last.is_none(),
     };
     let caches = Caches {
         cache: layout_cache,
@@ -861,6 +884,7 @@ fn build_pages(
             master.body.size.height,
             sizes,
             &lines.grids,
+            &mut *check,
         ),
     )];
     // The lines broken at each width other than the default master's, kept
@@ -882,16 +906,7 @@ fn build_pages(
                 lines.maths.clone(),
                 layout_cache,
                 size.width,
-                // The cache still forgets what it would have when `check`
-                // unwinds, as between pages.
-                &mut || {
-                    let checked =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut *check));
-                    if let Err(cancelled) = checked {
-                        sweep(now);
-                        std::panic::resume_unwind(cancelled);
-                    }
-                },
+                &mut *check,
             );
             brokens.push((size.width, broken));
         }
@@ -910,6 +925,7 @@ fn build_pages(
             size.height,
             sizes,
             &at_width.grids,
+            &mut *check,
         );
         flows.push((size, flow));
         flows.len() - 1
@@ -1030,12 +1046,8 @@ fn build_pages(
             complete = false;
             break;
         }
-        // The cache still forgets what it would have when `check` unwinds.
-        let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut *check));
-        if let Err(cancelled) = checked {
-            sweep(now);
-            std::panic::resume_unwind(cancelled);
-        }
+        // An edit stops the call between pages (SPEC §2.3).
+        check();
         // `break-before: odd-page` and `even-page` pad with a page of the
         // `blank` master.
         if *state != State::START
@@ -1188,7 +1200,6 @@ fn build_pages(
     if last.is_none() {
         cache.record(run);
     }
-    sweep(now);
     let pages = Pages {
         master,
         pages,
