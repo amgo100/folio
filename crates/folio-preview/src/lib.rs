@@ -109,8 +109,8 @@
 //!    overlays of the revision before. Once the revision's outputs are
 //!    written ([`Options::on_outputs`]), the diagnostics of the builds
 //!    left unwritten for their errors that those of the previewed build do
-//!    not hold, such as another variant's or the leak check's in strict
-//!    mode, follow them in another `update` of the same revision, which
+//!    not hold, such as another variant's or the leak check's where it runs
+//!    without being asked (`folio::checks_leaks_by_default`), follow them in another `update` of the same revision, which
 //!    sends no pages and keeps the overlays;
 //! 2. one binary message per page in `lists` and `spans`, in that order:
 //!    the page's index as four bytes, little-endian, then a message of
@@ -377,7 +377,9 @@ pub struct Outputs {
     /// written, that the check of the revision did not give
     /// ([`Event::Updated`]): those of builds other than the previewed one,
     /// and those that only a compilation finds, such as the leak check's
-    /// in strict mode. Each once, in the order of the builds. The preview
+    /// where it runs without being asked (`folio::checks_leaks_by_default`:
+    /// strict mode, a numbering group of two or more variants, `[leaks]
+    /// check = true`). Each once, in the order of the builds. The preview
     /// sends them to its clients after the hook returns, with the
     /// diagnostics it showed, in another [`Event::Updated`] of the
     /// revision.
