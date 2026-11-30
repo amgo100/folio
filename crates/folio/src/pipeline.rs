@@ -587,26 +587,26 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
             continue;
         };
         let named_in_svg = svg_image_families(db, SvgImage::new(db, image.loaded.image.clone()));
-        // Each colour family named, once, as the document or the drawing
-        // first writes it: a name of a face already warned of is not
-        // warned of again.
-        let mut warned: Vec<&str> = Vec::new();
+        // Each colour family named, as the document or the drawing first
+        // writes it, unless every face that answers to it has been warned
+        // of already (by another of its names).
+        let mut warned: Vec<usize> = Vec::new();
         let named = families
             .iter()
             .map(EcoString::as_str)
             .chain(named_in_svg.iter().map(String::as_str));
         for family in named {
             let folded = fold(family);
-            if warned.contains(&folded.as_str()) || colour.binary_search(&folded.as_str()).is_err()
-            {
+            if colour.binary_search(&folded.as_str()).is_err() {
                 continue;
             }
-            warned.extend(
-                pinned
-                    .iter()
-                    .filter(|(names, _)| names.contains(&folded))
-                    .flat_map(|(names, _)| names.iter().map(String::as_str)),
-            );
+            let faces: Vec<usize> = (0..pinned.len())
+                .filter(|&i| pinned[i].0.contains(&folded))
+                .collect();
+            if faces.iter().all(|i| warned.contains(i)) {
+                continue;
+            }
+            warned.extend(faces);
             let message =
                 eco_format!("the text of this SVG image is not set in `{family}`, a colour font");
             diag::report(
