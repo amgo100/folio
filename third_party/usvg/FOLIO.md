@@ -22,10 +22,11 @@ carries a comment that starts with `Folio:`.
   command line writes its JSON diagnostics (#531).
 - `src/text/colr.rs`, `src/text/flatten.rs`, `src/parser/converter.rs`:
   limits on COLR glyphs, as fonts are files Folio does not trust (Folio's
-  SPEC §14.3, #531). A glyph may write 1 MiB of SVG (`GLYPH_BUDGET`:
-  the bytes of its outlines' path data and 64 for each element), and the
-  COLR glyphs of one drawing may add 200,000 nodes (`MAX_COLR_NODES`); a
-  glyph past either is drawn with its plain outline.
+  SPEC §14.3, #531). A glyph may spend 1 MiB (`GLYPH_BUDGET`: the bytes
+  of the outlines it builds and of the path data it writes, and 64 for each
+  element), and the COLR glyphs of one drawing may add 200,000 nodes
+  (`MAX_COLR_NODES`), after which no more are painted; a glyph past either
+  is drawn with its plain outline.
 - `src/text/flatten.rs`: no bitmap glyphs (`CBDT`, `sbix`, `EBDT`,
   `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
   figures' rasters, and SVG glyphs were parsed with options that load the

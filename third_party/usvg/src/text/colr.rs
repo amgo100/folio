@@ -270,12 +270,18 @@ impl GlyphPainter<'_> {
 impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
     fn outline_glyph(&mut self, glyph_id: ttf_parser::GlyphId) {
         self.path_buf.clear();
+        // Folio: no more outlines once the glyph's budget is spent; each
+        // one built counts against it.
+        if self.spent > GLYPH_BUDGET {
+            return;
+        }
         let mut builder = Builder(self.path_buf);
         match self.face.outline_glyph(glyph_id, &mut builder) {
             Some(v) => v,
             None => return,
         };
         builder.finish();
+        self.charge(self.path_buf.len());
 
         // We have to write outline using the current transform.
         self.outline_transform = self.transform;

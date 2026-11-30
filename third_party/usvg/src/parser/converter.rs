@@ -103,6 +103,13 @@ macro_rules! font_lookup {
 const MAX_COLR_NODES: usize = 200_000;
 
 impl Cache {
+    // Folio: whether the drawing's COLR glyphs have not yet reached
+    // `MAX_COLR_NODES`, so that no glyph is painted once they have.
+    #[cfg(feature = "text")]
+    pub(crate) fn colr_nodes_left(&self) -> bool {
+        self.colr_nodes < MAX_COLR_NODES
+    }
+
     // Folio: counts a COLR glyph's nodes against `MAX_COLR_NODES`; false,
     // counting nothing, when they would pass it.
     #[cfg(feature = "text")]

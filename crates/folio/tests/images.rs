@@ -382,11 +382,20 @@ fn svg_text_without_a_fallback_is_reported() {
 /// warning at each SVG image whose text names it (#293, #531).
 #[test]
 fn bitmap_colour_fonts_are_left_out_of_svg_text() {
-    // Fira Math with a `CBDT` entry in its table directory, in the place
-    // of its `FFTM` table, so that the directory stays in order.
+    // Fira Math with a `CBDT` entry in its table directory in the place of
+    // its `FFTM` table, the records sorted again, as font readers search
+    // them by tag.
     let mut font = include_bytes!("../../folio-math/tests/fonts/FiraMath-Regular.otf").to_vec();
-    let at = font.windows(4).position(|w| w == b"FFTM").unwrap();
-    font[at..at + 4].copy_from_slice(b"CBDT");
+    let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+    let directory = 12..12 + 16 * tables;
+    let mut records: Vec<[u8; 16]> = font[directory.clone()]
+        .chunks(16)
+        .map(|r| r.try_into().unwrap())
+        .collect();
+    let fftm = records.iter_mut().find(|r| &r[..4] == b"FFTM").unwrap();
+    fftm[..4].copy_from_slice(b"CBDT");
+    records.sort_by_key(|r| [r[0], r[1], r[2], r[3]]);
+    font[directory].copy_from_slice(&records.concat());
     let svg = |family: &str| -> Vec<u8> {
         format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="{family}">Hi</text></svg>"#

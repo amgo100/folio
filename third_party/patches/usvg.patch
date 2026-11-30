@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 16:53:29.949482926 +0000
++++ b/Cargo.toml	2026-11-30 17:06:27.081475159 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 16:53:29.949560383 +0000
-@@ -0,0 +1,37 @@
++++ b/FOLIO.md	2026-11-30 17:06:27.081517841 +0000
+@@ -0,0 +1,38 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -41,10 +41,11 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  command line writes its JSON diagnostics (#531).
 +- `src/text/colr.rs`, `src/text/flatten.rs`, `src/parser/converter.rs`:
 +  limits on COLR glyphs, as fonts are files Folio does not trust (Folio's
-+  SPEC §14.3, #531). A glyph may write 1 MiB of SVG (`GLYPH_BUDGET`:
-+  the bytes of its outlines' path data and 64 for each element), and the
-+  COLR glyphs of one drawing may add 200,000 nodes (`MAX_COLR_NODES`); a
-+  glyph past either is drawn with its plain outline.
++  SPEC §14.3, #531). A glyph may spend 1 MiB (`GLYPH_BUDGET`: the bytes
++  of the outlines it builds and of the path data it writes, and 64 for each
++  element), and the COLR glyphs of one drawing may add 200,000 nodes
++  (`MAX_COLR_NODES`), after which no more are painted; a glyph past either
++  is drawn with its plain outline.
 +- `src/text/flatten.rs`: no bitmap glyphs (`CBDT`, `sbix`, `EBDT`,
 +  `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
 +  figures' rasters, and SVG glyphs were parsed with options that load the
@@ -56,7 +57,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-11-30 16:53:29.950409675 +0000
++++ b/src/parser/converter.rs	2026-11-30 17:06:27.082509450 +0000
 @@ -59,6 +59,9 @@
      cache_raster: HashMap<(ID, GlyphId), Option<BitmapImage>>,
      #[cfg(feature = "text")]
@@ -67,7 +68,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
  
      pub clip_paths: HashMap<String, Arc<ClipPath>>,
      pub masks: HashMap<String, Arc<Mask>>,
-@@ -93,7 +96,26 @@
+@@ -93,7 +96,33 @@
      };
  }
  
@@ -78,6 +79,13 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 +const MAX_COLR_NODES: usize = 200_000;
 +
  impl Cache {
++    // Folio: whether the drawing's COLR glyphs have not yet reached
++    // `MAX_COLR_NODES`, so that no glyph is painted once they have.
++    #[cfg(feature = "text")]
++    pub(crate) fn colr_nodes_left(&self) -> bool {
++        self.colr_nodes < MAX_COLR_NODES
++    }
++
 +    // Folio: counts a COLR glyph's nodes against `MAX_COLR_NODES`; false,
 +    // counting nothing, when they would pass it.
 +    #[cfg(feature = "text")]
@@ -94,7 +102,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
      pub(crate) fn new(#[cfg(feature = "text")] fontdb: Arc<Database>) -> Self {
          Self {
              #[cfg(feature = "text")]
-@@ -109,6 +131,8 @@
+@@ -109,6 +138,8 @@
              cache_raster: HashMap::new(),
              #[cfg(feature = "text")]
              cache_has_opsz: HashMap::new(),
@@ -105,7 +113,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
              masks: HashMap::new(),
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-11-30 16:53:29.949972418 +0000
++++ b/src/parser/marker.rs	2026-11-30 17:06:27.082012306 +0000
 @@ -419,7 +419,8 @@
      }
  
@@ -118,7 +126,7 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
  
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-11-30 16:53:29.950358315 +0000
++++ b/src/parser/units.rs	2026-11-30 17:06:27.082452945 +0000
 @@ -54,7 +54,9 @@
                      | AId::Y1
                      | AId::Y2 => convert_percent(length, view_box.height()),
@@ -157,7 +165,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-11-30 16:53:29.950468483 +0000
++++ b/src/text/colr.rs	2026-11-30 17:06:27.082571444 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -206,7 +214,26 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
      }
  }
  
-@@ -285,7 +305,8 @@
+@@ -250,12 +270,18 @@
+ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
+     fn outline_glyph(&mut self, glyph_id: ttf_parser::GlyphId) {
+         self.path_buf.clear();
++        // Folio: no more outlines once the glyph's budget is spent; each
++        // one built counts against it.
++        if self.spent > GLYPH_BUDGET {
++            return;
++        }
+         let mut builder = Builder(self.path_buf);
+         match self.face.outline_glyph(glyph_id, &mut builder) {
+             Some(v) => v,
+             None => return,
+         };
+         builder.finish();
++        self.charge(self.path_buf.len());
+ 
+         // We have to write outline using the current transform.
+         self.outline_transform = self.transform;
+@@ -285,7 +311,8 @@
              CompositeMode::Color => "color",
              CompositeMode::Luminosity => "luminosity",
              _ => {
@@ -216,7 +243,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
                  "normal"
              }
          };
-@@ -305,6 +326,10 @@
+@@ -305,6 +332,10 @@
      }
  
      fn paint(&mut self, paint: ttf_parser::colr::Paint<'a>) {
@@ -227,7 +254,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
          match paint {
              ttf_parser::colr::Paint::Solid(color) => self.paint_solid(color),
              ttf_parser::colr::Paint::LinearGradient(lg) => self.paint_linear_gradient(lg),
-@@ -320,7 +345,13 @@
+@@ -320,7 +351,13 @@
      }
  
      fn push_clip(&mut self) {
@@ -244,7 +271,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
      fn pop_clip(&mut self) {
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-11-30 16:53:29.950499602 +0000
++++ b/src/text/flatten.rs	2026-11-30 17:06:27.082603348 +0000
 @@ -45,6 +45,31 @@
      }
  }
@@ -277,7 +304,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
  pub(crate) fn flatten(text: &mut Text, cache: &mut Cache) -> Option<(Group, NonZeroRect)> {
      let mut new_children = vec![];
  
-@@ -77,7 +102,12 @@
+@@ -77,7 +102,14 @@
  
          for glyph in &span.positioned_glyphs {
              // A (best-effort conversion of a) COLR glyph.
@@ -285,13 +312,15 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 +            // Folio: only while the drawing's COLR glyphs stay within
 +            // `MAX_COLR_NODES`; past it, glyphs are drawn with their outlines.
 +            if let Some(tree) = cache
-+                .fontdb_colr(glyph.font, glyph.id)
++                .colr_nodes_left()
++                .then(|| cache.fontdb_colr(glyph.font, glyph.id))
++                .flatten()
 +                .filter(|tree| cache.charge_colr_nodes(count_nodes(tree.root())))
 +            {
                  let mut group = Group {
                      transform: glyph.colr_transform(),
                      ..Group::empty()
-@@ -311,6 +341,11 @@
+@@ -311,6 +343,11 @@
      }
  
      fn raster(&self, id: ID, glyph_id: GlyphId) -> Option<BitmapImage> {
@@ -303,7 +332,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
          self.with_face_data(id, |data, face_index| -> Option<BitmapImage> {
              let font = ttf_parser::Face::parse(data, face_index).ok()?;
              let image = font.glyph_raster_image(glyph_id, u16::MAX)?;
-@@ -347,6 +382,12 @@
+@@ -347,6 +384,12 @@
      }
  
      fn svg(&self, id: ID, glyph_id: GlyphId) -> Option<Node> {
@@ -316,7 +345,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
          // TODO: Technically not 100% accurate because the SVG format in a OTF font
          // is actually a subset/superset of a normal SVG, but it seems to work fine
          // for Twitter Color Emoji, so might as well use what we already have.
-@@ -401,6 +442,7 @@
+@@ -401,6 +444,7 @@
                  transform: ttf_parser::Transform::default(),
                  outline_transform: ttf_parser::Transform::default(),
                  transforms_stack: vec![ttf_parser::Transform::default()],
@@ -324,7 +353,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
              };
  
              face.paint_color_glyph(
-@@ -409,6 +451,10 @@
+@@ -409,6 +453,10 @@
                  RgbaColor::new(0, 0, 0, 255),
                  &mut glyph_painter,
              )?;

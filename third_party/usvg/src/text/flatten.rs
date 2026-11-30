@@ -105,7 +105,9 @@ pub(crate) fn flatten(text: &mut Text, cache: &mut Cache) -> Option<(Group, NonZ
             // Folio: only while the drawing's COLR glyphs stay within
             // `MAX_COLR_NODES`; past it, glyphs are drawn with their outlines.
             if let Some(tree) = cache
-                .fontdb_colr(glyph.font, glyph.id)
+                .colr_nodes_left()
+                .then(|| cache.fontdb_colr(glyph.font, glyph.id))
+                .flatten()
                 .filter(|tree| cache.charge_colr_nodes(count_nodes(tree.root())))
             {
                 let mut group = Group {
