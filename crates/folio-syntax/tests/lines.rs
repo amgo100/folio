@@ -5,11 +5,13 @@ use folio_syntax::Lines;
 use proptest::prelude::*;
 
 /// Text made of the pieces that matter to line starts: both halves of a CRLF,
-/// the pair itself, another line end, and ordinary characters of one and two
-/// UTF-16 code units.
+/// the pair itself, other line ends (of one, two and three bytes), and
+/// ordinary characters of one and two UTF-16 code units.
 fn text() -> impl Strategy<Value = String> {
     prop::collection::vec(
-        prop::sample::select(vec!["\r", "\n", "\r\n", "\u{2028}", "a", "ä", "💛"]),
+        prop::sample::select(vec![
+            "\r", "\n", "\r\n", "\x0C", "\u{85}", "\u{2028}", "a", "ä", "💛",
+        ]),
         0..12,
     )
     .prop_map(|pieces| pieces.concat())

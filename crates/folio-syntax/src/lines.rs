@@ -204,9 +204,8 @@ impl Lines<String> {
         Some((prefix, suffix))
     }
 
-    /// Edit the source file by replacing the given range.
-    ///
-    /// Returns the range in the new source that was ultimately reparsed.
+    /// Edit the text by replacing the given range, and update the line
+    /// starts from the start of the range on.
     ///
     /// The method panics if the `replace` range is out of bounds.
     #[track_caller]
