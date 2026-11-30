@@ -528,6 +528,10 @@ pub(super) struct Band {
     /// grid's content starts from the left of the body and how wide it is:
     /// the rule drawn at the band's foot.
     pub rule: Option<(Stroke, Abs, Abs)>,
+    /// The blocks inside its cells, through the grids nested in them, that
+    /// ask for a page break where none is made because a row may not break
+    /// there (#593): reported on the page that starts the band.
+    pub dropped: EcoVec<Span>,
     /// A hash of the rest, for the page cache's lookups.
     pub hash: u64,
 }
@@ -1177,6 +1181,81 @@ fn leaf_height(leaf: &Leaf) -> Abs {
         Leaf::Band(band) => band.height,
         Leaf::Container(leaf) => leaf.height,
     }
+}
+
+/// Whether a block that opens at the start of `flow` asks for a page break
+/// before it, with the parity of the page after: what a cell's flow, which
+/// keeps no break before its first leaf, asks of its row.
+fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
+    let first = flow.items.first()?;
+    let own = first.before.parts.iter().find_map(|part| match part {
+        Part::Open(block, _) => match block.break_before {
+            BreakBefore::Page => Some(None),
+            BreakBefore::OddPage => Some(Some(true)),
+            BreakBefore::EvenPage => Some(Some(false)),
+            BreakBefore::Auto | BreakBefore::Named(_) => None,
+        },
+        _ => None,
+    });
+    // A grid at the start of the cell asks for what its first row's cells
+    // ask for.
+    match (&first.leaf, own) {
+        (Leaf::Band(band), None) => {
+            let mut out = None;
+            for request in band.cells.iter().filter_map(|c| breaks_at_start(&c.flow)) {
+                out = Some(out.flatten().or(request));
+            }
+            out
+        }
+        (_, own) => own,
+    }
+}
+
+/// Adds to `out` the blocks of `flow`, a cell's, that ask for a page break
+/// no row breaks for: where `breakable` is false, every forced break after
+/// the cell's start, and the breaks the grids nested in it drop.
+fn dropped(flow: &Flow, breakable: bool, out: &mut EcoVec<Span>) {
+    for (i, item) in flow.items.iter().enumerate() {
+        if i > 0 && item.before.forced && !breakable {
+            out.push(forcing_block(item));
+        }
+        if let Leaf::Band(band) = &item.leaf {
+            out.extend(band.dropped.iter().copied());
+            // A breakable nested grid passes its cells' breaks on to the
+            // row around it.
+            if band.breakable && !breakable {
+                for cell in &band.cells {
+                    dropped(&cell.flow, false, out);
+                }
+            }
+        }
+    }
+}
+
+/// The block whose `break-before` forces the break before `item`: the last
+/// block that opens there asking for one, or the grid whose row does.
+fn forcing_block(item: &Item) -> Span {
+    item.before
+        .parts
+        .iter()
+        .rev()
+        .find_map(|part| match part {
+            Part::Open(block, _)
+                if matches!(
+                    block.break_before,
+                    BreakBefore::Page | BreakBefore::OddPage | BreakBefore::EvenPage
+                ) =>
+            {
+                Some(block.span)
+            }
+            _ => None,
+        })
+        .or(match &item.leaf {
+            Leaf::Band(band) => Some(band.span),
+            _ => None,
+        })
+        .or_else(|| item.stack.last().map(|(b, _)| b.span))
+        .unwrap_or_else(Span::detached)
 }
 
 /// How tall a flow is, unbroken, from the top of its outermost box to the
@@ -1843,8 +1922,12 @@ impl Builder<'_> {
                     headers.clone()
                 },
                 rule,
+                dropped: EcoVec::new(),
                 hash: 0,
             };
+            for cell in &band.cells {
+                dropped(&cell.flow, breakable, &mut band.dropped);
+            }
             let mut hasher = Fx::default();
             band.hash(&mut hasher);
             band.hash = hasher.finish();
@@ -1856,7 +1939,22 @@ impl Builder<'_> {
                 self.items.len(),
                 members.iter().map(|&i| origins[i].clone()).collect(),
             ));
+            // A block at the start of a cell that asks for a page break
+            // breaks before the row (#593): a cell's own flow keeps no
+            // break before its first leaf.
+            let mut breaks = None;
+            for request in band.cells.iter().filter_map(|c| breaks_at_start(&c.flow)) {
+                // A request for an odd or even page wins over a plain one.
+                breaks = Some(breaks.flatten().or(request));
+            }
             self.leaf(Leaf::Band(band), Origin::Empty);
+            if let Some(parity) = breaks
+                && self.items.len() > 1
+                && let Some(item) = self.items.last_mut()
+            {
+                item.before.forced = true;
+                item.before.parity = item.before.parity.or(parity);
+            }
         }
         // A break between the header bands, or directly after them, costs
         // a keep.

@@ -841,13 +841,13 @@ impl Ctx {
                     path.line_to(Point::new(Abs::pt(*dx), Abs::pt(*dy)));
                     out.push((
                         Point::new(Abs::pt(x), Abs::pt(y)),
-                        FragmentItem::Shape {
-                            shape: Shape::stroked(
+                        FragmentItem::shape(
+                            Shape::stroked(
                                 path,
                                 Stroke::solid(self.fill.clone(), Abs::pt(*thickness)),
                             ),
-                            source: source(*span),
-                        },
+                            source(*span),
+                        ),
                     ));
                 }
                 FrameItem::Rule {
@@ -856,13 +856,13 @@ impl Ctx {
                     span,
                 } => out.push((
                     Point::new(Abs::pt(x), Abs::pt(y)),
-                    FragmentItem::Shape {
-                        shape: Shape::filled(
+                    FragmentItem::shape(
+                        Shape::filled(
                             Path::rect(Abs::pt(*width), Abs::pt(*height)),
                             self.fill.clone(),
                         ),
-                        source: source(*span),
-                    },
+                        source(*span),
+                    ),
                 )),
             }
         }

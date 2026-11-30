@@ -485,3 +485,43 @@ fn a_set_in_a_cell_or_below_a_note_keeps_its_content() {
         overflows(&diagnostics(&world))
     );
 }
+
+/// A set that breaks across pages keeps its element's box open at the
+/// foot of every page but its last: the box's bottom border is drawn once.
+#[test]
+fn a_broken_set_keeps_its_box_open() {
+    let mut world = world(&document(40, "two box"));
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.box {{ border-bottom: 2pt solid; }}\n"),
+        )
+        .unwrap();
+    fn strokes(fragment: &Fragment, out: &mut usize) {
+        for (_, item) in &fragment.items {
+            match item {
+                folio::FragmentItem::Group(group) => strokes(group, out),
+                folio::FragmentItem::Shape { .. } => *out += 1,
+                _ => {}
+            }
+        }
+    }
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 3);
+    let counts: Vec<usize> = pages
+        .pages
+        .iter()
+        .map(|p| {
+            let mut n = 0;
+            strokes(&p.fragment, &mut n);
+            n
+        })
+        .collect();
+    assert_eq!(counts.iter().sum::<usize>(), 1, "{counts:?}");
+    let closing = counts.iter().position(|&n| n == 1);
+    let last = pages
+        .pages
+        .iter()
+        .position(|p| page_text(p).contains("Paragraph 39:"));
+    assert_eq!(closing, last);
+}

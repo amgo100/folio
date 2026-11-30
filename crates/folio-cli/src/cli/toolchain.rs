@@ -136,6 +136,22 @@ fn install(args: &InstallArgs) -> ExitCode {
                 ],
             )
         }
+        Err(e @ InstallError::NoBinary { .. }) => {
+            let source = format!(
+                "check the version; if it was released for other platforms, build it from \
+                 source at its tag `v{version}`, as the README's Install section says: {}#install",
+                env!("CARGO_PKG_REPOSITORY")
+            );
+            let mut hints = vec![source.as_str()];
+            // Only a version the project pins can be built around this way.
+            if args.version.is_none() {
+                hints.push(
+                    "or pass `--compiler current` to build, check or format the project with \
+                     this Folio instead",
+                );
+            }
+            fail(e.to_string(), &hints)
+        }
         // Releases are paused (D-75-6): there is nothing to install.
         Err(e @ InstallError::NoKeys) if !toolchain::can_install() => fail(
             e.to_string(),

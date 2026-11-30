@@ -132,10 +132,9 @@ fn strip(pages: &Pages) -> Pages {
                             .collect();
                         FragmentItem::Text(run)
                     }
-                    FragmentItem::Shape { shape, .. } => FragmentItem::Shape {
-                        shape: shape.clone(),
-                        source: SourceRef::DETACHED,
-                    },
+                    FragmentItem::Shape { shape, .. } => {
+                        FragmentItem::shape(shape.clone(), SourceRef::DETACHED)
+                    }
                     other => other.clone(),
                 };
                 (*pos, item)

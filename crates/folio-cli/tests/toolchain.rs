@@ -98,6 +98,27 @@ impl Fetch for Local {
     }
 }
 
+/// Serves a fake channel's directory at an HTTPS URL, and answers a
+/// missing file with an HTTP status as `curl` reports it (GitHub answers
+/// 404).
+struct Https<'a>(&'a FakeChannel, u16);
+
+impl Https<'_> {
+    const URL: &'static str = "https://releases.folio.test";
+
+    fn channel(&self) -> Channel {
+        Channel::new(Self::URL, &[key().verifying_key().to_bytes()]).unwrap()
+    }
+}
+
+impl Fetch for Https<'_> {
+    fn fetch(&self, url: &str) -> Result<Vec<u8>, String> {
+        let path = url.strip_prefix(Self::URL).ok_or("not the channel")?;
+        fs::read(format!("{}{path}", self.0.dir.path().display()))
+            .map_err(|_| format!("(22) The requested URL returned error: {}", self.1))
+    }
+}
+
 fn install(
     channel: &FakeChannel,
     version: &str,
@@ -395,6 +416,94 @@ fn refreshes_the_channel_file_of_an_installed_version() {
 }
 
 #[test]
+fn a_release_without_this_platform_has_no_binary() {
+    // The channel file verifies, but the release has no binary for this
+    // platform, as 0.1 has none for macOS.
+    let channel = FakeChannel::new("0.0.0");
+    let version = Version::new(77, 0, 0);
+    let no_binary = |result: Result<toolchain::Installed, InstallError>| match result {
+        Err(e @ InstallError::NoBinary { .. }) => {
+            let InstallError::NoBinary { version: v, asset } = &e else {
+                unreachable!()
+            };
+            assert_eq!(
+                (v, asset.as_str()),
+                (&version, toolchain::asset_name().as_str())
+            );
+            assert_eq!(
+                e.to_string(),
+                format!(
+                    "the release channel has no Folio 77.0.0 for this platform (`{}`): that \
+                     version was not released, or not for this platform; nothing was installed",
+                    toolchain::asset_name()
+                )
+            );
+        }
+        other => panic!("{other:?}"),
+    };
+    let cache = tempfile::tempdir().unwrap();
+    let toolchains = Toolchains::new(cache.path().join("toolchains"));
+    no_binary(install(&channel, "77.0.0", &toolchains));
+    assert_eq!(toolchains.get(&version), None);
+    // Through `curl`, which reports a missing local file in its own words.
+    #[cfg(unix)]
+    no_binary(toolchain::install(
+        &version,
+        &channel.channel(),
+        &Curl,
+        &toolchains,
+    ));
+
+    // So it is when GitHub answers 404 for the binary.
+    let https = Https(&channel, 404);
+    no_binary(toolchain::install(
+        &version,
+        &https.channel(),
+        &https,
+        &toolchains,
+    ));
+
+    // Another answer is a failed download, which keeps the channel file
+    // verified before it.
+    let https = Https(&channel, 500);
+    assert!(matches!(
+        toolchain::install(&version, &https.channel(), &https, &toolchains),
+        Err(InstallError::Download { .. })
+    ));
+    let keys = [key().verifying_key()];
+    assert!(toolchains.channel_info(&keys).is_some());
+
+    // A binary whose signature is missing is still a failed download, which
+    // keeps the channel file verified before it.
+    let path = Channel::binary_path(&version);
+    let file = channel.dir.path().join(&path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, FAKE_COMPILER).unwrap();
+    channel.publish(2, "0.0.0");
+    match install(&channel, "77.0.0", &toolchains) {
+        Err(InstallError::Download { url, .. }) => assert!(url.ends_with(".sig"), "{url}"),
+        other => panic!("{other:?}"),
+    }
+    let keys = [key().verifying_key()];
+    assert_eq!(toolchains.channel_info(&keys).unwrap().serial, 2);
+
+    // Without a channel file that verifies, nothing says the release lacks
+    // this platform: a missing binary is not reached.
+    let unsigned = FakeChannel::new("0.0.0");
+    fs::remove_file(format!(
+        "{}.sig",
+        unsigned.dir.path().join(Channel::info_path()).display()
+    ))
+    .unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let toolchains = Toolchains::new(cache.path().join("toolchains"));
+    assert!(matches!(
+        install(&unsigned, "77.0.0", &toolchains),
+        Err(InstallError::Download { .. })
+    ));
+}
+
+#[test]
 fn keeps_the_channel_file_when_the_binary_fails() {
     let channel = FakeChannel::new("0.0.0");
     channel.release("77.0.0", FAKE_COMPILER);
@@ -408,7 +517,7 @@ fn keeps_the_channel_file_when_the_binary_fails() {
     channel.publish(3, "78.0.0");
     assert!(matches!(
         install(&channel, "78.0.0", &toolchains),
-        Err(InstallError::Download { .. })
+        Err(InstallError::NoBinary { .. })
     ));
     assert_eq!(toolchains.get(&Version::new(78, 0, 0)), None);
     let info = toolchains.channel_info(&keys).unwrap();
