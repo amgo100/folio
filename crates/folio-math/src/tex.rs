@@ -92,6 +92,53 @@ impl TexError {
 
 type TexResult<T> = Result<T, TexError>;
 
+/// Where in LaTeX math `src` the text `text` that a formula sets was
+/// written, as a byte range of `src`: the first character or command that
+/// stands for it, such as `☃` or `\alpha` for `α`, or else the first place
+/// `src` holds the text as it is (a number, words in `\text{..}`). `None`
+/// when no such place is found. Every node of a LaTeX formula has the span
+/// of the whole formula, so a warning about what it sets, such as a glyph
+/// the math font lacks, narrows its span to this range (#721). It lexes
+/// `src` again only when asked, so the formula's tree stays as it is.
+pub fn locate(src: &str, text: &str) -> Option<Range<usize>> {
+    let parser = Parser {
+        src,
+        pos: 0,
+        span: Span::detached(),
+        depth: 0,
+        max_depth: 0,
+        label: None,
+    };
+    let mut chars = text.chars();
+    let single = match (chars.next(), chars.next()) {
+        (Some(c), None) => Some(c),
+        _ => None,
+    };
+    if let Some(c) = single {
+        let mut at = 0;
+        loop {
+            let (tok, range) = parser.token_at(at);
+            let stands_for = match tok {
+                Tok::Eof => break,
+                Tok::Char(found) => found == c,
+                Tok::Cmd(name) => match command(name) {
+                    Some(Cmd::Symbol(found) | Cmd::Shape(_, found)) => found == c,
+                    _ => false,
+                },
+                _ => false,
+            };
+            if stands_for {
+                return Some(range);
+            }
+            if range.end <= at {
+                break;
+            }
+            at = range.end;
+        }
+    }
+    src.find(text).map(|start| start..start + text.len())
+}
+
 /// Reads LaTeX math into a formula. Every node gets `span`, the span of the
 /// whole input; errors point into `src` by byte range. Groups, arguments
 /// and environments may nest at most `max_depth` deep.
@@ -2601,5 +2648,15 @@ mod tests {
         assert_eq!(distance("alpah", "alpha"), 1);
         assert_eq!(distance("frac", "frac"), 0);
         assert_eq!(distance("", "ab"), 2);
+    }
+
+    /// Where a formula's text was written, for warnings about it (#721).
+    #[test]
+    fn locate_finds_the_command_or_character() {
+        assert_eq!(super::locate(r"x \alpha y", "α"), Some(2..8));
+        assert_eq!(super::locate("x ☃ y", "☃"), Some(2..5));
+        assert_eq!(super::locate(r"\text{漢字} + 1", "漢字"), Some(6..12));
+        assert_eq!(super::locate("12 + 345", "345"), Some(5..8));
+        assert_eq!(super::locate(r"\frac{1}{2}", "☃"), None);
     }
 }

@@ -19,7 +19,7 @@ use folio_component::{
 use folio_math::layout::{
     DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
 };
-use folio_syntax::Span;
+use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 use super::Cache;
 use super::cache::CachedMath;
@@ -220,14 +220,16 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
             };
             for glyph in missing {
                 if reported.insert((glyph.span, glyph.text.clone())) {
+                    let at = if glyph.span.is_detached() {
+                        m.span.into()
+                    } else {
+                        tex_span(db, build, glyph.span, &glyph.text)
+                            .unwrap_or_else(|| glyph.span.into())
+                    };
                     diag::report(
                         db,
                         Diagnostic::warning(
-                            if glyph.span.is_detached() {
-                                m.span
-                            } else {
-                                glyph.span
-                            },
+                            at,
                             eco_format!(
                                 "the math font {name} has no glyph for `{}`, so it is left out",
                                 glyph.text
@@ -679,4 +681,30 @@ pub(super) fn display_overflow(display: &Display, width: Abs, lead: Abs) -> Abs 
 /// The id a face's glyph runs name it by: its index in the build's faces.
 pub(super) fn font_id(face: usize) -> FontId {
     FontId(u32::try_from(face).unwrap_or(u32::MAX))
+}
+
+/// The part of a LaTeX formula (`$:tex ..$`) that wrote `text`, as a
+/// diagnostic span: the formula's span with a sub-range at the command or
+/// character that stands for it (#721). Every node of a LaTeX formula has
+/// the formula's span, so a warning about what it sets would otherwise
+/// point at the whole formula, where its errors point at their command.
+/// `None` for a span that is not of a LaTeX formula, or text not found.
+fn tex_span(db: &dyn Db, build: Build<'_>, span: Span, text: &str) -> Option<DiagSpan> {
+    let id = span.id()?;
+    let file = build
+        .project(db)
+        .sources(db)
+        .values()
+        .copied()
+        .find(|file| file.source(db).id() == id)?;
+    let source = file.source(db);
+    let node = source.find(span)?;
+    if node.kind() != SyntaxKind::TexText {
+        return None;
+    }
+    let range = folio_math::tex::locate(node.leaf_text(), text)?;
+    Some(DiagSpan::from_span(
+        span,
+        SubRange::new(range.start, range.end),
+    ))
 }
