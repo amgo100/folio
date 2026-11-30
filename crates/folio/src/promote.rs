@@ -496,9 +496,11 @@ fn promote_found(
         }
         _ => None,
     };
-    let class = match to {
-        PromoteTo::Class { name, .. } => Some(name.clone()),
-        PromoteTo::Id => None,
+    // A class the element has already is not one the promotion gives it.
+    let class = match (to, &owner) {
+        (PromoteTo::Class { name, .. }, Some(call)) if written_classes(call).contains(name) => None,
+        (PromoteTo::Class { name, .. }, _) => Some(name.clone()),
+        (PromoteTo::Id, _) => None,
     };
     Ok(Promotion {
         files,
@@ -853,8 +855,9 @@ fn label_of(
 }
 
 /// A label that no element of the project has, that no stylesheet rule
-/// names (`#{figure:1}`, which would start to style the element) and that
-/// is not one of `reserved`: the element's name and the first free number,
+/// names (`#{figure:1}`, which would start to style the element), that no
+/// reference names (`@figure:1`, which would start to resolve) and that is
+/// not one of `reserved`: the element's name and the first free number,
 /// `figure:1`.
 fn fresh_label(world: &World, call: &LinkedNode<'_>, reserved: &[EcoString]) -> EcoString {
     let short = call
@@ -875,10 +878,13 @@ fn fresh_label(world: &World, call: &LinkedNode<'_>, reserved: &[EcoString]) -> 
     (1..)
         .map(|n| eco_format!("{short}:{n}"))
         .find(|label| {
+            // A reference that names it too: the label would make it
+            // resolve.
             let forms = [
                 format!("<{label}>"),
                 format!("\"{label}\""),
                 format!("#{{{label}}}"),
+                format!("@{label}"),
             ];
             !reserved.contains(label)
                 && !taken
@@ -1108,7 +1114,10 @@ fn rewrite_args(
             inside
                 .iter()
                 .filter(|i| is_moved(i))
-                .map(|i| own_lines(text, i.range()))
+                .map(|i| {
+                    let last = inside.last().is_some_and(|l| l.range() == i.range());
+                    own_lines(text, i.range(), last)
+                })
                 .collect()
         })
         .flatten();
@@ -1145,19 +1154,39 @@ fn rewrite_args(
     // Each moved argument goes with what separates it from the next one,
     // or, after the last one kept, from the previous one.
     let last_kept = kept.last().map(|k| k.range().end).unwrap_or(0);
+    // The comments between the arguments, which stay.
+    let comments: Vec<LinkedNode<'_>> = args
+        .children()
+        .filter(|c| matches!(c.kind(), SyntaxKind::LineComment | SyntaxKind::BlockComment))
+        .collect();
     for (i, item) in inside.iter().enumerate() {
         if !is_moved(item) {
             continue;
         }
         let range = if item.range().start > last_kept {
-            // After the last one kept: from the end of the argument before.
-            let previous = inside[i - 1].range().end;
-            previous..item.range().end
+            // After the last one kept: from the end of the argument before,
+            // or of the last comment before it, past the end of its line.
+            let mut start = inside[i - 1].range().end;
+            if let Some(comment) = comments
+                .iter()
+                .rfind(|c| c.range().start >= start && c.range().end <= item.range().start)
+            {
+                start = comment.range().end;
+                if comment.kind() == SyntaxKind::LineComment {
+                    start += text[start..].find('\n').map_or(0, |i| i + 1);
+                }
+            }
+            start..item.range().end
         } else {
+            // Up to the next argument, or to the first comment before it.
             let next = inside
                 .get(i + 1)
                 .map_or(item.range().end, |n| n.range().start);
-            item.range().start..next
+            let end = comments
+                .iter()
+                .find(|c| c.range().start >= item.range().end && c.range().end <= next)
+                .map_or(next, |c| c.range().start);
+            item.range().start..end
         };
         edits.delete(range);
     }
@@ -1185,15 +1214,20 @@ fn rewrite_args(
 }
 
 /// The lines of an argument that holds them alone, with the comma after
-/// it: `None` when anything else shares its first or last line.
-fn own_lines(text: &str, range: std::ops::Range<usize>) -> Option<std::ops::Range<usize>> {
+/// it, which only the `last` argument may lack: `None` when anything else
+/// shares its first or last line.
+fn own_lines(
+    text: &str,
+    range: std::ops::Range<usize>,
+    last: bool,
+) -> Option<std::ops::Range<usize>> {
     let line_start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
     if !text[line_start..range.start].trim().is_empty() {
         return None;
     }
     let line_end = range.end + text[range.end..].find('\n')?;
     let tail = text[range.end..line_end].trim();
-    (tail.is_empty() || tail == ",").then_some(line_start..line_end + 1)
+    (tail == "," || (last && tail.is_empty())).then_some(line_start..line_end + 1)
 }
 
 fn is_trivia(kind: SyntaxKind) -> bool {
@@ -1361,23 +1395,14 @@ fn try_apply(
     let mut gained_builds = Vec::new();
     let mut gained = Vec::new();
     for (key, (b, a)) in builds.iter().zip(before.iter().zip(&after)) {
-        let mut had = b.1.clone();
-        let mut new_here = false;
-        for message in &a.1 {
-            match had.iter().position(|m| m == message) {
-                Some(i) => {
-                    had.swap_remove(i);
-                }
-                None => {
-                    new_here = true;
-                    if !gained.contains(message) {
-                        gained.push(message.clone());
-                    }
-                }
-            }
-        }
-        if new_here {
+        let here = gained_errors(&b.1, &a.1);
+        if !here.is_empty() {
             gained_builds.push(build_name(key));
+        }
+        for message in here {
+            if !gained.contains(&message) {
+                gained.push(message);
+            }
         }
     }
     let differ: Vec<&crate::BuildKey> = builds
@@ -1399,13 +1424,21 @@ fn try_apply(
         _ => Vec::new(),
     };
     restore(world, old);
+    // The label generated for it given twice: the element is made more
+    // than once, as content a variable holds can be.
+    if let Some(label) = &promotion.label {
+        let twice = eco_format!("label `<{label}>` is used twice");
+        if gained.contains(&twice) {
+            return Err(PromoteError::Repeated);
+        }
+    }
     if !gained.is_empty() {
         return Err(PromoteError::NewErrors(gained_builds, gained));
     }
     let names: Vec<EcoString> = differ.iter().map(|key| build_name(key)).collect();
     if winners.is_empty()
         && let Some(class) = &promotion.class
-        && class_in_use(world, differ[0], class)?
+        && class_in_use(world, differ[0], class)
     {
         return Err(PromoteError::ClassInUse(class.clone(), names));
     }
@@ -1413,13 +1446,32 @@ fn try_apply(
 }
 
 /// Whether an element of a build, as the world is, has the class: one the
-/// promotion would give the element, which then has it too.
-fn class_in_use(world: &World, key: &crate::BuildKey, class: &str) -> Result<bool, PromoteError> {
+/// promotion would give the element, which does not have it yet. Only an
+/// explanation: when the query fails, the refusal is the general one.
+fn class_in_use(world: &World, key: &crate::BuildKey, class: &str) -> bool {
     let Ok(query) = crate::query::Query::new(world, &format!(".{class}")) else {
-        return Ok(false);
+        return false;
     };
-    let found = crate::query::run(world, key, &query).map_err(PromoteError::Failed)?;
-    Ok(found.matches.is_some_and(|m| !m.is_empty()))
+    crate::query::run(world, key, &query)
+        .is_ok_and(|found| found.matches.is_some_and(|m| !m.is_empty()))
+}
+
+/// The messages of the errors a build has after a move that it did not
+/// have before, by code and message: an error the move only carries from
+/// content into a stylesheet, as a value that neither accepts, reads
+/// differently there and counts as gained.
+fn gained_errors(before: &[Error], after: &[Error]) -> Vec<EcoString> {
+    let mut left: Vec<&Error> = before.iter().collect();
+    let mut out = Vec::new();
+    for error in after {
+        match left.iter().position(|e| *e == error) {
+            Some(i) => {
+                left.swap_remove(i);
+            }
+            None => out.push(error.1.clone()),
+        }
+    }
+    out
 }
 
 /// The text of a file before a promotion's edits, with the bytes before it
@@ -1452,10 +1504,13 @@ fn restore(world: &mut World, old: Vec<Old>) {
     }
 }
 
+/// An error of a build: its code, if it has one, and its message.
+type Error = (Option<EcoString>, EcoString);
+
 /// What a build shows: the content hashes of its pages, if it has them,
-/// and the messages of its errors other than strict mode's, which a move
-/// out of content fixes.
-type Outcome = (Option<Vec<u64>>, Vec<EcoString>);
+/// and its errors other than strict mode's, which a move out of content
+/// fixes.
+type Outcome = (Option<Vec<u64>>, Vec<Error>);
 
 /// What each build shows.
 fn outcomes(world: &World, builds: &[crate::BuildKey]) -> Result<Vec<Outcome>, PromoteError> {
@@ -1480,7 +1535,7 @@ fn outcomes(world: &World, builds: &[crate::BuildKey]) -> Result<Vec<Outcome>, P
                 .diagnostics
                 .iter()
                 .filter(|d| d.is_error() && d.code.as_deref() != Some(crate::STRICT_MODE))
-                .map(|d| d.message.clone())
+                .map(|d| (d.code.clone(), d.message.clone()))
                 .collect();
             Ok((pages.map(|p| p.hashes.iter().copied().collect()), errors))
         })

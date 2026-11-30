@@ -207,6 +207,11 @@ fn refusals() {
             "in a function",
             &|e| *e == PromoteError::Repeated,
         ),
+        (
+            "#let c = [\n#figure(override: (space-before: 3pt))[A]\n]\n#c #c\n",
+            "content used twice",
+            &|e| *e == PromoteError::Repeated,
+        ),
     ];
     for (main, what, expected) in cases {
         let mut world = World::builder().build(manifest, None).unwrap();
@@ -214,10 +219,15 @@ fn refusals() {
         world.set_source("styles/main.fsty", "").unwrap();
         world.set_source("styles/overrides.fsty", "").unwrap();
         let line = match *what {
-            "variable" | "rule in styled" | "in a loop" | "in a function" => 2,
+            "variable" | "rule in styled" | "in a loop" | "in a function"
+            | "content used twice" => 2,
             _ => 1,
         };
-        let error = promote(&world, "main.fol", line, None, &PromoteTo::Id).unwrap_err();
+        // Some are found writing the promotion, others checking it.
+        let error = match promote(&world, "main.fol", line, None, &PromoteTo::Id) {
+            Ok(promotion) => apply(&mut world, &promotion).unwrap_err(),
+            Err(error) => error,
+        };
         assert!(expected(&error), "{what}: {error:?}");
     }
 }
@@ -371,4 +381,31 @@ fn appended_rules_keep_the_line_endings() {
             "{sheet:?}"
         );
     }
+}
+
+/// Comments between the arguments stay, wherever the moved argument
+/// stands, and a label a dangling reference names is not generated.
+#[test]
+fn comments_stay_and_references_keep_dangling() {
+    let cases = [
+        (
+            "#figure(class: \"wide\", // keep this\n  override: (space-before: 3pt))[A ball.] <fig:a>\n\nText.\n",
+            "#figure(class: \"wide\", // keep this\n)[A ball.] <fig:a>\n\nText.\n",
+        ),
+        (
+            "#figure(override: (space-before: 3pt), // why\n  class: \"wide\")[A ball.] <fig:a>\n\nText.\n",
+            "#figure(// why\n  class: \"wide\")[A ball.] <fig:a>\n\nText.\n",
+        ),
+    ];
+    for (main, expected) in cases {
+        let mut world = sheets_world(main, ".wide { }\n", "");
+        let promotion = promote(&world, "main.fol", 1, None, &PromoteTo::Id).unwrap();
+        apply(&mut world, &promotion).unwrap();
+        assert_eq!(world.source("main.fol").unwrap().text(), expected);
+    }
+
+    let main = "See @figure:1.\n\n#figure(override: (space-before: 3pt))[A ball.]\n\nText.\n";
+    let world = sheets_world(main, "", "");
+    let promotion = promote(&world, "main.fol", 3, None, &PromoteTo::Id).unwrap();
+    assert_eq!(promotion.label.as_deref(), Some("figure:2"));
 }
