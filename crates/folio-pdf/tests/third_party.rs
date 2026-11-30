@@ -56,9 +56,10 @@ const ALLOWED: &[(&str, &str, &str, usize, &str)] = &[(
 )];
 
 /// The patched crates whose patch needs no `libm`: `hayro-syntax` only
-/// multiplies out a `powi`, and `hayro-jpeg2000` only unfuses a
-/// multiply-add and turns its SIMD paths off.
-const WITHOUT_LIBM: &[&str] = &["hayro-jpeg2000", "hayro-syntax"];
+/// multiplies out a `powi`, `hayro-jpeg2000` only unfuses a multiply-add
+/// and turns its SIMD paths off, and `krilla-svg` only draws text as the
+/// paths usvg flattens it to (#745).
+const WITHOUT_LIBM: &[&str] = &["hayro-jpeg2000", "hayro-syntax", "krilla-svg"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

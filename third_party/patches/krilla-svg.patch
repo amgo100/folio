@@ -1,0 +1,45 @@
+diff -ruN a/FOLIO.md b/FOLIO.md
+--- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
++++ b/FOLIO.md	2026-11-30 18:33:31.132678740 +0000
+@@ -0,0 +1,24 @@
++# krilla-svg 0.8.1, patched for Folio
++
++This is the crates.io release of `krilla-svg` 0.8.1
++(https://crates.io/crates/krilla-svg/0.8.1), unpacked as published, with
++Folio's patch applied. Folio uses it through `[patch.crates-io]` in its root
++`Cargo.toml`. Its licence is unchanged: MIT OR Apache-2.0 (as its
++`Cargo.toml` states; the release carries no licence files).
++
++krilla-svg draws SVG figures in Folio's PDFs. It drew the text of a drawing
++glyph by glyph through krilla's own font code, also when the text is not
++embedded, so colour glyphs were painted by krilla and `skrifa`: with the
++platform's trigonometry, without the limits Folio's copy of `usvg` sets on
++COLR glyphs, and with another foreground colour than Folio's preview,
++which draws the paths `usvg` flattens the text to (#745). Each changed place
++carries a comment that starts with `Folio:`.
++
++- `src/group.rs`: text that is not embedded (`SvgSettings::embed_text` is
++  false, as Folio always sets it) is drawn as `usvg::Text::flattened`,
++  through the same code as the drawing's other paths.
++
++The whole change is `third_party/patches/krilla-svg.patch` in Folio's
++repository; `scripts/patch-third-party.sh` rebuilds this directory from the
++release and the patch, and `third_party/README.md` says how to move to a new
++release.
+diff -ruN a/src/group.rs b/src/group.rs
+--- a/src/group.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/group.rs	2026-11-30 18:33:31.133043574 +0000
+@@ -68,6 +68,13 @@
+         Node::Image(i) => {
+             image::render(i, surface, process_context);
+         }
++        // Folio: text that is not embedded is drawn as the paths usvg
++        // flattens it to, as resvg draws it, so that colour glyphs are
++        // painted by usvg (with Folio's limits and `libm`'s trigonometry)
++        // and the PDF shows what Folio's preview shows (Folio's SPEC §11.1).
++        Node::Text(t) if !process_context.svg_settings.embed_text => {
++            render(t.flattened(), surface, process_context)
++        }
+         Node::Text(t) => text::render(t, surface, process_context),
+     }
+ }
