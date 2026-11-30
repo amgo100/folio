@@ -180,6 +180,25 @@ pub(crate) fn add(lhs: V, rhs: V) -> StrResult<V> {
     })
 }
 
+/// `a + b` as a new value, where `a` may be shared: [`add`], but two
+/// strings are copied into new storage at once. Extending a shared string
+/// would copy it byte by byte (`ecow` clones each item of storage it does
+/// not own), which in a debug build takes seconds for large strings.
+pub(crate) fn add_new(lhs: V, rhs: V) -> StrResult<V> {
+    match (lhs, rhs) {
+        (V::Str(a), V::Str(b)) => Ok(V::Str(concat(&a, &b))),
+        (a, b) => add(a, b),
+    }
+}
+
+/// Two strings joined in new storage, each copied with one `memcpy`.
+pub(crate) fn concat(a: &str, b: &str) -> EcoString {
+    let mut out = EcoString::with_capacity(a.len().saturating_add(b.len()));
+    out.push_str(a);
+    out.push_str(b);
+    out
+}
+
 /// A string or content as content.
 fn into_content(value: V) -> Content {
     match value {

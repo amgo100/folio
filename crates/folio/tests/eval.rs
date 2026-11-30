@@ -1449,6 +1449,98 @@ fn memory_is_limited() {
 }
 
 #[test]
+fn a_variable_reassigned_its_own_sum_grows_in_place() {
+    // `s = s + t` extends the variable as `s += t` does, and counts only
+    // what it adds, so building a value in a loop is linear (#625).
+    let main = "#let t = \"ab\" * 16384\n#let s = \"\"\n\
+                #for i in range(256) { s = s + t }\n#str(s.len())\n";
+    assert_eq!(quick_text(main, 60), "8388608");
+    let main = "#let s = \"x\" * 100\n#for i in range(20) { s = s + s }\n#str(s.len())\n";
+    assert_eq!(quick_text(main, 60), "104857600");
+    // Accumulating an array item by item stays within the default limits
+    // (#373).
+    let main =
+        "#let a = ()\n#for i in range(10000) { a = a + (i,) }\n#str(a.len()) #str(a.at(9999))\n";
+    assert_eq!(quick_text(main, 60), "10000 9999");
+    // Content and dictionaries too.
+    assert_eq!(
+        text("#let c = [a]\n#{ c = c + [b] }\n#let d = (x: 1)\n#{ d = d + (y: 2) }\n#c #d.y"),
+        "ab 2"
+    );
+    // A value another variable shares is copied, and the other keeps its
+    // value.
+    assert_eq!(
+        text("#let a = (1,)\n#let b = a\n#{ a = a + (2,) }\n#a.len() #b.len()"),
+        "2 1"
+    );
+    // The variable is read before the right operand: if evaluating it
+    // changes the variable, the sum is of the value read.
+    assert_eq!(
+        text("#let s = \"ab\" * 10\n#{ s = s + { s = \"z\"; \"q\" } }\n#s.len()"),
+        "21"
+    );
+    assert_eq!(
+        text("#let a = (1, 2)\n#{ a = a + { a.push(3); (4,) } }\n#a.len()"),
+        "3"
+    );
+    // A sum that fails leaves the variable as it was.
+    let (repr, messages) = partial(&[("main.fol", "#let s = \"ab\"\n#{ s = s + 1 }\n#s\n")]);
+    assert_eq!(messages, ["error: cannot add a str and an int"]);
+    assert!(repr.contains("\"ab\""), "{repr}");
+}
+
+#[test]
+fn a_sum_that_copies_a_shared_operand_counts_the_copy() {
+    // `a + ()` copies `a`, which the variable still holds, so keeping the
+    // copies reaches the memory limit (#373).
+    let main = "#let a = range(2000)\n#let b = ()\n\
+                #for i in range(3000) { b.push(a + ()) }\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(
+        errors.starts_with("error: evaluation exceeded the memory limit of 1 MiB"),
+        "{errors}"
+    );
+    // `sum` extends its running total in place and counts what it adds.
+    let main = "#let a = (\"ab\" * 8,) * 10000\n#str(a.sum().len())\n";
+    assert_eq!(limited(SMALL, &[("main.fol", main)]).text(None), "160000");
+    // Its first item may be shared, and the first sum counts its copy.
+    let main = "#let a = range(2000)\n#let b = ()\n\
+                #for i in range(3000) { b.push((a, (0,)).sum()) }\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(errors.contains("memory limit"), "{errors}");
+}
+
+#[test]
+fn joining_strings_counts_and_writes_the_whole_string() {
+    assert_eq!(
+        text(
+            "#((\"a\", \"b\", \"c\").join(\", \")) #((\"a\", \"b\").join()) #((\"a\",).join(\"-\"))"
+        ),
+        "a, b, c ab a"
+    );
+    // Items that are not all strings join as before.
+    assert_eq!(text("#((\"a\", [b]).join(\"-\"))"), "a-b");
+    let main = "#let a = (\"ab\",) * 400000\n#a.join(\",\").len()\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(errors.contains("memory limit"), "{errors}");
+}
+
+#[test]
+fn a_representation_longer_than_its_limit_is_an_error() {
+    // A value that holds one part many times has a representation far
+    // longer than its memory; writing it stops at 16 MiB (#625).
+    let main = "#let a = (1,)\n#for i in range(60) { a = (a, a) }\n#repr(a).len()\n";
+    let messages = messages(main);
+    assert_eq!(
+        messages,
+        ["error: the representation of this value is longer than 16 MiB"]
+    );
+    // Below the limit, it is written.
+    let main = "#let a = (1,)\n#for i in range(10) { a = (a, a) }\n#(repr(a).len() > 0)\n";
+    assert_eq!(text(main), "true");
+}
+
+#[test]
 fn recursion_is_limited_and_points_at_the_call() {
     let logged = limited(SMALL, &[("main.fol", "#let f(n) = f(n + 1)\n#f(0)\n")]);
     assert_eq!(
