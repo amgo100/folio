@@ -750,7 +750,7 @@ fn a_reference_to_a_footnote_left_out_says_so() {
 fn a_label_inside_a_footnote_left_out_and_the_supplements_spaces() {
     let world = world(
         "",
-        "= Heading <h>\n\nSee #ref(<h>, [Sec. #footnote[See $x$ <e>] A]). And @e.\n",
+        "= Heading <h>\n\nSee #ref(<h>, [Sec. #footnote[See *x* <e>] A]). And @e.\n",
     );
     let messages: Vec<String> = diagnostics(&world)
         .iter()

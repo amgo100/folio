@@ -168,6 +168,7 @@ impl PageCache {
         );
         start.write_usize(state.line);
         state.band.hash(&mut start);
+        state.container.hash(&mut start);
         start.write_usize(page.queue.len());
         // The body the flow was built for, where a band continues from a
         // page of another width.
@@ -297,7 +298,8 @@ impl Entry {
         let same = self.body == page.body
             && self.state.line == state.line
             && self.state.width == state.width
-            && self.state.band == state.band;
+            && self.state.band == state.band
+            && self.state.container == state.container;
         if !same || self.queue[..] != *page.queue {
             return false;
         }

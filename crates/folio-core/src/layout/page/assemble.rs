@@ -117,8 +117,15 @@ impl Assembler {
 }
 
 /// Assembles the body of the page `found` breaks `run` at, with its notes,
-/// `notes` placed as it says: the page's master places it (`dress`).
-pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first: bool) -> Fragment {
+/// `notes` placed as it says: the page's master places it (`dress`). With
+/// it, how tall its content is: to the foot of the last block it holds, or
+/// the whole region where it sets notes at its foot.
+pub(super) fn assemble(
+    run: &Run<'_>,
+    notes: &NoteSet<'_>,
+    found: &Break,
+    first: bool,
+) -> (Fragment, Abs) {
     let page = run.page;
     let widen = page.width - page.body;
     let new_asm = || Assembler {
@@ -140,6 +147,9 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
     // and draw nothing (SPEC §6.3): the notes drawn are set one after
     // another below the separator, and the space kept is below them.
     let mut last: Option<usize> = None;
+    // Whether the language of the first note drawn runs right to left,
+    // which sets the separator at the right (#287).
+    let mut rtl: Option<bool> = None;
     // Each note's items, with the leaf whose line anchors it.
     let mut sets: Vec<(Option<usize>, Items)> = Vec::new();
     for (i, (note, &m)) in notes.runs.iter().zip(&placed.leaves).enumerate() {
@@ -150,6 +160,11 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
             y += notes.gap(prev, placed.leaves[prev], i);
         }
         last = Some(i);
+        rtl = rtl.or_else(|| {
+            let (info, _) = note.run.leaves[..m].iter().find_map(|p| p.line.as_ref())?;
+            let lang = info.shaped.paragraph.segments.first()?.lang.as_ref()?;
+            Some(lang.dir() == folio_text::Dir::Rtl)
+        });
         let mut asm = new_asm();
         y = lay(
             &note.run,
@@ -167,6 +182,7 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
     }
 
     let mut asm = new_asm();
+    let mut used = Abs::zero();
     if found.end > 0 {
         let mut attach = |k: usize, asm: &mut Assembler| {
             for (anchor, items) in &mut sets {
@@ -190,11 +206,14 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
         while !asm.open.is_empty() {
             asm.close(y, true);
         }
+        used = y;
     }
     // The separator, and the notes carried over, which no line on the page
     // anchors.
     if last.is_some() {
-        let (pos, rule) = footnote::separator(top, page.width);
+        // Notes are set at the region's foot.
+        used = height;
+        let (pos, rule) = footnote::separator(top, page.width, rtl == Some(true));
         asm.items.push((pos, rule));
     }
     for (_, items) in sets {
@@ -209,7 +228,7 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
         content.first_baseline = first;
         content.last_baseline = last;
     }
-    content
+    (content, used)
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of
@@ -281,6 +300,19 @@ pub(super) fn lay(
                 }
                 continue;
             }
+        } else if let Some(laid) = &leaf.container {
+            // A layout container's part, from the left of its element's
+            // content box (SPEC §3.3).
+            let stack = &run.flow.items[leaf.item].stack;
+            let x = stack
+                .last()
+                .map_or(Abs::zero(), |(block, _)| block.content().0);
+            let fragment = &laid.fragment;
+            if fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero() {
+                asm.baseline(y + fragment.first_baseline);
+                asm.baseline(y + fragment.last_baseline);
+            }
+            asm.add(Point::new(x, y), FragmentItem::Group(fragment.clone()));
         } else if let Some((paragraph, line)) = &leaf.line {
             let baseline = y + paragraph.layout.lines[*line].ascent;
             let mut runs = Vec::new();

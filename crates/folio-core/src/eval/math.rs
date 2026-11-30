@@ -198,14 +198,7 @@ impl Vm<'_> {
         // Only the lines of a display are numbered and referred to
         // (D-700-1).
         if !block && let Some(label) = formula.labels().next() {
-            return Err(
-                misplaced(label.span, "a label on an inline formula labels nothing")
-                    .with_hint(
-                        "to number the formula and refer to it, make it a display: `$ a <x> $`, or `$:tex a \\label{x} $` with a space before the closing `$`",
-                    )
-                    .with_hint("or label an element around it, such as a figure or a paragraph")
-                    .into(),
-            );
+            return Err(inline_formula_label(label.span).into());
         }
         // A `script-number` element for each number a script placed, in
         // order, which the variant's styles reach and Select applies to
@@ -1964,6 +1957,17 @@ fn arity(name: &str, span: Span, what: &str) -> EvalError {
 /// argument it does not have, or a value it cannot take.
 fn arguments(span: Span, message: impl Into<EcoString>) -> EvalError {
     EvalError::new(span, message).with_code("math-arguments")
+}
+
+/// The error of a label on an inline formula, inside it or after it in
+/// markup: only the lines of a display are numbered and referred to
+/// (SPEC §8.1, D-700-1).
+pub(super) fn inline_formula_label(span: Span) -> EvalError {
+    misplaced(span, "a label on an inline formula labels nothing")
+        .with_hint(
+            "to number the formula and refer to it, make it a display: `$ a <x> $`, or `$:tex a \\label{x} $` with a space before the closing `$`",
+        )
+        .with_hint("or label an element around it, such as a figure or a paragraph")
 }
 
 /// An error of something placed where an equation cannot hold it: an

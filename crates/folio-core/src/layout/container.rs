@@ -1,0 +1,171 @@
+//! Layout containers in the core (SPEC §3.3): which element instances open
+//! a component's container, and the leaf of the flow that holds the child
+//! flow a container lays out. The page builder lays the leaf out
+//! (`page::container`).
+
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
+
+use folio_component::{Abs, LayoutContainer, Location, Name, QualifiedName, Registered, Value};
+use folio_syntax::Span;
+
+use super::flow::Flow;
+use crate::component::ComponentHost;
+use crate::hash::Fx;
+use crate::style::{ComputedStyle, PropId, Properties};
+
+/// The layout containers of the components in use, each with the property
+/// that opens it (SPEC §3.2).
+#[derive(Default)]
+pub(crate) struct Containers {
+    list: Vec<Host>,
+    /// The build's properties, which containers read values of.
+    props: Option<Arc<Properties>>,
+}
+
+/// A container in use.
+struct Host {
+    /// The property that opens it.
+    trigger: PropId,
+    /// The property's initial value, where the container stays closed.
+    initial: Value,
+    /// Its component.
+    component: Registered,
+    /// Its name within the component.
+    name: Name,
+}
+
+impl Containers {
+    /// The containers the components in use declare whose trigger the
+    /// build's properties know.
+    pub(crate) fn new(host: Option<&ComponentHost>, props: &Arc<Properties>) -> Self {
+        let mut list = Vec::new();
+        for component in host.into_iter().flat_map(ComponentHost::components) {
+            let namespace = component.manifest.namespace();
+            for decl in &component.declarations.containers {
+                let name = QualifiedName::qualified(namespace.clone(), decl.trigger.clone());
+                let Some(trigger) = props.find(&name) else {
+                    continue;
+                };
+                list.push(Host {
+                    trigger,
+                    initial: props.get(trigger).initial.clone(),
+                    component: component.clone(),
+                    name: decl.name.clone(),
+                });
+            }
+        }
+        Self {
+            list,
+            props: Some(props.clone()),
+        }
+    }
+
+    /// The container an element with `style` opens, with the computed
+    /// value of its trigger: the first, in the order the components
+    /// declare them, whose trigger is not at its initial value.
+    pub(super) fn find(&self, style: &ComputedStyle, props: &Properties) -> Option<(usize, Value)> {
+        self.list.iter().enumerate().find_map(|(i, host)| {
+            let value = style.value(props, host.trigger)?;
+            (*value != host.initial && *value != Value::None).then(|| (i, value.clone()))
+        })
+    }
+
+    /// Container `index`, as its component gives it.
+    pub(super) fn get(&self, index: usize) -> Option<&dyn LayoutContainer> {
+        let host = self.list.get(index)?;
+        host.component.layout_container(host.name.as_str())
+    }
+
+    /// The qualified name of container `index`, for diagnostics.
+    pub(super) fn name(&self, index: usize) -> String {
+        self.list.get(index).map_or_else(String::new, |host| {
+            format!("{}.{}", host.component.manifest.namespace(), host.name)
+        })
+    }
+
+    /// The computed value of property `name` of the element of `leaf`: a
+    /// property of the container's component unqualified, or a built-in
+    /// one, or any qualified.
+    pub(super) fn value(&self, leaf: &ContainerLeaf, name: &str) -> Option<Value> {
+        let props = self.props.as_deref()?;
+        let namespace = self.list.get(leaf.index)?.component.manifest.namespace();
+        let id = match QualifiedName::new(name)? {
+            qualified @ QualifiedName {
+                namespace: Some(_), ..
+            } => props.find(&qualified)?,
+            unqualified => props
+                .find(&QualifiedName::qualified(
+                    namespace,
+                    unqualified.name.clone(),
+                ))
+                .or_else(|| props.find(&unqualified))?,
+        };
+        leaf.style.value(props, id).cloned()
+    }
+}
+
+/// A leaf of the flow that a layout container lays out (SPEC §3.3): the
+/// content of the element instance that opened it, as a flow of its own
+/// whose outermost box is the element's content box. The element's own box
+/// stays in the outer flow, around the leaf.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct ContainerLeaf {
+    /// The container, as an index into the build's [`Containers`].
+    pub index: usize,
+    /// The computed value of the property that opened it.
+    pub trigger: Value,
+    /// The element instance.
+    pub location: Location,
+    /// The element.
+    pub span: Span,
+    /// The element's style, which [`LayoutCx::value`](folio_component::LayoutCx::value)
+    /// reads.
+    pub style: ComputedStyle,
+    /// The child flow, built for a body `body` wide, its outermost box the
+    /// element's content box.
+    pub flow: Flow,
+    /// Where the content box starts from the left of the body, and how wide
+    /// it is, in a body `body` wide.
+    pub x: Abs,
+    pub width: Abs,
+    /// The width of the body the child flow was built for.
+    pub body: Abs,
+    /// How tall the child flow is, unbroken, as one column.
+    pub height: Abs,
+    /// A hash of the rest, for the page cache's lookups.
+    pub hash: u64,
+}
+
+impl ContainerLeaf {
+    /// The leaf, with its hash.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn new(
+        index: usize,
+        trigger: Value,
+        location: Location,
+        span: Span,
+        style: ComputedStyle,
+        flow: Flow,
+        (x, width, body): (Abs, Abs, Abs),
+        height: Abs,
+    ) -> Self {
+        let mut leaf = Self {
+            index,
+            trigger,
+            location,
+            span,
+            style,
+            flow,
+            x,
+            width,
+            body,
+            height,
+            hash: 0,
+        };
+        let mut hasher = Fx::default();
+        leaf.hash(&mut hasher);
+        leaf.hash = hasher.finish();
+        leaf
+    }
+}

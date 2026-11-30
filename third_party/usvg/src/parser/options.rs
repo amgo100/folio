@@ -98,6 +98,11 @@ pub struct Options<'a> {
     /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
     /// certain attributes.
     pub style_sheet: Option<String>,
+    /// Folio: draws COLR glyphs with their outlines, as an SVG image nested in
+    /// another does, so that the nodes COLR glyphs add stay within one
+    /// drawing's limit (Folio's SPEC §14.3, #531).
+    #[doc(hidden)]
+    pub folio_no_colr: bool,
 }
 
 impl Default for Options<'_> {
@@ -119,6 +124,7 @@ impl Default for Options<'_> {
             #[cfg(feature = "text")]
             fontdb: Arc::new(fontdb::Database::new()),
             style_sheet: None,
+            folio_no_colr: false,
         }
     }
 }

@@ -6,7 +6,7 @@ This directory holds what Folio takes from other projects.
   `folio-math` derive (see `NOTICE` at the repository root).
 - `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `kurbo/`,
   `moxcms/`, `resvg/`, `svgtypes/`, `tiny-skia/`, `tiny-skia-path/`,
-  `usvg/`: patched copies of crates.io
+  `ttf-parser/`, `usvg/`: patched copies of crates.io
   releases, which the workspace uses in place of the releases through
   `[patch.crates-io]` in the root `Cargo.toml` (and in `fuzz/Cargo.toml`).
 
@@ -22,6 +22,28 @@ other PDF bytes (#300). SPEC §2.4 forbids that, and decision D-300-1 chose
 to patch the crates: each copy calls the `libm` crate instead, as Folio's
 own code does (`clippy.toml`). Nothing changes for a document beyond the
 last bits of these numbers.
+
+The text of SVG figures is set by `usvg` with `ttf-parser`, which also
+reads the colour glyphs of fonts that have them. A COLR v1 glyph turns and
+skews its layers with `ttf_parser::Transform::new_rotate` and `new_skew`,
+which took sines, cosines and tangents from the platform; the copy takes
+them from `libm` (#531), and stops a glyph after 10,000 paints, as fonts
+are files Folio does not trust (SPEC §14.3); the copy of `usvg` bounds
+the SVG a COLR glyph writes and the nodes a drawing's COLR glyphs add. The
+copy of `usvg` draws no bitmap or SVG glyphs: the bitmaps would escape the
+limits figures' rasters are held to, and usvg read SVG glyphs with options
+that load the files they name. Such glyphs are drawn with their outlines,
+and faces whose colour glyphs are bitmaps or SVG drawings (`CBDT`, `sbix`,
+`SVG `), which often have none, stay out of SVG text with a warning
+(`folio_pdf::is_bitmap_or_svg_colour`).
+`tests/corpus/figures/assets/label.svg` sets text in a COLR v1 font,
+`tests/corpus/figures/fonts/FolioColour.ttf`, written by `colour-font.py`
+beside the drawing. The copy of `usvg` also sends the two warnings of its
+COLR drawing to the `log` crate rather than to standard output.
+
+cargo-deny matches RustSec advisories only against registry releases, so
+it does not check the copies: when a crate here gets an advisory, check by
+hand whether it reaches the copy.
 
 PDF figures that Folio converts to SVG (under PDF/A or PDF/UA, or when
 their PDF version is newer than the output's; SPEC §11.1) are read by
@@ -78,6 +100,7 @@ changes, and every changed file carries a comment that starts with
 | svgtypes | 0.16.2 | Apache-2.0 OR MIT | `patches/svgtypes.patch` |
 | tiny-skia | 0.12.0 | BSD-3-Clause | `patches/tiny-skia.patch` |
 | tiny-skia-path | 0.12.0 | BSD-3-Clause | `patches/tiny-skia-path.patch` |
+| ttf-parser | 0.25.1 | Apache-2.0 OR MIT | `patches/ttf-parser.patch` |
 | usvg | 0.47.0 | Apache-2.0 OR MIT | `patches/usvg.patch` |
 
 `crates.txt` lists them with the SHA-256 of each release's `.crate` file,
