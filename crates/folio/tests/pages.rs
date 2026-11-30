@@ -150,6 +150,7 @@ fn strip(pages: &Pages) -> Pages {
         .map(|p| Page {
             fragment: fragment(&p.fragment),
             lines: p.lines.clone(),
+            master: p.master,
         })
         .collect();
     out

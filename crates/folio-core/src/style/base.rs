@@ -499,6 +499,8 @@ fn compound_code(compound: &Compound) -> String {
             Pseudo::Nth(n) => format!("Pseudo::Nth({n})"),
             Pseudo::NthCol(n) => format!("Pseudo::NthCol({n})"),
             Pseudo::Has(inner) => format!("Pseudo::Has(Box::new({}))", compound_code(inner)),
+            Pseudo::Left => "Pseudo::Left".to_string(),
+            Pseudo::Right => "Pseudo::Right".to_string(),
         })
         .collect();
     format!(

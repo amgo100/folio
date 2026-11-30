@@ -120,6 +120,9 @@ impl PageCache {
         start.write_usize(state.line);
         state.band.hash(&mut start);
         start.write_usize(page.queue.len());
+        // The body the flow was built for, where a band continues from a
+        // page of another width.
+        page.body.hash(&mut start);
         let key = (
             page.master,
             page.width,
