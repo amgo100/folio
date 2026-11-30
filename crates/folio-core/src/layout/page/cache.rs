@@ -52,7 +52,7 @@ pub(super) type PageKey = (Size, Abs, bool, u64);
 pub(super) type RunPage = (PageKey, Arc<PageOut>);
 
 /// How many runs of the page builder the cache remembers to follow.
-const RUNS: usize = 4;
+const RUNS: usize = 8;
 
 /// What each line a page's builder read reserves at the page's foot, by
 /// its leaf counted from the page's first and its line.
@@ -63,6 +63,9 @@ pub(super) struct Entry {
     state: State,
     /// The notes carried over to the page (SPEC §7.8).
     queue: EcoVec<Carried>,
+    /// The width of the body the page's flow was built for
+    /// ([`PageRequest::body`]).
+    body: Abs,
     /// The leaves of the flow the builder read.
     items: Vec<Item>,
     /// The boundary after the last leaf, when the builder read it.
@@ -188,6 +191,7 @@ impl PageCache {
                 ..state.clone()
             },
             queue: page.queue.iter().cloned().collect(),
+            body: page.body,
             items: flow.items[state.item..stop].to_vec(),
             end: run.leaves.get(read).is_none().then(|| flow.end.clone()),
             reserves,
@@ -279,7 +283,8 @@ impl Entry {
     /// lines reserve.
     fn matches(&self, page: &PageRequest<'_>) -> bool {
         let (flow, state) = (page.flow, &page.state);
-        let same = self.state.line == state.line
+        let same = self.body == page.body
+            && self.state.line == state.line
             && self.state.width == state.width
             && self.state.band == state.band;
         if !same || self.queue[..] != *page.queue {

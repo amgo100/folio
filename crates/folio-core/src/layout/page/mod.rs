@@ -237,19 +237,29 @@ fn visit(fragment: &Fragment, f: &mut dyn FnMut(Location)) {
 /// as a page taken from the cache shares them with the page it was, or
 /// else by comparing their content.
 fn same(a: &Fragment, b: &Fragment) -> bool {
-    let shared = a.items.as_ptr() == b.items.as_ptr() && a.items.len() == b.items.len();
-    if shared {
-        a.size == b.size
-            // Span maps name sources, not instances.
-            && a.source == b.source
-            && a.first_baseline == b.first_baseline
-            && a.last_baseline == b.last_baseline
-            && a.keep_with_next == b.keep_with_next
-            && a.break_penalty_after == b.break_penalty_after
-            && a.artifact == b.artifact
-    } else {
-        a == b
+    let fields = a.size == b.size
+        // Span maps name sources, not instances.
+        && a.source == b.source
+        && a.first_baseline == b.first_baseline
+        && a.last_baseline == b.last_baseline
+        && a.keep_with_next == b.keep_with_next
+        && a.break_penalty_after == b.break_penalty_after
+        && a.artifact == b.artifact;
+    if !fields || a.items.len() != b.items.len() {
+        return false;
     }
+    if a.items.as_ptr() == b.items.as_ptr() {
+        return true;
+    }
+    // A page is dressed again on each run, so its body, which the page
+    // cache shares, is compared by pointer one level down.
+    a.items.iter().zip(&b.items).all(|((p, x), (q, y))| {
+        p == q
+            && match (x, y) {
+                (FragmentItem::Group(x), FragmentItem::Group(y)) => same(x, y),
+                _ => x == y,
+            }
+    })
 }
 
 /// One page.
@@ -296,9 +306,10 @@ pub(super) struct State {
 /// The layout part of the flow state coming into a page (SPEC §2.3): what
 /// decides its breaks. It is where the page starts in its flow and the
 /// notes carried over to it; it is `Eq`, hashes stably and holds positions
-/// and shared notes, never fragments, so that it keys the page cache with
-/// the size of the master's body and the region's width, and two runs that
-/// reach equal states break the rest alike.
+/// and shared notes, never fragments. The page cache finds a page by it,
+/// with the size of the master's body, the region's width and the leaves
+/// the page read (`cache::Entry::matches`), and two runs that reach equal
+/// states over the same flow break the rest alike.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct LayoutPart {
     /// Where the page starts.
@@ -1091,7 +1102,11 @@ fn build_pages(
             master: page_master,
         });
     }
-    cache.record(run);
+    // A run cut short by `last` is not followed: the full run of the same
+    // build comes after it.
+    if last.is_none() {
+        cache.record(run);
+    }
     sweep(now);
     let pages = Pages {
         master,
