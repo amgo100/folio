@@ -256,9 +256,10 @@ fn dispatch_to_pin(
         files.insert(World::MANIFEST, MANIFEST, manifest.to_owned());
         print(&files, &[unfixed(pin.span, &pin.v, &floor)], color);
     }
-    if let Some(feature) = Feature::of(args)
-        && let Err(why) = feature.probe(&binary)
-    {
+    for feature in Feature::of(args) {
+        let Err(why) = feature.probe(&binary) else {
+            continue;
+        };
         if let Some(why) = why {
             return Some(cannot_run(&binary, &pin.v, &why, color));
         }
@@ -310,17 +311,26 @@ enum Feature {
 }
 
 impl Feature {
-    /// The feature that a command line asks for, if it is one a pinned
-    /// version may lack.
-    fn of(args: &[OsString]) -> Option<Self> {
-        match args.first()?.to_str()? {
-            "watch" => Some(Self::Watch),
-            "query" => Some(Self::Query),
-            "fonts" => Some(Self::FontsLock),
-            "check" if asks_for(&args[1..], "--report") => Some(Self::ReportOverrides),
-            "check" if asks_for(&args[1..], "--ci") => Some(Self::CheckCi),
-            "build" if asks_for(&args[1..], "--ci") => Some(Self::BuildCi),
-            _ => None,
+    /// The features that a command line asks for among those a pinned
+    /// version may lack, such as both of `check --report overrides --ci`.
+    fn of(args: &[OsString]) -> Vec<Self> {
+        let Some(command) = args.first().and_then(|a| a.to_str()) else {
+            return Vec::new();
+        };
+        let rest = &args[1..];
+        match command {
+            "watch" => vec![Self::Watch],
+            "query" => vec![Self::Query],
+            "fonts" => vec![Self::FontsLock],
+            "check" => [
+                (asks_for(rest, "--report"), Self::ReportOverrides),
+                (asks_for(rest, "--ci"), Self::CheckCi),
+            ]
+            .into_iter()
+            .filter_map(|(asked, feature)| asked.then_some(feature))
+            .collect(),
+            "build" if asks_for(rest, "--ci") => vec![Self::BuildCi],
+            _ => Vec::new(),
         }
     }
 
@@ -679,28 +689,35 @@ mod tests {
     #[test]
     fn finds_the_features_a_pin_may_lack() {
         let of = |args: &[&str]| Feature::of(&args.iter().map(OsString::from).collect::<Vec<_>>());
-        assert_eq!(of(&["watch"]), Some(Feature::Watch));
-        assert_eq!(of(&["query", "question"]), Some(Feature::Query));
-        assert_eq!(of(&["fonts", "lock"]), Some(Feature::FontsLock));
+        assert_eq!(of(&["watch"]), vec![Feature::Watch]);
+        assert_eq!(of(&["query", "question"]), vec![Feature::Query]);
+        assert_eq!(of(&["fonts", "lock"]), vec![Feature::FontsLock]);
         assert_eq!(
             of(&["check", "--report", "overrides"]),
-            Some(Feature::ReportOverrides)
+            vec![Feature::ReportOverrides]
         );
         assert_eq!(
             of(&["check", "--layout", "--report=overrides"]),
-            Some(Feature::ReportOverrides)
+            vec![Feature::ReportOverrides]
         );
-        assert_eq!(of(&["check"]), None);
+        assert_eq!(of(&["check"]), Vec::<Feature>::new());
         // The value of another flag, or an argument after `--`, is not the flag.
-        assert_eq!(of(&["check", "--root", "--report"]), None);
-        assert_eq!(of(&["check", "--variant", "--report", "--layout"]), None);
-        assert_eq!(of(&["check", "--", "--report"]), None);
-        assert_eq!(of(&["build", "--report"]), None);
-        assert_eq!(of(&["build", "--ci"]), Some(Feature::BuildCi));
-        assert_eq!(of(&["check", "--layout", "--ci"]), Some(Feature::CheckCi));
-        assert_eq!(of(&["build", "--root", "--ci"]), None);
-        assert_eq!(of(&["build", "--", "--ci"]), None);
-        assert_eq!(of(&["watch", "--ci"]), Some(Feature::Watch));
+        assert_eq!(of(&["check", "--root", "--report"]), Vec::<Feature>::new());
+        assert_eq!(
+            of(&["check", "--variant", "--report", "--layout"]),
+            Vec::<Feature>::new()
+        );
+        assert_eq!(of(&["check", "--", "--report"]), Vec::<Feature>::new());
+        assert_eq!(of(&["build", "--report"]), Vec::<Feature>::new());
+        assert_eq!(of(&["build", "--ci"]), vec![Feature::BuildCi]);
+        assert_eq!(of(&["check", "--layout", "--ci"]), vec![Feature::CheckCi]);
+        assert_eq!(of(&["build", "--root", "--ci"]), Vec::<Feature>::new());
+        assert_eq!(of(&["build", "--", "--ci"]), Vec::<Feature>::new());
+        assert_eq!(of(&["watch", "--ci"]), vec![Feature::Watch]);
+        assert_eq!(
+            of(&["check", "--report", "overrides", "--ci"]),
+            vec![Feature::ReportOverrides, Feature::CheckCi]
+        );
     }
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
