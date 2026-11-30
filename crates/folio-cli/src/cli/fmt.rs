@@ -4,7 +4,8 @@
 //! It reads the project's files as `folio build` does and checks every
 //! build, in every version, to find the sources they read: it formats
 //! those, as `folio check` reports on them, and leaves alone a `.fol` or
-//! `.fsty` file that no build reads, such as a draft (D-601-2). It
+//! `.fsty` file that no build reads, such as a draft (D-601-2), unless a
+//! build has errors and so may not have read every file. It
 //! rewrites each source that formatting
 //! changes, through a temporary file that takes the file's permissions and
 //! keeps its byte order mark; a read-only file is an error. Like `folio
@@ -37,10 +38,6 @@ use super::{FAILURE, toolchain};
 /// The code of the error that `--check` reports for a file that is not
 /// formatted.
 const UNFORMATTED: &str = "unformatted";
-
-/// The code of the error that a long-lived world reports for a query that
-/// panicked.
-const INTERNAL_ERROR: &str = "internal-error";
 
 /// Runs `folio fmt`.
 pub(crate) fn fmt(args: &FmtArgs) -> ExitCode {
@@ -94,16 +91,13 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     }
     // The sources the builds read, under every path they name them by: a
     // file no build reads is left alone, as `folio check` leaves it
-    // (D-601-2). A check that did not finish, as when the compiler failed,
-    // may not have read them all: then every source is formatted.
+    // (D-601-2). A build with errors may have stopped before it read them
+    // all, as evaluation stops at its step limit, and a check that did not
+    // finish, as when the compiler failed, may not have read them either:
+    // then every source is formatted.
     let mut read: Option<HashSet<String>> = Some(HashSet::new());
     for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
-        let finished = output.result.ok().filter(|checked| {
-            !checked
-                .diagnostics
-                .iter()
-                .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR))
-        });
+        let finished = output.result.ok().filter(|checked| !checked.has_errors());
         match (finished, &mut read) {
             (Some(checked), Some(read)) => read.extend(
                 checked

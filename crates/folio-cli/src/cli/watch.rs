@@ -9,8 +9,9 @@
 //! first the diagnostics the preview did not show, such as another
 //! variant's or the leak check's, and counts them. An output that cannot
 //! be written, on a full disk or while another program holds the file, is
-//! written again after each further quiet second until it is, or until an
-//! edit makes a new revision.
+//! tried again while the project stays quiet, after a second and then at
+//! doubling intervals up to half a minute, until it is written or an edit
+//! makes a new revision.
 //!
 //! When the project pins another compiler version, `folio` hands the
 //! command to it before this runs (SPEC §2.4, `toolchain::dispatch`), so
@@ -385,7 +386,7 @@ fn write_outputs(
                     let mut error = error(e.message.clone());
                     if e.may_pass {
                         error = error.with_hint(
-                            "it is written again after each quiet second until it can be",
+                            "it is tried again while the project is quiet, every second at first, then less often",
                         );
                     }
                     print(&*outputs.files, &[error], color);

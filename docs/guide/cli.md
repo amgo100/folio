@@ -129,7 +129,7 @@ wrote out/main-answers.pdf
 - Open the printed address, token included, in a browser. The preview only answers on your own computer (127.0.0.1) and only with the token.
 - Diagnostics appear on standard error whenever they change.
 - After a second without changes, it writes the outputs of every build without errors, as `folio build` does. For a build it does not write, it first prints the errors the preview did not show, such as another variant's or, in strict mode, the leak check's, and counts them in a new summary line; the preview lists them too.
-- A file it cannot write, on a full disk or while another program holds it open, is reported once and written again after each further second until it is written or you change the project.
+- A file it cannot write, on a full disk or while another program holds it open, is reported once and tried again while the project stays quiet, after a second and then less often (up to every half minute), until it is written or you change the project.
 - A variant or version the manifest does not declare is an error, as for `folio build`: nothing is previewed or written.
 - Ctrl-C stops it.
 
@@ -145,7 +145,7 @@ Rewrites the project's `.fol` and `.fsty` files in the canonical layout. It chan
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 
-- It formats the files a build reads, and prints `formatted <file>` for each one it changes. A file that no build reads, such as a draft that nothing includes, is left alone, as `folio check` leaves it.
+- It formats the files a build reads, and prints `formatted <file>` for each one it changes. A file that no build reads, such as a draft that nothing includes, is left alone, as `folio check` leaves it. While a build has errors, every `.fol` and `.fsty` file is formatted, since the build may have stopped before reading them all.
 - A file with syntax errors is left alone, and its errors are reported.
 
 ## `folio new`
@@ -240,7 +240,7 @@ Downloads a compiler version from the Folio release channel, checks its signatur
 
 When a project pins a version other than the running one, `folio build`, `check`, `fmt` and `watch` hand the command to that version if it is installed. If it is not, they stop with an error that suggests `--compiler current` to build with the running version.
 
-Releases are paused: no version of Folio has been released, so there is nothing to install, and `folio toolchain install` refuses every version ("releases are paused: no version of Folio has been released, and this Folio trusts no release key, so it cannot verify a release to install"). Once releases resume, the error of a pin that is not installed also suggests `folio toolchain install`.
+Releases are paused: no version of Folio has been released, so there is nothing to install, and `folio toolchain install` refuses every version ("this Folio trusts no release key, so it cannot verify a release to install", with a hint that releases are paused). Once releases resume, the error of a pin that is not installed also suggests `folio toolchain install`.
 
 ## `folio lsp`
 

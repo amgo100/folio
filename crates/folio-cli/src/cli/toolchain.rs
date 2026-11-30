@@ -136,6 +136,14 @@ fn install(args: &InstallArgs) -> ExitCode {
                 ],
             )
         }
+        // Releases are paused (D-75-6): there is nothing to install.
+        Err(e @ InstallError::NoKeys) if !toolchain::can_install() => fail(
+            e.to_string(),
+            &[
+                "releases are paused: no version of Folio has been released",
+                "`--compiler current` builds a project with this version",
+            ],
+        ),
         Err(e) => fail(e.to_string(), &[]),
     }
 }

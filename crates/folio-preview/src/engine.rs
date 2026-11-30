@@ -48,6 +48,11 @@ use crate::{Error, Event, Hook, Options, Outputs, OutputsHook, Update};
 /// The longest a stream of file-system events postpones reading them.
 const MAX_DEBOUNCE: Duration = Duration::from_millis(100);
 
+/// The longest wait between two hand-overs of a revision's outputs whose
+/// writing keeps failing, in idle periods: 32 seconds with the default
+/// idle period of one.
+const MAX_RETRY: u32 = 32;
+
 /// The longest a file held as perhaps read in the middle of a save in
 /// place ([`torn`]) waits for its writer to close it, from its hold or
 /// from the start of the last save of it since.
@@ -474,6 +479,7 @@ pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> 
         publish,
         idle_at: None,
         written: 0,
+        retry_in: None,
         checked: (0, Arc::default()),
         ids: 0,
         current: Arc::new(AtomicU64::new(0)),
@@ -559,6 +565,11 @@ struct Engine {
     idle_at: Option<Instant>,
     /// The last revision whose outputs were written.
     written: u64,
+    /// How long to wait before the outputs of the revision are handed over
+    /// again, after the hook asked for them ([`Outputs::retry`]): the idle
+    /// period at first, doubling with each attempt up to [`MAX_RETRY`]
+    /// times it. A new revision starts again from the idle period.
+    retry_in: Option<Duration>,
     /// The last revision checked to the end, with its diagnostics as they
     /// were sent, unresolved.
     checked: (u64, Arc<Vec<Diagnostic>>),
@@ -676,7 +687,10 @@ impl Engine {
                     && self.written == revision
                     && self.writable()
                 {
-                    self.idle_at = Some(Instant::now() + self.settings.idle);
+                    let idle = self.settings.idle;
+                    let wait = self.retry_in.unwrap_or(idle);
+                    self.idle_at = Some(Instant::now() + wait);
+                    self.retry_in = Some((wait * 2).min(idle * MAX_RETRY));
                 }
                 self.unshown(*written);
                 self.settings.emit(Event::Written { revision });
@@ -1161,6 +1175,7 @@ impl Engine {
         self.current.store(self.revision, Ordering::Relaxed);
         self.dirty = true;
         self.idle_at = None;
+        self.retry_in = None;
         self.settings.emit(Event::Edited {
             revision: self.revision,
         });

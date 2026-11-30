@@ -746,8 +746,7 @@ impl Display for InstallError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoKeys => f.write_str(
-                "releases are paused: no version of Folio has been released, and this Folio \
-                 trusts no release key, so it cannot verify a release to install",
+                "this Folio trusts no release key, so it cannot verify a release to install",
             ),
             Self::InvalidKey => f.write_str("a release key is not an Ed25519 public key"),
             Self::Download { url, message } => write!(f, "cannot download {url}: {message}"),

@@ -25,8 +25,9 @@
 //! [`Options::on_outputs`], never on every keystroke, and never while
 //! `folio.toml` or `folio.lock` has errors, as `folio build` refuses them.
 //! A hook whose write failed asks for the outputs again
-//! ([`Outputs::retry`]), and is handed them after each further quiet
-//! period until it stops asking or an edit makes a new revision.
+//! ([`Outputs::retry`]), and is handed them again after a quiet period
+//! that doubles with each attempt, up to 32 idle periods, until it stops
+//! asking or an edit makes a new revision.
 //!
 //! # Security
 //!
@@ -393,7 +394,8 @@ impl Outputs {
     /// as for a write that failed: a full disk, or a file another program
     /// holds open. An edit before then makes a new revision, whose outputs
     /// are handed over instead. The hook may ask each time it is handed
-    /// them, for as long as writing fails.
+    /// them, for as long as writing fails; the wait doubles with each
+    /// attempt, up to 32 idle periods.
     pub fn retry(&self) {
         self.retry.store(true, Ordering::Relaxed);
     }

@@ -718,8 +718,8 @@ fn outputs_are_written_once_the_project_is_quiet() {
 #[test]
 fn outputs_are_handed_over_again_while_writing_fails() {
     // A hook whose write failed asks for the outputs again (#601): they
-    // are handed over after each quiet period, for the same revision,
-    // until it stops asking.
+    // are handed over after a quiet period that doubles each time, for the
+    // same revision, until it stops asking.
     let dir = project("exam");
     let handed: Arc<Mutex<Vec<(u64, Instant)>>> = Arc::default();
     let sink = handed.clone();
@@ -756,10 +756,9 @@ fn outputs_are_handed_over_again_while_writing_fails() {
     let handed = handed.lock().unwrap();
     assert_eq!(handed.len(), 3);
     assert!(handed.iter().all(|(r, _)| *r == first.revision));
-    // Each after a further quiet period.
-    for pair in handed.windows(2) {
-        assert!(pair[1].1 - pair[0].1 >= idle, "{handed:?}");
-    }
+    // Each after a further quiet period, which doubles.
+    assert!(handed[1].1 - handed[0].1 >= idle, "{handed:?}");
+    assert!(handed[2].1 - handed[1].1 >= idle * 2, "{handed:?}");
 }
 
 #[test]
