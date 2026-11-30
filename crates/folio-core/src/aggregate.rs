@@ -16,7 +16,9 @@
 
 use std::collections::HashMap;
 
-use folio_component::{InstanceTree, Name, Value};
+use folio_component::{Instance, InstanceTree, Name, Value};
+
+use crate::eval::{self, Element};
 
 use crate::db::{Build, Db, Project, component_host};
 use crate::lint::view;
@@ -62,4 +64,88 @@ pub fn run_aggregate(
         .components()
         .find(|c| c.manifest.namespace() == namespace)?;
     component.aggregate(name.as_str(), &view)
+}
+
+/// The computed fields among `reads` of an element of a component in use
+/// (SPEC §3.2, D-477-1), with the values the component gives them: what
+/// templates read with `field(..)` beside the fields the element was
+/// written with. Only those asked for are computed.
+/// Each is computed from the element's view as the variant's document has
+/// it, before Select leaves anything out, holding only the fields its
+/// declaration reads. A value of another type than the declaration's is
+/// left unset.
+pub fn computed_fields(
+    db: &dyn Db,
+    project: Project,
+    element: &Element,
+    reads: &[Name],
+) -> Vec<(Name, eval::Value)> {
+    let Some(namespace) = &element.name.namespace else {
+        return Vec::new();
+    };
+    let Some(host) = component_host(db, project).as_ref() else {
+        return Vec::new();
+    };
+    let Some(component) = host
+        .components()
+        .find(|c| c.manifest.namespace() == *namespace)
+    else {
+        return Vec::new();
+    };
+    component
+        .declarations
+        .computed_fields
+        .iter()
+        .filter(|decl| decl.element == element.name.name && reads.contains(&decl.name))
+        .filter_map(|decl| {
+            let reads = |field: &str| decl.reads.iter().any(|f| f.as_str() == field);
+            let view = view(component, element, &reads, &mut HashMap::new());
+            let instance = view.roots.into_iter().next()?;
+            let value = run_computed(
+                db,
+                project,
+                namespace.clone(),
+                decl.element.clone(),
+                decl.name.clone(),
+                instance,
+            );
+            // A value of another type than the declaration's is left
+            // unset, as a field that cannot hold it would be.
+            let value = value.as_ref().filter(|v| decl.ty.accepts(v))?;
+            Some((decl.name.clone(), script_value(value)?))
+        })
+        .collect()
+}
+
+/// Runs a component's computation of a field for one instance: a query
+/// of its own, keyed by the instance's view, so an edit that leaves the
+/// instance and the fields it reads as they were reuses the value.
+#[salsa::tracked(returns(ref))]
+pub fn run_computed(
+    db: &dyn Db,
+    project: Project,
+    namespace: Name,
+    element: Name,
+    field: Name,
+    instance: Instance,
+) -> Option<Value> {
+    let host = component_host(db, project).as_ref()?;
+    let component = host
+        .components()
+        .find(|c| c.manifest.namespace() == namespace)?;
+    component.compute(element.as_str(), field.as_str(), &instance)
+}
+
+/// A plain value as scripts and templates hold it; `None` for one they
+/// have no form for.
+fn script_value(value: &Value) -> Option<eval::Value> {
+    Some(match value {
+        Value::None => eval::Value::None,
+        Value::Auto => eval::Value::Auto,
+        Value::Bool(b) => eval::Value::Bool(*b),
+        Value::Int(i) => eval::Value::Int(*i),
+        Value::Number(n) => eval::Value::Float(*n),
+        Value::Str(s) => eval::Value::Str(s.clone()),
+        _ => return None,
+    })
 }

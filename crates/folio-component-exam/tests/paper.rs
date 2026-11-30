@@ -373,3 +373,56 @@ fn a_table_in_a_question_keeps_its_own_look() {
     let tables = grids.iter().filter(|g| look(g) == table).count();
     assert_eq!(tables, 3, "every table keeps the base sheet's look");
 }
+
+/// A question's trailer shows its total whether it gives `marks` or only
+/// its parts do: the computed field `total` (D-477-1). It counts what the
+/// document holds, so the paper and the mark scheme show the same total.
+#[test]
+fn the_trailer_shows_the_total_of_the_parts() {
+    let text = "#question[Answer both.\n\n  #part(marks: 2)[First.]\n\n  \
+                #part(marks: 3)[Second.]\n]\n";
+    let world = world(MANIFEST, STYLES, text);
+    for variant in ["exam", "markscheme"] {
+        let paragraphs = paragraphs(&world, variant);
+        assert!(
+            paragraphs
+                .iter()
+                .any(|p| p == "(Total for Question 1: 5 marks)"),
+            "{variant}: {paragraphs:?}"
+        );
+    }
+}
+
+/// The question's trailer is in the words of the paper's language
+/// (`word`, D-479-1): Polish writes *pkt* for any number of marks.
+#[test]
+fn the_trailer_is_in_the_papers_language() {
+    let text = "#question(marks: 1)[One.]\n\n#question(marks: 4)[Two.]\n\n\
+                #question(marks: 5)[Three.]\n";
+    let en = world(MANIFEST, "", text);
+    let paragraphs_en = paragraphs(&en, "exam");
+    assert!(
+        paragraphs_en
+            .iter()
+            .any(|p| p == "(Total for Question 1: 1 mark)"),
+        "{paragraphs_en:?}"
+    );
+    assert!(
+        paragraphs_en
+            .iter()
+            .any(|p| p == "(Total for Question 2: 4 marks)"),
+        "{paragraphs_en:?}"
+    );
+    let pl = world(&MANIFEST.replace("en-GB", "pl"), "", text);
+    let paragraphs_pl = paragraphs(&pl, "exam");
+    for expected in [
+        "(Razem za zad. 1: 1 pkt)",
+        "(Razem za zad. 2: 4 pkt)",
+        "(Razem za zad. 3: 5 pkt)",
+    ] {
+        assert!(
+            paragraphs_pl.iter().any(|p| p == expected),
+            "{expected}: {paragraphs_pl:?}"
+        );
+    }
+}

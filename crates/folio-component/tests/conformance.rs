@@ -5,10 +5,10 @@
 
 use ecow::EcoVec;
 use folio_component::{
-    AggregateDecl, BODY, Body, Component, ComponentManifest, ComponentName, ContentKind,
-    Declarations, ElementKind, ElementSchema, FieldDecl, FieldType, Instance, InstanceTree,
-    LintDiagnostic, LintReads, Location, Name, Part, QualifiedName, Registry, Severity, SourceRef,
-    Target, Value,
+    AggregateDecl, BODY, Body, Component, ComponentManifest, ComponentName, ComputedFieldDecl,
+    ContentKind, Declarations, ElementKind, ElementSchema, FieldDecl, FieldType, Instance,
+    InstanceTree, LintDiagnostic, LintReads, Location, Name, Part, QualifiedName, Registry,
+    Severity, SourceRef, Target, Value,
 };
 
 fn name(text: &str) -> Name {
@@ -294,6 +294,116 @@ fn aggregate_declarations_are_checked() {
     let mut ids = totals([AggregateDecl::new(name("total-marks")).reading([name("id")])]);
     ids.lint_reads = LintReads::Fields(EcoVec::from([name("class")]));
     Registry::new().register(ids).unwrap();
+}
+
+/// The exam component with computed fields (SPEC §3.2, D-477-1).
+struct Computed(EcoVec<ComputedFieldDecl>);
+
+impl Component for Computed {
+    fn manifest(&self) -> ComponentManifest {
+        Marks.manifest()
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut declarations = Marks.declarations();
+        declarations.computed_fields = self.0.clone();
+        declarations
+    }
+
+    fn compute(&self, element: &str, field: &str, instance: &Instance) -> Option<Value> {
+        let marks = |i: &Instance| match i.field("marks") {
+            Some(Value::Int(m)) => *m,
+            _ => 0,
+        };
+        (element == "question" && field == "total")
+            .then(|| Value::Int(instance.children().map(marks).sum()))
+    }
+}
+
+/// A computed field is of one of the component's elements, has a name its
+/// element does not declare, is declared once, and reads fields its
+/// elements have; the core calls `compute` with the instance's view.
+#[test]
+fn computed_fields_are_checked_and_computed() {
+    let errors = |decls: Vec<ComputedFieldDecl>| {
+        let mut registry = Registry::new();
+        registry
+            .register(Computed(decls.into_iter().collect()))
+            .unwrap_err()
+            .into_iter()
+            .map(|e| e.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    let total = || {
+        ComputedFieldDecl::new(name("question"), name("total"), FieldType::Int)
+            .reading([name("marks")])
+    };
+    assert_eq!(
+        errors(vec![total(), total()]),
+        ["computed field `total` of `question` is declared twice"]
+    );
+    assert_eq!(
+        errors(vec![ComputedFieldDecl::new(
+            name("figure"),
+            name("total"),
+            FieldType::Int
+        )]),
+        ["computed field `total` is of `figure`, which is not one of the component's elements"]
+    );
+    assert_eq!(
+        errors(vec![ComputedFieldDecl::new(
+            name("question"),
+            name("marks"),
+            FieldType::Int
+        )]),
+        ["computed field `marks` of `question` has the name of a field the element declares"]
+    );
+    assert_eq!(
+        errors(vec![total().reading([name("score")])]),
+        [
+            "computed field `total` of `question` reads `score`, which no element of the component has"
+        ]
+    );
+
+    assert_eq!(
+        errors(vec![total().reading([name("marks"), name("marks")])]),
+        ["computed field `total` of `question` reads `marks` twice"]
+    );
+    assert_eq!(
+        errors(vec![ComputedFieldDecl::new(
+            name("question"),
+            name("total"),
+            FieldType::Content
+        )]),
+        [
+            "computed field `total` of `question` has the type content, which a component cannot compute"
+        ]
+    );
+
+    let mut registry = Registry::new();
+    registry
+        .register(Computed(EcoVec::from([total()])))
+        .unwrap();
+    let registered = registry.components().next().unwrap();
+    assert!(registered.computed_field("question", "total").is_some());
+    let question = instance(
+        "question",
+        1,
+        0,
+        vec![
+            instance("part", 2, 3, vec![]),
+            instance("part", 3, 2, vec![]),
+        ],
+    );
+    assert_eq!(
+        registered.compute("question", "total", &question),
+        Some(Value::Int(5))
+    );
+    // A component without computed fields computes none.
+    let mut plain = Registry::new();
+    plain.register(Marks).unwrap();
+    let marks = plain.components().next().unwrap();
+    assert_eq!(marks.compute("question", "total", &question), None);
 }
 
 /// A component builds the layout types of the interface with constructors

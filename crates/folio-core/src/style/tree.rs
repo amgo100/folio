@@ -254,6 +254,34 @@ fn match_node<'db>(db: &'db dyn Db, key: MatchKey<'db>) -> EcoVec<u32> {
 /// built.
 #[salsa::tracked(returns(ref))]
 pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
+    style_build(db, build, false).map(|(styled, _)| styled)
+}
+
+/// The column each block of a grid starts in, counted from 1, by its
+/// location, in the order the blocks are placed, as the style stage places
+/// them for `:nth-col(n)` (SPEC §5.1, §7.4): for `folio query`, whose
+/// selectors may test columns that no rule of the build's stylesheets
+/// does (#644). The build is styled again with every grid's blocks placed,
+/// so that builds whose rules test no columns do not place them. Empty
+/// when the document could not be built.
+#[salsa::tracked(returns(ref))]
+pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
+    if styles(db, build).is_none() {
+        return EcoVec::new();
+    }
+    style_build(db, build, true)
+        .map(|(_, columns)| columns)
+        .unwrap_or_default()
+}
+
+/// Styles a build's document ([`styles`]), placing the blocks of every
+/// grid in columns when `columns`, as well as where a rule tests them,
+/// with the columns of the blocks placed ([`cell_columns`]).
+fn style_build(
+    db: &dyn Db,
+    build: Build<'_>,
+    columns: bool,
+) -> Option<(Styled, EcoVec<(Location, u32)>)> {
     let project = build.project(db);
     // The rules first, so that their errors are reported even when the
     // document cannot be built.
@@ -293,6 +321,8 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         trailers: HashMap::new(),
         unknown_templates: HashSet::new(),
         cell_columns: HashMap::new(),
+        columns_in_order: Vec::new(),
+        place_all: columns,
         probe_hidden: HashSet::new(),
         ranks: Default::default(),
         dropped: false,
@@ -364,14 +394,20 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
             }
         }
     }
-    Some(Styled {
+    let styled = Styled {
         properties: cascade.properties.clone(),
         page,
         masters,
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
-    })
+    };
+    let columns = walker
+        .columns_in_order
+        .iter()
+        .map(|location| (*location, walker.cell_columns[location]))
+        .collect();
+    Some((styled, columns))
 }
 
 /// A child of a node: an element of its body, or a part.
@@ -516,6 +552,12 @@ struct Walker<'a> {
     /// The column each block of a grid starts in, counted from 1, by its
     /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
     cell_columns: HashMap<Location, u32>,
+    /// The blocks of [`Self::cell_columns`], in the order they were first
+    /// placed ([`cell_columns`]).
+    columns_in_order: Vec<Location>,
+    /// Whether every grid's blocks are placed in columns, whether or not a
+    /// rule tests them ([`cell_columns`]).
+    place_all: bool,
     /// The blocks of grids that the probe of `place_cells` hides, by
     /// location: they take no column, and they are matched as the probe
     /// matched them, with no columns for their previous siblings either,
@@ -669,7 +711,7 @@ impl<'a> Walker<'a> {
         });
         if let Child::Element(element) = child
             && is_grid(element)
-            && (self.cascade.needs.any_column() || self.scoped_needs.any_column())
+            && (self.place_all || self.cascade.needs.any_column() || self.scoped_needs.any_column())
         {
             self.place_cells(&grandchildren, inherited, child_context);
         }
@@ -795,6 +837,12 @@ impl<'a> Walker<'a> {
             element,
             hidden: removed,
             spaces,
+            computed: crate::aggregate::computed_fields(
+                self.db,
+                self.build.project(self.db),
+                element,
+                chosen.reads(),
+            ),
         };
         // The element as its parts see it.
         let view = self.view(siblings, i, Role::Context, &cascade.needs);
@@ -879,6 +927,12 @@ impl<'a> Walker<'a> {
             element,
             hidden: removed,
             spaces,
+            computed: crate::aggregate::computed_fields(
+                self.db,
+                self.build.project(self.db),
+                element,
+                compiled.reads(),
+            ),
         };
         let view = self.view(siblings, i, Role::Context, &cascade.needs);
         let cx = Some(ContextKey::new(self.db, view, context));
@@ -1134,7 +1188,9 @@ impl<'a> Walker<'a> {
         let (places, _) = place(&specs, count);
         for (element, place) in cells.iter().zip(places) {
             let column = u32::try_from(place.column + 1).unwrap_or(u32::MAX);
-            self.cell_columns.insert(element.location, column);
+            if self.cell_columns.insert(element.location, column).is_none() {
+                self.columns_in_order.push(element.location);
+            }
         }
     }
 
@@ -1616,6 +1672,28 @@ impl<'a> Restyle for Walker<'a> {
                 let component = host.element(element).ok()?.component;
                 crate::locale::component_word(component, &lang, key.as_str())?
             }
+        };
+        Some(word.text.into())
+    }
+
+    fn word(
+        &mut self,
+        element: &QualifiedName,
+        key: &Name,
+        style: &ComputedStyle,
+    ) -> Option<EcoString> {
+        let lang = self.language(style);
+        let project = self.build.project(self.db);
+        // The word of the element's component in the language, else the
+        // core's (SPEC §4.5, D-479-1).
+        let word = match &element.namespace {
+            Some(_) => {
+                let host = crate::db::component_host(self.db, project).as_ref()?;
+                let component = host.element(element).ok()?.component;
+                crate::locale::component_word(component, &lang, key.as_str())
+                    .or_else(|| crate::locale::word(&lang, key.as_str()))?
+            }
+            None => crate::locale::word(&lang, key.as_str())?,
         };
         Some(word.text.into())
     }

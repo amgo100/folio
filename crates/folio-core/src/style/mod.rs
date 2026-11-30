@@ -65,6 +65,8 @@ pub use self::template::{
 };
 pub(crate) use self::tree::master_view;
 pub(crate) use self::tree::{Child, content_elements, styled_children};
-pub use self::tree::{MasterStyle, NOTE_PART, Styled, StyledNode, VECTOR_PART, styles};
+pub use self::tree::{
+    MasterStyle, NOTE_PART, Styled, StyledNode, VECTOR_PART, cell_columns, styles,
+};
 pub(crate) use self::value::number;
 pub use self::value::{Declared, coerce, compute};

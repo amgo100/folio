@@ -64,6 +64,20 @@ fn finds_questions_with_their_marks_and_numbers() {
         marks,
         [None, Some(serde_json::json!(4)), Some(serde_json::json!(1))]
     );
+    // The exam computes each question's total (D-477-1): its own marks,
+    // or else its parts'.
+    let totals: Vec<_> = questions
+        .iter()
+        .map(|q| q.fields.get("total").cloned())
+        .collect();
+    assert_eq!(
+        totals,
+        [
+            Some(serde_json::json!(5)),
+            Some(serde_json::json!(4)),
+            Some(serde_json::json!(1))
+        ]
+    );
     // Qualified, and as a list.
     assert_eq!(run(&world, "exam", "exam.question").len(), 3);
     assert_eq!(run(&world, "exam", "question, heading").len(), 5);
@@ -133,31 +147,19 @@ fn finds_what_the_variant_shows() {
     );
 }
 
-/// `:nth-col(n)` needs the columns the style stage computes from a grid's
-/// `column-tracks`, which a query does not have: it is refused with a
-/// reason and a selector that does work, not as if there were no tables.
+/// `:nth-col(n)` matches the cells a stylesheet rule `cell:nth-col(n)`
+/// styles: the column each cell starts in, as the style stage places it
+/// from the grid's `column-tracks` and the cells' spans (#644).
 #[test]
-fn refuses_columns_with_a_hint() {
-    let error = Query::check("cell:nth-col(2)").unwrap_err();
-    assert!(error.message.contains("`:nth-col(n)`"), "{}", error.message);
-    assert!(!error.message.contains("no tables"), "{}", error.message);
-    assert!(
-        error
-            .hint
-            .as_deref()
-            .is_some_and(|h| h.contains("grid > cell")),
-        "{:?}",
-        error.hint
-    );
-
-    // The selector the hint gives finds the grid's second cell.
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en\"\n";
-    let mut world = World::new(manifest).unwrap();
+fn columns_are_the_style_stages() {
+    let mut world =
+        World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")
+            .unwrap();
     world
         .set_source(
             "main.fol",
-            "#grid(column-tracks: 2)[\n  #cell[Alpha] #cell[Beta]\n  #cell[Gamma] #cell[Delta]\n]\n",
+            "#grid(column-tracks: (1fr, 1fr, 1fr))[\n  #cell[a] #cell[b] #cell[c]\n  \
+             #cell(colspan: 2)[d] #cell[e]\n  #cell[f] #cell[g] #cell[h]\n]\n",
         )
         .unwrap();
     let build = BuildKey {
@@ -165,14 +167,66 @@ fn refuses_columns_with_a_hint() {
         version: None,
         target: Target::Pdf,
     };
-    let query = Query::new(&world, "grid > cell:nth(2)").unwrap();
+    for (selector, expected) in [
+        ("cell:nth-col(1)", vec!["a", "d", "f"]),
+        ("cell:nth-col(2)", vec!["b", "g"]),
+        ("cell:nth-col(3)", vec!["c", "e", "h"]),
+        ("cell:nth-col(4)", vec![]),
+    ] {
+        let query = Query::new(&world, selector).unwrap();
+        let queried = query::run(&world, &build, &query).unwrap();
+        assert!(!queried.has_errors(), "{:?}", queried.diagnostics);
+        let texts: Vec<String> = queried
+            .matches
+            .unwrap()
+            .iter()
+            .map(|m| m.text.clone())
+            .collect();
+        assert_eq!(texts, expected, "{selector}");
+    }
+    assert!(Query::check("cell:nth-col(0)").is_err());
+
+    // Where the stylesheet tests columns too, and hides a cell, the query
+    // finds the cells the rule styles: the hidden cell takes no column, so
+    // the cells after it move one column back.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "cell.gone { display: none; }\ncell:nth-col(2) { color: #d62728; }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#grid(column-tracks: (1fr, 1fr))[\n  #cell(class: \"gone\")[a] #cell[b] #cell[c] #cell[d]\n]\n",
+        )
+        .unwrap();
+    let styled = folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+    let red: Vec<String> = styled
+        .nodes()
+        .into_iter()
+        .filter(
+            |n| matches!(&n.name, folio::style::NodeName::Element(q) if q.to_string() == "cell"),
+        )
+        .filter(|n| {
+            styled.value(n, "color")
+                == Some(&folio_component::Value::Color(folio_component::Color::rgb(
+                    0xd6, 0x27, 0x28,
+                )))
+        })
+        .map(|n| format!("{:?}", n.location))
+        .collect();
+    let query = Query::new(&world, "cell:nth-col(2)").unwrap();
     let queried = query::run(&world, &build, &query).unwrap();
-    assert!(!queried.has_errors(), "{:?}", queried.diagnostics);
-    let texts: Vec<_> = queried
+    let texts: Vec<String> = queried
         .matches
         .unwrap()
-        .into_iter()
-        .map(|m| m.text)
+        .iter()
+        .map(|m| m.text.clone())
         .collect();
-    assert_eq!(texts, ["Beta"]);
+    assert_eq!(texts, ["c"]);
+    assert_eq!(red.len(), 1, "{red:?}");
 }

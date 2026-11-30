@@ -4,6 +4,7 @@
 use ecow::EcoVec;
 
 use crate::names::Name;
+use crate::value::FieldType;
 
 /// An aggregate a component declares: its name and what it reads.
 ///
@@ -35,6 +36,50 @@ impl AggregateDecl {
     }
 
     /// The aggregate, reading these fields.
+    pub fn reading(mut self, fields: impl IntoIterator<Item = Name>) -> Self {
+        self.reads = fields.into_iter().collect();
+        self
+    }
+}
+
+/// A field of one of a component's elements that the component computes
+/// from the instance and what it holds (SPEC §3.2, D-477-1), such as a
+/// question's total marks from its parts'. Templates read it with
+/// `field(..)` as they read a written field, and queries list it.
+///
+/// The core calls [`crate::Component::compute`] with the element, the
+/// field and the instance's view: the instance with its parts, holding
+/// only the fields the declaration reads. The view is made from the
+/// variant's document as written, before Select leaves anything out, so
+/// content a stylesheet hides in a variant still counts. A value of
+/// another type than [`ComputedFieldDecl::ty`] leaves the field unset.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct ComputedFieldDecl {
+    /// The element, one of the component's: `question`.
+    pub element: Name,
+    /// The field's name, which the element must not declare: `total`.
+    pub name: Name,
+    /// The type of the values it computes.
+    pub ty: FieldType,
+    /// The fields of the component's elements it reads; the view it
+    /// receives holds no others.
+    pub reads: EcoVec<Name>,
+}
+
+impl ComputedFieldDecl {
+    /// A computed field of `element` that reads no fields; set
+    /// [`ComputedFieldDecl::reads`] for those it does.
+    pub fn new(element: Name, name: Name, ty: FieldType) -> Self {
+        Self {
+            element,
+            name,
+            ty,
+            reads: EcoVec::new(),
+        }
+    }
+
+    /// The computed field, reading these fields.
     pub fn reading(mut self, fields: impl IntoIterator<Item = Name>) -> Self {
         self.reads = fields.into_iter().collect();
         self

@@ -3,7 +3,7 @@
 //! limits of SPEC §14.1 and the exit checks of SPEC §15.
 //!
 //! ```text
-//! folio-wall [--iterations N] [--keystrokes N] [--check]
+//! folio-wall [--iterations N] [--keystrokes N] [--check] [--only SCENARIO]...
 //! ```
 //!
 //! It reports three tables:
@@ -39,6 +39,14 @@
 //! reported only. Timings mean something only on the reference machine of
 //! SPEC §14.1 and in an optimised build: `scripts/bench.sh --wall` runs
 //! this with `--release --check`.
+//!
+//! `--only SCENARIO`, which may be given more than once, runs only the
+//! scenarios named and reports them alone, without the reference document,
+//! the ratios, the stages or typing. Among them are `paper-preview`,
+//! `paper-check` and `paper-sibling`, which time a one-word edit to the
+//! generated exam paper, in a numbering group with its mark scheme, to
+//! the preview's pages, to the check that pairs its instances, and to the
+//! mark scheme's document that the pairing reads.
 
 #![forbid(unsafe_code)]
 
@@ -675,6 +683,80 @@ fn check_after_edit(prepared: Prepared) -> usize {
     checked.diagnostics.len()
 }
 
+/// The variant of the generated paper that the paper's edit scenarios
+/// build, as `folio watch` previews it.
+const PAPER_PREVIEWED: &str = refdoc::PAPER_VARIANTS[0];
+
+/// The generated paper (a numbering group of two variants), checked once
+/// as `folio watch` checks its previewed variant, with a one-word edit to
+/// make (#401).
+fn paper_word_edit() -> Prepared {
+    let project = refdoc::generate_paper(refdoc::PAPER_QUESTIONS);
+    let world = project.world(BuildMode::Build);
+    let variant = Name::new(PAPER_PREVIEWED).expect("a name");
+    folio::check(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+    // The paper's questions start no paragraph with "The", which
+    // `Edit::word` looks for: the first " the " after the middle of its
+    // text becomes " this ".
+    let text = &project.sources["main.fol"];
+    let middle = text.ceil_char_boundary(text.len() / 2);
+    let start = text[middle..]
+        .find(" the ")
+        .map(|i| middle + i + 1)
+        .expect("a \"the\" after the middle of the paper");
+    let edit = Edit {
+        path: "main.fol".into(),
+        range: start..start + "the".len(),
+        with: "this",
+    };
+    Prepared::Compiled(world, edit)
+}
+
+/// Edits the paper and lays out its previewed variant's pages, which do
+/// not pair the variants of its group.
+fn paper_preview_after_edit(prepared: Prepared) -> usize {
+    let Prepared::Compiled(mut world, edit) = prepared else {
+        unreachable!("set up as a compiled world")
+    };
+    apply(&edit, &mut world);
+    let variant = Name::new(PAPER_PREVIEWED).expect("a name");
+    let pages = folio::pages(&world, Target::Pdf, Some(&variant))
+        .expect("not cancelled")
+        .expect("the build is laid out")
+        .pages
+        .len();
+    defer_drop(Box::new(world));
+    pages
+}
+
+/// Edits the paper and checks its previewed variant, as `folio watch`
+/// does after its pages: every stage before Emit, the PDF writer's check
+/// and the pairing of the group's variants, which reads the other
+/// variant's document (`variants::check_pairing`).
+fn paper_check_after_edit(prepared: Prepared) -> usize {
+    let Prepared::Compiled(mut world, edit) = prepared else {
+        unreachable!("set up as a compiled world")
+    };
+    apply(&edit, &mut world);
+    let variant = Name::new(PAPER_PREVIEWED).expect("a name");
+    let checked = folio::check(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+    defer_drop(Box::new(world));
+    checked.diagnostics.len()
+}
+
+/// Edits the paper and makes the document of the variant the preview
+/// does not show: what pairing adds to the check of the previewed one.
+fn paper_sibling_after_edit(prepared: Prepared) -> usize {
+    let Prepared::Compiled(mut world, edit) = prepared else {
+        unreachable!("set up as a compiled world")
+    };
+    apply(&edit, &mut world);
+    let sibling = Name::new(refdoc::PAPER_VARIANTS[1]).expect("a name");
+    let document = folio::document(&world, Some(&sibling)).expect("not cancelled");
+    defer_drop(Box::new(world));
+    usize::from(document.is_some())
+}
+
 /// The variant that [`compile_one_variant`] compiles: the teacher's, which
 /// shows everything and shares its styles with the exam.
 const ONE_VARIANT: &str = refdoc::VARIANTS[2];
@@ -858,6 +940,27 @@ fn scenarios() -> Vec<Scenario> {
             run: compile_paper,
         },
         Scenario {
+            name: "paper-preview",
+            what: "the paper (two variants in a group), a one-word edit, to the exam's pages",
+            bounds: None,
+            setup: paper_word_edit,
+            run: paper_preview_after_edit,
+        },
+        Scenario {
+            name: "paper-check",
+            what: "the paper, a one-word edit, the exam checked with its group paired",
+            bounds: None,
+            setup: paper_word_edit,
+            run: paper_check_after_edit,
+        },
+        Scenario {
+            name: "paper-sibling",
+            what: "the paper, a one-word edit, the mark scheme's document, which pairing reads",
+            bounds: None,
+            setup: paper_word_edit,
+            run: paper_sibling_after_edit,
+        },
+        Scenario {
             name: "variants-one",
             what: "100 pages and answers, the teacher variant of three, in a fresh world",
             bounds: None,
@@ -973,10 +1076,28 @@ fn status(p95: Duration, bounds: Bounds) -> &'static str {
     }
 }
 
+/// Prints the reference document's page count and the threads the
+/// scenarios run on.
+fn print_reference() {
+    let reference = refdoc::generate(&Spec::REFERENCE);
+    let world = reference.world(BuildMode::Build);
+    println!(
+        "reference document: {} pages (meant for {}), {} threads",
+        // Tolerant here, so that the M0 exit check still runs when the
+        // reference document cannot be laid out.
+        folio::pages(&world, Target::Pdf, None)
+            .expect("not cancelled")
+            .map_or(0, |pages| pages.pages.len()),
+        Spec::REFERENCE.pages,
+        std::thread::available_parallelism().map_or(1, |n| n.get())
+    );
+}
+
 fn main() -> ExitCode {
     let mut iterations = 20;
     let mut keystrokes = 40;
     let mut check = false;
+    let mut only: Vec<String> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let count = match arg.as_str() {
@@ -984,10 +1105,22 @@ fn main() -> ExitCode {
                 check = true;
                 continue;
             }
+            "--only" => {
+                match args.next() {
+                    Some(name) => only.push(name),
+                    None => {
+                        eprintln!("--only needs a scenario's name");
+                        return ExitCode::from(2);
+                    }
+                }
+                continue;
+            }
             "--iterations" => &mut iterations,
             "--keystrokes" => &mut keystrokes,
             _ => {
-                eprintln!("usage: folio-wall [--iterations N] [--keystrokes N] [--check]");
+                eprintln!(
+                    "usage: folio-wall [--iterations N] [--keystrokes N] [--check] [--only SCENARIO]..."
+                );
                 return ExitCode::from(2);
             }
         };
@@ -1002,18 +1135,17 @@ fn main() -> ExitCode {
     if cfg!(debug_assertions) {
         eprintln!("warning: an unoptimised build; run with `cargo run --release`");
     }
-    let reference = refdoc::generate(&Spec::REFERENCE);
-    let world = reference.world(BuildMode::Build);
-    println!(
-        "reference document: {} pages (meant for {}), {} threads",
-        // Tolerant here, so that the M0 exit check still runs when the
-        // reference document cannot be laid out.
-        folio::pages(&world, Target::Pdf, None)
-            .expect("not cancelled")
-            .map_or(0, |pages| pages.pages.len()),
-        Spec::REFERENCE.pages,
-        std::thread::available_parallelism().map_or(1, |n| n.get())
-    );
+    let known: Vec<&str> = scenarios().iter().map(|s| s.name).collect();
+    if let Some(name) = only.iter().find(|name| !known.contains(&name.as_str())) {
+        eprintln!(
+            "no scenario `{name}`; the scenarios are {}",
+            known.join(", ")
+        );
+        return ExitCode::from(2);
+    }
+    if only.is_empty() {
+        print_reference();
+    }
 
     println!(
         "\n{:<16} {:>10} {:>10} {:>10} {:>10}  status",
@@ -1021,8 +1153,12 @@ fn main() -> ExitCode {
     );
     let mut failed = false;
     let mut p95s = Vec::new();
-    let painted = playwright();
+    let painted =
+        (only.is_empty() || only.iter().any(|name| name == "watch-paint")) && playwright();
     for scenario in scenarios() {
+        if !only.is_empty() && !only.iter().any(|name| name == scenario.name) {
+            continue;
+        }
         if scenario.name == "watch-paint" && !painted {
             println!(
                 "{:<16} not run: needs Node.js with Playwright and its Chromium",
@@ -1064,6 +1200,14 @@ fn main() -> ExitCode {
             ms(p95),
             scenario.what,
         );
+    }
+    // With `--only`, the scenarios chosen are the whole report.
+    if !only.is_empty() {
+        return if check && failed {
+            ExitCode::FAILURE
+        } else {
+            ExitCode::SUCCESS
+        };
     }
     let p95_of = |name| {
         p95s.iter()

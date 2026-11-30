@@ -1203,3 +1203,65 @@ fn slots_in_hidden_template_nodes_are_not_placed() {
     assert!(shown.iter().any(|t| t == "Shown words"), "{shown:?}");
     assert!(!shown.iter().any(|t| t == "Hidden words"), "{shown:?}");
 }
+
+/// `word(key)` shows a word in the language of the element's text: the
+/// core's for a built-in or project element; a key no one gives is an
+/// error (SPEC §5.3, D-479-1).
+#[test]
+fn word_shows_a_word_in_the_language_of_the_text() {
+    let shown = |lang: &str| {
+        let style = format!(
+            "{TEMPLATES}\n\
+             render example as words {{ body: word(continued) slot(statement); }}\n\
+             example {{ template: words; lang: \"{lang}\"; }}\n"
+        );
+        let content = format!("{CONTENT}\n#example[#statement[A] #solution[B]]\n");
+        let world = world(&style, &content);
+        text(&world)
+            .paragraphs
+            .iter()
+            .map(|p| p.shaped.text().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        shown("en").iter().any(|p| p == "(cont.)"),
+        "{:?}",
+        shown("en")
+    );
+    assert!(
+        shown("pl").iter().any(|p| p == "(cd.)"),
+        "{:?}",
+        shown("pl")
+    );
+
+    let style = format!(
+        "{TEMPLATES}\nrender example as words {{ body: word(nonsense); }}\n\
+         example {{ template: words; }}\n"
+    );
+    let content = format!("{CONTENT}\n#example[#statement[A] #solution[B]]\n");
+    let world = world(&style, &content);
+    let diagnostics = folio::compile(&world, Target::Pdf, exam().as_ref())
+        .unwrap()
+        .diagnostics;
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("no word `nonsense`")),
+        "{diagnostics:?}"
+    );
+    // A word another component gives is not the element's.
+    let style = format!(
+        "{TEMPLATES}\nrender example as words {{ body: word(total-for); }}\n\
+         example {{ template: words; }}\n"
+    );
+    let other = crate::world(&style, &content);
+    let diagnostics = folio::compile(&other, Target::Pdf, exam().as_ref())
+        .unwrap()
+        .diagnostics;
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("no word `total-for`")),
+        "{diagnostics:?}"
+    );
+}
