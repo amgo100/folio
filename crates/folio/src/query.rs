@@ -44,6 +44,9 @@ pub struct Query {
     selectors: Vec<Selector>,
     /// How many previous siblings a selector looks back through (`+`).
     prev: usize,
+    /// Whether a selector tests a cell's column (`:nth-col(n)`): only then
+    /// are the build's grids placed for it (#644).
+    columns: bool,
 }
 
 /// Why a query's text is not a query: an error in the command line, not
@@ -159,6 +162,11 @@ impl Query {
         }
         Ok(Self {
             text: text.trim().into(),
+            columns: selectors.iter().any(|s| {
+                s.steps
+                    .iter()
+                    .any(|(_, c)| c.pseudos.iter().any(|p| matches!(p, Pseudo::NthCol(_))))
+            }),
             selectors,
             prev,
         })
@@ -477,10 +485,14 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             collect_shown(Child::Element(shown_root), &mut shown);
             // The columns the style stage placed the build's grid blocks
             // in, which `:nth-col(n)` tests.
-            let columns = folio_core::style::cell_columns(db, key)
-                .iter()
-                .copied()
-                .collect();
+            let columns = if query.columns {
+                folio_core::style::cell_columns(db, key)
+                    .iter()
+                    .copied()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
             let mut walk = Walk {
                 world,
                 query,

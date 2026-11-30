@@ -171,4 +171,48 @@ fn columns_are_the_style_stages() {
         assert_eq!(texts, expected, "{selector}");
     }
     assert!(Query::check("cell:nth-col(0)").is_err());
+
+    // Where the stylesheet tests columns too, and hides a cell, the query
+    // finds the cells the rule styles: the hidden cell takes no column, so
+    // the cells after it move one column back.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "cell.gone { display: none; }\ncell:nth-col(2) { color: #d62728; }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#grid(column-tracks: (1fr, 1fr))[\n  #cell(class: \"gone\")[a] #cell[b] #cell[c] #cell[d]\n]\n",
+        )
+        .unwrap();
+    let styled = folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+    let red: Vec<String> = styled
+        .nodes()
+        .into_iter()
+        .filter(
+            |n| matches!(&n.name, folio::style::NodeName::Element(q) if q.to_string() == "cell"),
+        )
+        .filter(|n| {
+            styled.value(n, "color")
+                == Some(&folio_component::Value::Color(folio_component::Color::rgb(
+                    0xd6, 0x27, 0x28,
+                )))
+        })
+        .map(|n| format!("{:?}", n.location))
+        .collect();
+    let query = Query::new(&world, "cell:nth-col(2)").unwrap();
+    let queried = query::run(&world, &build, &query).unwrap();
+    let texts: Vec<String> = queried
+        .matches
+        .unwrap()
+        .iter()
+        .map(|m| m.text.clone())
+        .collect();
+    assert_eq!(texts, ["c"]);
+    assert_eq!(red.len(), 1, "{red:?}");
 }

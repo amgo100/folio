@@ -57,10 +57,6 @@ pub struct Styled {
     /// scoped rule warned that it has no effect, which the text stage does
     /// not warn of again (SPEC §5.2).
     pub width_reported: BTreeSet<QualifiedName>,
-    /// The column each block of a grid starts in, counted from 1, by its
-    /// location, in document order: what `:nth-col(n)` tests (SPEC §5.1,
-    /// §7.4), and what `folio query` matches it against (#644).
-    pub cell_columns: EcoVec<(Location, u32)>,
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -258,33 +254,34 @@ fn match_node<'db>(db: &'db dyn Db, key: MatchKey<'db>) -> EcoVec<u32> {
 /// built.
 #[salsa::tracked(returns(ref))]
 pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
-    style_build(db, build, false)
+    style_build(db, build, false).map(|(styled, _)| styled)
 }
 
 /// The column each block of a grid starts in, counted from 1, by its
-/// location, in document order, as the style stage places it for
-/// `:nth-col(n)` (SPEC §5.1, §7.4): for `folio query`, whose selectors may
-/// test columns that no rule of the build's stylesheets does (#644). The
-/// build is styled again with every grid's blocks placed, so builds whose
-/// rules need no columns do not place them. Empty when the document could
-/// not be built.
+/// location, in the order the blocks are placed, as the style stage places
+/// them for `:nth-col(n)` (SPEC §5.1, §7.4): for `folio query`, whose
+/// selectors may test columns that no rule of the build's stylesheets
+/// does (#644). The build is styled again with every grid's blocks placed,
+/// so that builds whose rules test no columns do not place them. Empty
+/// when the document could not be built.
 #[salsa::tracked(returns(ref))]
 pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
-    let placed = match styles(db, build) {
-        Some(styled) if !styled.cell_columns.is_empty() => Some(styled),
-        _ => None,
-    };
-    match placed {
-        Some(styled) => styled.cell_columns.clone(),
-        None => style_build(db, build, true)
-            .map(|styled| styled.cell_columns)
-            .unwrap_or_default(),
+    if styles(db, build).is_none() {
+        return EcoVec::new();
     }
+    style_build(db, build, true)
+        .map(|(_, columns)| columns)
+        .unwrap_or_default()
 }
 
 /// Styles a build's document ([`styles`]), placing the blocks of every
-/// grid in columns when `columns`, as well as where a rule tests them.
-fn style_build(db: &dyn Db, build: Build<'_>, columns: bool) -> Option<Styled> {
+/// grid in columns when `columns`, as well as where a rule tests them,
+/// with the columns of the blocks placed ([`cell_columns`]).
+fn style_build(
+    db: &dyn Db,
+    build: Build<'_>,
+    columns: bool,
+) -> Option<(Styled, EcoVec<(Location, u32)>)> {
     let project = build.project(db);
     // The rules first, so that their errors are reported even when the
     // document cannot be built.
@@ -396,19 +393,20 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool) -> Option<Styled> {
             }
         }
     }
-    Some(Styled {
+    let styled = Styled {
         properties: cascade.properties.clone(),
         page,
         masters,
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
-        cell_columns: walker
-            .columns_in_order
-            .iter()
-            .map(|location| (*location, walker.cell_columns[location]))
-            .collect(),
-    })
+    };
+    let columns = walker
+        .columns_in_order
+        .iter()
+        .map(|location| (*location, walker.cell_columns[location]))
+        .collect();
+    Some((styled, columns))
 }
 
 /// A child of a node: an element of its body, or a part.
@@ -554,7 +552,7 @@ struct Walker<'a> {
     /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
     cell_columns: HashMap<Location, u32>,
     /// The blocks of [`Self::cell_columns`], in the order they were first
-    /// placed ([`Styled::cell_columns`]).
+    /// placed ([`cell_columns`]).
     columns_in_order: Vec<Location>,
     /// Whether every grid's blocks are placed in columns, whether or not a
     /// rule tests them ([`cell_columns`]).
