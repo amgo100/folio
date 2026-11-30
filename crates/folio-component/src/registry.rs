@@ -7,14 +7,14 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 
-use crate::aggregate::{AggregateDecl, LintReads};
+use crate::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 use crate::component::{
     Component, ComponentManifest, Declarations, INTERFACE_VERSION, SUPPORTED_INTERFACES,
 };
 use crate::container::LayoutContainer;
 use crate::element::{BODY, Body, ElementKind, ElementSchema, LocaleString, UNIVERSAL_FIELDS};
 use crate::furniture::{PageView, RESERVED_FURNITURE};
-use crate::instance::InstanceTree;
+use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
 use crate::names::{ComponentName, Name};
 use crate::property::PropertyDecl;
@@ -108,6 +108,7 @@ impl Registry {
         check_properties(&mut cx, &decls.properties);
         check_templates(&mut cx, &decls.templates, &decls.elements);
         check_aggregates(&mut cx, decls);
+        check_computed_fields(&mut cx, decls);
         check_containers(&mut cx, decls);
         check_furniture(&mut cx, decls);
         cx.errors
@@ -168,6 +169,21 @@ impl Registered {
     /// none.
     pub fn aggregate(&self, name: &str, view: &InstanceTree) -> Option<Value> {
         self.component.aggregate(name, view)
+    }
+
+    /// The value of a computed field of one of the component's elements
+    /// for one instance ([`Component::compute`]); `None` if it gives none.
+    pub fn compute(&self, element: &str, field: &str, instance: &Instance) -> Option<Value> {
+        self.component.compute(element, field, instance)
+    }
+
+    /// The declaration of a computed field of one of the component's
+    /// elements.
+    pub fn computed_field(&self, element: &str, field: &str) -> Option<&ComputedFieldDecl> {
+        self.declarations
+            .computed_fields
+            .iter()
+            .find(|d| d.element.as_str() == element && d.name.as_str() == field)
     }
 
     /// One of the component's layout containers, by the name it declares
@@ -594,6 +610,58 @@ fn template_id(template: &TemplateDecl) -> EcoString {
 /// component's elements, whose names share the namespace; each reading
 /// fields of the component's elements, each once. The fields lints read
 /// are checked the same way.
+/// Checks the computed fields: each is a field of one of the component's
+/// elements that the element does not declare itself, declared once, and
+/// reads fields its elements have.
+fn check_computed_fields(cx: &mut Checker, decls: &Declarations) {
+    let keys: Vec<(&Name, &Name)> = decls
+        .computed_fields
+        .iter()
+        .map(|d| (&d.element, &d.name))
+        .collect();
+    check_unique(cx, &keys, |(element, name)| {
+        eco_format!("computed field `{name}` of `{element}` is declared twice")
+    });
+    let fields = |field: &Name| {
+        UNIVERSAL_FIELDS.contains(&field.as_str())
+            || decls
+                .elements
+                .iter()
+                .any(|e| e.fields.iter().any(|f| f.name == *field))
+    };
+    for decl in &decls.computed_fields {
+        let Some(element) = decls.elements.iter().find(|e| e.name == decl.element) else {
+            cx.error(eco_format!(
+                "computed field `{}` is of `{}`, which is not one of the component's elements",
+                decl.name,
+                decl.element
+            ));
+            continue;
+        };
+        let declared = UNIVERSAL_FIELDS.contains(&decl.name.as_str())
+            || decl.name.as_str() == BODY
+            || element.fields.iter().any(|f| f.name == decl.name)
+            || element.slot(decl.name.as_str()).is_some();
+        if declared {
+            cx.error(eco_format!(
+                "computed field `{}` of `{}` has the name of a field the element declares",
+                decl.name,
+                decl.element
+            ));
+        }
+        for field in &decl.reads {
+            if !fields(field) {
+                cx.error(eco_format!(
+                    "computed field `{}` of `{}` reads `{field}`, which no element of the \
+                     component has",
+                    decl.name,
+                    decl.element
+                ));
+            }
+        }
+    }
+}
+
 fn check_aggregates(cx: &mut Checker, decls: &Declarations) {
     let names: Vec<&Name> = decls.aggregates.iter().map(|a| &a.name).collect();
     check_unique(cx, &names, |name| {

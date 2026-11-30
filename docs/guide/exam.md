@@ -181,10 +181,6 @@ question's own text, so a row holds the number, the answer and the marks.
 
 ## Known limits at present
 
-- A question that gives no `marks:` of its own, because only its parts
-  carry marks, shows no *(Total for Question N: M marks)* line, and its
-  row in the mark-scheme table shows no marks. The paper's total still
-  counts its parts. Give the question `marks:` as well to show its total.
 - The mark-scheme table has three columns: number, answer and marks. It
   cannot yet split the answer into separate columns for the answer, the
   marks awarded and guidance.
