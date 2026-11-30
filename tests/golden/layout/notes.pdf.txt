@@ -44,7 +44,7 @@ page 1 419.53 × 595.28, 18 line(s)
               box (0.00, 0.00) 313.07 × 17.81 main.fol:15:3 baselines 14.29..14.29
                 text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
                 text (5.65, 14.29) SourceSerif4-Regular 10.50 w 218.17 48 glyph(s) "at every point the two add up to the same total."
-page 2 419.53 × 595.28, 19 line(s)
+page 2 419.53 × 595.28, 16 line(s)
   box (45.35, 51.02) 328.82 × 493.23 main.fol:1:2 baselines 10.50..455.37
     box (0.00, 0.00) 328.82 × 458.89 main.fol:1:2 baselines 10.50..455.37
       box (0.00, 0.00) 328.82 × 250.54 main.fol:3:1 baselines 10.50..243.61

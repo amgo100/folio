@@ -45,6 +45,47 @@ pub trait LayoutContainer: Send + Sync {
         resume: Option<&ContainerState>,
         cx: &mut dyn LayoutCx,
     ) -> ContainerResult;
+
+    /// The float areas the container offers in the region of `regions`,
+    /// beside the top and foot of the page's body (SPEC §3.3, §7.5), such
+    /// as the top of each column of a column set. The default offers none.
+    /// The core places no float in them until containers place floats: a
+    /// float in a container's child flow stays in that flow.
+    fn float_areas(&self, flow: &ChildFlow, regions: &Regions) -> EcoVec<FloatArea> {
+        let _ = (flow, regions);
+        EcoVec::new()
+    }
+}
+
+/// A float area a layout container offers (SPEC §3.3, §7.5): a strip at
+/// the top or foot of its region, from `x` and `width` wide, from the left
+/// of the region.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct FloatArea {
+    /// Where the strip starts, from the left of the region.
+    pub x: Abs,
+    /// How wide it is.
+    pub width: Abs,
+    /// Whether it stands at the region's top or foot.
+    pub edge: FloatEdge,
+}
+
+impl FloatArea {
+    /// A strip `width` wide from `x`, at `edge` of the region.
+    pub fn new(x: Abs, width: Abs, edge: FloatEdge) -> Self {
+        Self { x, width, edge }
+    }
+}
+
+/// The edge of a region a [`FloatArea`] stands at.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub enum FloatEdge {
+    /// The top of the region.
+    Top,
+    /// The foot of the region.
+    Bottom,
 }
 
 /// A declaration of a layout container (SPEC §3.2): its name, and the

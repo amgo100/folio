@@ -280,6 +280,9 @@ pub struct TextBlock {
     /// `2.1`), without its numbering pattern; `None` for an element without
     /// a number and for parts. Its running mark carries it (SPEC §7.8).
     pub number: Option<EcoString>,
+    /// Whether it is the block of an element of kind `float` (SPEC §7.5),
+    /// which layout places by its `placement`; `false` for parts.
+    pub float: bool,
 }
 
 /// What a block is in a table (SPEC §7.4).
@@ -830,6 +833,7 @@ impl Collector<'_> {
         } else {
             None
         };
+        let float = part.is_none() && element.kind == ElementKind::Float;
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -839,6 +843,7 @@ impl Collector<'_> {
             part,
             children: EcoVec::new(),
             number,
+            float,
         });
     }
 
@@ -1029,6 +1034,7 @@ impl Collector<'_> {
                 children: EcoVec::new(),
                 table: None,
                 number: None,
+                float: false,
             });
             self.pieces(element, node, &header.items, &header.style);
             self.close();
@@ -1336,6 +1342,7 @@ impl Collector<'_> {
             children: EcoVec::new(),
             table,
             number: None,
+            float: false,
         });
         self.pieces(element, node, &block.children, &block.style);
         self.close();

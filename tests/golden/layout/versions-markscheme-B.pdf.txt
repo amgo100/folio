@@ -1,8 +1,8 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
-page 1 419.53 × 595.28, 16 line(s)
+page 1 419.53 × 595.28, 10 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 20.82..449.12
-    box (0.00, 0.00) 334.49 × 452.64 main.fol:1:2 baselines 20.82..449.12
+    box (0.00, 0.00) 334.49 × 456.05 main.fol:1:2 baselines 20.82..449.12
       box (0.00, 0.00) 334.49 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
         text (0.00, 20.82) SourceSerif4-Bold 16.80 w 50.75 6 glyph(s) "Forces"
       box (0.00, 46.66) 334.49 × 126.13 main.fol:29:3 baselines 16.88..119.20
@@ -38,19 +38,19 @@ page 1 419.53 × 595.28, 16 line(s)
             text (54.96, 14.29) SourceSerif4-Regular 10.50 w 224.56 51 glyph(s) "The deceleration is 4.0 m/s², so the force is 20 N."
           box (0.00, 26.47) 334.49 × 21.22 main.fol:35:4 baselines 14.29..14.29
             text (100.45, 14.29) SourceSerif4-Regular 10.50 w 133.58 29 glyph(s) "Figure\u{a0}4: Answer to Friction."
-      box (0.00, 330.02) 334.49 × 122.62 main.fol:29:3 baselines 16.88..119.10
+      box (0.00, 330.02) 334.49 × 126.03 main.fol:29:3 baselines 16.88..119.10
         box (0.00, 0.00) 334.49 × 24.65 main.fol:29:3 baselines 16.88..16.88 keep penalty 10000
           text (0.00, 16.88) SourceSerif4-Bold 13.00 w 59.71 10 glyph(s) "3.\u{a0}Springs"
         box (0.00, 30.65) 334.49 × 42.44 main.fol:23:12 baselines 14.29..35.51
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 331.21 71 glyph(s) "A spring stretches by 6.0 cm under a load of 3.0 N. Find its spring con"
           text (331.21, 14.29) SourceSerif4-Regular 10.50 w 3.28 1 glyph(s) "-"
           text (0.00, 35.51) SourceSerif4-Regular 10.50 w 26.13 6 glyph(s) "stant."
-        box (0.00, 78.34) 334.49 × 44.28 main.fol:35:4 baselines 14.29..40.76
+        box (0.00, 78.34) 334.49 × 47.69 main.fol:35:4 baselines 14.29..40.76
           box (0.00, 0.00) 334.49 × 21.22 main.fol:24:14 baselines 14.29..14.29
             text (96.32, 14.29) SourceSerif4-Regular 10.50 w 141.85 30 glyph(s) "The spring constant is 50 N/m."
-          box (0.00, 26.47) 334.49 × 17.81 main.fol:35:4 baselines 14.29..14.29
+          box (0.00, 26.47) 334.49 × 21.22 main.fol:35:4 baselines 14.29..14.29
             text (101.51, 14.29) SourceSerif4-Regular 10.50 w 131.47 28 glyph(s) "Figure\u{a0}6: Answer to Springs."
-page 2 419.53 × 595.28, 9 line(s)
+page 2 419.53 × 595.28, 7 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 13.47..229.80
     box (0.00, 0.00) 334.49 × 233.31 main.fol:1:2 baselines 13.47..229.80
       box (0.00, 0.00) 334.49 × 122.62 main.fol:29:3 baselines 13.47..115.69

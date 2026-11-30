@@ -5,7 +5,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use ecow::EcoVec;
+use ecow::{EcoVec, eco_format};
 use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
@@ -16,6 +16,7 @@ use super::super::flow::{
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
+use super::floats::{DEFER, FloatSet, Limits, Waiting};
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
@@ -36,6 +37,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     pub(super) body: Abs,
     /// The space a line reserves at the page's foot, by its leaf and line.
     pub(super) reserve: Option<&'a dyn Fn(usize, usize) -> Abs>,
+    /// The floats waiting for it (SPEC §7.5).
+    pub(in crate::layout) floats: &'a [Waiting],
+    /// What its master gives its floats.
+    pub(in crate::layout) limits: Limits,
 }
 
 /// A leaf of a page: a line of a paragraph, or an empty block.
@@ -291,6 +296,8 @@ impl<'a> Run<'a> {
             width: page.body,
             body: page.body,
             reserve: None,
+            floats: &[],
+            limits: page.limits,
         }
     }
 
@@ -499,6 +506,17 @@ impl<'a> Run<'a> {
                 .is_some_and(|item| matches!(item.leaf, Leaf::Container(_)))
     }
 
+    /// Whether a layout container broke on the page: the run reads no leaf
+    /// after it.
+    pub(in crate::layout) fn broken(&self) -> bool {
+        self.broken.is_some()
+    }
+
+    /// The next leaf of the flow the run reads.
+    pub(in crate::layout) fn next(&self) -> usize {
+        self.next
+    }
+
     /// Leaf `i`, if the flow has it.
     pub(in crate::layout) fn get(&mut self, i: usize) -> Option<&Placed> {
         let flow = self.flow;
@@ -690,6 +708,9 @@ pub(super) struct Break {
     overflow: Abs,
     /// How much of each of the page's notes it places (SPEC §7.8).
     pub(super) notes: Placement,
+    /// How many of the page's floats it keeps: those anchored before the
+    /// break (SPEC §7.5).
+    pub(super) floats: usize,
 }
 
 /// Finds where the page that starts at the first leaf of `run` ends: the
@@ -699,18 +720,23 @@ pub(super) struct Break {
 pub(super) fn break_page<'a>(
     run: &mut Run<'a>,
     notes: &mut NoteSet<'a>,
+    floats: &mut FloatSet<'a>,
     height: Abs,
     first: bool,
 ) -> Break {
     run.get(0).expect("a page starts at a leaf");
-    let before = &run.leaves[0].before;
+    // The floats that left the flow before the first leaf join the
+    // document's first page; on a later page, the page before took them.
     let mut y = if first {
-        before.gap()
+        let before = floats.len();
+        floats.anchor(run, 0, Abs::zero(), height);
+        floats.notes_since(before, notes, 0);
+        floats.walk(run, 0, Walk::Through)
     } else {
-        before.walk(Walk::Top, |_, _| {})
+        run.leaves[0].before.walk(Walk::Top, |_, _| {})
     };
     let mut reserved = Abs::zero();
-    let mut best: Option<(usize, f64, Placement)> = None;
+    let mut best: Option<(usize, f64, Placement, usize)> = None;
     // A page takes its first leaf, and the leaf after a grid's header
     // bands set again.
     let must = run.fixed;
@@ -719,29 +745,37 @@ pub(super) fn break_page<'a>(
         y += run.leaves[k].height();
         reserved += run.reserve(k);
         notes.anchor(run, k);
-        let space = height - reserved;
-        // A layout container read next is laid out in what the leaves and
-        // notes before it leave.
+        // The floats that left the flow after the leaf join the page; those
+        // placed here stand in the boundary after it (SPEC §7.5).
+        let before = floats.len();
+        floats.anchor(run, k + 1, y, height - reserved);
+        floats.notes_since(before, notes, k);
+        let space = height - reserved - floats.top - floats.bottom;
+        // A layout container read next is laid out in what the leaves,
+        // floats and notes before it leave.
         run.room = if run.container_next(k + 1) {
-            space - y - notes.place(space - y, k <= must).height
+            let here = floats.walk(run, k + 1, Walk::Through) - run.boundary(k + 1).gap();
+            let left = space - y - here;
+            left - notes.place(left, k <= must).height
         } else {
             space - y
         };
         let last = run.get(k + 1).is_none();
         let boundary = run.boundary(k + 1);
-        let bottom = y + boundary.walk(Walk::Bottom, |_, _| {});
+        let bottom = y + floats.walk(run, k + 1, Walk::Bottom);
         // The notes take what the body's content leaves, and a page must
         // take its first leaf.
         let placed = notes.place(space - bottom, k <= must);
         let fits = bottom.to_pt() <= space.to_pt() + EPSILON && placed.ok;
         if !fits && k > must {
-            let (end, _, notes) = best.expect("a break before the leaf that overflows");
+            let (end, _, notes, floats) = best.expect("a break before the leaf that overflows");
             return Break {
                 end,
                 read: k + 1,
                 forced: false,
                 overflow: Abs::zero(),
                 notes,
+                floats,
             };
         }
         let overflow = (bottom - space).max(Abs::zero());
@@ -752,19 +786,21 @@ pub(super) fn break_page<'a>(
                 forced: true,
                 overflow,
                 notes: placed,
+                floats: floats.len(),
             };
         }
         let used = bottom + placed.height;
         let empty = ((space - used).to_pt() / height.to_pt()).max(0.0);
         let split = if placed.split { NOTE_SPLIT } else { 0.0 };
-        let cost = FILL * empty * empty + boundary.penalty + split;
-        if k >= must && best.as_ref().is_none_or(|(_, c, _)| cost <= *c) {
-            best = Some((k + 1, cost, placed.clone()));
+        let deferred = DEFER * floats.deferred() as f64;
+        let cost = FILL * empty * empty + boundary.penalty + split + deferred;
+        if k >= must && best.as_ref().is_none_or(|(_, c, _, _)| cost <= *c) {
+            best = Some((k + 1, cost, placed.clone(), floats.len()));
         }
         if !fits && k < must {
             // The header bands set again overflow the page: the leaf after
             // them still goes on it.
-            y += boundary.gap();
+            y += floats.walk(run, k + 1, Walk::Through);
             k += 1;
             continue;
         }
@@ -776,10 +812,11 @@ pub(super) fn break_page<'a>(
                 forced: false,
                 overflow,
                 notes: placed,
+                floats: floats.len(),
             };
         }
         if placed.split
-            && let Some((end, _, notes)) = best.clone()
+            && let Some((end, _, notes, floats)) = best.clone()
         {
             // The notes fill the page: a later break would only split
             // them further (SPEC §7.8).
@@ -789,9 +826,10 @@ pub(super) fn break_page<'a>(
                 forced: false,
                 overflow: Abs::zero(),
                 notes,
+                floats,
             };
         }
-        y += boundary.gap();
+        y += floats.walk(run, k + 1, Walk::Through);
         k += 1;
     }
 }
@@ -844,41 +882,79 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
-    let first = page.state == State::START && page.queue.is_empty();
+    let first = page.state == State::START && page.queue.is_empty() && page.floats.is_empty();
     let mut run = Run::new(page, page.flow, page.state.clone(), true);
     run.first = first;
     let mut notes = NoteSet::new(page);
+    let mut floats = FloatSet::new(page);
     let height = page.region.height;
-    let only = if run.get(0).is_some() {
-        notes_only(&mut run, &notes, height)
-    } else {
-        Some(0)
-    };
-    let found = if only.is_none() {
-        let found = break_page(&mut run, &mut notes, height, first);
-        // The notes anchored after the break are the next page's; without
-        // them, the set is what the break's placement was made for, as the
-        // notes of a band may have been put before notes read earlier.
-        notes.keep_before(found.end);
-        found
-    } else {
-        // Only notes carried over are left, or they leave room for too few
-        // of the body's lines: the page holds what fits of them.
-        let placed = notes.place(height, true);
-        let placed = if placed.leaves.iter().any(|&m| m > 0) {
-            placed
-        } else {
-            notes.place_first(height)
-        };
+    // The notes of the floats placed as the page starts (D-80-4).
+    floats.notes_since(0, &mut notes, 0);
+    let body = run.get(0).is_some();
+    // A page of floats alone (SPEC §7.5): a float waits for one, or has
+    // waited as long as it may, or the flow has ended while floats wait.
+    let float_page = floats.forced() || (!body && floats.waiting());
+    let mut float_overflow = None;
+    let found = if float_page {
+        // A page of floats sets the notes of its floats, not those of the
+        // floats placed at its top and foot when it starts.
+        let mut notes_set = NoteSet::new(page);
+        let (placed, overflow) = floats.float_page(height);
+        floats.notes_since(0, &mut notes_set, 0);
+        notes = notes_set;
+        if overflow > Abs::zero()
+            && let Some(&(i, _)) = placed.first()
+        {
+            float_overflow = Some((floats.entries[i].float.span, overflow));
+        }
+        // The notes carried over take what the floats leave at its foot,
+        // and the floats are centred in what the notes leave.
+        let notes = notes.place(height - floats.top, false);
+        floats.centre(height - notes.height);
         Break {
             end: 0,
-            read: only.unwrap_or(0),
+            read: 0,
             forced: true,
             overflow: Abs::zero(),
-            notes: placed,
+            notes,
+            floats: floats.len(),
+        }
+    } else {
+        let areas = floats.top + floats.bottom;
+        let only = if body {
+            notes_only(&mut run, &notes, height - areas)
+        } else {
+            Some(0)
+        };
+        if only.is_none() {
+            let found = break_page(&mut run, &mut notes, &mut floats, height, first);
+            // The notes anchored after the break are the next page's;
+            // without them, the set is what the break's placement was
+            // made for, as the notes of a band may have been put before
+            // notes read earlier. So are the floats anchored after it.
+            notes.keep_before(found.end);
+            floats.truncate(found.floats);
+            found
+        } else {
+            // Only notes carried over are left, or they leave room for too
+            // few of the body's lines: the page holds what fits of them.
+            let placed = notes.place(height - areas, true);
+            let placed = if placed.leaves.iter().any(|&m| m > 0) {
+                placed
+            } else {
+                notes.place_first(height - areas)
+            };
+            Break {
+                end: 0,
+                read: only.unwrap_or(0),
+                forced: true,
+                overflow: Abs::zero(),
+                notes: placed,
+                floats: floats.len(),
+            }
         }
     };
-    let (fragment, used) = assemble(&run, &notes, &found, first);
+    let (fragment, used) = assemble(&run, &notes, &floats, &found, first);
     let relaxed = if found.forced {
         EcoVec::new()
     } else {
@@ -937,13 +1013,28 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             _ => None,
         })
         .collect();
-    let next = run.state_at(found.end, &page.state);
+    // A page of floats alone leaves the flow where it stood.
+    let next = if float_page {
+        page.state.clone()
+    } else {
+        run.state_at(found.end, &page.state)
+    };
     let next = State {
         item: next.item - start,
         ..next
     };
     let queue = notes.carried(&found.notes).into_iter().collect();
     let mut reports = EcoVec::new();
+    if let Some((span, by)) = float_overflow {
+        reports.push((
+            span,
+            eco_format!(
+                "this float is {:.1}pt taller than the page's body, so it overflows its \
+                 page of floats",
+                by.to_pt()
+            ),
+        ));
+    }
     let mut inner = EcoVec::new();
     for (k, leaf) in placed.iter().enumerate() {
         if let Some(laid) = &leaf.container {
@@ -981,6 +1072,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         note_overflow,
         reports,
         inner,
+        floats: floats.left(),
     };
     (out, run, found.read)
 }

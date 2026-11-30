@@ -1,0 +1,646 @@
+//! Floats in the page builder (SPEC §7.5): the floats a page places at
+//! the top and foot of its body, here in the flow, or on a page of floats
+//! alone, and the queue of those that wait.
+//!
+//! A float leaves the flow at its anchor ([`Float`]) and is anchored
+//! before the leaf after it ([`Item::floats`](super::super::flow::Item)),
+//! or at the end of the flow. As the page builder reads the leaves of a
+//! page, the floats anchored before each join the page's floats, after the
+//! floats earlier pages left waiting, and each is placed once, in order,
+//! where it fits:
+//!
+//! - **Here**, an `auto` float, where its anchor stands, when it fits
+//!   there whole: in the flow, between the blocks around its anchor.
+//! - At the **top** or the **foot** of the body: an `auto` float at the
+//!   one nearer its anchor, the top on a tie, and a waiting float at the
+//!   top first; a `top` or `bottom` float only there. The floats of a page
+//!   take at most `float-area-max` of its body, leave its text at least
+//!   `text-area-min`, and at most `max-floats-top` of them stand at its
+//!   top. A float anchored on the page is placed only where the content
+//!   read so far still fits beside it: a float never pushes text that
+//!   stands before its anchor off the page.
+//! - Otherwise it **waits** for the next page. A float waits behind the
+//!   floats of its class (`float-order`) that wait, so each class keeps
+//!   its source order. A `page` float always waits for a page of floats.
+//!
+//! A page of floats alone comes before the next page of text when a `page`
+//! float waits, or a float has waited `max-defer` pages and still does not
+//! fit at the top or foot of that page; and after the end of the flow
+//! while floats wait. It places the waiting floats in order from the top of
+//! its body, as many as fit, and at least one, which overflows the page
+//! with a warning when it is taller.
+//!
+//! A break whose anchored floats wait costs [`DEFER`] each, so the page
+//! builder weighs a float that waits against a page that ends before its
+//! anchor. The queue a page leaves for the next ([`Waiting`]) is part of
+//! the layout part of the flow state (§2.3), which keys the page cache: a
+//! float holds no position in the document, so a page that places it is
+//! found in the cache after an edit before it.
+
+use std::sync::Arc;
+
+use ecow::EcoVec;
+use folio_component::{Abs, FragmentItem, Point, Size};
+
+use super::super::flow::{Boundary, Float, FloatPlace, Part, Walk};
+use super::super::footnote::NoteSet;
+use super::run::{PageRequest, Run, layout_page};
+use super::{EPSILON, State};
+
+/// The cost of a page break that leaves a float anchored on the page
+/// waiting for a later one.
+pub(super) const DEFER: f64 = 10.0;
+
+/// A float waiting for a page: the float, and how many pages it has
+/// waited after the page of its anchor.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct Waiting {
+    pub(in crate::layout) float: Arc<Float>,
+    pub(in crate::layout) waited: usize,
+}
+
+/// What a page's master gives its floats (SPEC §7.5): the share of the
+/// body they may take at most, the share the text keeps at least, and how
+/// many may stand at the top.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(in crate::layout) struct Limits {
+    pub(in crate::layout) area: f64,
+    pub(in crate::layout) text: f64,
+    pub(in crate::layout) top: usize,
+}
+
+impl Limits {
+    /// The limits of the page properties' initial values.
+    pub(in crate::layout) const DEFAULT: Self = Self {
+        area: 0.7,
+        text: 0.2,
+        top: 2,
+    };
+}
+
+impl Eq for Limits {}
+
+impl std::hash::Hash for Limits {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.area.to_bits().hash(state);
+        self.text.to_bits().hash(state);
+        self.top.hash(state);
+    }
+}
+
+/// A float laid out whole at the page's width: its items, from the top
+/// of its box and the left of the body, and how tall its box is.
+#[derive(Debug, Clone)]
+pub(in crate::layout) struct Laid {
+    pub(in crate::layout) items: EcoVec<(Point, FragmentItem)>,
+    pub(in crate::layout) height: Abs,
+    /// Its first and last baselines, from the top of its box, if it has
+    /// lines.
+    pub(in crate::layout) baselines: Option<(Abs, Abs)>,
+}
+
+/// Where a float of a page is placed.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(in crate::layout) enum Area {
+    /// In the flow, before the leaf it is anchored at.
+    Here,
+    /// At the top of the body.
+    Top,
+    /// At the foot of the body.
+    Bottom,
+}
+
+impl Entry<'_> {
+    /// What [`walk_here`] reads of it: its mark's index, its space
+    /// before, its height and its space after.
+    pub(in crate::layout) fn here(&self) -> (usize, Abs, Abs, Abs) {
+        (
+            self.index,
+            self.float.space_before,
+            self.laid.height,
+            self.float.space_after,
+        )
+    }
+
+    /// It laid out as it is placed: as at the top of a page in the top
+    /// area.
+    pub(in crate::layout) fn placed(&self) -> &Laid {
+        if self.area == Some(Area::Top) {
+            &self.top
+        } else {
+            &self.laid
+        }
+    }
+}
+
+/// A float of a page.
+pub(in crate::layout) struct Entry<'a> {
+    pub(in crate::layout) float: &'a Arc<Float>,
+    /// How many pages it has waited, for a float carried over.
+    waited: usize,
+    /// The leaf of the page's run it is anchored before, or `None` for a
+    /// float carried over. A float anchored after the flow's last leaf is
+    /// anchored at the run's end.
+    pub(in crate::layout) anchor: Option<usize>,
+    /// Its index among the floats anchored with it, which its mark in the
+    /// boundary names.
+    pub(in crate::layout) index: usize,
+    pub(in crate::layout) laid: Laid,
+    /// It laid out as it stands at the top of a page.
+    top: Laid,
+    /// Where it is placed, or `None` where it waits.
+    pub(in crate::layout) area: Option<Area>,
+}
+
+/// The floats of a page: those carried over, then those anchored in the
+/// leaves the page builder has read, in order, each placed as it joins.
+pub(in crate::layout) struct FloatSet<'a> {
+    page: &'a PageRequest<'a>,
+    pub(in crate::layout) entries: Vec<Entry<'a>>,
+    /// How many of the entries were carried over.
+    carried: usize,
+    /// How tall the top and foot areas are, with the spaces that part
+    /// them from the text.
+    pub(in crate::layout) top: Abs,
+    pub(in crate::layout) bottom: Abs,
+    /// How far below the top of the body the top floats start: on a page
+    /// of floats, centred in what its notes leave (D-80-3); else zero.
+    offset: Abs,
+}
+
+impl<'a> FloatSet<'a> {
+    /// The floats `page` starts with: those carried over, placed at its
+    /// top and foot where they fit.
+    pub(in crate::layout) fn new(page: &'a PageRequest<'a>) -> Self {
+        let mut set = Self {
+            page,
+            entries: Vec::new(),
+            carried: 0,
+            top: Abs::zero(),
+            bottom: Abs::zero(),
+            offset: Abs::zero(),
+        };
+        for waiting in page.floats {
+            let height = page.region.height;
+            set.join(&waiting.float, waiting.waited, None, 0, Abs::zero(), height);
+        }
+        set.carried = set.entries.len();
+        set
+    }
+
+    /// Whether the page must be a page of floats: a `page` float waits, or
+    /// a float that has waited `max-defer` pages does not fit at its top
+    /// or foot.
+    pub(in crate::layout) fn forced(&self) -> bool {
+        self.entries[..self.carried].iter().any(|e| {
+            e.area.is_none() && (e.float.place == FloatPlace::Page || e.waited >= e.float.max_defer)
+        })
+    }
+
+    /// Whether any float waits.
+    pub(in crate::layout) fn waiting(&self) -> bool {
+        self.entries.iter().any(|e| e.area.is_none())
+    }
+
+    /// How many entries the set has: what [`FloatSet::truncate`] goes back
+    /// to.
+    pub(in crate::layout) fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Adds to `notes` the notes of the floats placed among the entries
+    /// from `from` on (D-80-4), anchored in leaf `k` of the body's run.
+    pub(in crate::layout) fn notes_since(&self, from: usize, notes: &mut NoteSet<'a>, k: usize) {
+        for e in self.entries.get(from..).unwrap_or_default() {
+            if e.area.is_some() {
+                notes.float(&e.float.notes, k);
+            }
+        }
+    }
+
+    /// How many floats anchored on the page wait.
+    pub(in crate::layout) fn deferred(&self) -> usize {
+        self.entries[self.carried..]
+            .iter()
+            .filter(|e| e.area.is_none())
+            .count()
+    }
+
+    /// Adds the floats that left the flow at the boundary before leaf `k`
+    /// of the body's run, or after the flow's last leaf where `k` is past
+    /// the run's last: each here where `auto` and it fits there, else at
+    /// the top or foot where it fits beside the content read so far, else
+    /// waiting. `y` is how tall the content is from the top of the body to
+    /// the boundary, and `space` the height it may fill with no float at
+    /// the top or foot. The boundary is the one before a leaf the run has
+    /// not read yet where `k` is past its last.
+    pub(in crate::layout) fn anchor(&mut self, run: &Run<'a>, k: usize, y: Abs, space: Abs) {
+        let Some((floats, boundary)) = floats_at(run, k) else {
+            return;
+        };
+        for (index, float) in floats.iter().enumerate() {
+            let waits = self
+                .entries
+                .iter()
+                .any(|e| e.area.is_none() && e.float.class == float.class);
+            if !waits && float.place == FloatPlace::Auto {
+                let laid = measure(self.page, float, false);
+                let mut here: Vec<_> = self.here(k).into_iter().map(|(_, e)| e.here()).collect();
+                here.push((index, float.space_before, laid.height, float.space_after));
+                // Where its box ends, from the boundary's top.
+                let mut foot = Abs::zero();
+                walk_here(boundary, Walk::Through, &here, &mut |step| {
+                    if let Step::Float(j, at) = step
+                        && j + 1 == here.len()
+                    {
+                        foot = at + laid.height;
+                    }
+                });
+                let room = space - self.top - self.bottom;
+                if (y + foot).to_pt() <= room.to_pt() + EPSILON {
+                    self.entries.push(Entry {
+                        float,
+                        waited: 0,
+                        anchor: Some(k),
+                        index,
+                        top: laid.clone(),
+                        laid,
+                        area: Some(Area::Here),
+                    });
+                    continue;
+                }
+            }
+            self.join(float, 0, Some(k), index, y, space);
+        }
+    }
+
+    /// The height of the boundary before leaf `k` of `run`, walked as
+    /// `how`, with the floats placed here in it.
+    pub(in crate::layout) fn walk(&self, run: &Run<'_>, k: usize, how: Walk) -> Abs {
+        let boundary = run.boundary(k);
+        let here: Vec<_> = self.here(k).into_iter().map(|(_, e)| e.here()).collect();
+        walk_here(boundary, how, &here, &mut |_| {})
+    }
+
+    /// The floats placed here before leaf `k`, in order, with their
+    /// entries' indices.
+    pub(in crate::layout) fn here(&self, k: usize) -> Vec<(usize, &Entry<'a>)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.anchor == Some(k) && e.area == Some(Area::Here))
+            .collect()
+    }
+
+    /// Adds `float` and places it at the top or foot where it fits, with
+    /// the content `content` tall in a body whose content may fill
+    /// `space`; returns its entry.
+    fn join(
+        &mut self,
+        float: &'a Arc<Float>,
+        waited: usize,
+        anchor: Option<usize>,
+        index: usize,
+        content: Abs,
+        space: Abs,
+    ) {
+        let laid = measure(self.page, float, false);
+        let top = measure(self.page, float, true);
+        self.entries.push(Entry {
+            float,
+            waited,
+            anchor,
+            index,
+            laid,
+            top,
+            area: None,
+        });
+        let i = self.entries.len() - 1;
+        if self.blocked(i) {
+            return;
+        }
+        let height = self.page.region.height;
+        // The one nearer its anchor first: the top for a float carried
+        // over or anchored in the upper half of the body.
+        let upper = anchor.is_none() || content.to_pt() <= (height / 2.0).to_pt() + EPSILON;
+        let areas: &[Area] = match float.place {
+            FloatPlace::Top => &[Area::Top],
+            FloatPlace::Bottom => &[Area::Bottom],
+            FloatPlace::Auto if upper => &[Area::Top, Area::Bottom],
+            FloatPlace::Auto => &[Area::Bottom, Area::Top],
+            FloatPlace::Page => &[],
+        };
+        let limits = self.page.limits;
+        for &area in areas {
+            self.entries[i].area = Some(area);
+            let tops = self
+                .entries
+                .iter()
+                .filter(|e| e.area == Some(Area::Top))
+                .count();
+            let (top, bottom) = self.heights();
+            let taken = top + bottom;
+            let ok = (area != Area::Top || tops <= limits.top)
+                && taken.to_pt() <= (height * limits.area).to_pt() + EPSILON
+                && (height - taken).to_pt() + EPSILON >= (height * limits.text).to_pt()
+                && (content + taken).to_pt() <= space.to_pt() + EPSILON;
+            if ok {
+                self.top = top;
+                self.bottom = bottom;
+                return;
+            }
+            self.entries[i].area = None;
+        }
+    }
+
+    /// Whether float `i` waits behind an earlier float of its class.
+    fn blocked(&self, i: usize) -> bool {
+        let class = &self.entries[i].float.class;
+        self.entries[..i]
+            .iter()
+            .any(|e| e.area.is_none() && e.float.class == *class)
+    }
+
+    /// The heights of the top and foot areas, as the entries are placed.
+    fn heights(&self) -> (Abs, Abs) {
+        let mut top = Abs::zero();
+        let mut last_top: Option<&Entry<'_>> = None;
+        let mut bottom = Abs::zero();
+        let mut last_bottom: Option<&Entry<'_>> = None;
+        for e in &self.entries {
+            match e.area {
+                Some(Area::Top) => {
+                    top += match last_top {
+                        None => e.top.height,
+                        Some(prev) => {
+                            prev.float.space_after.max(e.float.space_before) + e.top.height
+                        }
+                    };
+                    last_top = Some(e);
+                }
+                Some(Area::Bottom) => {
+                    bottom += match last_bottom {
+                        None => e.float.space_before + e.laid.height,
+                        Some(prev) => {
+                            prev.float.space_after.max(e.float.space_before) + e.laid.height
+                        }
+                    };
+                    last_bottom = Some(e);
+                }
+                _ => {}
+            }
+        }
+        if let Some(last) = last_top {
+            top += last.float.space_after;
+        }
+        (top, bottom)
+    }
+
+    fn recompute(&mut self) {
+        let (top, bottom) = self.heights();
+        self.top = top;
+        self.bottom = bottom;
+    }
+
+    /// Goes back to the first `len` entries, as the set was at a break
+    /// considered earlier: the floats anchored after it belong to the next
+    /// page.
+    pub(in crate::layout) fn truncate(&mut self, len: usize) {
+        self.entries.truncate(len);
+        self.recompute();
+    }
+
+    /// The places of the top floats, from the top of the body, and of the
+    /// foot floats, above `foot`: each entry with the top of its box.
+    pub(in crate::layout) fn positions(&self, foot: Abs) -> Vec<(usize, Abs)> {
+        let mut out = Vec::new();
+        let mut y = self.offset;
+        let mut prev: Option<&Entry<'_>> = None;
+        for (i, e) in self.entries.iter().enumerate() {
+            if e.area == Some(Area::Top) {
+                if let Some(p) = prev {
+                    y += p.top.height + p.float.space_after.max(e.float.space_before);
+                }
+                out.push((i, y));
+                prev = Some(e);
+            }
+        }
+        let mut y = foot - self.bottom;
+        let mut prev: Option<&Entry<'_>> = None;
+        for (i, e) in self.entries.iter().enumerate() {
+            if e.area == Some(Area::Bottom) {
+                y += match prev {
+                    None => e.float.space_before,
+                    Some(p) => p.laid.height + p.float.space_after.max(e.float.space_before),
+                };
+                out.push((i, y));
+                prev = Some(e);
+            }
+        }
+        out
+    }
+
+    /// The floats the page leaves waiting for the next, in order: those
+    /// carried over that it did not place, having waited one page more,
+    /// and those anchored on it that wait.
+    pub(in crate::layout) fn left(&self) -> EcoVec<Waiting> {
+        self.entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.area.is_none())
+            .map(|(i, e)| Waiting {
+                float: e.float.clone(),
+                waited: if i < self.carried { e.waited + 1 } else { 0 },
+            })
+            .collect()
+    }
+
+    /// Centres the floats of a page of floats in the `height` its notes
+    /// leave at the top of its body (D-80-3).
+    pub(in crate::layout) fn centre(&mut self, height: Abs) {
+        self.offset = ((height - self.top) / 2.0).max(Abs::zero());
+    }
+
+    /// The floats a page of floats alone places: those carried over, in
+    /// order, from the top of a body `height` tall, while they fit, and at
+    /// least one. Each with the top of its box; with how far the first
+    /// overflows the page, if it does.
+    pub(in crate::layout) fn float_page(&mut self, height: Abs) -> (Vec<(usize, Abs)>, Abs) {
+        let mut out = Vec::new();
+        let mut y = Abs::zero();
+        let mut overflow = Abs::zero();
+        for e in &mut self.entries {
+            e.area = None;
+        }
+        for i in 0..self.carried {
+            let e = &self.entries[i];
+            let top = match out.last() {
+                None => Abs::zero(),
+                Some(&(p, at)) => {
+                    let p: &Entry<'_> = &self.entries[p];
+                    at + p.top.height + p.float.space_after.max(e.float.space_before)
+                }
+            };
+            let bottom = top + e.top.height;
+            if !out.is_empty() && bottom.to_pt() > height.to_pt() + EPSILON {
+                break;
+            }
+            if out.is_empty() {
+                overflow = (bottom - height).max(Abs::zero());
+            }
+            out.push((i, top));
+            y = bottom;
+        }
+        for &(i, _) in &out {
+            self.entries[i].area = Some(Area::Top);
+        }
+        self.top = y;
+        self.bottom = Abs::zero();
+        (out, overflow)
+    }
+}
+
+/// The floats that left the flow at the boundary before leaf `k` of
+/// `run`, with the boundary: those of the leaf's item where the leaf is
+/// where the item starts, or, past the run's last leaf, those of the next
+/// leaf of the flow, which the run reads from its start, or of the flow's
+/// end.
+fn floats_at<'a, 'r>(run: &'r Run<'a>, k: usize) -> Option<(&'a EcoVec<Arc<Float>>, &'r Boundary)> {
+    let flow = run.flow;
+    let floats = match run.leaves.get(k) {
+        Some(leaf) => {
+            let starts = match &leaf.piece {
+                Some(piece) => piece.fresh && piece.read == k && !piece.repeat,
+                None => {
+                    leaf.line.as_ref().is_none_or(|(_, line)| *line == 0)
+                        && !(k == 0 && run.page.state.container.is_some())
+                }
+            };
+            if !starts {
+                return None;
+            }
+            &flow.items[leaf.item].floats
+        }
+        None if k == run.leaves.len() && !run.broken() => match flow.items.get(run.next()) {
+            Some(item) => &item.floats,
+            None => &flow.floats,
+        },
+        None => return None,
+    };
+    (!floats.is_empty()).then(|| (floats, run.boundary(k)))
+}
+
+/// `float` laid out whole at the width of `page`: as it stands at the top
+/// of a page (`top`), without the leading above its first line, or below
+/// other content.
+pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: bool) -> Laid {
+    let headed;
+    let flow = if top
+        && float
+            .flow
+            .items
+            .first()
+            .is_some_and(|i| i.before != float.head)
+    {
+        let mut flow = float.flow.clone();
+        flow.items[0].before = float.head.clone();
+        headed = flow;
+        &headed
+    } else {
+        &float.flow
+    };
+    let request = PageRequest {
+        flow,
+        caches: page.caches,
+        region: Size::new(page.width, Abs::inf()),
+        state: State::START,
+        queue: &[],
+        width: page.width,
+        body: page.body,
+        reserve: None,
+        floats: &[],
+        limits: page.limits,
+    };
+    let (out, _, _) = layout_page(&request);
+    let fragment = &out.fragment;
+    let lined = fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero();
+    Laid {
+        items: fragment.items.clone(),
+        height: out.used,
+        baselines: lined.then_some((fragment.first_baseline, fragment.last_baseline)),
+    }
+}
+
+/// What [`walk_here`] meets: a block that ends or starts, or a float set
+/// here, by its index in the floats given, at a height from the top of
+/// the boundary.
+pub(in crate::layout) enum Step<'p> {
+    Part(&'p Part, Abs),
+    Float(usize, Abs),
+}
+
+/// Walks `boundary` as `how` does with the floats `here` set where they
+/// left the flow, inside the blocks open there: each the index of its
+/// mark ([`Part::Float`]), its space before, its height and its space
+/// after, the spaces collapsing with the spaces around them. `f` is
+/// called with each block that ends or starts and each float. Returns the
+/// height it takes.
+pub(in crate::layout) fn walk_here(
+    boundary: &Boundary,
+    how: Walk,
+    here: &[(usize, Abs, Abs, Abs)],
+    f: &mut dyn FnMut(Step<'_>),
+) -> Abs {
+    if here.is_empty() {
+        return boundary.walk(how, |p, at| f(Step::Part(p, at)));
+    }
+    // At a page's foot, the blocks that start at the boundary move to the
+    // next page, and the floats placed here stay above them.
+    let first_open = boundary
+        .parts
+        .iter()
+        .position(|p| matches!(p, Part::Open(..)))
+        .unwrap_or(boundary.parts.len());
+    let mut set = Boundary::default();
+    let mut later: Vec<Part> = Vec::new();
+    for (n, part) in boundary.parts.iter().enumerate() {
+        let moved = how == Walk::Bottom && n >= first_open;
+        match part {
+            Part::Float(i, _) => {
+                if let Some(j) = here.iter().position(|h| h.0 == *i) {
+                    let (_, before, height, after) = here[j];
+                    set.parts.push(Part::Space(before));
+                    set.parts.push(Part::Float(j, height));
+                    set.parts.push(Part::Space(after));
+                }
+            }
+            _ if moved => later.push(part.clone()),
+            _ => set.parts.push(part.clone()),
+        }
+    }
+    set.parts.extend(later);
+    let mut step = |p: &Part, at: Abs| match p {
+        Part::Float(j, _) => f(Step::Float(*j, at)),
+        _ => f(Step::Part(p, at)),
+    };
+    if how != Walk::Bottom {
+        return set.walk(how, step);
+    }
+    // At a page's foot, what stands above the last float is kept as
+    // between leaves, and only what follows it is dropped.
+    let last = set
+        .parts
+        .iter()
+        .rposition(|p| matches!(p, Part::Float(..)))
+        .map_or(0, |i| i + 1);
+    let head = Boundary {
+        parts: set.parts[..last].iter().cloned().collect(),
+        ..Boundary::default()
+    };
+    let tail = Boundary {
+        parts: set.parts[last..].iter().cloned().collect(),
+        ..Boundary::default()
+    };
+    let y = head.walk(Walk::Through, &mut step);
+    y + tail.walk(Walk::Bottom, |p, at| step(p, y + at))
+}

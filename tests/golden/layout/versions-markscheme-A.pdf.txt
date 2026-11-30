@@ -1,8 +1,8 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
-page 1 419.53 × 595.28, 16 line(s)
+page 1 419.53 × 595.28, 10 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 20.82..449.02
-    box (0.00, 0.00) 334.49 × 452.54 main.fol:1:2 baselines 20.82..449.02
+    box (0.00, 0.00) 334.49 × 455.95 main.fol:1:2 baselines 20.82..449.02
       box (0.00, 0.00) 334.49 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
         text (0.00, 20.82) SourceSerif4-Bold 16.80 w 50.75 6 glyph(s) "Forces"
       box (0.00, 46.66) 334.49 × 126.03 main.fol:29:3 baselines 16.88..119.10
@@ -28,18 +28,18 @@ page 1 419.53 × 595.28, 16 line(s)
             text (54.96, 14.29) SourceSerif4-Regular 10.50 w 224.56 51 glyph(s) "The deceleration is 4.0 m/s², so the force is 20 N."
           box (0.00, 26.47) 334.49 × 21.22 main.fol:35:4 baselines 14.29..14.29
             text (100.45, 14.29) SourceSerif4-Regular 10.50 w 133.58 29 glyph(s) "Figure\u{a0}4: Answer to Friction."
-      box (0.00, 329.92) 334.49 × 122.62 main.fol:29:3 baselines 16.88..119.10
+      box (0.00, 329.92) 334.49 × 126.03 main.fol:29:3 baselines 16.88..119.10
         box (0.00, 0.00) 334.49 × 24.65 main.fol:29:3 baselines 16.88..16.88 keep penalty 10000
           text (0.00, 16.88) SourceSerif4-Bold 13.00 w 69.54 10 glyph(s) "3.\u{a0}Moments"
         box (0.00, 30.65) 334.49 × 42.44 main.fol:18:12 baselines 14.29..35.51
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 334.49 72 glyph(s) "A uniform plank 4.0 m long rests on a pivot 1.0 m from one end. Find the"
           text (0.00, 35.51) SourceSerif4-Regular 10.50 w 278.86 62 glyph(s) "weight that balances it at that end if the plank weighs 200 N."
-        box (0.00, 78.34) 334.49 × 44.28 main.fol:35:4 baselines 14.29..40.76
+        box (0.00, 78.34) 334.49 × 47.69 main.fol:35:4 baselines 14.29..40.76
           box (0.00, 0.00) 334.49 × 21.22 main.fol:19:14 baselines 14.29..14.29
             text (43.89, 14.29) SourceSerif4-Regular 10.50 w 246.71 52 glyph(s) "Taking moments about the pivot, the weight is 200 N."
-          box (0.00, 26.47) 334.49 × 17.81 main.fol:35:4 baselines 14.29..14.29
+          box (0.00, 26.47) 334.49 × 21.22 main.fol:35:4 baselines 14.29..14.29
             text (97.11, 14.29) SourceSerif4-Regular 10.50 w 140.27 28 glyph(s) "Figure\u{a0}6: Answer to Moments."
-page 2 419.53 × 595.28, 9 line(s)
+page 2 419.53 × 595.28, 7 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 13.47..229.90
     box (0.00, 0.00) 334.49 × 233.42 main.fol:1:2 baselines 13.47..229.90
       box (0.00, 0.00) 334.49 × 122.72 main.fol:29:3 baselines 13.47..115.79

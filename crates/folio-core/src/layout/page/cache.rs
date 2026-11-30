@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ecow::EcoVec;
 use folio_component::{Abs, Size};
 
-use super::super::flow::{Boundary, Item, Shared};
+use super::super::flow::{Boundary, Float, Item, Shared};
 use super::super::footnote::Carried;
+use super::floats::{Limits, Waiting};
 use super::run::{PageRequest, layout_page};
 use super::{MAX_AGE, PageOut, State};
 use crate::hash::Fx;
@@ -65,13 +66,18 @@ pub(super) struct Entry {
     state: State,
     /// The notes carried over to the page (SPEC §7.8).
     queue: EcoVec<Carried>,
+    /// The floats waiting for the page (SPEC §7.5), and what its master
+    /// gives them.
+    floats: EcoVec<Waiting>,
+    limits: Limits,
     /// The width of the body the page's flow was built for
     /// ([`PageRequest::body`]).
     body: Abs,
     /// The leaves of the flow the builder read.
     items: Vec<Item>,
-    /// The boundary after the last leaf, when the builder read it.
-    end: Option<Boundary>,
+    /// The boundary after the last leaf, with the floats anchored there
+    /// (SPEC §7.5), when the builder read it.
+    end: Option<(Boundary, EcoVec<Arc<Float>>)>,
     /// What each line the builder read reserves at the page's foot, by its
     /// leaf counted from the page's first and its line, when a test hook
     /// reserved space.
@@ -170,6 +176,7 @@ impl PageCache {
         state.band.hash(&mut start);
         state.container.hash(&mut start);
         start.write_usize(page.queue.len());
+        start.write_usize(page.floats.len());
         // The body the flow was built for, where a band continues from a
         // page of another width.
         page.body.hash(&mut start);
@@ -203,9 +210,15 @@ impl PageCache {
                 ..state.clone()
             },
             queue: page.queue.iter().cloned().collect(),
+            floats: page.floats.iter().cloned().collect(),
+            limits: page.limits,
             body: page.body,
             items: flow.items[state.item..stop].to_vec(),
-            end: run.leaves.get(read).is_none().then(|| flow.end.clone()),
+            end: run
+                .leaves
+                .get(read)
+                .is_none()
+                .then(|| (flow.end.clone(), flow.floats.clone())),
             reserves,
             out: out.clone(),
             used: now,
@@ -300,16 +313,20 @@ impl Entry {
             && self.state.width == state.width
             && self.state.band == state.band
             && self.state.container == state.container;
-        if !same || self.queue[..] != *page.queue {
+        if !same
+            || self.queue[..] != *page.queue
+            || self.floats[..] != *page.floats
+            || self.limits != page.limits
+        {
             return false;
         }
         let stop = state.item + self.items.len();
         if stop > flow.items.len() || flow.items[state.item..stop] != self.items[..] {
             return false;
         }
-        self.end
-            .as_ref()
-            .is_none_or(|end| stop == flow.items.len() && flow.end == *end)
+        self.end.as_ref().is_none_or(|(end, floats)| {
+            stop == flow.items.len() && flow.end == *end && flow.floats == *floats
+        })
     }
 }
 

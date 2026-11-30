@@ -12,6 +12,7 @@ use super::super::footnote::{self, NoteSet};
 use super::super::master::BlockBox;
 use super::super::set::set_line;
 use super::State;
+use super::floats::{Area, FloatSet, Step, walk_here};
 use super::run::{Break, Piece, Run};
 use crate::span_map::source_ref;
 
@@ -123,6 +124,7 @@ impl Assembler {
 pub(super) fn assemble(
     run: &Run<'_>,
     notes: &NoteSet<'_>,
+    floats: &FloatSet<'_>,
     found: &Break,
     first: bool,
 ) -> (Fragment, Abs) {
@@ -178,7 +180,9 @@ pub(super) fn assemble(
         while !asm.open.is_empty() {
             asm.close(y, true);
         }
-        sets.push((note.anchor, asm.items));
+        // A note of a float is drawn in the body (D-80-4).
+        let anchor = if note.floated { None } else { note.anchor };
+        sets.push((anchor, asm.items));
     }
 
     let mut asm = new_asm();
@@ -194,19 +198,44 @@ pub(super) fn assemble(
             }
         };
         let start = if first { Walk::Through } else { Walk::Top };
-        let y = lay(
+        // The body's content stands below the floats at its top.
+        let y = lay_with(
             run,
             found.end,
             start,
             Walk::Bottom,
             &mut asm,
-            Abs::zero(),
+            floats.top,
             &mut attach,
+            Some(floats),
         );
         while !asm.open.is_empty() {
             asm.close(y, true);
         }
         used = y;
+    }
+    // The floats at the top and foot of the body (SPEC §7.5): the top
+    // ones before its content, the foot ones above its notes.
+    let foot = height - placed.height;
+    let mut tops = Vec::new();
+    for (i, top) in floats.positions(foot) {
+        let entry = &floats.entries[i];
+        let items = entry
+            .placed()
+            .items
+            .iter()
+            .map(|(pos, item)| (Point::new(pos.x, pos.y + top), item.clone()));
+        if entry.area == Some(Area::Top) {
+            tops.extend(items);
+        } else {
+            asm.items.extend(items);
+            used = height;
+        }
+    }
+    if !tops.is_empty() {
+        used = used.max(floats.top);
+        tops.append(&mut asm.items);
+        asm.items = tops;
     }
     // The separator, and the notes carried over, which no line on the page
     // anchors.
@@ -244,13 +273,52 @@ pub(super) fn lay(
     start: Walk,
     end_walk: Walk,
     asm: &mut Assembler,
-    mut y: Abs,
+    y: Abs,
     after: &mut dyn FnMut(usize, &mut Assembler),
 ) -> Abs {
+    lay_with(run, end, start, end_walk, asm, y, after, None)
+}
+
+/// [`lay`], with the floats of `floats` placed here drawn before the
+/// leaves they are anchored at (SPEC §7.5).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn lay_with(
+    run: &Run<'_>,
+    end: usize,
+    start: Walk,
+    end_walk: Walk,
+    asm: &mut Assembler,
+    mut y: Abs,
+    after: &mut dyn FnMut(usize, &mut Assembler),
+    floats: Option<&FloatSet<'_>>,
+) -> Abs {
+    // Walks the boundary before leaf `k` from `base`, with the floats
+    // placed here before it.
+    let walk = |k: usize, how: Walk, base: Abs, asm: &mut Assembler| -> Abs {
+        let boundary = run.boundary(k);
+        let here = floats.map(|f| f.here(k)).unwrap_or_default();
+        if here.is_empty() {
+            return boundary.walk(how, |p, at| asm.event(p, base + at));
+        }
+        let sizes: Vec<(usize, Abs, Abs, Abs)> = here.iter().map(|(_, e)| e.here()).collect();
+        walk_here(boundary, how, &sizes, &mut |step| match step {
+            Step::Part(p, at) => asm.event(p, base + at),
+            Step::Float(i, at) => {
+                let laid = &here[i].1.laid;
+                for (pos, item) in &laid.items {
+                    asm.add(Point::new(pos.x, base + at + pos.y), item.clone());
+                }
+                if let Some((first, last)) = laid.baselines {
+                    asm.baseline(base + at + first);
+                    asm.baseline(base + at + last);
+                }
+            }
+        })
+    };
     let head = &run.leaves[0];
     if matches!(start, Walk::Through | Walk::Start) {
         let base = y;
-        y += head.before.walk(start, |p, at| asm.event(p, base + at));
+        y += walk(0, start, base, asm);
     } else {
         let stack = &run.flow.items[head.item].stack;
         let continued = stack.len().saturating_sub(head.before.opens());
@@ -265,7 +333,7 @@ pub(super) fn lay(
             });
         }
         let base = y;
-        y += head.before.walk(Walk::Top, |p, at| asm.event(p, base + at));
+        y += walk(0, Walk::Top, base, asm);
     }
     // The top of the read of a band whose parts are being laid, and the
     // parts laid but not yet drawn.
@@ -294,9 +362,7 @@ pub(super) fn lay(
                 y += leaf.height();
                 if k + 1 < end {
                     let base = y;
-                    y += run
-                        .boundary(k + 1)
-                        .walk(Walk::Through, |p, at| asm.event(p, base + at));
+                    y += walk(k + 1, Walk::Through, base, asm);
                 }
                 continue;
             }
@@ -374,15 +440,11 @@ pub(super) fn lay(
         y += leaf.height();
         if k + 1 < end {
             let base = y;
-            y += run
-                .boundary(k + 1)
-                .walk(Walk::Through, |p, at| asm.event(p, base + at));
+            y += walk(k + 1, Walk::Through, base, asm);
         }
     }
     let base = y;
-    y += run
-        .boundary(end)
-        .walk(end_walk, |p, at| asm.event(p, base + at));
+    y += walk(end, end_walk, base, asm);
     y
 }
 

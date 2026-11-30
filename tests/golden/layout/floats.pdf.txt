@@ -1,0 +1,227 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 297.64 × 419.53, 8 page(s)
+page 1 297.64 × 419.53, 12 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 17.84..348.45
+    box (0.00, 0.00) 229.61 × 351.47 main.fol:1:2 baselines 17.84..348.45
+      box (0.00, 0.00) 229.61 × 25.59 main.fol:1:2 baselines 17.84..17.84 keep penalty 10000
+        text (0.00, 17.84) SourceSerif4-Bold 14.40 w 40.39 6 glyph(s) "Floats"
+      box (0.00, 39.99) 229.61 × 226.40 main.fol:3:1 baselines 14.32..220.46
+        box (0.00, 0.00) 229.61 × 20.93 main.fol:3:1 baselines 14.32..14.32 keep penalty 10000
+          text (0.00, 14.32) SourceSerif4-Bold 11.00 w 86.48 17 glyph(s) "Here where it fits"
+        box (0.00, 25.43) 229.61 × 54.57 main.fol:5:1 baselines 12.25..48.63
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 114.01 27 glyph(s) "A figure whose placement is "
+          text (114.01, 12.25) SourceCodePro-Regular 8.10 w 19.44 4 glyph(s) "auto"
+          text (133.45, 12.25) SourceSerif4-Regular 9.00 w 96.16 26 glyph(s) " stays where it is written"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 214.34 53 glyph(s) "when it fits there, between the paragraphs around it ("
+          text (214.34, 30.44) SourceSerif4-Regular 9.00 w 12.46 3 glyph(s) "Fig"
+          text (226.80, 30.44) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 20.15 5 glyph(s) "ure\u{a0}1"
+          text (20.15, 48.63) SourceSerif4-Regular 9.00 w 5.39 2 glyph(s) ")."
+        box (0.00, 89.00) 229.61 × 73.84 main.fol:7:2 baselines 47.92..67.90
+          box (0.00, 0.00) 229.61 × 52.65 main.fol:7:10 baselines 47.92..47.92
+            box (24.80, 2.92) 180.00 × 45.00 main.fol:7:10
+              image (0.00, 0.00) 180.00 × 45.00 SVG ae72c6b4878df161 main.fol:7:10
+          box (0.00, 55.65) 229.61 × 18.19 main.fol:7:2 baselines 12.25..12.25
+            text (51.40, 12.25) SourceSerif4-Regular 9.00 w 126.81 32 glyph(s) "A figure that fits where it stands"
+        box (0.00, 171.84) 229.61 × 54.57 main.fol:9:1 baselines 12.25..48.63
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 229.61 62 glyph(s) "The text goes on below it. A figure is a block of its own, with"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "its caption after its body, and the space around it collapses"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 208.67 52 glyph(s) "with the spaces of the paragraphs it stands between."
+      box (0.00, 274.40) 229.61 × 77.07 main.fol:11:1 baselines 14.32..74.06
+        box (0.00, 0.00) 229.61 × 20.93 main.fol:11:1 baselines 14.32..14.32 keep penalty 10000
+          text (0.00, 14.32) SourceSerif4-Bold 11.00 w 82.16 16 glyph(s) "To the next page"
+        box (0.00, 25.43) 229.61 × 51.64 main.fol:13:1 baselines 12.25..48.63
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 48.19 12 glyph(s) "This figure ("
+          text (48.19, 12.25) SourceSerif4-Regular 9.00 w 32.52 8 glyph(s) "Figure\u{a0}2"
+          text (80.71, 12.25) SourceSerif4-Regular 9.00 w 148.89 42 glyph(s) ") is too tall for what is left of the page,"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "so it moves to the top of the next one, and the text after it"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 154.03 39 glyph(s) "fills the space it would have left empty."
+  box (0.00, 0.00) 297.64 × 419.53 artifact
+    box (34.02, 397.72) 229.61 × 9.60
+      text (113.05, 7.25) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "1"
+page 2 297.64 × 419.53, 4 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 239.24..293.81
+    box (0.00, 0.00) 229.61 × 220.91 main.fol:15:2 baselines 195.00..214.97
+      box (0.00, 0.00) 229.61 × 199.73 main.fol:15:10 baselines 195.00..195.00
+        box (24.80, 0.00) 180.00 × 195.00 main.fol:15:10
+          image (0.00, 0.00) 180.00 × 195.00 SVG 90b594c1c34a1407 main.fol:15:10
+      box (0.00, 202.73) 229.61 × 18.19 main.fol:15:2 baselines 12.25..12.25
+        text (33.79, 12.25) SourceSerif4-Regular 9.00 w 158.87 40 glyph(s) "A figure that does not fit where it stands"
+        text (192.66, 10.04) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "1"
+    box (0.00, 229.91) 229.61 × 66.91 main.fol:1:2 baselines 9.32..63.89
+      box (0.00, 0.00) 229.61 × 66.91 main.fol:11:1 baselines 9.32..63.89
+        box (0.00, 0.00) 229.61 × 66.91 main.fol:17:1 baselines 9.32..63.89
+          text (0.00, 9.32) SourceSerif4-Regular 9.00 w 229.61 56 glyph(s) "Text written after the figure comes before it on the page:"
+          text (0.00, 27.51) SourceSerif4-Regular 9.00 w 229.61 56 glyph(s) "a reader finds the figure by its number. The lines of this"
+          text (0.00, 45.70) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "paragraph fill the foot of the page that the figure did not fit"
+          text (0.00, 63.89) SourceSerif4-Regular 9.00 w 153.69 39 glyph(s) "on, and the figure starts the next page."
+    shape (0.00, 337.35) M(0.00, 0.00) L(76.54, 0.00) stroke #000000ff 0.50 Butt Miter
+    box (0.00, 340.35) 229.61 × 11.14 main.fol:15:101 baselines 8.73..8.73
+      box (0.00, 0.00) 229.61 × 11.14 main.fol:15:110 baselines 8.73..8.73
+        text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.62 2 glyph(s) "1\u{a0}"
+        text (4.62, 8.73) SourceSerif4-Regular 7.20 w 186.02 62 glyph(s) "A footnote in a float goes with it to the page it is placed on."
+  box (0.00, 0.00) 297.64 × 419.53 artifact
+    box (34.02, 397.72) 229.61 × 9.60
+      text (113.05, 7.25) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "2"
+page 3 297.64 × 419.53, 8 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 91.31..228.30
+    box (0.00, 0.00) 229.61 × 70.91 main.fol:23:2 baselines 45.00..64.97
+      box (0.00, 0.00) 229.61 × 49.72 main.fol:23:24 baselines 45.00..45.00
+        box (24.80, 0.00) 180.00 × 45.00 main.fol:23:24
+          image (0.00, 0.00) 180.00 × 45.00 SVG ae72c6b4878df161 main.fol:23:24
+      box (0.00, 52.72) 229.61 × 18.19 main.fol:23:2 baselines 12.25..12.25
+        text (60.11, 12.25) SourceSerif4-Regular 9.00 w 109.39 28 glyph(s) "A figure at the top of a page"
+    box (0.00, 79.91) 229.61 × 151.40 main.fol:1:2 baselines 11.40..148.39
+      box (0.00, 0.00) 229.61 × 151.40 main.fol:19:1 baselines 11.40..148.39
+        box (0.00, 0.00) 229.61 × 18.01 main.fol:19:1 baselines 11.40..11.40 keep penalty 10000
+          text (0.00, 11.40) SourceSerif4-Bold 11.00 w 63.09 12 glyph(s) "Top and foot"
+        box (0.00, 22.51) 229.61 × 54.57 main.fol:21:1 baselines 12.25..48.63
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 60.65 13 glyph(s) "A figure with "
+          text (60.65, 12.25) SourceCodePro-Regular 8.10 w 73.30 14 glyph(s) "placement: top"
+          text (133.95, 12.25) SourceSerif4-Regular 9.00 w 95.66 23 glyph(s) " goes to the top of its"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 134.22 33 glyph(s) "anchor’s page when it fits there ("
+          text (134.22, 30.44) SourceSerif4-Regular 9.00 w 33.39 8 glyph(s) "Figure\u{a0}3"
+          text (167.61, 30.44) SourceSerif4-Regular 9.00 w 62.00 15 glyph(s) "), and one with"
+          text (0.00, 48.63) SourceCodePro-Regular 8.10 w 82.62 17 glyph(s) "placement: bottom"
+          text (82.62, 48.63) SourceSerif4-Regular 9.00 w 44.59 14 glyph(s) " to its foot ("
+          text (127.21, 48.63) SourceSerif4-Regular 9.00 w 32.61 8 glyph(s) "Figure\u{a0}4"
+          text (159.81, 48.63) SourceSerif4-Regular 9.00 w 5.39 2 glyph(s) ")."
+        box (0.00, 81.57) 229.61 × 69.83 main.fol:27:1 baselines 12.25..66.82
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 226.80 52 glyph(s) "The paragraphs between them stay where they are writ"
+          text (226.80, 12.25) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 229.61 59 glyph(s) "ten. Floats never push text that stands before their anchor"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "off its page; a float that does not fit beside it waits for the"
+          text (0.00, 66.82) SourceSerif4-Regular 9.00 w 41.22 10 glyph(s) "next page."
+    box (0.00, 277.66) 229.61 × 73.84 main.fol:25:2 baselines 47.92..67.90
+      box (0.00, 0.00) 229.61 × 52.65 main.fol:25:27 baselines 47.92..47.92
+        box (24.80, 2.92) 180.00 × 45.00 main.fol:25:27
+          image (0.00, 0.00) 180.00 × 45.00 SVG ae72c6b4878df161 main.fol:25:27
+      box (0.00, 55.65) 229.61 × 18.19 main.fol:25:2 baselines 12.25..12.25
+        text (58.73, 12.25) SourceSerif4-Regular 9.00 w 112.14 29 glyph(s) "A figure at the foot of a page"
+  box (0.00, 0.00) 297.64 × 419.53 artifact
+    box (34.02, 397.72) 229.61 × 9.60
+      text (113.05, 7.25) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "3"
+page 4 297.64 × 419.53, 6 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 136.31..347.28
+    box (0.00, 0.00) 229.61 × 115.91 main.fol:33:2 baselines 90.00..109.97
+      box (0.00, 0.00) 229.61 × 94.72 main.fol:33:24 baselines 90.00..90.00
+        box (24.80, 0.00) 180.00 × 90.00 main.fol:33:24
+          image (0.00, 0.00) 180.00 × 90.00 SVG 9ab6b26ef3263b1c main.fol:33:24
+      box (0.00, 97.72) 229.61 × 18.19 main.fol:33:2 baselines 12.25..12.25
+        text (52.46, 12.25) SourceSerif4-Regular 9.00 w 124.69 31 glyph(s) "The first of two figures in order"
+    box (0.00, 124.91) 229.61 × 225.38 main.fol:1:2 baselines 11.40..222.37
+      box (0.00, 0.00) 229.61 × 225.38 main.fol:29:1 baselines 11.40..222.37
+        box (0.00, 0.00) 229.61 × 18.01 main.fol:29:1 baselines 11.40..11.40 keep penalty 10000
+          text (0.00, 11.40) SourceSerif4-Bold 11.00 w 41.92 8 glyph(s) "In order"
+        box (0.00, 22.51) 229.61 × 54.57 main.fol:31:1 baselines 12.25..48.63
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 214.34 58 glyph(s) "Floats of one class keep their order: a table in a figure ("
+          text (214.34, 12.25) SourceSerif4-Regular 9.00 w 12.46 3 glyph(s) "Fig"
+          text (226.80, 12.25) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 21.06 5 glyph(s) "ure\u{a0}7"
+          text (21.06, 30.44) SourceSerif4-Regular 9.00 w 99.44 26 glyph(s) ") has a class of its own, "
+          text (120.50, 30.44) SourceCodePro-Regular 8.10 w 29.16 6 glyph(s) "tables"
+          text (149.66, 30.44) SourceSerif4-Regular 9.00 w 79.94 20 glyph(s) ", so it may pass the"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 67.24 17 glyph(s) "figures that wait."
+        box (0.00, 86.07) 229.61 × 96.86 main.fol:37:2 baselines 15.30..90.92
+          box (0.00, 0.00) 229.61 × 69.67 main.fol:37:26 baselines 15.30..60.68
+            shape (0.00, 0.00) M(0.00, 0.40) L(229.61, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:37:26
+            shape (0.00, 0.00) M(0.00, 69.27) L(229.61, 69.27) stroke #000000ff 0.80 Butt Miter main.fol:37:26
+            box (0.00, 0.80) 114.80 × 22.69 main.fol:38:5 baselines 14.50..14.50
+              box (4.50, 2.25) 105.80 × 18.19 main.fol:38:5 baselines 12.25..12.25
+                text (35.55, 12.25) SourceSerif4-Regular 9.00 w 34.70 8 glyph(s) "Quantity"
+            box (114.80, 0.80) 114.80 × 22.69 main.fol:38:16 baselines 14.50..14.50
+              box (4.50, 2.25) 105.80 × 18.19 main.fol:38:16 baselines 12.25..12.25
+                text (44.23, 12.25) SourceSerif4-Regular 9.00 w 17.33 4 glyph(s) "Unit"
+            shape (0.00, 23.29) M(0.00, 0.00) L(229.61, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:37:26
+            box (0.00, 23.49) 114.80 × 22.69 main.fol:40:5 baselines 14.50..14.50
+              box (4.50, 2.25) 105.80 × 18.19 main.fol:40:5 baselines 12.25..12.25
+                text (40.04, 12.25) SourceSerif4-Regular 9.00 w 25.72 6 glyph(s) "length"
+            box (114.80, 23.49) 114.80 × 22.69 main.fol:40:14 baselines 14.50..14.50
+              box (4.50, 2.25) 105.80 × 18.19 main.fol:40:14 baselines 12.25..12.25
+                text (40.94, 12.25) SourceSerif4-Regular 9.00 w 23.93 5 glyph(s) "metre"
+            box (0.00, 46.18) 114.80 × 22.69 main.fol:41:5 baselines 14.50..14.50
+              box (4.50, 2.25) 105.80 × 18.19 main.fol:41:5 baselines 12.25..12.25
+                text (42.65, 12.25) SourceSerif4-Regular 9.00 w 20.50 4 glyph(s) "mass"
+            box (114.80, 46.18) 114.80 × 22.69 main.fol:41:12 baselines 14.50..14.50
+              box (4.50, 2.25) 105.80 × 18.19 main.fol:41:12 baselines 12.25..12.25
+                text (34.78, 12.25) SourceSerif4-Regular 9.00 w 36.24 8 glyph(s) "kilogram"
+          box (0.00, 78.67) 229.61 × 18.19 main.fol:37:2 baselines 12.25..12.25
+            text (40.13, 12.25) SourceSerif4-Regular 9.00 w 149.34 40 glyph(s) "A table that floats in a class of its own"
+        box (0.00, 191.93) 229.61 × 33.45 main.fol:44:1 baselines 12.25..30.44
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 229.61 55 glyph(s) "These figures wait for pages with room at their tops, at"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 76.79 19 glyph(s) "most two to a page."
+  box (0.00, 0.00) 297.64 × 419.53 artifact
+    box (34.02, 397.72) 229.61 × 9.60
+      text (113.05, 7.25) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "4"
+page 5 297.64 × 419.53, 11 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 136.31..327.87
+    box (0.00, 0.00) 229.61 × 115.91 main.fol:35:2 baselines 90.00..109.97
+      box (0.00, 0.00) 229.61 × 94.72 main.fol:35:24 baselines 90.00..90.00
+        box (24.80, 0.00) 180.00 × 90.00 main.fol:35:24
+          image (0.00, 0.00) 180.00 × 90.00 SVG 9ab6b26ef3263b1c main.fol:35:24
+      box (0.00, 97.72) 229.61 × 18.19 main.fol:35:2 baselines 12.25..12.25
+        text (46.27, 12.25) SourceSerif4-Regular 9.00 w 137.06 33 glyph(s) "The second of two figures in order"
+    box (0.00, 124.91) 229.61 × 205.97 main.fol:1:2 baselines 11.40..202.96
+      box (0.00, 0.00) 229.61 × 205.97 main.fol:46:1 baselines 11.40..202.96
+        box (0.00, 0.00) 229.61 × 18.01 main.fol:46:1 baselines 11.40..11.40 keep penalty 10000
+          text (0.00, 11.40) SourceSerif4-Bold 11.00 w 76.68 15 glyph(s) "A page of floats"
+        box (0.00, 22.51) 229.61 × 72.76 main.fol:48:1 baselines 12.25..66.82
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 54.95 13 glyph(s) "A figure with "
+          text (54.95, 12.25) SourceCodePro-Regular 8.10 w 73.76 15 glyph(s) "placement: page"
+          text (128.71, 12.25) SourceSerif4-Regular 9.00 w 100.90 26 glyph(s) " waits for a page of floats"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 192.04 49 glyph(s) "alone, which comes before the next page of text ("
+          text (192.04, 30.44) SourceSerif4-Regular 9.00 w 32.17 8 glyph(s) "Figure\u{a0}8"
+          text (224.22, 30.44) SourceSerif4-Regular 9.00 w 5.39 2 glyph(s) ")."
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 185.87 47 glyph(s) "A figure too tall for the top of any page waits "
+          text (185.87, 48.63) SourceCodePro-Regular 8.10 w 43.74 9 glyph(s) "max-defer"
+          text (0.00, 66.82) SourceSerif4-Regular 9.00 w 184.76 48 glyph(s) "pages, and then a page of floats is made for it ("
+          text (184.76, 66.82) SourceSerif4-Regular 9.00 w 32.61 8 glyph(s) "Figure\u{a0}9"
+          text (217.37, 66.82) SourceSerif4-Regular 9.00 w 5.39 2 glyph(s) ")."
+        box (0.00, 99.76) 229.61 × 106.21 main.fol:54:1 baselines 12.25..103.19
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 229.61 54 glyph(s) "The text goes on after the figures that wait. It is long"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 229.61 58 glyph(s) "enough to fill a page of its own, so that the figure that is"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 229.61 59 glyph(s) "too tall for the top of a page has waited its one page when"
+          text (0.00, 66.82) SourceSerif4-Regular 9.00 w 229.61 59 glyph(s) "the next page starts. Pages of text and pages of floats then"
+          text (0.00, 85.00) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "follow in the order the floats need, and every float is placed"
+          text (0.00, 103.19) SourceSerif4-Regular 9.00 w 118.22 30 glyph(s) "after its anchor, never before."
+  box (0.00, 0.00) 297.64 × 419.53 artifact
+    box (34.02, 397.72) 229.61 × 9.60
+      text (113.05, 7.25) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "5"
+page 6 297.64 × 419.53, 0 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2
+    box (0.00, 65.29) 229.61 × 220.91 main.fol:50:2 baselines 195.00..214.97
+      box (0.00, 0.00) 229.61 × 199.73 main.fol:50:25 baselines 195.00..195.00
+        box (24.80, 0.00) 180.00 × 195.00 main.fol:50:25
+          image (0.00, 0.00) 180.00 × 195.00 SVG 90b594c1c34a1407 main.fol:50:25
+      box (0.00, 202.73) 229.61 × 18.19 main.fol:50:2 baselines 12.25..12.25
+        text (61.75, 12.25) SourceSerif4-Regular 9.00 w 106.10 26 glyph(s) "A figure on a page of floats"
+  box (0.00, 0.00) 297.64 × 419.53 artifact
+    box (34.02, 397.72) 229.61 × 9.60
+      text (113.05, 7.25) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "6"
+page 7 297.64 × 419.53, 0 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2
+    box (0.00, 20.29) 229.61 × 310.91 main.fol:52:2 baselines 285.00..304.97
+      box (0.00, 0.00) 229.61 × 289.73 main.fol:52:28 baselines 285.00..285.00
+        box (24.80, 0.00) 180.00 × 285.00 main.fol:52:28
+          image (0.00, 0.00) 180.00 × 285.00 SVG d437a5b10c097718 main.fol:52:28
+      box (0.00, 292.73) 229.61 × 18.19 main.fol:52:2 baselines 12.25..12.25
+        text (43.02, 12.25) SourceSerif4-Regular 9.00 w 143.56 38 glyph(s) "A figure too tall for the top of a page"
+  box (0.00, 0.00) 297.64 × 419.53 artifact
+    box (34.02, 397.72) 229.61 × 9.60
+      text (113.05, 7.25) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "7"
+page 8 297.64 × 419.53, 4 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 9.32..110.35
+    box (0.00, 0.00) 229.61 × 113.37 main.fol:1:2 baselines 9.32..110.35
+      box (0.00, 0.00) 229.61 × 113.37 main.fol:46:1 baselines 9.32..110.35
+        box (0.00, 0.00) 229.61 × 33.45 main.fol:56:1 baselines 9.32..27.51
+          text (0.00, 9.32) SourceSerif4-Regular 9.00 w 229.61 57 glyph(s) "The paper ends with a short paragraph, and the floats that"
+          text (0.00, 27.51) SourceSerif4-Regular 9.00 w 187.05 49 glyph(s) "still wait come after it, each on a page of floats."
+        box (0.00, 42.45) 229.61 × 70.91 main.fol:58:2 baselines 47.92..67.90
+          box (0.00, 0.00) 229.61 × 52.65 main.fol:58:25 baselines 47.92..47.92
+            box (24.80, 2.92) 180.00 × 45.00 main.fol:58:25
+              image (0.00, 0.00) 180.00 × 45.00 SVG ae72c6b4878df161 main.fol:58:25
+          box (0.00, 55.65) 229.61 × 15.26 main.fol:58:2 baselines 12.25..12.25
+            text (79.01, 12.25) SourceSerif4-Regular 9.00 w 71.58 17 glyph(s) "A figure kept here"
+  box (0.00, 0.00) 297.64 × 419.53 artifact
+    box (34.02, 397.72) 229.61 × 9.60
+      text (113.05, 7.25) SourceSerif4-Regular 7.00 w 3.50 1 glyph(s) "8"

@@ -39,6 +39,8 @@
 
 use std::sync::Arc;
 
+use ecow::EcoVec;
+
 use folio_component::{Abs, Color, FragmentItem, Paint, Path, Point, Shape, SourceRef, Stroke};
 
 use super::flow::{Boundary, Note, Walk};
@@ -106,6 +108,10 @@ pub(super) struct NoteRun<'a> {
     /// this order, which is the order of their numbers, whichever part of
     /// the band reads them (SPEC §7.4).
     key: Option<BandKey>,
+    /// Whether it is anchored in a float placed on the page (D-80-4): it is
+    /// drawn in the body, and where it cannot start it waits for the next
+    /// page as a note carried over does.
+    pub floated: bool,
 }
 
 /// Where in a band a note is anchored ([`NoteRun::key`]).
@@ -233,6 +239,18 @@ impl<'a> NoteSet<'a> {
         }
     }
 
+    /// Adds the notes of a float placed on the page (D-80-4), anchored in
+    /// leaf `k` of the body's run, or the page's first for a float placed
+    /// as the page starts.
+    pub(super) fn float(&mut self, notes: &'a EcoVec<Arc<Note>>, k: usize) {
+        for note in notes {
+            let mut run = self.run(note, State::START, Some(k));
+            run.floated = true;
+            self.runs.push(run);
+            self.link(self.runs.len() - 1);
+        }
+    }
+
     fn push(&mut self, note: &'a Arc<Note>, from: State, anchor: Option<usize>) {
         let run = self.run(note, from, anchor);
         self.runs.push(run);
@@ -292,8 +310,9 @@ impl<'a> NoteSet<'a> {
         while run.get(n).is_some() {
             n += 1;
         }
-        // What is left of a note carried over starts with its mark.
-        let marked = anchor.is_none() && n > 0 && note.mark.is_some();
+        // What is left of a note carried over starts with its mark; a note
+        // of a float that waited starts whole.
+        let marked = anchor.is_none() && from != State::START && n > 0 && note.mark.is_some();
         if let Some(mark) = note.mark.as_ref().filter(|_| marked) {
             run.prepend(mark);
             n += 1;
@@ -319,6 +338,7 @@ impl<'a> NoteSet<'a> {
             gap: Abs::zero(),
             marked,
             key: None,
+            floated: false,
         }
     }
 
@@ -464,7 +484,7 @@ impl<'a> NoteSet<'a> {
             if m == run.heights.len() && m > 0 {
                 continue;
             }
-            if m == 0 && run.anchor.is_some() && !run.heights.is_empty() {
+            if m == 0 && run.anchor.is_some() && !run.floated && !run.heights.is_empty() {
                 // A note that cannot start is left to its anchor's page.
                 continue;
             }

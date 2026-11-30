@@ -1,6 +1,6 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 595.28 × 841.89, 3 page(s)
-page 1 595.28 × 841.89, 20 line(s)
+page 1 595.28 × 841.89, 18 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 23.52..614.92
     box (0.00, 0.00) 481.89 × 618.11 main.fol:1:2 baselines 23.52..614.92
       box (0.00, 0.00) 481.89 × 32.28 main.fol:1:2 baselines 23.52..23.52 keep penalty 10000
@@ -71,15 +71,11 @@ page 1 595.28 × 841.89, 20 line(s)
             box (0.00, 0.00) 465.39 × 22.74 main.fol:17:3 baselines 15.97..15.97
               text (0.00, 15.97) NewCM10-Regular 11.00 w 14.06 3 glyph(s) "2.\u{a0}"
               text (14.06, 15.97) NewCM10-Regular 11.00 w 121.72 25 glyph(s) "measure the acceleration."
-        box (0.00, 349.65) 481.89 × 65.39 main.fol:19:2 baselines 33.57..58.62
-          box (0.00, 0.00) 481.89 × 37.15 main.fol:19:10 baselines 33.57..33.57
-            box (209.02, 3.57) 60.00 × 30.00 main.fol:19:10
+        box (0.00, 349.65) 481.89 × 65.39 main.fol:19:2 baselines 33.58..58.62
+          box (0.00, 0.00) 481.89 × 37.15 main.fol:19:10 baselines 33.58..33.58
+            box (209.02, 3.58) 60.00 × 30.00 main.fol:19:10
               image (0.00, 0.00) 60.00 × 30.00 PNG 5ec2ff3884fea4d9 main.fol:19:10
             text (269.02, 30.88) NewCM10-Regular 7.70 w 3.85 1 glyph(s) "4"
-            box (0.00, 314.17) 481.89 × 13.93 main.fol:19:74 baselines 11.37..11.37
-              box (0.00, 0.00) 481.89 × 13.93 main.fol:19:83 baselines 11.37..11.37
-                text (0.00, 8.68) NewCM10-Regular 7.70 w 7.70 2 glyph(s) "4\u{a0}"
-                text (7.70, 11.37) NewCM10-Regular 8.80 w 135.55 34 glyph(s) "A note anchored in a figure’s body."
           box (0.00, 42.65) 481.89 × 22.74 main.fol:19:2 baselines 15.97..15.97
             text (195.53, 15.97) NewCM10-Regular 11.00 w 90.83 18 glyph(s) "A wave on a string"
         box (0.00, 430.88) 481.89 × 136.47 main.fol:21:1 baselines 18.53..133.28
@@ -94,11 +90,15 @@ page 1 595.28 × 841.89, 20 line(s)
           box (0.00, 117.31) 481.89 × 19.16 main.fol:29:1 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 333.07 71 glyph(s) "Line 3 of the filler that brings the next figure to the foot of the page."
     shape (0.00, 643.40) M(0.00, 0.00) L(160.63, 0.00) stroke #000000ff 0.50 Butt Miter
-page 2 595.28 × 841.89, 24 line(s)
-  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 12.40..661.85
-    box (0.00, 0.00) 481.89 × 665.04 main.fol:1:2 baselines 12.40..661.85
-      box (0.00, 0.00) 481.89 × 665.04 main.fol:3:1 baselines 12.40..661.85
-        box (0.00, 0.00) 481.89 × 665.04 main.fol:21:1 baselines 12.40..661.85
+    box (0.00, 714.58) 481.89 × 13.93 main.fol:19:74 baselines 11.37..11.37
+      box (0.00, 0.00) 481.89 × 13.93 main.fol:19:83 baselines 11.37..11.37
+        text (0.00, 8.68) NewCM10-Regular 7.70 w 7.70 2 glyph(s) "4\u{a0}"
+        text (7.70, 11.37) NewCM10-Regular 8.80 w 135.55 34 glyph(s) "A note anchored in a figure’s body."
+page 2 595.28 × 841.89, 26 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 12.40..718.32
+    box (0.00, 0.00) 481.89 × 721.51 main.fol:1:2 baselines 12.40..718.32
+      box (0.00, 0.00) 481.89 × 721.51 main.fol:3:1 baselines 12.40..718.32
+        box (0.00, 0.00) 481.89 × 721.51 main.fol:21:1 baselines 12.40..718.32
           box (0.00, 0.00) 481.89 × 19.16 main.fol:31:1 baselines 12.40..12.40
             text (0.00, 12.40) NewCM10-Regular 11.00 w 333.07 71 glyph(s) "Line 4 of the filler that brings the next figure to the foot of the page."
           box (0.00, 24.66) 481.89 × 22.74 main.fol:33:1 baselines 15.97..15.97
@@ -145,27 +145,28 @@ page 2 595.28 × 841.89, 24 line(s)
             text (0.00, 15.97) NewCM10-Regular 11.00 w 338.57 72 glyph(s) "Line 25 of the filler that brings the next figure to the foot of the page."
           box (0.00, 617.64) 481.89 × 22.74 main.fol:75:1 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 338.57 72 glyph(s) "Line 26 of the filler that brings the next figure to the foot of the page."
-          box (0.00, 645.88) 481.89 × 19.16 main.fol:77:1 baselines 15.97..15.97
+          box (0.00, 645.88) 481.89 × 22.74 main.fol:77:1 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 338.57 72 glyph(s) "Line 27 of the filler that brings the next figure to the foot of the page."
-page 3 595.28 × 841.89, 4 line(s)
-  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 30.00..140.58
-    box (0.00, 0.00) 481.89 × 143.77 main.fol:1:2 baselines 30.00..140.58
-      box (0.00, 0.00) 481.89 × 143.77 main.fol:3:1 baselines 30.00..140.58
-        box (0.00, 0.00) 481.89 × 143.77 main.fol:21:1 baselines 30.00..140.58
-          box (0.00, 0.00) 481.89 × 64.01 main.fol:79:2 baselines 30.00..57.25
-            box (0.00, 0.00) 481.89 × 35.78 main.fol:79:10 baselines 30.00..30.00
-              box (210.94, 0.00) 60.00 × 30.00 main.fol:79:10
-                image (0.00, 0.00) 60.00 × 30.00 PNG 5ec2ff3884fea4d9 main.fol:79:10
-            box (0.00, 41.28) 481.89 × 22.74 main.fol:79:2 baselines 15.97..15.97
-              text (96.34, 15.97) NewCM10-Regular 11.00 w 289.21 60 glyph(s) "A figure that would end the page; its caption is kept with it"
-          box (0.00, 75.01) 481.89 × 22.74 main.fol:81:1 baselines 15.97..15.97
+          box (0.00, 674.11) 481.89 × 22.74 main.fol:81:1 baselines 15.97..15.97
             text (0.00, 15.97) NewCM10-Regular 11.00 w 120.35 24 glyph(s) "The text after the figure."
-          box (0.00, 103.25) 481.89 × 40.52 main.fol:83:1 baselines 15.97..37.33
-            box (16.50, 0.00) 465.39 × 22.74 main.fol:83:1 baselines 15.97..15.97
-              box (0.00, 0.00) 465.39 × 22.74 main.fol:83:3 baselines 15.97..15.97
+          box (0.00, 702.35) 481.89 × 19.16 main.fol:83:1 baselines 15.97..15.97
+            box (16.50, 0.00) 465.39 × 19.16 main.fol:83:1 baselines 15.97..15.97
+              box (0.00, 0.00) 465.39 × 19.16 main.fol:83:3 baselines 15.97..15.97
                 text (0.00, 15.97) NewCM10-Regular 11.00 w 14.06 3 glyph(s) "1.\u{a0}"
                 text (14.06, 15.97) NewCM10-Regular 11.00 w 90.44 18 glyph(s) "An item with text."
-            box (16.50, 24.94) 465.39 × 15.59 main.fol:84:1 baselines 12.40..12.40
+page 3 595.28 × 841.89, 0 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 87.41..87.41
+    box (0.00, 0.00) 481.89 × 64.01 main.fol:79:2 baselines 30.00..57.25
+      box (0.00, 0.00) 481.89 × 35.78 main.fol:79:10 baselines 30.00..30.00
+        box (210.94, 0.00) 60.00 × 30.00 main.fol:79:10
+          image (0.00, 0.00) 60.00 × 30.00 PNG 5ec2ff3884fea4d9 main.fol:79:10
+      box (0.00, 41.28) 481.89 × 22.74 main.fol:79:2 baselines 15.97..15.97
+        text (96.34, 15.97) NewCM10-Regular 11.00 w 289.21 60 glyph(s) "A figure that would end the page; its caption is kept with it"
+    box (0.00, 75.01) 481.89 × 15.59 main.fol:1:2 baselines 12.40..12.40
+      box (0.00, 0.00) 481.89 × 15.59 main.fol:3:1 baselines 12.40..12.40
+        box (0.00, 0.00) 481.89 × 15.59 main.fol:21:1 baselines 12.40..12.40
+          box (0.00, 0.00) 481.89 × 15.59 main.fol:83:1 baselines 12.40..12.40
+            box (16.50, 0.00) 465.39 × 15.59 main.fol:84:1 baselines 12.40..12.40
               box (0.00, 0.00) 465.39 × 15.59 main.fol:84:3 baselines 12.40..12.40
                 box (0.00, 0.00) 14.06 × 15.59 baselines 12.40..12.40
                   text (0.00, 12.40) NewCM10-Regular 11.00 w 14.06 3 glyph(s) "2.\u{a0}"

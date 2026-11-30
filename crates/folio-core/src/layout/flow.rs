@@ -41,7 +41,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ecow::{EcoString, EcoVec};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, Color, Em, FragmentItem, Location, Mark, Name, Paint, Point, Size, SourceRef, Stroke,
     Value,
@@ -272,6 +272,54 @@ impl Note {
             ..(**note).clone()
         })
     }
+}
+
+/// Where a float may be placed (SPEC §7.5): its `placement`, of those the
+/// page builder makes. A float with `here`, `wrap` or `margin` stays in the
+/// flow, the last two until text wrap and margin floats are laid out.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) enum FloatPlace {
+    /// Here where it fits, else at the top or foot of a page, or on a page
+    /// of floats.
+    Auto,
+    /// At the top of a page's body.
+    Top,
+    /// At the foot of a page's body.
+    Bottom,
+    /// On a page of floats.
+    Page,
+}
+
+/// A float that left the flow at its anchor (SPEC §7.5): the flow of its
+/// blocks, which the page builder places whole, and how. Like a note, it
+/// does not depend on where in the document it is, so that pages that
+/// place it can be found in the page cache wherever an edit moved it.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) struct Float {
+    /// The element instance.
+    pub location: Location,
+    /// Where it was made.
+    pub span: Span,
+    /// Its blocks flattened, its own block the outermost, without the
+    /// spaces before its box and after it.
+    pub flow: Flow,
+    /// Where it may go.
+    pub place: FloatPlace,
+    /// Its class, whose floats keep their source order (`float-order`).
+    pub class: EcoString,
+    /// How many pages it may wait after its anchor's page (`max-defer`).
+    pub max_defer: usize,
+    /// Its box's `space-before`, which separates it from what is above
+    /// it, and its `space-after`.
+    pub space_before: Abs,
+    pub space_after: Abs,
+    /// The boundary before its first leaf as it stands at the top of a
+    /// page, which drops the leading above a first line.
+    pub head: Boundary,
+    /// The notes of the footnotes anchored in it, in the order of their
+    /// anchors, which go to the foot of the page it is placed on (D-80-4).
+    /// Its flow's paragraphs anchor none.
+    pub notes: EcoVec<Arc<Note>>,
 }
 
 /// An object of a paragraph: where it is, the element instance it stands
@@ -590,6 +638,11 @@ pub(super) enum Part {
     /// A block starts: its box, and the location of the element instance
     /// it is the box of.
     Open(Arc<BlockBox>, Location),
+    /// A float left the flow here (SPEC §7.5): its index in the floats of
+    /// the leaf after the boundary (or of the flow, after its last leaf),
+    /// and the height it takes, zero in the flow. The page builder sets
+    /// one placed here at its height, inside the blocks open at it.
+    Float(usize, Abs),
 }
 
 /// A constraint that a page break goes against.
@@ -720,6 +773,13 @@ impl Boundary {
                 }
                 Part::Close => f(part, y),
                 Part::Open(..) => opening.push(part),
+                Part::Float(_, h) => {
+                    if *h != Abs::zero() {
+                        settle(&mut y, &mut pending, &mut opening, &mut f);
+                        f(part, y);
+                        y += *h;
+                    }
+                }
             }
         }
         settle(&mut y, &mut pending, &mut opening, &mut f);
@@ -754,6 +814,9 @@ pub(super) struct Item {
     /// the lines of a paragraph: no parts, only the penalty and
     /// constraints of its `keep-together` and unbreakable blocks.
     pub inside: Boundary,
+    /// The floats anchored before it, which left the flow there (SPEC
+    /// §7.5), in order.
+    pub floats: EcoVec<Arc<Float>>,
 }
 
 impl Item {
@@ -841,6 +904,8 @@ pub(super) struct Flow {
     /// of cells and containers are set at their band's or container's leaf.
     /// Empty in the flows of notes.
     pub marks: Vec<(usize, Mark)>,
+    /// The floats anchored after the last leaf (SPEC §7.5).
+    pub floats: EcoVec<Arc<Float>>,
 }
 
 impl Flow {
@@ -922,6 +987,8 @@ impl Flow {
             spaces: &spaces,
             space_at: &space_at,
             marks: Vec::new(),
+            floats: true,
+            anchored: EcoVec::new(),
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -1587,6 +1654,9 @@ enum Event {
     /// above its first leaf or below its last, without the boxes (SPEC
     /// §6.3).
     Parts(Vec<Part>),
+    /// A float left the flow: its index in the floats anchored before the
+    /// next leaf.
+    Float(usize),
 }
 
 /// Test hooks that size objects (SPEC §7.2): until maths and images are
@@ -1663,6 +1733,12 @@ struct Builder<'a> {
     space_at: &'a SpaceIndex,
     /// The running marks set so far ([`Flow::marks`]).
     marks: Vec<(usize, Mark)>,
+    /// Whether floats leave this flow (SPEC §7.5): only the build's own,
+    /// not a note's, a cell's, a container's or measured content's.
+    floats: bool,
+    /// The floats that left the flow since the last leaf, anchored before
+    /// the next ([`Item::floats`], [`Flow::floats`]).
+    anchored: EcoVec<Arc<Float>>,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -1712,6 +1788,7 @@ impl Builder<'_> {
             cells: self.cells,
             spaces: EcoVec::new(),
             marks: self.marks,
+            floats: std::mem::take(&mut self.anchored),
         };
         // Inner blocks first, so that an outer block measures the inner
         // ones grown.
@@ -1787,6 +1864,8 @@ impl Builder<'_> {
             spaces: self.spaces,
             space_at: self.space_at,
             marks: Vec::new(),
+            floats: false,
+            anchored: EcoVec::new(),
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let mut flow = builder.flow(block);
@@ -1808,8 +1887,142 @@ impl Builder<'_> {
             blank: false,
         })
     }
+    /// `block`, whose box is `boxed`, as a float that leaves the flow
+    /// (SPEC §7.5): a block of kind `float` in the build's own flow whose
+    /// `placement` the page builder makes other than `here`. A float that
+    /// hidden content or answer space keeps in place, or whose content
+    /// holds a layout container, stays in the flow ([`holds_container`]).
+    /// The notes of the footnotes anchored in it leave its flow with it
+    /// ([`Float::notes`]).
+    fn float(&self, block: &TextBlock, boxed: &Arc<BlockBox>) -> Option<Arc<Float>> {
+        if !self.floats || !block.float {
+            return None;
+        }
+        let value = |name: &str| {
+            block
+                .style
+                .value(self.props, super::builtin(self.props, name))
+        };
+        let place = match value("placement") {
+            None | Some(Value::Auto) => FloatPlace::Auto,
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "top" => FloatPlace::Top,
+                "bottom" => FloatPlace::Bottom,
+                "page" => FloatPlace::Page,
+                _ => return None,
+            },
+            Some(_) => return None,
+        };
+        if self
+            .space_at
+            .contains_key(&(block.location, block.part.clone()))
+        {
+            return None;
+        }
+        let class: EcoString = match value("float-order") {
+            Some(Value::Str(s)) => s.clone(),
+            Some(Value::Keyword(k)) => k.as_str().into(),
+            _ => eco_format!("{}", block.element),
+        };
+        let max_defer = match value("max-defer") {
+            Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0).min(MAX_DEFER),
+            _ => 2,
+        };
+        let builder = Builder {
+            sizes: self.sizes,
+            displays: self.displays.clone(),
+            text: self.text,
+            cache: self.cache,
+            shared: self.shared,
+            now: self.now,
+            containers: self.containers,
+            check: self.check,
+            layouts: self.layouts,
+            slots: self.slots,
+            props: self.props,
+            fonts: self.fonts,
+            width: self.width,
+            body: self.body,
+            height: self.height,
+            outer: Abs::zero(),
+            metrics: FaceMetrics::new(self.fonts),
+            stack: EcoVec::new(),
+            pending: Vec::new(),
+            prev: None,
+            items: Vec::new(),
+            origins: Vec::new(),
+            in_note: false,
+            in_cell: false,
+            fills: Vec::new(),
+            grids: self.grids,
+            cells: Vec::new(),
+            spaces: self.spaces,
+            space_at: self.space_at,
+            marks: Vec::new(),
+            floats: false,
+            anchored: EcoVec::new(),
+        };
+        let mut flow = builder.flow_in(block, (**boxed).clone());
+        if holds_container(&flow) {
+            return None;
+        }
+        let mut notes = EcoVec::new();
+        take_notes(&mut flow, &mut notes);
+        // Its origins and marks are left out, as a note's are: a float is
+        // the same wherever it is.
+        flow.origins.clear();
+        flow.marks.clear();
+        flow.cells.clear();
+        // The spaces around its box separate it from what it is placed
+        // next to, which the page builder collapses with theirs: those
+        // before the first padding, border or leading, and after the last,
+        // as spaces collapse through blocks without padding or borders. Its
+        // last line's leading below it stays with it, as kept padding.
+        let mut space_before = Abs::zero();
+        if let Some(first) = flow.items.first_mut() {
+            first.before.parts = strip_spaces(first.before.parts.iter(), &mut space_before);
+        }
+        let mut space_after = Abs::zero();
+        let mut end = strip_spaces(flow.end.parts.iter().rev(), &mut space_after);
+        end.make_mut().reverse();
+        for part in end.make_mut() {
+            if let Part::Lead(h) = part {
+                *part = Part::Solid(*h);
+            }
+        }
+        flow.end.parts = end;
+        let mut head = flow
+            .items
+            .first()
+            .map(|i| i.before.clone())
+            .unwrap_or_default();
+        head.parts = head
+            .parts
+            .iter()
+            .filter(|p| !matches!(p, Part::Lead(_)))
+            .cloned()
+            .collect();
+        Some(Arc::new(Float {
+            location: block.location,
+            span: block.span,
+            flow,
+            place,
+            class,
+            max_defer,
+            space_before,
+            space_after,
+            head,
+            notes,
+        }))
+    }
+
     fn block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
         (self.check)();
+        if let Some(float) = self.float(block, &boxed) {
+            self.pending.push(Event::Float(self.anchored.len()));
+            self.anchored.push(float);
+            return;
+        }
         if let Some(mark) = self.mark(block) {
             self.marks.push((self.items.len(), mark));
         }
@@ -2108,6 +2321,8 @@ impl Builder<'_> {
             spaces: self.spaces,
             space_at: self.space_at,
             marks: Vec::new(),
+            floats: false,
+            anchored: EcoVec::new(),
         };
         match child {
             TextFlow::Block(b) => {
@@ -2137,6 +2352,7 @@ impl Builder<'_> {
             cells: Vec::new(),
             spaces: EcoVec::new(),
             marks: builder.marks,
+            floats: EcoVec::new(),
         };
         for fill in &builder.fills {
             flow.fill(fill);
@@ -2180,6 +2396,8 @@ impl Builder<'_> {
             spaces: self.spaces,
             space_at: self.space_at,
             marks: Vec::new(),
+            floats: false,
+            anchored: EcoVec::new(),
         };
         let content = self
             .shared
@@ -2213,6 +2431,7 @@ impl Builder<'_> {
             cells: Vec::new(),
             spaces: EcoVec::new(),
             marks: Vec::new(),
+            floats: EcoVec::new(),
         };
         // The child flow's marks are set at the container's leaf.
         let marks = std::mem::take(&mut builder.marks);
@@ -2461,6 +2680,8 @@ impl Builder<'_> {
             spaces: &discarded,
             space_at: self.space_at,
             marks: Vec::new(),
+            floats: false,
+            anchored: EcoVec::new(),
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         match bare {
@@ -2737,6 +2958,7 @@ impl Builder<'_> {
             leaf: leaf.clone(),
             stack: self.stack.clone(),
             inside,
+            floats: std::mem::take(&mut self.anchored),
         });
         self.origins.push(origin);
         self.prev = Some(leaf);
@@ -2764,6 +2986,7 @@ impl Builder<'_> {
                     }
                 }
                 Event::Parts(parts) => out.parts.extend(parts.iter().cloned()),
+                Event::Float(i) => out.parts.push(Part::Float(*i, Abs::zero())),
                 Event::Open(b, location) => {
                     out.parts.push(Part::Space(b.space_before));
                     out.parts.push(Part::Open(b.clone(), *location));
@@ -2813,6 +3036,77 @@ impl Builder<'_> {
                 break;
             }
             breaking(b, out);
+        }
+    }
+}
+
+/// `parts` without the spaces before the first padding, border or leading
+/// among them, the largest of which goes to `space`.
+fn strip_spaces<'p>(parts: impl Iterator<Item = &'p Part>, space: &mut Abs) -> EcoVec<Part> {
+    let mut solid = false;
+    let mut out = EcoVec::new();
+    for part in parts {
+        match part {
+            Part::Space(s) if !solid => *space = (*space).max(*s),
+            Part::Lead(h) | Part::Solid(h) if *h != Abs::zero() => {
+                solid = true;
+                out.push(part.clone());
+            }
+            _ => out.push(part.clone()),
+        }
+    }
+    out
+}
+
+/// The most pages a float may wait (`max-defer`), so that a float page
+/// comes in reach of every float.
+const MAX_DEFER: usize = 1000;
+
+/// Whether a float's content holds a layout container: such a float stays
+/// in the flow (SPEC §7.5).
+fn holds_container(flow: &Flow) -> bool {
+    flow.items.iter().any(|item| match &item.leaf {
+        Leaf::Band(band) => band.cells.iter().any(|c| holds_container(&c.flow)),
+        Leaf::Container(_) => true,
+        _ => false,
+    })
+}
+
+/// Moves the notes anchored in `flow`, through the cells of its grids, to
+/// `out` in the order of their anchors, so that the flow anchors none.
+fn take_notes(flow: &mut Flow, out: &mut EcoVec<Arc<Note>>) {
+    for item in &mut flow.items {
+        match &mut item.leaf {
+            Leaf::Paragraph(p) if !p.notes.is_empty() => {
+                out.extend(p.notes.iter().map(|a| a.note.clone()));
+                *p = Arc::new(ParagraphInfo {
+                    notes: EcoVec::new(),
+                    ..(**p).clone()
+                });
+            }
+            Leaf::Box(o) if !o.notes.is_empty() => {
+                out.extend(o.notes.iter().cloned());
+                *o = Arc::new(BlockObject {
+                    notes: EcoVec::new(),
+                    ..(**o).clone()
+                });
+            }
+            Leaf::Band(band) => {
+                let mut cells = band.cells.clone();
+                let mut taken = false;
+                for cell in cells.make_mut() {
+                    let before = out.len();
+                    take_notes(&mut cell.flow, out);
+                    taken |= out.len() != before;
+                }
+                if taken {
+                    *band = Arc::new(Band {
+                        cells,
+                        ..(**band).clone()
+                    });
+                }
+            }
+            _ => {}
         }
     }
 }

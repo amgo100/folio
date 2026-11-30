@@ -66,7 +66,7 @@ fn lists_the_warnings_for_what_is_not_supported() {
                  enum-item { marker-position: hanging 8mm; }\n\
                  paragraph { width: 50%; grid-snap: false; }\n\
                  page { baseline-grid: 12pt; }\n\
-                 figure { placement: top; }\n\
+                 figure { placement: margin; }\n\
                  figure.here { placement: here; }\n\
                  strong { template: \"bold\"; }\n";
     let text = "= Forces <forces>\n\n\
@@ -109,7 +109,7 @@ fn lists_the_warnings_for_what_is_not_supported() {
         ),
         warning(&not_implemented("grid-snap"), "grid-snap: false;"),
         warning(&not_implemented("baseline-grid"), "baseline-grid: 12pt;"),
-        warning(&not_implemented("placement"), "placement: top;"),
+        warning(&not_implemented("placement"), "placement: margin;"),
     ];
     let mut got = located(&world, &compiled);
     got.sort();
@@ -193,7 +193,7 @@ fn hints_and_overrides_in_content_warn_as_declarations_do() {
     // the `override` entry (#372), and none for an initial value or another target's field.
     let world = world(
         "",
-        "#figure(placement: top)[]\n\n\
+        "#figure(placement: margin)[]\n\n\
          #figure(placement: here, width@docx: 50%)[]\n\n\
          #heading(override: (marker-position: \"hanging\", space-before: 2pt))[Forces]\n",
     );
@@ -203,7 +203,7 @@ fn hints_and_overrides_in_content_warn_as_declarations_do() {
     assert_eq!(
         located(&world, &compiled),
         [
-            warning(&not_implemented("placement"), "placement: top"),
+            warning(&not_implemented("placement"), "placement: margin"),
             warning(
                 &not_implemented("marker-position"),
                 "marker-position: \"hanging\""
