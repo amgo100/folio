@@ -99,9 +99,26 @@ pub(crate) struct GlyphPainter<'a> {
     pub(crate) transforms_stack: Vec<ttf_parser::Transform>,
     // Folio: what the glyph has written so far, against `GLYPH_BUDGET`.
     pub(crate) spent: usize,
+    // Folio: whether a paint or a gradient stop came in `SENTINEL`'s red,
+    // green and blue, which a glyph painted with it as its foreground uses
+    // where it uses the foreground (`Cache::fontdb_colr`).
+    pub(crate) saw_sentinel: bool,
 }
 
+// Folio: the foreground colour a glyph is first painted with, to learn
+// whether it uses the foreground at all. A palette colour of the same red,
+// green and blue only costs a glyph painted again in each colour.
+pub(crate) const SENTINEL: [u8; 4] = [1, 2, 3, 255];
+
 impl<'a> GlyphPainter<'a> {
+    // Folio: notes a colour of `SENTINEL`'s red, green and blue; its alpha
+    // may have been scaled by the paint's.
+    fn note(&mut self, color: ttf_parser::RgbaColor) {
+        if [color.red, color.green, color.blue] == SENTINEL[..3] {
+            self.saw_sentinel = true;
+        }
+    }
+
     // Folio: counts `bytes` against `GLYPH_BUDGET`; false once it is spent.
     fn charge(&mut self, bytes: usize) -> bool {
         self.spent = self.spent.saturating_add(bytes);
@@ -114,6 +131,7 @@ impl<'a> GlyphPainter<'a> {
             if !self.charge(64) {
                 break;
             }
+            self.note(stop.color);
             self.svg.start_element("stop");
             self.svg.write_attribute("offset", &stop.stop_offset);
             self.svg.write_color_attribute("stop-color", stop.color);
@@ -124,6 +142,7 @@ impl<'a> GlyphPainter<'a> {
     }
 
     fn paint_solid(&mut self, color: ttf_parser::RgbaColor) {
+        self.note(color);
         self.svg.start_element("path");
         self.svg.write_color_attribute("fill", color);
         let opacity = f32::from(color.alpha) / 255.0;
@@ -331,6 +350,8 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
     }
 
     fn push_transform(&mut self, transform: ttf_parser::Transform) {
+        // Folio: counts against the glyph's budget, as every paint does.
+        self.charge(64);
         self.transforms_stack.push(self.transform);
         self.transform = ttf_parser::Transform::combine(self.transform, transform);
     }
