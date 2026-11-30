@@ -668,6 +668,16 @@ fn styled_field_errors_point_at_the_field() {
             assert!(!text.contains(other), "{main:?}: {text:?}");
         }
     }
+    // An entry a spread after it may replace is reported at the field.
+    let main = "#let base = (space-after: 1pt)\n\
+                Read #figure(width: 50%, override: (font-size: \"big\", ..base))[].\n";
+    let text = diagnostic_text(
+        &world(main, &[]),
+        main,
+        "error",
+        "wrong value for `font-size`",
+    );
+    assert!(text.starts_with("override: ("), "{text:?}");
     // So are the warnings for a property that cannot apply to the
     // instance, and for a raw colour.
     for (main, prefix, at) in [
