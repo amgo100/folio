@@ -408,6 +408,20 @@ fn diagnostic(
     out
 }
 
+/// Whether a field of an element holds style values rather than anything a
+/// document shows (D-735-1): an `override` entry, a layout hint, or a
+/// property given to `#styled`, scoped to a variant or target or not.
+/// Content there is an error in the style stage, so the walks that look
+/// for elements (labels, a component's instances, the text a variant
+/// shows) skip these fields: their values can share parts without limit,
+/// as `a = (a, a)` forty times does, and no type bounds them.
+pub fn holds_style_values(element: &Element, key: &str) -> bool {
+    let field = key.split_once('@').map_or(key, |(field, _)| field);
+    field == "override"
+        || LAYOUT_HINTS.contains(&field)
+        || (crate::style::is_styled(&element.name) && crate::style::is_style_field(field))
+}
+
 /// Finds whether values hold content or a formula, at any depth, looking
 /// at each list and dictionary once however often it is shared (#491).
 ///
@@ -500,8 +514,10 @@ impl Cx<'_> {
             return vec![self.instance(element)];
         }
         let mut out = Vec::new();
-        for (_, value) in element.fields.iter() {
-            self.in_value(value, &mut out);
+        for (key, value) in element.fields.iter() {
+            if !holds_style_values(element, key) {
+                self.in_value(value, &mut out);
+            }
         }
         out
     }
@@ -560,7 +576,9 @@ impl Cx<'_> {
                     let children = self.in_content(content);
                     parts.push(Part::new(name, children).with_empty(content.is_empty()));
                 }
-                _ if !(self.reads)(key) => {}
+                // Style values are no part of an instance a lint judges,
+                // and are bounded by no type (D-735-1).
+                _ if !(self.reads)(key) || holds_style_values(element, key) => {}
                 _ => {
                     if let Some(plain) = plain(value) {
                         fields.push((name, plain));

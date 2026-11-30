@@ -45,7 +45,7 @@ use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::fonts;
 use folio_core::layout::pages;
-use folio_core::lint::ContentFinder;
+use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::model::document;
 use folio_core::pipeline::selected_root;
 use folio_core::resolve::replaces;
@@ -734,8 +734,11 @@ fn contents(element: &Element) -> Vec<&Content> {
     }
     let mut out = Vec::new();
     let mut found = ContentFinder::default();
-    for (_, field) in element.fields.iter() {
-        walk(field, &mut found, &mut out);
+    for (key, field) in element.fields.iter() {
+        // Style values hold no content a document shows (D-735-1).
+        if !holds_style_values(element, key) {
+            walk(field, &mut found, &mut out);
+        }
     }
     out
 }
