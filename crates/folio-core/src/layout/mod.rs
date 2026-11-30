@@ -98,7 +98,7 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, Stats};
 pub use self::flow::{KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
-pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Rules, Sides};
+pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Region, Rules, Sides};
 use self::math::maths;
 pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::page::{

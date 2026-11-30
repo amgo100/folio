@@ -8,9 +8,8 @@ use folio_syntax::Span;
 
 use crate::style::{ComputedStyle, Properties};
 
-/// A page master: the size of its pages and its one region, the body
-/// (SPEC §7.1). Header, footer and margin regions, named masters and
-/// masters chosen by rules follow with the full flow state.
+/// A page master: the size of its pages and its body region (SPEC §7.1),
+/// from which the other regions follow ([`PageMaster::region`]).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct PageMaster {
     /// The size of a page.
@@ -18,6 +17,29 @@ pub struct PageMaster {
     /// The body region, relative to the page's top-left corner: the page
     /// without its margins, at least a point in each direction.
     pub body: Rect,
+    /// The width of the margin on the other side of the body from its
+    /// origin's: the right margin, or the left one where the inner margin
+    /// is on the right. Kept, rather than computed from the page's width,
+    /// so that mirroring swaps the margins exactly.
+    pub far: Abs,
+    /// Whether the inner margin is on the right of the page, as on a
+    /// left-hand page of a two-sided document ([`PageMaster::mirrored`]).
+    pub inner_right: bool,
+}
+
+/// A named region of a page master (SPEC §7.1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum Region {
+    /// The body, which the flow fills.
+    Body,
+    /// The top margin, as wide as the body.
+    Header,
+    /// The bottom margin, as wide as the body.
+    Footer,
+    /// The margin on the binding side, as tall as the body.
+    MarginInner,
+    /// The margin on the other side, as tall as the body.
+    MarginOuter,
 }
 
 /// The smallest width or height of a page: PDF's limit (SPEC §11.1).
@@ -89,8 +111,58 @@ impl PageMaster {
         let master = Self {
             size,
             body: Rect::new(Point::new(inner, top), body),
+            far: (size.width - inner - body.width).max(Abs::zero()),
+            inner_right: false,
         };
         (master, clamped)
+    }
+
+    /// The master with its inner and outer margins swapped, as on the
+    /// other side of a leaf: the body moves, keeping its size, and the
+    /// margins' regions follow it. Mirrored twice, a master is itself.
+    pub fn mirrored(self) -> Self {
+        Self {
+            body: Rect::new(Point::new(self.far, self.body.origin.y), self.body.size),
+            far: self.body.origin.x,
+            inner_right: !self.inner_right,
+            ..self
+        }
+    }
+
+    /// A region of a page, relative to its top-left corner: the body; the
+    /// header and footer above and below it, as wide as it; and the inner
+    /// and outer margins beside it, as tall as it. A margin of no width
+    /// is a region of no width.
+    pub fn region(&self, region: Region) -> Rect {
+        let body = self.body;
+        let right = body.origin.x + body.size.width;
+        let bottom = body.origin.y + body.size.height;
+        let left_margin = Rect::new(
+            Point::new(Abs::zero(), body.origin.y),
+            Size::new(body.origin.x, body.size.height),
+        );
+        let right_margin = Rect::new(
+            Point::new(right, body.origin.y),
+            Size::new(self.far, body.size.height),
+        );
+        match region {
+            Region::Body => body,
+            Region::Header => Rect::new(
+                Point::new(body.origin.x, Abs::zero()),
+                Size::new(body.size.width, body.origin.y),
+            ),
+            Region::Footer => Rect::new(
+                Point::new(body.origin.x, bottom),
+                Size::new(
+                    body.size.width,
+                    (self.size.height - bottom).max(Abs::zero()),
+                ),
+            ),
+            Region::MarginInner if self.inner_right => right_margin,
+            Region::MarginInner => left_margin,
+            Region::MarginOuter if self.inner_right => left_margin,
+            Region::MarginOuter => right_margin,
+        }
     }
 }
 
@@ -392,6 +464,70 @@ mod tests {
     use super::*;
     use ecow::EcoVec;
     use folio_component::Name;
+
+    /// An A4 master with margins of 10mm at the top, 20mm at the bottom,
+    /// 30mm inside and 15mm outside.
+    fn a4() -> PageMaster {
+        let size = Size::new(Abs::mm(210.0), Abs::mm(297.0));
+        PageMaster {
+            size,
+            body: Rect::new(
+                Point::new(Abs::mm(30.0), Abs::mm(10.0)),
+                Size::new(Abs::mm(165.0), Abs::mm(267.0)),
+            ),
+            far: Abs::mm(15.0),
+            inner_right: false,
+        }
+    }
+
+    #[test]
+    fn regions_surround_the_body() {
+        let master = a4();
+        let rect = |r: Rect| {
+            [r.origin.x, r.origin.y, r.size.width, r.size.height]
+                .map(|a| (a.to_pt() / Abs::mm(1.0).to_pt() * 1e6).round() / 1e6)
+        };
+        assert_eq!(rect(master.region(Region::Body)), rect(master.body));
+        assert_eq!(
+            rect(master.region(Region::Header)),
+            [30.0, 0.0, 165.0, 10.0]
+        );
+        assert_eq!(
+            rect(master.region(Region::Footer)),
+            [30.0, 277.0, 165.0, 20.0]
+        );
+        assert_eq!(
+            rect(master.region(Region::MarginInner)),
+            [0.0, 10.0, 30.0, 267.0]
+        );
+        assert_eq!(
+            rect(master.region(Region::MarginOuter)),
+            [195.0, 10.0, 15.0, 267.0]
+        );
+    }
+
+    #[test]
+    fn mirroring_swaps_inner_and_outer() {
+        let master = a4();
+        let left = master.mirrored();
+        let rect = |r: Rect| {
+            [r.origin.x, r.origin.y, r.size.width, r.size.height]
+                .map(|a| (a.to_pt() / Abs::mm(1.0).to_pt() * 1e6).round() / 1e6)
+        };
+        assert!(left.inner_right);
+        assert_eq!(left.body.size, master.body.size);
+        assert_eq!(rect(left.region(Region::Body)), [15.0, 10.0, 165.0, 267.0]);
+        assert_eq!(
+            rect(left.region(Region::MarginInner)),
+            [180.0, 10.0, 30.0, 267.0]
+        );
+        assert_eq!(
+            rect(left.region(Region::MarginOuter)),
+            [0.0, 10.0, 15.0, 267.0]
+        );
+        assert_eq!(rect(left.region(Region::Header)), [15.0, 0.0, 165.0, 10.0]);
+        assert_eq!(left.mirrored(), master);
+    }
 
     #[test]
     fn padding_in_css_order() {
