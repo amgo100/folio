@@ -1662,7 +1662,7 @@ impl Collector<'_> {
         // An `align-end` trailer is set flush with the end of its line.
         let (flush, pieces): (bool, &[TemplatePiece]) = match pieces.as_slice() {
             [TemplatePiece::Block(block)] if block.kind == BlockKind::Box => {
-                let align = block.style.value(&self.props, self.props.builtin("align"));
+                let align = block.style.value(self.props, self.props.builtin("align"));
                 let end = matches!(align, Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right"));
                 (end, block.children.as_slice())
             }
