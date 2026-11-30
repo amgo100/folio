@@ -316,6 +316,9 @@ pub(super) struct Float {
     /// The boundary before its first leaf as it stands at the top of a
     /// page, which drops the leading above a first line.
     pub head: Boundary,
+    /// The width of the body its flow was built for, which its paragraphs
+    /// are broken at: a page of another width breaks them again.
+    pub body: Abs,
     /// The notes of the footnotes anchored in it, in the order of their
     /// anchors, which go to the foot of the page it is placed on (D-80-4).
     /// Its flow's paragraphs anchor none.
@@ -2012,6 +2015,7 @@ impl Builder<'_> {
             space_before,
             space_after,
             head,
+            body: self.width,
             notes,
         }))
     }

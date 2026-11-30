@@ -50,7 +50,7 @@ page 1 595.28 × 841.89, 12 line(s)
           text (0.00, 38.71) NewCM10-Regular 11.00 w 26.31 5 glyph(s) "ure\u{a0}6"
           text (26.31, 38.71) NewCM10-Regular 11.00 w 7.34 2 glyph(s) ")."
 page 2 595.28 × 841.89, 12 line(s)
-  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 396.56..698.62
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 224.88..698.62
     box (0.00, 0.00) 481.89 × 258.87 main.fol:15:2 baselines 224.88..252.11
       box (0.00, 0.00) 481.89 × 230.66 main.fol:15:10 baselines 224.88..224.88
         box (72.28, 0.00) 337.32 × 224.88 main.fol:15:10
@@ -115,7 +115,7 @@ page 2 595.28 × 841.89, 12 line(s)
           text (177.36, 38.71) NewCM10-Regular 11.00 w 30.59 6 glyph(s) "part\u{a0}c"
           text (207.96, 38.71) NewCM10-Regular 11.00 w 82.09 19 glyph(s) " lists the colours."
 page 3 595.28 × 841.89, 0 line(s)
-  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 134.18..687.56
     box (0.00, 34.18) 481.89 × 133.99 main.fol:21:2 baselines 100.00..127.22
       box (0.00, 0.00) 481.89 × 105.78 main.fol:21:10 baselines 100.00..100.00
         box (140.94, 0.00) 200.00 × 100.00 main.fol:21:10

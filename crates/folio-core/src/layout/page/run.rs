@@ -747,8 +747,14 @@ pub(super) fn break_page<'a>(
         notes.anchor(run, k);
         // The floats that left the flow after the leaf join the page; those
         // placed here stand in the boundary after it (SPEC §7.5).
+        // A float is placed beside the content and the notes anchored
+        // above it.
         let before = floats.len();
-        floats.anchor(run, k + 1, y, height - reserved);
+        if floats.anchors_at(run, k + 1) {
+            let left = height - reserved - floats.top - floats.bottom;
+            let noted = notes.place(left - y, k <= must).height;
+            floats.anchor(run, k + 1, y, height - reserved - noted);
+        }
         floats.notes_since(before, notes, k);
         let space = height - reserved - floats.top - floats.bottom;
         // A layout container read next is laid out in what the leaves,
@@ -1025,6 +1031,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     };
     let queue = notes.carried(&found.notes).into_iter().collect();
     let mut reports = EcoVec::new();
+    // What the layout of the floats placed on the page reports.
+    for e in floats.entries.iter().filter(|e| e.area.is_some()) {
+        reports.extend(e.placed().reports.iter().cloned());
+    }
     if let Some((span, by)) = float_overflow {
         reports.push((
             span,

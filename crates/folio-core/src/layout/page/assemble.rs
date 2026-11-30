@@ -220,6 +220,14 @@ pub(super) fn assemble(
     let mut tops = Vec::new();
     for (i, top) in floats.positions(foot) {
         let entry = &floats.entries[i];
+        // Top floats stand above the body's lines, and foot floats below.
+        if let Some((first, last)) = entry.placed().baselines {
+            let (first, last) = (top + first, top + last);
+            asm.baselines = Some(match asm.baselines {
+                None => (first, last),
+                Some((f, l)) => (f.min(first), l.max(last)),
+            });
+        }
         let items = entry
             .placed()
             .items

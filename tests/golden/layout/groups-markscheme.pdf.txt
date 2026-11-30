@@ -47,7 +47,7 @@ page 1 419.53 × 595.28, 13 line(s)
         box (0.00, 30.65) 334.49 × 17.81 main.fol:27:2 baselines 14.29..14.29
           text (0.00, 14.29) SourceSerif4-Bold 10.50 w 165.04 34 glyph(s) "Using Equation\u{a0}1 gives Equation\u{a0}2."
 page 2 419.53 × 595.28, 5 line(s)
-  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 97.67..280.75
+  box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 10.88..280.75
     box (0.00, 0.00) 334.49 × 76.20 main.fol:21:2 baselines 10.88..69.27
       box (0.00, 0.00) 334.49 × 17.81 main.fol:22:3 baselines 10.88..10.88
         text (1.66, 10.88) SourceSerif4-Regular 10.50 w 331.17 72 glyph(s) "A parabola from the cliff top to a point 16 m from its foot, reached after"

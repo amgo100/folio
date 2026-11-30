@@ -155,7 +155,7 @@ page 2 595.28 × 841.89, 26 line(s)
                 text (0.00, 15.97) NewCM10-Regular 11.00 w 14.06 3 glyph(s) "1.\u{a0}"
                 text (14.06, 15.97) NewCM10-Regular 11.00 w 90.44 18 glyph(s) "An item with text."
 page 3 595.28 × 841.89, 0 line(s)
-  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 87.41..87.41
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 30.00..87.41
     box (0.00, 0.00) 481.89 × 64.01 main.fol:79:2 baselines 30.00..57.25
       box (0.00, 0.00) 481.89 × 35.78 main.fol:79:10 baselines 30.00..30.00
         box (210.94, 0.00) 60.00 × 30.00 main.fol:79:10

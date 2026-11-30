@@ -39,8 +39,9 @@
 
 use std::sync::Arc;
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::{Abs, FragmentItem, Point, Size};
+use folio_syntax::Span;
 
 use super::super::flow::{Boundary, Float, FloatPlace, Part, Walk};
 use super::super::footnote::NoteSet;
@@ -97,6 +98,19 @@ pub(in crate::layout) struct Laid {
     /// Its first and last baselines, from the top of its box, if it has
     /// lines.
     pub(in crate::layout) baselines: Option<(Abs, Abs)>,
+    /// What its layout reports, as `page-overflow` warnings of the page
+    /// that places it: what does not fit, and page breaks it cannot make.
+    pub(in crate::layout) reports: EcoVec<(Span, EcoString)>,
+}
+
+/// Where an area stands on the page, from the top: the top, then here in
+/// the flow, then the foot.
+fn rank(area: Area) -> u8 {
+    match area {
+        Area::Top => 0,
+        Area::Here => 1,
+        Area::Bottom => 2,
+    }
 }
 
 /// Where a float of a page is placed.
@@ -222,7 +236,7 @@ impl<'a> FloatSet<'a> {
     pub(in crate::layout) fn deferred(&self) -> usize {
         self.entries[self.carried..]
             .iter()
-            .filter(|e| e.area.is_none())
+            .filter(|e| e.area.is_none() && e.float.place != FloatPlace::Page)
             .count()
     }
 
@@ -243,7 +257,7 @@ impl<'a> FloatSet<'a> {
                 .entries
                 .iter()
                 .any(|e| e.area.is_none() && e.float.class == float.class);
-            if !waits && float.place == FloatPlace::Auto {
+            if !waits && float.place == FloatPlace::Auto && self.placed_rank(&float.class) <= 1 {
                 let laid = measure(self.page, float, false);
                 let mut here: Vec<_> = self.here(k).into_iter().map(|(_, e)| e.here()).collect();
                 here.push((index, float.space_before, laid.height, float.space_after));
@@ -272,6 +286,12 @@ impl<'a> FloatSet<'a> {
             }
             self.join(float, 0, Some(k), index, y, space);
         }
+    }
+
+    /// Whether floats left the flow at the boundary before leaf `k` of
+    /// `run`, which [`FloatSet::anchor`] would add.
+    pub(in crate::layout) fn anchors_at(&self, run: &Run<'a>, k: usize) -> bool {
+        floats_at(run, k).is_some()
     }
 
     /// The height of the boundary before leaf `k` of `run`, walked as
@@ -331,7 +351,12 @@ impl<'a> FloatSet<'a> {
             FloatPlace::Page => &[],
         };
         let limits = self.page.limits;
+        let after = self.placed_rank(&float.class);
         for &area in areas {
+            // A float never stands above an earlier one of its class.
+            if rank(area) < after {
+                continue;
+            }
             self.entries[i].area = Some(area);
             let tops = self
                 .entries
@@ -351,6 +376,18 @@ impl<'a> FloatSet<'a> {
             }
             self.entries[i].area = None;
         }
+    }
+
+    /// How far down the page the floats of `class` placed so far stand at
+    /// the most, by [`rank`]: a later float of the class is placed no
+    /// higher.
+    fn placed_rank(&self, class: &EcoString) -> u8 {
+        self.entries
+            .iter()
+            .filter(|e| e.float.class == *class)
+            .filter_map(|e| e.area.map(rank))
+            .max()
+            .unwrap_or(0)
     }
 
     /// Whether float `i` waits behind an earlier float of its class.
@@ -556,7 +593,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         state: State::START,
         queue: &[],
         width: page.width,
-        body: page.body,
+        body: float.body,
         reserve: None,
         floats: &[],
         limits: page.limits,
@@ -568,6 +605,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         items: fragment.items.clone(),
         height: out.used,
         baselines: lined.then_some((fragment.first_baseline, fragment.last_baseline)),
+        reports: out.reports.clone(),
     }
 }
 
