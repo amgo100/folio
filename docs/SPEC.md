@@ -799,7 +799,7 @@ Layout turns the resolved tree into pages of positioned fragments in two levels:
 
 ### 7.2 Paragraphs and lines
 
-- Shaping with `harfrust`, script and language itemisation, bidi reordering (UAX #9), break opportunities (UAX #14, with `icu_segmenter`, which also handles scripts written without spaces), and hyphenation patterns per language.
+- Shaping with `harfrust`, script and language itemisation, bidi reordering (UAX #9), break opportunities (UAX #14, with `icu_segmenter`, which also handles scripts written without spaces), and hyphenation patterns per language. Block insets stay physical in right-to-left text: the sides of `padding` and `border` are left and right whatever the direction, so a list's inset from the base stylesheet stays at the left until logical insets exist (decision D-287-1, #733).
 - A paragraph runs in the direction of its first strongly directional character, or of its language when it has none. A closing bracket takes the script of its opening bracket (UAX #24).
 - `hyphenate: auto` hyphenates justified paragraphs. A word with a soft hyphen is hyphenated only there.
 - **Line breaking** uses the Knuth–Plass total-fit algorithm with line widths given per line index. Where the shape depends on vertical position (text wrap, §7.7), lines are a fixed distance apart so that the line index determines the position; a line taller than that distance, such as one with tall inline math, triggers a re-break with the shape recomputed from that line.
