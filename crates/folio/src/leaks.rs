@@ -135,7 +135,9 @@ pub(crate) struct Hidden {
     emptied: HashSet<Location>,
     /// The text of what the variant does not show, in passages: each
     /// hidden element instance whole, and each run of hidden text in
-    /// content shown, with the node it starts at.
+    /// content shown, with the node it starts at, or for a node with no
+    /// span (text with no node, a paragraph), the innermost element around
+    /// it that has one.
     passages: Vec<(Span, EcoString)>,
     /// The text of what the variant shows.
     shown: String,
@@ -156,8 +158,8 @@ pub(crate) struct Hidden {
 }
 
 /// The hidden passages already noted, which another variant's tree may
-/// hold again: an element instance, or a run of text by its first node and
-/// its text.
+/// hold again: an element instance, or a run of text by the span it is
+/// placed at ([`Hidden::passages`]) and its text.
 type Seen = HashSet<(Location, Span, EcoString)>;
 
 /// What a variant shows: the element instances and the nodes of its

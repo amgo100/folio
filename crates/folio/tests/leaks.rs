@@ -490,3 +490,17 @@ fn hidden_text_with_no_node_is_searched_beside_a_placeholder() {
     );
     assert_eq!(leaks(&world, "markscheme"), []);
 }
+
+#[test]
+fn hidden_text_with_no_node_is_searched_when_the_variant_shows_none() {
+    // #631: the exam shows no text without a node; the mark scheme's
+    // emphasis, its text joined with `+`, holds the answer inside a
+    // paragraph and an element that both variants show.
+    let world = world(&format!(
+        "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n\
+         A ball is dropped from rest. #strong(if variant == \"markscheme\" {{ \"{ANSWER}\" + [.] }} else {{ [Find its speed.] }})\n"
+    ));
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
