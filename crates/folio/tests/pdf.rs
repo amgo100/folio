@@ -920,6 +920,25 @@ fn footnotes_follow_their_page_in_content_order() {
     assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"));
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
     assert!(pages.pages.len() >= 2, "the notes continue on another page");
+    // Each anchor's marker is a `Reference`, before its `Note`, and what
+    // is left of the second note on the next page continues its paragraph
+    // in the `Note` (#305).
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  P
+    Reference
+    Note
+      P
+  P
+  P
+    Reference
+    Note
+      P
+  P
+";
+    assert_eq!(tree, expected, "{tree}");
     // The expected text has the first note after the whole first
     // sentence around its anchor, and the continued note's mark.
     let expected = expected_text(&world, None);
@@ -983,6 +1002,110 @@ fn a_note_in_a_section_follows_the_whole_page() {
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
         write_out(&out, "footnotes-sections", &pdf, &world, None);
     }
+}
+
+/// A formula after a footnote's anchor on the same line is a `Formula` of
+/// the paragraph, after the anchor's `Reference` and its `Note` (#305).
+#[test]
+fn a_formula_after_an_anchor_is_tagged() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Motion])\n\nThe ball starts from rest.#footnote[Take $g$ as \
+             9.81.] Then $v = u + a t$ gives its speed.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  P
+    Reference
+    Note
+      P
+        Formula alt=\"g\"
+    Formula alt=\"v = u + a t\"
+";
+    assert_eq!(tree, expected, "{tree}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+}
+
+/// The footnotes a loop makes from one source in one paragraph each have
+/// their own `Reference` before their own `Note` (#305).
+#[test]
+fn footnotes_of_a_loop_have_their_own_references() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Motion])\n\nThe ball falls#for i in (1, 2) [ far#footnote[Note \
+             #i.]] and lands.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  P
+    Reference
+    Note
+      P
+    Reference
+    Note
+      P
+";
+    assert_eq!(tree, expected, "{tree}");
+}
+
+/// A footnote anchored in text that an element holds directly, in the `P`
+/// the writer puts that text in, has its `Note` there, right after its
+/// anchor's `Reference` (#305).
+#[test]
+fn a_note_in_text_a_div_holds_follows_its_reference() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Motion])\n\n#element tip() {\n  kind: block\n  body: inline\n}\n\n\
+             #tip[The ball falls.#footnote[Ignore air resistance.] It lands.]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  Div
+    P
+      Reference
+      Note
+        P
+";
+    assert_eq!(tree, expected, "{tree}");
 }
 
 /// A document whose only formulas are quantities, with no letter of the

@@ -91,8 +91,17 @@ pub(crate) fn a_type(name: &str) -> String {
 /// A float result, or an error for one that is not a number, such as
 /// `inf - inf`: it would otherwise become zero silently.
 fn float(v: f64) -> StrResult<V> {
+    finite(v)
+}
+
+/// A float a script can hold, or an error: one that is not a number, or
+/// one too large to be finite (D-595-1).
+pub(crate) fn finite(v: f64) -> StrResult<V> {
     if v.is_nan() {
         return Err("the result is not a number".into());
+    }
+    if v.is_infinite() {
+        return Err("the result is too large".into());
     }
     Ok(V::Float(Scalar::new(v)))
 }

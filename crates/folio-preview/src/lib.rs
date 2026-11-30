@@ -76,8 +76,8 @@
 //!    "revision": r, "variant": v | null, "version": w | null, "target":
 //!    "pdf", "pages": n,
 //!    "lists": [..], "spans": [..], "banner": text | null, "diagnostics":
-//!    [..], "overlays": [..], "fonts": g, "partial": p}`: `variant` and
-//!    `version` name the build previewed (the version of a shuffled paper,
+//!    [..], "overlays": [..], "fonts": g, "figures": f, "partial": p}`:
+//!    `variant` and `version` name the build previewed (the version of a shuffled paper,
 //!    null for a project without versions), `pages` is how many pages the
 //!    document has now (pages the
 //!    client had beyond it are gone), `lists` the indices of the pages
@@ -94,8 +94,11 @@
 //!    in points from the page's top-left corner, for the first hundred
 //!    diagnostics, and `fonts` a number that changes whenever the font ids
 //!    of glyph runs may name other fonts, when a client drops the glyphs it
-//!    has, and `partial` whether only the first pages are of this
-//!    revision (see below). The pages are sent before they are indexed: the overlays follow
+//!    has, `figures` a number that changes whenever the fonts that the
+//!    text of SVG figures is set in change (SPEC §11.1), when a client
+//!    drops the SVG figures it has and fetches them again, and
+//!    `partial` whether only the first pages are of this revision (see
+//!    below). The pages are sent before they are indexed: the overlays follow
 //!    in a second `update` of the same revision, which sends no pages, and
 //!    until then reveals find nothing (clicks work at once). While neither
 //!    the pages nor the diagnostics change, the first `update` keeps the
@@ -179,7 +182,11 @@
 //! that holds it and with `preserveAspectRatio="none"` on its root, so that
 //! it stretches to any box as the figure does, with the figure embedded as
 //! a `data:` URI (a PDF figure as the SVG it converts to), under a policy
-//! that allows nothing else. A hash no SVG or PDF figure of the current
+//! that allows nothing else, an SVG figure's text set in the fonts of the
+//! revision the server has when asked. The viewer puts that number in the query of an SVG
+//! figure (`?figures=f&token=..`), which the server does not read, so
+//! that the browser, which reuses an image a page has loaded from the same
+//! URL, fetches the figure again when it changes. A hash no SVG or PDF figure of the current
 //! revision has is `404`. The viewer keeps decoded images by their hash
 //! while the pages it has drawn show them, so a page sent again does not
 //! decode them again.

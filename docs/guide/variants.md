@@ -195,16 +195,18 @@ mode = "strict"
 ```
 
 When the check finds a leak, it says which variant leaks, quotes the text,
-and points at the hidden text it comes from. In the `leaks` example
+and points at the hidden words it comes from. Where those words are
+written somewhere else, such as in a `#let` that an answer uses, it also
+points at the hidden answer. In the `leaks` example
 without its allowlist, the paper's subject and a note for the marker share
 six words:
 
 ```text
-error[leak-text]: text that variant `exam` does not show is in its PDF: “the equations of uniformly accelerated”
-  ┌─ main.fol:7:22
+error[leak-text]: text that variant `exam` does not show is in its PDF: “the equations of uniformly accelerated motion.”
+  ┌─ main.fol:7:65
   │
 7 │     #markscheme-note[Award the marks only for working that uses the equations of uniformly accelerated motion.]
-  │                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  │                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   │
   = hint: if this text may appear, add it to `[leaks] allow` in folio.toml
 
@@ -225,8 +227,6 @@ allow = ["the equations of uniformly accelerated motion"]
 ```
 
 The phrases are compared by their letters and digits alone, without case,
-spaces or punctuation.
-
-The 30-letter search can also run a letter or two past an allowed phrase
-into the text around it, so give the whole phrase the error quotes, or a
-little more.
+spaces or punctuation. A phrase that covers the words an error quotes
+silences it. A long quote ends in an ellipsis; then allow the whole
+passage it starts.

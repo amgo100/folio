@@ -531,7 +531,130 @@ fn leaked_text_is_reported_at_the_words_it_quotes() {
     let main = world.source("main.fol").unwrap();
     let location = folio::diag::resolve(&world, &found[0]).location.unwrap();
     let at = &main.text()[location.bytes.clone()];
-    assert!(at.starts_with("Award the marks"), "{at:?}");
+    // #678: narrowed to the words it quotes.
+    assert_eq!(
+        at, "the equations of uniformly accelerated motion",
+        "{location:?}"
+    );
     assert_eq!(location.start.line, 7, "{location:?}");
+    // The note is inside the answer that hides it: nothing else to name.
+    assert!(found[0].related.is_empty(), "{found:?}");
     assert_eq!(leaks(&world, "markscheme"), []);
+}
+
+/// The text an error quotes in `main.fol`, and the text of its related
+/// spans.
+fn quoted_at(world: &World, found: &Diagnostic) -> (String, Vec<String>) {
+    let main = world.source("main.fol").unwrap();
+    let resolved = folio::diag::resolve(world, found);
+    let text = |l: &folio::diag::Location| main.text()[l.bytes.clone()].to_string();
+    let at = text(resolved.location.as_ref().unwrap());
+    let related = resolved.related.iter().map(|r| text(&r.location)).collect();
+    (at, related)
+}
+
+#[test]
+fn leaked_text_shared_by_instances_names_the_instance_that_hides_it() {
+    // #678: the working is written once, in a `#let`, and the answer that
+    // the exam hides uses it; the error is at the words in the `#let`, and
+    // names the answer.
+    let world = world(&format!(
+        "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n\
+         #let working = [{ANSWER}.]\n\n\
+         A ball is dropped from rest.\n\n\
+         #figure(class: \"answer\")[#working]\n"
+    ));
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    let (at, related) = quoted_at(&world, &found[0]);
+    assert_eq!(at, ANSWER);
+    assert_eq!(related.len(), 1, "{found:?}");
+    assert!(
+        related[0].starts_with("figure(class: \"answer\")"),
+        "{related:?}"
+    );
+}
+
+#[test]
+fn leaked_text_is_placed_at_its_first_letter() {
+    // #678: the quote's first word is `(the`, whose bracket is text of its
+    // own; the error is at the emphasis's text, where the letters start.
+    let world = world(
+        "#doc(title: [Forces], subject: \"the speed is nineteen point six metres\")\n\n\
+         A ball is dropped from rest.\n\n\
+         #figure(class: \"answer\")[Hence (_the speed is nineteen point six metres_) per second.]\n",
+    );
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    let (at, related) = quoted_at(&world, &found[0]);
+    assert_eq!(at, "the speed is nineteen point six metres", "{found:?}");
+    assert!(related.is_empty(), "{related:?}");
+}
+
+#[test]
+fn an_allowed_phrase_covers_a_match_that_starts_one_letter_early() {
+    // #549, D-549-1: the subject's `physics` and the note's `uses` end in
+    // the same letter before the allowed phrase.
+    let main = "#doc(title: [Free fall], subject: \"Year 12 physics: the equations of uniformly accelerated motion\")\n\n\
+                #question(marks: 2)[\n\
+                \x20 A ball falls from rest through 20 m. Find its speed when it lands.\n\
+                \x20 #answer(lines: 3)[\n\
+                \x20   $v = sqrt(2 g s) = 20$ m/s #mark(\"M1\") #mark(\"A1\")\n\
+                \x20   #markscheme-note[Award the marks only for working that uses the equations of uniformly accelerated motion.]\n\
+                \x20 ]\n\
+                ]\n";
+    let with = |allow: &str| {
+        let manifest = format!("{MANIFEST}\n[leaks]\nallow = [{allow}]\n");
+        let mut world = World::new(&manifest).unwrap();
+        world.set_source("paper.fsty", "").unwrap();
+        world.set_source("main.fol", main).unwrap();
+        world
+    };
+    let allowed = with("\"the equations of uniformly accelerated motion\"");
+    assert_eq!(leaks(&allowed, "exam"), []);
+    // Without it, the error quotes the words the phrase covers.
+    let found = leaks(&with(""), "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert!(
+        found[0]
+            .message
+            .contains("\u{201c}the equations of uniformly accelerated"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn leaked_text_whose_source_is_not_its_text_is_at_its_node_whole() {
+    // #678: a string literal with an escape is not its text as written,
+    // so the error underlines the literal whole.
+    let world = world(
+        "#doc(title: [Forces], subject: \"the speed is nineteen point six metres\")\n\n\
+         A ball is dropped from rest.\n\n\
+         #figure(class: \"answer\")[#\"So the speed is nineteen point six \\u{6d}etres\"]\n",
+    );
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    let (at, _) = quoted_at(&world, &found[0]);
+    assert_eq!(
+        at, "\"So the speed is nineteen point six \\u{6d}etres\"",
+        "{found:?}"
+    );
+}
+
+#[test]
+fn an_answer_a_helper_makes_is_not_named() {
+    // #678: the figure is made in a closure, the same for every answer it
+    // makes; the text is where the helper is called, and nothing else is
+    // named.
+    let world = world(&format!(
+        "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n\
+         #let ans(body) = figure(class: \"answer\", body)\n\n\
+         A ball is dropped from rest.\n\n\
+         #ans[{ANSWER}.]\n"
+    ));
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    let (at, related) = quoted_at(&world, &found[0]);
+    assert_eq!(at, ANSWER);
+    assert!(related.is_empty(), "{related:?}");
 }

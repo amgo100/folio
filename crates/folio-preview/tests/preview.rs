@@ -1772,3 +1772,98 @@ fn the_errors_of_builds_not_written_follow_the_preview_s() {
         "{messages:?}"
     );
 }
+
+/// A project whose one page shows an SVG figure with text that names no
+/// family, set in the document's font, Source Serif 4.
+fn svg_text_project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.fsty"),
+        "doc { font: \"Source Serif 4\"; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.fol"),
+        "#doc(title: [Figures])\n\n#image(\"t.svg\", alt: \"t\")\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("t.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="35" font-size="16">Force</text></svg>"#,
+    )
+    .unwrap();
+    dir
+}
+
+/// A figure's text is set in the fonts of SVG text: when they change, the
+/// server converts the figure again and the update's `figures` number
+/// changes, so that clients fetch it again (#532).
+#[test]
+fn figures_follow_the_fonts_of_svg_text() {
+    let dir = svg_text_project();
+    let root = dir.path();
+    let (preview, events) = start(root, |o| o);
+    let first = updated(&events, |u| u.pages > 0);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    let hash = received
+        .frames
+        .iter()
+        .find_map(|(_, message)| match message {
+            wire::Message::List(list) => list.items.iter().find_map(|item| match &item.command {
+                folio_render::Command::Image(image) => Some(image.image.content_hash()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("the figure is sent");
+    let target = format!("/figure/{hash:016x}.svg?token={}", preview.token());
+    let figure = || {
+        let (head, body) = request(&preview, &target, &[]);
+        assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+        body
+    };
+    let serif = figure();
+    let generation = received.update["figures"].as_u64().expect("a number");
+
+    edit(root, "main.fsty", "Source Serif 4", "Source Sans 3");
+    let after = updated(&events, |u| u.revision > first.revision);
+    let received = receive_from(&mut ws, after.revision);
+    assert_ne!(
+        received.update["figures"].as_u64(),
+        Some(generation),
+        "the figure generation changes"
+    );
+    assert!(figure() != serif, "the figure is converted again");
+}
+
+#[test]
+fn the_viewer_fetches_figures_again() {
+    // When the fonts of SVG text change, the viewer fetches its figures
+    // again and gets them in the new fonts (`tests/figures.cjs`, #532).
+    // Needs Node.js with Playwright, as above.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = svg_text_project();
+    let (preview, events) = start(dir.path(), |o| o);
+    updated(&events, |u| u.pages > 0);
+    let file = dir.path().join("main.fsty");
+    node(
+        "figures.cjs",
+        &[
+            &preview.url(),
+            file.to_str().unwrap(),
+            "Source Serif 4",
+            "Source Sans 3",
+        ],
+    );
+}
