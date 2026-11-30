@@ -279,6 +279,13 @@ benchmarks go through one function, `preview`, which stops at the pages;
 the check benchmarks call `folio::check`, which also runs the PDF writer's
 check and gathers the diagnostics.
 
+`scripts/bench.sh` fails when a benchmark of the baseline or of this
+checkout records 0 instructions, which means Callgrind counted nothing,
+rather than reporting it as a regression of +inf% or an improvement of
+100%. On Linux it links both builds with `-z separate-code`, appended to
+any `RUSTFLAGS` already set: Rust links with LLD there, and Valgrind 3.22
+cannot always read the symbols of a binary LLD lays out without it (#662).
+
 `folio-wall` (`scripts/bench.sh --wall`) prints three tables, each against
 the limits of SPEC §14.1 and §15:
 
