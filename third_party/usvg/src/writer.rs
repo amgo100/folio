@@ -1089,8 +1089,18 @@ impl XmlWriterExt for XmlWriter {
 
     fn write_image_data(&mut self, kind: &ImageKind) {
         let svg_string;
+        // Folio: a JPEG turned by its Exif orientation is written already
+        // turned (by the group that holds it), so its orientation is set to
+        // 1, lest a reader turn it again (#708).
+        let upright;
         let (mime, data) = match kind {
-            ImageKind::JPEG(data) => ("jpeg", data.as_slice()),
+            ImageKind::JPEG(data) => match crate::parser::folio_exif::upright(data) {
+                Some(bytes) => {
+                    upright = bytes;
+                    ("jpeg", upright.as_slice())
+                }
+                None => ("jpeg", data.as_slice()),
+            },
             ImageKind::PNG(data) => ("png", data.as_slice()),
             ImageKind::GIF(data) => ("gif", data.as_slice()),
             ImageKind::WEBP(data) => ("webp", data.as_slice()),
