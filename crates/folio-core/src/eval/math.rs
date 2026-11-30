@@ -393,6 +393,7 @@ impl Vm<'_> {
                 span,
             })),
             Some(MathItem::Differential) => out.push(math::Node::Differential(span)),
+            Some(MathItem::Dots) => out.push(math::Node::dots(span)),
             Some(MathItem::Func(_)) => return Err(not_called(name, span).into()),
             None => return Err(unknown_name(name, span).into()),
         }

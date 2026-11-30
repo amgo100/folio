@@ -1299,6 +1299,7 @@ impl<'s> Parser<'s> {
                 self.leave();
                 items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
             }
+            Cmd::Dots => items.push(Node::dots(span)),
             Cmd::Boxed => {
                 let body = self.arg(range, "body")?;
                 items.push(Node::Boxed(Arc::new(Boxed { body, span })));
@@ -1548,6 +1549,8 @@ enum Cmd {
     /// `{n \choose k}`: a binomial of what stands before it in its group
     /// and what follows.
     Choose,
+    /// `\dots`, centred or low by its neighbours.
+    Dots,
     /// `\boxed{..}`.
     Boxed,
     /// `\cancel{..}`, `\bcancel{..}` and `\xcancel{..}`.
@@ -1635,6 +1638,7 @@ fn command(name: &str) -> Option<Cmd> {
         "xmapsto" => Cmd::ExtArrow('↦'),
         "binom" | "dbinom" | "tbinom" => Cmd::Binom,
         "choose" => Cmd::Choose,
+        "dots" => Cmd::Dots,
         "boxed" => Cmd::Boxed,
         "cancel" => Cmd::Cancel(CancelStroke::Up),
         "bcancel" => Cmd::Cancel(CancelStroke::Down),
@@ -1918,7 +1922,6 @@ pub const SYMBOLS: &[(&str, char)] = &[
     ("bigoplus", '⨁'),
     ("bigotimes", '⨂'),
     // Dots and punctuation.
-    ("dots", '…'),
     ("ldots", '…'),
     ("dotsc", '…'),
     ("cdots", '⋯'),
@@ -2123,6 +2126,7 @@ const NAMES: &[&str] = &[
     "stackrel",
     "xrightarrow",
     "xleftarrow",
+    "dots",
     "binom",
     "dbinom",
     "tbinom",
@@ -2307,6 +2311,20 @@ mod tests {
             "[phantom([a]), hphantom([b]), vphantom([c]), vphantom([open(()])]"
         );
         assert_eq!(repr("\\smash[b]{y} + \\smash{x}"), "[y, vary(+), x]");
+    }
+
+    #[test]
+    fn dots_take_their_form_from_their_neighbours() {
+        assert_eq!(
+            repr("a_1 + \\dots + a_n"),
+            "[attach([a], sub: [num(1)]), vary(+), sym(⋯), vary(+), attach([a], sub: [n])]"
+        );
+        assert_eq!(
+            repr("x_1, \\dots, x_n"),
+            "[attach([x], sub: [num(1)]), punct(,), sym(…), punct(,), attach([x], sub: [n])]"
+        );
+        assert_eq!(repr("a = \\dots"), "[a, rel(=), sym(⋯)]");
+        assert_eq!(repr("\\ldots + \\cdots"), "[sym(…), vary(+), sym(⋯)]");
     }
 
     #[test]

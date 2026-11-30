@@ -2596,6 +2596,8 @@ pub(crate) enum MathItem {
     },
     /// The differential of `dif t`.
     Differential,
+    /// `dots`, centred or low by its neighbours (D-456-2).
+    Dots,
     /// A function that builds a node of the math tree when called:
     /// `frac(a, b)`.
     Func(MathFunc),
@@ -2714,6 +2716,9 @@ pub(crate) fn math_item(name: &str, called: bool) -> Option<MathItem> {
     };
     if called && let Some(item) = func() {
         return Some(item);
+    }
+    if name == "dots" {
+        return Some(MathItem::Dots);
     }
     if name == "dif" {
         return Some(MathItem::Differential);

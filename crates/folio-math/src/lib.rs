@@ -182,9 +182,13 @@ pub struct Row {
 }
 
 impl Row {
-    /// A row of these nodes.
+    /// A row of these nodes. Dots chosen by context ([`Node::dots`]) take
+    /// their form here, from their neighbours in the row.
     pub fn new(nodes: impl IntoIterator<Item = Node>) -> Self {
-        let nodes: EcoVec<Node> = nodes.into_iter().collect();
+        let mut nodes: EcoVec<Node> = nodes.into_iter().collect();
+        if nodes.iter().any(Node::is_auto_dots) {
+            resolve_dots(nodes.make_mut());
+        }
         let depth = nodes
             .iter()
             .map(Node::depth)
@@ -537,6 +541,24 @@ impl Node {
         Self::Symbol(Atom { text, class, span })
     }
 
+    /// Dots whose form their row chooses (SPEC §8.1, D-456-2): centred,
+    /// `⋯`, when a binary operator or a relation stands on either side, as
+    /// in `a_1 + dots + a_n`, and low, `…`, otherwise, as in
+    /// `x_1, x_2, dots, x_n`. Native `dots` and LaTeX `\dots` make them;
+    /// [`Row::new`] settles the form, so no row holds them undecided.
+    pub fn dots(span: Span) -> Self {
+        Self::Symbol(Atom {
+            text: "…".into(),
+            class: MathClass::Special,
+            span,
+        })
+    }
+
+    /// Whether it is dots whose form is not chosen yet.
+    fn is_auto_dots(&self) -> bool {
+        matches!(self, Self::Symbol(atom) if atom.class == MathClass::Special && atom.text == "…")
+    }
+
     /// A number: its digits.
     pub fn number(digits: EcoString, span: Span) -> Self {
         Self::Number(Atom {
@@ -800,6 +822,28 @@ fn write_delim(out: &mut String, delim: Option<char>) {
     }
 }
 
+/// Gives each of the dots chosen by context its form, by its neighbours.
+fn resolve_dots(nodes: &mut [Node]) {
+    let operator = |node: Option<&Node>| {
+        matches!(
+            node,
+            Some(Node::Symbol(atom)) if matches!(
+                atom.class,
+                MathClass::Binary | MathClass::Relation | MathClass::Vary
+            )
+        )
+    };
+    for i in 0..nodes.len() {
+        if !nodes[i].is_auto_dots() {
+            continue;
+        }
+        let centred =
+            operator(i.checked_sub(1).and_then(|j| nodes.get(j))) || operator(nodes.get(i + 1));
+        let span = nodes[i].span();
+        nodes[i] = Node::symbol(if centred { '⋯' } else { '…' }, span);
+    }
+}
+
 /// The short name of a class, as [`Formula::repr`] writes it.
 fn class_name(class: MathClass) -> &'static str {
     match class {
@@ -823,10 +867,12 @@ fn class_name(class: MathClass) -> &'static str {
 
 /// The Unicode math class of a character (SPEC §8.2), `Normal` for a
 /// character without one. The triangle `△` is a shape, ordinary as TeX's
-/// `\triangle`, not the binary operator Unicode classes it as.
+/// `\triangle`, not the binary operator Unicode classes it as; and the
+/// dots `⋯`, `⋮`, `⋱` and `⋰` are ordinary, as TeX sets `\cdots`, not
+/// relations.
 pub fn class(c: char) -> MathClass {
     match c {
-        '△' => MathClass::Normal,
+        '△' | '⋯' | '⋮' | '⋱' | '⋰' => MathClass::Normal,
         c => unicode_math_class::class(c).unwrap_or(MathClass::Normal),
     }
 }

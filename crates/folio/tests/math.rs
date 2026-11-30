@@ -473,6 +473,17 @@ fn binomials_cancel_strokes_and_limits() {
         "[attach([limits([x])], sup: [a]), attach([limits([rel(→)])], sub: [text(\"heat\")])]"
     );
     assert_eq!(tree("$ohm triangle arrow.t.r$"), "[Ω, sym(△), rel(↗)]");
+    // Dots chosen by context (D-456-2): centred beside an operator or a
+    // relation, low elsewhere.
+    assert_eq!(
+        formulas("$a + dots + z$ $x, dots, z$ $(dots)$ $dots.h + dots.c$"),
+        [
+            "[a, vary(+), sym(⋯), vary(+), z]",
+            "[x, punct(,), sym(…), punct(,), z]",
+            "[delim('(', [sym(…)], ')')]",
+            "[sym(…), vary(+), sym(⋯)]",
+        ]
+    );
 }
 
 #[test]
