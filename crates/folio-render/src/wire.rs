@@ -632,7 +632,10 @@ impl<'a> Reader<'a> {
             }
             None => Image::new(Arc::from(bytes), format),
         };
-        if orientation.is_some_and(|o| o != image.orientation().exif()) {
+        // An image named alone was checked when it was kept.
+        if matches!(named, Some((_, true)))
+            && orientation.is_some_and(|o| o != image.orientation().exif())
+        {
             return Err(DecodeError::Invalid);
         }
         Ok(ImageItem { rect, image })

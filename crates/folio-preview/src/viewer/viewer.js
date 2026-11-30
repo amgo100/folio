@@ -325,7 +325,7 @@ function withoutExif(bytes) {
       continue;
     }
     if (marker === 0xda || marker === 0xd9 || at + 4 > bytes.length) break;
-    const end = at + 2 + ((bytes[at + 2] << 8) | bytes[at + 3]);
+    const end = at + 2 + Math.max(2, (bytes[at + 2] << 8) | bytes[at + 3]);
     if (end > bytes.length) break;
     const exif = marker === 0xe1 && end - at >= 10 && bytes[at + 4] === 0x45
       && bytes[at + 5] === 0x78 && bytes[at + 6] === 0x69 && bytes[at + 7] === 0x66

@@ -302,8 +302,9 @@ fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
         b"MM" => true,
         _ => return None,
     };
+    // Offsets are the file's, so every sum is checked.
     let u16_at = |at: usize| -> Option<u16> {
-        let b: [u8; 2] = tiff.get(at..at + 2)?.try_into().ok()?;
+        let b: [u8; 2] = tiff.get(at..at.checked_add(2)?)?.try_into().ok()?;
         Some(if big {
             u16::from_be_bytes(b)
         } else {
@@ -311,7 +312,7 @@ fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
         })
     };
     let u32_at = |at: usize| -> Option<u32> {
-        let b: [u8; 4] = tiff.get(at..at + 4)?.try_into().ok()?;
+        let b: [u8; 4] = tiff.get(at..at.checked_add(4)?)?.try_into().ok()?;
         Some(if big {
             u32::from_be_bytes(b)
         } else {
@@ -325,9 +326,10 @@ fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
     let count = usize::from(u16_at(ifd)?);
     (0..count).find_map(|i| {
         let entry = ifd.checked_add(2 + 12 * i)?;
+        let at = |offset: usize| entry.checked_add(offset);
         // A SHORT, of which there is one.
-        (u16_at(entry)? == 0x0112 && u16_at(entry + 2)? == 3 && u32_at(entry + 4)? == 1)
-            .then(|| u16_at(entry + 8))
+        (u16_at(entry)? == 0x0112 && u16_at(at(2)?)? == 3 && u32_at(at(4)?)? == 1)
+            .then(|| u16_at(at(8)?))
             .flatten()
     })
 }
