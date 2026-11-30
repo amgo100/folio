@@ -755,7 +755,7 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
             if fonts.select(family, request.variant).is_none()
                 && unknown.insert(family.to_lowercase())
             {
-                report_unknown(db, fonts, family, span);
+                report_unknown(db, build, fonts, family, span);
             }
         }
         if chain.is_empty() {
@@ -899,11 +899,20 @@ fn report_no_chain(db: &dyn Db, request: &Request, span: Span) {
     );
 }
 
-fn report_unknown(db: &dyn Db, fonts: &Fonts, family: &str, span: Span) {
-    let mut diagnostic = Diagnostic::warning(
-        span,
-        eco_format!("the font family `{family}` is not available"),
-    );
+fn report_unknown(db: &dyn Db, build: Build<'_>, fonts: &Fonts, family: &str, span: Span) {
+    // At the declaration that names it, where one of the build's
+    // stylesheets does, with the text that asks for it beside it (#600).
+    let mut diagnostic = match family_declaration(db, build, family) {
+        Some(declared) => Diagnostic::warning(
+            declared,
+            eco_format!("the font family `{family}` is not available"),
+        )
+        .with_related(span, "text set in it"),
+        None => Diagnostic::warning(
+            span,
+            eco_format!("the font family `{family}` is not available"),
+        ),
+    };
     let names = fonts.family_names();
     let lower: Vec<String> = names.iter().map(|n| n.to_lowercase()).collect();
     let refs: Vec<&str> = lower.iter().map(String::as_str).collect();
@@ -917,6 +926,33 @@ fn report_unknown(db: &dyn Db, fonts: &Fonts, family: &str, span: Span) {
         ),
     };
     diag::report(db, diagnostic);
+}
+
+/// Where a `font` declaration of the build's stylesheets names `family`, as
+/// a string: the first, in the order the build reads its files.
+fn family_declaration(db: &dyn Db, build: Build<'_>, family: &str) -> Option<Span> {
+    fn find(node: &folio_syntax::SyntaxNode, family: &str, in_font: bool) -> Option<Span> {
+        use folio_syntax::SyntaxKind;
+        let in_font = in_font
+            || (node.kind() == SyntaxKind::Declaration
+                && node
+                    .children()
+                    .find(|child| !child.kind().is_trivia())
+                    .is_some_and(|name| name.full_text().as_str() == "font"));
+        if in_font && node.kind() == SyntaxKind::Str {
+            let text = node.full_text();
+            let value = text.trim_matches('"');
+            if value.eq_ignore_ascii_case(family) {
+                return Some(node.span());
+            }
+        }
+        node.children()
+            .find_map(|child| find(child, family, in_font))
+    }
+    crate::db::build_files(db, build)
+        .iter()
+        .filter(|file| file.path(db).extension() == Some("fsty"))
+        .find_map(|file| find(file.source(db).root(), family, false))
 }
 
 fn report_missing(db: &dyn Db, fonts: &Fonts, chain: &[usize], missing: &[char], span: Span) {

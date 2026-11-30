@@ -532,6 +532,19 @@ fn first_image(group: &usvg::Group) -> Option<&usvg::Image> {
     })
 }
 
+/// krilla-svg's copy draws a GIF an SVG drawing embeds as its first frame
+/// on its screen (#775), as `folio_pdf` and page images draw GIFs.
+#[test]
+fn krilla_svg_places_gif_frames() {
+    let image = fs::read_to_string(root().join("third_party/krilla-svg/src/image.rs")).unwrap();
+    let code = code(&image).join("\n");
+    assert!(
+        code.contains("Image::from_custom(gif_canvas(d)?, false)")
+            && !code.contains("Image::from_gif("),
+        "third_party/krilla-svg/src/image.rs no longer places a GIF's frame on its screen (#775)"
+    );
+}
+
 #[test]
 fn arrowheads_turn_by_libm() {
     // An arrow along (12, 5): glibc's `atan2f` gives it another angle on

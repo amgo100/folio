@@ -597,6 +597,7 @@ dependencies = [
  "ecow",
  "folio-component",
  "folio-fonts",
+ "gif",
  "hayro-svg",
  "krilla",
  "krilla-svg",
@@ -1346,6 +1347,7 @@ version = "0.8.1"
 dependencies = [
  "flate2",
  "fontdb 0.23.0",
+ "gif",
  "krilla",
  "resvg",
  "skrifa 0.42.1",

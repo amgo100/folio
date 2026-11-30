@@ -85,7 +85,7 @@ pub(crate) struct Vm<'a> {
     pub(crate) reached: u32,
     /// Whether this evaluates a file's own code rather than a call.
     pub(crate) file_level: bool,
-    globals: &'a Scope,
+    pub(super) globals: &'a Scope,
     scopes: Scopes,
     limits: Limits,
     /// What this evaluation has cost so far, including the calls and
@@ -1593,7 +1593,40 @@ impl<'a> Vm<'a> {
         if let Some(func) = library::track_function(name) {
             return Ok(func);
         }
-        bail!(ident.span(), "unknown variable: {name}")
+        Err(self.unknown_variable(name, ident.span()).into())
+    }
+
+    /// The error of a name nothing binds, with the bound name closest to
+    /// it where one is a likely typo: a variable, a function or an element
+    /// (#600).
+    fn unknown_variable(&self, name: &str, span: Span) -> EvalError {
+        let mut names: Vec<&str> = self
+            .scopes
+            .layers
+            .iter()
+            .flat_map(|layer| layer.keys())
+            .chain(self.scopes.captured.iter().map(|(name, _)| name))
+            .chain(self.globals.iter().map(|(name, _)| name))
+            .map(EcoString::as_str)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        let error = EvalError::new(span, eco_format!("unknown variable: {name}"));
+        // A typo keeps a name's first letter: without it, a short name is
+        // close to too many others to be worth naming (`nope`, `type`).
+        let first = |n: &str| {
+            n.chars()
+                .next()
+                .map(|c| c.to_lowercase().collect::<String>())
+        };
+        let names: Vec<&str> = names
+            .into_iter()
+            .filter(|n| first(n) == first(name))
+            .collect();
+        match crate::project::suggest(name, &names) {
+            Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),
+            None => error,
+        }
     }
 
     /// The value of `variant`: the name of the variant being built, or
