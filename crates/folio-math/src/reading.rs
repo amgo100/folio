@@ -355,6 +355,8 @@ impl Reader<'_> {
             Node::AlignPoint(_) => {}
             Node::Middle(atom) => self.operator(&atom.text),
             Node::Quantity(quantity) => self.row(&quantity.lower(self.format)),
+            // A number a script placed reads as its nodes.
+            Node::Script(script) => self.row(&script.body),
         }
     }
 
@@ -400,6 +402,7 @@ fn is_simple(row: &Row) -> bool {
             | Node::Cancel(_)
             | Node::Phantom(_) => true,
             Node::Boxed(boxed) => is_simple(&boxed.body),
+            Node::Script(script) => is_simple(&script.body),
             Node::Limits(limits) => is_simple(&limits.body),
             Node::Delimited(delimited) => delimited.open.is_some() && delimited.close.is_some(),
             Node::Frac(_)

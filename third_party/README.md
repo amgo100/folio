@@ -4,7 +4,7 @@ This directory holds what Folio takes from other projects.
 
 - `typst/`: the licence and notice of Typst, from which `folio-syntax` and
   `folio-math` derive (see `NOTICE` at the repository root).
-- `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `kurbo/`,
+- `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `krilla-svg/`, `kurbo/`,
   `moxcms/`, `resvg/`, `svgtypes/`, `tiny-skia/`, `tiny-skia-path/`,
   `ttf-parser/`, `usvg/`: patched copies of crates.io
   releases, which the workspace uses in place of the releases through
@@ -40,6 +40,13 @@ and faces whose colour glyphs are bitmaps or SVG drawings (`CBDT`, `sbix`,
 `tests/corpus/figures/fonts/FolioColour.ttf`, written by `colour-font.py`
 beside the drawing. The copy of `usvg` also sends the two warnings of its
 COLR drawing to the `log` crate rather than to standard output.
+
+The PDF writer draws SVG figures through `krilla-svg`, which drew their
+text glyph by glyph in krilla's own font code, so colour glyphs in the PDF
+were painted by krilla and `skrifa`, with the platform's trigonometry and
+none of the limits above. Its copy draws text that is not embedded (Folio
+never embeds it) as the paths usvg flattens it to, as `folio-render` does
+for the preview (#745). It needs no `libm`.
 
 cargo-deny matches RustSec advisories only against registry releases, so
 it does not check the copies: when a crate here gets an advisory, check by
@@ -94,6 +101,7 @@ changes, and every changed file carries a comment that starts with
 | hayro-interpret | 0.7.0 | Apache-2.0 OR MIT | `patches/hayro-interpret.patch` |
 | hayro-jpeg2000 | 0.3.5 | Apache-2.0 OR MIT | `patches/hayro-jpeg2000.patch` |
 | hayro-syntax | 0.7.2 | Apache-2.0 OR MIT | `patches/hayro-syntax.patch` |
+| krilla-svg | 0.8.1 | MIT OR Apache-2.0 | `patches/krilla-svg.patch` |
 | kurbo | 0.13.1 | Apache-2.0 OR MIT | `patches/kurbo.patch` |
 | moxcms | 0.8.1 | BSD-3-Clause OR Apache-2.0 | `patches/moxcms.patch` |
 | resvg | 0.47.0 | Apache-2.0 OR MIT | `patches/resvg.patch` |
