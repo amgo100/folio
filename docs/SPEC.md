@@ -235,7 +235,7 @@ The core holds what every document needs, and what cannot be built from outside:
 | Lints | Checks over a view of its own element instances, returning lint diagnostics | "Question has no marks" |
 
 - **Declarations can grow.** The declaration types of the interface (a component's declarations, element schemas, field, property, template, counter and locale-string declarations, the manifest) are non-exhaustive: a component makes them with constructors and sets their public fields, so a field added in a later compiler version breaks no component. A field added this way has a default that keeps the old behaviour; a change that cannot have one raises the interface version (§3.5).
-- **Interface types grow too.** The layout types a component builds or reads, `Fragment`, `FragmentItem`, `ObjectBox` and `ImageBox`, are non-exhaustive in the same way: a component makes the structs with constructors, and a `match` on `FragmentItem` has an arm for kinds of item added later, so a field added to the structs or a kind of item added to `FragmentItem` breaks no component. The fields of the `Shape` item are not covered yet. The interface publishes no type that the core does not use: the regions of §3.3 and the baseline grid of §7.3 join it from the page builder's own types when layout containers do (D-587-1 = A).
+- **Interface types grow too.** The layout types a component builds or reads, `Fragment`, `FragmentItem`, `ObjectBox` and `ImageBox`, are non-exhaustive in the same way: a component makes the structs with constructors, and a `match` on `FragmentItem` has an arm for kinds of item added later, so a field added to the structs or a kind of item added to `FragmentItem` breaks no component. The fields of the `Shape` item are not covered yet. The interface publishes no type that the core does not use: the regions of §3.3 come from what the page builder uses, and the baseline grid of §7.3 joins them when it exists (D-587-1 = A). The types of layout containers (`ContainerDecl`, `ChildFlow`, `Regions`, `ContainerState`, `FlowPosition`, `FlowPiece`, `IntrinsicSizes`) are non-exhaustive structs with constructors, and `ContainerResult` is non-exhaustive.
 - **Default stylesheet.** A component may declare one stylesheet as source text, parsed and checked when the component is loaded, like its templates. Its rules and tokens have the origin `component-default` (§5.1). Inside it, an unqualified element or property name resolves to the component's own namespace first and then to the built-in elements and properties, never through the lockfile's bindings (§3.6), so a project cannot change what a component's sheet means; another component's names must be qualified. `@variant` and `@target` blocks in it apply only to their variants and targets and keep the `component-default` origin. It may not `@import`. The default stylesheets of the components in use apply in the order the components are registered.
 - **Instance view.** Aggregates and lints read the component's own element instances through a view made by the core: plain data, a tree of the instances of the component's elements in document order, each with its qualified name, its location (§1.5), its label, its fields other than content as values, and, for each slot and content field, the instances of the component's elements inside it. Content of other elements is left out, except that an instance records whether each of its content fields is empty. The view is built once per build, and a component's call over it is a query keyed by the view, so a lint re-runs only when the component's instances change. A lint's view is made from what the build shows: the variant's tree after Select (§6.2, §6.3), so a lint sees no instance that the variant hides, and no content that it replaces or condenses away; a build that cannot be styled lints its document tree.
 - **Aggregates.** A component declares each aggregate by name, with the fields of its elements that it reads, and computes its value, a plain value such as a number, from the instance view. The view an aggregate receives holds only the fields it reads, and the fields a component's lints read can be declared the same way (all fields when they are not); an aggregate or lint that reads a field no element of the component has, other than the universal fields every element has, is an error when the component is registered. The view is made from what the build shows: the numbering group's common tree when the variant is in a group (§6.1), so an aggregate gives every variant of the group the same value, and the variant's own tree otherwise. Each aggregate is also a bodiless inline element of its component, which content calls to show the value: `#exam.total-marks()`, or `#total-marks()` where the component's names are bound like any of its elements (§3.6). A number is shown as `#total` shows it (§4.5), a string as it is; any other value is *??* with a warning. An aggregate's element is not one of the instances aggregates and lints read. Decision recorded: D-72-1 = A.
@@ -247,23 +247,44 @@ The core holds what every document needs, and what cannot be built from outside:
 Layout containers are the most demanding extension point and are specified in detail, because multi-column layout must work as a component:
 
 ```rust
-trait LayoutContainer {
+trait LayoutContainer: Send + Sync {
     /// Minimum and maximum content widths, for use inside `auto` table tracks.
-    fn measure(&self, flow: &ChildFlow, cx: &mut LayoutCx) -> IntrinsicSizes;
+    fn measure(&self, flow: &ChildFlow, cx: &mut dyn LayoutCx) -> IntrinsicSizes;
 
     fn layout(&self, flow: &ChildFlow, regions: &Regions,
-              resume: Option<&ContainerState>, cx: &mut LayoutCx) -> ContainerResult;
+              resume: Option<&ContainerState>, cx: &mut dyn LayoutCx) -> ContainerResult;
 }
+
+struct ContainerDecl { name: Name, trigger: Name }  // the property that opens it
 
 struct ChildFlow {
     location: Location,       // the element instance the container lays out (§2.3)
-    /* the child blocks, which the container lays out through `LayoutCx` */
+    trigger: Value,           // the computed value that opened it
+    id: u64,                  // which flow, for the core
+}
+
+struct Regions {
+    size: Size,               // the first region: its width, and the height left in it
+    full: Abs,                // the height of a fresh region after it
+    exclusions: EcoVec<Rect>, // none until floats and wrap (§7.5, §7.7)
+    baseline_grid: Option<Abs>,
+    must_progress: bool,
 }
 
 enum ContainerResult {
     Done(Fragment),
     Break { fragment: Fragment, resume: ContainerState },  // continue in the next region
     NoFit,                                                 // move the whole container on
+}
+
+struct ContainerState { positions: EcoVec<FlowPosition>, data: EcoVec<i64> }
+
+trait LayoutCx {
+    /// Lays the child flow out from `from` into a region of `size`.
+    fn flow_into(&mut self, flow: &ChildFlow, from: Option<&FlowPosition>,
+                 size: Size, force: bool) -> FlowPiece;  // fragment, next, empty
+    fn measure(&mut self, flow: &ChildFlow) -> IntrinsicSizes;
+    fn value(&self, flow: &ChildFlow, property: &str) -> Option<Value>;
 }
 
 struct Fragment {
@@ -275,15 +296,17 @@ struct Fragment {
 }
 ```
 
-- The core page builder owns pages, floats, margin notes and footnotes. A container receives the regions available to it (sizes, exclusions, the baseline grid, and any footnote areas the master defines per region) and lays out its child flow by calling back into the core's paragraph and block builders through `LayoutCx`.
-- **Footnotes are negotiated.** When a container's layout pulls footnotes onto the page, it calls `cx.place_footnotes(...)`, which returns the height left for the container; the container lays out again against that height. After two rounds without agreement, the core defers the last anchor line to the next page. Per-column footnote areas are a core service.
+- **Opening.** A component declares each container with its name and the property of its own that opens it (`ContainerDecl`), and gives the container through `Component::layout_container`. The registry checks that the names are unique and that the trigger is one of the component's properties. A container opens on an element whose computed value of the trigger is neither the property's initial value nor `none`; where several would, the first the components declare opens. The element's own box (its spaces, padding, borders and background) stays in the flow around it; its content becomes the container's child flow, built as the flow of a table cell is, its outermost box the element's content box. The child flow is one leaf of the flow around it.
+- The core page builder owns pages, floats, margin notes and footnotes. It lays a container out when it reaches the container's leaf, with the regions available to it: the element's content box at the page's width, the height left on the page below what comes before the leaf and above what closes after it, and the height of a fresh page's body. The container lays its child flow out by calling back into the core through `LayoutCx`: `flow_into` breaks the child flow into a region of a given size as the page builder breaks a page (its lines, keeps, widows and orphans), from a position the core gave before, and returns the part as a fragment as wide as the region and as tall as its content, with where the flow continues. With `force`, the region takes at least the flow's first line or block. A container arranges what the core breaks: a column set calls `flow_into` once per column. `value` reads the element's computed properties, the container's component's by unqualified name.
+- **Footnotes.** A footnote anchored in a child flow is set at the foot of the region `flow_into` fills, below a separator, as at a page's foot, so the notes of a column stand at the column's foot. What of them does not fit in that region is left out with a `page-overflow` warning: notes continued from a container's region are not implemented. Whether notes in containers go to the page's foot instead, negotiated with the container, is open (D-84-1).
 - **Locations.** The `ChildFlow` a container receives carries the location (§2.3) of the element instance it lays out, and the container names it on every box it returns for that instance, with `Fragment::with_location`. A box names one instance or none (`Location::DETACHED`): there is no box of a source without an instance, so the box of the next instance of a loop-made container at the top of a page is never taken for the last one continuing, in the PDF structure tree (§11.1) or by the leak check (§6.4). The core lays out the child flow, so the boxes of its elements name their own instances.
-- To split across pages, a container returns `Break` with the fragment for this page and a `ContainerState`. The state implements `Eq` with a stable hash and holds positions and small data only, and it becomes part of the layout part of the flow state (§2.3).
-- `NoFit` asks the page builder to move the container to the next region, as for an unbreakable block. On a fresh, empty region, `Regions` carries `must_progress: true`, and the container must return `Done` or `Break` having placed at least one line or block, with overflow if necessary. If it returns `NoFit` anyway, that is a conformance failure: the core takes the first unbreakable block of the container's child flow, places it as overflow with a diagnostic, and calls the container again with its resume position advanced past that block, so layout always terminates.
-- Floats and notes anchored inside a container are passed back to the core with their anchor positions; a container may offer extra float areas, such as the tops of individual columns.
-- A page master can open a container for its whole body (a container trigger on `page`), so a document set entirely in columns uses the same mechanism.
-- Measurement requests are memoised by the core.
-- `Regions`, `ChildFlow`, `ContainerResult` and `LayoutCx` above are the design, not yet published types. The page builder defines its regions first, with a width per region and the footnote areas of each; the interface then publishes `Regions` from what the builder uses, so that a container and the core lay out into the same regions (D-587-1 = A).
+- To split across pages, a container returns `Break` with the fragment for this page and a `ContainerState`. The state implements `Eq` with a stable hash and holds positions and small data only, never fragments; it becomes part of the layout part of the flow state (§2.3), where the page that continues the container starts, and keys the page cache with the rest of it. A `FlowPosition` is the core's encoding of a place in the child flow, opaque to the container, which keeps it in its state and passes it back. A page ends after a container that breaks.
+- `NoFit` asks the page builder to move the container to the next region, as for an unbreakable block. On a fresh, empty region, `Regions` carries `must_progress: true`, and the container must return `Done` or `Break` having placed at least one line or block, with overflow if necessary. If it returns `NoFit` anyway, or breaks there without moving on, that is a conformance failure: the core lays the rest of the child flow out itself, as one column, with a `page-overflow` warning at the element, so layout always terminates.
+- Floats anchored inside a container are passed back to the core with their anchor positions; a container may offer extra float areas, such as the tops of individual columns. Floats come with §7.5.
+- A page master can open a container for its whole body (a container trigger on `page`), so a document set entirely in columns uses the same mechanism. Not implemented yet.
+- `measure` defaults to the core's measure of the child flow; until containers are sized inside `auto` table tracks (§7.4), the core gives the width of the content box as both widths. Measurement requests are memoised by the core.
+- The types are published by `folio-component` from what the page builder uses (D-587-1 = A), non-exhaustive with constructors as in §3.2: a region has a size, the height of a fresh region, exclusions and a baseline grid, which stay empty until floats (§7.5) and the baseline grid (§7.3) exist, and `must_progress`.
+- The prototype of a column set, the component of the test `crates/folio/tests/containers.rs`, depends only on `folio-component`: it fills its columns in turn, breaks where the last is full, and balances a set that ends in its region. Incremental layout of a document with it gives what a fresh build gives.
 
 ### 3.4 Tiers
 
@@ -854,7 +877,7 @@ One `grid` primitive serves tables and layout grids:
 - **Header rows** (`header-rows: n`) are set again at the top of every page that continues the table, before the band that continues; a break inside the header rows or directly after them costs `KEEP`. The structure tree holds the header rows once: PDF tags their repeated copies as artifacts (§11.1).
 - **Footnotes in cells** are placed as the body's are (§7.8): a band reports the notes anchored in the lines of each cell part it places, in the order of the cells, row by row, which is the order of their numbers, and they take space at the foot of the page that places their anchors. A break inside a band whose notes cannot start is not taken, as for a line. Decision recorded: D-340-3 = A.
 - **Baseline grid**: with `grid-snap: rows`, row heights round up to whole grid lines.
-- **Layout containers.** A band is laid out as a layout container (§3.3) lays out its child flows: its tracks are what `measure` answers, it lays its cells out in the regions it is given and returns a fragment that is done, one that breaks with a state to resume from, or no fit, and its footnotes are negotiated as `cx.place_footnotes` negotiates them. With M3 (§15) the grid becomes a container of the core through the same interface, and column sets (§13.2) reuse its cell flows and the way it breaks them.
+- **Layout containers.** A band is laid out as a layout container (§3.3) lays out its child flows: its tracks are what `measure` answers, it lays its cells out in the regions it is given and returns a fragment that is done, one that breaks with a state to resume from, or no fit, and its footnotes are placed at the page's foot (§7.8). With M3 (§15) the grid becomes a container of the core through the same interface, and column sets (§13.2) reuse its cell flows and the way it breaks them.
 - DOCX: a Word table with a named table style; PPTX: a table with a table style.
 
 ### 7.5 Floats
