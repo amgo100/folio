@@ -2596,6 +2596,8 @@ pub(crate) enum MathItem {
     },
     /// The differential of `dif t`.
     Differential,
+    /// `dots`, centred or low by its neighbours (D-456-2).
+    Dots,
     /// A function that builds a node of the math tree when called:
     /// `frac(a, b)`.
     Func(MathFunc),
@@ -2606,6 +2608,17 @@ pub(crate) enum MathItem {
 pub(crate) enum MathFunc {
     /// `frac(num, den)`.
     Frac,
+    /// `binom(n, k)`, a binomial coefficient.
+    Binom,
+    /// `cancel(x, inverted: .., cross: ..)`, a body struck through.
+    Cancel,
+    /// `lr([0, 1))`: a body between delimiters that grow with it, whichever
+    /// they are.
+    Lr,
+    /// `limits(x)`: a body whose attachments are limits.
+    Limits,
+    /// `op("argmax", limits: ..)`: a named operator of the document's own.
+    Op,
     /// `nuclide("U", 235, 92)`: a nuclide or a particle in isotope
     /// notation.
     Nuclide,
@@ -2647,6 +2660,11 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
     use folio_math::MathVariant as V;
     &[
         ("frac", MathFunc::Frac),
+        ("binom", MathFunc::Binom),
+        ("cancel", MathFunc::Cancel),
+        ("lr", MathFunc::Lr),
+        ("limits", MathFunc::Limits),
+        ("op", MathFunc::Op),
         ("nuclide", MathFunc::Nuclide),
         ("sqrt", MathFunc::Sqrt),
         ("root", MathFunc::Root),
@@ -2702,6 +2720,9 @@ pub(crate) fn math_item(name: &str, called: bool) -> Option<MathItem> {
     };
     if called && let Some(item) = func() {
         return Some(item);
+    }
+    if name == "dots" {
+        return Some(MathItem::Dots);
     }
     if name == "dif" {
         return Some(MathItem::Differential);
