@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use ecow::EcoVec;
-use folio_component::{Abs, Size};
+use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
 use super::super::flow::{
@@ -15,6 +15,7 @@ use super::super::flow::{
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
 use super::assemble::assemble;
+use super::container::{Laid, lay_container, lay_whole};
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
@@ -52,6 +53,11 @@ pub(in crate::layout) struct Placed {
     rebroken: bool,
     /// For a part of a band of a grid, the part (SPEC §7.4).
     pub(in crate::layout) piece: Option<Piece>,
+    /// For a layout container, its part in the region (SPEC §3.3).
+    pub(in crate::layout) container: Option<Laid>,
+    /// Whether it is a layout container that nothing of fits in the space
+    /// left on the page: it moves to the next page.
+    blocked: bool,
 }
 
 /// A part of a band of a grid, between two heights at which a page may
@@ -105,6 +111,12 @@ impl Placed {
         if let Some(piece) = &self.piece {
             return piece.to - piece.from;
         }
+        if self.blocked {
+            return Abs::inf();
+        }
+        if let Some(laid) = &self.container {
+            return laid.fragment.size.height;
+        }
         match &self.line {
             Some((paragraph, line)) => {
                 let line = &paragraph.layout.lines[*line];
@@ -134,6 +146,16 @@ pub(in crate::layout) struct Run<'a> {
     /// again (SPEC §7.4): a page does not end among them, nor directly
     /// after them, so it takes at least one leaf more.
     pub(in crate::layout) fixed: usize,
+    /// The space left on the page for the next leaf, from its top, which
+    /// the page builder sets as it reads: what a layout container read
+    /// there may fill (SPEC §3.3).
+    pub(super) room: Abs,
+    /// The layout container that broke on the page, as a leaf of the run,
+    /// with where it continues: the run reads no leaf after it.
+    broken: Option<(usize, ContainerState)>,
+    /// Whether the page is the document's first, which keeps the spaces
+    /// before its first leaf.
+    pub(super) first: bool,
 }
 
 impl<'a> Run<'a> {
@@ -153,6 +175,9 @@ impl<'a> Run<'a> {
             leaves: Vec::new(),
             next: state.item,
             fixed: 0,
+            room: page.region.height,
+            broken: None,
+            first: false,
         };
         if let Some(item) = flow.items.get(state.item)
             && let Leaf::Band(band) = &item.leaf
@@ -173,11 +198,81 @@ impl<'a> Run<'a> {
             run.fixed = run.leaves.len();
             run.read_band(state.item, band, starts, before, false);
             run.next += 1;
+        } else if let Some(resume) = &state.container {
+            // A container continues from where it broke, inside the blocks
+            // around it.
+            run.read_container(state.item, Some(resume), Boundary::default());
+            run.next += 1;
         } else if state.line > 0 {
             run.read(state.item, state.width, state.line);
             run.next += 1;
         }
         run
+    }
+
+    /// Adds layout container leaf `k` of the flow (SPEC §3.3), laid out
+    /// from `resume` in the space left after `before`, less what closes
+    /// after it. A container that breaks ends the run.
+    fn read_container(&mut self, k: usize, resume: Option<&ContainerState>, before: Boundary) {
+        let Leaf::Container(leaf) = &self.flow.items[k].leaf else {
+            return;
+        };
+        let page = self.page;
+        let width = (leaf.width + (page.width - page.body)).max(Abs::zero());
+        // The leaves of cells and notes are read whole, with no space left
+        // to measure: a container there has the height of its content as
+        // one column, and is set as one column if it breaks in it.
+        if !self.main {
+            let room = leaf.height + Abs::pt(1.0);
+            let laid = lay_container(leaf, page.caches, width, room, room, true, None)
+                .filter(|laid| laid.resume.is_none())
+                .unwrap_or_else(|| lay_whole(leaf, page.caches, width));
+            self.leaves.push(Placed {
+                before,
+                item: k,
+                line: None,
+                object: None,
+                rebroken: false,
+                piece: None,
+                container: Some(laid),
+                blocked: false,
+            });
+            return;
+        }
+        // A page's first leaf must place something.
+        let must = self.leaves.is_empty();
+        // As the page builder measures the page's top.
+        let top = if self.leaves.is_empty() && !self.first {
+            before.walk(Walk::Top, |_, _| {})
+        } else {
+            before.gap()
+        };
+        let bottom = self.flow.boundary(k + 1).walk(Walk::Bottom, |_, _| {});
+        let room = self.room - top - bottom;
+        let laid = lay_container(
+            leaf,
+            page.caches,
+            width,
+            room,
+            page.region.height,
+            must,
+            resume,
+        );
+        let blocked = laid.is_none();
+        if let Some(resume) = laid.as_ref().and_then(|l| l.resume.clone()) {
+            self.broken = Some((self.leaves.len(), resume));
+            self.next = self.flow.items.len();
+        }
+        self.leaves.push(Placed {
+            before,
+            item: k,
+            line: None,
+            object: None,
+            rebroken: false,
+            piece: None,
+            container: laid,
+            blocked,
+        });
     }
 
     /// The region cells are laid out in: the body their flow was built
@@ -306,6 +401,8 @@ impl<'a> Run<'a> {
                 line: None,
                 object: None,
                 rebroken: false,
+                container: None,
+                blocked: false,
                 piece: Some(Piece {
                     band: band.clone(),
                     starts: starts.clone(),
@@ -360,6 +457,16 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Whether leaf `i`, not read yet, is a layout container's.
+    fn container_next(&self, i: usize) -> bool {
+        self.leaves.len() <= i
+            && self
+                .flow
+                .items
+                .get(self.next)
+                .is_some_and(|item| matches!(item.leaf, Leaf::Container(_)))
+    }
+
     /// Leaf `i`, if the flow has it.
     pub(in crate::layout) fn get(&mut self, i: usize) -> Option<&Placed> {
         let flow = self.flow;
@@ -383,6 +490,15 @@ impl<'a> Run<'a> {
     /// paragraph, with the width the paragraph was broken at when that is
     /// inside it; or the end of the flow.
     pub(in crate::layout) fn state_at(&self, end: usize, from: &State) -> State {
+        if let Some((at, resume)) = &self.broken
+            && end == at + 1
+        {
+            return State {
+                item: self.leaves[*at].item,
+                container: Some(resume.clone()),
+                ..State::START
+            };
+        }
         match self.leaves.get(end) {
             Some(Placed {
                 item,
@@ -411,6 +527,7 @@ impl<'a> Run<'a> {
                     line,
                     width,
                     band: EcoVec::new(),
+                    container: None,
                 }
             }
             None => State::end(self.flow.items.len()),
@@ -436,6 +553,8 @@ impl<'a> Run<'a> {
                 object: None,
                 rebroken: false,
                 piece: None,
+                container: None,
+                blocked: false,
             },
         );
     }
@@ -452,12 +571,18 @@ impl<'a> Run<'a> {
             object: None,
             rebroken: false,
             piece: None,
+            container: None,
+            blocked: false,
         };
         match &item.leaf {
             Leaf::Empty => self.leaves.push(empty(&item.before)),
             Leaf::Band(band) => {
                 let before = item.before.clone();
                 self.read_band(k, band, None, before, false);
+            }
+            Leaf::Container(_) => {
+                let before = item.before.clone();
+                self.read_container(k, None, before);
             }
             Leaf::Box(object) => {
                 let body = page.body;
@@ -490,6 +615,8 @@ impl<'a> Run<'a> {
                         object: None,
                         rebroken,
                         piece: None,
+                        container: None,
+                        blocked: false,
                     });
                 }
             }
@@ -548,6 +675,13 @@ pub(super) fn break_page<'a>(
         reserved += run.reserve(k);
         notes.anchor(run, k);
         let space = height - reserved;
+        // A layout container read next is laid out in what the leaves and
+        // notes before it leave.
+        run.room = if run.container_next(k + 1) {
+            space - y - notes.place(space - y, k <= must).height
+        } else {
+            space - y
+        };
         let last = run.get(k + 1).is_none();
         let boundary = run.boundary(k + 1);
         let bottom = y + boundary.walk(Walk::Bottom, |_, _| {});
@@ -665,9 +799,10 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
-    let mut run = Run::new(page, page.flow, page.state.clone(), true);
-    let mut notes = NoteSet::new(page);
     let first = page.state == State::START && page.queue.is_empty();
+    let mut run = Run::new(page, page.flow, page.state.clone(), true);
+    run.first = first;
+    let mut notes = NoteSet::new(page);
     let height = page.region.height;
     let only = if run.get(0).is_some() {
         notes_only(&mut run, &notes, height)
@@ -698,7 +833,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             notes: placed,
         }
     };
-    let fragment = assemble(&run, &notes, &found, first);
+    let (fragment, used) = assemble(&run, &notes, &found, first);
     let relaxed = if found.forced {
         EcoVec::new()
     } else {
@@ -763,9 +898,18 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         ..next
     };
     let queue = notes.carried(&found.notes).into_iter().collect();
+    let mut containers = EcoVec::new();
+    let mut inner = EcoVec::new();
+    for leaf in placed {
+        if let Some(laid) = &leaf.container {
+            containers.extend(laid.reports.iter().cloned());
+            inner.push((leaf.item - start, laid.items.clone()));
+        }
+    }
     let out = PageOut {
         hash: content_hash(&fragment),
         fragment,
+        used,
         next,
         lines,
         rebroken,
@@ -773,6 +917,8 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         overflow,
         queue,
         note_overflow,
+        containers,
+        inner,
     };
     (out, run, found.read)
 }
