@@ -720,7 +720,6 @@ struct Ids {
     lang: PropId,
     decimal_marker: PropId,
     title_stop: PropId,
-    display: PropId,
 }
 
 impl Ids {
@@ -733,7 +732,6 @@ impl Ids {
             lang: props.builtin("lang"),
             decimal_marker: props.builtin("decimal-marker"),
             title_stop: props.builtin("title-stop"),
-            display: props.builtin("display"),
         }
     }
 }
@@ -1203,7 +1201,7 @@ impl Walk<'_> {
         let counted = self.counted(&element.name);
         let mut numbered = false;
         if is_builtin(&element.name, "math") {
-            numbered = self.equation(element, style);
+            numbered = self.equation(element, node);
         } else if is_builtin(&element.name, "enum-item") {
             let next = match element.field("number") {
                 Some(Value::Int(n)) => u64::try_from(*n).unwrap_or(0),
@@ -1249,7 +1247,7 @@ impl Walk<'_> {
                 label.clone(),
                 Target::element(element.location),
                 element,
-                style,
+                node,
             );
         }
         if numbered || element.label.is_some() {
@@ -1550,20 +1548,8 @@ impl Walk<'_> {
         }
     }
 
-    fn label(
-        &mut self,
-        label: EcoString,
-        target: Target,
-        element: &Element,
-        style: &ComputedStyle,
-    ) {
-        let replaced = match style.value(self.props, self.ids.display) {
-            Some(StyleValue::Keyword(mode)) => {
-                matches!(mode.as_str(), "hidden" | "answer-space")
-            }
-            Some(StyleValue::Call(name, _)) => name.as_str() == "placeholder",
-            _ => false,
-        };
+    fn label(&mut self, label: EcoString, target: Target, element: &Element, node: &StyledNode) {
+        let replaced = replaces(node, self.props);
         self.out.labels.push(Labelled {
             label,
             target,
@@ -1575,7 +1561,8 @@ impl Walk<'_> {
 
     /// Numbers a display equation: once, or on each line that has a label.
     /// Returns whether it was numbered.
-    fn equation(&mut self, element: &Element, style: &ComputedStyle) -> bool {
+    fn equation(&mut self, element: &Element, node: &StyledNode) -> bool {
+        let style = &node.style;
         if element.kind != ElementKind::Block {
             return false;
         }
@@ -1617,7 +1604,7 @@ impl Walk<'_> {
                 number,
             });
             if self.seen.insert(label.clone()) {
-                self.label(label, target, element, style);
+                self.label(label, target, element, node);
             }
         }
         true
@@ -2178,6 +2165,26 @@ fn shows_nothing(content: &Content) -> bool {
         }
         _ => false,
     })
+}
+
+/// Whether the variant replaces the content of the element of a styled
+/// node, or of one of its parts, as Select does (SPEC §6.3): `hidden`,
+/// `answer-space` and a placeholder of a text. Its label's name then
+/// reaches no output (D-606-1).
+pub fn replaces(node: &StyledNode, props: &Properties) -> bool {
+    let display = props.builtin("display");
+    let own = |node: &StyledNode| match node.style.value(props, display) {
+        Some(StyleValue::Keyword(mode)) => matches!(mode.as_str(), "hidden" | "answer-space"),
+        Some(StyleValue::Call(name, args)) => {
+            name.as_str() == "placeholder" && matches!(&args[..], [StyleValue::Str(_)])
+        }
+        _ => false,
+    };
+    own(node)
+        || node
+            .children
+            .iter()
+            .any(|child| matches!(child.name, crate::style::NodeName::Part(_)) && own(child))
 }
 
 /// The text of a reference's supplement, as `Content::plain_text` gives it,

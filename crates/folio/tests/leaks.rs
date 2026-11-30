@@ -703,4 +703,18 @@ fn the_label_of_an_answer_shown_as_answer_space_is_not_written() {
     assert_eq!(reference, "Figure\u{a0}1");
     let scheme = compile("markscheme");
     assert!(holds(scheme.output.as_ref().unwrap(), "zlabelsecret"));
+
+    // A part shown as answer space hides its element's label too.
+    world
+        .set_source(
+            "paper.fsty",
+            "figure { numbering: \"1\"; }\n\
+             figure.answer > caption { display: answer-space; }\n\
+             @variant markscheme { figure.answer > caption { display: block; } }\n",
+        )
+        .unwrap();
+    let exam = folio::compile(&world, Target::Pdf, Some(&Name::new("exam").unwrap())).unwrap();
+    assert!(!exam.has_errors(), "{:?}", exam.diagnostics);
+    assert!(!holds(exam.output.as_ref().unwrap(), "zlabelsecret"));
+    assert_eq!(leaks(&world, "exam"), []);
 }

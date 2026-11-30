@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target, Value as Constant};
+use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target};
 use folio_core::db::{Build, Db, Project};
 use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
@@ -47,8 +47,9 @@ use folio_core::fonts::fonts;
 use folio_core::layout::pages;
 use folio_core::model::document;
 use folio_core::pipeline::selected_root;
+use folio_core::resolve::replaces;
 use folio_core::span_map::{source_ref, span, text_range};
-use folio_core::style::{NodeName, PropId, Properties, Styled, StyledNode};
+use folio_core::style::{NodeName, Properties, Styled, StyledNode};
 use folio_pdf::{Document, Extracted, Provenance, Tag};
 use folio_syntax::{DiagSpan, Source, Span, SubRange, SyntaxKind};
 
@@ -157,6 +158,9 @@ pub(crate) struct Hidden {
     /// their label's name, which may tell what they held, reaches no
     /// output, so no named destination may stand at one (D-606-1).
     replaced: HashSet<Location>,
+    /// The labels of the instances of [`Hidden::replaced`], which no
+    /// destination or link may name.
+    replaced_labels: HashSet<EcoString>,
     /// Whether the tree walked is the variant's own document tree, the
     /// only one whose fields Select left out of the variant's (another
     /// variant may give an element a field that this one never had).
@@ -390,6 +394,9 @@ impl Hidden {
         if let Some(selected) = folio_core::pipeline::select(db, build).as_ref() {
             replaced(&selected.styled, &mut hidden.replaced);
         }
+        if !hidden.replaced.is_empty() {
+            labels(shown, &hidden.replaced, &mut hidden.replaced_labels);
+        }
         Some(hidden)
     }
 
@@ -584,25 +591,51 @@ impl Hidden {
     }
 }
 
-/// Notes the element instances of a selected styled tree whose content the
-/// variant replaces ([`Hidden::replaced`]).
+/// Notes the element instances of a selected styled tree whose content,
+/// or a part of it, the variant replaces ([`Hidden::replaced`]).
 fn replaced(styled: &Styled, out: &mut HashSet<Location>) {
-    fn walk(node: &StyledNode, props: &Properties, display: PropId, out: &mut HashSet<Location>) {
-        let replaces = match node.style.value(props, display) {
-            Some(Constant::Keyword(mode)) => matches!(mode.as_str(), "hidden" | "answer-space"),
-            Some(Constant::Call(name, _)) => name.as_str() == "placeholder",
-            _ => false,
-        };
-        if replaces && matches!(node.name, NodeName::Element(_)) {
+    fn walk(node: &StyledNode, props: &Properties, out: &mut HashSet<Location>) {
+        if matches!(node.name, NodeName::Element(_)) && replaces(node, props) {
             out.insert(node.location);
         }
         for child in &node.children {
-            walk(child, props, display, out);
+            walk(child, props, out);
         }
     }
-    let props = &styled.properties;
-    walk(&styled.root, props, props.builtin("display"), out);
+    walk(&styled.root, &styled.properties, out);
     out.remove(&Location::DETACHED);
+}
+
+/// Notes the labels of the instances `of` in a tree, and of an equation's
+/// lines.
+fn labels(element: &Element, of: &HashSet<Location>, out: &mut HashSet<EcoString>) {
+    if of.contains(&element.location) {
+        if let Some(label) = &element.label {
+            out.insert(label.clone());
+        }
+        if let Some(Value::Math(formula)) = element.field("tree") {
+            for line in formula.lines() {
+                if let Some(label) = &line.label {
+                    out.insert(label.name.clone());
+                }
+            }
+        }
+    }
+    for content in contents(element) {
+        for node in content.nodes() {
+            match node {
+                Node::Element(child) => labels(child, of, out),
+                Node::Slot(slot) => {
+                    for node in slot.body.nodes() {
+                        if let Node::Element(child) = node {
+                            labels(child, of, out);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// Notes what a variant's selected tree shows, and writes its text.
@@ -959,7 +992,9 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found<'_>) {
     for destination in &document.navigation.destinations {
         if let Some(at) = instance(destination.location) {
             found.provenance(at, "a named destination");
-        } else if hidden.replaced.contains(&destination.location) {
+        } else if hidden.replaced.contains(&destination.location)
+            || hidden.replaced_labels.contains(&destination.name)
+        {
             found.provenance(
                 span(destination.location.source),
                 "the name of a named destination",
@@ -969,6 +1004,12 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found<'_>) {
     for link in &document.navigation.links {
         if let Some(at) = node(link.source) {
             found.provenance(at, "a link");
+        } else if link
+            .destination
+            .as_ref()
+            .is_some_and(|name| hidden.replaced_labels.contains(name))
+        {
+            found.provenance(span(link.source), "the destination of a link");
         }
     }
     for Provenance { source, location } in &document.info.provenance {
@@ -1898,6 +1939,18 @@ mod tests {
             found[0].contains("the name of a named destination"),
             "{found:?}"
         );
+        // Nor may a link name it.
+        let navigation = folio_pdf::Navigation {
+            links: vec![folio_pdf::Link {
+                source: SourceRef::DETACHED,
+                destination: Some("ans".into()),
+                text: "Figure 1".into(),
+            }],
+            ..folio_pdf::Navigation::default()
+        };
+        let found = check(&navigation);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("the destination of a link"), "{found:?}");
     }
 
     #[test]

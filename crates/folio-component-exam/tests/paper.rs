@@ -250,6 +250,18 @@ fn marks_sum_counts_only_the_parts_a_variant_shows() {
         ["the question has 4 marks, but its parts have 2 marks (field `marks`)"]
     );
     assert_eq!(sums("markscheme"), Vec::<String>::new());
+
+    // A mark scheme that condenses its questions to their answers still
+    // counts the parts it condenses away: they are not hidden.
+    let text =
+        "#question(marks: 4)[\n  #part(marks: 2)[A. #answer[Two.]]\n  #part(marks: 2)[B.]\n]\n";
+    let styles = "@variant markscheme { question { show-only: answer; } }\n";
+    let condensed = self::world(MANIFEST, styles, text);
+    let found: Vec<_> = diagnostics(&condensed, "markscheme")
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
 }
 
 #[test]

@@ -17,7 +17,7 @@
 //! `presentational-class` warns, in strict mode, about class names that
 //! say how something looks, such as `.red`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
@@ -30,12 +30,15 @@ use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 use crate::db::{Build, Db, Project, SourceFile, build_files, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
+use crate::model::document;
 use crate::project::{FormattingMode, PathPattern, Spanned};
+use crate::style::{PropId, Properties, StyledNode};
 
 /// Runs the lints of the components a build uses, over what its variant
-/// shows: the document tree after Select, so a lint sees no part that the
+/// shows, and reports what they find: the variant's document tree less
+/// what Select leaves out ([`Shown`]), so a lint sees no part that the
 /// variant hides (#606). A lint whose view is the same in every target of
-/// a variant reuses its result ([`run_lint`]). A build whose components
+/// a variant reuses its result (`run_lint`). A build whose components
 /// declare no elements has nothing to lint, and does not read the tree
 /// here.
 pub fn check_lints(db: &dyn Db, build: Build<'_>) {
@@ -333,19 +336,29 @@ fn lint_build<'db>(db: &'db dyn Db, build: Build<'db>) {
     let Some(host) = component_host(db, project).as_ref() else {
         return;
     };
-    let Some(root) = crate::pipeline::selected_root(db, build) else {
+    let Some(doc) = document(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    ) else {
         return;
     };
+    // A build that cannot be styled lints its document tree whole.
+    let shown = Shown::of(db, build);
     for component in host.components().filter(|c| has_elements(c)) {
         let namespace = component.manifest.namespace();
         let mut spans = HashMap::new();
         let lint_reads = &component.declarations.lint_reads;
-        let view = view(
+        let mut cx = Cx {
             component,
-            root,
-            &|field| lint_reads.reads(field),
-            &mut spans,
-        );
+            namespace: &namespace,
+            spans: &mut spans,
+            reads: &|field| lint_reads.reads(field),
+            shown: shown.as_ref(),
+            condensed: false,
+        };
+        let view = InstanceTree::new(cx.in_element(&doc.root));
         for found in run_lint(db, project, namespace.clone(), view).iter() {
             diag::report(db, diagnostic(&namespace, found, &spans));
         }
@@ -397,6 +410,77 @@ fn diagnostic(
     out
 }
 
+/// What a variant shows of its document tree, as the lints see it: the
+/// instances of its selected tree. What Select condenses away
+/// (`show-only`) stays, as the variant does not hide it but shows an
+/// element in brief: a mark scheme that shows only its questions' answers
+/// does not drop their parts' marks.
+struct Shown {
+    /// The instances of the selected tree.
+    kept: HashSet<Location>,
+    /// The instances that condense their content (`show-only`), under
+    /// which nothing is left out.
+    condensing: HashSet<Location>,
+}
+
+impl Shown {
+    /// What a build shows, or `None` when it could not be styled.
+    fn of(db: &dyn Db, build: Build<'_>) -> Option<Self> {
+        fn kept(element: &Element, out: &mut HashSet<Location>) {
+            out.insert(element.location);
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(content) = value {
+                    for node in content.nodes() {
+                        match node {
+                            Node::Element(child) => kept(child, out),
+                            Node::Slot(slot) => {
+                                for node in slot.body.nodes() {
+                                    if let Node::Element(child) = node {
+                                        kept(child, out);
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+        fn condensing(
+            node: &StyledNode,
+            props: &Properties,
+            show_only: PropId,
+            out: &mut HashSet<Location>,
+        ) {
+            let condenses = matches!(
+                node.style.value(props, show_only),
+                Some(value) if !matches!(value, Plain::None)
+            );
+            if condenses {
+                out.insert(node.location);
+            }
+            for child in &node.children {
+                condensing(child, props, show_only, out);
+            }
+        }
+        let root = crate::pipeline::selected_root(db, build)?;
+        let styled = crate::style::styles(db, build).as_ref()?;
+        let mut shown = Shown {
+            kept: HashSet::new(),
+            condensing: HashSet::new(),
+        };
+        kept(root, &mut shown.kept);
+        let props = &styled.properties;
+        condensing(
+            &styled.root,
+            props,
+            props.builtin("show-only"),
+            &mut shown.condensing,
+        );
+        Some(shown)
+    }
+}
+
 /// What walking the document tree for one component needs.
 struct Cx<'a> {
     component: &'a Registered,
@@ -405,6 +489,12 @@ struct Cx<'a> {
     spans: &'a mut HashMap<Location, Span>,
     /// Which fields the view holds (SPEC §3.5): those the call reads.
     reads: &'a dyn Fn(&str) -> bool,
+    /// What the variant shows, for a lint; `None` for a view of the whole
+    /// tree.
+    shown: Option<&'a Shown>,
+    /// Whether the walk is inside an element that condenses its content,
+    /// where nothing is left out ([`Shown::condensing`]).
+    condensed: bool,
 }
 
 /// The view of a component's instances in a tree (SPEC §3.2), holding only
@@ -421,6 +511,8 @@ pub(crate) fn view(
         namespace: &namespace,
         spans,
         reads,
+        shown: None,
+        condensed: false,
     };
     InstanceTree::new(cx.in_element(root))
 }
@@ -429,6 +521,24 @@ impl Cx<'_> {
     /// The component's instances in an element: the element itself if it
     /// is one, else those in its fields, in their order.
     fn in_element(&mut self, element: &Element) -> Vec<Instance> {
+        let Some(shown) = self.shown else {
+            return self.in_shown(element);
+        };
+        if !self.condensed
+            && element.location != Location::DETACHED
+            && !shown.kept.contains(&element.location)
+        {
+            return Vec::new();
+        }
+        let outer = self.condensed;
+        self.condensed = outer || shown.condensing.contains(&element.location);
+        let out = self.in_shown(element);
+        self.condensed = outer;
+        out
+    }
+
+    /// As [`Self::in_element`], for an element the view shows.
+    fn in_shown(&mut self, element: &Element) -> Vec<Instance> {
         if element.name.namespace.as_ref() == Some(self.namespace) {
             // An aggregate's element shows its value; it is not one of the
             // instances the aggregate reads (D-72-1).
