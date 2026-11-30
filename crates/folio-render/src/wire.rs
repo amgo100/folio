@@ -603,6 +603,11 @@ impl<'a> Reader<'a> {
         } else {
             None
         };
+        // Its orientation, unless an encoder before it wrote the item.
+        let orientation = match named {
+            Some(_) if self.remaining() >= 1 => Some(u16::from(self.u8()?)),
+            _ => None,
+        };
         let image = match named {
             Some((hash, true)) => {
                 if !bytes.is_empty() {
@@ -615,7 +620,11 @@ impl<'a> Reader<'a> {
             }
             Some((hash, false)) => {
                 let image = Image::new(Arc::from(bytes), format);
-                if image.content_hash() != hash {
+                // The orientation must be the one the image's bytes give,
+                // checked before the image is kept.
+                if image.content_hash() != hash
+                    || orientation.is_some_and(|o| o != image.orientation().exif())
+                {
                     return Err(DecodeError::Invalid);
                 }
                 images.0.insert((hash, format), image.clone());
@@ -623,12 +632,7 @@ impl<'a> Reader<'a> {
             }
             None => Image::new(Arc::from(bytes), format),
         };
-        // Its orientation, unless an encoder before it wrote the item: it
-        // must be the one the image's bytes give.
-        if named.is_some()
-            && self.remaining() >= 1
-            && u16::from(self.u8()?) != image.orientation().exif()
-        {
+        if orientation.is_some_and(|o| o != image.orientation().exif()) {
             return Err(DecodeError::Invalid);
         }
         Ok(ImageItem { rect, image })

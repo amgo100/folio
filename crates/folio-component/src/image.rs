@@ -224,9 +224,14 @@ impl Orientation {
     }
 
     /// Where the stored pixel at column `x` and row `y` of an image
-    /// `width` × `height` pixels as stored goes in the image shown.
+    /// `width` × `height` pixels as stored goes in the image shown. The
+    /// pixel must be in the image: `x < width` and `y < height`.
     pub fn pixel(self, x: u32, y: u32, width: u32, height: u32) -> (u32, u32) {
-        let (rx, ry) = (width - 1 - x, height - 1 - y);
+        debug_assert!(x < width && y < height, "a pixel outside the image");
+        let (rx, ry) = (
+            width.saturating_sub(1).saturating_sub(x),
+            height.saturating_sub(1).saturating_sub(y),
+        );
         match self {
             Self::Normal => (x, y),
             Self::FlipHorizontal => (rx, y),

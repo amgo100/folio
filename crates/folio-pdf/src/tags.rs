@@ -125,6 +125,9 @@ struct Out<'a> {
     /// The `Lbl` of a list item, around its markers, or for a display
     /// outside a list item, the `P` of its lead.
     label: Option<usize>,
+    /// For a list item, how many bytes of its marker ([`Tag::text`]) its
+    /// `Lbl` has yet to take.
+    marker: usize,
     /// How many sections it is in, itself included.
     sections: u16,
     /// For a heading with text, where its first box is: its page and top.
@@ -211,6 +214,10 @@ impl<'a> Tagger<'a> {
             text: None,
             body: None,
             label: None,
+            marker: match kind {
+                Kind::Input(tag) if is_marked(tag) => tag.text.as_ref().map_or(0, |t| t.len()),
+                _ => 0,
+            },
             sections,
             top: None,
             parent,
@@ -375,22 +382,36 @@ impl<'a> Tagger<'a> {
     }
 
     /// The list items around `node` whose markers its text may start
-    /// with, by their sources: each list item but a term list's, whose
-    /// term is its label. The text stage sets an item's marker at the
-    /// start of its first paragraph, with the item's source (SPEC §4.5).
+    /// with, by their sources: those with bytes of their marker not yet
+    /// drawn. The text stage sets an item's marker at the start of its
+    /// first paragraph, with the item's source (SPEC §4.5). Most runs are
+    /// in no such item, and the walk allocates nothing for them.
     pub(crate) fn marked_items(&self, node: usize) -> Vec<(SourceRef, usize)> {
         let mut items = Vec::new();
         let mut at = Some(node);
         while let Some(n) = at {
-            if let Kind::Input(tag) = self.nodes[n].kind
-                && tag.role == Role::ListItem
-                && !tag.children.iter().any(|c| c.role == Role::Label)
+            let out = &self.nodes[n];
+            if out.marker > 0
+                && let Kind::Input(tag) = out.kind
             {
                 items.push((tag.source, n));
             }
-            at = self.nodes[n].parent;
+            at = out.parent;
         }
         items
+    }
+
+    /// How many bytes of the marker of the list item `item` its `Lbl` has
+    /// yet to take.
+    pub(crate) fn marker_left(&self, item: usize) -> usize {
+        self.nodes[item].marker
+    }
+
+    /// Notes that `bytes` more of the marker of the list item `item` are
+    /// drawn.
+    pub(crate) fn take_marker(&mut self, item: usize, bytes: usize) {
+        let left = &mut self.nodes[item].marker;
+        *left = left.saturating_sub(bytes);
     }
 
     /// Adds content of the marker of the list item `item`, from
@@ -775,6 +796,12 @@ fn span_of(n: u32) -> Option<std::num::NonZeroU32> {
 /// instance at `location`.
 fn holds(tag: &Tag, location: Location) -> bool {
     is_box_of(tag, location) || tag.children.iter().any(|c| holds(c, location))
+}
+
+/// Whether a node is a list item whose marker is its `Lbl`: any but a
+/// term list's, whose term is its label.
+fn is_marked(tag: &Tag) -> bool {
+    tag.role == Role::ListItem && !tag.children.iter().any(|c| c.role == Role::Label)
 }
 
 /// Whether a group of the element instance at `location` is a box of

@@ -374,7 +374,10 @@ pub struct Tag {
     pub instance: u64,
     /// The node's text where the writer needs it whole: a heading's, for
     /// its structure element's title and its bookmark; a formula's
-    /// source, for its alternate description.
+    /// source, for its alternate description; a list item's marker, as the
+    /// text stage sets it at the start of its first paragraph (`1. `), for
+    /// its `Lbl`: the first glyphs of the item's source that show as many
+    /// bytes, counting a cluster once.
     pub text: Option<EcoString>,
     /// The nodes it holds, in document order.
     pub children: Vec<Tag>,
@@ -1697,7 +1700,8 @@ impl Writer<'_> {
         // none, as the text of a link is content of its `Link` element, and
         // of one footnote's anchor or of none, as the marker of an anchor is
         // content of its `Reference`.
-        // A list item's marker, the glyphs that name the item's source, is
+        // A list item's marker, the first glyphs that name the item's
+        // source, as many bytes as its marker has ([`Tag::text`]), is
         // content of the item's `Lbl` (SPEC §11.1): each piece is also of
         // one item's marker or of none.
         let mut pieces: Vec<Piece> = Vec::with_capacity(1);
@@ -1744,8 +1748,16 @@ impl Writer<'_> {
                 }
                 let marker = items
                     .iter()
-                    .find(|(source, _)| *source == glyph.source.0)
+                    .find(|&&(source, item)| {
+                        source == glyph.source.0 && self.tagger.marker_left(item) > 0
+                    })
                     .map(|&(_, item)| item);
+                // A cluster of several glyphs shows its bytes once.
+                if let Some(item) = marker
+                    && (i == 0 || run.glyphs[i - 1].range != glyph.range)
+                {
+                    self.tagger.take_marker(item, glyph.range.len());
+                }
                 let (link, anchor) = if marker.is_some() {
                     (None, None)
                 } else {

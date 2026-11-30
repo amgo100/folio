@@ -346,8 +346,13 @@ function drawOriented(ctx, source, orientation, x, y, w, h) {
   };
   const [a, b, c, d, e, f] = maps[orientation] || maps[1];
   ctx.setTransform(a, b, c, d, x + e, y + f);
-  ctx.drawImage(source, 0, 0, sw, sh);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  try {
+    ctx.drawImage(source, 0, 0, sw, sh);
+  } finally {
+    // Also when the browser cannot draw the image, so that what follows on
+    // the page is drawn where it belongs.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
 }
 
 // The image of a list item to draw, or undefined while it is not ready

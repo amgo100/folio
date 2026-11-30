@@ -295,13 +295,19 @@ Section
     );
 }
 
-/// A list item's marker, the glyphs at the start of its first paragraph
-/// that name the item's source, is content of the item's `Lbl`, before its
-/// `LBody`; the rest of the run is the paragraph's (SPEC §11.1, #603). An
-/// item that starts with a nested list has both markers in its first
-/// paragraph, each in its own item's `Lbl`.
+/// A list item's marker, the first glyphs at the start of its first
+/// paragraph that name the item's source, as many bytes as its marker
+/// has, is content of the item's `Lbl`, before its `LBody`; the rest of the
+/// run is the paragraph's, text that names the item's source as text
+/// without a node of its own does included (SPEC §11.1, #603). An item
+/// that starts with a nested list has both markers in its first paragraph,
+/// each in its own item's `Lbl`.
 #[test]
 fn list_markers_are_labels() {
+    let item = |source, marker: &str, children| Tag {
+        text: Some(marker.into()),
+        ..tag(Role::ListItem, source, children)
+    };
     let structure = tag(
         Role::Document,
         1,
@@ -309,26 +315,22 @@ fn list_markers_are_labels() {
             Role::List(ListKind::Numbered),
             2,
             vec![
-                tag(Role::ListItem, 3, vec![tag(Role::Paragraph, 4, vec![])]),
-                tag(
-                    Role::ListItem,
+                item(3, "1. ", vec![tag(Role::Paragraph, 4, vec![])]),
+                item(
                     5,
+                    "2. ",
                     vec![tag(
                         Role::List(ListKind::Bulleted),
                         6,
-                        vec![tag(
-                            Role::ListItem,
-                            7,
-                            vec![tag(Role::Paragraph, 8, vec![])],
-                        )],
+                        vec![item(7, "* ", vec![tag(Role::Paragraph, 8, vec![])])],
                     )],
                 ),
             ],
         )],
     );
-    // "1. One": the marker's three glyphs name the item (3), the rest
-    // the text (14); "2. * Two": the outer item's marker, the inner's,
-    // then the text.
+    // "1. One": the marker's three glyphs and "On", text without a node,
+    // name the item (3), the rest the text (14); "2. * Two": the outer
+    // item's marker, the inner's, then the text.
     let first = run_with("1. One", 0, |range| range);
     let second = run_with("2. * Two", 0, |range| range);
     let sourced = |item: FragmentItem, sources: &dyn Fn(usize) -> u64| {
@@ -347,7 +349,7 @@ fn list_markers_are_labels() {
             .collect();
         FragmentItem::Text(run)
     };
-    let first = sourced(first, &|i| if i < 3 { 3 } else { 14 });
+    let first = sourced(first, &|i| if i < 5 { 3 } else { 14 });
     let second = sourced(second, &|i| match i {
         0..3 => 5,
         3..5 => 7,
