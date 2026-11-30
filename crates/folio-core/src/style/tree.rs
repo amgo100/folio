@@ -1062,12 +1062,7 @@ impl<'a> Walker<'a> {
 
     /// Whether a style computes `display: none`.
     fn displays_none(&self, style: &ComputedStyle) -> bool {
-        let props = &self.cascade.properties;
-        match style.value(props, props.builtin("display")) {
-            Some(folio_component::Value::None) => true,
-            Some(folio_component::Value::Keyword(k)) => k.as_str() == "none",
-            _ => false,
-        }
+        super::template::displays_none(style, &self.cascade.properties)
     }
 
     /// The declarations an element makes for itself: its `override`
