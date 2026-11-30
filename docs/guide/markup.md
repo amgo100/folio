@@ -297,6 +297,14 @@ A pendulum #qty(0.50, "m") long has a period of
 ]
 ```
 
+A call runs to the end of its arguments and the `[..]` written straight
+after them, on the same line: `#question(marks: 2)[..]`, not
+`#question (marks: 2)[..]` or a `[` on the next line, which Folio warns
+about. A `;` after a call is text, so `#qty(0.90, "s");` keeps its
+semicolon. A hash sign that starts no code is written `\#`: `Question
+\#1`. Folio warns about `#1`, which would show the number without its
+hash sign.
+
 In maths, a single letter is always a variable: `$g$` above is the
 letter *g*, not 9.81. A longer name bound with `#let` is its value:
 

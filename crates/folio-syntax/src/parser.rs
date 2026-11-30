@@ -149,7 +149,7 @@ fn markup_expr(p: &mut Parser<'_>, at_start: bool, nesting: &mut usize) {
         SyntaxKind::Raw => p.eat(), // Raw is handled entirely in the Lexer.
         SyntaxKind::TexEquation => p.eat(), // So is LaTeX math.
 
-        SyntaxKind::Hash => embedded_code_expr(p),
+        SyntaxKind::Hash => embedded_code_expr(p, true),
         SyntaxKind::Star => strong(p),
         SyntaxKind::Underscore => emph(p),
         SyntaxKind::HeadingMarker if at_start => heading(p),
@@ -391,7 +391,7 @@ fn math_expr_prec(p: &mut Parser<'_>, min_prec: u8, stop_set: SyntaxSet) {
     let m = p.marker();
     let mut continuable = false;
     match p.current() {
-        SyntaxKind::Hash => embedded_code_expr(p),
+        SyntaxKind::Hash => embedded_code_expr(p, false),
 
         // The lexer manages creating full MathFieldAccess nodes if needed.
         SyntaxKind::MathIdent | SyntaxKind::MathFieldAccess => {
@@ -739,7 +739,7 @@ fn is_math_alphabetic(text: &str) -> bool {
 fn math_chain_code(p: &mut Parser<'_>) {
     let depth = p.depth;
     if depth <= MAX_DEPTH - CHAIN_CODE_DEPTH {
-        embedded_code_expr(p);
+        embedded_code_expr(p, false);
         return;
     }
     if p.chain_code >= CHAIN_CODE_NESTING {
@@ -748,7 +748,7 @@ fn math_chain_code(p: &mut Parser<'_>) {
     }
     p.depth = MAX_DEPTH - CHAIN_CODE_DEPTH;
     p.chain_code += 1;
-    embedded_code_expr(p);
+    embedded_code_expr(p, false);
     p.chain_code -= 1;
     p.depth = depth;
 }
@@ -912,8 +912,13 @@ fn code_exprs(p: &mut Parser<'_>, stop_set: SyntaxSet) {
     }
 }
 
-/// Parses an atomic code expression embedded in markup or math.
-fn embedded_code_expr(p: &mut Parser<'_>) {
+/// Parses an atomic code expression embedded in markup (`markup`) or math.
+///
+/// A statement (`#let`, `#import`, …) may end in a semicolon. After any
+/// other expression, a semicolon in markup is text, so that
+/// `#qty(1, "s");` keeps it (D-599-1, where Folio differs from Typst); in
+/// math, one directly after the expression still ends it.
+fn embedded_code_expr(p: &mut Parser<'_>, markup: bool) {
     p.enter_modes(SyntaxMode::Code, AtNewline::Stop, |p| {
         p.assert(SyntaxKind::Hash);
         if p.had_trivia() || p.end() {
@@ -926,8 +931,8 @@ fn embedded_code_expr(p: &mut Parser<'_>) {
         code_expr_prec(p, true, 0);
 
         // Note: 2d math arguments rely on the `directly_at` check.
-        let semi =
-            (stmt || p.directly_at(SyntaxKind::Semicolon)) && p.eat_if(SyntaxKind::Semicolon);
+        let semi = (stmt || (!markup && p.directly_at(SyntaxKind::Semicolon)))
+            && p.eat_if(SyntaxKind::Semicolon);
 
         if stmt && !semi && !p.end() && !p.at(SyntaxKind::RightBracket) {
             p.expected("semicolon or line break");

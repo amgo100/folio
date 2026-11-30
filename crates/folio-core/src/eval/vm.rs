@@ -357,11 +357,82 @@ impl<'a> Vm<'a> {
                 text: self.date_text(date, None, span)?,
                 span,
             }),
+            // A function or element shown rather than called is likely a
+            // call written apart from its arguments (#599).
+            Value::Func(func) => {
+                let name = match &func {
+                    Func::Element(name) => name.name.as_str().into(),
+                    func => func.name().unwrap_or_else(|| "f".into()),
+                };
+                self.warn(
+                    EvalError::warning(span, eco_format!("`{name}` is shown as text, not called"))
+                        .with_hint(eco_format!(
+                            "call it: `#{name}[..]` or `#{name}(..)[..]`, with `(` or `[` straight \
+                         after the name and on the same line"
+                        )),
+                );
+                Content::node(Node::Text {
+                    text: self.repr(&Value::Func(func), span)?,
+                    span,
+                })
+            }
             other => Content::node(Node::Text {
                 text: self.repr(&other, span)?,
                 span,
             }),
         })
+    }
+
+    /// Warns of markup that Folio reads otherwise than it likely means
+    /// (#599): a number straight after `#`, which shows the number without
+    /// its hash sign, and a content block on the line after a call, which
+    /// is text rather than the call's body.
+    fn markup_slips(&mut self, items: &[ast::MarkupItem<'_>], i: usize, expr: ast::Expr<'_>) {
+        match expr {
+            ast::Expr::Int(_) | ast::Expr::Float(_) => {
+                let written = expr.to_untyped().full_text();
+                let mut warning = EvalError::warning(
+                    expr.span(),
+                    eco_format!("`#{written}` is a number, shown without its `#`"),
+                )
+                .with_hint(eco_format!("write `\\#{written}` for a hash sign"));
+                // `#1.` is the float `1.`: the full stop goes with it.
+                if written.ends_with('.') {
+                    warning = warning.with_hint("the `.` after the digits is part of the number");
+                }
+                self.warn(warning);
+            }
+            ast::Expr::FuncCall(call) => {
+                let next = |k: usize| match items.get(i + k) {
+                    Some(ast::MarkupItem::Expr(expr)) => Some(*expr),
+                    _ => None,
+                };
+                if let (Some(ast::Expr::Space(space)), Some(ast::Expr::Text(text))) =
+                    (next(1), next(2))
+                    && space.to_untyped().full_text().contains('\n')
+                    && text.get().starts_with('[')
+                    && !call
+                        .args()
+                        .items()
+                        .any(|arg| matches!(arg, ast::Arg::Pos(ast::Expr::ContentBlock(_))))
+                {
+                    self.warn(
+                        EvalError::warning(
+                            text.span(),
+                            "this `[` is text, not the body of the call on the line before",
+                        )
+                        .with_hint("start the body on the call's line: `#name(..)[`"),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Reports a warning, which stops nothing: evaluation goes on as
+    /// written (`EvalError::warning`).
+    pub(super) fn warn(&mut self, warning: EvalError) {
+        self.recovered.insert(warning);
     }
 
     /// A number shown in markup: a `script-number` element, which the text stage
@@ -791,6 +862,7 @@ impl<'a> Vm<'a> {
                 }
                 continue;
             }
+            self.markup_slips(&items, i, expr);
             let evaluated = match expr {
                 ast::Expr::TableRow(_) if rows => {
                     let run = row_run(&items[i..]);
