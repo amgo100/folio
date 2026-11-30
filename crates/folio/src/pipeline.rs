@@ -30,6 +30,7 @@ use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::{Fonts, fonts};
 use folio_core::layout::{GridLayout, Pages, lines, pages};
+use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::pipeline::step_styled;
 use folio_core::pipeline::{resolution, selected_root};
 use folio_core::project::ProjectPath;
@@ -739,17 +740,24 @@ fn address_links(
     struct Walk<'a> {
         link_text: &'a dyn Fn(&Element) -> Option<EcoString>,
         links: &'a mut Vec<Link>,
+        found: ContentFinder,
     }
     impl Walk<'_> {
+        fn content(&mut self, content: &Content) {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(element) => self.element(element),
+                    Node::Slot(slot) => self.content(&slot.body),
+                    _ => {}
+                }
+            }
+        }
         fn value(&mut self, value: &Value) {
             match value {
-                Value::Content(content) => {
-                    for node in content.nodes() {
-                        if let Node::Element(element) = node {
-                            self.element(element);
-                        }
-                    }
-                }
+                Value::Content(content) => self.content(content),
+                // A list or dictionary without content is not walked, as its
+                // shared parts could take exponential time (#491).
+                _ if !self.found.holds(value) => {}
                 Value::Array(items) => items.iter().for_each(|item| self.value(item)),
                 Value::Dict(dict) => dict.iter().for_each(|(_, item)| self.value(item)),
                 _ => {}
@@ -766,12 +774,20 @@ fn address_links(
                 });
                 return;
             }
-            for (_, field) in element.fields.iter() {
-                self.value(field);
+            for (key, field) in element.fields.iter() {
+                // Style values hold no content a document shows (D-735-1).
+                if !holds_style_values(element, key) {
+                    self.value(field);
+                }
             }
         }
     }
-    Walk { link_text, links }.element(root);
+    Walk {
+        link_text,
+        links,
+        found: ContentFinder::default(),
+    }
+    .element(root);
 }
 
 /// The links of the entries of outlines and figure lists (SPEC §4.5): each
