@@ -1941,6 +1941,46 @@ fn predicate(vm: &mut Vm<'_>, func: &Func, value: &Value, span: Span) -> EvalRes
     }
 }
 
+/// `items.join(sep)` when every item is a string and the separator is a
+/// string or missing: the string, counted as the general case counts it,
+/// and written into storage allocated once. `None` when the general case
+/// applies.
+fn join_strings(
+    vm: &mut Vm<'_>,
+    items: &Array,
+    sep: Option<&Value>,
+    span: Span,
+) -> EvalResult<Option<EcoString>> {
+    let sep = match sep {
+        None => "",
+        Some(Value::Str(sep)) => sep.as_str(),
+        Some(_) => return Ok(None),
+    };
+    if items.is_empty() || !items.iter().all(|item| matches!(item, Value::Str(_))) {
+        return Ok(None);
+    }
+    let mut len = 0u64;
+    for (i, item) in items.iter().enumerate() {
+        vm.tick();
+        if i > 0 {
+            len = len.saturating_add(sep.len() as u64);
+        }
+        len = len.saturating_add(item.shallow_size());
+    }
+    vm.alloc(len, span)?;
+    let mut out = EcoString::with_capacity(usize::try_from(len).unwrap_or(usize::MAX));
+    for (i, item) in items.iter().enumerate() {
+        vm.tick();
+        if i > 0 {
+            out.push_str(sep);
+        }
+        if let Value::Str(s) = item {
+            out.push_str(s);
+        }
+    }
+    Ok(Some(out))
+}
+
 fn array_method(
     vm: &mut Vm<'_>,
     items: Array,
@@ -2083,9 +2123,15 @@ fn array_method(
             } else {
                 ast::BinOp::Mul
             };
-            for item in iter {
+            // The first item may be shared, so the first sum makes a new
+            // value and counts it; later sums extend that value in place.
+            for (i, item) in iter.enumerate() {
                 vm.tick();
-                acc = vm.apply(op, acc, item, span)?;
+                acc = if i == 0 {
+                    vm.apply(op, acc, item, span)?
+                } else {
+                    vm.accumulate(op, acc, item, span)?
+                };
             }
             acc
         }
@@ -2095,6 +2141,9 @@ fn array_method(
         }
         "join" => {
             let sep: Option<Value> = args.find()?;
+            if let Some(joined) = join_strings(vm, &items, sep.as_ref(), span)? {
+                return Ok(Value::Str(joined));
+            }
             let mut acc = Value::None;
             for (i, item) in items.into_iter().enumerate() {
                 vm.tick();

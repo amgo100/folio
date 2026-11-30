@@ -15,12 +15,12 @@ page {
 }
 
 doc {
-  font: "Source Serif 4";
+  font: "Source Serif 4", "STIX Two Math";
   font-size: $body-size;
 }
 
 heading {
-  font: "Source Sans 3";
+  font: "Source Sans 3", "STIX Two Math";
   color: $accent;
   numbering: "1.";
 }
@@ -40,6 +40,8 @@ This is part of [`examples/stylesheets/first-sheet`](examples/stylesheets/first-
 ```sh
 folio build --root docs/guide/examples/stylesheets/first-sheet
 ```
+
+`font` takes a list of families, and a character the first family lacks is set in the next one that has it. A `font` declaration replaces the whole list, the default one included, so end each list with `"STIX Two Math"`: it has the symbols text fonts often lack. Source Serif 4 has no `∈`, `∀`, `∇` or `ℏ`, for example, so without it those characters in text are missing-glyph errors.
 
 The rest of this page explains each piece. [The property reference](properties.md) lists every property.
 

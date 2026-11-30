@@ -388,6 +388,11 @@ fn colour_fonts_are_left_out_of_svg_text() {
         warnings("Fira Math"),
         ["the text of this SVG image is not set in `Fira Math`, a colour font"]
     );
+    // The warning names the family as the drawing writes it (#626).
+    assert_eq!(
+        warnings("fira math, FIRA MATH"),
+        ["the text of this SVG image is not set in `fira math`, a colour font"]
+    );
     assert!(warnings("Source Sans 3").is_empty());
 }
 
@@ -671,4 +676,47 @@ fn svg_text_is_drawn_in_the_document_font() {
         drawn(Some(font), None);
         drawn(Some(font), Some("serif"));
     }
+}
+
+/// SVG text is set in a family it names by any name the family's faces
+/// answer to, as stylesheets write it or as their name tables give it, and
+/// fallback tries the faces of the document's `font` in its order, by any
+/// of their names (#626).
+#[test]
+fn svg_text_finds_families_by_any_name() {
+    let pdf = |font: &str, family: Option<&str>, text: &str| {
+        let world = svg_world(Some(font), family, text);
+        let (pdf, diagnostics) = compile(&world);
+        let svg: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.message.contains("SVG"))
+            .collect();
+        assert!(svg.is_empty(), "{font:?} {family:?}: {svg:#?}");
+        pdf
+    };
+    // The bundled New Computer Modern is `NewComputerModern10` in its
+    // name table; a drawing naming it either way is set in it, not in the
+    // document's font.
+    let serif = "Source Serif 4";
+    let stylesheet = pdf(serif, Some("New Computer Modern"), "Force F");
+    let table = pdf(serif, Some("NewComputerModern10"), "Force F");
+    let document = pdf(serif, None, "Force F");
+    assert!(stylesheet == table, "the names set it alike");
+    assert!(stylesheet != document, "not in the document's font");
+    // `ƀ`, which Source Serif 4 lacks, falls back to New Computer Modern
+    // before STIX Two Text when the document's `font` names it first, by
+    // its name table's name too.
+    let by_table = pdf(
+        "Source Serif 4\", \"NewComputerModern10\", \"STIX Two Text",
+        None,
+        "\u{180}",
+    );
+    let by_stylesheet = pdf(
+        "Source Serif 4\", \"New Computer Modern\", \"STIX Two Text",
+        None,
+        "\u{180}",
+    );
+    let stix = pdf("Source Serif 4\", \"STIX Two Text", None, "\u{180}");
+    assert!(by_table == by_stylesheet, "both names rank it");
+    assert!(by_table != stix, "it falls back to New Computer Modern");
 }

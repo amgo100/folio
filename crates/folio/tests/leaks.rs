@@ -61,11 +61,11 @@ fn hidden_text_in_the_metadata_is_caught() {
     assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
     assert!(found[0].is_error());
     assert!(found[0].message.contains("nineteen point six"), "{found:?}");
-    // At the hidden answer.
+    // At the hidden answer's words (#548).
     let main = world.source("main.fol").unwrap();
     let location = folio::diag::resolve(&world, &found[0]).location.unwrap();
     assert!(
-        main.text()[location.bytes.clone()].starts_with("figure(class"),
+        main.text()[location.bytes.clone()].starts_with(ANSWER),
         "{location:?}"
     );
     // The mark scheme shows it.
@@ -453,4 +453,85 @@ fn a_script_number_a_placeholder_replaces_shows_none_of_its_digits() {
         assert_eq!(leaks(&world, "exam"), [], "{display}");
         assert_eq!(leaks(&world, "markscheme"), [], "{display}");
     }
+}
+
+#[test]
+fn hidden_text_with_no_node_is_searched_beside_a_placeholder() {
+    // #631: the exam shows a placeholder, whose text has no node, and its
+    // stem's text is joined with `+`, which records none either; the mark
+    // scheme's stem holds the answer the same way.
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source(
+            "paper.fsty",
+            "figure.answer { display: placeholder(\"[answer]\"); }\n\
+             @variant markscheme { figure.answer { display: block; } }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            &format!(
+                "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n\
+                 #figure(if variant == \"markscheme\" {{ \"{ANSWER}\" + [.] }} else {{ \"A ball is dropped from rest.\" + [] }})\n\n\
+                 #figure(class: \"answer\")[Nine.]\n"
+            ),
+        )
+        .unwrap();
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    // At the element whose content holds it, as the text has no node.
+    let main = world.source("main.fol").unwrap();
+    let location = folio::diag::resolve(&world, &found[0]).location;
+    let location = location.unwrap_or_else(|| panic!("{:?}", found[0]));
+    assert!(
+        main.text()[location.bytes.clone()].starts_with("figure(if"),
+        "{location:?}"
+    );
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
+
+#[test]
+fn hidden_text_with_no_node_is_searched_when_the_variant_shows_none() {
+    // #631: the exam shows no text without a node; the mark scheme's
+    // emphasis, its text joined with `+`, holds the answer inside a
+    // paragraph and an element that both variants show.
+    let world = world(&format!(
+        "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n\
+         A ball is dropped from rest. #strong(if variant == \"markscheme\" {{ \"{ANSWER}\" + [.] }} else {{ [Find its speed.] }})\n"
+    ));
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
+
+#[test]
+fn leaked_text_is_reported_at_the_words_it_quotes() {
+    // #548: the subject shares six words with a note inside an answer that
+    // starts with a formula; the error points at the note's text, not at
+    // the start of the answer.
+    let world = generated(
+        "#doc(title: [Free fall], subject: \"Topic 3: the equations of uniformly accelerated motion\")\n\n\
+         #question(marks: 2)[\n\
+         \x20 A ball falls from rest through 20 m. Find its speed when it lands.\n\
+         \x20 #answer(lines: 3)[\n\
+         \x20   $v = sqrt(2 g s) = 20$ m/s #mark(\"M1\") #mark(\"A1\")\n\
+         \x20   #markscheme-note[Award the marks only for working that uses the equations of uniformly accelerated motion.]\n\
+         \x20 ]\n\
+         ]\n",
+    );
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert!(
+        found[0]
+            .message
+            .contains("the equations of uniformly accelerated"),
+        "{found:?}"
+    );
+    let main = world.source("main.fol").unwrap();
+    let location = folio::diag::resolve(&world, &found[0]).location.unwrap();
+    let at = &main.text()[location.bytes.clone()];
+    assert!(at.starts_with("Award the marks"), "{at:?}");
+    assert_eq!(location.start.line, 7, "{location:?}");
+    assert_eq!(leaks(&world, "markscheme"), []);
 }

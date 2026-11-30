@@ -272,10 +272,14 @@ impl<'a> Vm<'a> {
     pub(crate) fn repr(&mut self, value: &Value, span: Span) -> EvalResult<EcoString> {
         // The text is written into a buffer that doubles as it grows, so
         // writing it takes up to three times its length for a moment.
-        let limit = usize::try_from(self.remaining() / 3).unwrap_or(usize::MAX);
+        let memory = usize::try_from(self.remaining() / 3).unwrap_or(usize::MAX);
+        let limit = memory.min(MAX_REPR);
         let db = self.db;
         let check = &mut || db.unwind_if_revision_cancelled();
         let Ok(repr) = value.repr_within(limit, check) else {
+            if limit < memory {
+                return Err(repr_too_long(span).into());
+            }
             return Err(memory_exceeded(span, self.limits).into());
         };
         self.alloc(repr.len() as u64, span)?;
@@ -1387,40 +1391,23 @@ impl<'a> Vm<'a> {
                 Ok(Value::Bool(self.condition(binary.rhs())?))
             }
             Assign => {
+                if let Some((ident, sum)) = self_sum(binary) {
+                    self.reassign_sum(ident, sum, span)?;
+                    return Ok(Value::None);
+                }
                 let value = self.expr(binary.rhs())?;
                 self.assign(binary.lhs(), true, value, span)?;
                 Ok(Value::None)
             }
             AddAssign | SubAssign | MulAssign | DivAssign => {
                 let rhs = self.expr(binary.rhs())?;
-                // The result is at most as deep as the deeper operand, and
-                // the place already holds the left one, so checking the
-                // right one here means that putting the result back cannot
-                // fail and leave the place empty.
-                let incoming = rhs.depth();
-                let lhs = self.mutate(binary.lhs(), false, incoming, span, |place| {
-                    Ok(std::mem::take(place))
-                })?;
                 let op = match op {
                     AddAssign => Add,
                     SubAssign => Sub,
                     MulAssign => Mul,
                     _ => Div,
                 };
-                // The place is empty now, so that a string, array or content
-                // it held grows in place rather than being copied. If the
-                // operation fails, the place gets its value back: with
-                // error recovery, later uses still see it.
-                let value = match self.apply_keeping(op, lhs, rhs, span) {
-                    Ok(value) => value,
-                    Err((stop, lhs)) => {
-                        // The operation's error is the one to report, even
-                        // if finding the place again fails.
-                        let _ = self.assign(binary.lhs(), false, lhs, span);
-                        return Err(stop);
-                    }
-                };
-                self.assign(binary.lhs(), false, value, span)?;
+                self.update_place(binary.lhs(), op, rhs, span)?;
                 Ok(Value::None)
             }
             Eq | Neq | Lt | Leq | Gt | Geq | In | NotIn => {
@@ -1453,8 +1440,73 @@ impl<'a> Vm<'a> {
         }
     }
 
+    /// `x = x + y` for a variable `x`, evaluated like `x += y` so that a
+    /// string, array, dictionary or content held only by `x` grows in
+    /// place rather than being copied, which makes building a value in a
+    /// loop linear rather than quadratic (#625). `x` is read before `y`, as
+    /// in any sum; if evaluating `y` changed `x`, the sum is of the value
+    /// read, as a new value.
+    fn reassign_sum(
+        &mut self,
+        ident: ast::Ident<'_>,
+        sum: ast::Binary<'_>,
+        span: Span,
+    ) -> EvalResult<()> {
+        let sum_span = sum.span();
+        // The step that evaluating the sum as an expression counts.
+        self.step(sum_span)?;
+        let held = self.expr(sum.lhs())?;
+        let rhs = self.expr(sum.rhs())?;
+        let unchanged = self
+            .scopes
+            .get_mut(ident.get())
+            .is_ok_and(|value| value.same_storage(&held));
+        if !unchanged {
+            let value = self.apply(ast::BinOp::Add, held, rhs, sum_span)?;
+            return self.assign(ast::Expr::Ident(ident), true, value, span);
+        }
+        // The variable is the only holder of its value again, unless
+        // something else shares it.
+        drop(held);
+        self.update_place(ast::Expr::Ident(ident), ast::BinOp::Add, rhs, sum_span)
+    }
+
+    /// Applies an arithmetic operator to the value of a place and `rhs`,
+    /// and puts the result back: `x += y`. The value is taken out of the
+    /// place first, so that a string, array or content it held grows in
+    /// place rather than being copied.
+    fn update_place(
+        &mut self,
+        place: ast::Expr<'_>,
+        op: ast::BinOp,
+        rhs: Value,
+        span: Span,
+    ) -> EvalResult<()> {
+        // The result is at most as deep as the deeper operand, and the
+        // place already holds the left one, so checking the right one here
+        // means that putting the result back cannot fail and leave the
+        // place empty.
+        let incoming = rhs.depth();
+        let lhs = self.mutate(place, false, incoming, span, |place| {
+            Ok(std::mem::take(place))
+        })?;
+        // If the operation fails, the place gets its value back: with
+        // error recovery, later uses still see it.
+        let value = match self.apply_keeping(op, lhs, rhs, span) {
+            Ok(value) => value,
+            Err((stop, lhs)) => {
+                // The operation's error is the one to report, even if
+                // finding the place again fails.
+                let _ = self.assign(place, false, lhs, span);
+                return Err(stop);
+            }
+        };
+        self.assign(place, false, value, span)
+    }
+
     /// Applies an arithmetic operator, counting what a concatenation or
-    /// repetition allocates before it happens.
+    /// repetition allocates before it happens. The result is a new value:
+    /// a sum copies its left operand, which may be shared, and counts it.
     pub(crate) fn apply(
         &mut self,
         op: ast::BinOp,
@@ -1462,15 +1514,33 @@ impl<'a> Vm<'a> {
         rhs: Value,
         span: Span,
     ) -> EvalResult<Value> {
-        self.charge_op(op, &lhs, &rhs, span)?;
-        Self::operate(op, lhs, rhs, span)
+        self.charge_op(op, &lhs, &rhs, true, span)?;
+        match op {
+            ast::BinOp::Add => ops::add_new(lhs, rhs).at(span),
+            _ => Self::operate(op, lhs, rhs, span),
+        }
     }
 
-    /// Applies an arithmetic operator like [`Vm::apply`], but gives the
-    /// left operand back if it fails. A sum that extends the left operand
-    /// in place, which cannot fail once charged, consumes it without a
-    /// copy; any other operation works on a clone, which is cheap for the
-    /// values it applies to or which it replaces anyway.
+    /// Applies an arithmetic operator to an accumulator that the caller
+    /// owns, such as the running total of `sum`: a sum extends it in place
+    /// and counts only what it adds.
+    pub(crate) fn accumulate(
+        &mut self,
+        op: ast::BinOp,
+        acc: Value,
+        rhs: Value,
+        span: Span,
+    ) -> EvalResult<Value> {
+        self.apply_keeping(op, acc, rhs, span)
+            .map_err(|(stop, _)| stop)
+    }
+
+    /// Applies an arithmetic operator like [`Vm::accumulate`], but gives
+    /// the left operand back if it fails. A sum that extends the left
+    /// operand in place, which cannot fail once charged, consumes it
+    /// without a copy and counts only what it adds; any other operation
+    /// works on a clone, which is cheap for the values it applies to or
+    /// which it replaces anyway.
     fn apply_keeping(
         &mut self,
         op: ast::BinOp,
@@ -1478,8 +1548,15 @@ impl<'a> Vm<'a> {
         rhs: Value,
         span: Span,
     ) -> Result<Value, (Stop, Value)> {
-        if let Err(stop) = self.charge_op(op, &lhs, &rhs, span) {
+        if let Err(stop) = self.charge_op(op, &lhs, &rhs, false, span) {
             return Err((stop, lhs));
+        }
+        // `s += s`: the right operand shares the string, which extending
+        // it would copy byte by byte; it is copied into new storage at once.
+        if op == ast::BinOp::Add && matches!(lhs, Value::Str(_)) && lhs.same_storage(&rhs) {
+            let result = ops::add_new(lhs, rhs).at(span);
+            debug_assert!(result.is_ok(), "a sum of strings cannot fail");
+            return result.map_err(|stop| (stop, Value::None));
         }
         let in_place = op == ast::BinOp::Add
             && matches!(
@@ -1499,12 +1576,15 @@ impl<'a> Vm<'a> {
     }
 
     /// Counts what an arithmetic operator allocates against the memory
-    /// limit, before it runs.
+    /// limit, before it runs: what a sum adds to its left operand, and the
+    /// left operand too if the sum copies it (`copies_lhs`), and all of a
+    /// repetition.
     fn charge_op(
         &mut self,
         op: ast::BinOp,
         lhs: &Value,
         rhs: &Value,
+        copies_lhs: bool,
         span: Span,
     ) -> EvalResult<()> {
         let grows = |v: &Value| {
@@ -1514,7 +1594,10 @@ impl<'a> Vm<'a> {
             )
         };
         let bytes = match (op, lhs, rhs) {
-            (ast::BinOp::Add, a, b) if grows(a) && grows(b) => b.shallow_size(),
+            (ast::BinOp::Add, a, b) if grows(a) && grows(b) => {
+                let copied = if copies_lhs { a.shallow_size() } else { 0 };
+                b.shallow_size().saturating_add(copied)
+            }
             (ast::BinOp::Mul, a, Value::Int(n)) | (ast::BinOp::Mul, Value::Int(n), a)
                 if grows(a) =>
             {
@@ -2316,6 +2399,21 @@ impl<'a> Vm<'a> {
     }
 }
 
+/// The variable and the sum of an assignment `x = x + y`, where both `x`
+/// are the same variable, written as a bare name.
+fn self_sum<'a>(assign: ast::Binary<'a>) -> Option<(ast::Ident<'a>, ast::Binary<'a>)> {
+    let ast::Expr::Ident(place) = assign.lhs() else {
+        return None;
+    };
+    let ast::Expr::Binary(sum) = assign.rhs() else {
+        return None;
+    };
+    let ast::Expr::Ident(operand) = sum.lhs() else {
+        return None;
+    };
+    (sum.op() == ast::BinOp::Add && operand.get() == place.get()).then_some((place, sum))
+}
+
 /// A step from a variable to the place an assignment changes.
 enum Step {
     /// A dictionary field, added if it is missing and the flag is set.
@@ -2733,6 +2831,23 @@ fn steps_exceeded(span: Span, limits: Limits) -> EvalError {
         eco_format!("evaluation exceeded the limit of {} steps", limits.steps),
     )
     .with_hint("check for a loop that does not end")
+}
+
+/// The longest representation of a value that evaluation writes (#625):
+/// far more than a document shows, and short enough to write in a few
+/// hundred milliseconds, so that a value that holds one part many times
+/// fails quickly rather than after writing a third of the memory limit.
+pub(crate) const MAX_REPR: usize = 16 * 1024 * 1024;
+
+fn repr_too_long(span: Span) -> EvalError {
+    EvalError::new(
+        span,
+        eco_format!(
+            "the representation of this value is longer than {} MiB",
+            MAX_REPR / (1024 * 1024)
+        ),
+    )
+    .with_hint("a value that holds the same array or content many times can have a very long representation")
 }
 
 fn memory_exceeded(span: Span, limits: Limits) -> EvalError {
