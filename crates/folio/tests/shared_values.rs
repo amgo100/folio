@@ -98,7 +98,10 @@ fn the_deepest_track_list_is_accepted() {
     let manifest = format!("{MANIFEST}styles = [\"main.fsty\"]\n");
     let mut world = World::new(&manifest).unwrap();
     world
-        .set_source("main.fsty", "grid { column-tracks: repeat(2, minmax(2cm, 1fr)), 1fr; }\n")
+        .set_source(
+            "main.fsty",
+            "grid { column-tracks: repeat(2, minmax(2cm, 1fr)), 1fr; }\n",
+        )
         .unwrap();
     world
         .set_source("main.fol", "#grid[#cell[a] #cell[b] #cell[c]]\n")
