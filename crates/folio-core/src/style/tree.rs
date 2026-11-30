@@ -1423,7 +1423,7 @@ impl<'a> Walker<'a> {
         let own = needs.of(&name);
         let need = own.need(role);
         let body = body_range(siblings);
-        let (full, prev) = if body.contains(&i) {
+        let (full, prev) = if body.contains(&i) && !is_transparent(siblings[i]) {
             let column = match siblings[i] {
                 Child::Element(element) if !blind => {
                     self.cell_columns.get(&element.location).copied()
@@ -1434,16 +1434,27 @@ impl<'a> Walker<'a> {
             // probe did, without their columns.
             let blind = matches!(siblings[i], Child::Element(element)
                 if self.probe_hidden.contains(&element.location));
+            // Positions and previous siblings skip the numbers a script
+            // shows, as they skip text (D-648-1). Each is worked out only
+            // when a rule reads it: the index costs a count of the
+            // siblings before the node.
+            let counted = |j: &usize| !is_transparent(siblings[*j]);
             let full = Position {
-                first: i == body.start,
-                last: i + 1 == body.end,
-                index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
+                first: need.first && !(body.start..i).any(|j| counted(&j)),
+                last: need.last && !(i + 1..body.end).any(|j| counted(&j)),
+                index: if need.index {
+                    u32::try_from((body.start..=i).filter(counted).count()).unwrap_or(u32::MAX)
+                } else {
+                    0
+                },
                 column: column.unwrap_or(0),
                 ..Position::default()
             };
             let count = if prev { need.prev } else { 0 };
-            let prev = (1..=count)
-                .filter_map(|k| i.checked_sub(k).filter(|&j| j >= body.start))
+            let prev = (body.start..i)
+                .rev()
+                .filter(counted)
+                .take(count)
                 .map(|j| self.view_with(siblings, j, Role::Context, needs, false, blind))
                 .collect();
             (full, prev)
@@ -1454,6 +1465,7 @@ impl<'a> Walker<'a> {
             siblings[i]
                 .children()
                 .iter()
+                .filter(|&&c| !is_transparent(c))
                 .map(|&c| {
                     let name = name_of(c);
                     let fields = &needs.of(&name).fields;
@@ -1755,6 +1767,16 @@ fn holds_vector(element: &Element) -> bool {
     element.name.namespace.is_none()
         && element.name.name.as_str() == "math"
         && matches!(element.field("tree"), Some(Value::Math(formula)) if formula.has_vector())
+}
+
+/// Whether selectors see past a child as they see past text: a number a
+/// script shows in markup (`script-number`, SPEC §4.4, D-648-1). It is
+/// still styled by rules that name it, but it is no element's sibling or
+/// child for `+`, `:first`, `:last`, `:nth(n)` or `:has(..)`.
+fn is_transparent(child: Child<'_>) -> bool {
+    matches!(child, Child::Element(element)
+        if element.name.namespace.is_none()
+            && element.name.name.as_str() == crate::eval::SCRIPT_NUMBER)
 }
 
 /// The range of `siblings` that the body's elements take. They are
