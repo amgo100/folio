@@ -159,6 +159,28 @@ fn expected_text(world: &World, variant: Option<&Name>) -> String {
     w.out
 }
 
+/// Writes a document's PDF and the text a reader should extract from it to
+/// `out`, for `tests/pdf/corpus.py`. A document with formulas, quantities
+/// among them, also gets an empty `<name>.maths`: the script then compares
+/// its text without white space, since math layout spaces atoms by gaps,
+/// which `pdftotext` reads as spaces or not by their width (#387).
+fn write_out(out: &Path, name: &str, pdf: &[u8], world: &World, variant: Option<&Name>) {
+    fs::create_dir_all(out).unwrap();
+    fs::write(out.join(format!("{name}.pdf")), pdf).unwrap();
+    fs::write(
+        out.join(format!("{name}.txt")),
+        expected_text(world, variant),
+    )
+    .unwrap();
+    let marker = out.join(format!("{name}.maths"));
+    let text = folio::text(world, Target::Pdf, variant).unwrap().unwrap();
+    if text.maths.is_empty() {
+        let _ = fs::remove_file(marker);
+    } else {
+        fs::write(marker, "").unwrap();
+    }
+}
+
 /// The text of the boxes of formulas in `fragment`, by formula, calling
 /// `seen` with each.
 fn collect_maths(
@@ -498,13 +520,7 @@ fn check_pdf(
         "{name} is deterministic"
     );
     if let Some(out) = out {
-        fs::create_dir_all(out).unwrap();
-        fs::write(out.join(format!("{name}.pdf")), &pdf).unwrap();
-        fs::write(
-            out.join(format!("{name}.txt")),
-            expected_text(world, variant),
-        )
-        .unwrap();
+        write_out(out, &name, &pdf, world, variant);
     }
 }
 
@@ -720,9 +736,7 @@ fn references_are_links() {
     // Plain page numbers need no labels.
     assert!(!text.contains("/PageLabels"));
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
-        fs::create_dir_all(&out).unwrap();
-        fs::write(out.join("navigation.pdf"), &pdf).unwrap();
-        fs::write(out.join("navigation.txt"), expected_text(&world, None)).unwrap();
+        write_out(&out, "navigation", &pdf, &world, None);
     }
 }
 
@@ -793,9 +807,7 @@ fn footnotes_follow_their_page_in_content_order() {
     assert!(sentence < note, "{flat}");
     assert!(flat.contains("(cont.)"), "{flat}");
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
-        fs::create_dir_all(&out).unwrap();
-        fs::write(out.join("footnotes.pdf"), &pdf).unwrap();
-        fs::write(out.join("footnotes.txt"), expected).unwrap();
+        write_out(&out, "footnotes", &pdf, &world, None);
     }
 }
 
@@ -847,9 +859,46 @@ fn a_note_in_a_section_follows_the_whole_page() {
     let note = flat.find("The resistivity of constantan").unwrap();
     assert!(last_body < note, "{flat}");
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
-        fs::create_dir_all(&out).unwrap();
-        fs::write(out.join("footnotes-sections.pdf"), &pdf).unwrap();
-        fs::write(out.join("footnotes-sections.txt"), expected).unwrap();
+        write_out(&out, "footnotes-sections", &pdf, &world, None);
+    }
+}
+
+/// A document whose only formulas are quantities, with no letter of the
+/// maths alphabets (#387): its quantities are formulas, so it is marked for
+/// `tests/pdf/corpus.py` to compare its text as maths. With
+/// `FOLIO_PDF_OUT` set, the PDF and its expected text go there.
+#[test]
+fn quantities_alone_are_maths_for_the_text_check() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: \"Quantities\")\n\n= Motion\n\nA car starts from rest and reaches \
+             a speed of #qty(18, \"m s^-1\") in #qty(6.0, \"s\") with a uniform \
+             acceleration.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let text = folio::text(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(text.maths.len(), 2, "each quantity is a formula");
+    let expected = expected_text(&world, None);
+    assert!(
+        !expected
+            .chars()
+            .any(|c| ('\u{1D400}'..='\u{1D7FF}').contains(&c)),
+        "no maths letters: {expected}"
+    );
+    if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
+        write_out(&out, "quantities", &pdf, &world, None);
+        assert!(out.join("quantities.maths").exists());
     }
 }
 
@@ -1303,13 +1352,13 @@ fn footnotes_in_a_question_are_notes_in_its_cells() {
             }
         }
         if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
-            fs::create_dir_all(&out).unwrap();
-            fs::write(out.join(format!("question-notes-{variant}.pdf")), &pdf).unwrap();
-            fs::write(
-                out.join(format!("question-notes-{variant}.txt")),
-                expected_text(&world, Some(&name)),
-            )
-            .unwrap();
+            write_out(
+                &out,
+                &format!("question-notes-{variant}"),
+                &pdf,
+                &world,
+                Some(&name),
+            );
         }
     }
 }
