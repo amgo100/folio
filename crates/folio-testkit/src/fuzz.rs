@@ -984,7 +984,7 @@ fn files_with(project: &corpus::Project, extensions: &[&str]) -> Vec<String> {
     project
         .files
         .keys()
-        .filter(|path| !path.starts_with("fonts/") && path.as_str() != "folio.lock")
+        .filter(|path| !path.starts_with(corpus::FONT_DIR) && path.as_str() != corpus::LOCKFILE)
         .filter(|path| {
             std::path::Path::new(path)
                 .extension()
@@ -1891,7 +1891,7 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
     }
     out.push(("lockfile", "empty.lock".into(), b"version = 1\n".to_vec()));
     for project in corpus::projects() {
-        if let Some(lockfile) = project.files.get("folio.lock") {
+        if let Some(lockfile) = project.files.get(corpus::LOCKFILE) {
             out.push((
                 "lockfile",
                 format!("{}.lock", project.name),

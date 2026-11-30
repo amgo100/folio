@@ -98,9 +98,10 @@ fn sources(dir: &Path) -> BTreeMap<String, String> {
 /// reproducible (SPEC §2.4).
 fn world(dir: &Path, sources: &BTreeMap<String, String>) -> World {
     let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
+    let lockfile = fs::read_to_string(dir.join("folio.lock")).ok();
     let mut world = World::builder()
         .mode(BuildMode::Ci)
-        .build(&manifest, None)
+        .build(&manifest, lockfile.as_deref())
         .unwrap();
     for (path, text) in sources {
         world.set_source(path, text).unwrap();
@@ -108,11 +109,13 @@ fn world(dir: &Path, sources: &BTreeMap<String, String>) -> World {
     for (path, bytes) in data_files(dir) {
         world.set_file(&path, bytes).unwrap();
     }
+    world.load_fonts(dir, None).unwrap();
     world
 }
 
 /// The data files of a project, such as images: its files other than
-/// sources, the manifest and outputs, by path as [`sources`] gives them.
+/// sources, the manifest, the lockfile, its fonts and outputs, by path as
+/// [`sources`] gives them.
 fn data_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut out = BTreeMap::new();
     let mut stack = vec![dir.to_path_buf()];
@@ -133,7 +136,10 @@ fn data_files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
                 path.extension().and_then(|e| e.to_str()),
                 Some("fol" | "fsty")
             );
-            if !source && relative != "folio.toml" && !relative.starts_with("out/") {
+            let project = relative == "folio.toml"
+                || relative == "folio.lock"
+                || relative.starts_with("fonts/");
+            if !source && !project && !relative.starts_with("out/") {
                 out.insert(relative, fs::read(&path).unwrap());
             }
         }
