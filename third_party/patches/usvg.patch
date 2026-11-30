@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 20:10:00.301185359 +0000
++++ b/Cargo.toml	2026-11-30 20:15:16.955438114 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 20:10:00.300283733 +0000
-@@ -0,0 +1,46 @@
++++ b/FOLIO.md	2026-11-30 20:15:16.952340487 +0000
+@@ -0,0 +1,48 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -53,11 +53,13 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  figures' rasters, and SVG glyphs were parsed with options that load the
 +  files they name. Such glyphs are drawn with their outlines.
 +- `src/parser/folio_exif.rs`, `src/parser/image.rs`,
-+  `src/parser/filter.rs`, `src/parser/mod.rs`: a JPEG image the drawing
++  `src/parser/filter.rs`, `src/parser/mod.rs`, `src/writer.rs`: a JPEG image the drawing
 +  embeds (`<image>`, `feImage`) is turned or mirrored as its Exif
 +  `Orientation` says, as browsers show it: it is fitted to its box at the
 +  size turned, and drawn at its stored size inside a group whose transform
-+  turns it (#708, D-708-1).
++  turns it (#708, D-708-1). `src/writer.rs` writes such a JPEG with its
++  orientation set to 1, as the group that holds it already turns it, so
++  that a reader that honours Exif data (a browser) does not turn it again.
 +- `Cargo.toml`: depends on `libm`.
 +
 +The whole change is `third_party/patches/usvg.patch` in Folio's repository;
@@ -65,7 +67,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-11-30 20:10:00.300585943 +0000
++++ b/src/parser/converter.rs	2026-11-30 20:15:16.953170671 +0000
 @@ -59,6 +59,9 @@
      cache_raster: HashMap<(ID, GlyphId), Option<BitmapImage>>,
      #[cfg(feature = "text")]
@@ -133,7 +135,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
          if let Some(tag) = node.tag_name() {
 diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
 --- a/src/parser/filter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/filter.rs	2026-11-30 20:10:00.300672210 +0000
++++ b/src/parser/filter.rs	2026-11-30 20:15:16.953473215 +0000
 @@ -858,7 +858,8 @@
          log::warn!("The 'feImage' element lacks the 'xlink:href' attribute. Skipped.");
      })?;
@@ -146,8 +148,8 @@ diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
  
 diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 --- a/src/parser/folio_exif.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/parser/folio_exif.rs	2026-11-30 20:10:00.300611849 +0000
-@@ -0,0 +1,127 @@
++++ b/src/parser/folio_exif.rs	2026-11-30 20:15:16.953251921 +0000
+@@ -0,0 +1,149 @@
 +// Folio: the Exif orientation of a JPEG image, so that an image an SVG
 +// drawing embeds is shown turned as browsers show it (Folio's SPEC §11.1,
 +// decision D-708-1, #708). This module is Folio's own, as Folio reads the
@@ -159,10 +161,33 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +
 +/// The Exif `Orientation` (1 to 8) of a JPEG file, or 1 when it has none.
 +pub(crate) fn orientation(bytes: &[u8]) -> u16 {
-+    exif_tiff(bytes)
-+        .and_then(tiff_orientation)
++    orientation_at(bytes)
++        .map(|(value, _, _)| value)
 +        .filter(|value| (1..=8).contains(value))
 +        .unwrap_or(1)
++}
++
++/// A JPEG file with its Exif `Orientation` set to 1, for a drawing written
++/// out with the image already turned (`Tree::to_string`), so that a reader
++/// that honours Exif data does not turn it again; `None` when the file is
++/// not turned.
++pub(crate) fn upright(bytes: &[u8]) -> Option<Vec<u8>> {
++    if orientation(bytes) == 1 {
++        return None;
++    }
++    let (_, at, big) = orientation_at(bytes)?;
++    let mut out = bytes.to_vec();
++    let one = if big { 1u16.to_be_bytes() } else { 1u16.to_le_bytes() };
++    out.get_mut(at..at.checked_add(2)?)?.copy_from_slice(&one);
++    Some(out)
++}
++
++/// The Exif `Orientation` of a JPEG file, the offset of its value in the
++/// file and whether the TIFF data is big-endian.
++fn orientation_at(bytes: &[u8]) -> Option<(u16, usize, bool)> {
++    let start = exif_tiff(bytes)?;
++    let (value, at, big) = tiff_orientation(bytes.get(start..)?)?;
++    Some((value, start.checked_add(at)?, big))
 +}
 +
 +/// Whether an orientation shows the image on its side.
@@ -195,9 +220,9 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +    }
 +}
 +
-+/// The TIFF data of a JPEG file's first Exif segment (APP1 that starts
-+/// with `Exif\0\0`), among the segments before the scan.
-+fn exif_tiff(bytes: &[u8]) -> Option<&[u8]> {
++/// Where the TIFF data of a JPEG file's first Exif segment (APP1 that
++/// starts with `Exif\0\0`) starts, among the segments before the scan.
++fn exif_tiff(bytes: &[u8]) -> Option<usize> {
 +    if bytes.get(..2)? != [0xFF, 0xD8] {
 +        return None;
 +    }
@@ -229,18 +254,17 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +        .max(2);
 +        let end = at.checked_add(2)?.checked_add(len)?;
 +        let data = bytes.get(at.checked_add(4)?..end)?;
-+        if marker == 0xE1 {
-+            if let Some(tiff) = data.strip_prefix(b"Exif\0\0") {
-+                return Some(tiff);
-+            }
++        if marker == 0xE1 && data.starts_with(b"Exif\0\0") {
++            return at.checked_add(10);
 +        }
 +        at = end;
 +    }
 +}
 +
 +/// The value of the `Orientation` tag (0x0112, one SHORT) in the first
-+/// image directory of TIFF data.
-+fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
++/// image directory of TIFF data, its offset in the data and whether the
++/// data is big-endian.
++fn tiff_orientation(tiff: &[u8]) -> Option<(u16, usize, bool)> {
 +    let big = match tiff.get(..2)? {
 +        b"II" => false,
 +        b"MM" => true,
@@ -271,13 +295,13 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +        let entry = ifd.checked_add(2)?.checked_add(12usize.checked_mul(i)?)?;
 +        let at = |offset: usize| entry.checked_add(offset);
 +        (u16_at(entry)? == 0x0112 && u16_at(at(2)?)? == 3 && u32_at(at(4)?)? == 1)
-+            .then(|| u16_at(at(8)?))
++            .then(|| Some((u16_at(at(8)?)?, at(8)?, big)))
 +            .flatten()
 +    })
 +}
 diff -ruN a/src/parser/image.rs b/src/parser/image.rs
 --- a/src/parser/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/image.rs	2026-11-30 20:10:00.300626256 +0000
++++ b/src/parser/image.rs	2026-11-30 20:15:16.953305278 +0000
 @@ -155,7 +155,9 @@
          String::new()
      };
@@ -357,7 +381,7 @@ diff -ruN a/src/parser/image.rs b/src/parser/image.rs
      g.calculate_bounding_boxes();
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-11-30 20:10:00.300655589 +0000
++++ b/src/parser/marker.rs	2026-11-30 20:15:16.953414361 +0000
 @@ -419,7 +419,8 @@
      }
  
@@ -370,13 +394,13 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
  
 diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
 --- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mod.rs	2026-11-30 20:10:00.300698232 +0000
++++ b/src/parser/mod.rs	2026-11-30 20:15:16.953558711 +0000
 @@ -4,6 +4,8 @@
  mod clippath;
  mod converter;
  mod filter;
 +// Folio: the Exif orientation of embedded JPEG images (#708).
-+mod folio_exif;
++pub(crate) mod folio_exif;
  mod image;
  mod marker;
  mod mask;
@@ -392,7 +416,7 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
  
 diff -ruN a/src/parser/options.rs b/src/parser/options.rs
 --- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/options.rs	2026-11-30 20:10:00.300725413 +0000
++++ b/src/parser/options.rs	2026-11-30 20:15:16.953676010 +0000
 @@ -98,6 +98,11 @@
      /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
      /// certain attributes.
@@ -415,7 +439,7 @@ diff -ruN a/src/parser/options.rs b/src/parser/options.rs
  }
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-11-30 20:10:00.300739409 +0000
++++ b/src/parser/units.rs	2026-11-30 20:15:16.953732251 +0000
 @@ -54,7 +54,9 @@
                      | AId::Y1
                      | AId::Y2 => convert_percent(length, view_box.height()),
@@ -454,7 +478,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-11-30 20:10:00.301010450 +0000
++++ b/src/text/colr.rs	2026-11-30 20:15:16.954826310 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -579,7 +603,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  }
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-11-30 20:10:00.300992627 +0000
++++ b/src/text/flatten.rs	2026-11-30 20:15:16.954750908 +0000
 @@ -45,6 +45,31 @@
      }
  }
@@ -672,3 +696,26 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
              svg.end_element();
  
              Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
+diff -ruN a/src/writer.rs b/src/writer.rs
+--- a/src/writer.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/writer.rs	2026-11-30 20:15:16.952934940 +0000
+@@ -1089,8 +1089,18 @@
+ 
+     fn write_image_data(&mut self, kind: &ImageKind) {
+         let svg_string;
++        // Folio: a JPEG turned by its Exif orientation is written already
++        // turned (by the group that holds it), so its orientation is set to
++        // 1, lest a reader turn it again (#708).
++        let upright;
+         let (mime, data) = match kind {
+-            ImageKind::JPEG(data) => ("jpeg", data.as_slice()),
++            ImageKind::JPEG(data) => match crate::parser::folio_exif::upright(data) {
++                Some(bytes) => {
++                    upright = bytes;
++                    ("jpeg", upright.as_slice())
++                }
++                None => ("jpeg", data.as_slice()),
++            },
+             ImageKind::PNG(data) => ("png", data.as_slice()),
+             ImageKind::GIF(data) => ("gif", data.as_slice()),
+             ImageKind::WEBP(data) => ("webp", data.as_slice()),

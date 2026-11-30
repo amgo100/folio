@@ -5,7 +5,7 @@ mod clippath;
 mod converter;
 mod filter;
 // Folio: the Exif orientation of embedded JPEG images (#708).
-mod folio_exif;
+pub(crate) mod folio_exif;
 mod image;
 mod marker;
 mod mask;

@@ -9,10 +9,33 @@ use crate::Size;
 
 /// The Exif `Orientation` (1 to 8) of a JPEG file, or 1 when it has none.
 pub(crate) fn orientation(bytes: &[u8]) -> u16 {
-    exif_tiff(bytes)
-        .and_then(tiff_orientation)
+    orientation_at(bytes)
+        .map(|(value, _, _)| value)
         .filter(|value| (1..=8).contains(value))
         .unwrap_or(1)
+}
+
+/// A JPEG file with its Exif `Orientation` set to 1, for a drawing written
+/// out with the image already turned (`Tree::to_string`), so that a reader
+/// that honours Exif data does not turn it again; `None` when the file is
+/// not turned.
+pub(crate) fn upright(bytes: &[u8]) -> Option<Vec<u8>> {
+    if orientation(bytes) == 1 {
+        return None;
+    }
+    let (_, at, big) = orientation_at(bytes)?;
+    let mut out = bytes.to_vec();
+    let one = if big { 1u16.to_be_bytes() } else { 1u16.to_le_bytes() };
+    out.get_mut(at..at.checked_add(2)?)?.copy_from_slice(&one);
+    Some(out)
+}
+
+/// The Exif `Orientation` of a JPEG file, the offset of its value in the
+/// file and whether the TIFF data is big-endian.
+fn orientation_at(bytes: &[u8]) -> Option<(u16, usize, bool)> {
+    let start = exif_tiff(bytes)?;
+    let (value, at, big) = tiff_orientation(bytes.get(start..)?)?;
+    Some((value, start.checked_add(at)?, big))
 }
 
 /// Whether an orientation shows the image on its side.
@@ -45,9 +68,9 @@ pub(crate) fn transform(stored: Size, orientation: u16) -> Transform {
     }
 }
 
-/// The TIFF data of a JPEG file's first Exif segment (APP1 that starts
-/// with `Exif\0\0`), among the segments before the scan.
-fn exif_tiff(bytes: &[u8]) -> Option<&[u8]> {
+/// Where the TIFF data of a JPEG file's first Exif segment (APP1 that
+/// starts with `Exif\0\0`) starts, among the segments before the scan.
+fn exif_tiff(bytes: &[u8]) -> Option<usize> {
     if bytes.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
@@ -79,18 +102,17 @@ fn exif_tiff(bytes: &[u8]) -> Option<&[u8]> {
         .max(2);
         let end = at.checked_add(2)?.checked_add(len)?;
         let data = bytes.get(at.checked_add(4)?..end)?;
-        if marker == 0xE1 {
-            if let Some(tiff) = data.strip_prefix(b"Exif\0\0") {
-                return Some(tiff);
-            }
+        if marker == 0xE1 && data.starts_with(b"Exif\0\0") {
+            return at.checked_add(10);
         }
         at = end;
     }
 }
 
 /// The value of the `Orientation` tag (0x0112, one SHORT) in the first
-/// image directory of TIFF data.
-fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
+/// image directory of TIFF data, its offset in the data and whether the
+/// data is big-endian.
+fn tiff_orientation(tiff: &[u8]) -> Option<(u16, usize, bool)> {
     let big = match tiff.get(..2)? {
         b"II" => false,
         b"MM" => true,
@@ -121,7 +143,7 @@ fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
         let entry = ifd.checked_add(2)?.checked_add(12usize.checked_mul(i)?)?;
         let at = |offset: usize| entry.checked_add(offset);
         (u16_at(entry)? == 0x0112 && u16_at(at(2)?)? == 3 && u32_at(at(4)?)? == 1)
-            .then(|| u16_at(at(8)?))
+            .then(|| Some((u16_at(at(8)?)?, at(8)?, big)))
             .flatten()
     })
 }

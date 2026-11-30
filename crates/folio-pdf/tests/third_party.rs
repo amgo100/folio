@@ -391,34 +391,95 @@ fn krilla_svg_draws_flattened_text() {
 
 /// A JPEG an SVG drawing embeds is shown turned by its Exif orientation,
 /// as browsers and plain JPEG figures show it (D-708-1, #708): stored 160 ×
-/// 120 with orientation 6, it is shown 120 × 160, its stored top-left
-/// corner at the top right, at its natural size or fitted to a box.
+/// 120, it is shown 120 × 160 for orientation 6 (its stored top-left
+/// corner at the top right) or 5 (at the top left, mirrored), at its
+/// natural size or fitted to a box, in `<image>` and in `feImage`; and a
+/// drawing written out and read again shows it the same, not turned twice.
 #[test]
 fn embedded_jpegs_turn_by_exif() {
-    let jpeg = fs::read(root().join("tests/corpus/figures/assets/photo-turned.jpg")).unwrap();
-    let encoded: String = jpeg.iter().map(|b| format!("%{b:02X}")).collect();
-    let href = format!("data:image/jpeg,{encoded}");
-    for size in ["", r#" width="60""#] {
+    let stored = fs::read(root().join("tests/corpus/figures/assets/photo-turned.jpg")).unwrap();
+    // Its Exif orientation, a little-endian SHORT after the tag 0x0112,
+    // its type 3 and its count 1.
+    let at = stored
+        .windows(8)
+        .position(|w| w == [0x12, 0x01, 3, 0, 1, 0, 0, 0])
+        .unwrap()
+        + 8;
+    for (orientation, corner_x) in [(6u8, 120.0), (5, 0.0)] {
+        let mut jpeg = stored.clone();
+        jpeg[at] = orientation;
+        let encoded: String = jpeg.iter().map(|b| format!("%{b:02X}")).collect();
+        let href = format!("data:image/jpeg,{encoded}");
+        for size in ["", r#" width="60""#] {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="160"><image xlink:href="{href}"{size}/></svg>"#
+            );
+            let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+            let written = tree.to_string(&usvg::WriteOptions::default());
+            let again = usvg::Tree::from_str(&written, &usvg::Options::default()).unwrap();
+            let scale = if size.is_empty() { 1.0 } else { 0.5 };
+            for tree in [&tree, &again] {
+                let image = first_image(tree.root()).expect("an image");
+                assert_eq!(
+                    (image.size().width(), image.size().height()),
+                    (160.0, 120.0)
+                );
+                let bbox = image.abs_bounding_box();
+                assert_eq!(
+                    (bbox.width(), bbox.height()),
+                    (120.0 * scale, 160.0 * scale),
+                    "{orientation} {size}"
+                );
+                let mut corner = usvg::tiny_skia_path::Point::from_xy(0.0, 0.0);
+                image.abs_transform().map_point(&mut corner);
+                assert_eq!(
+                    (corner.x, corner.y),
+                    (corner_x * scale, 0.0),
+                    "{orientation} {size}"
+                );
+            }
+        }
+        // In a filter, the image fills the filter region at its turned
+        // size: the region of 120 × 160 is filled at a scale of 1.
         let svg = format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="160"><image xlink:href="{href}"{size}/></svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="160"><filter id="f" x="0" y="0" width="120" height="160" filterUnits="userSpaceOnUse"><feImage xlink:href="{href}"/></filter><rect width="120" height="160" filter="url(#f)"/></svg>"#
         );
         let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
-        let image = first_image(tree.root()).expect("an image");
-        assert_eq!(
-            (image.size().width(), image.size().height()),
-            (160.0, 120.0)
-        );
-        let scale = if size.is_empty() { 1.0 } else { 0.5 };
-        let bbox = image.abs_bounding_box();
-        assert_eq!(
-            (bbox.width(), bbox.height()),
-            (120.0 * scale, 160.0 * scale),
-            "{size}"
-        );
+        let image = filter_image(tree.root()).expect("an feImage");
         let mut corner = usvg::tiny_skia_path::Point::from_xy(0.0, 0.0);
         image.abs_transform().map_point(&mut corner);
-        assert_eq!((corner.x, corner.y), (120.0 * scale, 0.0), "{size}");
+        let mut far = usvg::tiny_skia_path::Point::from_xy(160.0, 120.0);
+        image.abs_transform().map_point(&mut far);
+        assert_eq!(
+            (corner.x, corner.y),
+            (corner_x, 0.0),
+            "feImage {orientation}"
+        );
+        assert_eq!(
+            (far.x, far.y),
+            (120.0 - corner_x, 160.0),
+            "feImage {orientation}"
+        );
     }
+}
+
+/// The image of the first `feImage` of a group's filters, nested groups
+/// included.
+fn filter_image(group: &usvg::Group) -> Option<&usvg::Image> {
+    group
+        .filters()
+        .iter()
+        .flat_map(|f| f.primitives())
+        .find_map(|p| match p.kind() {
+            usvg::filter::Kind::Image(image) => first_image(image.root()),
+            _ => None,
+        })
+        .or_else(|| {
+            group.children().iter().find_map(|node| match node {
+                usvg::Node::Group(inner) => filter_image(inner),
+                _ => None,
+            })
+        })
 }
 
 /// The first raster image of a group, nested groups included.
