@@ -196,9 +196,9 @@ with `--ci`, and every build of a project in strict mode:
 mode = "strict"
 ```
 
-Any other project runs it with `folio check --leaks`. To turn the check
-off for a numbering group, set `check = false` under `[leaks]` in
-`folio.toml` ([the manifest reference](cli.md#leaks)).
+Any other project runs it with `folio check --leaks`, or on every build
+with `check = true` under `[leaks]` in `folio.toml`; `check = false` turns
+it off for a numbering group ([the manifest reference](cli.md#leaks)).
 
 When the check finds a leak, it says which variant leaks, quotes the text,
 and points at the hidden words it comes from. Where those words are

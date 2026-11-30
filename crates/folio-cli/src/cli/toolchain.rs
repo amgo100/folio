@@ -303,6 +303,10 @@ enum Feature {
     ReportOverrides,
     /// `folio fonts lock`.
     FontsLock,
+    /// `folio build --ci`.
+    BuildCi,
+    /// `folio check --ci`.
+    CheckCi,
 }
 
 impl Feature {
@@ -313,7 +317,9 @@ impl Feature {
             "watch" => Some(Self::Watch),
             "query" => Some(Self::Query),
             "fonts" => Some(Self::FontsLock),
-            "check" if asks_for_report(&args[1..]) => Some(Self::ReportOverrides),
+            "check" if asks_for(&args[1..], "--report") => Some(Self::ReportOverrides),
+            "check" if asks_for(&args[1..], "--ci") => Some(Self::CheckCi),
+            "build" if asks_for(&args[1..], "--ci") => Some(Self::BuildCi),
             _ => None,
         }
     }
@@ -325,6 +331,8 @@ impl Feature {
             Self::Query => "query",
             Self::ReportOverrides => "check --report overrides",
             Self::FontsLock => "fonts lock",
+            Self::BuildCi => "build --ci",
+            Self::CheckCi => "check --ci",
         }
     }
 
@@ -335,6 +343,8 @@ impl Feature {
             Self::Query => "query <selector>",
             Self::ReportOverrides => "check --report overrides",
             Self::FontsLock => "fonts lock",
+            Self::BuildCi => "build --ci",
+            Self::CheckCi => "check --ci",
         }
     }
 
@@ -345,6 +355,8 @@ impl Feature {
             Self::Query => "queries the project",
             Self::ReportOverrides => "checks the project and lists its overrides",
             Self::FontsLock => "locks the fonts the project uses",
+            Self::BuildCi => "builds the project as on a CI server",
+            Self::CheckCi => "checks the project as on a CI server",
         }
     }
 
@@ -355,6 +367,8 @@ impl Feature {
             Self::Query => "the numbers",
             Self::ReportOverrides => "the diagnostics",
             Self::FontsLock => "the faces it locks",
+            Self::BuildCi => "the outputs",
+            Self::CheckCi => "the diagnostics",
         }
     }
 
@@ -369,6 +383,8 @@ impl Feature {
     /// run on a directory that does not exist: a version without it
     /// rejects the flag as not yet supported (status 2) before it looks for
     /// the project, and one with it fails to find the project (status 1).
+    /// A version before `--ci` rejects the flag as an unknown argument
+    /// before it reads `--help`.
     fn probe(self, binary: &Path) -> Result<(), Option<std::io::Error>> {
         let missing;
         let args: Vec<&std::ffi::OsStr> = match self {
@@ -377,6 +393,8 @@ impl Feature {
                 .to_vec(),
             Self::Query => ["query", "x", "--help"].map(|a| a.as_ref()).to_vec(),
             Self::FontsLock => ["fonts", "lock", "--help"].map(|a| a.as_ref()).to_vec(),
+            Self::BuildCi => ["build", "--ci", "--help"].map(|a| a.as_ref()).to_vec(),
+            Self::CheckCi => ["check", "--ci", "--help"].map(|a| a.as_ref()).to_vec(),
             Self::ReportOverrides => {
                 missing = missing_dir();
                 vec![
@@ -389,7 +407,9 @@ impl Feature {
             }
         };
         let has = |status: std::process::ExitStatus| match self {
-            Self::Watch | Self::Query | Self::FontsLock => status.success(),
+            Self::Watch | Self::Query | Self::FontsLock | Self::BuildCi | Self::CheckCi => {
+                status.success()
+            }
             // Status 1: no project there, so the flag was taken. A version
             // without it says so with status 2; anything else is no
             // answer that it has it.
@@ -429,16 +449,17 @@ impl Feature {
     }
 }
 
-/// Whether the arguments of `folio check` ask for `--report`: as a flag,
-/// not as the value of another flag (`--root --report`).
-fn asks_for_report(args: &[OsString]) -> bool {
+/// Whether the arguments of `folio build` or `folio check` ask for `flag`,
+/// such as `--report`: as a flag, not as the value of another flag
+/// (`--root --report`).
+fn asks_for(args: &[OsString], flag: &str) -> bool {
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
         let arg = arg.to_string_lossy();
         if arg == "--" {
             return false;
         }
-        if arg == "--report" || arg.starts_with("--report=") {
+        if arg == flag || arg.strip_prefix(flag).is_some_and(|v| v.starts_with('=')) {
             return true;
         }
         if CHECK_VALUED.contains(&arg.as_ref()) {
@@ -449,7 +470,8 @@ fn asks_for_report(args: &[OsString]) -> bool {
 }
 
 /// The flags of `folio check` that take a value as the next argument,
-/// other than `--report` (a test keeps them in step with the command line).
+/// other than `--report` (a test keeps them in step with the command line);
+/// `folio build` has the same, as their shared flags.
 const CHECK_VALUED: &[&str] = &[
     "--variant",
     "--versions",
@@ -634,20 +656,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn knows_the_flags_of_check_that_take_values() {
+    fn knows_the_flags_of_check_and_build_that_take_values() {
         use clap::CommandFactory;
         let cli = super::super::Cli::command();
-        let check = cli.find_subcommand("check").unwrap();
-        let mut valued: Vec<String> = check
-            .get_arguments()
-            .filter(|a| a.get_action().takes_values() && a.get_long().is_some())
-            .map(|a| format!("--{}", a.get_long().unwrap()))
-            .filter(|a| a != "--report")
-            .collect();
-        valued.sort();
         let mut known: Vec<String> = CHECK_VALUED.iter().map(|a| a.to_string()).collect();
         known.sort();
-        assert_eq!(valued, known);
+        for command in ["check", "build"] {
+            let mut valued: Vec<String> = cli
+                .find_subcommand(command)
+                .unwrap()
+                .get_arguments()
+                // `--strict=report` takes its value only after `=`.
+                .filter(|a| a.get_action().takes_values() && !a.is_require_equals_set())
+                .filter_map(|a| a.get_long().map(|long| format!("--{long}")))
+                .filter(|a| a != "--report")
+                .collect();
+            valued.sort();
+            assert_eq!(valued, known, "{command}");
+        }
     }
 
     #[test]
@@ -670,6 +696,11 @@ mod tests {
         assert_eq!(of(&["check", "--variant", "--report", "--layout"]), None);
         assert_eq!(of(&["check", "--", "--report"]), None);
         assert_eq!(of(&["build", "--report"]), None);
+        assert_eq!(of(&["build", "--ci"]), Some(Feature::BuildCi));
+        assert_eq!(of(&["check", "--layout", "--ci"]), Some(Feature::CheckCi));
+        assert_eq!(of(&["build", "--root", "--ci"]), None);
+        assert_eq!(of(&["build", "--", "--ci"]), None);
+        assert_eq!(of(&["watch", "--ci"]), Some(Feature::Watch));
     }
 
     const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\

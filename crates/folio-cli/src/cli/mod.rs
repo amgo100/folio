@@ -212,9 +212,9 @@ pub(crate) struct CheckArgs {
     pub(crate) layout: bool,
 
     /// Also check that content a variant does not show reaches none of its
-    /// outputs (on without it with --ci, in strict mode and, unless
-    /// folio.toml sets `[leaks] check = false`, for variants in a numbering
-    /// group)
+    /// outputs (on without it with --ci, in strict mode, with `[leaks]
+    /// check = true` in folio.toml, and for variants in a numbering group
+    /// unless it sets `check = false`)
     #[arg(long)]
     pub(crate) leaks: bool,
 

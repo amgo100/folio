@@ -1145,9 +1145,10 @@ fn run_versioned_builds<T: Send>(
 /// or written, and a target without a writer yet, has nothing to check.
 ///
 /// `folio check --leaks` runs it after checking each build, and compiling
-/// and checking run it on every build of a project in strict mode or of a
-/// CI build ([`checks_leaks_by_default`]). Fails only when an edit to the world
-/// cancels the check; in a long-lived world a panic in a query is an
+/// and checking run it on every build where [`checks_leaks_by_default`]
+/// holds: CI builds, strict mode, and projects with two or more variants in
+/// a numbering group unless `[leaks] check` says otherwise. Fails only when
+/// an edit to the world cancels the check; in a long-lived world a panic in a query is an
 /// `internal-error`, as [`compile`] says.
 pub fn check_leaks(
     world: &World,
