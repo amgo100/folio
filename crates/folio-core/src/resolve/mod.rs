@@ -512,6 +512,9 @@ pub fn resolve_tree(db: &dyn Db, build: Build<'_>, styled: &Styled) -> Resolutio
     let mut walk = Walk::new(db, build, &styled.properties);
     walk.shared = shared(db, build, &mut walk);
     walk.out.footnotes_per_page = page_resets(db, build, styled);
+    if walk.out.footnotes_per_page {
+        shared_per_page(db, build, &mut walk);
+    }
     walk.element(root, &styled.root);
     // Numbers and labels are looked up as references resolve.
     walk.out.reindex();
@@ -631,6 +634,48 @@ fn page_resets(db: &dyn Db, build: Build<'_>, styled: &Styled) -> bool {
         );
     }
     footnotes
+}
+
+/// Warns that footnotes numbered per page are not shared with the build's
+/// numbering group, though it names `footnote` among its shared counters:
+/// the pages of each variant differ, so per-page numbering wins, and each
+/// variant numbers its footnotes by its own pages (#606). The common tree,
+/// which shared counters count, is on no page.
+fn shared_per_page(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) {
+    // `footnote` is a built-in counter, its own key.
+    if !walk
+        .shared
+        .as_ref()
+        .is_some_and(|shared| shared.counters.contains("footnote"))
+    {
+        return;
+    }
+    let project = build.project(db);
+    let Some(group) = build
+        .variant(db)
+        .as_ref()
+        .and_then(|v| project.manifest(db).numbering_group(v.as_str()))
+    else {
+        return;
+    };
+    let mut diagnostic = Diagnostic::warning(
+        page_reset_span(db, build),
+        eco_format!(
+            "footnotes are numbered per page, so numbering group `{}` does not share them: \
+             each variant numbers them by its own pages",
+            group.name.v
+        ),
+    )
+    .with_hint(
+        "leave `footnote` out of `shared-counters`, or number footnotes through the document",
+    );
+    if let Some(name) = group.shared_counters.iter().find(|name| {
+        walk.counter_key(&name.v.to_string())
+            .is_ok_and(|k| k == "footnote")
+    }) {
+        diagnostic = diagnostic.with_related(name.span, "shared here");
+    }
+    diag::report(db, diagnostic);
 }
 
 /// Where the `counter-reset` that applies to `page` is declared: the last
@@ -1457,7 +1502,7 @@ impl Walk<'_> {
                     // which is more likely a slip than meant (#606).
                     let project = self.build.project(self.db);
                     if let Some(name) = QualifiedName::new(&q.target)
-                        && let Some(schema) = crate::model::schema(self.db, project, &name)
+                        && let Some(schema) = schema(self.db, project, &name)
                         && !query::has_field(schema, field)
                     {
                         self.report(query::unknown_field(q.span, &name, schema, field));
