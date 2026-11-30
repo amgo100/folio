@@ -297,7 +297,8 @@ impl Pieces {
                 Node::Space(_) | Node::Parbreak(_) | Node::Linebreak(_) => self.text(" "),
                 Node::Quote { double, .. } => self.text(if *double { "\"" } else { "'" }),
                 Node::Element(child) => self.element(child, reader),
-                Node::Slot(_) | Node::Rule(_) => {}
+                Node::Slot(slot) => self.write(slot.body.nodes(), reader),
+                Node::Rule(_) => {}
             }
         }
     }
@@ -361,16 +362,18 @@ impl Pieces {
 }
 
 /// The text of a title that nodes show ([`read`]), with its formulas as
-/// their readings: a reference's supplement (#495).
-pub(super) fn plain_title(nodes: &[Node], reader: &TitleReader<'_>) -> EcoString {
+/// their readings: a reference's supplement (#495). Also gives the images
+/// without `alt` text that it shows nothing for.
+pub(super) fn plain_title(nodes: &[Node], reader: &TitleReader<'_>) -> (EcoString, Vec<Span>) {
+    let title = read(nodes, reader);
     let mut out = EcoString::new();
-    for piece in read(nodes, reader).pieces {
+    for piece in title.pieces {
         match piece {
             TitlePiece::Text(text) => out.push_str(&text),
             TitlePiece::Formula { reading, .. } => out.push_str(&reading),
         }
     }
-    out
+    (out, title.no_alt)
 }
 
 /// The title that nodes show, with its white space collapsed and trimmed.

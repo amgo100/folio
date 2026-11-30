@@ -486,7 +486,7 @@ fn a_supplement_leaves_out_notes_and_floats_and_shows_nested_references() {
     );
     let found = messages(&world);
     assert!(
-        found.contains(&"a sidenote in a reference's supplement is left out".to_string()),
+        found.contains(&"a `sidenote` in a reference's supplement is left out".to_string()),
         "{found:?}"
     );
     // The sidenote left out takes no number: the next one is the first.
@@ -499,4 +499,22 @@ fn a_supplement_leaves_out_notes_and_floats_and_shows_nested_references() {
         .map(|n| n.values.to_vec())
         .collect();
     assert_eq!(numbers, [vec![1]]);
+}
+
+/// #495: a page-number reference in a supplement shows its page once the
+/// layout passes have found it, in the supplement of the reference that
+/// holds it.
+#[test]
+fn a_page_reference_in_a_supplement_shows_its_page() {
+    let world = world(
+        "en",
+        "heading { numbering: \"1.\"; }\n",
+        "= Forces <h>\n\n\
+         See #ref(<h>, [on #ref(<h>, form: \"page\"), section]).\n",
+    );
+    let shown = paragraphs(&world);
+    assert!(
+        shown.contains(&"See on page~1, section~1.".to_string()),
+        "{shown:?}"
+    );
 }

@@ -232,7 +232,22 @@ pub struct Resolution {
     pub citations: EcoVec<Citation>,
     /// The bibliographies, in document order.
     pub bibliographies: EcoVec<Bibliography>,
+    /// The references whose supplements hold references, whose text is
+    /// written again as those change ([`Resolution::set_pages`], #495).
+    nested: EcoVec<Nested>,
     index: Index,
+}
+
+/// A reference whose supplement holds references.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Nested {
+    /// Its index in [`Resolution::references`].
+    index: usize,
+    /// The supplement as written, and the number format it is written in.
+    content: Content,
+    format: folio_math::NumberFormat,
+    /// The supplement's text as the reference's text shows it now.
+    text: EcoString,
 }
 
 /// A footnote, as its numbers per page are set ([`Resolution::set_pages`]).
@@ -280,6 +295,7 @@ impl PartialEq for Resolution {
             && self.left_out == other.left_out
             && self.citations == other.citations
             && self.bibliographies == other.bibliographies
+            && self.nested == other.nested
     }
 }
 
@@ -298,6 +314,7 @@ impl Hash for Resolution {
         self.left_out.hash(state);
         self.citations.hash(state);
         self.bibliographies.hash(state);
+        self.nested.hash(state);
     }
 }
 
@@ -401,6 +418,7 @@ impl Resolution {
                 eco_format!("{word}{NBSP}{page}")
             };
         }
+        self.rewrite_supplements();
         for q in self.queries.make_mut() {
             let QueryResult::List(entries) = &mut q.result else {
                 continue;
@@ -413,6 +431,53 @@ impl Resolution {
             }
         }
         self.pages = numbers;
+    }
+
+    /// Writes the supplements that hold references again, from the last to
+    /// the first, as the text of those references changed (#495): a
+    /// page-number reference in a supplement shows its page once a pass
+    /// has measured it. A supplement is the start of its reference's text,
+    /// and of its word before a page.
+    fn rewrite_supplements(&mut self) {
+        if self.nested.is_empty() {
+            return;
+        }
+        let mut texts: HashMap<Location, EcoString> = self
+            .references
+            .iter()
+            .map(|r| (r.location, r.text.clone()))
+            .collect();
+        let mut nested = std::mem::take(&mut self.nested);
+        for n in nested.make_mut().iter_mut().rev() {
+            let (text, _) = supplement_text(&n.content, n.format, &texts, self);
+            if text == n.text {
+                continue;
+            }
+            let reference = &mut self.references.make_mut()[n.index];
+            if let Some(word) = &mut reference.page {
+                *word = text.clone();
+            }
+            // The number after the supplement, joined by a no-break space
+            // where there is one.
+            let rest = reference
+                .text
+                .strip_prefix(n.text.as_str())
+                .map(|rest| rest.strip_prefix(NBSP).unwrap_or(rest));
+            if let Some(rest) = rest
+                && reference.target.is_some()
+            {
+                reference.text = if text.is_empty() {
+                    rest.into()
+                } else if rest.is_empty() {
+                    text.clone()
+                } else {
+                    eco_format!("{text}{NBSP}{rest}")
+                };
+            }
+            texts.insert(reference.location, reference.text.clone());
+            n.text = text;
+        }
+        self.nested = nested;
     }
 
     /// Numbers the footnotes among those of their pages: a footnote on
@@ -515,9 +580,10 @@ pub fn resolve_tree(db: &dyn Db, build: Build<'_>, styled: &Styled) -> Resolutio
     walk.out.footnotes_per_page = page_resets(db, build, styled);
     walk.element(root, &styled.root);
     // Numbers and labels are looked up as references resolve.
+    // Citations first: a supplement shows a citation's text (#495).
+    walk.citations(&styled.root.style);
     walk.out.reindex();
     walk.references();
-    walk.citations(&styled.root.style);
     // Titles show the references' and citations' text.
     walk.out.reindex();
     walk.queries(root, &styled.root);
@@ -797,7 +863,7 @@ struct Walk<'a> {
     /// for.
     /// The labels in footnotes, notes and floats left out, each with the
     /// name of the element left out.
-    left_out_labels: HashMap<EcoString, EcoString>,
+    left_out_labels: HashMap<EcoString, QualifiedName>,
     /// The footnotes empty as written, found when first needed.
     written_empty: Option<HashSet<Location>>,
 }
@@ -955,14 +1021,17 @@ impl Walk<'_> {
             && !is_builtin(&element.name, "footnote")
             && matches!(element.kind, ElementKind::Note | ElementKind::Float)
         {
-            let what = element.name.name.as_str();
+            let what = a_element(&element.name);
             self.report_once(
                 eco_format!("note-left-out:{:?}", element.location),
                 Diagnostic::warning(
                     element.span,
-                    eco_format!("a {what} in a reference's supplement is left out"),
+                    eco_format!("{what} in a reference's supplement is left out"),
                 )
-                .with_hint(eco_format!("put the {what} after the reference")),
+                .with_hint(eco_format!(
+                    "put the `{}` after the reference",
+                    element.name
+                )),
             );
             self.out.left_out.push(element.location);
             if !self.measuring {
@@ -1767,30 +1836,55 @@ impl Walk<'_> {
     fn references(&mut self) {
         let refs = std::mem::take(&mut self.refs);
         let mut texts: HashMap<Location, EcoString> = HashMap::new();
-        if refs.iter().any(|r| r.written.as_ref().is_some_and(|(c, _)| holds_ref(c))) {
+        if refs
+            .iter()
+            .any(|r| r.written.as_ref().is_some_and(|(c, _)| holds_ref(c)))
+        {
             for r in refs.iter().rev() {
-                let reference = self.reference(r.clone(), &texts, true);
+                let (reference, _) = self.reference(r.clone(), &texts, true);
                 texts.insert(reference.location, reference.text);
             }
         }
         let mut resolved = Vec::with_capacity(refs.len());
+        let mut nested = EcoVec::new();
         for r in refs {
-            resolved.push(self.reference(r, &texts, false));
+            let written = r.written.clone().filter(|(c, _)| holds_ref(c));
+            let (reference, supplement) = self.reference(r, &texts, false);
+            if let (Some((content, format)), Some(text)) = (written, supplement) {
+                nested.push(Nested {
+                    index: resolved.len(),
+                    content,
+                    format,
+                    text,
+                });
+            }
+            resolved.push(reference);
         }
+        self.out.nested = nested;
         self.measuring = false;
         self.out.references = resolved.into_iter().collect();
     }
 
     /// Resolves a reference, its supplement's nested references showing
-    /// the text in `texts`. Reports nothing when `silent`.
+    /// the text in `texts`, and gives its supplement's text. Reports
+    /// nothing when `silent`.
     fn reference(
         &mut self,
         mut r: PendingRef,
         texts: &HashMap<Location, EcoString>,
         silent: bool,
-    ) -> Reference {
+    ) -> (Reference, Option<EcoString>) {
         if let Some((content, format)) = &r.written {
-            r.supplement = Some(supplement_text(content, *format, texts));
+            let (text, no_alt) = supplement_text(content, *format, texts, &self.out);
+            r.supplement = Some(text);
+            if !silent && !r.quiet {
+                for span in no_alt {
+                    self.report_once(
+                        eco_format!("image-without-alt:{span:?}"),
+                        query::image_without_alt(span),
+                    );
+                }
+            }
         }
         // A reference in measured content also sees the labels there.
         let labelled = self.out.label(&r.label).cloned().or_else(|| {
@@ -1812,14 +1906,15 @@ impl Walk<'_> {
             Some(labelled) if page.is_some() => (Some(labelled.target), UNRESOLVED.into()),
             Some(labelled) => (Some(labelled.target), self.reference_text(&r, &labelled)),
         };
-        Reference {
+        let reference = Reference {
             location: r.location,
             label: r.label,
             target,
             text,
             page,
             span: r.span,
-        }
+        };
+        (reference, r.supplement)
     }
 
     /// The text of a reference to a label that names something.
@@ -1884,26 +1979,37 @@ impl Walk<'_> {
     fn left_out_labels(&mut self, element: &Element) {
         let mut labels = HashSet::new();
         collect_labels(element, &mut labels);
-        let what: EcoString = element.name.name.as_str().into();
         for label in labels {
-            self.left_out_labels.entry(label).or_insert_with(|| what.clone());
+            self.left_out_labels
+                .entry(label)
+                .or_insert_with(|| element.name.clone());
         }
     }
 
     /// Reports a reference to a label that no element of the build has.
     fn missing(&mut self, r: &PendingRef) {
-        if let Some(what) = self.left_out_labels.get(&r.label) {
-            let hint = if what == "footnote" {
-                "give the footnote its text, or remove the reference".into()
+        if let Some(name) = self.left_out_labels.get(&r.label) {
+            // A footnote's words are as they were before other notes were
+            // left out too (D-350-1).
+            let (what, hint) = if is_builtin(name, "footnote") {
+                (
+                    EcoString::from("a footnote"),
+                    EcoString::from("give the footnote its text, or remove the reference"),
+                )
             } else {
-                eco_format!("put the {what} after the reference that holds it, or remove this reference")
+                (
+                    a_element(name),
+                    eco_format!(
+                        "put the `{name}` after the reference that holds it, or remove this reference"
+                    ),
+                )
             };
             diag::report(
                 self.db,
                 Diagnostic::warning(
                     r.span,
                     eco_format!(
-                        "`<{}>` is in a {what} that is left out, so the reference has nothing to \
+                        "`<{}>` is in {what} that is left out, so the reference has nothing to \
                          refer to",
                         r.label
                     ),
@@ -2173,16 +2279,25 @@ fn shows_nothing(content: &Content) -> bool {
 
 /// The text of a reference's supplement (SPEC §4.5), as an outline's
 /// title reads content ([`query::plain_title`]): a nested reference shows
-/// its text, from `texts`, a formula its reading, and notes and floats,
-/// which Resolve leaves out with a warning (D-350-1, D-495-1), nothing, the
-/// spaces around them making one. A number a script shows is written in
-/// `format`.
+/// its text, from `texts`, a citation its text, a formula its reading, and
+/// notes and floats, which Resolve leaves out with a warning (D-350-1,
+/// D-495-1), nothing, the spaces around them making one. A number a
+/// script shows is written in `format`. Also gives the images without
+/// `alt` text it shows nothing for.
 fn supplement_text(
     content: &Content,
     format: folio_math::NumberFormat,
     texts: &HashMap<Location, EcoString>,
-) -> EcoString {
+    citations: &Resolution,
+) -> (EcoString, Vec<Span>) {
     let shown = |element: &Element| {
+        if is_builtin(&element.name, "cite") {
+            return Some(
+                citations
+                    .citation(element.location)
+                    .map_or(UNRESOLVED.into(), |c| c.text.clone()),
+            );
+        }
         is_builtin(&element.name, "ref").then(|| {
             texts
                 .get(&element.location)
