@@ -58,6 +58,11 @@ pub enum SegmentKind {
         features: EcoVec<Feature>,
     },
     /// Inline objects, one [`OBJECT`] each, which layout sizes itself.
+    /// The objects of one segment run left to right as one unit, whatever
+    /// the direction of the text around them, as if they stood in a
+    /// left-to-right isolate (UAX #9): the chunks of an inline formula
+    /// keep their order between right-to-left words, and a line may still
+    /// break between them.
     Object,
 }
 
@@ -247,13 +252,17 @@ impl Shaped {
     /// The parts of the items of one line, in visual order from left to
     /// right: each item's range cut to the line, split where whitespace at
     /// the line's end takes the paragraph's level, with its resolved level
-    /// (UAX #9, rules L1 and L2). A line is a range from one break
-    /// opportunity, or the start, to the next.
+    /// (UAX #9, rules L1 and L2). The objects of one segment keep their
+    /// logical order, left to right ([`SegmentKind::Object`]). A line is a
+    /// range from one break opportunity, or the start, to the next.
     pub fn visual_runs(&self, line: Range<usize>) -> Vec<(Range<usize>, u8)> {
         bidi::reorder(
             self.text(),
             self.level,
-            self.items.iter().map(|i| (i.range.clone(), i.level)),
+            self.items.iter().map(|i| {
+                let unit = matches!(i.kind, ItemKind::Object).then_some(i.segment);
+                (i.range.clone(), i.level, unit)
+            }),
             line,
         )
     }

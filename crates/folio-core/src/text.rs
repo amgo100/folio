@@ -773,6 +773,10 @@ struct Piece {
     range: Range<usize>,
     style: ComputedStyle,
     object: bool,
+    /// For the objects of an inline formula's chunks, the formula: they
+    /// are one piece and one object segment, which runs left to right as
+    /// a unit in right-to-left text ([`SegmentKind::Object`], #287).
+    formula: Option<usize>,
     /// Where to report a problem with the piece's style.
     span: Span,
 }
@@ -2257,7 +2261,7 @@ impl Builder {
             });
         }
         let report = if implied { Span::detached() } else { span };
-        self.extend(start..end, style, false, report);
+        self.extend(start..end, style, None, report);
     }
 
     /// Appends the text of a `raw` element, `text`, with its line breaks as
@@ -2327,13 +2331,27 @@ impl Builder {
             math,
             image,
         });
-        self.extend(start..self.text.len(), style, true, element.span);
+        let formula = math.map(|m| m.formula);
+        self.extend(start..self.text.len(), style, Some(formula), element.span);
     }
 
-    fn extend(&mut self, range: Range<usize>, style: &ComputedStyle, object: bool, span: Span) {
+    /// Appends a range of text, or the object character of an object
+    /// (`object` is `Some`, with the formula whose chunk it is, if any), to
+    /// the pieces: the last piece grows when it is text and this is text
+    /// of the same style, or both are chunks of one formula.
+    fn extend(
+        &mut self,
+        range: Range<usize>,
+        style: &ComputedStyle,
+        object: Option<Option<usize>>,
+        span: Span,
+    ) {
+        let formula = object.flatten();
         if let Some(last) = self.pieces.last_mut()
-            && !object
-            && !last.object
+            && match object {
+                None => !last.object,
+                Some(_) => formula.is_some() && last.object && last.formula == formula,
+            }
             && last.range.end == range.start
             && (last.style.ptr_eq(style) || last.style == *style)
         {
@@ -2346,7 +2364,8 @@ impl Builder {
         self.pieces.push(Piece {
             range,
             style: style.clone(),
-            object,
+            object: object.is_some(),
+            formula,
             span,
         });
     }

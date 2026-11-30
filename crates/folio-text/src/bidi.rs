@@ -45,22 +45,27 @@ fn is_rtl_or_explicit(c: char) -> bool {
 /// The runs of one line in visual order, left to right, each with its
 /// resolved level.
 ///
-/// `runs` are the paragraph's runs in logical order with their levels;
-/// those that overlap `line` are cut to it. Whitespace at the end of the
-/// line, and before a tab, takes the paragraph's level (rule L1); then
-/// every sequence of runs at a level of at least each odd level is
-/// reversed, from the highest level down (rule L2). The text within a run
-/// keeps its logical order: shaping already put the glyphs of a
-/// right-to-left run in visual order.
+/// `runs` are the paragraph's runs in logical order with their levels and
+/// the unit, if any, each belongs to; those that overlap `line` are cut to
+/// it. Whitespace at the end of the line, and before a tab, takes the
+/// paragraph's level (rule L1); then every sequence of runs at a level of
+/// at least each odd level is reversed, from the highest level down (rule
+/// L2). Consecutive runs of one unit are reordered as one run and keep
+/// their logical order among themselves, left to right, as the content of
+/// a left-to-right isolate would: the runs of a unit are neutrals that
+/// share one level, so this is the order an isolate around them gives.
+/// The text within a run keeps its logical order: shaping already put the
+/// glyphs of a right-to-left run in visual order.
 pub(crate) fn reorder(
     text: &str,
     base: u8,
-    runs: impl IntoIterator<Item = (Range<usize>, u8)>,
+    runs: impl IntoIterator<Item = (Range<usize>, u8, Option<usize>)>,
     line: Range<usize>,
 ) -> Vec<(Range<usize>, u8)> {
     let reset = reset_ranges(text, line.clone());
-    let mut logical: Vec<(Range<usize>, u8)> = Vec::new();
-    for (range, level) in runs {
+    // The runs cut to the line, each with its unit.
+    let mut logical: Vec<(Range<usize>, u8, Option<usize>)> = Vec::new();
+    for (range, level, unit) in runs {
         let start = range.start.max(line.start);
         let end = range.end.min(line.end);
         if start >= end {
@@ -74,37 +79,51 @@ pub(crate) fn reorder(
             }
             let (a, b) = (r.start.max(pos), r.end.min(end));
             if pos < a {
-                logical.push((pos..a, level));
+                logical.push((pos..a, level, unit));
             }
-            logical.push((a..b, base));
+            logical.push((a..b, base, None));
             pos = b;
         }
         if pos < end {
-            logical.push((pos..end, level));
+            logical.push((pos..end, level, unit));
         }
     }
 
-    let Some(max) = logical.iter().map(|(_, l)| *l).max() else {
-        return logical;
-    };
-    let Some(min_odd) = logical.iter().map(|(_, l)| *l).filter(|l| l % 2 == 1).min() else {
-        return logical;
-    };
-    for level in (min_odd..=max).rev() {
-        let mut i = 0;
-        while i < logical.len() {
-            if logical[i].1 < level {
-                i += 1;
-                continue;
+    // Atoms: the runs of one unit together, every other run alone, each
+    // as the range of `logical` it covers, with its level.
+    let mut atoms: Vec<(Range<usize>, u8)> = Vec::new();
+    for (i, (_, level, unit)) in logical.iter().enumerate() {
+        if let Some(last) = atoms.last_mut()
+            && unit.is_some()
+            && logical[last.0.start].2 == *unit
+        {
+            last.0.end = i + 1;
+            continue;
+        }
+        atoms.push((i..i + 1, *level));
+    }
+    let max = atoms.iter().map(|(_, l)| *l).max().unwrap_or(0);
+    let min_odd = atoms.iter().map(|(_, l)| *l).filter(|l| l % 2 == 1).min();
+    if let Some(min_odd) = min_odd {
+        for level in (min_odd..=max).rev() {
+            let mut i = 0;
+            while i < atoms.len() {
+                if atoms[i].1 < level {
+                    i += 1;
+                    continue;
+                }
+                let start = i;
+                while i < atoms.len() && atoms[i].1 >= level {
+                    i += 1;
+                }
+                atoms[start..i].reverse();
             }
-            let start = i;
-            while i < logical.len() && logical[i].1 >= level {
-                i += 1;
-            }
-            logical[start..i].reverse();
         }
     }
-    logical
+    atoms
+        .into_iter()
+        .flat_map(|(runs, _)| logical[runs].iter().map(|(r, l, _)| (r.clone(), *l)))
+        .collect()
 }
 
 /// The byte ranges of a line whose level rule L1 resets to the paragraph's:
@@ -163,20 +182,47 @@ mod tests {
     #[test]
     fn reorders_a_line() {
         let text = "ab XY cd";
-        let runs = [(0..3, 0), (3..5, 1), (5..8, 0)];
+        let runs = [(0..3, 0, None), (3..5, 1, None), (5..8, 0, None)];
         let visual = reorder(text, 0, runs, 0..8);
         assert_eq!(visual, [(0..3, 0), (3..5, 1), (5..8, 0)]);
         // Nested: an LTR run inside an RTL paragraph keeps its place
         // between the reversed RTL runs.
-        let runs = [(0..2, 1), (2..4, 2), (4..6, 1)];
+        let runs = [(0..2, 1, None), (2..4, 2, None), (4..6, 1, None)];
         let visual = reorder("aabbcc", 1, runs, 0..6);
         assert_eq!(visual, [(4..6, 1), (2..4, 2), (0..2, 1)]);
     }
 
     #[test]
+    fn keeps_a_unit_in_order() {
+        // Words at level 1 around two units of two objects each, all
+        // neutrals resolved to level 1: the units swap with the words and
+        // each other, and each keeps its own order.
+        let runs = [
+            (0..2, 1, None),
+            (2..3, 1, Some(1)),
+            (3..4, 1, Some(1)),
+            (4..5, 1, Some(2)),
+            (5..6, 1, Some(2)),
+            (6..8, 1, None),
+        ];
+        let visual = reorder("aaxyzwbb", 1, runs, 0..8);
+        assert_eq!(
+            visual,
+            [
+                (6..8, 1),
+                (4..5, 1),
+                (5..6, 1),
+                (2..3, 1),
+                (3..4, 1),
+                (0..2, 1)
+            ]
+        );
+    }
+
+    #[test]
     fn trailing_space_takes_the_paragraph_level() {
         // An RTL run ending in a space, at the end of an LTR line.
-        let visual = reorder("ab XY ", 0, [(0..3, 0), (3..6, 1)], 0..6);
+        let visual = reorder("ab XY ", 0, [(0..3, 0, None), (3..6, 1, None)], 0..6);
         assert_eq!(visual, [(0..3, 0), (3..5, 1), (5..6, 0)]);
     }
 }

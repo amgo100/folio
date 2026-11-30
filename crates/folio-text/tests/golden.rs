@@ -122,6 +122,62 @@ fn rtl_in_ltr() {
     assert_eq!(shaped.level, 0);
 }
 
+/// The objects of one segment, such as the chunks of an inline formula,
+/// run left to right as a unit between right-to-left words (#287), on a
+/// whole line and on a line that ends between them, while two objects of
+/// segments of their own are reversed with the words.
+#[test]
+fn objects_of_a_segment_keep_their_order_in_rtl() {
+    let cache = Cache::new();
+    let ncm = font(&cache, "NewCM10-Regular.otf");
+    let o = "\u{FFFC}";
+    let t = format!("אבג {o}{o}{o} דהו");
+    let first = t.find(o).unwrap();
+    let end = first + 9;
+    let object = |range: Range<usize>| Segment {
+        range,
+        kind: SegmentKind::Object,
+        lang: Lang::new("he"),
+        hyphenate: false,
+    };
+    let paragraph = |objects: Vec<Segment>| Paragraph {
+        text: t.as_str().into(),
+        segments: std::iter::once(seg(0..first, Some(&ncm), "he", false))
+            .chain(objects)
+            .chain(std::iter::once(seg(end..t.len(), Some(&ncm), "he", false)))
+            .collect(),
+    };
+    let objects = |shaped: &Shaped, line: Range<usize>| -> Vec<usize> {
+        shaped
+            .visual_runs(line)
+            .into_iter()
+            .filter(|(r, _)| t[r.clone()] == *o)
+            .map(|(r, _)| r.start)
+            .collect()
+    };
+    let chunks = [first, first + 3, first + 6];
+
+    // One segment: the objects keep their logical order, left to right.
+    let shaped = shape(&paragraph(vec![object(first..end)]));
+    assert_eq!(shaped.level, 1);
+    assert_eq!(objects(&shaped, 0..t.len()), chunks);
+    // Broken after the second object, each line keeps the order.
+    assert_eq!(objects(&shaped, 0..first + 6), chunks[..2]);
+    assert_eq!(objects(&shaped, first + 6..t.len()), chunks[2..]);
+    // The words still run right to left around them.
+    let runs = shaped.visual_runs(0..t.len());
+    assert_eq!(runs.first().unwrap().0.start, end);
+    assert_eq!(runs.last().unwrap().0, 0..first);
+
+    // A segment each: separate objects are reversed like words.
+    let separate = shape(&paragraph(
+        chunks.iter().map(|&a| object(a..a + 3)).collect(),
+    ));
+    let mut reversed = chunks;
+    reversed.reverse();
+    assert_eq!(objects(&separate, 0..t.len()), reversed);
+}
+
 #[test]
 fn neutral_text_follows_the_language() {
     let cache = Cache::new();
