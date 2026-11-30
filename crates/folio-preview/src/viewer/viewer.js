@@ -1102,8 +1102,12 @@ function apply({ update, frames }) {
   if (update.figures !== undefined && update.figures !== figureGeneration) {
     // Set first: the pages drawn again fetch their figures by it. Figures
     // fetched before it was known (while disconnected) are dropped too.
+    // The pages are drawn again at the end, from the lists of this update.
     figureGeneration = update.figures;
-    if (figureKeys.size > 0) dropFigures(true);
+    if (figureKeys.size > 0) {
+      dropFigures(false);
+      for (const page of pages) if (page && page.images) page.drawn = 0;
+    }
   }
   while (pages.length > update.pages) {
     const page = pages.pop();

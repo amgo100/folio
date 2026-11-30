@@ -339,11 +339,14 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
         return http::error("500 Internal Server Error");
     };
     let svg: Arc<str> = svg.into();
-    if let Ok(mut figures) = shared.figures.lock()
+    // Kept only while its fonts are the current ones; figures of older
+    // generations are not asked for again.
+    let current = shared.published.borrow().figure_generation == key.1;
+    if current
+        && let Ok(mut figures) = shared.figures.lock()
         && kept(&mut figures).is_none()
     {
-        // Figures of older generations are not asked for again.
-        figures.retain(|((_, generation), _)| *generation >= key.1);
+        figures.retain(|((_, generation), _)| *generation == key.1);
         if figures.len() == FIGURES_KEPT {
             figures.remove(0);
         }
