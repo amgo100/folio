@@ -503,7 +503,9 @@ impl Debug for Regions<'_> {
 /// broke them; where they differ, this query reports each paragraph, grid
 /// and display at the width of the body it is first placed in, and what no
 /// page places, such as the paragraphs of footnotes, at the default
-/// master's. The page builder also reports the lines of paragraphs that a
+/// master's. A paragraph that continues onto a page of another width keeps
+/// the breaks of the page it started on, and is reported with them. The
+/// page builder also reports the lines of paragraphs that a
 /// region breaks again at another width, such as one that continues onto a
 /// page of another width.
 ///
@@ -618,14 +620,21 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 &mut || db.unwind_if_revision_cancelled(),
             )
         };
-        for (width, paragraphs, blocks) in &placements.0 {
-            let broken = at(*width);
+        for (width, paragraphs, blocks) in &placements.placed {
+            let computed;
+            let broken = match placements.brokens.iter().find(|(w, _)| w == width) {
+                Some((_, broken)) => broken,
+                None => {
+                    computed = at(*width);
+                    &computed
+                }
+            };
             super::report_broken(
                 db,
                 project,
                 props,
                 text,
-                &broken,
+                broken,
                 &|p| paragraphs.contains(&p),
                 &|l| blocks.contains(&l),
             );
@@ -637,8 +646,8 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             props,
             text,
             &broken,
-            &|p| !placements.0.iter().any(|(_, ps, _)| ps.contains(&p)),
-            &|l| !placements.0.iter().any(|(_, _, bs)| bs.contains(&l)),
+            &|p| !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p)),
+            &|l| !placements.placed.iter().any(|(_, _, bs)| bs.contains(&l)),
         );
     }
     Some(Pages { page_refs, ..pages })
@@ -854,15 +863,19 @@ fn build_pages(
             &lines.grids,
         ),
     )];
-    let flow_for = |flows: &mut Vec<(Size, Flow)>, size: Size, check: &mut dyn FnMut()| -> usize {
+    // The lines broken at each width other than the default master's, kept
+    // for the reports of `pages` (#690).
+    let mut brokens: Vec<(Abs, super::Broken)> = Vec::new();
+    let flow_for = |flows: &mut Vec<(Size, Flow)>,
+                    brokens: &mut Vec<(Abs, super::Broken)>,
+                    size: Size,
+                    check: &mut dyn FnMut()|
+     -> usize {
         if let Some(at) = flows.iter().position(|(s, _)| *s == size) {
             return at;
         }
-        let other;
-        let at_width = if size.width == master.body.size.width {
-            lines
-        } else {
-            other = super::lines_at(
+        if size.width != master.body.size.width && !brokens.iter().any(|(w, _)| *w == size.width) {
+            let broken = super::lines_at(
                 text,
                 props,
                 fonts,
@@ -879,9 +892,12 @@ fn build_pages(
                         std::panic::resume_unwind(cancelled);
                     }
                 },
-            )
-            .lines;
-            &other
+            );
+            brokens.push((size.width, broken));
+        }
+        let at_width = match brokens.iter().find(|(w, _)| *w == size.width) {
+            Some((_, broken)) => &broken.lines,
+            None => lines,
         };
         let flow = Flow::new(
             text,
@@ -994,7 +1010,7 @@ fn build_pages(
         // continues keeps the flow it started in, as a paragraph keeps
         // its breaks.
         if state.band.is_empty() {
-            let at = flow_for(&mut flows, page_master.body.size, &mut *check);
+            let at = flow_for(&mut flows, &mut brokens, page_master.body.size, &mut *check);
             if at != current {
                 let item = flows[current].1.leaf_in(state.item, &flows[at].1);
                 *state = State {
@@ -1176,20 +1192,26 @@ fn build_pages(
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
     };
-    let placements = Placements(
-        placed
+    let placements = Placements {
+        placed: placed
             .into_iter()
             .enumerate()
             .map(|(i, (paragraphs, blocks))| (flows[i].0.width, paragraphs, blocks))
             .collect(),
-    );
+        brokens,
+    };
     (pages, complete, placements)
 }
 
 /// What the pages laid out in the flow of each body width placed first:
 /// the paragraphs, by index into the build's text, and the element
 /// instances of blocks, with the width (#690).
-pub(super) struct Placements(pub Vec<(Abs, HashSet<usize>, HashSet<Location>)>);
+pub(super) struct Placements {
+    /// What each flow placed first, with its width.
+    pub placed: Vec<(Abs, HashSet<usize>, HashSet<Location>)>,
+    /// The lines broken at each width other than the default master's.
+    pub brokens: Vec<(Abs, super::Broken)>,
+}
 
 /// Adds what leaves `items` of `flow` hold to `into`, but what `seen`
 /// already holds: their paragraphs, those of their cells, and the blocks
@@ -1212,6 +1234,35 @@ fn place(
             }
         }
     }
+    /// The block instances of a leaf: a display's, and those of the
+    /// blocks in the cells of a band, grids and displays nested in them
+    /// among them.
+    fn blocks(
+        leaf: &super::flow::Leaf,
+        seen: &mut (HashSet<usize>, HashSet<Location>),
+        into: &mut (HashSet<usize>, HashSet<Location>),
+    ) {
+        match leaf {
+            super::flow::Leaf::Box(object) => {
+                if seen.1.insert(object.location) {
+                    into.1.insert(object.location);
+                }
+            }
+            super::flow::Leaf::Band(band) => {
+                for cell in &band.cells {
+                    for item in &cell.flow.items {
+                        for (_, location) in &item.stack {
+                            if seen.1.insert(*location) {
+                                into.1.insert(*location);
+                            }
+                        }
+                        blocks(&item.leaf, seen, into);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
     let mut paragraphs = Vec::new();
     for k in items {
         if let Origin::Paragraph(p) = flow.origins[k] {
@@ -1229,11 +1280,7 @@ fn place(
                 into.1.insert(*location);
             }
         }
-        if let super::flow::Leaf::Box(object) = &item.leaf
-            && seen.1.insert(object.location)
-        {
-            into.1.insert(object.location);
-        }
+        blocks(&item.leaf, seen, into);
     }
     for p in paragraphs {
         if seen.0.insert(p) {

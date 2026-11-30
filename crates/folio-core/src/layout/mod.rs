@@ -163,7 +163,8 @@ pub struct Lines {
 /// The paragraphs of a build broken into lines of the body's width, or
 /// `None` when the document could not be styled. Reports overfull and
 /// underfull lines, except for a layout pass of the page-number fixpoint
-/// ([`Build::is_pass`]).
+/// ([`Build::is_pass`]) and where the masters' bodies differ in width,
+/// where [`pages()`] reports each at the width of the body it is placed in.
 #[salsa::tracked(returns(ref))]
 pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     let text = text(db, build).as_ref()?;

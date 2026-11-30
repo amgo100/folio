@@ -651,18 +651,18 @@ fn lines_are_reported_at_the_width_of_the_body_they_are_set_in() {
     // A word as wide as about 360pt: too wide for the portrait body,
     // 108mm, but not for the landscape one, 170mm.
     let word = "m".repeat(40);
-    let world = fresh(
+    let doc = world(
         style,
         &format!("Before.\n\n#figure(class: \"wide\")[{word}]\n"),
     );
-    assert!(overfull(&world).is_empty(), "{:?}", overfull(&world));
+    assert!(overfull(&doc).is_empty(), "{:?}", overfull(&doc));
     // The same word in the portrait body is overfull.
-    let world = fresh(style, &format!("Before {word}.\n"));
-    assert_eq!(overfull(&world).len(), 1, "{:?}", overfull(&world));
+    let doc = world(style, &format!("Before {word}.\n"));
+    assert_eq!(overfull(&doc).len(), 1, "{:?}", overfull(&doc));
     // A word too wide for the landscape body too is reported once, by how
     // much it overflows that body.
     let long = "m".repeat(70);
-    let world = fresh(
+    let doc = world(
         style,
         &format!("Before.\n\n#figure(class: \"wide\")[{long}]\n"),
     );
@@ -675,8 +675,8 @@ fn lines_are_reported_at_the_width_of_the_body_they_are_set_in() {
             .and_then(|s| s.parse().ok())
             .unwrap()
     };
-    let landscape = points(overfull(&world));
-    let portrait = points(overfull(&fresh(style, &format!("Before {long}.\n"))));
+    let landscape = points(overfull(&doc));
+    let portrait = points(overfull(&world(style, &format!("Before {long}.\n"))));
     // The landscape body is 62mm wider.
     let wider = Abs::mm(170.0 - 108.0).to_pt();
     // The portrait line also holds the full stop after the word.
@@ -684,10 +684,4 @@ fn lines_are_reported_at_the_width_of_the_body_they_are_set_in() {
         (portrait - landscape - wider).abs() < 6.0,
         "{landscape}pt, {portrait}pt"
     );
-}
-
-/// A world of a stylesheet and a text: [`world`], where a test's `world`
-/// names a world.
-fn fresh(style: &str, text: &str) -> World {
-    world(style, text)
 }
