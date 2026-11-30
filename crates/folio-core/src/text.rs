@@ -585,6 +585,7 @@ fn collector<'a>(
         reported: HashSet::new(),
         laid_out: matches!(build.target(db), Target::Pdf | Target::Live),
         pending: Vec::new(),
+        trailers_set: Vec::new(),
         blocks: Vec::new(),
         root: None,
         owner: Span::detached(),
@@ -697,6 +698,8 @@ struct Collector<'a> {
     /// and breaking cannot use, and elements it does not draw, reported.
     laid_out: bool,
     pending: Vec<CollectedParagraph>,
+    /// The element instances whose block trailer is set (SPEC §5.1).
+    trailers_set: Vec<Location>,
     /// The blocks being collected, innermost last.
     blocks: Vec<TextBlock>,
     /// The root block, once it is done.
@@ -890,6 +893,7 @@ impl Collector<'_> {
         let owner = self.own(element);
         if let Some(expansion) = &node.template {
             self.templated(element, node, expansion);
+            self.trailer_unplaced(element, node);
             self.owner = owner;
             self.close();
             return;
@@ -909,6 +913,7 @@ impl Collector<'_> {
             });
         }
         self.element_content(element, node);
+        self.trailer_unplaced(element, node);
         if self.markers.len() > markers {
             // No paragraph or display of the element took its marker.
             self.report_once(
@@ -1540,8 +1545,8 @@ impl Collector<'_> {
     /// the element's block trailer (SPEC §5.1, §5.2) at the end of the
     /// body's host paragraph: the last of the paragraphs it starts with,
     /// before its first block that is not a paragraph. A body that starts
-    /// with such a block, or has no text, takes the trailer in a paragraph
-    /// of its own at its start.
+    /// with such a block takes the trailer in a paragraph of its own at
+    /// its start; one whose first paragraphs set no text, at its end.
     fn body<'a>(
         &mut self,
         content: &'a Content,
@@ -1554,7 +1559,11 @@ impl Collector<'_> {
             self.content(content, style, element, kids);
             return;
         };
-        let at = self.blocks.last().map_or(0, |b| b.children.len());
+        if self.trailers_set.contains(&element.location) {
+            self.content(content, style, element, kids);
+            return;
+        }
+        self.trailers_set.push(element.location);
         let new_paragraph = |this: &Self, from: usize| {
             this.blocks.last().and_then(|b| {
                 b.children[from.min(b.children.len())..]
@@ -1566,12 +1575,25 @@ impl Collector<'_> {
             })
         };
         let host = if is_inline(content) {
+            let at = self.blocks.last().map_or(0, |b| b.children.len());
             self.content(content, style, element, kids);
             new_paragraph(self, at)
         } else {
+            let elements: Vec<&Element> = content_elements(content).collect();
+            // A body that starts with another block takes the trailer in a
+            // paragraph of its own before it, collected first so that
+            // paragraphs keep document order.
+            if elements
+                .first()
+                .is_some_and(|first| !is_builtin(&first.name, "paragraph"))
+            {
+                self.set_trailer(None, element, node, &trailer);
+                self.content(content, style, element, kids);
+                return;
+            }
             let mut host = None;
             let mut leading = true;
-            for child in content_elements(content) {
+            for child in elements {
                 let Some(child_node) = kids.element(child) else {
                     continue;
                 };
@@ -1585,7 +1607,7 @@ impl Collector<'_> {
                     continue;
                 }
                 // The paragraph element's block, and the paragraph in it.
-                let block = self
+                let found = self
                     .blocks
                     .last()
                     .and_then(|b| b.children.get(before))
@@ -1598,25 +1620,38 @@ impl Collector<'_> {
                         }
                         TextFlow::Paragraph(i) => Some(*i),
                     });
-                if block.is_some() {
-                    host = block;
+                if found.is_some() {
+                    host = found;
                 }
             }
             host
         };
-        self.set_trailer(host, at, element, node, &trailer);
+        self.set_trailer(host, element, node, &trailer);
+    }
+
+    /// Sets the trailer of an element that no body placed: a bodiless
+    /// element's, or one whose template places no body, in a paragraph of
+    /// its own at the end of its block.
+    fn trailer_unplaced(&mut self, element: &Element, node: &StyledNode) {
+        let Some(trailer) = node.trailer.clone() else {
+            return;
+        };
+        if self.trailers_set.contains(&element.location) {
+            return;
+        }
+        self.trailers_set.push(element.location);
+        self.set_trailer(None, element, node, &trailer);
     }
 
     /// Sets an expanded trailer at the end of paragraph `host`, after a gap
     /// of an em space after which a line may break, so that the trailer
     /// stands at the end of the paragraph's last line where it fits, and
     /// on a line of its own where it does not; its spaces do not break.
-    /// Without a host, it is a paragraph of its own at child `at` of the
-    /// innermost open block.
+    /// Without a host, it is a paragraph of its own in the innermost open
+    /// block, where the block now ends.
     fn set_trailer(
         &mut self,
         host: Option<usize>,
-        at: usize,
         element: &Element,
         node: &StyledNode,
         trailer: &Expansion,
@@ -1633,7 +1668,10 @@ impl Collector<'_> {
             }
             other => (false, other),
         };
-        let mut builder = Builder::default();
+        let mut builder = Builder {
+            within: element.location,
+            ..Builder::default()
+        };
         let mut first_style = None;
         self.trailer_text(element, pieces, &mut builder, &mut first_style);
         if builder.text.trim().is_empty() {
@@ -1641,24 +1679,20 @@ impl Collector<'_> {
         }
         let Some(host) = host.filter(|&h| h < self.pending.len()) else {
             // A paragraph of its own, flush with the end of its line.
-            let mut own = Builder::default();
-            std::mem::swap(&mut own, &mut builder);
             let before = self.pending.len();
-            self.finish_as(own, &node.style, element.span, element.location);
+            builder.within = Location::DETACHED;
+            self.finish_as(builder, &node.style, element.span, element.location);
             if self.pending.len() > before {
                 self.pending[before].trailer = flush.then_some(0);
-                if let Some(block) = self.blocks.last_mut()
-                    && let Some(TextFlow::Paragraph(_)) = block.children.last()
-                {
-                    let child = block.children.pop().expect("a child");
-                    let at = at.min(block.children.len());
-                    block.children.insert(at, child);
-                }
             }
             return;
         };
         let gap_style = first_style.unwrap_or_else(|| node.style.clone());
-        let mut full = Builder::default();
+        // The trailer's text is its element's, in its host paragraph.
+        let mut full = Builder {
+            within: element.location,
+            ..Builder::default()
+        };
         full.push_part(
             "\u{2003}",
             &gap_style,
@@ -1692,7 +1726,9 @@ impl Collector<'_> {
                 source.range = source.range.start + base..source.range.end + base;
                 source
             }));
-        paragraph.trailer = flush.then_some(base + start);
+        // A paragraph that ends with two trailers sets the first flush,
+        // and the second after it.
+        paragraph.trailer = paragraph.trailer.or(flush.then_some(base + start));
     }
 
     /// The text of a trailer's pieces, with spaces that do not break, into

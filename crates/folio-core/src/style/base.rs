@@ -208,16 +208,20 @@ impl Builder<'_> {
     ) {
         let before = self.out.len();
         self.rule_in(blocks, order, selector, decls);
-        let Some(rule) = self.out.get_mut(before) else {
+        if self.out.len() == before {
             return;
-        };
+        }
         for (name, text) in templates {
             let sheet = folio_syntax::parse_stylesheet(&format!("x {{ {text} }}"));
             let Some(node) = find_declaration(&sheet) else {
                 continue;
             };
+            let prop = self.prop(name);
+            let Some(rule) = self.out.get_mut(before) else {
+                return;
+            };
             rule.declarations.push(Decl {
-                prop: self.props.builtin(name),
+                prop,
                 value: DeclValue::Template(node),
                 span: Span::detached(),
             });

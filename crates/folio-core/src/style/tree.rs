@@ -831,13 +831,15 @@ impl<'a> Walker<'a> {
         // A named template a project chooses shows what it places: the
         // trailer belongs to the element's own look, with or without its
         // default template.
-        if let Some(folio_component::Value::Keyword(name)) =
-            style.value(props, props.builtin("template"))
-            && name.as_str() != "none"
-        {
-            return None;
-        }
-        if let Some(folio_component::Value::Str(_)) = style.value(props, props.builtin("template"))
+        let named = match style.value(props, props.builtin("template")) {
+            Some(folio_component::Value::Keyword(name)) if name.as_str() != "none" => {
+                Some(EcoString::from(name.as_str()))
+            }
+            Some(folio_component::Value::Str(name)) => Some(name.clone()),
+            _ => None,
+        };
+        if let Some(name) = named
+            && template::choose(&cascade.templates, &element.name, Some(&name)).is_some()
         {
             return None;
         }

@@ -96,3 +96,23 @@ fn a_trailer_stands_flush_right_on_the_last_line() {
         "{diagnostics:?}"
     );
 }
+
+/// A body that starts with another block takes the trailer in a paragraph
+/// of its own before it, flush right; the trailer's glyphs name its
+/// element.
+#[test]
+fn a_body_that_starts_with_a_block_takes_the_trailer_first() {
+    let world = world("#figure(class: \"t\")[#figure[Inner text.]]\n");
+    let runs = page_runs(&world);
+    let trailer = runs.iter().find(|(_, t, _)| t.contains("[2]")).unwrap();
+    let inner = runs
+        .iter()
+        .find(|(_, t, _)| t.starts_with("Inner"))
+        .unwrap();
+    assert!(trailer.0.y < inner.0.y, "{runs:?}");
+    let right = Abs::mm(148.0 - 15.0);
+    assert!(
+        ((trailer.0.x + trailer.2) - right).to_pt().abs() < 0.5,
+        "{runs:?}"
+    );
+}

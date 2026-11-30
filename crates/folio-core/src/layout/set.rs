@@ -78,6 +78,15 @@ pub(super) fn set_line(
         if range.is_empty() {
             continue;
         }
+        // A trailer that starts with this piece shifts it, whatever the
+        // piece draws.
+        if let Some((at, shift)) = trailer
+            && range.start >= at
+        {
+            runs.flush();
+            pen += shift;
+            trailer = None;
+        }
         let i = shaped
             .items
             .partition_point(|it| it.range.end <= range.start);
