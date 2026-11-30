@@ -1,0 +1,89 @@
+//! The text of content as a shown block of it reads, and the text a link
+//! shows (SPEC §4.2, §11.1).
+
+use crate::eval::Value;
+use ecow::EcoString;
+
+use crate::db::{Build, Db};
+use crate::eval::{Content, Element};
+use crate::pipeline::{resolution, step_styled};
+
+/// Content as a shown block of it would read ([`Content::reading`]): its
+/// formulas by their readings, its images by their `alt` text, its
+/// references, citations and totals by the text Resolve gave them, and its
+/// numbers and quotation marks as the document's language writes them,
+/// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
+pub fn reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
+    let default = folio_text::Lang::new(build.project(db).manifest(db).project.lang.v.as_str())
+        .unwrap_or_else(folio_text::Lang::english);
+    let (lang, number) = match step_styled(db, build) {
+        Some(styled) => {
+            let props = &styled.properties;
+            let style = &styled.root.style;
+            let lang = match style.value(props, props.builtin("lang")) {
+                Some(folio_component::Value::Str(tag)) => {
+                    folio_text::Lang::new(tag).unwrap_or(default)
+                }
+                _ => default,
+            };
+            let marker = style.value(props, props.builtin("decimal-marker"));
+            let number = crate::locale::number_format(&lang, marker);
+            (lang, number)
+        }
+        None => {
+            let number = crate::locale::number_format(&default, None);
+            (default, number)
+        }
+    };
+    let resolution = resolution(db, build);
+    // As the text stage shows them: what Resolve gave them, or `??`.
+    let shown = |element: &Element| {
+        let builtin =
+            |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+        let unresolved = || EcoString::from(crate::resolve::UNRESOLVED);
+        if builtin("cite") {
+            return Some(
+                resolution
+                    .and_then(|r| r.citation(element.location))
+                    .map_or_else(unresolved, |c| c.text.clone()),
+            );
+        }
+        if builtin("ref") {
+            return Some(
+                resolution
+                    .and_then(|r| r.reference(element.location))
+                    .map_or_else(unresolved, |r| r.text.clone()),
+            );
+        }
+        match resolution
+            .and_then(|r| r.query(element.location))
+            .map(|q| &q.result)
+        {
+            Some(crate::resolve::QueryResult::Total(text)) => Some(text.clone()),
+            _ => builtin("total").then(unresolved),
+        }
+    };
+    let reader = crate::eval::Reader {
+        number,
+        quotes: lang.quotes(),
+        shown: &shown,
+    };
+    content.reading(&reader)
+}
+
+/// The text a `link` element shows: its body as it reads ([`reading`]),
+/// or, where it has none, its address; `None` for any other element.
+/// The text stage sets it as one run of the link's own (SPEC §11.1), and
+/// the PDF writer's link covers as many bytes of it.
+pub fn link_text(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<EcoString> {
+    if element.name.namespace.is_some() || element.name.name.as_str() != "link" {
+        return None;
+    }
+    let Some(Value::Str(address)) = element.field("dest") else {
+        return None;
+    };
+    Some(match element.field(folio_component::BODY) {
+        Some(Value::Content(body)) if !body.is_empty() => reading(db, build, body),
+        _ => address.clone(),
+    })
+}

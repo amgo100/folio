@@ -437,7 +437,10 @@ fn link_address(address: &str) -> Result<(), (EcoString, EcoString)> {
     };
     let rest = &address[scheme.len() + 1..];
     let ok = match scheme.to_ascii_lowercase().as_str() {
-        "http" | "https" => rest.strip_prefix("//").is_some_and(|r| !r.is_empty()),
+        // A host: the authority before the path, the query or the fragment.
+        "http" | "https" => rest
+            .strip_prefix("//")
+            .is_some_and(|r| !r.split(['/', '?', '#']).next().unwrap_or("").is_empty()),
         "mailto" => !rest.is_empty(),
         _ => {
             return Err((

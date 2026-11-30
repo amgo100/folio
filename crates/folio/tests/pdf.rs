@@ -949,10 +949,34 @@ fn a_link_has_its_own_text() {
     assert!(
         diagnostics[0]
             .message
-            .contains("`strong` in it has no effect yet"),
+            .contains("set as plain text, so `strong` in it has no effect yet"),
         "{diagnostics:#?}"
     );
     assert!(String::from_utf8_lossy(&pdf).contains("/Contents(the notes)"));
+}
+
+/// A link's text reads as the rest of the text does: a reference in it
+/// shows what Resolve gave it; an empty body shows the address; links of
+/// one source side by side stay apart.
+#[test]
+fn a_links_text_reads_as_text_does() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\n= Forces <sec:forces>\n\n\
+             Read #link(\"https://example.org/a\")[about @sec:forces] online.\n\n\
+             #for u in (\"https://a.org\", \"https://b.org\") [#link(u)[]]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/Contents(about Section 1)"), "{text}");
+    assert!(text.contains("/URI(https://a.org)"), "{text}");
+    assert!(text.contains("/URI(https://b.org)"), "{text}");
+    assert!(text.contains("/Contents(https://b.org)"), "{text}");
 }
 
 /// A document with footnotes on small pages: a multi-line note in the

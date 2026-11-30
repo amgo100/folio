@@ -100,6 +100,8 @@ fn a_link_opens_web_and_email_addresses_only() {
         ("ftp://example.org", "not `ftp:`"),
         ("example.org/page", "names no scheme"),
         ("https:page", "is not an address a link can open"),
+        ("https:///etc/passwd", "is not an address a link can open"),
+        ("http://?q", "is not an address a link can open"),
     ] {
         let found = errors(address);
         assert_eq!(found.len(), 1, "{address}: {found:?}");
