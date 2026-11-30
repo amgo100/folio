@@ -1895,6 +1895,8 @@ fn a_label_after_an_inline_formula_labels_nothing() {
     assert_eq!(messages("The speed $v$ <eq:v>\n"), [error]);
     assert_eq!(messages("The speed $v$ <eq:v> is high.\n"), [error]);
     assert_eq!(messages("#strong[$v$ <eq:v>]\n"), [error]);
+    // At the end of an item's later line.
+    assert_eq!(messages("- First\n  then $v$ <eq:v>\n"), [error]);
     let errors = errors("Some $v$ <eq:v>\n");
     assert!(errors.contains("math-misplaced"), "{errors}");
     assert!(errors.contains("make it a display"), "{errors}");

@@ -1906,10 +1906,6 @@ fn arguments(span: Span, message: impl Into<EcoString>) -> EvalError {
     EvalError::new(span, message).with_code("math-arguments")
 }
 
-/// An error of something placed where an equation cannot hold it: an
-/// alignment point, a line break or a label off the top level of a line,
-/// a label on an inline formula or on a line of nothing else, or a value
-/// that is not math.
 /// The error of a label on an inline formula, inside it or after it in
 /// markup: only the lines of a display are numbered and referred to
 /// (SPEC §8.1, D-700-1).
@@ -1921,6 +1917,10 @@ pub(super) fn inline_formula_label(span: Span) -> EvalError {
         .with_hint("or label an element around it, such as a figure or a paragraph")
 }
 
+/// An error of something placed where an equation cannot hold it: an
+/// alignment point, a line break or a label off the top level of a line,
+/// a label on an inline formula or on a line of nothing else, or a value
+/// that is not math.
 fn misplaced(span: Span, message: impl Into<EcoString>) -> EvalError {
     EvalError::new(span, message).with_code("math-misplaced")
 }

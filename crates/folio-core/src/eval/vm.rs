@@ -616,7 +616,7 @@ impl<'a> Vm<'a> {
     // ---- Markup ----
 
     /// Evaluates markup. A label at its end that has no element to attach
-    /// to is an error.
+    /// to, or that follows an inline formula, is an error.
     pub(super) fn markup(&mut self, markup: ast::Markup<'_>) -> EvalResult<Content> {
         let (content, label) = self.markup_labelled(markup)?;
         if let Some(label) = label {
@@ -631,7 +631,8 @@ impl<'a> Vm<'a> {
     }
 
     /// Evaluates markup, and returns a label at its end that has no element
-    /// before it, for the heading or list item around it to take.
+    /// before it, or that follows an inline formula, which it cannot label
+    /// (D-700-1), for the heading, list item or cell around it to take.
     pub(super) fn markup_labelled<'s>(
         &mut self,
         markup: ast::Markup<'s>,
@@ -732,6 +733,9 @@ impl<'a> Vm<'a> {
                             .with_hint("move the label to the end of the heading's line"),
                     )?;
                 }
+                let trailing = items[i + 1..]
+                    .iter()
+                    .all(|item| matches!(item, ast::MarkupItem::Expr(ast::Expr::Space(_))));
                 match out.last_element_mut() {
                     // The construct the label was for failed, and was
                     // reported; a reference to the label must not find its
@@ -748,9 +752,6 @@ impl<'a> Vm<'a> {
                     // cell, item or heading around it, as after any inline
                     // element; `markup` reports it where nothing takes it.
                     Some(element) if is_inline_math(element) => {
-                        let trailing = items[i + 1..]
-                            .iter()
-                            .all(|item| matches!(item, ast::MarkupItem::Expr(ast::Expr::Space(_))));
                         if trailing {
                             return Ok((out, Some(label)));
                         }
@@ -758,9 +759,6 @@ impl<'a> Vm<'a> {
                     }
                     Some(element) => element.label = Some(label.get().into()),
                     None => {
-                        let trailing = items[i + 1..]
-                            .iter()
-                            .all(|item| matches!(item, ast::MarkupItem::Expr(ast::Expr::Space(_))));
                         if trailing {
                             return Ok((out, Some(label)));
                         }
@@ -846,13 +844,17 @@ impl<'a> Vm<'a> {
         // A label that ends a later line of the body, after text, labels
         // nothing: only the first line's labels the item.
         if let Some(label) = trailing {
-            self.tolerate(
+            // After an inline formula, it would label nothing anywhere.
+            let error = if last_element(&content).is_some_and(is_inline_math) {
+                super::math::inline_formula_label(label.span())
+            } else {
                 EvalError::new(
                     label.span(),
                     "only a label that ends an item's first line labels it",
                 )
-                .with_hint(item_hint(had_first, taken)),
-            )?;
+                .with_hint(item_hint(had_first, taken))
+            };
+            self.tolerate(error)?;
         }
         Ok((content, first))
     }
