@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Body, ComponentName, FieldType, Name, PropertyType, QualifiedName, Target};
+use folio_component::{Body, FieldType, Name, PropertyType, QualifiedName, Target};
 use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
 use folio_syntax::{Source, Span, SyntaxNode};
 
