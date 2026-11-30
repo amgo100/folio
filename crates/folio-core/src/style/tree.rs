@@ -524,7 +524,7 @@ struct Walker<'a> {
     /// The rank of each child of a list of siblings among the children
     /// selectors count with it ([`Self::rank`]), by the list's key
     /// ([`siblings_key`]).
-    ranks: std::cell::RefCell<HashMap<(usize, usize, usize), Arc<[u32]>>>,
+    ranks: std::cell::RefCell<HashMap<SiblingsKey, Arc<[u32]>>>,
     /// Whether the build drops the nodes being walked, as far as the style
     /// stage can tell before Select: an ancestor is an `#in-variant` of
     /// another variant or an `#except-variant` of this one, or computes
@@ -1808,11 +1808,14 @@ fn holds_vector(element: &Element) -> bool {
         && matches!(element.field("tree"), Some(Value::Math(formula)) if formula.has_vector())
 }
 
+/// The key of a list of siblings ([`siblings_key`]).
+type SiblingsKey = (usize, usize, usize);
+
 /// A key for a list of siblings: its length and its first and last
 /// child. The children are nodes of the evaluated tree, which outlives the
 /// walk, and a node is the child of one parent, so the key names one
 /// parent's list of children however often the list is made.
-fn siblings_key(siblings: &[Child<'_>]) -> (usize, usize, usize) {
+fn siblings_key(siblings: &[Child<'_>]) -> SiblingsKey {
     fn address(child: Option<&Child<'_>>) -> usize {
         match child {
             Some(Child::Element(element)) => std::ptr::from_ref(*element) as usize,
