@@ -23,17 +23,25 @@
 //! page, nested as the blocks are, with its background and borders, its
 //! lines as glyph runs, its baselines and its keep data.
 //!
-//! **The cache** ([`PageCache`]): each page, keyed on the master, the width
-//! of its region, the state coming into it (whether it is the first, and
-//! where in the flow it starts: a leaf, or a line of a paragraph broken at
-//! some width), the first slice of the layout part of the flow state
-//! (§2.3), and the leaves and boundaries its builder read, from its first
+//! **The flow state** has two parts (§2.3). The layout part
+//! ([`LayoutPart`]) is where a page starts in its flow and the notes
+//! carried over to it: it decides the page's breaks. The furniture part
+//! ([`Furniture`]) is the page's number and the name of the master its
+//! leaf asks for: it chooses the master, which places the body, and what
+//! the header and footer print, but never moves a break.
+//!
+//! **The cache** ([`PageCache`]): each page's body, keyed on the size of
+//! its master's body, the width of its region, the layout part coming into
+//! it (whether it is the first, and where in the flow it starts: a leaf, or
+//! a line of a paragraph broken at some width, with the notes carried
+//! over), and the leaves and boundaries its builder read, from its first
 //! leaf to the boundary after the last line it considered. A page whose
 //! content is unchanged, wherever an edit has moved it, is found there and
-//! not broken or assembled again, and keeps its fragment: the page as
-//! dressed for the document is kept with it, so an unchanged page shares
-//! its fragment's content with the page it was before. The full two-part
-//! flow state (§2.3) comes with page furniture and floats.
+//! not broken or assembled again, and keeps its body's content; it is then
+//! dressed on its master, so a page that moved to the other side of a
+//! two-sided document is only dressed again. Once a run finds a page of an
+//! earlier run, it tries that run's next page first (the convergence
+//! short-circuit).
 //!
 //! **Changed pages** ([`Pages::hashes`]): each page has a hash of what it
 //! shows, computed once when it is assembled. It leaves out the sources
