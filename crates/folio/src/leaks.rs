@@ -174,6 +174,29 @@ struct Kept {
     fields: HashSet<(Location, &'static str)>,
 }
 
+impl Kept {
+    /// Notes a node the variant shows. Text with no node (a placeholder's,
+    /// or text a script joins with `+`) all shares
+    /// [`SourceRef::DETACHED`], which is never counted as shown: such text
+    /// is told shown or hidden by its text alone ([`Kept::texts`], #631).
+    fn source(&mut self, source: SourceRef) {
+        if !source.is_detached() {
+            self.sources.insert(source);
+        }
+    }
+
+    /// Whether a text node of `source` with the text `text` is one the
+    /// variant does not show: its node is not shown, or is shown only with
+    /// other text. Text with no node is judged by its text alone.
+    fn hides(&self, source: SourceRef, text: &EcoString) -> bool {
+        let other = |texts: &HashSet<EcoString>| !texts.contains(text);
+        if source.is_detached() {
+            return self.texts.get(&source).is_none_or(other);
+        }
+        !self.sources.contains(&source) || self.texts.get(&source).is_some_and(other)
+    }
+}
+
 impl Hidden {
     /// What a build's variant does not show, or `None` when its document
     /// could not be styled.
@@ -189,7 +212,7 @@ impl Hidden {
         };
         let mut seen = HashSet::new();
         let mut walk = |root: &Element, hidden: &mut Hidden| {
-            hidden.element(root, &kept, &mut seen);
+            hidden.element(root, root.span, &kept, &mut seen);
         };
         // What Select leaves out of the variant's own tree.
         let project = build.project(db);
@@ -257,15 +280,21 @@ impl Hidden {
 
     /// Notes what of an element the variant does not show; `seen` holds the
     /// hidden nodes already noted, which another variant's tree may hold
-    /// again.
-    fn element(&mut self, element: &Element, kept: &Kept, seen: &mut Seen) {
+    /// again. `within` is the span of the innermost element around it that
+    /// has one, which stands for an element with none, such as a paragraph.
+    fn element(&mut self, element: &Element, within: Span, kept: &Kept, seen: &mut Seen) {
+        let within = if element.span.is_detached() {
+            within
+        } else {
+            element.span
+        };
         if element.location != Location::DETACHED && !kept.locations.contains(&element.location) {
             if seen.insert((element.location, element.span, EcoString::new())) {
                 self.locations.insert(element.location);
                 let mut text = String::new();
                 self.all(element, kept, &mut text);
                 if !text.trim().is_empty() {
-                    self.passages.push((element.span, text.into()));
+                    self.passages.push((within, text.into()));
                 }
             }
             return;
@@ -290,17 +319,19 @@ impl Hidden {
         if !removed.trim().is_empty() {
             let removed: EcoString = removed.into();
             if seen.insert((element.location, element.span, removed.clone())) {
-                self.passages.push((element.span, removed));
+                self.passages.push((within, removed));
             }
         }
         for content in contents(element) {
-            self.content(content, kept, seen);
+            self.content(content, within, kept, seen);
         }
     }
 
     /// Notes the hidden nodes of content of a shown element: runs of hidden
-    /// text and hidden elements, each run a passage.
-    fn content(&mut self, content: &Content, kept: &Kept, seen: &mut Seen) {
+    /// text and hidden elements, each run a passage. `within` is the span of
+    /// the innermost element around it that has one, where a run that
+    /// starts at text with no node is placed (#631).
+    fn content(&mut self, content: &Content, within: Span, kept: &Kept, seen: &mut Seen) {
         let mut run: Option<(Span, String)> = None;
         fn flush(run: &mut Option<(Span, String)>, hidden: &mut Hidden, seen: &mut Seen) {
             if let Some((at, text)) = run.take()
@@ -317,20 +348,17 @@ impl Hidden {
             match node {
                 // Hidden text: of a node the variant does not show, or of
                 // one it shows only with other text, as a loop's iteration
-                // it leaves out (or text with no node, which all shares one
-                // reference). Only the first is a hidden node: the second's
-                // shown instances name the same.
-                Node::Text { text, span }
-                    if !kept.sources.contains(&source_ref(*span))
-                        || kept
-                            .texts
-                            .get(&source_ref(*span))
-                            .is_some_and(|texts| !texts.contains(text)) =>
-                {
-                    if !kept.sources.contains(&source_ref(*span)) {
-                        self.sources.insert(source_ref(*span));
+                // it leaves out, or text with no node that the variant does
+                // not show (#631). Only the first is a hidden node: the
+                // second's shown instances name the same, and the third
+                // names none.
+                Node::Text { text, span } if kept.hides(source_ref(*span), text) => {
+                    let source = source_ref(*span);
+                    if !source.is_detached() && !kept.sources.contains(&source) {
+                        self.sources.insert(source);
                     }
-                    run.get_or_insert_with(|| (*span, String::new()))
+                    let at = if span.is_detached() { within } else { *span };
+                    run.get_or_insert_with(|| (at, String::new()))
                         .1
                         .push_str(text);
                 }
@@ -349,16 +377,21 @@ impl Hidden {
                         && !kept.locations.contains(&element.location) =>
                 {
                     self.locations.insert(element.location);
-                    let (_, text) = run.get_or_insert_with(|| (element.span, String::new()));
+                    let at = if element.span.is_detached() {
+                        within
+                    } else {
+                        element.span
+                    };
+                    let (_, text) = run.get_or_insert_with(|| (at, String::new()));
                     self.all(element, kept, text);
                 }
                 Node::Element(element) => {
                     flush(&mut run, self, seen);
-                    self.element(element, kept, seen);
+                    self.element(element, within, kept, seen);
                 }
                 Node::Slot(slot) => {
                     flush(&mut run, self, seen);
-                    self.content(&slot.body, kept, seen);
+                    self.content(&slot.body, within, kept, seen);
                 }
                 Node::Rule(_) => flush(&mut run, self, seen),
                 Node::Text { .. } => flush(&mut run, self, seen),
@@ -373,7 +406,7 @@ impl Hidden {
             self.locations.insert(element.location);
         }
         let own = source_ref(element.span);
-        if !kept.sources.contains(&own) {
+        if !own.is_detached() && !kept.sources.contains(&own) {
             self.sources.insert(own);
         }
         let gap = apart(element);
@@ -393,8 +426,9 @@ impl Hidden {
         for node in content.nodes() {
             match node {
                 Node::Text { text: t, span } => {
-                    if !kept.sources.contains(&source_ref(*span)) {
-                        self.sources.insert(source_ref(*span));
+                    let source = source_ref(*span);
+                    if !source.is_detached() && !kept.sources.contains(&source) {
+                        self.sources.insert(source);
                     }
                     text.push_str(t);
                 }
@@ -410,7 +444,7 @@ impl Hidden {
 /// Notes what a variant's selected tree shows, and writes its text.
 fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
     kept.locations.insert(element.location);
-    kept.sources.insert(source_ref(element.span));
+    kept.source(source_ref(element.span));
     for &field in replaced_field_names(element) {
         if element.field(field).is_some() {
             kept.fields.insert((element.location, field));
@@ -433,7 +467,7 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
     for node in content.nodes() {
         match node {
             Node::Text { text: t, span } => {
-                kept.sources.insert(source_ref(*span));
+                kept.source(source_ref(*span));
                 kept.texts
                     .entry(source_ref(*span))
                     .or_default()

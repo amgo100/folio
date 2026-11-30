@@ -454,3 +454,39 @@ fn a_script_number_a_placeholder_replaces_shows_none_of_its_digits() {
         assert_eq!(leaks(&world, "markscheme"), [], "{display}");
     }
 }
+
+#[test]
+fn hidden_text_with_no_node_is_searched_beside_a_placeholder() {
+    // #631: the exam shows a placeholder, whose text has no node, and its
+    // stem's text is joined with `+`, which records none either; the mark
+    // scheme's stem holds the answer the same way.
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source(
+            "paper.fsty",
+            "figure.answer { display: placeholder(\"[answer]\"); }\n\
+             @variant markscheme { figure.answer { display: block; } }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            &format!(
+                "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n\
+                 #figure(if variant == \"markscheme\" {{ \"{ANSWER}\" + [.] }} else {{ \"A ball is dropped from rest.\" + [] }})\n\n\
+                 #figure(class: \"answer\")[Nine.]\n"
+            ),
+        )
+        .unwrap();
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    // At the element whose content holds it, as the text has no node.
+    let main = world.source("main.fol").unwrap();
+    let location = folio::diag::resolve(&world, &found[0]).location;
+    let location = location.unwrap_or_else(|| panic!("{:?}", found[0]));
+    assert!(
+        main.text()[location.bytes.clone()].starts_with("figure(if"),
+        "{location:?}"
+    );
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
