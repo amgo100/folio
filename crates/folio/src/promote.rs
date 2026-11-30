@@ -1579,9 +1579,9 @@ pub fn fix(world: &World, promotion: &Promotion, title: &str) -> Option<crate::F
 /// quick fix that moves it into an id rule of the overrides sheet, when
 /// the project has one whose id rules strict mode allows, and the one that
 /// moves it into a rule for the element's class, when it has one. A fix is
-/// offered only when `folio promote` would make it: when [`check`] finds
-/// that it leaves every build's output as it was. The world is left as it
-/// was.
+/// offered only when `folio promote` would make it: when it leaves every
+/// build's output as it was, as [`check_together`] finds for all of them
+/// at once. The world is left as it was.
 pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
     let formatting = &world.manifest().formatting;
     if formatting.overrides_sheet.is_none() || !formatting.allow_overrides_sheet.v {
@@ -1610,6 +1610,8 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
     // starts and title: several diagnostics at one override share them.
     let mut reserved: Vec<EcoString> = Vec::new();
     let mut candidates: Vec<Candidate> = Vec::new();
+    // The overrides and titles whose fix cannot be written.
+    let mut failed: Vec<(EcoString, usize, String)> = Vec::new();
     // For each wanted diagnostic, the candidates it offers.
     let mut wants: Vec<(usize, Vec<usize>)> = Vec::new();
     for (index, diagnostic) in diagnostics.iter().enumerate() {
@@ -1632,11 +1634,15 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
                 offered.push(i);
                 return;
             }
-            let Ok(promotion) = promote_at_reserving(world, &path, byte, &to, &reserved) else {
+            if failed.contains(&key) {
                 return;
-            };
-            // The fix first: it needs every file in the world.
-            let Some(fix) = fix(world, &promotion, &title) else {
+            }
+            let made = promote_at_reserving(world, &path, byte, &to, &reserved)
+                .ok()
+                // The fix first: it needs every file in the world.
+                .and_then(|promotion| Some((fix(world, &promotion, &title)?, promotion)));
+            let Some((fix, promotion)) = made else {
+                failed.push(key);
                 return;
             };
             reserved.extend(promotion.label.clone());
@@ -1690,11 +1696,13 @@ struct Candidate {
 /// Which of several promotions leave every PDF build as it was, as
 /// [`check`] says of each, at the cost of few build passes rather than one
 /// for each: those whose edits do not overlap are made together and
-/// checked against one "before", and only a group that fails is split in
-/// halves and checked again, down to the promotions that fail alone. The
-/// world is left as it was.
-pub fn check_together(world: &mut World, promotions: &[&Promotion]) -> Checked {
-    let mut checked = Checked {
+/// checked against one "before", and only a group that fails, or that takes
+/// an error away and so may hide one, is split in halves and checked again,
+/// down to the promotions that fail alone. It takes promotions that pass
+/// together to pass apart, as moves of different elements' overrides do.
+/// The world is left as it was.
+pub fn check_together(world: &mut World, promotions: &[&Promotion]) -> GroupCheck {
+    let mut checked = GroupCheck {
         passed: vec![false; promotions.len()],
         passes: 0,
     };
@@ -1732,12 +1740,19 @@ pub fn check_together(world: &mut World, promotions: &[&Promotion]) -> Checked {
         }
         checked.passes += 1;
         match unchanged(world, &files, &builds, &before) {
-            Some(true) => {
+            // A group that took an error away may hide one that a member
+            // gives: its members are checked apart.
+            Some((true, true)) if members.len() > 1 => {
+                let (a, b) = members.split_at(members.len() / 2);
+                queue.push(b.to_vec());
+                queue.push(a.to_vec());
+            }
+            Some((true, _)) => {
                 for i in members {
                     checked.passed[i] = true;
                 }
             }
-            Some(false) if members.len() > 1 => {
+            Some((false, _)) if members.len() > 1 => {
                 let (a, b) = members.split_at(members.len() / 2);
                 queue.push(b.to_vec());
                 queue.push(a.to_vec());
@@ -1754,7 +1769,7 @@ type FileEdits = Vec<(EcoString, Edits)>;
 
 /// What [`check_together`] found.
 #[derive(Debug, Clone, Eq, PartialEq)]
-pub struct Checked {
+pub struct GroupCheck {
     /// Whether each promotion leaves every build as it was.
     pub passed: Vec<bool>,
     /// How many times it laid out the builds with edits made: once for each
@@ -1803,15 +1818,16 @@ fn merge(files: &mut Vec<(EcoString, Edits)>, new: &[(EcoString, Edits)]) {
     }
 }
 
-/// Whether edits leave every build as `before` shows it: the same pages
-/// and no error gained. The world is left as it was; `None` when the edits
-/// cannot be made or the builds cannot be checked.
+/// Whether edits leave every build as `before` shows it, the same pages and
+/// no error gained, and whether they take an error away. The world is left
+/// as it was; `None` when the edits cannot be made or the builds cannot be
+/// checked.
 fn unchanged(
     world: &mut World,
     files: &[(EcoString, Edits)],
     builds: &[crate::BuildKey],
     before: &[Outcome],
-) -> Option<bool> {
+) -> Option<(bool, bool)> {
     let mut old = Vec::new();
     let mut made = true;
     for (path, edits) in files {
@@ -1833,12 +1849,15 @@ fn unchanged(
     let after = made.then(|| outcomes(world, builds).ok()).flatten();
     restore(world, old);
     let after = after?;
-    Some(
-        before
-            .iter()
-            .zip(&after)
-            .all(|(b, a)| b.0 == a.0 && gained_errors(&b.1, &a.1).is_empty()),
-    )
+    let same = before
+        .iter()
+        .zip(&after)
+        .all(|(b, a)| b.0 == a.0 && gained_errors(&b.1, &a.1).is_empty());
+    let fewer = before
+        .iter()
+        .zip(&after)
+        .any(|(b, a)| !gained_errors(&a.1, &b.1).is_empty());
+    Some((same, fewer))
 }
 
 /// A span as the byte range it points to now, which stays valid after an

@@ -8,7 +8,7 @@ use crossbeam_channel::{Receiver, Sender, select};
 use folio::diag::Files;
 use folio::loader::{self, LoadError, Loader, ProjectErrors};
 use folio::{Diagnostic, FontCache, Manifest, World};
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::notification::{self as note, Notification as _};
 use lsp_types::request::{self as req, Request as _};
 use lsp_types::{self as lsp, Uri};
@@ -21,6 +21,13 @@ type Messages = Vec<(lsp::MessageType, String)>;
 
 /// The command that starts the preview and answers its address.
 const PREVIEW_COMMAND: &str = "folio.preview";
+
+/// Whether a command's argument names a place as a code action does.
+fn is_place(argument: &serde_json::Value) -> bool {
+    argument.get("uri").is_some_and(|u| u.is_string())
+        && argument.get("position").is_some_and(|p| p.is_object())
+        && argument.get("revision").is_some_and(|r| r.is_u64())
+}
 
 /// The command that checks the move of a local override into an id rule
 /// and, when `folio promote` would make it, asks the client to apply its
@@ -118,6 +125,7 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         show_document,
         promotions: (0, Vec::new()),
         resolves_edits,
+        applying: Vec::new(),
     };
     server.watch = watch_support(&params);
     #[allow(deprecated)]
@@ -239,6 +247,9 @@ struct Server<'a> {
     /// Whether the client asks for a code action's edit when it is chosen
     /// (`codeAction/resolve`), so the edit is checked only then.
     resolves_edits: bool,
+    /// The `workspace/applyEdit` requests of `folio.promote` whose answers
+    /// are awaited, to say when the client did not apply an edit.
+    applying: Vec<RequestId>,
 }
 
 /// A promotion the code action checked, with whether `folio promote`
@@ -321,7 +332,7 @@ impl Server<'_> {
                                 self.notification(notification);
                             }
                         }
-                        Message::Response(_) => {}
+                        Message::Response(response) => self.response(response),
                     }
                 }
                 recv(results) -> done => {
@@ -375,8 +386,20 @@ impl Server<'_> {
                         }
                     }
                     Ok((_, params)) if params.command == PROMOTE_COMMAND => {
-                        self.promote_command(params.arguments.first());
-                        Response::new_ok(id, serde_json::Value::Null)
+                        match params.arguments.first().filter(|a| is_place(a)) {
+                            Some(place) => {
+                                self.promote_command(place);
+                                Response::new_ok(id, serde_json::Value::Null)
+                            }
+                            None => Response::new_err(
+                                id,
+                                ErrorCode::InvalidParams as i32,
+                                format!(
+                                    "`{PROMOTE_COMMAND}` takes the place its code action names: \
+                                     `uri`, `position` and `revision`"
+                                ),
+                            ),
+                        }
                     }
                     Ok((_, params)) => Response::new_err(
                         id,
@@ -489,11 +512,12 @@ impl Server<'_> {
 
     /// Runs the command `folio.promote` of [`Self::code_action`]: checks
     /// the move, and asks the client to apply its edit.
-    fn promote_command(&mut self, place: Option<&serde_json::Value>) {
-        let Some(edit) = self.checked_edit(place) else {
+    fn promote_command(&mut self, place: &serde_json::Value) {
+        let Some(edit) = self.checked_edit(Some(place)) else {
             return;
         };
         self.request_id += 1;
+        self.applying.push(self.request_id.into());
         self.send(Request::new(
             self.request_id.into(),
             req::ApplyWorkspaceEdit::METHOD.into(),
@@ -502,6 +526,30 @@ impl Server<'_> {
                 edit,
             },
         ));
+    }
+
+    /// Handles a response of the client: one to `workspace/applyEdit` that
+    /// says the edit was not applied is said to the user.
+    fn response(&mut self, response: Response) {
+        let Some(at) = self.applying.iter().position(|id| *id == response.id) else {
+            return;
+        };
+        self.applying.swap_remove(at);
+        let why = match response.response_result {
+            Ok(result) => match serde_json::from_value::<lsp::ApplyWorkspaceEditResponse>(result) {
+                Ok(answer) if answer.applied => return,
+                Ok(answer) => answer.failure_reason,
+                Err(_) => None,
+            },
+            Err(error) => Some(error.message),
+        };
+        self.show(
+            lsp::MessageType::WARNING,
+            match why {
+                Some(why) => format!("Folio: the editor did not move the override: {why}"),
+                None => "Folio: the editor did not move the override".into(),
+            },
+        );
     }
 
     /// The edit of the move of the override at a place that a code action

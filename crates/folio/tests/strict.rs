@@ -789,26 +789,24 @@ fn many_quick_fixes_are_checked_together() {
     }
     let promotions = |world: &World| -> Vec<folio::promote::Promotion> {
         let text = world.source("main.fol").unwrap().text().to_owned();
-        let mut reserved = Vec::new();
+        // Every figure has a label, so none is generated.
         text.lines()
             .enumerate()
             .filter(|(_, line)| line.starts_with("#figure"))
             .map(|(i, _)| {
-                let promotion = folio::promote::promote(
+                folio::promote::promote(
                     world,
                     "main.fol",
                     i + 1,
                     None,
                     &folio::promote::PromoteTo::Id,
                 )
-                .unwrap();
-                reserved.extend(promotion.label.clone());
-                promotion
+                .unwrap()
             })
             .collect()
     };
 
-    let mut world = self::world(Some("strict"), true, "", &[("main.fol", main.as_str())]);
+    let mut world = world(Some("strict"), true, "", &[("main.fol", main.as_str())]);
     let all = promotions(&world);
     let checked = folio::promote::check_together(&mut world, &all.iter().collect::<Vec<_>>());
     assert!(checked.passed.iter().all(|p| *p));

@@ -470,6 +470,12 @@ fn a_code_action_promotes_an_override() {
     );
     assert_eq!(response.response_result.unwrap(), Value::Null);
     assert_eq!(client.applied.len(), 1);
+    // Without the place its action names, the command is refused.
+    let response = client.request(
+        "workspace/executeCommand",
+        json!({ "command": "folio.promote", "arguments": [] }),
+    );
+    assert!(response.response_result.is_err());
     let changes = &client.applied[0]["changes"].clone();
     assert_eq!(
         changes[&main_uri],
