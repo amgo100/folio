@@ -628,8 +628,9 @@ pub const MAX_EDITS: usize = 6;
 /// the op edits the manifest, a data file or an image rather than a source
 /// ([`Edits::decode`]). Below it the byte's low four bits are how many
 /// characters a source edit removes, and its high bits were ignored before
-/// the other kinds were added, so committed inputs whose fourth bytes stay
-/// below 16 keep their meaning.
+/// the other kinds were added, so inputs whose fourth bytes stay below 192
+/// (12 shifted left by four) keep their meaning; those from 192 up now
+/// make the other kinds of edit.
 const OTHER_KINDS: u8 = 12;
 
 /// An edit of [`differential`] to the text of a source or of a data file.
@@ -895,12 +896,19 @@ pub const MANIFEST_EDITS: &[ManifestEdit] = &[
         let line = lines[start..end]
             .iter_mut()
             .find(|line| line.trim_start().starts_with("targets"))?;
-        if line.contains(", \"live\"") {
-            *line = line.replace(", \"live\"", "");
+        let (key, value) = line.split_once('=')?;
+        let items = value.trim().strip_prefix('[')?.strip_suffix(']')?;
+        let mut targets: Vec<&str> = items
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .collect();
+        if targets.contains(&"\"live\"") {
+            targets.retain(|item| *item != "\"live\"");
         } else {
-            let at = line.rfind(']')?;
-            line.insert_str(at, ", \"live\"");
+            targets.push("\"live\"");
         }
+        *line = format!("{}= [{}]", key, targets.join(", "));
         Some(lines.join("\n") + "\n")
     }),
 ];
@@ -967,6 +975,26 @@ fn sections(text: &str, prefix: &str) -> Vec<(usize, usize)> {
         .collect()
 }
 
+/// The lines of a manifest that are neither blank nor comments, each after
+/// the header of its table (`[variants.exam] targets = ["pdf"]`), so that
+/// the same line in two tables tells them apart, and in order.
+fn table_lines(text: &str) -> Vec<String> {
+    let mut table = "";
+    let mut out = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            table = line;
+            out.push(line.to_string());
+        } else {
+            out.push(format!("{table} {line}"));
+        }
+    }
+    out
+}
+
 /// The text without a range of its lines.
 fn remove_lines(text: &str, range: Range<usize>) -> String {
     let lines: Vec<&str> = text
@@ -979,12 +1007,20 @@ fn remove_lines(text: &str, range: Range<usize>) -> String {
 }
 
 /// The paths of a project's files with one of `extensions`, in order, other
-/// than its lockfile and fonts.
+/// than its lockfile, its fonts and the images of [`SNIPPET_IMAGES`] that
+/// [`with_snippet_images`] gave it, which it does not use until an edit
+/// inserts them.
 fn files_with(project: &corpus::Project, extensions: &[&str]) -> Vec<String> {
+    let given = |path: &str| {
+        SNIPPET_IMAGES
+            .iter()
+            .any(|&(owner, image)| image == path && owner != project.name)
+    };
     project
         .files
         .keys()
         .filter(|path| !path.starts_with(corpus::FONT_DIR) && path.as_str() != corpus::LOCKFILE)
+        .filter(|path| !given(path))
         .filter(|path| {
             std::path::Path::new(path)
                 .extension()
@@ -1122,14 +1158,10 @@ impl Edits {
             12 | 13 => {
                 let (edit, make) = MANIFEST_EDITS[usize::from(snippet) % MANIFEST_EDITS.len()];
                 let text = make(&project.manifest, file)?;
-                let (old, new): (Vec<&str>, Vec<&str>) = (
-                    project
-                        .manifest
-                        .lines()
-                        .filter(|l| !l.trim().is_empty())
-                        .collect(),
-                    text.lines().filter(|l| !l.trim().is_empty()).collect(),
-                );
+                if text == project.manifest {
+                    return None;
+                }
+                let (old, new) = (table_lines(&project.manifest), table_lines(&text));
                 let lines: Vec<String> = old
                     .iter()
                     .filter(|line| !new.contains(line))
@@ -1140,7 +1172,7 @@ impl Edits {
                             .map(|line| format!("+{line}")),
                     )
                     .collect();
-                (!lines.is_empty()).then_some(Change::Manifest { edit, text, lines })
+                Some(Change::Manifest { edit, text, lines })
             }
             14 => {
                 let path = pick(files_with(project, DATA_EXTENSIONS))?;
@@ -1980,11 +2012,15 @@ mod tests {
 
     /// The changes `manifest-data-image-edits-in-strict` makes.
     const PINNED_STRICT: &[&str] = &[
-        r#"folio.toml lang: -lang = "en-GB" +lang = "pl""#,
+        r#"folio.toml lang: -[project] lang = "en-GB" +[project] lang = "pl""#,
         r#"data/readings.csv 77..77 "0.50,2.10\n""#,
         r#"assets/circuit.svg 1497..1497 "word ""#,
-        r#"folio.toml versions: +versions = ["A", "B"]"#,
-        r#"folio.toml group: -[numbering-groups.worksheet] -variants = ["exam", "markscheme"] -shared-counters = ["question", "part"]"#,
+        r#"folio.toml versions: +[project] versions = ["A", "B"]"#,
+        concat!(
+            r#"folio.toml group: -[numbering-groups.worksheet] "#,
+            r#"-[numbering-groups.worksheet] variants = ["exam", "markscheme"] "#,
+            r#"-[numbering-groups.worksheet] shared-counters = ["question", "part"]"#,
+        ),
         "assets/circuit.svg <- acceptance/assets/sledge.svg",
     ];
 
