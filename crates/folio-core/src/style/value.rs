@@ -967,9 +967,10 @@ pub(super) struct Values<'a> {
     /// stylesheets define, so an unknown token there is not reported
     /// (SPEC §5.1, #389); its other errors are.
     pub(super) applies: bool,
-    /// The component and the parsed default stylesheet whose values are
-    /// evaluated, which what is reported about them names (#386).
-    pub(super) sheet: Option<(folio_component::ComponentName, folio_syntax::Source)>,
+    /// The component's text whose values are evaluated: its default
+    /// stylesheet or one of its render templates, which what is reported
+    /// about them names (#386, #777).
+    pub(super) sheet: Option<crate::component::ComponentText>,
 }
 
 impl<'a> Values<'a> {
@@ -984,46 +985,40 @@ impl<'a> Values<'a> {
         }
     }
 
-    /// The same, for the values of a component's default stylesheet.
-    pub(super) fn in_sheet(
-        mut self,
-        sheet: Option<(folio_component::ComponentName, folio_syntax::Source)>,
-    ) -> Self {
+    /// The same, for the values of a component's default stylesheet or
+    /// one of its render templates.
+    pub(super) fn in_sheet(mut self, sheet: Option<crate::component::ComponentText>) -> Self {
         self.sheet = sheet;
         self
     }
 
     /// Reports a diagnostic, naming the component and the place in its
-    /// default stylesheet when it is about one (#386).
+    /// default stylesheet or template when it is about one (#386, #777).
     fn report_diagnostic(&self, diagnostic: diag::Diagnostic) {
         let diagnostic = match &self.sheet {
-            Some((component, source)) => {
-                crate::component::in_default_sheet(component, source, diagnostic)
-            }
+            Some(text) => text.locate(diagnostic),
             None => diagnostic,
         };
         diag::report(self.db, diagnostic);
     }
 
-    /// The component and the parsed default stylesheet at `file`: this
-    /// one's, or that of the component whose sheet the cascade gives the
-    /// path `folio-component-<namespace>.fsty`.
-    fn sheet_of(
-        &self,
-        file: &ProjectPath,
-    ) -> Option<(folio_component::ComponentName, folio_syntax::Source)> {
-        if *file == self.file {
-            return self.sheet.clone();
+    /// The default stylesheet at `file`: this one, or that of the component
+    /// whose sheet the cascade gives the path `folio-component-<namespace>.fsty`.
+    /// A template has the same path as its component's sheet, so a token
+    /// that a template uses is the sheet's, not the template's.
+    fn sheet_of(&self, file: &ProjectPath) -> Option<crate::component::ComponentText> {
+        if *file == self.file
+            && let Some(sheet) = self.sheet.as_ref().filter(|s| s.is_sheet())
+        {
+            return Some(sheet.clone());
         }
         let namespace = file
             .as_str()
             .strip_prefix("folio-component-")?
-            .strip_suffix(".fsty")?;
+            .strip_suffix(".fsty")
+            .and_then(Name::new)?;
         let host = crate::db::component_host(self.db, self.project).as_ref()?;
-        let (component, sheet) = host
-            .stylesheets()
-            .find(|(c, _)| c.manifest.namespace().as_str() == namespace)?;
-        Some((component.name().clone(), sheet.source.clone()?))
+        crate::component::ComponentText::sheet(host, &namespace)
     }
 
     /// The same, for a rule that applies to the build or not.

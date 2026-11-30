@@ -17,6 +17,7 @@ krilla-svg.workspace = true
 usvg.workspace = true
 hayro-svg.workspace = true
 kurbo = "0.13.1"
+gif.workspace = true
 
 [dev-dependencies]
 libm.workspace = true
