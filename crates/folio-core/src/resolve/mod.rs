@@ -720,6 +720,7 @@ struct Ids {
     lang: PropId,
     decimal_marker: PropId,
     title_stop: PropId,
+    display: PropId,
 }
 
 impl Ids {
@@ -732,6 +733,7 @@ impl Ids {
             lang: props.builtin("lang"),
             decimal_marker: props.builtin("decimal-marker"),
             title_stop: props.builtin("title-stop"),
+            display: props.builtin("display"),
         }
     }
 }
@@ -1549,7 +1551,7 @@ impl Walk<'_> {
     }
 
     fn label(&mut self, label: EcoString, target: Target, element: &Element, node: &StyledNode) {
-        let replaced = replaces(node, self.props);
+        let replaced = replaces(node, self.props, self.ids.display);
         self.out.labels.push(Labelled {
             label,
             target,
@@ -2170,21 +2172,19 @@ fn shows_nothing(content: &Content) -> bool {
 /// Whether the variant replaces the content of the element of a styled
 /// node, or of one of its parts, as Select does (SPEC §6.3): `hidden`,
 /// `answer-space` and a placeholder of a text. Its label's name then
-/// reaches no output (D-606-1).
-pub fn replaces(node: &StyledNode, props: &Properties) -> bool {
-    let display = props.builtin("display");
-    let own = |node: &StyledNode| match node.style.value(props, display) {
+/// reaches no output (D-606-1). `display` is the property's id.
+pub fn replaces(node: &StyledNode, props: &Properties, display: PropId) -> bool {
+    let own = match node.style.value(props, display) {
         Some(StyleValue::Keyword(mode)) => matches!(mode.as_str(), "hidden" | "answer-space"),
         Some(StyleValue::Call(name, args)) => {
             name.as_str() == "placeholder" && matches!(&args[..], [StyleValue::Str(_)])
         }
         _ => false,
     };
-    own(node)
-        || node
-            .children
-            .iter()
-            .any(|child| matches!(child.name, crate::style::NodeName::Part(_)) && own(child))
+    // Its parts, and theirs: a part is the element's however deep.
+    own || node.children.iter().any(|child| {
+        matches!(child.name, crate::style::NodeName::Part(_)) && replaces(child, props, display)
+    })
 }
 
 /// The text of a reference's supplement, as `Content::plain_text` gives it,

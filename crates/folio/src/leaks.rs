@@ -49,7 +49,7 @@ use folio_core::model::document;
 use folio_core::pipeline::selected_root;
 use folio_core::resolve::replaces;
 use folio_core::span_map::{source_ref, span, text_range};
-use folio_core::style::{NodeName, Properties, Styled, StyledNode};
+use folio_core::style::{NodeName, PropId, Properties, Styled, StyledNode};
 use folio_pdf::{Document, Extracted, Provenance, Tag};
 use folio_syntax::{DiagSpan, Source, Span, SubRange, SyntaxKind};
 
@@ -394,8 +394,13 @@ impl Hidden {
         if let Some(selected) = folio_core::pipeline::select(db, build).as_ref() {
             replaced(&selected.styled, &mut hidden.replaced);
         }
-        if !hidden.replaced.is_empty() {
-            labels(shown, &hidden.replaced, &mut hidden.replaced_labels);
+        // From the document tree, where a replaced formula still has the
+        // labels of its lines.
+        if !hidden.replaced.is_empty()
+            && let Some(doc) =
+                document(db, project, build.variant(db).clone(), version.clone()).as_ref()
+        {
+            labels(&doc.root, &hidden.replaced, &mut hidden.replaced_labels);
         }
         Some(hidden)
     }
@@ -594,15 +599,16 @@ impl Hidden {
 /// Notes the element instances of a selected styled tree whose content,
 /// or a part of it, the variant replaces ([`Hidden::replaced`]).
 fn replaced(styled: &Styled, out: &mut HashSet<Location>) {
-    fn walk(node: &StyledNode, props: &Properties, out: &mut HashSet<Location>) {
-        if matches!(node.name, NodeName::Element(_)) && replaces(node, props) {
+    fn walk(node: &StyledNode, props: &Properties, display: PropId, out: &mut HashSet<Location>) {
+        if matches!(node.name, NodeName::Element(_)) && replaces(node, props, display) {
             out.insert(node.location);
         }
         for child in &node.children {
-            walk(child, props, out);
+            walk(child, props, display, out);
         }
     }
-    walk(&styled.root, &styled.properties, out);
+    let props = &styled.properties;
+    walk(&styled.root, props, props.builtin("display"), out);
     out.remove(&Location::DETACHED);
 }
 

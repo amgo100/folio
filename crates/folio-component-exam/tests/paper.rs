@@ -262,6 +262,26 @@ fn marks_sum_counts_only_the_parts_a_variant_shows() {
         .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
         .collect();
     assert!(found.is_empty(), "{found:?}");
+
+    // What the variant leaves out under a condensed question is still left
+    // out: the exam-only part does not count in the mark scheme.
+    let text = "#question(marks: 4)[\n  #part(marks: 2)[A. #answer[Two.]]\n  #part(marks: 2)[B.]\n  \
+                #in-variant(\"exam\")[#part(marks: 1)[C.]]\n]\n";
+    let condensed = self::world(MANIFEST, styles, text);
+    let found: Vec<_> = diagnostics(&condensed, "markscheme")
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let found: Vec<String> = diagnostics(&condensed, "exam")
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        found,
+        ["the question has 4 marks, but its parts have 5 marks (field `marks`)"]
+    );
 }
 
 #[test]
