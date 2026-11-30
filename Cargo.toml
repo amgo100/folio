@@ -154,6 +154,19 @@ todo = "warn"
 unimplemented = "warn"
 undocumented_unsafe_blocks = "warn"
 
+# Every integration test is an executable that links the whole dependency
+# tree, so full debug info made each one 330-580 MB and a test build 53 GB.
+# Line tables for the workspace's own crates keep file and line in panic
+# backtraces; dependencies keep only their symbols. Together they bring a
+# test build to about 17 GB. The test profile inherits both. For a debugger
+# session with variables, build with `CARGO_PROFILE_DEV_DEBUG=true`, and add
+# `--config 'profile.dev.package."*".debug=true'` to step into dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 # The parser's exhaustive reparse tests run about ten times faster optimised.
 [profile.test.package.folio-syntax]
 opt-level = 2
