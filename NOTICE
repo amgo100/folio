@@ -52,7 +52,7 @@ it (Apache License 2.0, section 4(b)), for example:
 
 ================================================================================
 Patched crates: hayro-interpret, hayro-jpeg2000, hayro-syntax, kurbo, moxcms,
-usvg, svgtypes, resvg, tiny-skia, tiny-skia-path
+usvg, svgtypes, resvg, tiny-skia, tiny-skia-path, ttf-parser
 
 Folio builds modified copies of these crates.io releases in place of the
 releases (SPEC §2.4, D-300-1): their floating-point code calls the `libm`
@@ -86,6 +86,10 @@ describes them.
   Copyright (c) 2011 Google Inc. and (c) 2020 Yevhenii Reizner.
   BSD-3-Clause: third_party/tiny-skia/LICENSE (and
   third_party/tiny-skia-path/LICENSE)
+
+* ttf-parser 0.25.1: https://github.com/harfbuzz/ttf-parser
+  Copyright (c) 2018 Yevhenii Reizner.
+  Apache-2.0 OR MIT: third_party/ttf-parser/LICENSE-APACHE, LICENSE-MIT
 
 ================================================================================
 Bundled fonts

@@ -56,12 +56,13 @@ impl SvgFonts {
     /// The fonts of a project: `faces` are the faces it pins, each with a
     /// name that identifies it (such as its PostScript name and where its
     /// file is), in the order fallback tries them, and `family` is the first
-    /// family of the document's `font`. Colour fonts are left out (see
-    /// [`is_colour`]).
+    /// family of the document's `font`. Faces with bitmap or SVG colour
+    /// glyphs are left out (see [`is_bitmap_or_svg_colour`]); `COLR` faces
+    /// set text as the others do, their glyphs drawn in colour.
     pub fn new(faces: impl IntoIterator<Item = (EcoString, Font)>, family: Option<&str>) -> Self {
         let (names, faces) = faces
             .into_iter()
-            .filter(|(_, font)| !is_colour(font))
+            .filter(|(_, font)| !is_bitmap_or_svg_colour(font))
             .unzip();
         Self {
             faces,
@@ -551,17 +552,21 @@ fn ignorable(c: char) -> bool {
     )
 }
 
-/// Whether a face can draw glyphs in colour: it has a `COLR`, `CBDT`,
-/// `sbix` or `SVG ` table. Such faces are left out of SVG text: drawing a COLR v1 glyph
-/// turns it with the platform's trigonometry (`ttf-parser`), so its
-/// outlines could differ between platforms (SPEC §2.4).
-pub fn is_colour(font: &Font) -> bool {
+/// Whether a face draws colour glyphs as bitmaps or SVG drawings: it has
+/// a `CBDT`, `sbix` or `SVG ` table, or plain bitmaps (`EBDT`, `bdat`) and
+/// no outlines (`glyf`, `CFF `, `CFF2`). Such faces are left out of SVG text:
+/// Folio's copy of `usvg` draws no bitmap or SVG glyphs, whose bitmaps
+/// would escape the limits that figures' rasters are held to and whose
+/// drawings could name other files (SPEC §14.3), and these faces often
+/// have no outlines to draw instead. `COLR` faces, whose glyphs are
+/// outlines in colour, are kept.
+pub fn is_bitmap_or_svg_colour(font: &Font) -> bool {
     has_colour_table(font.data(), font.index()).unwrap_or(false)
 }
 
-/// Whether the face at `index` of a font file has a colour table, read
-/// from the file's table directory; `None` when the file is not readable
-/// as one.
+/// Whether the face at `index` of a font file has a bitmap or SVG colour
+/// table, read from the file's table directory; `None` when the file is
+/// not readable as one.
 fn has_colour_table(data: &[u8], index: u32) -> Option<bool> {
     let u32_at = |at: usize| -> Option<u32> {
         Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
@@ -579,13 +584,16 @@ fn has_colour_table(data: &[u8], index: u32) -> Option<bool> {
         0
     };
     let tables = usize::from(u16_at(start + 4)?);
-    Some((0..tables).any(|i| {
-        let at = start + 12 + 16 * i;
-        matches!(
-            data.get(at..at + 4),
-            Some(b"COLR" | b"CBDT" | b"sbix" | b"SVG ")
-        )
-    }))
+    let tags: Vec<&[u8]> = (0..tables)
+        .filter_map(|i| data.get(start + 12 + 16 * i..start + 16 + 16 * i))
+        .collect();
+    let has = |names: &[&[u8; 4]]| tags.iter().any(|tag| names.iter().any(|n| *tag == &n[..]));
+    // Colour bitmaps or drawings, or bitmaps (`EBDT`, `bdat`) with no
+    // outlines to draw instead.
+    Some(
+        has(&[b"CBDT", b"sbix", b"SVG "])
+            || (has(&[b"EBDT", b"bdat"]) && !has(&[b"glyf", b"CFF ", b"CFF2"])),
+    )
 }
 
 impl Debug for SvgFonts {
@@ -658,9 +666,26 @@ mod tests {
         );
         assert_eq!(
             has_colour_table(&directory(&[b"cmap", b"COLR"]), 0),
+            Some(false)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"cmap", b"CBDT"]), 0),
             Some(true)
         );
         assert_eq!(has_colour_table(&directory(&[b"SVG "]), 0), Some(true));
+        // Plain bitmaps are left out only without outlines to draw instead.
+        assert_eq!(
+            has_colour_table(&directory(&[b"EBDT", b"EBLC", b"cmap"]), 0),
+            Some(true)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"EBDT", b"EBLC", b"cmap", b"glyf"]), 0),
+            Some(false)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"bdat", b"cmap"]), 0),
+            Some(true)
+        );
         assert_eq!(has_colour_table(b"no", 0), None);
         // A collection names each face's directory.
         let face = directory(&[b"sbix"]);
@@ -677,7 +702,7 @@ mod tests {
             .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
             .map(|font| (font.info().postscript_name.clone(), font))
             .collect();
-        assert!(faces.iter().all(|(_, font)| !is_colour(font)));
+        assert!(faces.iter().all(|(_, font)| !is_bitmap_or_svg_colour(font)));
         let fonts = SvgFonts::new(faces.clone(), Some("Source Serif 4"));
         assert!(!fonts.is_empty());
         assert_eq!(fonts.db().len(), faces.len());

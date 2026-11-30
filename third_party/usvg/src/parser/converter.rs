@@ -59,6 +59,9 @@ pub struct Cache {
     cache_raster: HashMap<(ID, GlyphId), Option<BitmapImage>>,
     #[cfg(feature = "text")]
     cache_has_opsz: HashMap<ID, bool>,
+    // Folio: the nodes of the COLR glyphs drawn so far (`charge_colr_nodes`).
+    #[cfg(feature = "text")]
+    colr_nodes: usize,
 
     pub clip_paths: HashMap<String, Arc<ClipPath>>,
     pub masks: HashMap<String, Arc<Mask>>,
@@ -93,7 +96,33 @@ macro_rules! font_lookup {
     };
 }
 
+// Folio: the most nodes the COLR glyphs of one drawing may add, so that a
+// long text in a colour font cannot use up a build's memory (Folio's SPEC
+// §14.3, #531).
+#[cfg(feature = "text")]
+const MAX_COLR_NODES: usize = 200_000;
+
 impl Cache {
+    // Folio: whether the drawing's COLR glyphs have not yet reached
+    // `MAX_COLR_NODES`, so that no glyph is painted once they have.
+    #[cfg(feature = "text")]
+    pub(crate) fn colr_nodes_left(&self) -> bool {
+        self.colr_nodes < MAX_COLR_NODES
+    }
+
+    // Folio: counts a COLR glyph's nodes against `MAX_COLR_NODES`; false,
+    // counting nothing, when they would pass it.
+    #[cfg(feature = "text")]
+    pub(crate) fn charge_colr_nodes(&mut self, nodes: usize) -> bool {
+        match self.colr_nodes.checked_add(nodes) {
+            Some(total) if total <= MAX_COLR_NODES => {
+                self.colr_nodes = total;
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn new(#[cfg(feature = "text")] fontdb: Arc<Database>) -> Self {
         Self {
             #[cfg(feature = "text")]
@@ -109,6 +138,8 @@ impl Cache {
             cache_raster: HashMap::new(),
             #[cfg(feature = "text")]
             cache_has_opsz: HashMap::new(),
+            #[cfg(feature = "text")]
+            colr_nodes: 0,
 
             clip_paths: HashMap::new(),
             masks: HashMap::new(),
@@ -395,6 +426,11 @@ pub(crate) fn convert_doc(svg_doc: &svgtree::Document, opt: &Options) -> Result<
         #[cfg(feature = "text")]
         opt.fontdb.clone(),
     );
+    // Folio: no COLR glyphs at all when the options say so.
+    #[cfg(feature = "text")]
+    if opt.folio_no_colr {
+        cache.colr_nodes = MAX_COLR_NODES;
+    }
 
     for node in svg_doc.descendants() {
         if let Some(tag) = node.tag_name() {
