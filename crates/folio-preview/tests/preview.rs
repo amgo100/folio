@@ -716,6 +716,52 @@ fn outputs_are_written_once_the_project_is_quiet() {
 }
 
 #[test]
+fn outputs_are_handed_over_again_while_writing_fails() {
+    // A hook whose write failed asks for the outputs again (#601): they
+    // are handed over after a quiet period that doubles each time, for the
+    // same revision, until it stops asking.
+    let dir = project("exam");
+    let handed: Arc<Mutex<Vec<(u64, Instant)>>> = Arc::default();
+    let sink = handed.clone();
+    let idle = Duration::from_millis(200);
+    let (_preview, events) = start(dir.path(), |o| {
+        o.watch(false)
+            .idle(idle)
+            .on_outputs(move |outputs: &Outputs| {
+                let mut handed = sink.lock().unwrap();
+                handed.push((outputs.revision, Instant::now()));
+                if handed.len() < 3 {
+                    outputs.retry();
+                }
+            })
+    });
+    let first = updated(&events, |u| u.pages > 0);
+    let mut written = 0;
+    let deadline = Instant::now() + TIMEOUT;
+    while written < 3 {
+        match events.recv_deadline(deadline) {
+            Ok(Event::Written { revision }) => {
+                assert_eq!(revision, first.revision);
+                written += 1;
+            }
+            Ok(_) => {}
+            Err(_) => panic!("handed over {written} time(s), not 3"),
+        }
+    }
+    // No fourth time once the hook stops asking.
+    let quiet = Instant::now() + idle * 5;
+    while let Ok(event) = events.recv_deadline(quiet) {
+        assert!(!matches!(event, Event::Written { .. }), "{event:?}");
+    }
+    let handed = handed.lock().unwrap();
+    assert_eq!(handed.len(), 3);
+    assert!(handed.iter().all(|(r, _)| *r == first.revision));
+    // Each after a further quiet period, which doubles.
+    assert!(handed[1].1 - handed[0].1 >= idle, "{handed:?}");
+    assert!(handed[2].1 - handed[1].1 >= idle * 2, "{handed:?}");
+}
+
+#[test]
 fn nothing_is_written_while_the_manifest_has_errors() {
     let dir = project("exam");
     let written: Arc<Mutex<Vec<u64>>> = Arc::default();
@@ -1866,4 +1912,61 @@ fn the_viewer_fetches_figures_again() {
             "Source Sans 3",
         ],
     );
+}
+
+#[test]
+fn the_preview_leaves_out_the_layout_details_plain_check_leaves_out() {
+    // SPEC §7.9, §12.2: the preview shows the diagnostics of plain `folio
+    // check`, without underfull lines, in the previewed version and in the
+    // variant's other versions, whose diagnostics are merged with them.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\nversions = [\"A\", \"B\"]\n";
+    let style = "page { page-size: A6; }\n\
+                 doc { font: \"Source Serif 4\"; justify: true; }\n\
+                 paragraph { hyphenate: false; }\n";
+    let text = "Incomprehensibilities notwithstanding, characteristically \
+                unconventional internationalisation considerations overwhelmingly \
+                predominate.\n\n#if version == \"B\" [#nope]\n";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("folio.toml"), manifest).unwrap();
+    std::fs::create_dir(dir.path().join("styles")).unwrap();
+    std::fs::write(dir.path().join("styles/main.fsty"), style).unwrap();
+    std::fs::write(dir.path().join("main.fol"), text).unwrap();
+
+    // The check reports underfull lines in both versions.
+    let mut world = folio::World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", style).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let underfull = |diagnostics: &[folio::Diagnostic]| {
+        diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some("underfull-line"))
+    };
+    for version in ["A", "B"] {
+        let version = folio::Name::new(version).unwrap();
+        let checked =
+            folio::check_versioned(&world, folio::Target::Pdf, None, Some(&version)).unwrap();
+        assert!(underfull(&checked.diagnostics), "{:?}", checked.diagnostics);
+    }
+
+    // The preview of A shows B's error but neither version's underfull
+    // lines.
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let first = updated(&events, |u| u.pages > 0);
+    assert!(
+        first.diagnostics.iter().any(|d| d.is_error()),
+        "{:?}",
+        first.diagnostics
+    );
+    assert!(!underfull(&first.diagnostics), "{:?}", first.diagnostics);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    let codes: Vec<&str> = received.update["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["code"].as_str())
+        .collect();
+    assert!(!codes.contains(&"underfull-line"), "{codes:?}");
+    preview.stop();
 }

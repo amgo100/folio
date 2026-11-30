@@ -794,7 +794,7 @@ fn a_build_that_is_not_laid_out_checks_fonts_but_not_shaping_settings() {
     world
         .set_source(
             "styles/main.fsty",
-            "doc { font: \"Source Serif 4\"; lang: \"xx\"; hyphenate: true; }\n",
+            "doc { font: \"Source Serif 4\"; lang: \"yo\"; hyphenate: true; }\n",
         )
         .unwrap();
     world.set_source("main.fol", "Code `漢` here.\n").unwrap();
@@ -812,7 +812,7 @@ fn a_build_that_is_not_laid_out_checks_fonts_but_not_shaping_settings() {
             (Severity::Error, missing.into()),
             (
                 Severity::Warning,
-                "there are no hyphenation patterns for the language `xx`".into()
+                "there are no hyphenation patterns for the language `yo`".into()
             ),
         ]
     );

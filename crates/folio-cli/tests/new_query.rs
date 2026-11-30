@@ -292,3 +292,30 @@ fn an_unknown_name_shows_why_the_project_has_none() {
     assert_eq!(found["diagnostics"][0]["severity"], "error");
     assert_eq!(found["builds"], serde_json::json!([]));
 }
+
+#[test]
+fn query_writes_values_in_source_form() {
+    // `docs/query-json.md`: a value JSON has no type for is a string of its
+    // source form, so whole numbers keep no decimal point (#601).
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("main.fol"),
+        "#grid(column-tracks: (2fr, 1fr, 1.5fr), width: 60%)[\n  A\n\n  B\n]\n",
+    )
+    .unwrap();
+    let output = folio(dir.path(), &["query", "grid"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let found = document(&output);
+    let fields = &found["builds"][0]["elements"][0]["fields"];
+    assert_eq!(fields["width"], "60%", "{fields:#}");
+    assert_eq!(
+        fields["column-tracks"],
+        serde_json::json!(["2fr", "1fr", "1.5fr"]),
+        "{fields:#}"
+    );
+}

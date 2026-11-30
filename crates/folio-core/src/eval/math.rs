@@ -83,6 +83,11 @@ impl Vm<'_> {
             match expr {
                 ast::Expr::Space(_) => continue,
                 ast::Expr::Linebreak(linebreak) => {
+                    if nodes.is_empty()
+                        && let Some(label) = &label
+                    {
+                        return Err(label_alone(label.span).into());
+                    }
                     let row = self.row_of(std::mem::take(&mut nodes), linebreak.span())?;
                     lines.push(Line {
                         row,
@@ -115,6 +120,11 @@ impl Vm<'_> {
             let before = nodes.len();
             self.math_expr(expr, Level::Line, &mut nodes)?;
             fold_pre_scripts(&mut nodes, before);
+        }
+        if nodes.is_empty()
+            && let Some(label) = &label
+        {
+            return Err(label_alone(label.span).into());
         }
         if !nodes.is_empty() || label.is_some() {
             let row = self.row_of(nodes, span)?;
@@ -185,6 +195,11 @@ impl Vm<'_> {
         block: bool,
         span: Span,
     ) -> EvalResult<Content> {
+        // Only the lines of a display are numbered and referred to
+        // (D-700-1).
+        if !block && let Some(label) = formula.labels().next() {
+            return Err(inline_formula_label(label.span).into());
+        }
         let content = self.builtin("math", [("block", Value::Bool(block))], span)?;
         let Some(element) = content.as_element() else {
             return Ok(content);
@@ -738,6 +753,26 @@ impl Vm<'_> {
                     (false, false) => math::CancelStroke::Up,
                 };
                 math::Node::Cancel(Arc::new(math::Cancel { body, stroke, span }))
+            }
+            MathFunc::Mid => {
+                let [body] = self.math_args::<1>(name, &exprs, span, "a delimiter")?;
+                match body.nodes() {
+                    [math::Node::Symbol(atom)]
+                        if atom.text.chars().count() == 1
+                            && atom.text.chars().all(math::is_delimiter) =>
+                    {
+                        math::Node::Middle(Atom {
+                            text: atom.text.clone(),
+                            class: MathClass::Fence,
+                            span,
+                        })
+                    }
+                    _ => {
+                        return Err(arguments(span, "`mid` takes one delimiter")
+                            .with_hint("as in `{x mid(|) x > 0}`")
+                            .into());
+                    }
+                }
             }
             MathFunc::Limits => {
                 let [body] = self.math_args::<1>(name, &exprs, span, "a body")?;
@@ -1871,9 +1906,21 @@ fn arguments(span: Span, message: impl Into<EcoString>) -> EvalError {
     EvalError::new(span, message).with_code("math-arguments")
 }
 
+/// The error of a label on an inline formula, inside it or after it in
+/// markup: only the lines of a display are numbered and referred to
+/// (SPEC §8.1, D-700-1).
+pub(super) fn inline_formula_label(span: Span) -> EvalError {
+    misplaced(span, "a label on an inline formula labels nothing")
+        .with_hint(
+            "to number the formula and refer to it, make it a display: `$ a <x> $`, or `$:tex a \\label{x} $` with a space before the closing `$`",
+        )
+        .with_hint("or label an element around it, such as a figure or a paragraph")
+}
+
 /// An error of something placed where an equation cannot hold it: an
 /// alignment point, a line break or a label off the top level of a line,
-/// or a value that is not math.
+/// a label on an inline formula or on a line of nothing else, or a value
+/// that is not math.
 fn misplaced(span: Span, message: impl Into<EcoString>) -> EvalError {
     EvalError::new(span, message).with_code("math-misplaced")
 }
@@ -1913,6 +1960,17 @@ fn unknown_symbol(name: &str, span: Span) -> EvalError {
     } else {
         error
     }
+}
+
+/// The error of a label on a line that holds nothing else, which names
+/// nothing: `$<x>$` was more likely meant as comparisons or brackets.
+fn label_alone(span: Span) -> EvalError {
+    misplaced(
+        span,
+        "a label names the line it ends, and this line holds nothing else",
+    )
+    .with_hint("for less-than and greater-than, write spaces: `< x >`")
+    .with_hint("for angle brackets, write `angle.l x angle.r`")
 }
 
 /// The error of a label that does not end a line.

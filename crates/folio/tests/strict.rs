@@ -751,3 +751,26 @@ fn diagnostics_at_one_override_share_its_fix() {
     assert_eq!(diagnostics[0].fixes, diagnostics[1].fixes);
     assert!(!diagnostics[0].fixes.is_empty());
 }
+
+/// A dictionary literal spread into a call gives its pairs as the call
+/// writes named arguments, so strict mode sees an override in it (#591).
+/// A spread of a variable is not seen, as a variable holding an element is
+/// not.
+#[test]
+fn overrides_passed_by_spreading() {
+    let main = "#let ov = (space-before: 1pt)\n\
+                #figure(..(override: ov))[x][A]\n\
+                #figure(..(alt: \"a\", ..(placement: \"top\")))[y][B]\n\
+                #let args = (override: ov)\n\
+                #figure(..args)[z][C]\n";
+    let world = world(Some("strict"), true, "", &[("main.fol", main)]);
+    let found: Vec<String> = coded(&world).into_iter().map(|(_, _, m)| m).collect();
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].starts_with("`override` of `figure`"), "{found:?}");
+    assert!(
+        found[1].starts_with("the layout hint `placement` of `figure`"),
+        "{found:?}"
+    );
+    let world = self::world(None, true, "", &[("main.fol", main)]);
+    assert_eq!(coded(&world), []);
+}

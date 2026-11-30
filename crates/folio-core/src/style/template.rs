@@ -605,7 +605,17 @@ impl Compile<'_> {
                 let stroke = match positional[..] {
                     [] => None,
                     [expr] => match self.value(expr) {
-                        Some(value) => Some(value),
+                        Some(value) => {
+                            if let Err(message) = super::value::check_rule(&value) {
+                                self.error(
+                                    expr.span(),
+                                    eco_format!("wrong value for `rule`: {message}"),
+                                    None,
+                                );
+                                return false;
+                            }
+                            Some(value)
+                        }
                         None => return false,
                     },
                     _ => {
@@ -624,6 +634,14 @@ impl Compile<'_> {
                 let Some(value) = self.value(expr) else {
                     return false;
                 };
+                if let Err(message) = super::value::check_space(&value) {
+                    self.error(
+                        expr.span(),
+                        eco_format!("wrong value for `space`: {message}"),
+                        None,
+                    );
+                    return false;
+                }
                 Item::Space(value, span)
             }
             "image" => {
@@ -636,7 +654,17 @@ impl Compile<'_> {
                 };
                 let width = match named_value("width") {
                     Some(expr) => Some(match self.value(expr) {
-                        Some(value) => value,
+                        Some(value) => {
+                            if let Err(message) = super::value::check_width(&value) {
+                                self.error(
+                                    expr.span(),
+                                    eco_format!("wrong value for `width`: {message}"),
+                                    None,
+                                );
+                                return false;
+                            }
+                            value
+                        }
                         None => return false,
                     }),
                     None => None,

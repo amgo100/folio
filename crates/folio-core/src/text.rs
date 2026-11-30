@@ -772,9 +772,23 @@ struct Quote {
 struct Piece {
     range: Range<usize>,
     style: ComputedStyle,
-    object: bool,
+    kind: PieceKind,
     /// Where to report a problem with the piece's style.
     span: Span,
+}
+
+/// What a piece holds.
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum PieceKind {
+    /// Text.
+    Text,
+    /// The object character of an element or image.
+    Object,
+    /// The object characters of the chunks of an inline formula, as an
+    /// index into [`Text::maths`]: they are one piece and one object
+    /// segment, which runs left to right as a unit in right-to-left text
+    /// ([`SegmentKind::Object`], #287).
+    Formula(usize),
 }
 
 impl Collector<'_> {
@@ -2049,6 +2063,8 @@ impl Collector<'_> {
         span: Span,
         location: Location,
     ) {
+        // An edit stops the walk between paragraphs (SPEC §2.3, #261).
+        self.db.unwind_if_revision_cancelled();
         // A paragraph that ends at a footnote left out after a space ends
         // without the space.
         if std::mem::take(&mut self.left_out_note) {
@@ -2064,7 +2080,7 @@ impl Collector<'_> {
         for piece in &builder.pieces {
             let settings = self.settings(&piece.style, piece.span);
             let lang = Some(settings.lang.clone());
-            if piece.object {
+            if piece.kind != PieceKind::Text {
                 segments.push(Segment {
                     range: piece.range.clone(),
                     kind: SegmentKind::Object,
@@ -2255,7 +2271,7 @@ impl Builder {
             });
         }
         let report = if implied { Span::detached() } else { span };
-        self.extend(start..end, style, false, report);
+        self.extend(start..end, style, PieceKind::Text, report);
     }
 
     /// Appends the text of a `raw` element, `text`, with its line breaks as
@@ -2325,13 +2341,17 @@ impl Builder {
             math,
             image,
         });
-        self.extend(start..self.text.len(), style, true, element.span);
+        let kind = math.map_or(PieceKind::Object, |m| PieceKind::Formula(m.formula));
+        self.extend(start..self.text.len(), style, kind, element.span);
     }
 
-    fn extend(&mut self, range: Range<usize>, style: &ComputedStyle, object: bool, span: Span) {
+    /// Appends a range of text or an object character to the pieces: the
+    /// last piece grows when it is text and this is text of the same
+    /// style, or both are chunks of one formula.
+    fn extend(&mut self, range: Range<usize>, style: &ComputedStyle, kind: PieceKind, span: Span) {
         if let Some(last) = self.pieces.last_mut()
-            && !object
-            && !last.object
+            && kind != PieceKind::Object
+            && last.kind == kind
             && last.range.end == range.start
             && (last.style.ptr_eq(style) || last.style == *style)
         {
@@ -2344,7 +2364,7 @@ impl Builder {
         self.pieces.push(Piece {
             range,
             style: style.clone(),
-            object,
+            kind,
             span,
         });
     }

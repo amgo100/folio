@@ -241,3 +241,63 @@ fn the_place_has_the_column_of_the_message() {
         assert!(!rendered.contains('\u{FEFF}'), "{rendered}");
     }
 }
+
+/// A source read as data, saved with two marks (#673): the loader leaves
+/// out the first, the source's text keeps the second, and the reader leaves
+/// that one out too. The place in the file still points at what the
+/// message names, not one character early, and the message's column is
+/// the place's.
+#[test]
+fn a_source_read_as_data_with_a_second_mark() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("folio.toml"), MANIFEST).unwrap();
+    std::fs::write(dir.path().join("main.fol"), "#json(\"q.fol\")\n").unwrap();
+    let marks = [BOM, BOM].concat();
+    std::fs::write(
+        dir.path().join("q.fol"),
+        [marks.as_slice(), b"{\"a\": 1]"].concat(),
+    )
+    .unwrap();
+    let mut loader = folio::loader::Loader::new(dir.path()).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    loader.load(&mut world, &mut Vec::new()).unwrap();
+    let errors = errors(&world);
+    assert_eq!(errors.len(), 1, "{}", diag::render(&world, &errors, false));
+    let json = &errors[0];
+    // The message counts the second mark as the place does.
+    assert!(
+        json.message.ends_with("(line 1, column 9)"),
+        "{}",
+        json.message
+    );
+    let in_file = diag::resolve_in_file(&world, json);
+    let place = &in_file.related[0].location;
+    // `]` is 7 bytes into the text after both marks: byte 13 of the file.
+    assert_eq!(place.bytes.start, 6 + 7, "{}", json.message);
+    // The editor shows the second mark as a character of the first line.
+    assert_eq!((place.start.line, place.start.column), (1, 9));
+    let rendered = diag::render(&world, std::slice::from_ref(json), false);
+    assert!(rendered.contains("q.fol:1:9"), "{rendered}");
+}
+
+/// A source whose text keeps its only mark, as one a world was given as
+/// text has: the reader leaves the mark out, and the place and the message
+/// count it as the text does (#673).
+#[test]
+fn a_source_read_as_data_that_keeps_its_mark() {
+    let mut world = World::builder().build(MANIFEST, None).unwrap();
+    world.set_source("main.fol", "#json(\"q.fol\")\n").unwrap();
+    world.set_source("q.fol", "\u{FEFF}{\"a\": 1]").unwrap();
+    let errors = errors(&world);
+    assert_eq!(errors.len(), 1, "{}", diag::render(&world, &errors, false));
+    let error = &errors[0];
+    assert!(
+        error.message.ends_with("(line 1, column 9)"),
+        "{}",
+        error.message
+    );
+    let resolved = diag::resolve(&world, error);
+    let place = &resolved.related[0].location;
+    assert_eq!(place.bytes.start, 3 + 7, "{}", error.message);
+    assert_eq!((place.start.line, place.start.column), (1, 9));
+}
