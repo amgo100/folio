@@ -617,6 +617,51 @@ pub(super) fn break_page<'a>(
     }
 }
 
+/// Whether a page that starts with a line of a paragraph holds the notes
+/// carried over to it alone (SPEC §7.8): set first and whole, they do not
+/// fit on it, or they leave room for fewer of the paragraph's lines than
+/// it must start with, its `orphans` at its first line, else one. The body
+/// then starts on the next page, so that a note longer than a page does
+/// not let it advance a line per page (#357). `Some` with how many leaves
+/// it read, for the page cache; `None` for a page broken as any other, as
+/// one that starts with a block or continues a grid is.
+fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usize> {
+    if run.page.queue.is_empty() || run.fixed > 0 {
+        return None;
+    }
+    let (paragraph, line) = run.leaves[0].line.clone()?;
+    let take = if line < paragraph.orphans {
+        paragraph.orphans - line
+    } else {
+        1
+    }
+    .min(paragraph.layout.lines.len() - line)
+    .max(1);
+    let top = run.leaves[0].before.walk(Walk::Top, |_, _| {});
+    let carried = notes.place(height - top, false);
+    if carried.split {
+        return Some(1);
+    }
+    // The lines the page must start with, as the page builder measures
+    // them: with the boundary after the last and what they reserve.
+    let mut y = top;
+    let mut reserved = Abs::zero();
+    let mut read = 0;
+    for k in 0..take {
+        if run.get(k).is_none() {
+            break;
+        }
+        if k > 0 {
+            y += run.boundary(k).gap();
+        }
+        y += run.leaves[k].height();
+        reserved += run.reserve(k);
+        read = k + 1;
+    }
+    let bottom = y + run.boundary(read).walk(Walk::Bottom, |_, _| {});
+    (bottom + carried.height > height - reserved).then_some(read)
+}
+
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
@@ -624,7 +669,12 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let mut notes = NoteSet::new(page);
     let first = page.state == State::START && page.queue.is_empty();
     let height = page.region.height;
-    let found = if run.get(0).is_some() {
+    let only = if run.get(0).is_some() {
+        notes_only(&mut run, &notes, height)
+    } else {
+        Some(0)
+    };
+    let found = if only.is_none() {
         let found = break_page(&mut run, &mut notes, height, first);
         // The notes anchored after the break are the next page's; without
         // them, the set is what the break's placement was made for, as the
@@ -632,8 +682,8 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         notes.keep_before(found.end);
         found
     } else {
-        // Only notes carried over are left: the page holds what fits of
-        // them.
+        // Only notes carried over are left, or they leave room for too few
+        // of the body's lines: the page holds what fits of them.
         let placed = notes.place(height, true);
         let placed = if placed.leaves.iter().any(|&m| m > 0) {
             placed
@@ -642,7 +692,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         };
         Break {
             end: 0,
-            read: 0,
+            read: only.unwrap_or(0),
             forced: true,
             overflow: Abs::zero(),
             notes: placed,
