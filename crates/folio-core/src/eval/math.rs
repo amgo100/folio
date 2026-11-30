@@ -212,23 +212,26 @@ impl Vm<'_> {
         // the formula (D-660-1).
         let mut numbers = Content::new();
         for script in formula.scripts() {
-            let Ok(number) = Number::parse(&script.value) else {
-                continue;
+            // Select pairs the numbers with their elements by index, so
+            // each has one; a literal is always a number's.
+            let text = match Number::parse(&script.value) {
+                Ok(number) => crate::locale::number_text(&number, &folio_math::NumberFormat::POINT),
+                Err(_) => script.value.clone(),
             };
-            let text = crate::locale::number_text(&number, &folio_math::NumberFormat::POINT);
             self.alloc((script.value.len() + text.len()) as u64, script.span)?;
             let body = Content::node(Node::Text {
                 text,
                 span: script.span,
             });
-            numbers.extend(self.builtin(
+            let element = self.builtin(
                 super::content::SCRIPT_NUMBER,
                 [
                     ("value", Value::Str(script.value.clone())),
                     ("body", Value::Content(body)),
                 ],
                 script.span,
-            )?);
+            )?;
+            numbers.extend(element);
         }
         let content = if numbers.is_empty() {
             self.builtin("math", [("block", Value::Bool(block))], span)?

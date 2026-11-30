@@ -226,12 +226,18 @@ impl Row {
         let size = nodes.iter().fold(nodes.len() as u64, |size, node| {
             size.saturating_add(node.size())
         });
-        let has_vector = nodes.iter().any(|node| {
-            matches!(node, Node::Vector(_)) || node.rows().into_iter().any(Row::has_vector)
-        });
-        let has_script = nodes.iter().any(|node| {
-            matches!(node, Node::Script(_)) || node.rows().into_iter().any(Row::has_script)
-        });
+        let (mut has_vector, mut has_script) = (false, false);
+        for node in nodes.iter() {
+            has_vector |= matches!(node, Node::Vector(_));
+            has_script |= matches!(node, Node::Script(_));
+            if has_vector && has_script {
+                break;
+            }
+            for row in node.rows() {
+                has_vector |= row.has_vector;
+                has_script |= row.has_script;
+            }
+        }
         let mut hasher = DefaultHasher::new();
         nodes.hash(&mut hasher);
         Self {
@@ -885,11 +891,20 @@ impl Node {
     /// How deeply the node nests: as deeply as its deepest row, or `0` for
     /// a node without rows.
     pub fn depth(&self) -> u32 {
+        // A number a script placed is set as if its nodes stood in its
+        // place, so it nests no deeper than they do.
+        if let Self::Script(script) = self {
+            return script.body.depth().saturating_sub(1);
+        }
         self.rows().into_iter().map(Row::depth).max().unwrap_or(0)
     }
 
-    /// The number of nodes in the node's rows (saturating).
+    /// The number of nodes in the node's rows (saturating). A number a
+    /// script placed counts its nodes, as if they stood in its place.
     fn size(&self) -> u64 {
+        if let Self::Script(script) = self {
+            return script.body.size().saturating_sub(1);
+        }
         self.rows()
             .into_iter()
             .fold(0u64, |size, row| size.saturating_add(row.size()))

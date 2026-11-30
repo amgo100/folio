@@ -691,6 +691,13 @@ fn a_script_number_in_a_formula_is_selected_as_in_text() {
             .collect()
     };
     assert!(errors(&placed, "exam").is_empty());
+    // The leak check finds no hidden content in either build: the shown
+    // numbers are shown, and the hidden value reaches no output.
+    for variant in ["exam", "markscheme"] {
+        let found = folio::check_leaks(&placed, Target::Pdf, Some(&name(variant)), None).unwrap();
+        let found: Vec<String> = found.iter().map(|d| d.message.to_string()).collect();
+        assert!(found.is_empty(), "{variant}: {found:?}");
+    }
 
     // Left out: the formula keeps the rest. A negative number, a number
     // with a power of ten and one spliced in with a formula are numbers
@@ -701,6 +708,10 @@ fn a_script_number_in_a_formula_is_selected_as_in_text() {
         "#let f = $#(-3) x$\n$#f + #(6.02e23) = #f$\n",
     );
     assert_eq!(formulas(&hidden, "exam"), ["[x, vary(+), rel(=), x]"]);
+    for variant in ["exam", "markscheme"] {
+        let found = folio::check_leaks(&hidden, Target::Pdf, Some(&name(variant)), None).unwrap();
+        assert!(found.is_empty(), "{variant}: {found:?}");
+    }
     assert_eq!(
         formulas(&hidden, "markscheme"),
         [

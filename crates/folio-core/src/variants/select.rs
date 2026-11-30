@@ -467,9 +467,10 @@ impl Select<'_> {
         // A formula's numbers that scripts placed are set as their
         // `script-number` elements show (D-660-1).
         if let Some(formula) = script_numbers(element, fields.as_ref()) {
-            let fields = fields.get_or_insert_with(|| element.fields.clone());
-            fields.insert("tree".into(), Value::Math(formula));
-            fields.remove(NUMBERS);
+            set_numbers(
+                fields.get_or_insert_with(|| element.fields.clone()),
+                formula,
+            );
             edits.parts.insert(NUMBERS.into(), None);
         }
         let Some(fields) = fields else {
@@ -686,6 +687,13 @@ impl Select<'_> {
                     .insert(key.clone(), Value::Content(tidy(nodes)));
             }
         }
+        // A formula's numbers that scripts placed are set as shown.
+        if let Some(formula) = script_numbers(element, fields.as_ref()) {
+            set_numbers(
+                fields.get_or_insert_with(|| element.fields.clone()),
+                formula,
+            );
+        }
         Some(match fields {
             None => (Node::Element(element.clone()), false),
             Some(fields) => (
@@ -880,14 +888,30 @@ fn placeholder(element: &Element, text: EcoString) -> Element {
 /// each number a script placed in its formula (SPEC §4.4, D-660-1).
 const NUMBERS: &str = "numbers";
 
+/// Gives a `math` element's fields the formula with its numbers set
+/// ([`script_numbers`]). The `script-number` elements shown stay, in an
+/// array rather than as content: no later stage sets them apart from the
+/// formula, which a field of content would ask of the text stage (a
+/// display is a formula only while it holds no content), and the leak
+/// check still finds them shown where the formula shows their numbers.
+fn set_numbers(fields: &mut crate::eval::Dict, formula: folio_math::Formula) {
+    fields.insert("tree".into(), Value::Math(formula));
+    if let Some(Value::Content(numbers)) = fields.get(NUMBERS).cloned() {
+        let numbers = Value::Array([Value::Content(numbers)].into_iter().collect());
+        fields.insert(NUMBERS.into(), numbers);
+    }
+}
+
 /// The formula of a `math` element with the numbers scripts placed in it
 /// set as their `script-number` elements show in the variant: as the
 /// number where shown, as a placeholder's text where one replaces it, and
 /// not at all where it is left out, so that the value reaches no output,
 /// reading or later stage (SPEC §4.4, D-660-1). `fields` are the element's
-/// fields as Select changed them, if it did. Every such number is set
-/// here, so no later stage meets one. `None` for an element that is no
-/// formula, or one without such numbers.
+/// fields as Select changed them, if it did: a `numbers` field left out
+/// as a whole, by a template that does not place it or by `show-only`,
+/// leaves the numbers shown, as the formula is. Every such number is set
+/// here, so no later stage meets one. `None` for an element that is no formula, or one without
+/// such numbers.
 fn script_numbers(
     element: &Element,
     fields: Option<&crate::eval::Dict>,
@@ -915,8 +939,8 @@ fn script_numbers(
         }
     };
     let written = elements(element.field(NUMBERS));
-    let shown: HashMap<Location, Element> = match fields {
-        Some(fields) => elements(fields.get(NUMBERS)),
+    let shown: HashMap<Location, Element> = match fields.and_then(|f| f.get(NUMBERS)) {
+        Some(numbers) => elements(Some(numbers)),
         None => written.clone(),
     }
     .into_iter()
@@ -935,10 +959,12 @@ fn script_numbers(
                     Some(Value::Content(body)) => body.plain_text(),
                     _ => EcoString::new(),
                 };
+                // The text is the placeholder's, not the number's source,
+                // as a placeholder's text is elsewhere.
                 vec![folio_math::Node::Text(folio_math::Atom {
                     text,
                     class: folio_math::MathClass::Normal,
-                    span: script.span,
+                    span: Span::detached(),
                 })]
             }
             Some(_) => flat(),
