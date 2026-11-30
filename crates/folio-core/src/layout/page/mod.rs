@@ -1028,7 +1028,7 @@ fn build_pages(
             caches,
             region: page_master.body.size,
             state: state.clone(),
-            queue: &queue,
+            queue,
             width,
             body,
             reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
