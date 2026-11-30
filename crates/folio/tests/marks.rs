@@ -311,3 +311,32 @@ fn a_furniture_clash_is_reported() {
     assert_eq!(clashes.len(), 1, "{diagnostics:?}");
     assert!(clashes[0].message.contains("`topics`") && clashes[0].message.contains("`rival`"));
 }
+
+/// The exam's furniture follows the manifest's language where no
+/// stylesheet sets `lang`, and names a question by its number, whatever
+/// its numbering pattern.
+#[test]
+fn exam_furniture_in_polish() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"pl\"\nstyles = [\"main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{PAGE}question {{ numbering: \"1.\"; }}\n\
+                 page footer {{ content: continuation-note() \" \" turn-over(); }}\n"
+            ),
+        )
+        .unwrap();
+    let body = "Tekst zadania, które jest długie. ".repeat(200);
+    world
+        .set_source("main.fol", &format!("#question[{body}]\n"))
+        .unwrap();
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 2);
+    assert_eq!(
+        furniture(&pages.pages[0]),
+        "Ciąg dalszy zadania 1 na następnej stronie Proszę odwrócić kartkę"
+    );
+}

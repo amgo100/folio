@@ -1745,7 +1745,10 @@ impl Builder<'_> {
         let paragraph = first_paragraph(block)?;
         let text = self.text.paragraphs.get(paragraph)?.shaped.text();
         let text = mark_text(text);
-        Some(Mark::new(block.element.clone(), text, block.location, true))
+        Some(
+            Mark::new(block.element.clone(), text, block.location, true)
+                .with_number(block.number.clone()),
+        )
     }
 
     /// The note of a footnote, whose block is `block`: a flow of its own.

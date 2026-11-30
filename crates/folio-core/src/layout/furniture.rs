@@ -196,7 +196,9 @@ fn content(
             _ => {}
         }
     }
-    (!out.trim().is_empty()).then_some(out)
+    // A separator beside a function that printed nothing is dropped.
+    let out: EcoString = out.trim().into();
+    (!out.is_empty()).then_some(out)
 }
 
 /// The element a mark function names: `section`, `heading` or a string
