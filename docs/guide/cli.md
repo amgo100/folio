@@ -82,6 +82,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 | `--strict[=report]` | Force strict mode for this build: formatting in content is an error. With `=report` the violations are warnings and the build goes on ([strict mode](stylesheets.md#strict-mode)) |
+| `--ci` | Build as on a CI server: a font taken from the computer rather than pinned is an error, and every build is checked for leaks ([the leak check](variants.md#the-leak-check)) |
 | `--strict-a11y` | Require alt text. Not yet supported: exit code 2 |
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
@@ -98,7 +99,8 @@ Runs every build up to the point of writing and reports the same diagnostics as 
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 | `--layout` | Also report the softer layout problems: underfull lines, widows and orphans, and keeps and unbreakable blocks that a page break split. Overfull lines and content too tall for a page are always reported |
-| `--leaks` | Also check that content a variant hides reaches none of its outputs. Always on in strict mode |
+| `--leaks` | Also check that content a variant hides reaches none of its outputs. On without it with `--ci`, in strict mode, and for variants in a numbering group unless `[leaks] check = false` |
+| `--ci` | Check as on a CI server, as `folio build --ci` does |
 | `--report overrides` | Also list the local overrides, one per line on standard output, or as the `overrides` field with `--diagnostics json` ([listing overrides](stylesheets.md#listing-overrides)) |
 
 `folio build` also leaves out the softer layout problems; only `folio check --layout` shows them.
@@ -335,6 +337,7 @@ A placeholder with nothing to fill it is left out with one separator next to it,
 
 | Key | Meaning |
 | --- | --- |
+| `check` | Whether every `folio build` and `folio check` runs the leak check. Leave it out to run it when a numbering group has two or more variants, such as a paper and its mark scheme; `false` turns that off. With `--ci` and in strict mode it runs whatever this says |
 | `allow` | Phrases the leak check may find in any output without reporting a leak, such as a question's wording that the mark scheme repeats |
 
 ## `folio.lock`

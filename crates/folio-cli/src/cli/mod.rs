@@ -166,6 +166,11 @@ pub(crate) struct BuildArgs {
     )]
     pub(crate) strict: Option<Option<String>>,
 
+    /// Build as on a CI server: unpinned system fonts are errors, and every
+    /// build is checked for leaks
+    #[arg(long)]
+    pub(crate) ci: bool,
+
     /// Require alt text (not yet supported)
     #[arg(long)]
     pub(crate) strict_a11y: bool,
@@ -207,9 +212,16 @@ pub(crate) struct CheckArgs {
     pub(crate) layout: bool,
 
     /// Also check that content a variant does not show reaches none of its
-    /// outputs (always on in strict mode)
+    /// outputs (on without it with --ci, in strict mode and, unless
+    /// folio.toml sets `[leaks] check = false`, for variants in a numbering
+    /// group)
     #[arg(long)]
     pub(crate) leaks: bool,
+
+    /// Build as on a CI server: unpinned system fonts are errors, and every
+    /// build is checked for leaks
+    #[arg(long)]
+    pub(crate) ci: bool,
 
     /// Also list the local overrides of the checked builds: the id rules of
     /// the overrides sheet, scoped rules, layout hints, `override` fields
@@ -318,11 +330,12 @@ pub(crate) fn run() -> ExitCode {
         return ExitCode::from(USAGE);
     }
     match cli.command {
-        Command::Build(args) => build::build(&args.project, args.strict_mode()),
+        Command::Build(args) => build::build(&args.project, args.strict_mode(), args.ci),
         Command::Check(args) => check::check(
             &args.project,
             args.layout,
             args.leaks,
+            args.ci,
             args.report.is_some(),
         ),
         Command::Watch(args) => watch::watch(&args),
@@ -380,6 +393,7 @@ mod tests {
         assert!(parse(&["--compiler", "1.2.0"]).is_err());
         assert_eq!(parse(&["--compiler", "current"]).unwrap().later(), None);
 
+        assert!(parse(&["--ci"]).unwrap().ci);
         assert_eq!(parse(&["--strict"]).unwrap().later(), None);
         assert_eq!(
             parse(&["--strict"]).unwrap().strict_mode(),
@@ -422,6 +436,7 @@ mod tests {
         assert_eq!(args.project.diagnostics, DiagnosticsFormat::Json);
         assert!(parse(&["--layout"]).unwrap().layout);
         assert!(parse(&["--leaks"]).unwrap().leaks);
+        assert!(parse(&["--ci"]).unwrap().ci);
         assert!(parse(&["--report", "overrides"]).unwrap().report.is_some());
         assert!(parse(&["--report", "fonts"]).is_err());
         assert!(parse(&["--strict"]).is_err());

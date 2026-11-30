@@ -1183,21 +1183,39 @@ pub fn check_leaks_builds(
 }
 
 /// Whether every build of the world's project is checked for leaks
-/// without being asked (SPEC §6.4): in a CI build ([`BuildMode::Ci`]) and
-/// in strict mode (`[formatting] mode = "strict"`, SPEC §5.5). Then
-/// [`compile`] and its kin add the leaks of each build ([`check_leaks`])
-/// to its diagnostics, so a build that leaks has errors and its output is
-/// not written; [`check`] and its kin do too, except in watch mode and in
-/// a long-lived world ([`WorldBuilder::long_lived`]), where checks run on
-/// every edit; the outputs that `folio watch` writes are checked when they
-/// are compiled. Other builds are checked when `folio
-/// check --leaks` asks.
+/// without being asked (SPEC §6.4): in a CI build ([`BuildMode::Ci`],
+/// `--ci`), in strict mode (`[formatting] mode = "strict"`, SPEC §5.5), and
+/// as `[leaks] check` in `folio.toml` says, which is on by default for a
+/// project with two or more variants in a numbering group, such as an exam
+/// and its mark scheme (D-602-1). Then [`compile`] and its kin add the
+/// leaks of each build ([`check_leaks`]) to its diagnostics, so a build
+/// that leaks has errors and its output is not written; [`check`] and its
+/// kin do too, except in watch mode and in a long-lived world
+/// ([`WorldBuilder::long_lived`]), where checks run on every edit; the
+/// outputs that `folio watch` writes are checked when they are compiled.
+/// Other builds are checked when `folio check --leaks` asks.
 pub fn checks_leaks_by_default(world: &World) -> bool {
     let db = world.db();
     let project = world.project();
     // Strict mode as the manifest sets it or the command line forces it
     // (`folio build --strict`): one source of truth (SPEC §5.5).
-    *project.mode(db) == BuildMode::Ci || strict_mode(world) == FormattingMode::Strict
+    *project.mode(db) == BuildMode::Ci
+        || strict_mode(world) == FormattingMode::Strict
+        || leaks_by_manifest(world.manifest())
+}
+
+/// Whether the manifest asks every build to run the leak check: `[leaks]
+/// check`, or, when it is not given, whether a numbering group has two or
+/// more variants, which share numbers and so can leak into each other
+/// (D-602-1).
+fn leaks_by_manifest(manifest: &Manifest) -> bool {
+    match &manifest.leaks.check {
+        Some(check) => check.v,
+        None => manifest
+            .numbering_groups
+            .iter()
+            .any(|group| group.variants.len() >= 2),
+    }
 }
 
 /// Whether a build of the world is checked for leaks without being asked
