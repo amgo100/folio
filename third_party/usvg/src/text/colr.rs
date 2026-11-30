@@ -331,6 +331,8 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
     }
 
     fn push_transform(&mut self, transform: ttf_parser::Transform) {
+        // Folio: counts against the glyph's budget, as every paint does.
+        self.charge(64);
         self.transforms_stack.push(self.transform);
         self.transform = ttf_parser::Transform::combine(self.transform, transform);
     }

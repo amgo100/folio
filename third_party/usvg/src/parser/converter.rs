@@ -63,6 +63,10 @@ pub struct Cache {
     // Folio: the nodes of the COLR glyphs drawn so far (`charge_colr_nodes`).
     #[cfg(feature = "text")]
     colr_nodes: usize,
+    // Folio: what painting COLR glyphs has spent so far, each glyph and
+    // foreground colour once (`fontdb_colr`).
+    #[cfg(feature = "text")]
+    colr_painted: usize,
 
     pub clip_paths: HashMap<String, Arc<ClipPath>>,
     pub masks: HashMap<String, Arc<Mask>>,
@@ -103,6 +107,14 @@ macro_rules! font_lookup {
 #[cfg(feature = "text")]
 const MAX_COLR_NODES: usize = 200_000;
 
+// Folio: the most the COLR glyphs of one drawing may spend being painted
+// (`text::colr::GLYPH_BUDGET` for each), every glyph in every foreground
+// colour counted once, so that many colours cannot repaint a glyph without
+// end (Folio's SPEC §14.3, #730). Past it, glyphs are drawn with their
+// outlines.
+#[cfg(feature = "text")]
+const MAX_COLR_PAINTED: usize = 8 << 20;
+
 impl Cache {
     // Folio: whether the drawing's COLR glyphs have not yet reached
     // `MAX_COLR_NODES`, so that no glyph is painted once they have.
@@ -141,6 +153,8 @@ impl Cache {
             cache_has_opsz: HashMap::new(),
             #[cfg(feature = "text")]
             colr_nodes: 0,
+            #[cfg(feature = "text")]
+            colr_painted: 0,
 
             clip_paths: HashMap::new(),
             masks: HashMap::new(),
@@ -249,8 +263,12 @@ impl Cache {
         let key = (font, glyph, foreground);
         match self.cache_colr.get(&key) {
             Some(cache_hit) => cache_hit.clone(),
+            // Folio: no more painting once the drawing's budget is spent.
+            None if self.colr_painted >= MAX_COLR_PAINTED => None,
             None => {
-                let lookup = self.fontdb.colr(font, glyph, foreground);
+                let mut spent = 0;
+                let lookup = self.fontdb.colr(font, glyph, foreground, &mut spent);
+                self.colr_painted = self.colr_painted.saturating_add(spent);
                 self.cache_colr.insert(key, lookup.clone());
                 lookup
             }

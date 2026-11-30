@@ -270,7 +270,15 @@ pub(crate) trait DatabaseExt {
     fn has_opsz_axis(&self, id: ID) -> bool;
     fn raster(&self, id: ID, glyph_id: GlyphId) -> Option<BitmapImage>;
     fn svg(&self, id: ID, glyph_id: GlyphId) -> Option<Node>;
-    fn colr(&self, id: ID, glyph_id: GlyphId, foreground: [u8; 4]) -> Option<Tree>;
+    // Folio: `spent` is set to what painting the glyph spent against
+    // `GLYPH_BUDGET`, for the drawing's budget (`Cache::fontdb_colr`).
+    fn colr(
+        &self,
+        id: ID,
+        glyph_id: GlyphId,
+        foreground: [u8; 4],
+        spent: &mut usize,
+    ) -> Option<Tree>;
 }
 
 #[derive(Clone)]
@@ -437,7 +445,13 @@ impl DatabaseExt for Database {
         })?
     }
 
-    fn colr(&self, id: ID, glyph_id: GlyphId, foreground: [u8; 4]) -> Option<Tree> {
+    fn colr(
+        &self,
+        id: ID,
+        glyph_id: GlyphId,
+        foreground: [u8; 4],
+        spent: &mut usize,
+    ) -> Option<Tree> {
         self.with_face_data(id, |data, face_index| -> Option<Tree> {
             let face = ttf_parser::Face::parse(data, face_index).ok()?;
 
@@ -468,7 +482,12 @@ impl DatabaseExt for Database {
 
             // Folio: the text's foreground colour, not always black.
             let [r, g, b, a] = foreground;
-            face.paint_color_glyph(glyph_id, 0, RgbaColor::new(r, g, b, a), &mut glyph_painter)?;
+            let painted =
+                face.paint_color_glyph(glyph_id, 0, RgbaColor::new(r, g, b, a), &mut glyph_painter);
+            // Folio: what the glyph spent counts for the drawing, painted
+            // or not.
+            *spent = glyph_painter.spent;
+            painted?;
             // Folio: a glyph past its budget is drawn with its outline.
             if glyph_painter.spent > crate::text::colr::GLYPH_BUDGET {
                 return None;

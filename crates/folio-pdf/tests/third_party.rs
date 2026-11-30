@@ -503,6 +503,25 @@ fn nested_colr_layers_stop() {
     assert!(d < 210_000, "{d} nodes");
 }
 
+/// A glyph painted in many foreground colours, each a miss of usvg's
+/// cache, is painted only until the drawing's budget for painting is spent:
+/// `B`, which is cut short and so never cached as a drawing, in a thousand
+/// colours (#730).
+#[test]
+fn many_colours_stop_painting() {
+    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(font);
+    let spans: String = (0..1000)
+        .map(|i| format!(r##"<tspan fill="#{:06x}">B</tspan>"##, i * 16))
+        .collect();
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="4">{spans}</text></svg>"#
+    );
+    let tree = usvg::Tree::from_str(&svg, &options).unwrap();
+    assert!(tree.root().has_children());
+}
+
 /// An SVG image nested in a drawing draws its COLR glyphs with their
 /// outlines, so that it cannot add nodes past the limit of the drawing that
 /// holds it (SPEC §14.3, #531).
@@ -555,8 +574,8 @@ fn count(group: &usvg::Group) -> usize {
 }
 
 /// COLR layers in the foreground colour take the colour of the text's fill,
-/// in COLR v1 (`F`) and v0 (`V`) glyphs, and each colour is cached apart
-/// (`data/colr-foreground.py`, #730).
+/// in COLR v1 (`F`) and v0 (`V`) glyphs, two colours in one drawing each
+/// their own (`data/colr-foreground.py`, #730).
 #[test]
 fn colr_foreground_is_the_fill() {
     let font = include_bytes!("data/colr-foreground.ttf").to_vec();
@@ -576,7 +595,7 @@ fn colr_foreground_is_the_fill() {
         let blue = format!(r##"<tspan fill="#0000cc">{glyph}</tspan>"##);
         assert_eq!(fills(&red), [(204, 0, 0)], "{glyph}");
         assert_eq!(fills(&blue), [(0, 0, 204)], "{glyph}");
-        // Two colours in one drawing, each cached apart.
+        // Two colours in one drawing, each its own.
         assert_eq!(fills(&(red + &blue)), [(204, 0, 0), (0, 0, 204)], "{glyph}");
     }
     // The fill's opacity is the foreground's alpha, and a gradient fill

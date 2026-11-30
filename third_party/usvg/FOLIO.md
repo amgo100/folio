@@ -36,7 +36,10 @@ carries a comment that starts with `Folio:`.
 - `src/text/flatten.rs`, `src/parser/converter.rs`: COLR glyphs are
   painted with the colour of their text's fill as the foreground colour
   (black for a gradient or pattern fill, or none), not always black, and
-  cached per colour (#730).
+  cached per colour (#730). The painting of one drawing's COLR glyphs, each
+  glyph in each colour once, may spend 8 MiB (`MAX_COLR_PAINTED`), so that
+  many colours cannot repaint a glyph without end; past it, glyphs are
+  drawn with their outlines.
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/usvg.patch` in Folio's repository;
