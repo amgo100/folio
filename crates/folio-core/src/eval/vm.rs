@@ -620,7 +620,12 @@ impl<'a> Vm<'a> {
     pub(super) fn markup(&mut self, markup: ast::Markup<'_>) -> EvalResult<Content> {
         let (content, label) = self.markup_labelled(markup)?;
         if let Some(label) = label {
-            self.tolerate(label_without_element(label.span()))?;
+            let error = if last_element(&content).is_some_and(is_inline_math) {
+                super::math::inline_formula_label(label.span())
+            } else {
+                label_without_element(label.span())
+            };
+            self.tolerate(error)?;
         }
         Ok(content)
     }
@@ -737,6 +742,19 @@ impl<'a> Vm<'a> {
                             label.span(),
                             "this element already has a label",
                         ))?;
+                    }
+                    // A label after an inline formula labels nothing
+                    // (D-700-1). One that ends the markup is left for the
+                    // cell, item or heading around it, as after any inline
+                    // element; `markup` reports it where nothing takes it.
+                    Some(element) if is_inline_math(element) => {
+                        let trailing = items[i + 1..]
+                            .iter()
+                            .all(|item| matches!(item, ast::MarkupItem::Expr(ast::Expr::Space(_))));
+                        if trailing {
+                            return Ok((out, Some(label)));
+                        }
+                        self.tolerate(super::math::inline_formula_label(label.span()))?;
                     }
                     Some(element) => element.label = Some(label.get().into()),
                     None => {
@@ -2816,6 +2834,14 @@ fn element_of(value: &Value) -> Option<&QualifiedName> {
         Value::Func(f) => func(f),
         _ => None,
     }
+}
+
+/// Whether an element is an inline formula, which a label cannot name
+/// (D-700-1).
+fn is_inline_math(element: &super::content::Element) -> bool {
+    element.name.namespace.is_none()
+        && element.name.name.as_str() == "math"
+        && element.kind == folio_component::ElementKind::Inline
 }
 
 /// Attaches the label that a heading's or list item's body ended with.

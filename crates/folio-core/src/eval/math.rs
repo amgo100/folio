@@ -198,14 +198,7 @@ impl Vm<'_> {
         // Only the lines of a display are numbered and referred to
         // (D-700-1).
         if !block && let Some(label) = formula.labels().next() {
-            return Err(
-                misplaced(label.span, "a label on an inline formula labels nothing")
-                    .with_hint(
-                        "to number the formula and refer to it, make it a display: `$ a <x> $`, or `$:tex a \\label{x} $` with a space before the closing `$`",
-                    )
-                    .with_hint("or label an element around it, such as a figure or a paragraph")
-                    .into(),
-            );
+            return Err(inline_formula_label(label.span).into());
         }
         let content = self.builtin("math", [("block", Value::Bool(block))], span)?;
         let Some(element) = content.as_element() else {
@@ -1917,6 +1910,17 @@ fn arguments(span: Span, message: impl Into<EcoString>) -> EvalError {
 /// alignment point, a line break or a label off the top level of a line,
 /// a label on an inline formula or on a line of nothing else, or a value
 /// that is not math.
+/// The error of a label on an inline formula, inside it or after it in
+/// markup: only the lines of a display are numbered and referred to
+/// (SPEC §8.1, D-700-1).
+pub(super) fn inline_formula_label(span: Span) -> EvalError {
+    misplaced(span, "a label on an inline formula labels nothing")
+        .with_hint(
+            "to number the formula and refer to it, make it a display: `$ a <x> $`, or `$:tex a \\label{x} $` with a space before the closing `$`",
+        )
+        .with_hint("or label an element around it, such as a figure or a paragraph")
+}
+
 fn misplaced(span: Span, message: impl Into<EcoString>) -> EvalError {
     EvalError::new(span, message).with_code("math-misplaced")
 }

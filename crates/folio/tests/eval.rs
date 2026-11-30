@@ -1880,3 +1880,31 @@ fn element_calls_report_why_a_name_does_not_resolve() {
             .starts_with("error: duplicate field `body`: it is given by name and as the body\n")
     );
 }
+
+/// A label after an inline formula in markup labels nothing, as one inside
+/// it does (SPEC §8.1, D-700-1); one that ends a heading's line, an item's
+/// first line or a cell labels that, and one after a display names it.
+#[test]
+fn a_label_after_an_inline_formula_labels_nothing() {
+    let error = "error[math-misplaced]: a label on an inline formula labels nothing";
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    };
+    assert_eq!(messages("The speed $v$ <eq:v>\n"), [error]);
+    assert_eq!(messages("The speed $v$ <eq:v> is high.\n"), [error]);
+    assert_eq!(messages("#strong[$v$ <eq:v>]\n"), [error]);
+    let errors = errors("Some $v$ <eq:v>\n");
+    assert!(errors.contains("math-misplaced"), "{errors}");
+    assert!(errors.contains("make it a display"), "{errors}");
+    // A display is named by it.
+    assert_eq!(labels("$ v = s / t $ <eq:v>\n"), pairs(&[("math", "eq:v")]));
+    // A heading, an item and a cell take a label that ends their line.
+    assert_eq!(labels("= See $x$ <a>\n"), pairs(&[("heading", "a")]));
+    assert_eq!(labels("- See $x$ <a>\n"), pairs(&[("list-item", "a")]));
+    assert_eq!(
+        labels("#grid[\n  | $x$ <a> | b |\n]\n"),
+        pairs(&[("cell", "a")])
+    );
+}
