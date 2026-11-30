@@ -220,7 +220,7 @@ folio fonts lock "Libertinus Serif"
 
 | Argument or option | Meaning |
 | --- | --- |
-| `[FAMILY]...` | The families to lock, every face of each that the system has [default: every system font the project's builds set text in] |
+| `[FAMILY]...` | The families to lock, every face of each that the system has [default: every system font the project's builds, in every version, set text in] |
 | `--update` | Lock a face again when its installed file no longer has the hash it is locked by |
 | `--root <DIR>` | The project folder |
 | `--color <WHEN>` | `auto`, `always` or `never` |
