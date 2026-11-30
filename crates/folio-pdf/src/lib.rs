@@ -1690,8 +1690,14 @@ impl Writer<'_> {
             Vec::with_capacity(1);
         // A copy's text links nowhere and is no anchor: it is an artifact.
         let linked = !self.links.sources.is_empty() && self.in_artifact == 0;
-        // A note's own marker, drawn with the notes, is no anchor's.
-        let anchored = self.tagger.has_feet() && self.in_artifact == 0 && !self.in_feet;
+        // The glyphs of an anchor's marker name the footnote's instance; a
+        // note's own marker, drawn with the notes, is no anchor's.
+        let anchored = self.in_artifact == 0
+            && !self.in_feet
+            && run
+                .instances
+                .iter()
+                .any(|(_, location)| self.tagger.is_foot_box(*location));
         if !linked && !anchored {
             // Without links or anchors, a run is one piece.
             if !run.glyphs.is_empty() {
@@ -1707,15 +1713,14 @@ impl Writer<'_> {
             } else {
                 vec![None; run.glyphs.len()]
             };
-            let mut instance = None;
+            let mut instance = Location::DETACHED;
             let mut entries = run.instances.iter().peekable();
             for (i, (glyph, link)) in run.glyphs.iter().zip(links).enumerate() {
                 while let Some((_, location)) = entries.next_if(|(from, _)| *from as usize <= i) {
-                    instance = Some(*location).filter(|l| *l != Location::DETACHED);
+                    instance = *location;
                 }
-                let anchor = anchored
-                    .then(|| self.tagger.anchor(node, glyph.source.0, instance))
-                    .flatten();
+                let anchor = (anchored && self.tagger.anchor(node, glyph.source.0, instance))
+                    .then_some(instance);
                 match pieces.last_mut() {
                     Some((range, last, previous)) if *last == link && *previous == anchor => {
                         range.end = i + 1;

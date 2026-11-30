@@ -487,53 +487,23 @@ impl<'a> Tagger<'a> {
             .is_some_and(|instances| instances.contains(&location.instance))
     }
 
-    /// Whether the document has footnotes, whose anchors' markers runs
-    /// may hold.
-    pub(crate) fn has_feet(&self) -> bool {
-        !self.feet.is_empty()
-    }
-
-    /// The footnote whose anchor's marker a glyph of `source` drawn in a
-    /// box of `node` is, by the footnote's location: a glyph of a
-    /// footnote's source outside its note. `instance` is the element
-    /// instance the glyph names, if any, which tells apart the footnotes
-    /// of one source, as a loop makes them. Without it, the glyph goes on
-    /// the marker of the `Reference` written last, if that is of the same
-    /// source and nothing but its note came after it, or else starts the
-    /// marker of the source's first footnote without one.
-    pub(crate) fn anchor(
-        &self,
-        node: usize,
-        source: SourceRef,
-        instance: Option<Location>,
-    ) -> Option<Location> {
-        let instances = self.feet.get(&source)?;
+    /// Whether a glyph of `source` from the element instance `instance`,
+    /// drawn in a box of `node`, is the marker of that footnote's anchor:
+    /// a glyph of a footnote's own source and instance, which the text
+    /// stage names on every glyph of a marker, outside its note.
+    pub(crate) fn anchor(&self, node: usize, source: SourceRef, instance: Location) -> bool {
+        if instance.source != source || !self.is_foot_box(instance) {
+            return false;
+        }
         // The marker before a note's text is the note's own.
         let mut at = Some(node);
         while let Some(n) = at {
             if self.is_foot(n) {
-                return None;
+                return false;
             }
             at = self.nodes[n].parent;
         }
-        if let Some(instance) =
-            instance.filter(|i| i.source == source && instances.contains(&i.instance))
-        {
-            return Some(instance);
-        }
-        if let Some((at, r)) = self.reference
-            && at.source == source
-            && let Some(holder) = self.nodes[r].parent
-            && self.continues(holder, r, at)
-        {
-            return Some(at);
-        }
-        let instance = instances
-            .iter()
-            .copied()
-            .find(|&instance| !self.anchors.contains_key(&Location { source, instance }))
-            .unwrap_or(instances[0]);
-        Some(Location { source, instance })
+        true
     }
 
     /// Whether the `Reference` `r` of the footnote `anchor` is the last
