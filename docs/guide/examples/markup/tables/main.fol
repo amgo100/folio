@@ -1,0 +1,23 @@
+#doc(title: [Pendulum practical], subject: "Year 12 physics")
+
+= Results
+
+#let rows = csv("results.csv").slice(1)
+#grid(column-tracks: 2)[
+  | Length / m | Period / s |
+  |---|---|
+  #for row in rows [
+    | #row.at(0) | #row.at(1) |
+  ]
+]
+
+= Questions
+
+#grid(column-tracks: (auto, 1fr, auto))[
+  | Question | Answer | Marks |
+  |---|---|---|
+  | 1(a) | Measure the length. | 1 |
+  #in-variant("markscheme")[
+    | 1(b) | Time ten swings and divide by ten. | 2 |
+  ]
+]

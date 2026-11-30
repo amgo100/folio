@@ -1028,3 +1028,170 @@ fn more_than_a_thousand_data_rows() {
     let (a, b) = (find(last, "1003").unwrap(), find(last, "1004").unwrap());
     assert!(b.y > a.y, "{a:?} {b:?}");
 }
+
+/// Pipe rows and cells in the body of a `#for`, `#while` or `#if` that
+/// stands directly in a grid's body are that grid's rows and cells
+/// (SPEC §7.4, D-596-1).
+#[test]
+fn rows_in_loops_and_conditions_are_the_grids() {
+    let csv = [("results.csv", "l,T\n0.200,0.897\n0.250,1.003\n")];
+    // A table from a loop, under a header row.
+    same_pages(
+        "#grid(column-tracks: 2, header-rows: 1)[\n\
+         \x20 | $l$ / m | $T$ / s |\n\
+         \x20 | 0.200 | 0.897 |\n\
+         \x20 | 0.250 | 1.003 |\n]\n",
+        "#let data = csv(\"results.csv\").slice(1)\n\
+         #grid(column-tracks: 2)[\n\
+         \x20 | $l$ / m | $T$ / s |\n\
+         \x20 |---|---|\n\
+         \x20 #for row in data [\n\
+         \x20   | #row.at(0) | #row.at(1) |\n\
+         \x20 ]\n]\n",
+        &csv,
+    );
+    // Each iteration's rows are a run of their own, as rows that blank
+    // lines part are: each row starts a row of the grid, even after a
+    // shorter one. A condition in the loop chooses rows too.
+    same_pages(
+        "#grid(column-tracks: 2)[\n  | a | b |\n\n  | c |\n\n  | d | e |\n]\n",
+        "#grid(column-tracks: 2)[\n  #for r in ((\"a\", \"b\"), (\"c\",), (\"d\", \"e\")) [\n    \
+         #if r.len() == 2 [\n      | #r.at(0) | #r.at(1) |\n    ] else [\n      | #r.at(0) |\n    ]\n  ]\n]\n",
+        &[],
+    );
+    // A condition, its `else if` and `else`, a `while` loop, and cells.
+    same_pages(
+        "#grid(column-tracks: 2)[\n  | a | b |\n  | e | f |\n  | 0 | 0 |\n  | 1 | 1 |\n  #cell[g] #cell[h]\n]\n",
+        "#let n = 0\n\
+         #grid(column-tracks: 2)[\n\
+         \x20 #if n > 0 [ | x | y | ] else if n == 0 [\n\
+         \x20   | a | b |\n\
+         \x20   | e | f |\n\
+         \x20 ] else [ | z | z | ]\n\
+         \x20 #while n < 2 [\n    | #n | #n |\n    #(n += 1)\n  ]\n\
+         \x20 #if true [#cell[g] #cell[h]]\n]\n",
+        &[],
+    );
+    // In a project with variants, a row for one variant only.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#grid(column-tracks: 2)[\n  | a | b |\n  #if variant == \"markscheme\" [\n    | c | d |\n  ]\n]\n",
+        )
+        .unwrap();
+    for variant in ["exam", "markscheme"] {
+        let name = folio::Name::new(variant).unwrap();
+        let compiled = folio::compile(&world, Target::Pdf, Some(&name)).unwrap();
+        let errors: Vec<_> = compiled
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == folio::Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect();
+        assert!(errors.is_empty(), "{variant}: {errors:?}");
+    }
+}
+
+#[test]
+fn rows_in_loops_are_checked() {
+    let errors = |text: &str| -> Vec<String> {
+        diagnostics(&world("", text))
+            .iter()
+            .filter(|d| d.severity == folio::Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect()
+    };
+    // A `|---|` line in a loop.
+    assert_eq!(
+        errors("#grid[\n  #for i in (1, 2) [\n    | a |\n    |---|\n  ]\n]\n"),
+        ["a `|---|` line marks header rows only directly in a grid's body"]
+    );
+    // A loop that is not directly in a grid's body: in a cell, or as an
+    // argument.
+    assert_eq!(
+        errors("#grid[\n  | #for i in (1,) [\n    | a |\n  ] |\n]\n"),
+        ["a pipe row makes cells only in a grid's body"]
+    );
+    assert_eq!(
+        errors("#for i in (1,) [\n  | a |\n]\n"),
+        ["a pipe row makes cells only in a grid's body"]
+    );
+    // A grid in a loop's body is a grid of its own.
+    assert!(errors("#grid[\n  #for i in (1,) [\n    #grid[\n      | a |\n      |---|\n      | b |\n    ]\n  ]\n]\n").is_empty());
+}
+
+/// A world with the variants `exam` and `markscheme`, built for one.
+fn variant_hashes(text: &str, variant: &str) -> (Vec<u64>, Vec<String>) {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", PAGE).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let name = folio::Name::new(variant).unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let pages = folio::pages(&world, Target::Pdf, Some(&name))
+        .unwrap()
+        .unwrap();
+    (pages.hashes.to_vec(), messages)
+}
+
+/// `#in-variant` and `#except-variant` directly in a grid's body give
+/// their rows and cells to the grid in the variants they name, and nothing
+/// in the others (SPEC §7.4, D-596-2).
+#[test]
+fn rows_and_cells_for_some_variants_are_the_grids() {
+    let source = "#grid(column-tracks: 2)[\n\
+                  \x20 | a | b |\n\
+                  \x20 #in-variant(\"markscheme\")[\n    | c | d |\n  ]\n\
+                  \x20 #except-variant(variant: \"markscheme\", body: [#cell[e] #cell[f]])\n\
+                  \x20 | g | h |\n]\n";
+    let (exam, messages) = variant_hashes(source, "exam");
+    assert!(messages.is_empty(), "{messages:?}");
+    let (written, _) = variant_hashes(
+        "#grid(column-tracks: 2)[\n  | a | b |\n  #cell[e] #cell[f]\n  | g | h |\n]\n",
+        "exam",
+    );
+    assert_eq!(exam, written);
+    let (scheme, messages) = variant_hashes(source, "markscheme");
+    assert!(messages.is_empty(), "{messages:?}");
+    let (written, _) = variant_hashes(
+        "#grid(column-tracks: 2)[\n  | a | b |\n\n  | c | d |\n\n  | g | h |\n]\n",
+        "markscheme",
+    );
+    assert_eq!(scheme, written);
+
+    // A name no variant has, and fields the call cannot give.
+    let (_, messages) = variant_hashes("#grid[\n  #in-variant(\"slides\")[| a |]\n]\n", "exam");
+    assert_eq!(messages, ["no variant `slides` is declared"]);
+    let (_, messages) = variant_hashes(
+        "#grid[\n  #in-variant(\"exam\", class: \"x\")[| a |]\n]\n",
+        "exam",
+    );
+    assert_eq!(
+        messages,
+        ["in a grid's body, `#in-variant` takes only a variant and its rows or cells"]
+    );
+    // Elsewhere, and in a cell, `#in-variant` is the element it was.
+    let (_, messages) = variant_hashes(
+        "#in-variant(\"slides\")[a]\n\n#grid[\n  | #in-variant(\"slides\")[b] |\n]\n",
+        "exam",
+    );
+    assert_eq!(
+        messages,
+        [
+            "no variant `slides` is declared, so this `in-variant` is never shown",
+            "no variant `slides` is declared, so this `in-variant` is never shown"
+        ]
+    );
+}
