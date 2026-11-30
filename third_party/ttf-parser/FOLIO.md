@@ -17,7 +17,9 @@ D-300-1, #531). Each changed place carries a comment that starts with
   turn and skew the layers of COLR v1 glyphs, with `libm::cosf`,
   `libm::sinf` and `libm::tanf`.
 - `src/tables/colr.rs`: a COLR glyph stops painting after 10,000 paints
-  (`MAX_PAINTS`), and a COLR v0 glyph after as many layers. Upstream bounds only the depth of its paint graph, so
+  (`MAX_PAINTS`), the layers of COLR v0 glyphs it names counted with its
+  paints, and `Table::paint` then answers `None`, so that the caller draws
+  the glyph's outline instead of part of it. Upstream bounds only the depth of its paint graph, so
   nested lists of 255 layers each painted 255 to the power of their depth
   times, and a bad font could hang a build (Folio's SPEC §14.3).
 - `Cargo.toml`: depends on `libm`.

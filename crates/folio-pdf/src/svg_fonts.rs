@@ -553,7 +553,8 @@ fn ignorable(c: char) -> bool {
 }
 
 /// Whether a face draws colour glyphs as bitmaps or SVG drawings: it has
-/// a `CBDT`, `sbix` or `SVG ` table. Such faces are left out of SVG text:
+/// a `CBDT`, `sbix` or `SVG ` table, or plain bitmaps (`EBDT`, `bdat`) and
+/// no outlines (`glyf`, `CFF `, `CFF2`). Such faces are left out of SVG text:
 /// Folio's copy of `usvg` draws no bitmap or SVG glyphs, whose bitmaps
 /// would escape the limits that figures' rasters are held to and whose
 /// drawings could name other files (SPEC §14.3), and these faces often
@@ -583,10 +584,16 @@ fn has_colour_table(data: &[u8], index: u32) -> Option<bool> {
         0
     };
     let tables = usize::from(u16_at(start + 4)?);
-    Some((0..tables).any(|i| {
-        let at = start + 12 + 16 * i;
-        matches!(data.get(at..at + 4), Some(b"CBDT" | b"sbix" | b"SVG "))
-    }))
+    let tags: Vec<&[u8]> = (0..tables)
+        .filter_map(|i| data.get(start + 12 + 16 * i..start + 16 + 16 * i))
+        .collect();
+    let has = |names: &[&[u8; 4]]| tags.iter().any(|tag| names.iter().any(|n| *tag == &n[..]));
+    // Colour bitmaps or drawings, or bitmaps (`EBDT`, `bdat`) with no
+    // outlines to draw instead.
+    Some(
+        has(&[b"CBDT", b"sbix", b"SVG "])
+            || (has(&[b"EBDT", b"bdat"]) && !has(&[b"glyf", b"CFF ", b"CFF2"])),
+    )
 }
 
 impl Debug for SvgFonts {
@@ -666,6 +673,19 @@ mod tests {
             Some(true)
         );
         assert_eq!(has_colour_table(&directory(&[b"SVG "]), 0), Some(true));
+        // Plain bitmaps are left out only without outlines to draw instead.
+        assert_eq!(
+            has_colour_table(&directory(&[b"EBDT", b"EBLC", b"cmap"]), 0),
+            Some(true)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"EBDT", b"EBLC", b"cmap", b"glyf"]), 0),
+            Some(false)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"bdat", b"cmap"]), 0),
+            Some(true)
+        );
         assert_eq!(has_colour_table(b"no", 0), None);
         // A collection names each face's directory.
         let face = directory(&[b"sbix"]);

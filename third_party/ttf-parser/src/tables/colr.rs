@@ -887,9 +887,10 @@ impl<'a> Table<'a> {
             stack: [0; 64],
             len: 0,
             visits: 0,
+            cut_short: false,
         };
 
-        self.paint_impl(
+        let painted = self.paint_impl(
             glyph_id,
             palette,
             painter,
@@ -897,7 +898,13 @@ impl<'a> Table<'a> {
             #[cfg(feature = "variable-fonts")]
             coords,
             foreground_color,
-        )
+        );
+        // Folio: a glyph cut short by `MAX_PAINTS` is not painted, so that
+        // the caller can draw its outline instead.
+        if recursion_stack.cut_short {
+            return None;
+        }
+        painted
     }
 
     fn paint_impl(
@@ -920,7 +927,7 @@ impl<'a> Table<'a> {
                 foreground_color,
             )
         } else if let Some(base) = self.get_v0(glyph_id) {
-            self.paint_v0(base, palette, painter, foreground_color)
+            self.paint_v0(base, palette, painter, recursion_stack, foreground_color)
         } else {
             None
         }
@@ -931,14 +938,22 @@ impl<'a> Table<'a> {
         base: BaseGlyphRecord,
         palette: u16,
         painter: &mut dyn Painter,
+        // Folio: each layer counts as a paint of the glyph.
+        recursion_stack: &mut RecursionStack,
         foreground_color: RgbaColor,
     ) -> Option<()> {
         let start = base.first_layer_index;
         let end = start.checked_add(base.num_layers)?;
         let layers = self.layers.slice(start..end)?;
 
-        // Folio: at most `MAX_PAINTS` layers, as for a v1 glyph's paints.
-        for layer in layers.into_iter().take(MAX_PAINTS) {
+        for layer in layers {
+            // Folio: each layer counts against `MAX_PAINTS`, with the paints
+            // of a v1 glyph that names this one.
+            if recursion_stack.visits == MAX_PAINTS {
+                recursion_stack.cut_short = true;
+                break;
+            }
+            recursion_stack.visits += 1;
             if layer.palette_index == 0xFFFF {
                 // A special case.
                 painter.outline_glyph(layer.glyph_id);
@@ -1842,8 +1857,10 @@ struct RecursionStack {
     // The limit of 64 is chosen arbitrarily and not from the spec. But we have to stop somewhere...
     stack: [usize; 64],
     len: usize,
-    // Folio: the paints visited so far, at most `MAX_PAINTS`.
+    // Folio: the paints visited so far, at most `MAX_PAINTS`, and whether a
+    // paint was refused for passing it.
     visits: usize,
+    cut_short: bool,
 }
 
 impl RecursionStack {
@@ -1855,7 +1872,10 @@ impl RecursionStack {
     #[inline]
     pub fn push(&mut self, offset: usize) -> Result<(), ()> {
         // Folio: a glyph stops painting after `MAX_PAINTS` paints.
-        if self.len == self.stack.len() || self.visits == MAX_PAINTS {
+        if self.visits == MAX_PAINTS {
+            self.cut_short = true;
+            Err(())
+        } else if self.len == self.stack.len() {
             Err(())
         } else {
             self.visits += 1;

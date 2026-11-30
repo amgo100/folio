@@ -49,9 +49,18 @@ fn push_outline_paths(
 // `svg` below).
 const FOLIO_NO_BITMAP_OR_SVG_GLYPHS: bool = true;
 
-// Folio: the nodes of a group and everything in it.
+// Folio: the nodes of a group and everything in it, its clip path and mask
+// included.
 fn count_nodes(group: &Group) -> usize {
-    1 + group
+    fn clip(path: Option<&crate::ClipPath>) -> usize {
+        path.map_or(0, |c| count_nodes(c.root()) + clip(c.clip_path()))
+    }
+    fn mask(by: Option<&crate::Mask>) -> usize {
+        by.map_or(0, |m| count_nodes(m.root()) + mask(m.mask()))
+    }
+    1 + clip(group.clip_path())
+        + mask(group.mask())
+        + group
         .children()
         .iter()
         .map(|node| match node {

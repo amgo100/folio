@@ -461,36 +461,48 @@ fn spot_fill(t: f32) -> String {
 }
 
 /// A COLR glyph that would paint 255 to the fifth power times, through
-/// five levels of 255 layers (`data/colr-nested.py`), stops after the
-/// paints ttf-parser's copy allows, and a long text in it stops adding
-/// colour glyphs at usvg's copy's limit for a drawing, so that a bad font
-/// cannot hang a build or use up its memory (SPEC §14.3, #531).
+/// five levels of 255 layers (`B` of `data/colr-nested.py`), stops after
+/// the paints ttf-parser's copy allows and is drawn as its outline; a long
+/// text in a glyph within that limit (`D`) stops adding colour glyphs at
+/// usvg's copy's limit for a drawing. So a bad font cannot hang a build or
+/// use up its memory (SPEC §14.3, #531).
 #[test]
 fn nested_colr_layers_stop() {
     let font = include_bytes!("data/colr-nested.ttf").to_vec();
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_font_data(font);
-    let text = "B".repeat(400);
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">{text}</text></svg>"#
-    );
-    let tree = usvg::Tree::from_str(&svg, &options).unwrap();
-    let nodes = count(tree.root());
-    // Some glyphs are drawn in colour, and the rest with their outlines,
-    // within the drawing's 200,000 nodes and the outlines' few.
-    assert!(nodes > 10_000, "{nodes} nodes");
-    assert!(nodes < 210_000, "{nodes} nodes");
+    let nodes = |text: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">{text}</text></svg>"#
+        );
+        count(usvg::Tree::from_str(&svg, &options).unwrap().root())
+    };
+    // `B` is drawn as its outline, not in colour.
+    let b = nodes("B");
+    assert!(b < 10, "{b} nodes");
+    // Some `D`s are drawn in colour, and the rest as outlines, within the
+    // drawing's 200,000 nodes and the outlines' few.
+    let d = nodes(&"D".repeat(400));
+    assert!(d > 10_000, "{d} nodes");
+    assert!(d < 210_000, "{d} nodes");
 }
 
-/// The nodes of a group and everything in it, text drawn as paths included.
+/// The nodes of a group and everything in it, its clip paths and masks and
+/// text drawn as paths included.
 fn count(group: &usvg::Group) -> usize {
-    1 + group
-        .children()
-        .iter()
-        .map(|node| match node {
-            usvg::Node::Group(inner) => count(inner),
-            usvg::Node::Text(text) => count(text.flattened()),
-            _ => 1,
-        })
-        .sum::<usize>()
+    let clip = group.clip_path().map_or(0, |c| {
+        count(c.root()) + c.clip_path().map_or(0, |c| count(c.root()))
+    });
+    let mask = group.mask().map_or(0, |m| count(m.root()));
+    1 + clip
+        + mask
+        + group
+            .children()
+            .iter()
+            .map(|node| match node {
+                usvg::Node::Group(inner) => count(inner),
+                usvg::Node::Text(text) => count(text.flattened()),
+                _ => 1,
+            })
+            .sum::<usize>()
 }
