@@ -27,7 +27,10 @@ pub trait Fonts {
     /// the project pins, with every generic family set to the family text
     /// that names none falls back to, as the PDF writer sets it
     /// (`folio_pdf::SvgFonts::database`, SPEC §11.1); or `None`, the
-    /// default, to draw no text in SVG images.
+    /// default, to draw no text in SVG images. A drawing's families are
+    /// matched without regard to case only when every face also answers
+    /// to its names trimmed and in lower case, as in that database;
+    /// elsewhere they are matched as written.
     fn svg_fonts(&self) -> Option<Arc<usvg::fontdb::Database>> {
         None
     }

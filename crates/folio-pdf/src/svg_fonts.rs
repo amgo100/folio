@@ -152,7 +152,7 @@ impl SvgFonts {
         let mut options = self.options();
         let flag = unset.clone();
         options.font_resolver.select_font = Box::new(move |font, db| {
-            let found = usvg::FontResolver::default_font_selector()(font, db);
+            let found = select_font(font, db);
             if found.is_none() {
                 flag.store(true, Ordering::Relaxed);
             }
@@ -165,9 +165,8 @@ impl SvgFonts {
         shown.read(drawn.root());
         let laid = if unset.load(Ordering::Relaxed) {
             let mut options = self.options();
-            options.font_resolver.select_font = Box::new(move |font, db| {
-                usvg::FontResolver::default_font_selector()(font, db).or(Some(first))
-            });
+            options.font_resolver.select_font =
+                Box::new(move |font, db| select_font(font, db).or(Some(first)));
             let Ok(tree) = usvg::Tree::from_data(svg, &options) else {
                 return Vec::new();
             };
@@ -204,9 +203,80 @@ impl SvgFonts {
                 .clone()
                 .unwrap_or_else(|| usvg::Options::default().font_family),
             fontdb: self.db().clone(),
+            font_resolver: usvg::FontResolver {
+                select_font: Box::new(|font, db| select_font(font, db)),
+                ..usvg::FontResolver::default()
+            },
             ..usvg::Options::default()
         }
     }
+}
+
+/// A family name folded as font lookup folds it: trimmed and in lower
+/// case.
+fn fold(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+/// The face `usvg` sets a span of text in, as its default selector
+/// chooses it, but with the families a drawing names compared with the
+/// faces' names as font lookup compares them, without regard to case or
+/// the spaces around them (#682): each family folded, which every face
+/// answers to as well ([`add_names`]), so that the closest weight, style
+/// and stretch is chosen among all the faces of the family however their
+/// names are spelt, then as the drawing writes it (which matters only to
+/// a database whose faces lack their folded names, as `folio-render` may
+/// be given); the document's font follows them all. `folio-render` sets SVG text with the same selector
+/// (`image::select_font`), so that the preview shows what the PDF shows.
+fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::ID> {
+    // The folded names of the drawing's families, in order.
+    let folded: Vec<String> = font
+        .families()
+        .iter()
+        .map(|family| match family {
+            usvg::FontFamily::Named(name) => fold(name),
+            _ => String::new(),
+        })
+        .collect();
+    let mut families: Vec<fontdb::Family<'_>> = Vec::new();
+    for (family, folded) in font.families().iter().zip(&folded) {
+        match family {
+            usvg::FontFamily::Serif => families.push(fontdb::Family::Serif),
+            usvg::FontFamily::SansSerif => families.push(fontdb::Family::SansSerif),
+            usvg::FontFamily::Cursive => families.push(fontdb::Family::Cursive),
+            usvg::FontFamily::Fantasy => families.push(fontdb::Family::Fantasy),
+            usvg::FontFamily::Monospace => families.push(fontdb::Family::Monospace),
+            usvg::FontFamily::Named(name) => {
+                families.push(fontdb::Family::Name(folded));
+                if name != folded {
+                    families.push(fontdb::Family::Name(name));
+                }
+            }
+        }
+    }
+    families.push(fontdb::Family::Serif);
+    let stretch = match font.stretch() {
+        usvg::FontStretch::UltraCondensed => fontdb::Stretch::UltraCondensed,
+        usvg::FontStretch::ExtraCondensed => fontdb::Stretch::ExtraCondensed,
+        usvg::FontStretch::Condensed => fontdb::Stretch::Condensed,
+        usvg::FontStretch::SemiCondensed => fontdb::Stretch::SemiCondensed,
+        usvg::FontStretch::Normal => fontdb::Stretch::Normal,
+        usvg::FontStretch::SemiExpanded => fontdb::Stretch::SemiExpanded,
+        usvg::FontStretch::Expanded => fontdb::Stretch::Expanded,
+        usvg::FontStretch::ExtraExpanded => fontdb::Stretch::ExtraExpanded,
+        usvg::FontStretch::UltraExpanded => fontdb::Stretch::UltraExpanded,
+    };
+    let style = match font.style() {
+        usvg::FontStyle::Normal => fontdb::Style::Normal,
+        usvg::FontStyle::Italic => fontdb::Style::Italic,
+        usvg::FontStyle::Oblique => fontdb::Style::Oblique,
+    };
+    db.query(&fontdb::Query {
+        families: &families,
+        weight: fontdb::Weight(font.weight()),
+        stretch,
+        style,
+    })
 }
 
 /// Adds to the names a face of the font database answers to every family
@@ -214,33 +284,38 @@ impl SvgFonts {
 /// after the database's own, so that a drawing that names a family as
 /// stylesheets write it (`New Computer Modern`), or by its legacy name
 /// (`Foo Light`), finds the face its name table calls otherwise
-/// (`NewComputerModern10`, `Foo`): `usvg` matches the names exactly.
+/// (`NewComputerModern10`, `Foo`). Then every name folded
+/// ([`fold`]): fontdb compares names exactly, and [`select_font`] asks
+/// for a drawing's names folded, so that all the faces of a family are
+/// one family however their names are spelt, as in font lookup.
 fn add_names(face: &mut fontdb::FaceInfo, font: &Font) {
-    for name in &font.info().families {
-        if !face
-            .families
-            .iter()
-            .any(|(known, _)| known == name.as_str())
-        {
+    let push = |face: &mut fontdb::FaceInfo, name: String| {
+        if !face.families.iter().any(|(known, _)| *known == name) {
             face.families
-                .push((name.to_string(), fontdb::Language::English_UnitedStates));
+                .push((name, fontdb::Language::English_UnitedStates));
         }
+    };
+    for name in &font.info().families {
+        push(face, name.to_string());
+    }
+    let folded: Vec<String> = face.families.iter().map(|(name, _)| fold(name)).collect();
+    for name in folded {
+        push(face, name);
     }
 }
 
 /// The name the font database knows `family`, a family of the document's
-/// `font`, by: the first name of the faces that is the family's, compared
-/// as font lookup compares names, as the faces answer to every name Folio
-/// knows them by ([`add_names`]). Else the family as written, which no
-/// face has: text set in it is not drawn, with a warning.
+/// `font`, by: the family folded ([`fold`]), which every face that
+/// answers to the family answers to too ([`add_names`]), so that the
+/// closest face is chosen among all of them, as in font lookup. Else the
+/// family as written, which no face has: text set in it is not drawn,
+/// with a warning.
 fn database_family(db: &fontdb::Database, family: &str) -> String {
-    let fold = |name: &str| name.trim().to_lowercase();
-    let wanted = fold(family);
-    db.faces()
-        .flat_map(|face| &face.families)
-        .map(|(name, _)| name)
-        .find(|name| fold(name) == wanted)
-        .map_or_else(|| family.to_owned(), Clone::clone)
+    let folded = fold(family);
+    let known = db
+        .faces()
+        .any(|face| face.families.iter().any(|(name, _)| *name == folded));
+    if known { folded } else { family.to_owned() }
 }
 
 /// The font families an SVG drawing names, in the order they appear:
@@ -607,10 +682,10 @@ mod tests {
         assert!(!fonts.is_empty());
         assert_eq!(fonts.db().len(), faces.len());
         let options = fonts.options();
-        assert_eq!(options.font_family, "Source Serif 4");
+        assert_eq!(options.font_family, "source serif 4");
         assert_eq!(
             fonts.db().family_name(&fontdb::Family::SansSerif),
-            "Source Serif 4"
+            "source serif 4"
         );
         // Equal sets of faces are equal; another family is not.
         assert_eq!(fonts, SvgFonts::new(faces.clone(), Some("Source Serif 4")));
@@ -620,7 +695,7 @@ mod tests {
         // the names the faces answer to (#568, #626).
         let modern = SvgFonts::new(faces.clone(), Some("new computer modern"));
         let named = modern.options().font_family;
-        assert_eq!(named, "New Computer Modern");
+        assert_eq!(named, "new computer modern");
         assert_eq!(modern.db().family_name(&fontdb::Family::Serif), named);
         // A drawing that names a family as stylesheets write it is set in
         // its faces, not in the document's font (#626).
@@ -640,6 +715,25 @@ mod tests {
         );
         assert_eq!(drawn.len(), 1);
         assert!(drawn[0].starts_with("NewCM10-"), "{drawn:?}");
+        // Whatever its case, and with spaces around it (#682).
+        let drawn = face_of(
+            &serif,
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+             <text y='8' font-family=' new computer MODERN , serif'>F</text></svg>",
+        );
+        assert!(drawn[0].starts_with("NewCM10-"), "{drawn:?}");
+        // Text in a family that the faces name in another case is not
+        // missing.
+        let lower = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                     <text y='8' font-family=\"'source sans 3'\">Fx</text></svg>";
+        let elsewhere_lower = SvgFonts::new(
+            bundled()
+                .iter()
+                .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+                .map(|font| (font.info().postscript_name.clone(), font)),
+            Some("Nope"),
+        );
+        assert!(elsewhere_lower.missing(lower.as_bytes()).is_empty());
         let unnamed = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
                        <text y='8'>Fx</text><text font-family='serif'>Fx</text></svg>";
         assert!(modern.missing(unnamed.as_bytes()).is_empty());
