@@ -86,9 +86,11 @@ krilla-svg = "0.8.1"
 # the versions krilla uses. `roxmltree` finds text in SVG drawings.
 usvg = "0.47.0"
 roxmltree = "0.21.1"
-# `raster-images` draws the rasters SVG figures embed in page images (#766),
-# with the decoding crates folio-render uses for plain images, and the
-# patched copy holds them to folio-render's limits and GIF compositing.
+# `raster-images` draws the rasters SVG figures embed in page images, with
+# the decoding crates folio-render uses for plain images; the patched copy
+# holds them to folio-render's limits and GIF canvas (#766). krilla-svg
+# turns it on too, but not in builds of folio-render without folio-pdf,
+# such as its wasm32 build.
 resvg = { version = "0.47.0", default-features = false, features = ["raster-images"] }
 hayro-syntax = "0.7.2"
 hayro-svg = { version = "0.7.0", default-features = false }

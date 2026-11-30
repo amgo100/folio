@@ -53,7 +53,9 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
 /// decoded to RGBA, four bytes. The rasters in SVG and PDF figures are
 /// limited by the core, which refuses a figure whose rasters take more
 /// than `folio_core::image::MAX_IMAGE_BYTES`, and by the PDF reader, which
-/// decodes no more than that for one page.
+/// decodes no more than that for one page. The patched resvg decodes the
+/// rasters SVG figures embed within the same limit (its own `MAX_PIXELS`,
+/// #766); keep the two in step.
 const MAX_PIXELS: u64 = 8_192 * 8_192;
 
 /// Whether an image of a size may be decoded.
