@@ -25,7 +25,8 @@ const QUESTION_DEFAULT: &str = "
 ";
 
 /// A part: its number beside its body, and its marks in brackets at the
-/// end of the row.
+/// end of the row, level with its first line; the default stylesheet
+/// sets a gap before them.
 const PART_DEFAULT: &str = "
     body: stack(grid(counter(), slot(), align-end(\"[\" field(marks) \"]\") if field(marks),
                      columns: 9mm 1fr auto));

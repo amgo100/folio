@@ -743,28 +743,28 @@ fn parse_hex(hex: &str) -> StrResult<Color> {
 /// where errors in the file point.
 fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile)> {
     let (bytes, span, id, _) = load_named(vm, args)?;
-    let (bytes, start) = match bytes.strip_prefix(BOM) {
+    let bytes = match bytes.strip_prefix(BOM) {
         Some(rest) => {
             // The text after the mark is a copy, which counts too.
             vm.alloc(rest.len() as u64, span)?;
-            (Bytes::from(rest), BOM.len())
+            Bytes::from(rest)
         }
-        None => (bytes, 0),
+        None => bytes,
     };
-    Ok((bytes, span, DataFile { id, start }))
+    Ok((bytes, span, DataFile { id }))
 }
 
 /// The UTF-8 byte order mark, which some editors and Excel's "CSV UTF-8"
 /// put before a file's text.
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
-/// The file a data reader's errors point into: its id, if it has one, and
-/// how many bytes of the file come before the text the reader read (a byte
-/// order mark), which the byte ranges of its errors move past.
+/// The file a data reader's errors point into: its id, if it has one. The
+/// byte ranges of its errors count in the text the reader read, after any
+/// byte order mark, as those of sources do; the mark is the file's
+/// `Files::text_start` (#623).
 #[derive(Debug, Copy, Clone)]
 struct DataFile {
     id: Option<FileId>,
-    start: usize,
 }
 
 /// Reads the file the first argument names, as [`load`] does, and gives
@@ -847,12 +847,11 @@ impl DataError {
     }
 
     /// The error of a call at `span` that read `file`, which shows the
-    /// place in the file too when it has an id. The range, in the text the
-    /// reader read, moves past what comes before it in the file.
+    /// place in the file too when it has an id. The range counts in the
+    /// text the reader read, after any byte order mark.
     fn at(self, span: Span, file: DataFile) -> Stop {
         let mut error = EvalError::new(span, self.message);
         if let (Some(id), Some(range)) = (file.id, self.range) {
-            let range = range.start + file.start..range.end + file.start;
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         error.into()

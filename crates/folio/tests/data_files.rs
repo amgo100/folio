@@ -184,3 +184,60 @@ fn errors_point_past_the_mark() {
         assert_eq!(*bytes, 37..37, "{}", error.message);
     }
 }
+
+/// The place in the file has the line and column its message names, counted
+/// in the text after the mark, through the world and a snapshot of it; its
+/// bytes count in the text for `resolve` and in the file for
+/// `resolve_in_file` (#623).
+#[test]
+fn the_place_has_the_column_of_the_message() {
+    let cases = [
+        // CSV: a quote in an unquoted field, column 3, byte 2 of the text.
+        ("#csv(\"d.csv\")\n", ("d.csv", "ab\"c\n"), (1, 3), 2),
+        // JSON: `]` at column 8 of the first line.
+        ("#json(\"d.json\")\n", ("d.json", "{\"a\": 1]"), (1, 8), 7),
+        // TOML, on the second line.
+        (
+            "#toml(\"d.toml\")\n",
+            ("d.toml", "a = 1\nb = \n"),
+            (2, 5),
+            10,
+        ),
+    ];
+    for (main, file, (line, column), byte) in cases {
+        let world = world(main, &[file]);
+        let errors = errors(&world);
+        assert_eq!(errors.len(), 1, "{}", diag::render(&world, &errors, false));
+        let error = &errors[0];
+        assert!(
+            error
+                .message
+                .ends_with(&format!("(line {line}, column {column})")),
+            "{}",
+            error.message
+        );
+        let snapshot = world.snapshot();
+        let files: [&dyn diag::Files; 2] = [&world, &snapshot];
+        for files in files {
+            let in_text = diag::resolve(files, error);
+            let in_file = diag::resolve_in_file(files, error);
+            for (resolved, start) in [(&in_text, byte), (&in_file, 3 + byte)] {
+                let place = &resolved.related[0].location;
+                assert_eq!(
+                    (place.start.line, place.start.column),
+                    (line, column),
+                    "{}",
+                    error.message
+                );
+                assert_eq!(place.bytes.start, start, "{}", error.message);
+            }
+        }
+        // The excerpt shows the text, not the mark, at the same column.
+        let rendered = diag::render(&world, &errors, false);
+        assert!(
+            rendered.contains(&format!("{}:{line}:{column}", file.0)),
+            "{rendered}"
+        );
+        assert!(!rendered.contains('\u{FEFF}'), "{rendered}");
+    }
+}
