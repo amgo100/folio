@@ -834,3 +834,23 @@ fn a_note_longer_than_a_page_holds_the_body_back_until_it_ends() {
     // Before #357, each page of the note held one line of the body.
     assert!(lines[shown[shown.len() - 1]] > 1, "{lines:?}");
 }
+
+#[test]
+fn a_short_rest_of_a_note_shares_its_page_with_the_body() {
+    // The note of `a_long_note_continues_on_the_next_page`: what runs onto
+    // the next page is short, so the body goes on below it there.
+    let source = format!(
+        "{}\n\n{}#footnote[{}] {}\n\n{}\n",
+        prose(1, 120),
+        prose(2, 20),
+        prose(3, 220),
+        prose(4, 10),
+        prose(5, 60)
+    );
+    let world = world("", &source);
+    let pages = pages(&world);
+    let note = text(&world).notes[0].location;
+    let shown = pages_showing(&pages, note);
+    assert_eq!(shown.len(), 2);
+    assert!(pages.pages[shown[1]].lines.len() > 1, "the body waited");
+}
