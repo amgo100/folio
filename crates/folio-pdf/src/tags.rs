@@ -15,8 +15,10 @@
 //! The tree written follows the input with five kinds of elements added: a
 //! `P` around text that a node holds directly where PDF expects no text
 //! (in a `Sect` or `Div`), the `LBody` of a list item, around all it
-//! holds but its label, the `Lbl` of a list item whose markers layout sets
-//! beside a display that starts it (SPEC §4.5, D-326-1), and a `Link`
+//! holds but its label, the `Lbl` of a list item, around its markers:
+//! the glyphs at the start of its first paragraph that name the item's
+//! source, or the box layout sets them in beside a display that starts it
+//! (SPEC §4.5, D-326-1), and a `Link`
 //! around the text of each link, with its annotations (one for each page it
 //! is on) first, as PDF/UA-1 asks (§7.18.5), and a `Reference` around the
 //! marker of each footnote's anchor, in the text around it, with the
@@ -26,9 +28,14 @@
 //! without a source inside the display's: the tagger takes that box for
 //! the item's `Lbl`, before its `LBody`, so that the number is not part of
 //! the `Formula` (#407), or, outside a list item, for a `P` before the
-//! display. A heading is `H1` to `H6` by the sections around
-//! it, so levels never skip, as PDF/UA-1 asks (§7.4.2), whatever levels
-//! the source wrote.
+//! display. Its equation numbers are drawn in boxes without a source after
+//! the formula (the lead's box comes first, empty where the display has no
+//! lead): the tagger reads them after the `Formula`, in the element around
+//! it where that holds text, such as a paragraph or a table's cell, else in
+//! a `P` of their own right after it (#658).
+//!
+//! A heading is `H1` to `H6` by the sections around it, so levels never
+//! skip, as PDF/UA-1 asks (§7.4.2), whatever levels the source wrote.
 
 use std::collections::HashMap;
 use std::num::NonZeroU16;
@@ -120,9 +127,18 @@ struct Out<'a> {
     text: Option<usize>,
     /// The `LBody` of a list item.
     body: Option<usize>,
-    /// The `Lbl` of a list item whose markers are set beside a display, or
-    /// for a display outside a list item, the `P` of its lead.
+    /// The `Lbl` of a list item, around its markers, or for a display
+    /// outside a list item, the `P` of its lead.
     label: Option<usize>,
+    /// For a display, whether its lead has been entered.
+    led: bool,
+    /// For a display, the `P` of its equation numbers.
+    number: Option<usize>,
+    /// For a list item whose marker ([`Tag::text`]) its `Lbl` is still
+    /// taking, how many of its bytes it has taken; `None` for any other
+    /// node, and once the marker is whole or the text drawn departs from
+    /// it.
+    marker: Option<usize>,
     /// How many sections it is in, itself included.
     sections: u16,
     /// For a heading with text, where its first box is: its page and top.
@@ -146,7 +162,7 @@ enum Kind<'a> {
     Text,
     /// The body of a list item.
     ListBody,
-    /// The label of a list item, its markers set beside a display.
+    /// The label of a list item, around its markers.
     ListLabel,
     /// A link: its annotations and the content they cover.
     Link,
@@ -209,6 +225,12 @@ impl<'a> Tagger<'a> {
             text: None,
             body: None,
             label: None,
+            led: false,
+            number: None,
+            marker: match kind {
+                Kind::Input(tag) if is_marked(tag) => Some(0),
+                _ => None,
+            },
             sections,
             top: None,
             parent,
@@ -243,13 +265,21 @@ impl<'a> Tagger<'a> {
     /// The node a group of the element instance at `location` within a
     /// box of `node` is a box of, with its top at `y` on the page.
     pub(crate) fn enter(&mut self, node: usize, location: Location, y: Abs) -> usize {
-        // A box without a source in a display's is its lead: the markers of
-        // the element it starts (SPEC §4.5, D-326-1). Math layout draws only
-        // glyphs and shapes, so it is the only such box there.
+        // A box without a source in a display's is its lead, the markers of
+        // the element it starts (SPEC §4.5, D-326-1), or an equation number
+        // (SPEC §8.2, #658). Math layout draws only glyphs and shapes, so
+        // these are the only such boxes there. It draws the lead first, an
+        // empty one where a display with numbers has none, and the numbers
+        // after the formula, so the first such box is the lead.
         if location == Location::DETACHED
             && let Kind::Input(tag) = self.nodes[node].kind
             && tag.role == Role::Formula
         {
+            let out = &mut self.nodes[node];
+            if out.led {
+                return self.number(node);
+            }
+            out.led = true;
             return self.lead(node);
         }
         // What is left of a note on a later page is drawn in the body, not
@@ -370,6 +400,87 @@ impl<'a> Tagger<'a> {
         kids.insert(at, Kid::Node(text));
         self.nodes[formula].label = Some(text);
         text
+    }
+
+    /// The node the equation numbers of the display `formula` are content
+    /// of, read after the formula, so that they are not part of the
+    /// `Formula`, whose alternate description does not read them (SPEC
+    /// §11.1, #658): the element around it where that holds text, such as
+    /// a paragraph or a table's cell, else a `P` right after the formula.
+    /// In a `Figure`, whose alternate description stands for all it holds,
+    /// they are its content, as the formula is.
+    fn number(&mut self, formula: usize) -> usize {
+        let Some(parent) = self.nodes[formula].parent else {
+            return formula;
+        };
+        if holds_text(self.nodes[parent].kind) {
+            return parent;
+        }
+        if let Some(number) = self.nodes[formula].number {
+            return number;
+        }
+        let sections = self.nodes[parent].sections;
+        let text = self.push(Kind::Text, &[], sections, Some(parent));
+        let kids = &mut self.nodes[parent].kids;
+        let at = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if *n == formula))
+            .map_or(kids.len(), |i| i + 1);
+        kids.insert(at, Kid::Node(text));
+        self.nodes[formula].number = Some(text);
+        text
+    }
+
+    /// The list items around `node` whose markers its text may start
+    /// with, by their sources: those whose marker is not yet whole
+    /// ([`Self::take_marker`]). The text stage sets an item's marker at the start of its
+    /// first paragraph, with the item's source (SPEC §4.5). Most runs are
+    /// in no such item, and the walk allocates nothing for them.
+    pub(crate) fn marked_items(&self, node: usize) -> Vec<(SourceRef, usize)> {
+        let mut items = Vec::new();
+        let mut at = Some(node);
+        while let Some(n) = at {
+            let out = &self.nodes[n];
+            if out.marker.is_some()
+                && let Kind::Input(tag) = out.kind
+            {
+                items.push((tag.source, n));
+            }
+            at = out.parent;
+        }
+        items
+    }
+
+    /// Whether a glyph of the list item `item`'s source showing `text` is
+    /// part of its marker: the glyphs that continue the marker's text, from
+    /// its start, are, until it is whole. The first that does not ends the
+    /// marker, so that text the item's template sets, or text without a
+    /// node of its own, after a marker or in place of one, stays out of the
+    /// `Lbl`.
+    pub(crate) fn take_marker(&mut self, item: usize, text: &str) -> bool {
+        let Kind::Input(tag) = self.nodes[item].kind else {
+            return false;
+        };
+        let out = &mut self.nodes[item];
+        let Some(taken) = out.marker else {
+            return false;
+        };
+        let marker = tag.text.as_deref().unwrap_or_default();
+        let rest = marker.get(taken..).unwrap_or_default();
+        if text.is_empty() || !rest.starts_with(text) {
+            out.marker = None;
+            return false;
+        }
+        let taken = taken + text.len();
+        out.marker = (taken < marker.len()).then_some(taken);
+        true
+    }
+
+    /// Adds content of the marker of the list item `item`, from
+    /// [`Self::marked_items`], to the item's `Lbl` (SPEC §11.1).
+    pub(crate) fn marker(&mut self, item: usize, id: Identifier) {
+        let label = self.list_label(item);
+        self.content(label, id, None, None);
     }
 
     /// The `Lbl` of the list item `item`, opened before its `LBody`.
@@ -648,24 +759,7 @@ impl<'a> Tagger<'a> {
     /// Where text that `node` holds directly goes: into the node if PDF
     /// allows text there, else into a `P` of its own.
     fn text_target(&mut self, node: usize) -> usize {
-        let holds_text = match self.nodes[node].kind {
-            Kind::Text | Kind::ListLabel => true,
-            Kind::Input(tag) => matches!(
-                tag.role,
-                Role::Title
-                    | Role::Heading
-                    | Role::Paragraph
-                    | Role::Label
-                    | Role::Caption
-                    | Role::Code
-                    | Role::Formula
-                    | Role::Figure
-                    | Role::TableHeader(_)
-                    | Role::TableCell(_)
-            ),
-            Kind::Top | Kind::ListBody | Kind::Link | Kind::Reference => false,
-        };
-        if holds_text {
+        if holds_text(self.nodes[node].kind) {
             return node;
         }
         if let Some(text) = self.nodes[node].text {
@@ -747,6 +841,35 @@ fn span_of(n: u32) -> Option<std::num::NonZeroU32> {
 /// instance at `location`.
 fn holds(tag: &Tag, location: Location) -> bool {
     is_box_of(tag, location) || tag.children.iter().any(|c| holds(c, location))
+}
+
+/// Whether PDF allows text directly in a node of a kind.
+fn holds_text(kind: Kind<'_>) -> bool {
+    match kind {
+        Kind::Text | Kind::ListLabel => true,
+        Kind::Input(tag) => matches!(
+            tag.role,
+            Role::Title
+                | Role::Heading
+                | Role::Paragraph
+                | Role::Label
+                | Role::Caption
+                | Role::Code
+                | Role::Formula
+                | Role::Figure
+                | Role::TableHeader(_)
+                | Role::TableCell(_)
+        ),
+        Kind::Top | Kind::ListBody | Kind::Link | Kind::Reference => false,
+    }
+}
+
+/// Whether a node is a list item whose marker is its `Lbl`: any but a
+/// term list's, whose term is its label.
+fn is_marked(tag: &Tag) -> bool {
+    tag.role == Role::ListItem
+        && tag.text.as_ref().is_some_and(|t| !t.is_empty())
+        && !tag.children.iter().any(|c| c.role == Role::Label)
 }
 
 /// Whether a group of the element instance at `location` is a box of

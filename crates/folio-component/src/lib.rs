@@ -69,7 +69,7 @@ pub use self::element::{
 };
 pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
-pub use self::image::{Image, ImageFormat};
+pub use self::image::{Image, ImageFormat, Orientation};
 pub use self::instance::{Instance, InstanceTree, Part};
 pub use self::lint::{LintDiagnostic, Related, Severity};
 pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};

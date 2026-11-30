@@ -321,5 +321,24 @@ file of the project. Here each row of a CSV file becomes a list item:
 Scripts cannot read the clock, the network or files outside the project,
 so a project builds the same way on every computer. The date scripts see
 as `today` comes from `project.today` in `folio.toml` or from `--today` on
-the command line. [SPEC §4.4](../SPEC.md#44-scripting-and-data) has the
-details.
+the command line:
+
+```toml
+today = 2026-11-24
+```
+
+Shown in text, a date is written out in the document's language (`lang`
+in `folio.toml`), and `display` writes it in another form:
+
+```fol
+Written up on #today. Hand in by #today.display("numeric").
+```
+
+This prints *Written up on 24 November 2026. Hand in by 24/11/2026.*; with
+`lang = "pl"` it prints *24 listopada 2026* and *24.11.2026*.
+`display("iso")` gives *2026-11-24*, and a pattern gives any other form:
+`[day]`, `[dd]` (with a leading zero), `[month]`, `[m]`, `[mm]` and `[year]`
+are replaced, so `#today.display("[month] [year]")` prints *November
+2026*. In Polish `[month]` is the month as it stands in a date
+(*listopada*) and `[month-alone]` as it stands on its own (*listopad*).
+[SPEC §4.4](../SPEC.md#44-scripting-and-data) has the details.
