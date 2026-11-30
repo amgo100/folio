@@ -271,13 +271,15 @@ pub(crate) trait DatabaseExt {
     fn raster(&self, id: ID, glyph_id: GlyphId) -> Option<BitmapImage>;
     fn svg(&self, id: ID, glyph_id: GlyphId) -> Option<Node>;
     // Folio: `spent` is set to what painting the glyph spent against
-    // `GLYPH_BUDGET`, for the drawing's budget (`Cache::fontdb_colr`).
+    // `GLYPH_BUDGET`, for the drawing's budget, and `saw_sentinel` to whether
+    // a colour of `colr::SENTINEL` was painted (`Cache::fontdb_colr`).
     fn colr(
         &self,
         id: ID,
         glyph_id: GlyphId,
         foreground: [u8; 4],
         spent: &mut usize,
+        saw_sentinel: &mut bool,
     ) -> Option<Tree>;
 }
 
@@ -451,6 +453,7 @@ impl DatabaseExt for Database {
         glyph_id: GlyphId,
         foreground: [u8; 4],
         spent: &mut usize,
+        saw_sentinel: &mut bool,
     ) -> Option<Tree> {
         self.with_face_data(id, |data, face_index| -> Option<Tree> {
             let face = ttf_parser::Face::parse(data, face_index).ok()?;
@@ -478,6 +481,7 @@ impl DatabaseExt for Database {
                 outline_transform: ttf_parser::Transform::default(),
                 transforms_stack: vec![ttf_parser::Transform::default()],
                 spent: 0,
+                saw_sentinel: false,
             };
 
             // Folio: the text's foreground colour, not always black.
@@ -487,6 +491,7 @@ impl DatabaseExt for Database {
             // Folio: what the glyph spent counts for the drawing, painted
             // or not.
             *spent = glyph_painter.spent;
+            *saw_sentinel = glyph_painter.saw_sentinel;
             painted?;
             // Folio: a glyph past its budget is drawn with its outline.
             if glyph_painter.spent > crate::text::colr::GLYPH_BUDGET {

@@ -36,9 +36,12 @@ carries a comment that starts with `Folio:`.
 - `src/text/flatten.rs`, `src/parser/converter.rs`: COLR glyphs are
   painted with the colour of their text's fill as the foreground colour
   (black for a gradient or pattern fill, or none), not always black, and
-  cached per colour (#730). The painting of one drawing's COLR glyphs, each
-  glyph in each colour once, may spend 8 MiB (`MAX_COLR_PAINTED`), so that
-  many colours cannot repaint a glyph without end; past it, glyphs are
+  painted again for another colour only when they use the foreground: a
+  glyph is first painted with a sentinel foreground (`colr::SENTINEL`), and
+  that drawing serves every colour unless a paint or stop came back in the
+  sentinel's colour (#730). The painting of one drawing's COLR glyphs may
+  spend 16 MiB (`MAX_COLR_PAINTED`), so that neither many colours nor many
+  glyphs past their budget can paint without end; past it, glyphs are
   drawn with their outlines.
 - `Cargo.toml`: depends on `libm`.
 

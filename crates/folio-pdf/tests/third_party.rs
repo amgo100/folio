@@ -503,23 +503,34 @@ fn nested_colr_layers_stop() {
     assert!(d < 210_000, "{d} nodes");
 }
 
-/// A glyph painted in many foreground colours, each a miss of usvg's
-/// cache, is painted only until the drawing's budget for painting is spent:
-/// `B`, which is cut short and so never cached as a drawing, in a thousand
-/// colours (#730).
+/// A glyph that uses the foreground colour is painted again in each colour
+/// of text, only until the drawing's budget for painting is spent; one
+/// that does not is painted once for every colour (#730). `E` uses it, `D`
+/// does not (`data/colr-nested.py`).
 #[test]
 fn many_colours_stop_painting() {
     let font = include_bytes!("data/colr-nested.ttf").to_vec();
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_font_data(font);
-    let spans: String = (0..1000)
-        .map(|i| format!(r##"<tspan fill="#{:06x}">B</tspan>"##, i * 16))
-        .collect();
-    let svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="4">{spans}</text></svg>"#
-    );
-    let tree = usvg::Tree::from_str(&svg, &options).unwrap();
-    assert!(tree.root().has_children());
+    let tree = |glyph: &str, colours: u32| {
+        let spans: String = (0..colours)
+            .map(|i| format!(r##"<tspan fill="#{:06x}">{glyph}</tspan>"##, i * 16 + 1))
+            .collect();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="4">{spans}</text></svg>"#
+        );
+        usvg::Tree::from_str(&svg, &options).unwrap()
+    };
+    // `E` in its first colours is drawn in them; past the budget, as
+    // outlines, which take the fill as plain text does.
+    let mut fills = Vec::new();
+    path_fills(tree("E", 400).root(), &mut fills);
+    assert_eq!(fills.first(), Some(&(0, 0, 1)));
+    assert!(fills.len() < 400 * 1728, "{} paths", fills.len());
+    // `D` in its palette colour whatever the text's.
+    let mut fills = Vec::new();
+    path_fills(tree("D", 3).root(), &mut fills);
+    assert!(fills.iter().all(|&c| c == (204, 26, 26)), "{fills:?}");
 }
 
 /// An SVG image nested in a drawing draws its COLR glyphs with their

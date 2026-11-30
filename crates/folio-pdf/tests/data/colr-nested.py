@@ -7,6 +7,9 @@
 - `D` paints about 7,400 times, three levels of 12 layers, within that
   limit, so that a long text in it reaches the limit usvg's copy sets on
   the nodes a drawing's colour glyphs add.
+- `E` is `D` with its squares in the text's foreground colour, so that it
+  is painted again in each colour of text, which usvg's copy bounds for a
+  drawing (#730).
 
 `cargo test -p folio-pdf --test third_party` sets both in SVG text and
 fails if that does not finish within the limits.
@@ -42,10 +45,11 @@ def square():
 def main():
     levels = [f"level{i}" for i in range(LEVELS)]
     small = [f"small{i}" for i in range(3)]
-    order = [".notdef", "B", "D", "square"] + levels + small
+    fore = [f"fore{i}" for i in range(3)]
+    order = [".notdef", "B", "D", "E", "square"] + levels + small + fore
     fb = FontBuilder(1000, isTTF=True)
     fb.setupGlyphOrder(order)
-    fb.setupCharacterMap({ord("B"): "B", ord("D"): "D"})
+    fb.setupCharacterMap({ord("B"): "B", ord("D"): "D", ord("E"): "E"})
     fb.setupGlyf({name: square() for name in order})
     fb.setupHorizontalMetrics({name: (700, 0) for name in order})
     fb.setupHorizontalHeader(ascent=800, descent=-200)
@@ -105,6 +109,33 @@ def main():
                 "dx": k,
                 "dy": 0,
                 "Paint": {"Format": ot.PaintFormat.PaintColrGlyph, "Glyph": small[0]},
+            }
+            for k in range(12)
+        ],
+    }
+    foreground = {"Format": ot.PaintFormat.PaintSolid, "PaletteIndex": 0xFFFF, "Alpha": 1.0}
+    glyphs[fore[-1]] = {"Format": ot.PaintFormat.PaintGlyph, "Glyph": "square", "Paint": foreground}
+    for i in reversed(range(len(fore) - 1)):
+        glyphs[fore[i]] = {
+            "Format": ot.PaintFormat.PaintColrLayers,
+            "Layers": [
+                {
+                    "Format": ot.PaintFormat.PaintTranslate,
+                    "dx": k,
+                    "dy": 0,
+                    "Paint": {"Format": ot.PaintFormat.PaintColrGlyph, "Glyph": fore[i + 1]},
+                }
+                for k in range(12)
+            ],
+        }
+    glyphs["E"] = {
+        "Format": ot.PaintFormat.PaintColrLayers,
+        "Layers": [
+            {
+                "Format": ot.PaintFormat.PaintTranslate,
+                "dx": k,
+                "dy": 0,
+                "Paint": {"Format": ot.PaintFormat.PaintColrGlyph, "Glyph": fore[0]},
             }
             for k in range(12)
         ],
