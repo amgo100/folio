@@ -774,3 +774,64 @@ fn overrides_passed_by_spreading() {
     let world = self::world(None, true, "", &[("main.fol", main)]);
     assert_eq!(coded(&world), []);
 }
+
+/// The quick fixes of many overrides are checked together: 50 that leave
+/// the output as it was take one build pass, and one among them that does
+/// not costs a few more, found by halving, not one each (D-639-1).
+#[test]
+fn many_quick_fixes_are_checked_together() {
+    let mut main = String::new();
+    for n in 0..50 {
+        main.push_str(&format!(
+            "#figure(override: (space-before: {}pt))[Ball {n}.] <fig:{n}>\n\n",
+            n % 7 + 1
+        ));
+    }
+    let promotions = |world: &World| -> Vec<folio::promote::Promotion> {
+        let text = world.source("main.fol").unwrap().text().to_owned();
+        // Every figure has a label, so none is generated.
+        text.lines()
+            .enumerate()
+            .filter(|(_, line)| line.starts_with("#figure"))
+            .map(|(i, _)| {
+                folio::promote::promote(
+                    world,
+                    "main.fol",
+                    i + 1,
+                    None,
+                    &folio::promote::PromoteTo::Id,
+                )
+                .unwrap()
+            })
+            .collect()
+    };
+
+    let mut world = world(Some("strict"), true, "", &[("main.fol", main.as_str())]);
+    let all = promotions(&world);
+    let checked = folio::promote::check_together(&mut world, &all.iter().collect::<Vec<_>>());
+    assert!(checked.passed.iter().all(|p| *p));
+    assert_eq!(checked.passes, 1);
+
+    // The 20th holds a value that a stylesheet reports differently, which
+    // counts as a new error.
+    let bad = main.replace(
+        "override: (space-before: 6pt))[Ball 19.]",
+        "override: (font-size: 120%))[Ball 19.]",
+    );
+    assert_ne!(bad, main);
+    let mut world = self::world(Some("strict"), true, "", &[("main.fol", bad.as_str())]);
+    let all = promotions(&world);
+    let checked = folio::promote::check_together(&mut world, &all.iter().collect::<Vec<_>>());
+    let failed: Vec<usize> = (0..50).filter(|&i| !checked.passed[i]).collect();
+    assert_eq!(failed, [19]);
+    // Halving 50 down to one: about two passes a level.
+    assert!(checked.passes <= 13, "{}", checked.passes);
+    // Each fix, as `check` sees it alone.
+    for (i, promotion) in all.iter().enumerate() {
+        assert_eq!(
+            folio::promote::check(&mut world, promotion).is_ok(),
+            checked.passed[i],
+            "{i}"
+        );
+    }
+}

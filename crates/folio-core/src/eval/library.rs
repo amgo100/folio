@@ -2383,29 +2383,47 @@ fn array_method(
             )
         }
         "flatten" => {
-            let mut out = Array::new();
-            flatten(vm, &items, &mut out, span)?;
+            // Counted first, so that the result is made at its size: an
+            // array that doubles as it grows holds its old and new storage
+            // at once, three times what it counts (#761).
+            let len = flattened_len(vm, &items, span)?;
+            let mut out = Array::with_capacity(len);
+            flatten(&items, &mut out);
             Value::Array(out)
         }
         _ => bail!(span, "an array has no method `{name}`"),
     })
 }
 
-/// Appends the items of `items` and of the arrays inside it to `out`.
+/// The number of items that flattening `items` gives: its items and those
+/// of the arrays inside it, the arrays left out.
 ///
 /// An array can hold one array many times, as `(a, a)` does, so the walk
 /// can be exponentially longer than the memory the array takes. It counts
-/// every item it visits, arrays too, before it goes on.
-fn flatten(vm: &mut Vm<'_>, items: &Array, out: &mut Array, span: Span) -> EvalResult<()> {
+/// every item it visits, arrays too, before it goes on, so the limits stop
+/// it before [`flatten`] makes anything.
+fn flattened_len(vm: &mut Vm<'_>, items: &Array, span: Span) -> EvalResult<usize> {
+    let mut len = 0usize;
     for item in items {
         vm.tick();
         vm.alloc(ITEM, span)?;
         match item {
-            Value::Array(inner) => flatten(vm, inner, out, span)?,
+            Value::Array(inner) => len = len.saturating_add(flattened_len(vm, inner, span)?),
+            _ => len = len.saturating_add(1),
+        }
+    }
+    Ok(len)
+}
+
+/// Appends the items of `items` and of the arrays inside it to `out`, once
+/// [`flattened_len`] has counted them.
+fn flatten(items: &Array, out: &mut Array) {
+    for item in items {
+        match item {
+            Value::Array(inner) => flatten(inner, out),
             v => out.push(v.clone()),
         }
     }
-    Ok(())
 }
 
 fn dict_method(
