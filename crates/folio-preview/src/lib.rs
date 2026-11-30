@@ -96,7 +96,7 @@
 //!    of glyph runs may name other fonts, when a client drops the glyphs it
 //!    has, `figures` a number that changes whenever the fonts that the
 //!    text of SVG figures is set in change (SPEC §11.1), when a client
-//!    drops the SVG and PDF figures it has and fetches them again, and
+//!    drops the SVG figures it has and fetches them again, and
 //!    `partial` whether only the first pages are of this revision (see
 //!    below). The pages are sent before they are indexed: the overlays follow
 //!    in a second `update` of the same revision, which sends no pages, and
@@ -183,10 +183,10 @@
 //! it stretches to any box as the figure does, with the figure embedded as
 //! a `data:` URI (a PDF figure as the SVG it converts to), under a policy
 //! that allows nothing else, its text set in the fonts of the revision's
-//! `figures` number. The viewer puts that number in the query
-//! (`?figures=f&token=..`), which the server does not read, so that the
-//! browser, which reuses an image a page has loaded from the same URL,
-//! fetches the figure again when it changes. A hash no SVG or PDF figure of the current
+//! `figures` number. The viewer puts that number in the query of an SVG
+//! figure (`?figures=f&token=..`), which the server does not read, so
+//! that the browser, which reuses an image a page has loaded from the same
+//! URL, fetches the figure again when it changes. A hash no SVG or PDF figure of the current
 //! revision has is `404`. The viewer keeps decoded images by their hash
 //! while the pages it has drawn show them, so a page sent again does not
 //! decode them again.

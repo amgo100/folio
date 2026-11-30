@@ -25,25 +25,28 @@ async function main() {
   try {
     const page = await browser.newPage({ viewport: { width: 900, height: 1200 } });
     page.on('pageerror', (e) => problems.push(String(e)));
-    // The bodies of the figures fetched, in order.
+    // The figures fetched, in order: the figure generation each was asked
+    // for by, and its body.
     const figures = [];
     let arrived = () => {};
     page.on('response', async (response) => {
-      if (!new URL(response.url()).pathname.startsWith('/figure/')) return;
+      const at = new URL(response.url());
+      if (!at.pathname.startsWith('/figure/')) return;
       // A response the browser closed under it is no figure.
       const body = await response.text().catch(() => null);
       if (body === null) return;
-      figures.push(body);
+      figures.push({ generation: at.searchParams.get('figures'), body });
       arrived();
     });
-    const fetched = (count) =>
+    // Waits until `count` figures arrived that `accept` accepts.
+    const fetched = (count, accept = () => true) =>
       new Promise((resolve, reject) => {
         const timer = setTimeout(
-          () => reject(new Error(`${figures.length} figures fetched, not ${count}`)),
+          () => reject(new Error(`${figures.filter(accept).length} figures fetched, not ${count}`)),
           TIMEOUT,
         );
         const check = () => {
-          if (figures.length < count) return;
+          if (figures.filter(accept).length < count) return;
           clearTimeout(timer);
           resolve();
         };
@@ -55,8 +58,11 @@ async function main() {
     const text = fs.readFileSync(file, 'utf8');
     if (!text.includes(from)) throw new Error(`\`${from}\` is not in ${file}`);
     fs.writeFileSync(file, text.replace(from, to));
-    await fetched(2);
-    if (figures[1] === figures[0]) problems.push('the figure fetched again is the same SVG');
+    // Fetched again by another figure generation, in the new fonts.
+    const first = figures[0];
+    await fetched(1, (f) => f.generation !== first.generation);
+    const again = figures.find((f) => f.generation !== first.generation);
+    if (again.body === first.body) problems.push('the figure fetched again is the same SVG');
   } catch (e) {
     problems.push(String(e));
   } finally {

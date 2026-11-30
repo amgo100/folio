@@ -57,9 +57,9 @@ struct Shared {
     figures: std::sync::Mutex<Vec<(FigureKey, Arc<str>)>>,
 }
 
-/// A converted figure's content hash and the figure generation of the
-/// fonts its text is set in.
-type FigureKey = (u64, u64);
+/// A converted figure's content hash and, for an SVG figure, the figure
+/// generation of the fonts its text is set in.
+type FigureKey = (u64, Option<u64>);
 
 /// How many converted figures `/figure/` keeps.
 const FIGURES_KEPT: usize = 16;
@@ -300,7 +300,12 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
     // A figure is converted once while it is among the last ones asked
     // for: its content hash names its bytes, and the figure generation the
     // fonts its text is set in (#532). The one found moves to the end.
-    let key = (hash, published.figure_generation);
+    // A PDF figure carries its own fonts: any generation shows it.
+    let generation = match image.image.format() {
+        folio_component::ImageFormat::Svg => Some(published.figure_generation),
+        _ => None,
+    };
+    let key = (hash, generation);
     let kept = |figures: &mut Vec<(FigureKey, Arc<str>)>| {
         let i = figures.iter().position(|(k, _)| *k == key)?;
         let entry = figures.remove(i);
@@ -341,12 +346,12 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
     let svg: Arc<str> = svg.into();
     // Kept only while its fonts are the current ones; figures of older
     // generations are not asked for again.
-    let current = shared.published.borrow().figure_generation == key.1;
+    let current = generation.is_none_or(|g| shared.published.borrow().figure_generation == g);
     if current
         && let Ok(mut figures) = shared.figures.lock()
         && kept(&mut figures).is_none()
     {
-        figures.retain(|((_, generation), _)| *generation == key.1);
+        figures.retain(|&((_, kept), _)| kept.is_none() || kept == generation);
         if figures.len() == FIGURES_KEPT {
             figures.remove(0);
         }
