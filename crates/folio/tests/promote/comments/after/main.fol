@@ -1,0 +1,6 @@
+#figure(
+  class: "wide",
+  // The space keeps the caption clear of the rule.
+)[A ball.] <fig:ball>
+
+Text.
