@@ -5,7 +5,8 @@
 //! build, in every version, to find the sources they read: it formats
 //! those, as `folio check` reports on them, and leaves alone a `.fol` or
 //! `.fsty` file that no build reads, such as a draft (D-601-2), unless a
-//! build has errors and so may not have read every file. It
+//! build stopped early, at a limit of evaluation, and so may not have
+//! read every file. It
 //! rewrites each source that formatting
 //! changes, through a temporary file that takes the file's permissions and
 //! keeps its byte order mark; a read-only file is an error. Like `folio
@@ -91,13 +92,17 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     }
     // The sources the builds read, under every path they name them by: a
     // file no build reads is left alone, as `folio check` leaves it
-    // (D-601-2). A build with errors may have stopped before it read them
-    // all, as evaluation stops at its step limit, and a check that did not
-    // finish, as when the compiler failed, may not have read them either:
-    // then every source is formatted.
+    // (D-601-2). Compilation goes on past most errors, so a build with
+    // errors still reads its files. One that stopped early may not have
+    // read them all: evaluation past its step, memory or call limit, or a
+    // check that did not finish, as when the compiler failed. Then every
+    // source is formatted.
     let mut read: Option<HashSet<String>> = Some(HashSet::new());
     for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
-        let finished = output.result.ok().filter(|checked| !checked.has_errors());
+        let finished = output
+            .result
+            .ok()
+            .filter(|checked| !checked.diagnostics.iter().any(stopped_early));
         match (finished, &mut read) {
             (Some(checked), Some(read)) => read.extend(
                 checked
@@ -223,6 +228,18 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         report.formatted(path);
     }
     diagnostics.iter().any(Diagnostic::is_error)
+}
+
+/// Whether a diagnostic says that its build stopped before it read every
+/// file: evaluation past one of its limits, which it does not recover
+/// from, or a query that panicked. The limits' errors have no code yet, so
+/// they are known by their messages (`eval::vm`).
+fn stopped_early(diagnostic: &Diagnostic) -> bool {
+    const INTERNAL_ERROR: &str = "internal-error";
+    diagnostic.is_error()
+        && (diagnostic.code.as_deref() == Some(INTERNAL_ERROR)
+            || diagnostic.message.starts_with("evaluation exceeded the ")
+            || diagnostic.message.starts_with("evaluation made more than "))
 }
 
 /// The error for a file that formatting would change the meaning of

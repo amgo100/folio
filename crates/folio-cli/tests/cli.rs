@@ -993,6 +993,40 @@ fn formatting_leaves_files_no_build_reads() {
 }
 
 #[test]
+fn formatting_with_errors_still_leaves_drafts() {
+    // A build with errors still reads its files, so drafts stay alone;
+    // one that stops at a limit of evaluation may not have read them all,
+    // and then every source is formatted.
+    let draft = "text #nosuch(\n";
+    let files = |main: &'static str| {
+        project(&[
+            ("folio.toml", MANIFEST),
+            ("main.fol", main),
+            ("part.fol", "#f(x:1)\n"),
+            ("orphan.fol", draft),
+        ])
+    };
+    let read =
+        |dir: &tempfile::TempDir, path: &str| fs::read_to_string(dir.path().join(path)).unwrap();
+
+    let dir = files("#nowhere\n#include \"part.fol\"\n");
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(read(&dir, "part.fol"), "#f(x: 1)\n");
+    assert_eq!(read(&dir, "orphan.fol"), draft);
+
+    let dir = files("#while true {}\n#include \"part.fol\"\n");
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    let text = stderr(&output);
+    assert_eq!(read(&dir, "part.fol"), "#f(x: 1)\n", "{text}");
+    // The draft is a source of the project too, now: its errors are
+    // reported and it is left as it is.
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("leaves orphan.fol as it is"), "{text}");
+    assert_eq!(read(&dir, "orphan.fol"), draft);
+}
+
+#[test]
 fn formatting_formats_the_overrides_sheet() {
     // The cascade reads the overrides sheet without listing it among a
     // build's files; `folio promote` writes to it, and `folio fmt` keeps
