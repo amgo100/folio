@@ -35,6 +35,13 @@
 //!   it comes from with `window/showDocument`, selecting it, when the
 //!   client supports that request.
 //!
+//! The code action at a local override moves it into an id rule of the
+//! overrides sheet (SPEC §5.4, §12.3), checked as `folio promote` checks
+//! it when the action is chosen: a client that resolves code actions gets
+//! the edit then; any other gets the command `folio.promote`
+//! (`workspace/executeCommand`, with the action's argument), which checks
+//! the move and applies the edit with `workspace/applyEdit`.
+//!
 //! Positions in the preview are those of the files on disk: in a buffer
 //! with unsaved changes the same place may be elsewhere.
 //!

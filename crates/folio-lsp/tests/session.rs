@@ -63,6 +63,9 @@ struct Client {
     notifications: Vec<Notification>,
     /// `window/showDocument` requests the server sent, in order.
     shown: Vec<Value>,
+    /// The edits of the `workspace/applyEdit` requests the server sent, in
+    /// order.
+    applied: Vec<Value>,
     next_id: i32,
     /// The revision the server checks next, from its last `Edited` event.
     latest: u64,
@@ -119,6 +122,7 @@ impl Client {
             events,
             notifications: Vec::new(),
             shown: Vec::new(),
+            applied: Vec::new(),
             next_id: 0,
             latest: 0,
             edited: true,
@@ -189,6 +193,13 @@ impl Client {
                 self.connection
                     .sender
                     .send(Response::new_ok(request.id.clone(), json!({ "success": true })).into())
+                    .unwrap();
+            }
+            Message::Request(request) if request.method == "workspace/applyEdit" => {
+                self.applied.push(request.params["edit"].clone());
+                self.connection
+                    .sender
+                    .send(Response::new_ok(request.id.clone(), json!({ "applied": true })).into())
                     .unwrap();
             }
             Message::Request(request) => {
@@ -417,8 +428,10 @@ fn overrides_are_listed() {
 }
 
 /// At a local override, the server offers to move it into an id rule of
-/// the overrides sheet (SPEC §5.4): edits of the content file and the
-/// sheet.
+/// the overrides sheet (SPEC §5.4). A client that does not resolve code
+/// actions gets the command `folio.promote`, which checks the move when it
+/// is chosen and asks the client to apply the edits of the content file
+/// and the sheet (D-639-1).
 #[test]
 fn a_code_action_promotes_an_override() {
     let manifest = format!(
@@ -448,7 +461,16 @@ fn a_code_action_promotes_an_override() {
         "Move to an id rule in the overrides sheet"
     );
     assert_eq!(actions[0]["kind"], "refactor.rewrite");
-    let changes = &actions[0]["edit"]["changes"];
+    assert!(actions[0].get("edit").is_none(), "{}", actions[0]);
+    let command = actions[0]["command"].clone();
+    assert_eq!(command["command"], "folio.promote");
+    let response = client.request(
+        "workspace/executeCommand",
+        json!({ "command": command["command"], "arguments": command["arguments"] }),
+    );
+    assert_eq!(response.response_result.unwrap(), Value::Null);
+    assert_eq!(client.applied.len(), 1);
+    let changes = &client.applied[0]["changes"].clone();
     assert_eq!(
         changes[&main_uri],
         json!([{
@@ -473,13 +495,13 @@ fn a_code_action_promotes_an_override() {
     client.shut_down();
 }
 
-/// The code action is checked as `folio promote` checks a move (SPEC
-/// §5.5): in a list item, where a label after the call would label the
-/// item, it gives the element an `id`; and where a scoped rule in content
-/// would win over the rule written, so the output would change, there is
-/// no action.
+/// The code action's command checks the move as `folio promote` does (SPEC
+/// §5.5), when it is run, not when the action is offered: in a list item,
+/// where a label after the call would label the item, it gives the element
+/// an `id`; and where a scoped rule in content would win over the rule
+/// written, so the output would change, it applies nothing and says why.
 #[test]
-fn a_code_action_is_offered_only_when_the_output_stays() {
+fn a_code_action_moves_only_when_the_output_stays() {
     let manifest = format!(
         "{}styles = [\"styles/main.fsty\"]\n\n[formatting]\noverrides-sheet = \"styles/overrides.fsty\"\n",
         manifest(folio::VERSION)
@@ -510,17 +532,42 @@ fn a_code_action_is_offered_only_when_the_output_stays() {
             .response_result
             .expect("an answer")
     };
+    let run = |client: &mut Client, actions: &Value| {
+        let command = &actions[0]["command"];
+        client
+            .request(
+                "workspace/executeCommand",
+                json!({ "command": command["command"], "arguments": command["arguments"] }),
+            )
+            .response_result
+            .expect("an answer");
+    };
     let actions = at(&mut client, 0, 10);
+    // Asked again, as clients do when the cursor moves, the same answer.
+    assert_eq!(at(&mut client, 0, 11)[0]["title"], actions[0]["title"]);
+    run(&mut client, &actions);
     assert_eq!(
-        actions[0]["edit"]["changes"][&main_uri],
+        client.applied[0]["changes"][&main_uri],
         json!([{
             "range": { "start": { "line": 0, "character": 15 }, "end": { "line": 0, "character": 42 } },
             "newText": "id: <strong:1>",
         }])
     );
-    // Asked again, as clients do when the cursor moves, the same answer.
-    assert_eq!(at(&mut client, 0, 11), actions);
-    assert_eq!(at(&mut client, 4, 10), json!([]));
+    let actions = at(&mut client, 4, 10);
+    run(&mut client, &actions);
+    assert_eq!(client.applied.len(), 1);
+    let message = client
+        .notifications
+        .iter()
+        .rfind(|n| n.method == "window/showMessage")
+        .expect("a message");
+    assert!(
+        message.params["message"]
+            .as_str()
+            .unwrap()
+            .contains("the override was not moved"),
+        "{message:?}"
+    );
     client.shut_down();
 }
 
