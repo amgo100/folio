@@ -52,7 +52,7 @@
 //! sources changed need only their span maps sent ([`Pages::remapped`])
 //! (§2.3).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -498,12 +498,14 @@ impl Debug for Regions<'_> {
 
 /// The pages of a build, or `None` when the document could not be styled.
 /// Reports constraints that a page break had to relax, and content that
-/// does not fit on a page. [`lines`] reports the lines of every paragraph
-/// as it broke them, at the default master's width, and the page builder
-/// reports the lines of paragraphs that a region breaks again at another
-/// width, such as one that continues onto a page of another width. The
-/// lines of paragraphs laid out in the body of a master of another width
-/// are not reported at that width yet (#690).
+/// does not fit on a page. Where every master's body has the default
+/// master's width, [`lines`] reports the lines of every paragraph as it
+/// broke them; where they differ, this query reports each paragraph, grid
+/// and display at the width of the body it is first placed in, and what no
+/// page places, such as the paragraphs of footnotes, at the default
+/// master's. The page builder also reports the lines of paragraphs that a
+/// region breaks again at another width, such as one that continues onto a
+/// page of another width.
 ///
 /// The pages carry the page numbers their page-number references were set
 /// with ([`Pages::page_refs`]); the fixpoint finds where they put each
@@ -524,7 +526,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     if !quiet {
         // Each master's size, reported once at each declaration that
         // asked for a size outside PDF's limits.
-        let mut reported = std::collections::HashSet::new();
+        let mut reported = HashSet::new();
         if let Some(requested) = requested {
             let view = crate::style::master_view(None, false, false);
             report_page_size(
@@ -575,7 +577,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
         .unwrap_or_default();
-    let (pages, _) = build_pages(
+    let (pages, _, placements) = build_pages(
         &input,
         db.layout_cache(),
         db.page_cache(),
@@ -600,6 +602,45 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             }
         },
     );
+    // Where the masters' bodies differ in width, each paragraph, grid and
+    // display is reported at the width of the body its flow was built for,
+    // where it was first placed, and what no page placed, such as the
+    // paragraphs of footnotes, at the default master's (#690).
+    if !quiet && super::masters_vary(styled, props) {
+        let at = |width: Abs| {
+            super::lines_at(
+                text,
+                props,
+                fonts,
+                lines.maths.clone(),
+                db.layout_cache(),
+                width,
+                &mut || db.unwind_if_revision_cancelled(),
+            )
+        };
+        for (width, paragraphs, blocks) in &placements.0 {
+            let broken = at(*width);
+            super::report_broken(
+                db,
+                project,
+                props,
+                text,
+                &broken,
+                &|p| paragraphs.contains(&p),
+                &|l| blocks.contains(&l),
+            );
+        }
+        let broken = at(master.body.size.width);
+        super::report_broken(
+            db,
+            project,
+            props,
+            text,
+            &broken,
+            &|p| !placements.0.iter().any(|(_, ps, _)| ps.contains(&p)),
+            &|l| !placements.0.iter().any(|(_, _, bs)| bs.contains(&l)),
+        );
+    }
     Some(Pages { page_refs, ..pages })
 }
 
@@ -657,7 +698,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
         .unwrap_or_default();
-    let (pages, complete) = build_pages(
+    let (pages, complete, _) = build_pages(
         &input,
         db.layout_cache(),
         db.page_cache(),
@@ -737,7 +778,7 @@ fn build_pages(
     last: Option<usize>,
     check: &mut dyn FnMut(),
     notes: &mut Notes<'_>,
-) -> (Pages, bool) {
+) -> (Pages, bool, Placements) {
     let Input {
         text,
         lines,
@@ -933,6 +974,9 @@ fn build_pages(
         .collect();
     let mut follow: Option<RunPage> = None;
     let mut run: Vec<RunPage> = Vec::new();
+    // What each flow's pages place first, by the flow (#690).
+    let mut placed: Vec<(HashSet<usize>, HashSet<Location>)> = Vec::new();
+    let mut seen: (HashSet<usize>, HashSet<Location>) = Default::default();
     loop {
         let LayoutPart { state, queue } = &mut layout;
         // The master the leaf the page starts at asks for: the last
@@ -1068,6 +1112,23 @@ fn build_pages(
                 line: *line,
             })
             .collect();
+        // The leaves the page read, but for the one the next page starts
+        // at, unless it starts inside it.
+        let end = state.item + out.next.item;
+        let end = if out.next.line > 0 || !out.next.band.is_empty() {
+            end + 1
+        } else {
+            end
+        };
+        if placed.len() <= current {
+            placed.resize_with(current + 1, Default::default);
+        }
+        place(
+            flow,
+            state.item..end.min(flow.items.len()),
+            &mut seen,
+            &mut placed[current],
+        );
         pages.push(Page {
             fragment,
             lines,
@@ -1115,7 +1176,70 @@ fn build_pages(
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
     };
-    (pages, complete)
+    let placements = Placements(
+        placed
+            .into_iter()
+            .enumerate()
+            .map(|(i, (paragraphs, blocks))| (flows[i].0.width, paragraphs, blocks))
+            .collect(),
+    );
+    (pages, complete, placements)
+}
+
+/// What the pages laid out in the flow of each body width placed first:
+/// the paragraphs, by index into the build's text, and the element
+/// instances of blocks, with the width (#690).
+pub(super) struct Placements(pub Vec<(Abs, HashSet<usize>, HashSet<Location>)>);
+
+/// Adds what leaves `items` of `flow` hold to `into`, but what `seen`
+/// already holds: their paragraphs, those of their cells, and the blocks
+/// they are in.
+fn place(
+    flow: &Flow,
+    items: std::ops::Range<usize>,
+    seen: &mut (HashSet<usize>, HashSet<Location>),
+    into: &mut (HashSet<usize>, HashSet<Location>),
+) {
+    fn cells(sources: &[super::flow::CellSource], out: &mut Vec<usize>) {
+        for source in sources {
+            for origin in &source.origins {
+                if let Origin::Paragraph(p) = origin {
+                    out.push(*p);
+                }
+            }
+            for (_, nested) in &source.cells {
+                cells(nested, out);
+            }
+        }
+    }
+    let mut paragraphs = Vec::new();
+    for k in items {
+        if let Origin::Paragraph(p) = flow.origins[k] {
+            paragraphs.push(p);
+        }
+        let at = flow.cells.partition_point(|(i, _)| *i < k);
+        if let Some((i, sources)) = flow.cells.get(at)
+            && *i == k
+        {
+            cells(sources, &mut paragraphs);
+        }
+        let item = &flow.items[k];
+        for (_, location) in &item.stack {
+            if seen.1.insert(*location) {
+                into.1.insert(*location);
+            }
+        }
+        if let super::flow::Leaf::Box(object) = &item.leaf
+            && seen.1.insert(object.location)
+        {
+            into.1.insert(object.location);
+        }
+    }
+    for p in paragraphs {
+        if seen.0.insert(p) {
+            into.0.insert(p);
+        }
+    }
 }
 
 /// The paragraph that leaf `path` of the band at leaf `item` comes from,
@@ -1231,7 +1355,7 @@ fn report_page_size(
     master: PageMaster,
     requested: Size,
     root: Span,
-    reported: &mut std::collections::HashSet<Span>,
+    reported: &mut HashSet<Span>,
 ) {
     let cascade = crate::style::cascade(db, build.base(db));
     let page_size = super::builtin(&cascade.properties, "page-size");

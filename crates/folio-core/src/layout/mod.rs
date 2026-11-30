@@ -173,11 +173,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     let maths = maths(db, build).unwrap_or_default();
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
-    let Broken {
-        lines,
-        objects,
-        display_widths,
-    } = lines_at(
+    let broken = lines_at(
         text,
         props,
         fonts,
@@ -187,22 +183,65 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         &mut || db.unwind_if_revision_cancelled(),
     );
     // A layout pass of the page-number fixpoint reports nothing: the build
-    // reports its own lines (`crate::pipeline::settle`).
-    if build.is_pass(db) {
-        return Some(lines);
+    // reports its own lines (`crate::pipeline::settle`). Where the masters'
+    // bodies differ in width, the page builder reports each paragraph,
+    // grid and display at the width of the body it is laid out in (#690).
+    if !build.is_pass(db) && !masters_vary(styled, props) {
+        report_broken(
+            db,
+            build.project(db),
+            props,
+            text,
+            &broken,
+            &|_| true,
+            &|_| true,
+        );
     }
+    Some(broken.lines)
+}
+
+/// Whether the masters of a build's pages have bodies of more than one
+/// width (SPEC §7.1).
+pub(super) fn masters_vary(styled: &crate::style::Styled, props: &Properties) -> bool {
+    let width = PageMaster::of(&styled.page, props).body.size.width;
+    styled
+        .masters
+        .iter()
+        .any(|m| PageMaster::of(&m.page, props).body.size.width != width)
+}
+
+/// Reports what lines broke at a width: overfull and underfull lines of the
+/// paragraphs `paragraph` takes, by index into the build's text, and
+/// overfull grids and displays whose element instances `block` takes;
+/// never the content that spaces measure, which is not shown (SPEC §6.3).
+pub(super) fn report_broken(
+    db: &dyn Db,
+    project: Project,
+    props: &Properties,
+    text: &Text,
+    broken: &Broken,
+    paragraph: &dyn Fn(usize) -> bool,
+    block: &dyn Fn(Location) -> bool,
+) {
+    let Broken {
+        lines,
+        objects,
+        display_widths,
+    } = broken;
     // The content that spaces measure is not shown (SPEC §6.3).
     let (measured, measured_blocks) = measured_content(text);
-    for (i, (paragraph, layout)) in text.paragraphs.iter().zip(&lines.paragraphs).enumerate() {
-        if !measured.contains(&i) {
-            let objects = &objects[i];
-            report_lines(db, build.project(db), props, paragraph, layout, objects);
+    for (i, (p, layout)) in text.paragraphs.iter().zip(&lines.paragraphs).enumerate() {
+        if !measured.contains(&i) && paragraph(i) {
+            report_lines(db, project, props, p, layout, &objects[i]);
         }
     }
     // A grid whose tracks need more than its width is overfull (SPEC
     // §7.4, §7.9).
     for grid in &lines.grids {
-        if grid.overflow > Abs::zero() && !measured_blocks.contains(&grid.location) {
+        if grid.overflow > Abs::zero()
+            && !measured_blocks.contains(&grid.location)
+            && block(grid.location)
+        {
             diag::report(
                 db,
                 Diagnostic::warning(
@@ -221,8 +260,9 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         }
     }
     // A display wider than its block is an overfull line (SPEC §7.9).
-    for (i, content) in display_widths {
-        if measured_blocks.contains(&text.maths[i].location) {
+    for &(i, content) in display_widths {
+        let location = text.maths[i].location;
+        if measured_blocks.contains(&location) || !block(location) {
             continue;
         }
         let maths = &lines.maths;
@@ -250,7 +290,6 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
             );
         }
     }
-    Some(lines)
 }
 
 /// The paragraphs of a build's text broken into lines of a body `width`
