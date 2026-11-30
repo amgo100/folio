@@ -27,7 +27,7 @@ use super::{
 use crate::component::Reason;
 use crate::db::{Db, Project, component_host, missing_source, source_file};
 use crate::locate::{Frame, Origin, item_key};
-use crate::project::ProjectPath;
+use crate::project::{Date, ProjectPath};
 
 /// How many steps evaluation takes between checks for cancellation: a
 /// check reads an atomic flag, and this many steps take well under a
@@ -303,7 +303,8 @@ impl<'a> Vm<'a> {
     }
 
     /// A value shown in markup: content as is, strings as text, `none` as
-    /// nothing, numbers in the language of their text, and anything else
+    /// nothing, numbers in the language of their text, dates in their long
+    /// form in the document's language, and anything else
     /// as its code representation, counted against the memory limit. Text
     /// of the content that records no node, such as a string joined to
     /// content with `+`, is the text of the expression that shows it.
@@ -341,6 +342,11 @@ impl<'a> Vm<'a> {
                 );
             }
             Value::Int(_) | Value::Float(_) => return self.display_number(&value, span),
+            // A date in its long form, in the document's language (D-594-1).
+            Value::Date(date) => Content::node(Node::Text {
+                text: self.date_text(date, None, span)?,
+                span,
+            }),
             other => Content::node(Node::Text {
                 text: self.repr(&other, span)?,
                 span,
@@ -394,6 +400,66 @@ impl<'a> Vm<'a> {
             ],
             span,
         )
+    }
+
+    /// A date as text in the document's language (`project.lang`; SPEC
+    /// §4.4, D-594-1): in a named form or by a pattern (`form`, with the
+    /// span of the argument that gave it), by default in its long form.
+    pub(super) fn date_text(
+        &mut self,
+        date: Date,
+        form: Option<(EcoString, Span)>,
+        span: Span,
+    ) -> EvalResult<EcoString> {
+        let lang = folio_text::Lang::new(self.project.manifest(self.db).project.lang.v.as_str())
+            .unwrap_or_else(folio_text::Lang::english);
+        let text = match &form {
+            None => crate::locale::date_form(date, &lang, "long"),
+            Some((form, _)) if !form.contains('[') => crate::locale::date_form(date, &lang, form),
+            Some(_) => None,
+        };
+        let text = match (text, form) {
+            (Some(text), _) => text,
+            (None, None) => unreachable!("the long form exists"),
+            (None, Some((form, at))) if !form.contains('[') => {
+                return Err(
+                    EvalError::new(at, eco_format!("`{form}` is not a form of a date"))
+                        .with_hint(eco_format!(
+                            "write one of {}, or a pattern such as `\"[day] [month] [year]\"`",
+                            crate::locale::DATE_FORMS
+                                .iter()
+                                .map(|f| eco_format!("`\"{f}\"`"))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ))
+                        .into(),
+                );
+            }
+            (None, Some((pattern, at))) => {
+                match crate::locale::date_pattern(date, &lang, &pattern) {
+                    Ok(text) => text,
+                    Err(field) => {
+                        let message = if field.is_empty() {
+                            eco_format!("a `[` in the pattern is not closed")
+                        } else {
+                            eco_format!("`[{field}]` is not a field of a date")
+                        };
+                        return Err(EvalError::new(at, message)
+                            .with_hint(eco_format!(
+                                "the fields are {}; write `[[` for a `[`",
+                                crate::locale::DATE_FIELDS
+                                    .iter()
+                                    .map(|f| eco_format!("`[{f}]`"))
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            ))
+                            .into());
+                    }
+                }
+            }
+        };
+        self.alloc(text.len() as u64, span)?;
+        Ok(text)
     }
 
     /// What this evaluation cost itself, without the calls and imports it
