@@ -859,8 +859,18 @@ impl<'a> Walker<'a> {
         let compiled = match self.trailers.get(&key) {
             Some(compiled) => compiled.clone(),
             None => {
-                let file = self.file_of(declaration.span());
-                let values = Values::new(self.compiler.values, file);
+                // A trailer a component's default sheet declares is
+                // compiled as that sheet's text: its tokens are the
+                // component's and its errors name it (#784).
+                let (file, sheet) = match self.component_sheet_of(&declaration) {
+                    Some((namespace, sheet)) => (
+                        ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
+                            .expect("a valid project path"),
+                        Some(sheet),
+                    ),
+                    None => (self.file_of(declaration.span()), None),
+                };
+                let values = Values::new(self.compiler.values, file).in_sheet(sheet);
                 let project = self.build.project(self.db);
                 let compiled = template::Compile {
                     db: self.db,
@@ -1041,6 +1051,37 @@ impl<'a> Walker<'a> {
     }
 
     /// The path of the file a span is in, or the entry file's.
+    /// The component whose parsed default sheet holds `node`, a `trailer`
+    /// declaration, with that sheet: its namespace and text. `None` for a
+    /// declaration in a file of the project, or in a sheet compiled ahead
+    /// of time, which has no text to name.
+    fn component_sheet_of(
+        &self,
+        node: &SyntaxNode,
+    ) -> Option<(Name, crate::component::ComponentText)> {
+        let span = node.span();
+        if span.id() != Some(FileId::DETACHED) {
+            return None;
+        }
+        let project = self.build.project(self.db);
+        let host = crate::db::component_host(self.db, project).as_ref()?;
+        // Every detached source has the same id: the sheet is the one
+        // whose node with this span is this declaration.
+        host.stylesheets().find_map(|(component, sheet)| {
+            let source = sheet.source.as_ref()?;
+            let found = source.find(span)?;
+            (found.get() == node).then(|| {
+                (
+                    component.manifest.namespace(),
+                    crate::component::ComponentText::Sheet(
+                        component.name().clone(),
+                        source.clone(),
+                    ),
+                )
+            })
+        })
+    }
+
     fn file_of(&self, span: Span) -> ProjectPath {
         let project = self.build.project(self.db);
         span.id()
