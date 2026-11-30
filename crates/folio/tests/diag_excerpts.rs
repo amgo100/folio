@@ -77,6 +77,70 @@ fn an_unknown_family_points_at_its_declaration() {
     assert!(text.contains("text set in it"), "{text}");
 }
 
+/// The rendered diagnostics of a build of two stylesheets and some content.
+fn rendered_styles(a: &str, b: &str, main: &str) -> String {
+    let manifest = format!("{MANIFEST}styles = [\"a.fsty\", \"b.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("a.fsty", a).unwrap();
+    world.set_source("b.fsty", b).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    diag::render(&world, &compiled.diagnostics, false)
+}
+
+/// The warning points at the declaration the cascade chose for the text,
+/// not at the first that names the family (#788): a rule for an element
+/// the document does not have sets nothing.
+#[test]
+fn an_unknown_family_points_at_the_declaration_that_set_it() {
+    let text = rendered_styles(
+        "heading { font: \"Foo\"; }\n",
+        "strong { font: \"Foo\"; }\n",
+        "Some *bold* text.\n",
+    );
+    assert!(
+        text.contains("the font family `Foo` is not available"),
+        "{text}"
+    );
+    assert!(text.contains("b.fsty:1:16"), "{text}");
+    assert!(!text.contains("a.fsty"), "{text}");
+    // Of two rules for the same text, the one that wins.
+    let text = rendered_styles(
+        "strong { font: \"Foo\"; }\n",
+        "strong { font: \"Source Serif 4\", \"Foo\"; }\n",
+        "Some *bold* text.\n",
+    );
+    assert!(text.contains("b.fsty:1:34"), "{text}");
+    // Inherited from the element around the text.
+    let text = rendered_styles(
+        "heading { font: \"Foo\"; }\n",
+        "doc { font: \"Foo\"; }\n",
+        "Some *bold* text.\n",
+    );
+    assert!(text.contains("b.fsty:1:"), "{text}");
+    assert!(!text.contains("a.fsty"), "{text}");
+}
+
+/// A scoped rule in content and a local override name the family where
+/// they set it (#788).
+#[test]
+fn an_unknown_family_points_at_content_that_set_it() {
+    let text = rendered_styles(
+        "strong { font: \"Foo\"; }\n",
+        "\n",
+        "#rule strong { font: \"Foo\"; }\nSome *bold* text.\n",
+    );
+    assert!(text.contains("main.fol:1:22"), "{text}");
+    assert!(!text.contains("a.fsty"), "{text}");
+    let text = rendered_styles(
+        "strong { font: \"Foo\"; }\n",
+        "\n",
+        "Some #styled(font: \"Foo\")[styled] text.\n",
+    );
+    assert!(text.contains("main.fol:1:20"), "{text}");
+    assert!(!text.contains("a.fsty"), "{text}");
+}
+
 /// `--root` given the manifest rather than its directory says so (#600).
 #[test]
 fn a_root_that_is_the_manifest() {

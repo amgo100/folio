@@ -43,8 +43,10 @@ use folio_text::SegmentKind;
 
 use crate::db::{Build, BuildMode, Db, Project};
 use crate::diag::{self, Diagnostic};
+use crate::locate::Location;
 use crate::pipeline::step_styled;
 use crate::project::{FormattingMode, LockedFont};
+use crate::style::Styled;
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{CollectedParagraph, collect_text};
 
@@ -748,20 +750,21 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
     // characters so far, with where. They are checked there only if no
     // text with a glyph to draw asks for them, so a diagnostic points at
     // text rather than at a blank where it can.
-    let mut blank_requests: Vec<(Request, Span)> = Vec::new();
+    let mut blank_requests: Vec<(Request, (Span, Location))> = Vec::new();
     let mut blank_faces: Vec<(usize, Span)> = Vec::new();
-    let mut check_request = |request: &Request, chain: &[usize], span: Span| {
-        for family in &request.families {
-            if fonts.select(family, request.variant).is_none()
-                && unknown.insert(family.to_lowercase())
-            {
-                report_unknown(db, build, fonts, family, span);
+    let mut check_request =
+        |request: &Request, chain: &[usize], (span, location): (Span, Location)| {
+            for family in &request.families {
+                if fonts.select(family, request.variant).is_none()
+                    && unknown.insert(family.to_lowercase())
+                {
+                    report_unknown(db, build, styled, fonts, family, span, location);
+                }
             }
-        }
-        if chain.is_empty() {
-            report_no_chain(db, request, span);
-        }
-    };
+            if chain.is_empty() {
+                report_no_chain(db, request, span);
+            }
+        };
     for paragraph in &text.paragraphs {
         let string = paragraph.paragraph.text.as_str();
         let segments = &paragraph.paragraph.segments;
@@ -775,6 +778,7 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
             }
             let range = segment.range.clone();
             let span = || segment_span(paragraph, string, range.clone());
+            let place = || segment_place(paragraph, string, range.clone());
             let request = Request::of(&info.style, props);
             let chain = chains
                 .entry(request.clone())
@@ -792,9 +796,9 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
             if !checked.contains(&request) {
                 if visible {
                     checked.insert(request.clone());
-                    check_request(&request, &chain, span());
+                    check_request(&request, &chain, place());
                 } else if !blank_requests.iter().any(|(r, _)| *r == request) {
-                    blank_requests.push((request.clone(), span()));
+                    blank_requests.push((request.clone(), place()));
                 }
             }
             if chain.is_empty() {
@@ -832,9 +836,9 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
             report_missing(db, fonts, &chain, &chars, span);
         }
     }
-    for (request, span) in blank_requests {
+    for (request, place) in blank_requests {
         if !checked.contains(&request) {
-            check_request(&request, &chains[&request], span);
+            check_request(&request, &chains[&request], place);
         }
     }
     for (face, span) in blank_faces {
@@ -879,6 +883,30 @@ fn segment_span(paragraph: &CollectedParagraph, text: &str, range: Range<usize>)
         .unwrap_or(paragraph.span)
 }
 
+/// [`segment_span`], with the location of the element whose text it is.
+fn segment_place(
+    paragraph: &CollectedParagraph,
+    text: &str,
+    range: Range<usize>,
+) -> (Span, Location) {
+    let source = |at: usize| {
+        let sources = &paragraph.sources;
+        let i = sources.partition_point(|s| s.range.end <= at);
+        sources.get(i).filter(|s| s.range.contains(&at))
+    };
+    let found = text[range.clone()]
+        .char_indices()
+        .find(|&(_, c)| !ignorable(c))
+        .and_then(|(i, _)| source(range.start + i))
+        .or_else(|| source(range.start));
+    match found {
+        // Text of the paragraph's own element has no location of its own.
+        Some(source) if source.location != Location::DETACHED => (source.span, source.location),
+        Some(source) => (source.span, paragraph.location),
+        None => (paragraph.span, paragraph.location),
+    }
+}
+
 /// Reports a `font` chain of which no family is available, once per chain
 /// rather than for every character set in it.
 fn report_no_chain(db: &dyn Db, request: &Request, span: Span) {
@@ -899,10 +927,24 @@ fn report_no_chain(db: &dyn Db, request: &Request, span: Span) {
     );
 }
 
-fn report_unknown(db: &dyn Db, build: Build<'_>, fonts: &Fonts, family: &str, span: Span) {
-    // At the declaration that names it, where one of the build's
-    // stylesheets does, with the text that asks for it beside it (#600).
-    let mut diagnostic = match family_declaration(db, build, family) {
+fn report_unknown(
+    db: &dyn Db,
+    build: Build<'_>,
+    styled: &Styled,
+    fonts: &Fonts,
+    family: &str,
+    span: Span,
+    location: Location,
+) {
+    // At the declaration that set the text's `font`, with the text beside
+    // it (#600, #788): the family in it, where it names the family as a
+    // string; else the first declaration of the build's stylesheets that
+    // does.
+    let declared = styled
+        .font_declaration(location)
+        .map(|declaration| family_in(db, build, declaration, family).unwrap_or(declaration))
+        .or_else(|| family_declaration(db, build, family));
+    let mut diagnostic = match declared {
         Some(declared) => Diagnostic::warning(
             declared,
             eco_format!("the font family `{family}` is not available"),
@@ -928,10 +970,39 @@ fn report_unknown(db: &dyn Db, build: Build<'_>, fonts: &Fonts, family: &str, sp
     diag::report(db, diagnostic);
 }
 
+/// The string naming `family` in the declaration of span `declaration`, in
+/// one of the files the build read.
+fn family_in(db: &dyn Db, build: Build<'_>, declaration: Span, family: &str) -> Option<Span> {
+    fn within(node: &folio_syntax::SyntaxNode, span: Span) -> Option<&folio_syntax::SyntaxNode> {
+        if node.span() == span {
+            return Some(node);
+        }
+        node.children().find_map(|child| within(child, span))
+    }
+    let id = declaration.id()?;
+    crate::db::build_files(db, build)
+        .iter()
+        .filter(|file| file.source(db).id() == id)
+        .find_map(|file| {
+            let source = file.source(db);
+            let node = within(source.root(), declaration)?;
+            find(node, family, true)
+        })
+}
+
 /// Where a `font` declaration of the build's stylesheets names `family`, as
 /// a string: the first, in the order the build reads its files.
 fn family_declaration(db: &dyn Db, build: Build<'_>, family: &str) -> Option<Span> {
-    fn find(node: &folio_syntax::SyntaxNode, family: &str, in_font: bool) -> Option<Span> {
+    crate::db::build_files(db, build)
+        .iter()
+        .filter(|file| file.path(db).extension() == Some("fsty"))
+        .find_map(|file| find(file.source(db).root(), family, false))
+}
+
+/// The string naming `family` in a `font` declaration under `node`, or in
+/// `node` where `in_font`.
+fn find(node: &folio_syntax::SyntaxNode, family: &str, in_font: bool) -> Option<Span> {
+    {
         use folio_syntax::SyntaxKind;
         let in_font = in_font
             || (node.kind() == SyntaxKind::Declaration
@@ -949,10 +1020,6 @@ fn family_declaration(db: &dyn Db, build: Build<'_>, family: &str) -> Option<Spa
         node.children()
             .find_map(|child| find(child, family, in_font))
     }
-    crate::db::build_files(db, build)
-        .iter()
-        .filter(|file| file.path(db).extension() == Some("fsty"))
-        .find_map(|file| find(file.source(db).root(), family, false))
 }
 
 fn report_missing(db: &dyn Db, fonts: &Fonts, chain: &[usize], missing: &[char], span: Span) {

@@ -57,6 +57,12 @@ pub struct Styled {
     /// scoped rule warned that it has no effect, which the text stage does
     /// not warn of again (SPEC §5.2).
     pub width_reported: BTreeSet<QualifiedName>,
+    /// The `font` declarations that set an element's own computed `font`,
+    /// with the element's location, in document order: the declaration the
+    /// cascade chose among its rules, scoped rules and local overrides.
+    /// An element without one inherits its parent's `font`
+    /// ([`Styled::font_declaration`]).
+    pub font_declarations: EcoVec<(Location, Span)>,
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -184,6 +190,33 @@ impl StyledNode {
 }
 
 impl Styled {
+    /// The span of the `font` declaration that set the computed `font` of
+    /// the element at `location`: its own ([`Styled::font_declarations`]),
+    /// or that of the nearest element around it with one. `None` where the
+    /// font is the initial one, or the element is not in the tree.
+    pub fn font_declaration(&self, location: Location) -> Option<Span> {
+        fn path(node: &StyledNode, location: Location, out: &mut Vec<Location>) -> bool {
+            out.push(node.location);
+            if node.location == location
+                || node.children.iter().any(|child| path(child, location, out))
+            {
+                return true;
+            }
+            out.pop();
+            false
+        }
+        let mut chain = Vec::new();
+        if !path(&self.root, location, &mut chain) {
+            return None;
+        }
+        chain.iter().rev().find_map(|at| {
+            self.font_declarations
+                .iter()
+                .find(|(declared, _)| declared == at)
+                .map(|&(_, span)| span)
+        })
+    }
+
     /// The computed value of a property of a node, by the property's name,
     /// for tests and debugging.
     pub fn value<'a>(
@@ -305,6 +338,7 @@ fn style_build(
         step_rules: EcoVec::new(),
         styler: Styler::new(&cascade.properties),
         memo: HashMap::new(),
+        font_declarations: EcoVec::new(),
         scoped: Vec::new(),
         scoped_needs: Needs::default(),
         scoped_chain: Vec::new(),
@@ -401,6 +435,7 @@ fn style_build(
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
+        font_declarations: walker.font_declarations,
     };
     let columns = walker
         .columns_in_order
@@ -521,8 +556,11 @@ struct Walker<'a> {
     /// The `:step` rules among them.
     step_rules: EcoVec<StepRule>,
     styler: Styler<'a>,
-    /// Computed styles by parent style and declarations.
-    memo: HashMap<MemoKey, ComputedStyle>,
+    /// Computed styles by parent style and declarations, with the `font`
+    /// declaration among them that the style takes, if any.
+    memo: HashMap<MemoKey, (ComputedStyle, Option<Span>)>,
+    /// [`Styled::font_declarations`].
+    font_declarations: EcoVec<(Location, Span)>,
     /// The scoped rules in effect: those of the elements being walked.
     scoped: Vec<Rule>,
     /// What the scoped rules of the document need to see.
@@ -656,7 +694,7 @@ impl<'a> Walker<'a> {
         };
         let before_own = local.len();
         local.extend(own.iter().cloned());
-        let mut style = self.compute(parent, &matched, &local);
+        let (mut style, mut font) = self.compute_with_font(parent, &matched, &local);
         // An element the rules hide that shows itself again, by its own
         // `display`, is kept: its declarations are checked after all.
         if let Child::Element(element) = child
@@ -666,7 +704,10 @@ impl<'a> Walker<'a> {
             own = self.inline(element, true);
             local.truncate(before_own);
             local.extend(own.iter().cloned());
-            style = self.compute(parent, &matched, &local);
+            (style, font) = self.compute_with_font(parent, &matched, &local);
+        }
+        if let (Child::Element(_), Some(font)) = (child, font) {
+            self.font_declarations.push((location, font));
         }
         // What this node holds is dropped with it.
         let dropped_above = self.dropped;
@@ -996,19 +1037,37 @@ impl<'a> Walker<'a> {
         matched: &EcoVec<u32>,
         local: &EcoVec<Decl>,
     ) -> ComputedStyle {
+        self.compute_with_font(parent, matched, local).0
+    }
+
+    /// [`Self::compute`], with the `font` declaration the style takes: the
+    /// last among the declarations, as a later one replaces an earlier one.
+    /// A last one whose value does not fit, which the style leaves out, is
+    /// still the one named: it is where the font is set wrong.
+    fn compute_with_font(
+        &mut self,
+        parent: Option<&ComputedStyle>,
+        matched: &EcoVec<u32>,
+        local: &EcoVec<Decl>,
+    ) -> (ComputedStyle, Option<Span>) {
         let key = (parent.cloned(), matched.clone(), local.clone());
-        if let Some(style) = self.memo.get(&key) {
-            return style.clone();
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
         }
         let cascade = self.cascade;
-        let decls = matched
-            .iter()
-            .flat_map(|&r| &cascade.rules[r as usize].declarations)
-            .chain(local)
-            .map(|d| (d.prop, &d.value));
-        let style = self.styler.compute(parent, decls);
-        self.memo.insert(key, style.clone());
-        style
+        let all = || {
+            matched
+                .iter()
+                .flat_map(|&r| &cascade.rules[r as usize].declarations)
+                .chain(local)
+        };
+        let style = self
+            .styler
+            .compute(parent, all().map(|d| (d.prop, &d.value)));
+        let font = cascade.properties.builtin("font");
+        let declared = all().filter(|d| d.prop == font).map(|d| d.span).next_back();
+        self.memo.insert(key, (style.clone(), declared));
+        (style, declared)
     }
 
     /// Compiles a scoped rule, in document order, once: its errors are
