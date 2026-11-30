@@ -490,11 +490,24 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
                 resolution: &resolved.resolution,
                 shown,
                 out: Vec::new(),
+                too_large: Default::default(),
             };
             let root = Child::Element(&full.root);
             let view = walk.view(&[root], 0);
             walk.visit(root, &mut vec![view]);
-            Some(walk.out)
+            Some((walk.out, walk.too_large.into_inner()))
+        });
+        let matches = matches.map(|(matches, too_large)| {
+            for (span, key) in too_large {
+                diagnostics.push(Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "the field `{key}` is too large to write, so the query writes it as \
+                         \"{TOO_LARGE}\""
+                    ),
+                ));
+            }
+            matches
         });
         Queried {
             matches,
@@ -587,6 +600,33 @@ struct Walk<'a> {
     /// The elements the build shows, after Select, by location.
     shown: HashMap<Location2, &'a Element>,
     out: Vec<Match>,
+    /// The elements one of whose fields was too large to write, with the
+    /// field (D-735-1).
+    too_large: std::cell::RefCell<Vec<(folio_syntax::Span, EcoString)>>,
+}
+
+/// The most items a field's value may write as JSON: lists, dictionaries
+/// and the values in them, each counted every time it is written. A value
+/// shares its parts, so `a = (a, a)` forty times would write 2^40 items;
+/// past this, the field is written as [`TOO_LARGE`] (D-735-1).
+const MAX_JSON_ITEMS: u64 = 100_000;
+
+/// What a field too large to write is written as.
+const TOO_LARGE: &str = "<value too large to write>";
+
+/// Whether a value writes at most `budget` items as JSON, counting each
+/// shared part every time it is written, and stopping as soon as it is
+/// over: the work is bounded by the budget too.
+fn fits(value: &eval::Value, budget: &mut u64) -> bool {
+    if *budget == 0 {
+        return false;
+    }
+    *budget -= 1;
+    match value {
+        eval::Value::Array(items) => items.iter().all(|v| fits(v, budget)),
+        eval::Value::Dict(dict) => dict.iter().all(|(_, v)| fits(v, budget)),
+        _ => true,
+    }
 }
 
 /// Collects the elements of a tree by location.
@@ -685,7 +725,16 @@ impl Walk<'_> {
             .filter(|(key, value)| {
                 !matches!(key.as_str(), "body" | "class") && **value != eval::Value::None
             })
-            .map(|(key, value)| (key.to_string(), self.json(value)))
+            .map(|(key, value)| {
+                if fits(value, &mut MAX_JSON_ITEMS.clone()) {
+                    (key.to_string(), self.json(value))
+                } else {
+                    self.too_large
+                        .borrow_mut()
+                        .push((element.span, key.clone()));
+                    (key.to_string(), serde_json::Value::String(TOO_LARGE.into()))
+                }
+            })
             .collect();
         let text = match element.field("body") {
             Some(eval::Value::Content(content)) => self.text(content),
