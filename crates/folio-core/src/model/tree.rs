@@ -570,8 +570,11 @@ fn check_labels(db: &dyn Db, root: &Element) {
             if let Some(label) = &element.label {
                 self.label(label, element.span);
             }
-            for (_, value) in element.fields.iter() {
-                self.value(value);
+            for (key, value) in element.fields.iter() {
+                // Style values hold no content a document shows (D-735-1).
+                if !crate::lint::holds_style_values(element, key) {
+                    self.value(value);
+                }
             }
         }
         fn value(&mut self, value: &Value) {
