@@ -646,9 +646,14 @@ pub struct Edits {
 }
 
 impl Edits {
-    /// Reads a project (the first byte picks one of [`corpus::projects`],
-    /// given the images the snippets name)
-    /// and then up to [`MAX_EDITS`] edits of five bytes each: the source
+    /// Reads a project and then up to [`MAX_EDITS`] edits of five bytes
+    /// each. The project is named when the bytes start with `@`: the name
+    /// runs to the first NUL byte (`@maths\0`), so a committed input keeps
+    /// its project whatever projects the corpus gains (#379); an unknown
+    /// name is no input. Otherwise the first byte picks one of
+    /// [`corpus::projects`] by its index, which more projects shift, as a
+    /// fuzzer's random bytes may. Either way, the project has the images the
+    /// snippets name. Each edit is the source
     /// (an index into the project's sources in order of path), where the
     /// edit starts (two bytes, little-endian, wrapped to the text's
     /// length in characters), how many characters it removes (up to 15),
@@ -657,11 +662,21 @@ impl Edits {
     /// inserts nothing). Bytes left over are ignored. `None` without a
     /// project byte and at least one edit.
     pub fn decode(data: &[u8]) -> Option<Self> {
-        let (&first, rest) = data.split_first()?;
         // Read once: the fuzzer runs the target many times a second.
         static PROJECTS: OnceLock<Vec<corpus::Project>> = OnceLock::new();
         let projects = PROJECTS.get_or_init(with_snippet_images);
-        let project = projects[usize::from(first) % projects.len()].clone();
+        let (project, rest) = match data.strip_prefix(b"@") {
+            Some(named) => {
+                let end = named.iter().position(|&b| b == 0)?;
+                let name = std::str::from_utf8(&named[..end]).ok()?;
+                let project = projects.iter().find(|p| p.name == name)?;
+                (project.clone(), &named[end + 1..])
+            }
+            None => {
+                let (&first, rest) = data.split_first()?;
+                (projects[usize::from(first) % projects.len()].clone(), rest)
+            }
+        };
         let ops = rest
             .chunks_exact(5)
             .take(MAX_EDITS)
@@ -1486,4 +1501,21 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
             .map(|(name, bytes)| ("image", name, bytes)),
     );
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Edits;
+
+    /// A named project keeps an input's meaning whatever projects the
+    /// corpus gains (#379); an unknown name is no input.
+    #[test]
+    fn differential_inputs_name_their_project() {
+        let edits = Edits::decode(b"@maths\0\x01\x03\x00\x0d\x20").unwrap();
+        assert_eq!(edits.project.name, "maths");
+        assert_eq!(edits.ops, [[1, 3, 0, 13, 32]]);
+        assert!(Edits::decode(b"@no-such-project\0\x01\x03\x00\x0d\x20").is_none());
+        assert!(Edits::decode(b"@maths").is_none());
+        assert!(Edits::decode(b"@maths\0").is_none());
+    }
 }
