@@ -11,6 +11,7 @@ use crate::aggregate::{AggregateDecl, LintReads};
 use crate::component::{
     Component, ComponentManifest, Declarations, INTERFACE_VERSION, SUPPORTED_INTERFACES,
 };
+use crate::container::LayoutContainer;
 use crate::element::{BODY, Body, ElementKind, ElementSchema, LocaleString, UNIVERSAL_FIELDS};
 use crate::instance::InstanceTree;
 use crate::lint::LintDiagnostic;
@@ -106,6 +107,7 @@ impl Registry {
         check_properties(&mut cx, &decls.properties);
         check_templates(&mut cx, &decls.templates, &decls.elements);
         check_aggregates(&mut cx, decls);
+        check_containers(&mut cx, decls);
         cx.errors
     }
 }
@@ -164,6 +166,12 @@ impl Registered {
     /// none.
     pub fn aggregate(&self, name: &str, view: &InstanceTree) -> Option<Value> {
         self.component.aggregate(name, view)
+    }
+
+    /// One of the component's layout containers, by the name it declares
+    /// it with (SPEC §3.3).
+    pub fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
+        self.component.layout_container(name)
     }
 
     /// The aggregate with a name, within the component's namespace.
@@ -254,6 +262,25 @@ impl Checker {
             component: self.component.clone(),
             message,
         });
+    }
+}
+
+/// Checks the layout containers: each named once, and opened by a property
+/// of the component's own.
+fn check_containers(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.containers.iter().map(|c| &c.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("layout container `{name}` is declared twice")
+    });
+    for container in &decls.containers {
+        if !decls.properties.iter().any(|p| p.name == container.trigger) {
+            cx.error(eco_format!(
+                "layout container `{}` is opened by `{}`, which is not one of the \
+                 component's properties",
+                container.name,
+                container.trigger
+            ));
+        }
     }
 }
 
