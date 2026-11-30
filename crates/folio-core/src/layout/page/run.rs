@@ -5,7 +5,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use ecow::{EcoVec, eco_format};
+use ecow::EcoVec;
 use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
@@ -15,7 +15,7 @@ use super::super::flow::{
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
 use super::assemble::assemble;
-use super::container::{Laid, lay_container};
+use super::container::{Laid, lay_container, lay_whole};
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
@@ -153,6 +153,9 @@ pub(in crate::layout) struct Run<'a> {
     /// The layout container that broke on the page, as a leaf of the run,
     /// with where it continues: the run reads no leaf after it.
     broken: Option<(usize, ContainerState)>,
+    /// Whether the page is the document's first, which keeps the spaces
+    /// before its first leaf.
+    pub(super) first: bool,
 }
 
 impl<'a> Run<'a> {
@@ -174,6 +177,7 @@ impl<'a> Run<'a> {
             fixed: 0,
             room: page.region.height,
             broken: None,
+            first: false,
         };
         if let Some(item) = flow.items.get(state.item)
             && let Leaf::Band(band) = &item.leaf
@@ -214,17 +218,37 @@ impl<'a> Run<'a> {
             return;
         };
         let page = self.page;
-        // A page's first leaf must place something; the leaves of cells
-        // and notes are read whole, with no space left to measure.
-        let must = self.leaves.is_empty() || !self.main;
-        let top = if self.leaves.is_empty() {
+        let width = (leaf.width + (page.width - page.body)).max(Abs::zero());
+        // The leaves of cells and notes are read whole, with no space left
+        // to measure: a container there has the height of its content as
+        // one column, and is set as one column if it breaks in it.
+        if !self.main {
+            let room = leaf.height + Abs::pt(1.0);
+            let laid = lay_container(leaf, page.caches, width, room, room, true, None)
+                .filter(|laid| laid.resume.is_none())
+                .unwrap_or_else(|| lay_whole(leaf, page.caches, width));
+            self.leaves.push(Placed {
+                before,
+                item: k,
+                line: None,
+                object: None,
+                rebroken: false,
+                piece: None,
+                container: Some(laid),
+                blocked: false,
+            });
+            return;
+        }
+        // A page's first leaf must place something.
+        let must = self.leaves.is_empty();
+        // As the page builder measures the page's top.
+        let top = if self.leaves.is_empty() && !self.first {
             before.walk(Walk::Top, |_, _| {})
         } else {
             before.gap()
         };
         let bottom = self.flow.boundary(k + 1).walk(Walk::Bottom, |_, _| {});
         let room = self.room - top - bottom;
-        let width = (leaf.width + (page.width - page.body)).max(Abs::zero());
         let laid = lay_container(
             leaf,
             page.caches,
@@ -431,6 +455,16 @@ impl<'a> Run<'a> {
             kept_before = kept.into_iter().collect();
             from = cut;
         }
+    }
+
+    /// Whether leaf `i`, not read yet, is a layout container's.
+    fn container_next(&self, i: usize) -> bool {
+        self.leaves.len() <= i
+            && self
+                .flow
+                .items
+                .get(self.next)
+                .is_some_and(|item| matches!(item.leaf, Leaf::Container(_)))
     }
 
     /// Leaf `i`, if the flow has it.
@@ -641,7 +675,13 @@ pub(super) fn break_page<'a>(
         reserved += run.reserve(k);
         notes.anchor(run, k);
         let space = height - reserved;
-        run.room = space - y;
+        // A layout container read next is laid out in what the leaves and
+        // notes before it leave.
+        run.room = if run.container_next(k + 1) {
+            space - y - notes.place(space - y, k <= must).height
+        } else {
+            space - y
+        };
         let last = run.get(k + 1).is_none();
         let boundary = run.boundary(k + 1);
         let bottom = y + boundary.walk(Walk::Bottom, |_, _| {});
@@ -759,9 +799,10 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
-    let mut run = Run::new(page, page.flow, page.state.clone(), true);
-    let mut notes = NoteSet::new(page);
     let first = page.state == State::START && page.queue.is_empty();
+    let mut run = Run::new(page, page.flow, page.state.clone(), true);
+    run.first = first;
+    let mut notes = NoteSet::new(page);
     let height = page.region.height;
     let only = if run.get(0).is_some() {
         notes_only(&mut run, &notes, height)
@@ -858,31 +899,11 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     };
     let queue = notes.carried(&found.notes).into_iter().collect();
     let mut containers = EcoVec::new();
+    let mut inner = EcoVec::new();
     for leaf in placed {
-        let (Some(laid), Leaf::Container(container)) =
-            (&leaf.container, &page.flow.items[leaf.item].leaf)
-        else {
-            continue;
-        };
-        let name = page.caches.containers.name(container.index);
-        if laid.failed {
-            containers.push((
-                container.span,
-                eco_format!(
-                    "the layout container `{name}` placed nothing on a fresh page; its content \
-                     is set as one column from there"
-                ),
-            ));
-        }
-        if laid.notes_lost {
-            containers.push((
-                container.span,
-                eco_format!(
-                    "a footnote inside the layout container `{name}` does not fit in its \
-                     region, and what does not fit is left out: notes continued from a \
-                     container's region are not implemented yet"
-                ),
-            ));
+        if let Some(laid) = &leaf.container {
+            containers.extend(laid.reports.iter().cloned());
+            inner.push((leaf.item - start, laid.items.clone()));
         }
     }
     let out = PageOut {
@@ -897,6 +918,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         queue,
         note_overflow,
         containers,
+        inner,
     };
     (out, run, found.read)
 }

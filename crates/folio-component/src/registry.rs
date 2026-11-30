@@ -273,13 +273,25 @@ fn check_containers(cx: &mut Checker, decls: &Declarations) {
         eco_format!("layout container `{name}` is declared twice")
     });
     for container in &decls.containers {
-        if !decls.properties.iter().any(|p| p.name == container.trigger) {
-            cx.error(eco_format!(
+        match decls
+            .properties
+            .iter()
+            .find(|p| p.name == container.trigger)
+        {
+            None => cx.error(eco_format!(
                 "layout container `{}` is opened by `{}`, which is not one of the \
                  component's properties",
                 container.name,
                 container.trigger
-            ));
+            )),
+            // Every block inside the element would open the container again.
+            Some(trigger) if trigger.inherited => cx.error(eco_format!(
+                "layout container `{}` is opened by `{}`, which is inherited; a trigger \
+                 must not be",
+                container.name,
+                container.trigger
+            )),
+            Some(_) => {}
         }
     }
 }
@@ -827,6 +839,34 @@ mod tests {
                 "template `figure as wide` renders `figure`, \
                  which is not an element of this component",
                 "template `figure as wide` has no parts",
+            ]
+        );
+    }
+
+    #[test]
+    fn checks_layout_containers() {
+        use crate::container::ContainerDecl;
+        let mut declarations = example();
+        declarations.properties.push(
+            PropertyDecl::new(name("spread"), PropertyType::Int, Value::Int(1))
+                .with_inherited(true),
+        );
+        declarations.containers = EcoVec::from([
+            ContainerDecl::new(name("columns"), name("example-gap")),
+            ContainerDecl::new(name("columns"), name("example-gap")),
+            ContainerDecl::new(name("rows"), name("nothing")),
+            ContainerDecl::new(name("spread"), name("spread")),
+        ]);
+        let mut registry = Registry::new();
+        let errors = messages(registry.register(Test(manifest("blocks"), declarations)));
+        assert_eq!(
+            errors,
+            [
+                "layout container `columns` is declared twice",
+                "layout container `rows` is opened by `nothing`, which is not one of the \
+                 component's properties",
+                "layout container `spread` is opened by `spread`, which is inherited; a \
+                 trigger must not be",
             ]
         );
     }

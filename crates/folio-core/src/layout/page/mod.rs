@@ -452,8 +452,11 @@ struct PageOut {
     /// The source of a footnote that overflows the page, and by how much.
     note_overflow: Option<(Span, Abs)>,
     /// What went wrong with the layout containers on the page (SPEC
-    /// §3.3): each container's element and what to report.
+    /// §3.3): the source of each problem and what to report.
     containers: EcoVec<(Span, EcoString)>,
+    /// For each layout container the page sets, its leaf counted from the
+    /// page's first, and the leaves of its child flow it sets there.
+    inner: EcoVec<(usize, EcoVec<usize>)>,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -1181,6 +1184,7 @@ fn build_pages(
             place(
                 flow,
                 state.item..end.min(flow.items.len()),
+                &out.inner,
                 &mut seen,
                 &mut placed[current],
             );
@@ -1254,10 +1258,13 @@ pub(super) struct Placements {
 
 /// Adds what leaves `items` of `flow` hold to `into`, but what `seen`
 /// already holds: their paragraphs, those of their cells, and the blocks
-/// they are in.
+/// they are in. `inner` holds, for each layout container the page sets
+/// (its leaf counted from the first of `items`), the leaves of its child
+/// flow the page sets.
 fn place(
     flow: &Flow,
     items: std::ops::Range<usize>,
+    inner: &[(usize, EcoVec<usize>)],
     seen: &mut (HashSet<usize>, HashSet<Location>),
     into: &mut (HashSet<usize>, HashSet<Location>),
 ) {
@@ -1313,6 +1320,7 @@ fn place(
         }
     }
     let mut paragraphs = Vec::new();
+    let first = items.start;
     for k in items {
         if let Origin::Paragraph(p) = flow.origins[k] {
             paragraphs.push(p);
@@ -1329,7 +1337,23 @@ fn place(
                 into.1.insert(*location);
             }
         }
-        blocks(&item.leaf, seen, into);
+        let set = inner
+            .iter()
+            .find(|(i, _)| *i == k - first)
+            .map(|(_, set)| set);
+        match (&item.leaf, set) {
+            (super::flow::Leaf::Container(leaf), Some(set)) => {
+                for child in set.iter().filter_map(|&c| leaf.flow.items.get(c)) {
+                    for (_, location) in &child.stack {
+                        if seen.1.insert(*location) {
+                            into.1.insert(*location);
+                        }
+                    }
+                    blocks(&child.leaf, seen, into);
+                }
+            }
+            _ => blocks(&item.leaf, seen, into),
+        }
     }
     for p in paragraphs {
         if seen.0.insert(p) {

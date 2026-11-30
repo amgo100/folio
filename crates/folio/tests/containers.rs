@@ -456,3 +456,32 @@ fn a_footnote_in_a_column_is_set() {
     assert!(all.contains("A note in a column."), "{all}");
     assert!(overflows(&diagnostics(&world)).is_empty());
 }
+
+/// A set inside a table cell, whose flow is read whole, keeps all its
+/// content, and a set after a paragraph with a footnote leaves the note
+/// its space on the page.
+#[test]
+fn a_set_in_a_cell_or_below_a_note_keeps_its_content() {
+    let set = format!(
+        "#cols.set(class: \"two\")[\n{}\n\nThe last words of the set.\n]",
+        prose(5, 80)
+    );
+    let main = format!(
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[{set}]\n#cell[Beside it.]\n]\n\n\
+         A note#footnote[The text of the note.] before a set.\n\n{set}\n"
+    );
+    let world = world(&main);
+    let pages = pages(&world);
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert_eq!(
+        all.matches("The last words of the set.").count(),
+        2,
+        "{all}"
+    );
+    assert!(all.contains("The text of the note."), "{all}");
+    assert!(
+        overflows(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        overflows(&diagnostics(&world))
+    );
+}

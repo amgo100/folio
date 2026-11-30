@@ -1668,8 +1668,12 @@ impl Builder<'_> {
         }
         // An element that opens a layout container is one leaf, its
         // content a flow of its own (SPEC §3.3).
+        // A block without children keeps its own leaf: a display, sized
+        // content or a `min-height` box.
         let container = match (grid, space.as_ref()) {
-            (None, None) => self.containers.find(&block.style, self.props),
+            (None, None) if !block.children.is_empty() => {
+                self.containers.find(&block.style, self.props)
+            }
             _ => None,
         };
         let opens = container.is_some();
