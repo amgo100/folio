@@ -24,7 +24,7 @@ carries a comment that starts with `Folio:`.
   limits on COLR glyphs, as fonts are files Folio does not trust (Folio's
   SPEC §14.3, #531). A glyph may spend 1 MiB (`GLYPH_BUDGET`: the bytes
   of the outlines it builds and of the path data it writes, and 64 for each
-  element), and the COLR glyphs of one drawing may add 200,000 nodes
+  element and, since #730, each transform), and the COLR glyphs of one drawing may add 200,000 nodes
   (`MAX_COLR_NODES`), after which no more are painted; a glyph past either
   is drawn with its plain outline. An SVG image nested in a drawing
   draws its COLR glyphs with their outlines (`Options::folio_no_colr`), so
@@ -33,6 +33,17 @@ carries a comment that starts with `Folio:`.
   `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
   figures' rasters, and SVG glyphs were parsed with options that load the
   files they name. Such glyphs are drawn with their outlines.
+- `src/text/flatten.rs`, `src/text/colr.rs`, `src/text/mod.rs`,
+  `src/parser/converter.rs`: COLR glyphs are
+  painted with the colour of their text's fill as the foreground colour
+  (black for a gradient or pattern fill, or none), not always black, and
+  painted again for another colour only when they use the foreground: a
+  glyph is first painted with a sentinel foreground (`colr::SENTINEL`), and
+  that drawing serves every colour unless a paint or stop came back in the
+  sentinel's colour (#730). The painting of one drawing's COLR glyphs may
+  spend 16 MiB (`MAX_COLR_PAINTED`), so that neither many colours nor many
+  glyphs past their budget can paint without end; past it, glyphs are
+  drawn with their outlines.
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/usvg.patch` in Folio's repository;

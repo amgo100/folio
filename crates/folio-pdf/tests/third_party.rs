@@ -503,6 +503,36 @@ fn nested_colr_layers_stop() {
     assert!(d < 210_000, "{d} nodes");
 }
 
+/// A glyph that uses the foreground colour is painted again in each colour
+/// of text, only until the drawing's budget for painting is spent; one
+/// that does not is painted once for every colour (#730). `E` uses it, `D`
+/// does not (`data/colr-nested.py`).
+#[test]
+fn many_colours_stop_painting() {
+    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(font);
+    let tree = |glyph: &str, colours: u32| {
+        let spans: String = (0..colours)
+            .map(|i| format!(r##"<tspan fill="#{:06x}">{glyph}</tspan>"##, i * 16 + 1))
+            .collect();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="4">{spans}</text></svg>"#
+        );
+        usvg::Tree::from_str(&svg, &options).unwrap()
+    };
+    // `E` in its first colours is drawn in them; past the budget, as
+    // outlines, which take the fill as plain text does.
+    let mut fills = Vec::new();
+    path_fills(tree("E", 400).root(), &mut fills);
+    assert_eq!(fills.first(), Some(&(0, 0, 1)));
+    assert!(fills.len() < 400 * 1728, "{} paths", fills.len());
+    // `D` in its palette colour whatever the text's.
+    let mut fills = Vec::new();
+    path_fills(tree("D", 3).root(), &mut fills);
+    assert!(fills.iter().all(|&c| c == (204, 26, 26)), "{fills:?}");
+}
+
 /// An SVG image nested in a drawing draws its COLR glyphs with their
 /// outlines, so that it cannot add nodes past the limit of the drawing that
 /// holds it (SPEC §14.3, #531).
@@ -552,4 +582,91 @@ fn count(group: &usvg::Group) -> usize {
                 _ => 1,
             })
             .sum::<usize>()
+}
+
+/// COLR layers in the foreground colour take the colour of the text's fill,
+/// in COLR v1 (`F`) and v0 (`V`) glyphs, two colours in one drawing each
+/// their own (`data/colr-foreground.py`, #730).
+#[test]
+fn colr_foreground_is_the_fill() {
+    let font = include_bytes!("data/colr-foreground.ttf").to_vec();
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(font);
+    let fills = |text: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Foreground" font-size="40">{text}</text></svg>"#
+        );
+        let tree = usvg::Tree::from_str(&svg, &options).unwrap();
+        let mut out = Vec::new();
+        path_fills(tree.root(), &mut out);
+        out
+    };
+    for glyph in ["F", "V"] {
+        let red = format!(r##"<tspan fill="#cc0000">{glyph}</tspan>"##);
+        let blue = format!(r##"<tspan fill="#0000cc">{glyph}</tspan>"##);
+        assert_eq!(fills(&red), [(204, 0, 0)], "{glyph}");
+        assert_eq!(fills(&blue), [(0, 0, 204)], "{glyph}");
+        // Two colours in one drawing, each its own.
+        assert_eq!(fills(&(red + &blue)), [(204, 0, 0), (0, 0, 204)], "{glyph}");
+    }
+    // The fill's opacity is the foreground's alpha, and a gradient fill
+    // or none gives black.
+    let opacities = |text: &str| {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><defs><linearGradient id="g"><stop offset="0" stop-color="#00cc00"/><stop offset="1" stop-color="#0000cc"/></linearGradient></defs><text x="0" y="40" font-family="Folio Foreground" font-size="40">{text}</text></svg>"##
+        );
+        let tree = usvg::Tree::from_str(&svg, &options).unwrap();
+        let mut out = Vec::new();
+        path_fills_with_opacity(tree.root(), &mut out);
+        out
+    };
+    assert_eq!(
+        opacities(r##"<tspan fill="#cc0000" fill-opacity="0.5">F</tspan>"##),
+        [((204, 0, 0), 128)]
+    );
+    assert_eq!(
+        opacities(r#"<tspan fill="url(#g)">F</tspan>"#),
+        [((0, 0, 0), 255)]
+    );
+    assert_eq!(
+        opacities(r#"<tspan fill="none">F</tspan>"#),
+        [((0, 0, 0), 255)]
+    );
+}
+
+/// The colours and opacities, out of 255, of the solid fills of the paths
+/// of a group, text drawn as paths included, in order.
+fn path_fills_with_opacity(group: &usvg::Group, out: &mut Vec<((u8, u8, u8), u8)>) {
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(inner) => path_fills_with_opacity(inner, out),
+            usvg::Node::Text(text) => path_fills_with_opacity(text.flattened(), out),
+            usvg::Node::Path(path) => {
+                if let Some(fill) = path.fill()
+                    && let usvg::Paint::Color(c) = fill.paint()
+                {
+                    let alpha = (fill.opacity().get() * 255.0).round() as u8;
+                    out.push(((c.red, c.green, c.blue), alpha));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The colours of the solid fills of the paths of a group, text drawn as
+/// paths included, in order.
+fn path_fills(group: &usvg::Group, out: &mut Vec<(u8, u8, u8)>) {
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(inner) => path_fills(inner, out),
+            usvg::Node::Text(text) => path_fills(text.flattened(), out),
+            usvg::Node::Path(path) => {
+                if let Some(usvg::Paint::Color(c)) = path.fill().map(usvg::Fill::paint) {
+                    out.push((c.red, c.green, c.blue));
+                }
+            }
+            _ => {}
+        }
+    }
 }
