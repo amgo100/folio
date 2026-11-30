@@ -487,18 +487,23 @@ pub(crate) fn in_default_sheet(
     source: &Source,
     mut diagnostic: Diagnostic,
 ) -> Diagnostic {
+    // Only a diagnostic in the sheet, or at no place at all, is about it:
+    // one with a place elsewhere keeps it.
     let range = match diagnostic.span.get() {
         DiagSpanKind::Number { id, num, sub_range } if id == source.id() => {
             source.range(num, sub_range)
         }
-        _ => None,
+        DiagSpanKind::Detached => None,
+        _ => return diagnostic,
     };
     diagnostic.message = sheet_message(component, &diagnostic.message, range);
     diagnostic.span = Span::detached().into();
-    diagnostic.hints.push(eco_format!(
-        "the problem is in the component `{component}`, not in this project: report it to its \
-         authors"
-    ));
+    if diagnostic.severity == crate::diag::Severity::Error {
+        diagnostic.hints.push(eco_format!(
+            "this is in the default stylesheet of the component `{component}`, not in a file of \
+             this project"
+        ));
+    }
     diagnostic
 }
 

@@ -250,7 +250,37 @@ fn errors_in_a_component_sheet_name_the_component() {
     assert!(
         errors
             .iter()
-            .all(|d| d.hints.iter().any(|h| h.contains("component `exam`"))),
+            .all(|d| d.hints.iter().any(|h| h.contains("the component `exam`"))),
+        "{errors:?}"
+    );
+}
+
+/// The first-party components pass the conformance check of their
+/// default stylesheets: a project that uses them, with no stylesheet of
+/// its own, builds without errors (#386).
+#[test]
+fn first_party_component_sheets_conform() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// Errors in a token a component's sheet defines name the component too.
+#[test]
+fn errors_in_a_component_token_name_the_component() {
+    let sheet = "$gap: 2pt + red;\nitem { space-before: $gap; }\n";
+    let errors = sheet_errors(sheet);
+    assert!(
+        errors.iter().any(|d| d
+            .message
+            .starts_with("component `exam`: default stylesheet, bytes ")),
         "{errors:?}"
     );
 }
