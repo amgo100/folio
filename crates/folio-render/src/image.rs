@@ -336,8 +336,74 @@ fn svg_options(fonts: Option<Arc<usvg::fontdb::Database>>) -> usvg::Options<'sta
     if let Some(fonts) = fonts {
         options.font_family = fonts.family_name(&usvg::fontdb::Family::Serif).to_owned();
         options.fontdb = fonts;
+        options.font_resolver.select_font = Box::new(|font, db| select_font(font, db));
     }
     options
+}
+
+/// The face `usvg` sets a span of text in, as its default selector
+/// chooses it, but with the families a drawing names compared with the
+/// faces' names as font lookup compares them: without regard to case or
+/// the spaces around them, as CSS compares `font-family` names (#682).
+/// Each family is the first name of the faces that matches it, else as
+/// the drawing writes it; the document's font follows them all.
+/// The PDF writer sets SVG text with the same selector
+/// (`folio_pdf::SvgFonts`): the two are kept alike, so that the preview
+/// and page images show what the PDF shows.
+fn select_font(font: &usvg::Font, db: &Arc<usvg::fontdb::Database>) -> Option<usvg::fontdb::ID> {
+    let fold = |name: &str| name.trim().to_lowercase();
+    let spelt = |name: &str| -> String {
+        let wanted = fold(name);
+        db.faces()
+            .flat_map(|face| &face.families)
+            .map(|(known, _)| known)
+            .find(|known| fold(known) == wanted)
+            .map_or_else(|| name.to_owned(), Clone::clone)
+    };
+    let names: Vec<String> = font
+        .families()
+        .iter()
+        .map(|family| match family {
+            usvg::FontFamily::Named(name) => spelt(name),
+            _ => String::new(),
+        })
+        .collect();
+    let mut families: Vec<usvg::fontdb::Family<'_>> = font
+        .families()
+        .iter()
+        .zip(&names)
+        .map(|(family, name)| match family {
+            usvg::FontFamily::Serif => usvg::fontdb::Family::Serif,
+            usvg::FontFamily::SansSerif => usvg::fontdb::Family::SansSerif,
+            usvg::FontFamily::Cursive => usvg::fontdb::Family::Cursive,
+            usvg::FontFamily::Fantasy => usvg::fontdb::Family::Fantasy,
+            usvg::FontFamily::Monospace => usvg::fontdb::Family::Monospace,
+            usvg::FontFamily::Named(_) => usvg::fontdb::Family::Name(name),
+        })
+        .collect();
+    families.push(usvg::fontdb::Family::Serif);
+    let stretch = match font.stretch() {
+        usvg::FontStretch::UltraCondensed => usvg::fontdb::Stretch::UltraCondensed,
+        usvg::FontStretch::ExtraCondensed => usvg::fontdb::Stretch::ExtraCondensed,
+        usvg::FontStretch::Condensed => usvg::fontdb::Stretch::Condensed,
+        usvg::FontStretch::SemiCondensed => usvg::fontdb::Stretch::SemiCondensed,
+        usvg::FontStretch::Normal => usvg::fontdb::Stretch::Normal,
+        usvg::FontStretch::SemiExpanded => usvg::fontdb::Stretch::SemiExpanded,
+        usvg::FontStretch::Expanded => usvg::fontdb::Stretch::Expanded,
+        usvg::FontStretch::ExtraExpanded => usvg::fontdb::Stretch::ExtraExpanded,
+        usvg::FontStretch::UltraExpanded => usvg::fontdb::Stretch::UltraExpanded,
+    };
+    let style = match font.style() {
+        usvg::FontStyle::Normal => usvg::fontdb::Style::Normal,
+        usvg::FontStyle::Italic => usvg::fontdb::Style::Italic,
+        usvg::FontStyle::Oblique => usvg::fontdb::Style::Oblique,
+    };
+    db.query(&usvg::fontdb::Query {
+        families: &families,
+        weight: usvg::fontdb::Weight(font.weight()),
+        stretch,
+        style,
+    })
 }
 
 #[cfg(test)]
@@ -395,6 +461,37 @@ mod tests {
         base64(svg, &mut original);
         assert_ne!(embedded, original);
         assert!(super::data_uri(&image, None).unwrap().ends_with(&original));
+    }
+
+    /// A family a drawing names in another case, or with spaces around
+    /// it, is set in the faces of that family, as the PDF writer sets it
+    /// (#682).
+    #[test]
+    fn svg_families_are_matched_without_regard_to_case() {
+        let mut db = usvg::fontdb::Database::new();
+        for family in folio_fonts::bundled() {
+            for font in family.faces().map(<[_]>::to_vec).unwrap_or_default() {
+                let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
+                db.load_font_source(usvg::fontdb::Source::Binary(data));
+            }
+        }
+        db.set_serif_family("Source Serif 4");
+        let options = super::svg_options(Some(Arc::new(db)));
+        let face = |family: &str| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20"><text x="0" y="15" font-family="{family}">F</text></svg>"#
+            );
+            let tree = usvg::Tree::from_data(svg.as_bytes(), &options).unwrap();
+            let usvg::Node::Text(text) = &tree.root().children()[0] else {
+                panic!("the drawing has its text");
+            };
+            let id = text.layouted()[0].positioned_glyphs[0].font;
+            options.fontdb.face(id).unwrap().post_script_name.clone()
+        };
+        assert_eq!(face("'Source Sans 3'"), "SourceSans3-Regular");
+        assert_eq!(face("'source sans 3'"), "SourceSans3-Regular");
+        assert_eq!(face("' SOURCE SANS 3 ', serif"), "SourceSans3-Regular");
+        assert_eq!(face("Nope"), "SourceSerif4-Regular");
     }
 
     #[test]

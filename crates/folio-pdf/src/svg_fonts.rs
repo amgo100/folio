@@ -152,7 +152,7 @@ impl SvgFonts {
         let mut options = self.options();
         let flag = unset.clone();
         options.font_resolver.select_font = Box::new(move |font, db| {
-            let found = usvg::FontResolver::default_font_selector()(font, db);
+            let found = select_font(font, db);
             if found.is_none() {
                 flag.store(true, Ordering::Relaxed);
             }
@@ -165,9 +165,8 @@ impl SvgFonts {
         shown.read(drawn.root());
         let laid = if unset.load(Ordering::Relaxed) {
             let mut options = self.options();
-            options.font_resolver.select_font = Box::new(move |font, db| {
-                usvg::FontResolver::default_font_selector()(font, db).or(Some(first))
-            });
+            options.font_resolver.select_font =
+                Box::new(move |font, db| select_font(font, db).or(Some(first)));
             let Ok(tree) = usvg::Tree::from_data(svg, &options) else {
                 return Vec::new();
             };
@@ -204,9 +203,76 @@ impl SvgFonts {
                 .clone()
                 .unwrap_or_else(|| usvg::Options::default().font_family),
             fontdb: self.db().clone(),
+            font_resolver: usvg::FontResolver {
+                select_font: Box::new(|font, db| select_font(font, db)),
+                ..usvg::FontResolver::default()
+            },
             ..usvg::Options::default()
         }
     }
+}
+
+/// The face `usvg` sets a span of text in, as its default selector
+/// chooses it, but with the families a drawing names compared with the
+/// faces' names as font lookup compares them: without regard to case or
+/// the spaces around them, as CSS compares `font-family` names (#682).
+/// Each family is the first name of the faces that matches it, else as
+/// the drawing writes it; the document's font follows them all.
+/// `folio-render` sets SVG text with the same selector (`image::select_font`).
+fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::ID> {
+    let fold = |name: &str| name.trim().to_lowercase();
+    let spelt = |name: &str| -> String {
+        let wanted = fold(name);
+        db.faces()
+            .flat_map(|face| &face.families)
+            .map(|(known, _)| known)
+            .find(|known| fold(known) == wanted)
+            .map_or_else(|| name.to_owned(), Clone::clone)
+    };
+    let names: Vec<String> = font
+        .families()
+        .iter()
+        .map(|family| match family {
+            usvg::FontFamily::Named(name) => spelt(name),
+            _ => String::new(),
+        })
+        .collect();
+    let mut families: Vec<fontdb::Family<'_>> = font
+        .families()
+        .iter()
+        .zip(&names)
+        .map(|(family, name)| match family {
+            usvg::FontFamily::Serif => fontdb::Family::Serif,
+            usvg::FontFamily::SansSerif => fontdb::Family::SansSerif,
+            usvg::FontFamily::Cursive => fontdb::Family::Cursive,
+            usvg::FontFamily::Fantasy => fontdb::Family::Fantasy,
+            usvg::FontFamily::Monospace => fontdb::Family::Monospace,
+            usvg::FontFamily::Named(_) => fontdb::Family::Name(name),
+        })
+        .collect();
+    families.push(fontdb::Family::Serif);
+    let stretch = match font.stretch() {
+        usvg::FontStretch::UltraCondensed => fontdb::Stretch::UltraCondensed,
+        usvg::FontStretch::ExtraCondensed => fontdb::Stretch::ExtraCondensed,
+        usvg::FontStretch::Condensed => fontdb::Stretch::Condensed,
+        usvg::FontStretch::SemiCondensed => fontdb::Stretch::SemiCondensed,
+        usvg::FontStretch::Normal => fontdb::Stretch::Normal,
+        usvg::FontStretch::SemiExpanded => fontdb::Stretch::SemiExpanded,
+        usvg::FontStretch::Expanded => fontdb::Stretch::Expanded,
+        usvg::FontStretch::ExtraExpanded => fontdb::Stretch::ExtraExpanded,
+        usvg::FontStretch::UltraExpanded => fontdb::Stretch::UltraExpanded,
+    };
+    let style = match font.style() {
+        usvg::FontStyle::Normal => fontdb::Style::Normal,
+        usvg::FontStyle::Italic => fontdb::Style::Italic,
+        usvg::FontStyle::Oblique => fontdb::Style::Oblique,
+    };
+    db.query(&fontdb::Query {
+        families: &families,
+        weight: fontdb::Weight(font.weight()),
+        stretch,
+        style,
+    })
 }
 
 /// Adds to the names a face of the font database answers to every family
@@ -640,6 +706,25 @@ mod tests {
         );
         assert_eq!(drawn.len(), 1);
         assert!(drawn[0].starts_with("NewCM10-"), "{drawn:?}");
+        // Whatever its case, and with spaces around it (#682).
+        let drawn = face_of(
+            &serif,
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+             <text y='8' font-family=' new computer MODERN , serif'>F</text></svg>",
+        );
+        assert!(drawn[0].starts_with("NewCM10-"), "{drawn:?}");
+        // Text in a family that the faces name in another case is not
+        // missing.
+        let lower = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                     <text y='8' font-family=\"'source sans 3'\">Fx</text></svg>";
+        let elsewhere_lower = SvgFonts::new(
+            bundled()
+                .iter()
+                .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+                .map(|font| (font.info().postscript_name.clone(), font)),
+            Some("Nope"),
+        );
+        assert!(elsewhere_lower.missing(lower.as_bytes()).is_empty());
         let unnamed = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
                        <text y='8'>Fx</text><text font-family='serif'>Fx</text></svg>";
         assert!(modern.missing(unnamed.as_bytes()).is_empty());

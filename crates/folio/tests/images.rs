@@ -702,6 +702,9 @@ fn svg_text_finds_families_by_any_name() {
     let table = pdf(serif, Some("NewComputerModern10"), "Force F");
     let document = pdf(serif, None, "Force F");
     assert!(stylesheet == table, "the names set it alike");
+    // Whatever the case the drawing writes it in (#682).
+    let lower = pdf(serif, Some("new computer MODERN"), "Force F");
+    assert!(lower == stylesheet, "the name is matched without regard to case");
     assert!(stylesheet != document, "not in the document's font");
     // `ƀ`, which Source Serif 4 lacks, falls back to New Computer Modern
     // before STIX Two Text when the document's `font` names it first, by
