@@ -1,6 +1,8 @@
 //! Right-to-left text through the whole pipeline (SPEC §7.2, §8.2): an
 //! inline formula is left to right as a whole, so its chunks keep their
-//! order between right-to-left words, on one line and across lines (#287).
+//! order between right-to-left words, on one line and across lines; and
+//! the footnote separator starts at the right of right-to-left notes
+//! (#287).
 
 use folio::{FragmentItem, Point, Target, World};
 
@@ -8,9 +10,15 @@ use folio::{FragmentItem, Point, Target, World};
 const PAGE: &str = "page { page-size: (100mm, 150mm); margin-inner: 10mm; margin-outer: 10mm; }\n";
 
 fn world(text: &str) -> World {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"he\"\nstyles = [\"styles/main.fsty\"]\n";
-    let mut world = World::new(manifest).unwrap();
+    world_in("he", text)
+}
+
+fn world_in(lang: &str, text: &str) -> World {
+    let manifest = format!(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"{lang}\"\nstyles = [\"styles/main.fsty\"]\n"
+    );
+    let mut world = World::new(&manifest).unwrap();
     world
         .set_source(
             "styles/main.fsty",
@@ -96,4 +104,36 @@ fn a_formula_broken_across_lines_keeps_its_order_on_each() {
         let order: Vec<usize> = line.iter().map(|&(_, i)| i).collect();
         assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
     }
+}
+
+/// The x of every shape on the first page.
+fn shapes(fragment: &folio::Fragment, at: Point, out: &mut Vec<f64>) {
+    for (pos, item) in fragment.items.iter() {
+        let p = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            FragmentItem::Group(group) => shapes(group, p, out),
+            FragmentItem::Shape { .. } => out.push(p.x.to_pt()),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn the_footnote_separator_starts_at_the_right() {
+    let separator = |lang: &str, text: &str| {
+        let world = world_in(lang, text);
+        let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+        let mut xs = Vec::new();
+        shapes(&pages.pages[0].fragment, Point::zero(), &mut xs);
+        assert_eq!(xs.len(), 1, "one separator: {xs:?}");
+        xs[0]
+    };
+    let ltr = separator("en", "A sentence.#footnote[A note.] More.\n");
+    let rtl = separator("he", "משפט אחד.#footnote[הערה קצרה.] ועוד.\n");
+    // The body is 80mm wide and the rule a third of it: the left-to-right
+    // rule starts at the body's left edge, the right-to-left one ends at
+    // its right edge.
+    let body = 80.0 * 72.0 / 25.4;
+    assert!((ltr - 10.0 * 72.0 / 25.4).abs() < 1e-6, "{ltr}");
+    assert!((rtl - ltr - body * 2.0 / 3.0).abs() < 1e-6, "{rtl}");
 }
