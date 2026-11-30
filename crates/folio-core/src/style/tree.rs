@@ -709,16 +709,19 @@ impl<'a> Walker<'a> {
             let view = self.view(siblings, i, Role::Context, needs);
             ContextKey::new(self.db, view, context)
         });
+        let scoped_view = (self.has_scoped && has_children)
+            .then(|| self.view(siblings, i, Role::Context, &self.scoped_needs));
+        if let Some(view) = &scoped_view {
+            self.scoped_chain.push(view.clone());
+        }
+        // The grid's view is in the scoped chain, so that the probe of its
+        // blocks matches the scoped rules of content as their styling does
+        // (#787).
         if let Child::Element(element) = child
             && is_grid(element)
             && (self.place_all || self.cascade.needs.any_column() || self.scoped_needs.any_column())
         {
             self.place_cells(&grandchildren, inherited, child_context);
-        }
-        let scoped_view = (self.has_scoped && has_children)
-            .then(|| self.view(siblings, i, Role::Context, &self.scoped_needs));
-        if let Some(view) = &scoped_view {
-            self.scoped_chain.push(view.clone());
         }
         let mut children: EcoVec<StyledNode> = (0..grandchildren.len())
             .map(|j| {
@@ -1217,10 +1220,35 @@ impl<'a> Walker<'a> {
         let view = self.view(children, i, Role::Subject, &self.cascade.needs);
         let key = MatchKey::new(self.db, self.build, view, context);
         let matched = match_node(self.db, key).clone();
+        // The scoped rules of content that match it, its own among them,
+        // as `node` applies them, so that a cell a scoped rule hides takes
+        // no column (#787).
+        let mark = self.scoped.len();
+        for node in own_rules(element) {
+            if let Some(rules) = self.compiled.get(&node.span()) {
+                self.scoped.extend(rules.iter().cloned());
+            }
+        }
+        let mut local: EcoVec<Decl> = EcoVec::new();
+        if !self.scoped.is_empty() {
+            let view = self.view(children, i, Role::Subject, &self.scoped_needs);
+            let mut chain: Vec<&NodeView> = vec![&view];
+            chain.extend(self.scoped_chain.iter().rev());
+            let mut hits: Vec<&Rule> = self
+                .scoped
+                .iter()
+                .filter(|r| r.selector.matches(&chain))
+                .collect();
+            hits.sort_by_key(|r| r.priority);
+            for rule in hits {
+                local.extend(rule.declarations.iter().cloned());
+            }
+        }
+        self.scoped.truncate(mark);
         // A probe: the element's own errors are reported where it is
         // styled, if the build keeps it.
-        let own: EcoVec<Decl> = self.inline(element, false).into_iter().collect();
-        let style = self.compute(Some(parent), &matched, &own);
+        local.extend(self.inline(element, false));
+        let style = self.compute(Some(parent), &matched, &local);
         self.displays_none(&style)
     }
 
