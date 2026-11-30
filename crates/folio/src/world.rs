@@ -64,7 +64,9 @@ pub struct World {
     lockfile_text: Option<Lines<String>>,
     /// The bytes before the text of each source read from disk that start
     /// with some: a byte order mark, which the loader leaves out of the
-    /// text ([`Files::text_start`]).
+    /// text ([`Files::text_start`]). A data file's mark is not kept here:
+    /// it is read from the file's contents, which the readers took it out
+    /// of (#623).
     text_starts: Arc<BTreeMap<FileId, usize>>,
     /// In a long-lived world, what the last compilation of each build that
     /// did not panic gave, shared by every handle.
