@@ -50,13 +50,14 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, Fragment, FragmentItem, Location, Name, Size, Value};
+use folio_component::{Abs, Fragment, FragmentItem, Location, Name, Point, Size, Value};
 use folio_syntax::Span;
 
 use super::cache::Cache;
 use super::codes;
 use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
+use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
@@ -66,8 +67,8 @@ use crate::fonts::{Fonts, fonts};
 use crate::hash::Fx;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::PageNumbers;
-use crate::style::{DeclValue, NodeView, Properties, Styled};
-use crate::text::{SpaceKind, Text, TextBlock, TextObject, text};
+use crate::style::{ComputedStyle, DeclValue, MasterStyle, NodeView, Properties, Styled};
+use crate::text::{FurnitureKey, SpaceKind, Text, TextBlock, TextObject, furniture_text, text};
 
 mod assemble;
 mod cache;
@@ -486,6 +487,16 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         }
     }
     let project = build.project(db);
+    let furnish = |style: &ComputedStyle, part: Option<&Name>, text: &str| {
+        let key = FurnitureKey::new(
+            db,
+            build,
+            style.clone(),
+            part.cloned(),
+            EcoString::from(text),
+        );
+        furniture_text(db, key).as_ref()
+    };
     let input = Input {
         text,
         lines,
@@ -493,6 +504,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         fonts,
         master,
         styled,
+        furnish: Some(&furnish),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -557,6 +569,16 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
     let props = &styled.properties;
     let fonts = fonts(db, build.project(db));
     let (master, _) = PageMaster::checked(&styled.page, props);
+    let furnish = |style: &ComputedStyle, part: Option<&Name>, text: &str| {
+        let key = FurnitureKey::new(
+            db,
+            build,
+            style.clone(),
+            part.cloned(),
+            EcoString::from(text),
+        );
+        furniture_text(db, key).as_ref()
+    };
     let input = Input {
         text,
         lines,
@@ -564,6 +586,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         fonts,
         master,
         styled,
+        furnish: Some(&furnish),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -604,6 +627,8 @@ pub fn paginate(
         fonts,
         master,
         styled,
+        // Test hooks lay out the flow; furniture is drawn by the queries.
+        furnish: None,
     };
     build_pages(
         &input,
@@ -626,6 +651,8 @@ struct Input<'a> {
     master: PageMaster,
     /// The styles of the masters (SPEC §7.1).
     styled: &'a Styled,
+    /// The text of the furniture of pages, where they print any.
+    furnish: Option<&'a Furnish<'a>>,
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -652,6 +679,7 @@ fn build_pages(
         fonts,
         master,
         styled,
+        furnish,
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
     // them, and forget nothing, so that they do not age the pages that only
@@ -669,6 +697,31 @@ fn build_pages(
         cache: layout_cache,
         shared: &cache.shared,
         now,
+    };
+    let furnisher = furnish.map(|furnish| Furnisher {
+        furnish,
+        props,
+        fonts,
+        caches,
+    });
+    // A page with its furniture (SPEC §7.1), and the hash of what it shows.
+    let furnished = |mut fragment: Fragment,
+                     hash: u64,
+                     number: usize,
+                     master: &PageMaster,
+                     style: &MasterStyle,
+                     blank: bool| {
+        let Some(group) = furnisher
+            .as_ref()
+            .and_then(|f| f.furniture(number, master, style, blank))
+        else {
+            return (fragment, hash);
+        };
+        let mut mixed = Fx::default();
+        mixed.write_u64(hash);
+        mixed.write_u64(content_hash(&group));
+        fragment.push_fragment(Point::default(), group);
+        (fragment, mixed.finish())
     };
     let sizes = Sizes {
         inline: regions.object,
@@ -756,6 +809,9 @@ fn build_pages(
         })
     };
     let blank_name: EcoString = "blank".into();
+    let master_style = |page: usize, name: Option<&EcoString>| {
+        styled.master(name.map(|n| n.as_str()), page == 0, page % 2 == 1)
+    };
 
     // The page and its body are boxes of the document.
     let root = text.root.location;
@@ -824,9 +880,19 @@ fn build_pages(
         {
             let page_master = master_of(pages.len(), Some(&blank_name));
             let fragment = blank(&page_master);
-            hashes.push(keyed(content_hash(&fragment)));
+            let style = master_style(pages.len(), Some(&blank_name));
+            let hash = content_hash(&fragment);
+            let (fragment, hash) = furnished(
+                dress(&fragment, root),
+                hash,
+                pages.len() + 1,
+                &page_master,
+                style,
+                true,
+            );
+            hashes.push(keyed(hash));
             pages.push(Page {
-                fragment: dress(&fragment, root),
+                fragment,
                 lines: EcoVec::new(),
                 master: page_master,
             });
@@ -868,7 +934,16 @@ fn build_pages(
             .map(|(k, layout)| (paragraph(state.item + k), &**layout))
             .collect();
         notes(&out, &rebroken);
-        hashes.push(keyed(out.hash));
+        let style = master_style(pages.len(), name.as_ref());
+        let (fragment, hash) = furnished(
+            fragment,
+            out.hash,
+            pages.len() + 1,
+            &page_master,
+            style,
+            false,
+        );
+        hashes.push(keyed(hash));
         let lines = out
             .lines
             .iter()
@@ -898,9 +973,19 @@ fn build_pages(
     while complete && !pages.len().is_multiple_of(multiple) {
         let page_master = master_of(pages.len(), Some(&blank_name));
         let fragment = blank(&page_master);
-        hashes.push(keyed(content_hash(&fragment)));
+        let style = master_style(pages.len(), Some(&blank_name));
+        let hash = content_hash(&fragment);
+        let (fragment, hash) = furnished(
+            dress(&fragment, root),
+            hash,
+            pages.len() + 1,
+            &page_master,
+            style,
+            true,
+        );
+        hashes.push(keyed(hash));
         pages.push(Page {
-            fragment: dress(&fragment, root),
+            fragment,
             lines: EcoVec::new(),
             master: page_master,
         });

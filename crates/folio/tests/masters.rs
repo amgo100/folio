@@ -549,3 +549,59 @@ fn padding_pages_are_blank_pages() {
     assert!(close(pages.pages[1].master.body.origin.y, Abs::mm(50.0)));
     assert!(close(pages.pages[2].master.body.origin.y, Abs::mm(15.0)));
 }
+
+/// The text a page draws, with where each run starts.
+fn page_runs(page: &Page) -> Vec<(Point, String)> {
+    let mut out = Vec::new();
+    runs(
+        &page.fragment,
+        Point::new(Abs::zero(), Abs::zero()),
+        &mut out,
+    );
+    out
+}
+
+#[test]
+fn headers_and_footers_print_their_content_with_the_page_number() {
+    let text = format!("{}\n\n{}\n", prose(300), prose(300));
+    let world = world(BOOKLET, &text);
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 4);
+    for (i, page) in pages.pages.iter().enumerate() {
+        let runs = page_runs(page);
+        let master = page.master;
+        let has = |text: &str| runs.iter().find(|(_, t)| t.contains(text)).map(|(p, _)| *p);
+        // The footer, in the bottom margin, with the page's number.
+        let number = format!("{}", i + 1);
+        let footer = has("Page").unwrap_or_else(|| panic!("page {i}: {runs:?}"));
+        assert!(
+            runs.iter().any(|(_, t)| t.contains(&number)),
+            "page {i}: {runs:?}"
+        );
+        let bottom = master.region(Region::Footer);
+        assert!(footer.y > bottom.origin.y && footer.y < bottom.origin.y + bottom.size.height);
+        // The header, but on the first page, in the top margin.
+        let header = has("Physics");
+        if i == 0 {
+            assert!(header.is_none(), "{runs:?}");
+        } else {
+            let top = master.region(Region::Header);
+            let y = header.expect("a header").y;
+            assert!(
+                y > top.origin.y && y < top.origin.y + top.size.height,
+                "{y:?}"
+            );
+        }
+        // Blank pages print their content in the body.
+        let blank = has("intentionally");
+        assert_eq!(blank.is_some(), page.lines.is_empty(), "page {i}");
+    }
+    // A footer is a group the writers mark as an artifact.
+    let artifacts = pages.pages[1]
+        .fragment
+        .items
+        .iter()
+        .filter(|(_, item)| matches!(item, FragmentItem::Group(g) if g.artifact))
+        .count();
+    assert_eq!(artifacts, 1);
+}

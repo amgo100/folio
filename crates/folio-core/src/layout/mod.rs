@@ -82,6 +82,7 @@
 mod cache;
 mod flow;
 mod footnote;
+mod furniture;
 mod grid;
 pub mod linebreak;
 mod master;

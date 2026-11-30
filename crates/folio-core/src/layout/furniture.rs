@@ -1,0 +1,153 @@
+//! Page furniture (SPEC §7.1): what a page prints apart from its flow. A
+//! page's header is set in its top margin and its footer in its bottom
+//! margin, each as wide as the body and centred in its margin's height,
+//! and a page of the `blank` master prints its `content` in its body. The
+//! `content` of each is text and `page-number()` (D-77-4), set with the
+//! page's number, in the style of `page header`, `page footer` or the
+//! page, as one paragraph that breaks into lines at the region's width.
+//! Furniture is drawn as an artifact: it is not part of the document's
+//! structure (§11.1).
+
+use ecow::{EcoString, eco_format};
+use folio_component::{Abs, Fragment, FragmentItem, Name, Point, Size, Value};
+
+use super::flow::{Caches, Flow, Leaf, Sizes};
+use super::master::{PageMaster, Region};
+use super::math::Maths;
+use super::set::set_line;
+use crate::fonts::Fonts;
+use crate::style::{ComputedStyle, MasterStyle, Properties};
+use crate::text::Text;
+
+/// Gives the text of furniture: a style, the part it is of (`None` for
+/// the page) and the text, set in fonts and shaped.
+pub(super) type Furnish<'a> = dyn Fn(&ComputedStyle, Option<&Name>, &str) -> Option<&'a Text> + 'a;
+
+/// What sets furniture on pages.
+pub(super) struct Furnisher<'a, 'f> {
+    pub furnish: &'a Furnish<'f>,
+    pub props: &'a Properties,
+    pub fonts: &'a Fonts,
+    pub caches: Caches<'a>,
+}
+
+impl Furnisher<'_, '_> {
+    /// The furniture of page `number`, counted from 1, of a master and its
+    /// style, as a group in the page's coordinates; `blank` for a page of
+    /// the `blank` master that padding adds, whose body prints the page's
+    /// `content`. `None` when the page prints nothing apart from its flow.
+    pub(super) fn furniture(
+        &self,
+        number: usize,
+        master: &PageMaster,
+        style: &MasterStyle,
+        blank: bool,
+    ) -> Option<Fragment> {
+        let mut group = Fragment::new(master.size);
+        let header = Name::new("header").expect("a name");
+        let footer = Name::new("footer").expect("a name");
+        let mut any = false;
+        for (part, part_style, region) in [
+            (Some(&header), &style.header, Region::Header),
+            (Some(&footer), &style.footer, Region::Footer),
+            (None, &style.page, Region::Body),
+        ] {
+            if region == Region::Body && !blank {
+                continue;
+            }
+            let Some(text) = content(part_style, self.props, number) else {
+                continue;
+            };
+            let Some(text) = (self.furnish)(part_style, part, &text) else {
+                continue;
+            };
+            let rect = master.region(region);
+            let (items, height) = self.set(text, rect.size.width);
+            if items.is_empty() {
+                continue;
+            }
+            // Centred in the region's height (D-77-4).
+            let y = rect.origin.y + (rect.size.height - height) / 2.0;
+            let mut fragment = Fragment::new(Size::new(rect.size.width, height));
+            for (pos, item) in items {
+                fragment.push(pos, item);
+            }
+            group.push_fragment(Point::new(rect.origin.x, y), fragment);
+            any = true;
+        }
+        group.artifact = true;
+        any.then_some(group)
+    }
+
+    /// The items of furniture text set in lines `width` wide, from the
+    /// top-left of its first line's box, and how tall its lines are.
+    fn set(&self, text: &Text, width: Abs) -> (Vec<(Point, FragmentItem)>, Abs) {
+        let lines = super::lines_at(
+            text,
+            self.props,
+            self.fonts,
+            Maths::default(),
+            self.caches.cache,
+            width,
+            &mut || {},
+        )
+        .lines;
+        let flow = Flow::new(
+            text,
+            self.caches,
+            &lines.paragraphs,
+            &lines.slots,
+            self.props,
+            self.fonts,
+            width,
+            // Furniture is not broken across pages.
+            Abs::pt(1e6),
+            Sizes {
+                inline: None,
+                block: None,
+                maths: &lines.maths,
+            },
+            &lines.grids,
+        );
+        let mut items = Vec::new();
+        let mut y = Abs::zero();
+        let mut first = true;
+        for item in &flow.items {
+            let Leaf::Paragraph(info) = &item.leaf else {
+                continue;
+            };
+            for (l, line) in info.layout.lines.iter().enumerate() {
+                if !first {
+                    y += info.leading;
+                }
+                first = false;
+                let baseline = y + line.ascent;
+                set_line(info, l, baseline, &mut items);
+                y = baseline + line.descent;
+            }
+        }
+        (items, y)
+    }
+}
+
+/// The text of a `content` value for page `number`: its strings, and the
+/// page's number for each `page-number()`. `None` for `none` and for text
+/// that prints nothing.
+fn content(style: &ComputedStyle, props: &Properties, number: usize) -> Option<EcoString> {
+    let value = style.value(props, super::builtin(props, "content"))?;
+    let pieces = match value {
+        Value::Array(items) => items.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let mut out = EcoString::new();
+    for piece in pieces {
+        match piece {
+            Value::Str(text) => out.push_str(text),
+            Value::Call(name, _) if name.as_str() == "page-number" => {
+                out.push_str(&eco_format!("{number}"))
+            }
+            _ => {}
+        }
+    }
+    (!out.trim().is_empty()).then_some(out)
+}
