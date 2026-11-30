@@ -336,10 +336,10 @@ pub(super) fn lay(
                 path.line_to(Point::new(width, Abs::zero()));
                 asm.add(
                     Point::new(x, at),
-                    FragmentItem::Shape {
-                        shape: Shape::stroked(path, stroke.clone()),
-                        source: source_ref(block.span),
-                    },
+                    FragmentItem::shape(
+                        Shape::stroked(path, stroke.clone()),
+                        source_ref(block.span),
+                    ),
                 );
             }
             match &object.content {
@@ -497,10 +497,10 @@ pub(super) fn draw_rule(piece: &Piece, top: Abs, asm: &mut Assembler) {
     path.line_to(Point::new(*width, Abs::zero()));
     asm.add(
         Point::new(*x, at),
-        FragmentItem::Shape {
-            shape: Shape::stroked(path, stroke.clone()),
-            source: source_ref(piece.band.span),
-        },
+        FragmentItem::shape(
+            Shape::stroked(path, stroke.clone()),
+            source_ref(piece.band.span),
+        ),
     );
 }
 
@@ -523,10 +523,10 @@ pub(super) fn decorate(fragment: &mut Fragment, block: &BlockBox, starts: bool, 
     if let Some(paint) = &block.background {
         fragment.push(
             Point::zero(),
-            FragmentItem::Shape {
-                shape: Shape::filled(Path::rect(size.width, size.height), paint.clone()),
+            FragmentItem::shape(
+                Shape::filled(Path::rect(size.width, size.height), paint.clone()),
                 source,
-            },
+            ),
         );
     }
     let (w, h) = (size.width, size.height);
@@ -536,10 +536,7 @@ pub(super) fn decorate(fragment: &mut Fragment, block: &BlockBox, starts: bool, 
         path.line_to(to);
         fragment.push(
             Point::zero(),
-            FragmentItem::Shape {
-                shape: Shape::stroked(path, stroke.clone()),
-                source,
-            },
+            FragmentItem::shape(Shape::stroked(path, stroke.clone()), source),
         );
     };
     let half = |s: &Stroke| s.thickness / 2.0;

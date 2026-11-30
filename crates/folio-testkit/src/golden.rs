@@ -409,7 +409,7 @@ fn dump_items(
                 }
                 let _ = writeln!(out, " {:?}", run.text.as_str());
             }
-            FragmentItem::Shape { shape, source } => {
+            FragmentItem::Shape { shape, source, .. } => {
                 let _ = write!(out, "{indent}shape {}", point(*pos));
                 for item in shape.path.0.iter() {
                     match item {
