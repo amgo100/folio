@@ -40,7 +40,7 @@ Applies to every element, inline or block. `font-size` applies to pages too: a p
 | `tracking` | A length added between letters | `0pt` | yes | yes |
 | `baseline-shift` | A length: positive raises text, negative lowers it, and the line grows to fit | `0pt` | yes | yes |
 | `features` | `none`, or a list of OpenType feature settings: a tag of up to four characters such as `"smcp"`, a tag turned off (`"-liga"`) or with a value (`"ss01=2"`) | `none` | yes | yes |
-| `lang` | `auto`, or a BCP 47 language tag such as `"pl"` or `"en-GB"`, for hyphenation and quotation marks | `auto` (the project's `lang`) | yes | yes |
+| `lang` | `auto`, or a BCP 47 language tag such as `"pl"` or `"en-GB"`, for hyphenation and quotation marks; a two-letter language that is not an ISO 639 code is a warning | `auto` (the project's `lang`) | yes | yes |
 | `citation-style` | The name of a bundled citation style: `"ieee"`, `"apa"`, `"chicago-author-date"` … Read on `doc` | `"ieee"` | yes | yes |
 | `color` | A colour | black | yes | yes |
 
@@ -80,7 +80,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` falls where `auto` would, with a warning |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `trailer` | A render template set after the block | `none` | no | warns |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; a ratio or number above 0 | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0 | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |

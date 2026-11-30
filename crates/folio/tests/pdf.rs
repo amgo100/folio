@@ -1426,9 +1426,11 @@ Document
                   Formula alt=\"v = f λ\"
                 L
                   LI
+                    Lbl
                     LBody
                       P
                   LI
+                    Lbl
                     LBody
                       P
                 Table
@@ -1502,7 +1504,7 @@ Document
                 P
 ",
         "              L\n".to_string()
-            + &"                LI\n                  LBody\n                    P\n".repeat(8)
+            + &"                LI\n                  Lbl\n                  LBody\n                    P\n".repeat(8)
     );
     assert!(tree.starts_with(&question), "{tree}");
     let pair = "\
@@ -1770,8 +1772,8 @@ fn a_placeholder_display_alone_keeps_pdf_ua_1() {
 /// The number of a list item that holds only a display, which layout sets
 /// beside the display (SPEC §4.5, D-326-1), is the item's `Lbl`, before
 /// its `LBody` and outside the `Formula`, whose alternate description
-/// would hide it from assistive technology (#407). An item with text keeps
-/// its number in its text.
+/// would hide it from assistive technology (#407). An item with text has
+/// its number, at the start of its text, as its `Lbl` too (#603).
 #[test]
 fn a_number_beside_a_display_is_the_items_label() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
@@ -1788,6 +1790,55 @@ fn a_number_beside_a_display_is_the_items_label() {
     let tree = structure_tree(&pdf);
     assert!(
         tree.contains("    LI\n      Lbl\n      LBody\n        Formula alt=\"F = m a\"\n"),
+        "{tree}"
+    );
+    assert!(
+        tree.contains("    LI\n      Lbl\n      LBody\n        P\n"),
+        "{tree}"
+    );
+}
+
+/// An equation's number, set at the end of its line, is read after the
+/// `Formula`, in a `P` of its own, not inside it: the formula's alternate
+/// description is a reading of its math tree, which would hide the number
+/// from assistive technology (SPEC §8.2, §11.1, #658). So is a number
+/// beside a display in a list item, after the item's `Lbl` and the formula.
+#[test]
+fn an_equation_number_is_read_after_its_formula() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", "math { numbering: \"(1)\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Forces])\n\n= Newton\n\nThe second law:\n\n$ F = m a $\n\n\
+             + $ p = m v $\n\n$ v &= u + a t <eq:v> \\\n  s &= u t <eq:s> $\n\n\
+             #grid(column-tracks: (1fr, 1fr))[\n  | Law | $ W = F s $ |\n]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert!(
+        tree.contains("    P\n    Formula alt=\"F = m a\"\n    P\n    L\n"),
+        "{tree}"
+    );
+    // In a list item, after the item's `Lbl` and the formula; for a
+    // display numbered by line, every number after the formula, in one
+    // `P`; in a table's cell, in the cell after the formula.
+    assert!(
+        tree.contains(
+            "      LI\n        Lbl\n        LBody\n          Formula alt=\"p = m v\"\n          P\n\
+             \x20   Formula alt=\"v = u + a t; s = u t\"\n    P\n    Table\n"
+        ),
+        "{tree}"
+    );
+    assert!(
+        tree.ends_with("        TD\n          Formula alt=\"W = F s\"\n"),
         "{tree}"
     );
 }

@@ -7,41 +7,54 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ecow::EcoVec;
-use folio_component::{Abs, Fragment, Location};
+use folio_component::{Abs, Size};
 
 use super::super::flow::{Boundary, Item, Shared};
 use super::super::footnote::Carried;
-use super::super::master::PageMaster;
 use super::run::{PageRequest, layout_page};
-use super::{MAX_AGE, PageOut, State, dress};
+use super::{MAX_AGE, PageOut, State};
 use crate::hash::Fx;
 
-/// Pages broken and assembled, memoised.
+/// The bodies of pages broken and assembled, memoised.
 ///
-/// The key is what decides a page: the master, the width of the page's
-/// region, the state coming into the page (whether it is the first page,
+/// The key is what decides a page: the size of its master's body (not
+/// where the master places it, so a page whose master is mirrored is found
+/// and only dressed again; SPEC §2.3), the width of the page's region, the
+/// layout part of the flow state coming into the page (whether it is the first page,
 /// whose leading spaces are kept, and where in the flow it starts: at a
 /// leaf, or at a line of a paragraph broken at a width), and the leaves
 /// and boundaries its builder read, from its first leaf to the boundary
 /// after the last line it considered, with what those lines reserve at the
-/// page's foot. Pages are found by their master, region width, first-page
+/// page's foot. Pages are found by their body size, region width, first-page
 /// flag, first leaf and line, then checked against the rest of the key.
 /// Shared by every handle of the database.
 #[derive(Default)]
 pub struct PageCache {
     entries: Mutex<HashMap<PageKey, Vec<Entry>>>,
+    /// The pages of the last few runs of the page builder, in order: a run
+    /// that finds a page of one follows it, trying that run's next page
+    /// first (the convergence short-circuit; SPEC §2.3).
+    runs: Mutex<Vec<Arc<[RunPage]>>>,
     /// The paragraphs and blocks of recent flows, shared so that the same
     /// one in the next flow is the same `Arc`.
     pub(super) shared: Shared,
     /// Counts the calls of `pages`.
     clock: AtomicU64,
+    /// The clock when the cache last forgot pages.
+    swept: AtomicU64,
     hits: AtomicU64,
     misses: AtomicU64,
 }
 
-/// What a page is found by: its master, its region's width, whether it is
+/// What a page is found by: its body's size, its region's width, whether it is
 /// the first page, and a fingerprint of the leaf and line it starts at.
-pub(super) type PageKey = (PageMaster, Abs, bool, u64);
+pub(super) type PageKey = (Size, Abs, bool, u64);
+
+/// A page of a run of the page builder: what it was found by, and its body.
+pub(super) type RunPage = (PageKey, Arc<PageOut>);
+
+/// How many runs of the page builder the cache remembers to follow.
+const RUNS: usize = 8;
 
 /// What each line a page's builder read reserves at the page's foot, by
 /// its leaf counted from the page's first and its line.
@@ -52,6 +65,9 @@ pub(super) struct Entry {
     state: State,
     /// The notes carried over to the page (SPEC §7.8).
     queue: EcoVec<Carried>,
+    /// The width of the body the page's flow was built for
+    /// ([`PageRequest::body`]).
+    body: Abs,
     /// The leaves of the flow the builder read.
     items: Vec<Item>,
     /// The boundary after the last leaf, when the builder read it.
@@ -61,8 +77,6 @@ pub(super) struct Entry {
     /// reserved space.
     reserves: Option<Reserves>,
     out: Arc<PageOut>,
-    /// The page as last dressed, and the root it was dressed for.
-    dressed: (Location, Fragment),
     /// The clock when it was last asked for.
     used: u64,
 }
@@ -92,9 +106,18 @@ impl PageCache {
         self.clock.load(Ordering::Relaxed)
     }
 
-    /// Forgets the pages that no call has asked for in a while.
+    /// Forgets the pages that no call has asked for in a while: at the
+    /// first call to end past each multiple of four calls, so that a call
+    /// that a cancellation cut short at one does not skip it, and builds
+    /// that run in parallel sweep at the same points whichever ends first.
     pub(super) fn sweep(&self, now: u64) {
-        if now.is_multiple_of(4) {
+        let last = self.swept.load(Ordering::Relaxed);
+        if now / 4 > last / 4
+            && self
+                .swept
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
             let mut entries = lock(&self.entries);
             for bucket in entries.values_mut() {
                 bucket.retain(|e| e.used + MAX_AGE >= now);
@@ -105,10 +128,36 @@ impl PageCache {
         }
     }
 
-    /// A page: memoised, or made now; with its fragment dressed as a box
-    /// of `root`.
-    pub(super) fn page(&self, page: &PageRequest<'_>, root: Location) -> (Arc<PageOut>, Fragment) {
+    /// The runs to follow, newest last.
+    pub(super) fn runs(&self) -> Vec<Arc<[RunPage]>> {
+        lock(&self.runs).clone()
+    }
+
+    /// Remembers a run of the page builder, to follow.
+    pub(super) fn record(&self, run: Vec<RunPage>) {
+        let mut runs = lock(&self.runs);
+        runs.push(run.into());
+        let n = runs.len().saturating_sub(RUNS);
+        runs.drain(..n);
+    }
+
+    /// A page's body: memoised, or made now; with what it is found by.
+    /// `follow` is the page an earlier run made after the page before this
+    /// one, which is tried first: once a run reaches a state an earlier
+    /// run had, with the same flow after it, its pages are those of the
+    /// earlier run, found without a key's fingerprint.
+    pub(super) fn page(&self, page: &PageRequest<'_>, follow: Option<&RunPage>) -> RunPage {
         let (flow, state, now) = (page.flow, &page.state, page.caches.now);
+        if let Some((key, out)) = follow
+            && page.reserve.is_none()
+            && key.0 == page.region
+            && key.1 == page.width
+            && key.2 == (*state == State::START)
+            && let Some(hit) = self.find_out(key, out, page)
+        {
+            self.hits.fetch_add(1, Ordering::Relaxed);
+            return (*key, hit);
+        }
         let mut start = Fx::default();
         // A page of notes carried over past the end of the flow starts at
         // no leaf.
@@ -124,19 +173,18 @@ impl PageCache {
         // page of another width.
         page.body.hash(&mut start);
         let key = (
-            page.master,
+            page.region,
             page.width,
             *state == State::START,
             start.finish(),
         );
-        if let Some(hit) = self.find(&key, page, root) {
+        if let Some(hit) = self.find(&key, page) {
             self.hits.fetch_add(1, Ordering::Relaxed);
-            return hit;
+            return (key, hit);
         }
         self.misses.fetch_add(1, Ordering::Relaxed);
         let (out, run, read) = layout_page(page);
         let out = Arc::new(out);
-        let dressed = dress(&out.fragment, root);
         let n = flow.items.len();
         let stop = run.leaves.get(read).map_or(n, |leaf| leaf.item + 1);
         let reserves = page.reserve.map(|f| {
@@ -154,35 +202,27 @@ impl PageCache {
                 ..state.clone()
             },
             queue: page.queue.iter().cloned().collect(),
+            body: page.body,
             items: flow.items[state.item..stop].to_vec(),
             end: run.leaves.get(read).is_none().then(|| flow.end.clone()),
             reserves,
             out: out.clone(),
-            dressed: (root, dressed.clone()),
             used: now,
         };
         lock(&self.entries).entry(key).or_default().push(entry);
-        (out, dressed)
+        (key, out)
     }
 
-    /// The page asked for, if the cache has it, dressed as a box of
-    /// `root`. The reserve hook is called without the cache locked, so
-    /// that it may build pages with the same cache.
-    fn find(
-        &self,
-        key: &PageKey,
-        page: &PageRequest<'_>,
-        root: Location,
-    ) -> Option<(Arc<PageOut>, Fragment)> {
+    /// The page asked for, if the cache has it. The reserve hook is called
+    /// without the cache locked, so that it may build pages with the same
+    /// cache.
+    fn find(&self, key: &PageKey, page: &PageRequest<'_>) -> Option<Arc<PageOut>> {
         let now = page.caches.now;
         let take = |entry: &mut Entry| {
             // The first pages are laid out on the clock of the last call of
             // `pages`, which a call since may have passed.
             entry.used = entry.used.max(now);
-            if entry.dressed.0 != root {
-                entry.dressed = (root, dress(&entry.out.fragment, root));
-            }
-            (entry.out.clone(), entry.dressed.1.clone())
+            entry.out.clone()
         };
         let Some(f) = page.reserve else {
             let mut entries = lock(&self.entries);
@@ -212,6 +252,23 @@ impl PageCache {
         Some(take(entry))
     }
 
+    /// The page `out` under `key`, if the cache has it and it is the page
+    /// asked for.
+    fn find_out(
+        &self,
+        key: &PageKey,
+        out: &Arc<PageOut>,
+        page: &PageRequest<'_>,
+    ) -> Option<Arc<PageOut>> {
+        let mut entries = lock(&self.entries);
+        let entry = entries
+            .get_mut(key)?
+            .iter_mut()
+            .find(|e| Arc::ptr_eq(&e.out, out) && e.reserves.is_none() && e.matches(page))?;
+        entry.used = entry.used.max(page.caches.now);
+        Some(entry.out.clone())
+    }
+
     /// How often the cache had a page since it was made.
     pub fn stats(&self) -> PageStats {
         PageStats {
@@ -237,7 +294,8 @@ impl Entry {
     /// lines reserve.
     fn matches(&self, page: &PageRequest<'_>) -> bool {
         let (flow, state) = (page.flow, &page.state);
-        let same = self.state.line == state.line
+        let same = self.body == page.body
+            && self.state.line == state.line
             && self.state.width == state.width
             && self.state.band == state.band;
         if !same || self.queue[..] != *page.queue {
@@ -266,4 +324,24 @@ impl Debug for PageCache {
 /// whole: each insertion or removal is one call.
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sweep_cut_short_is_made_by_the_next_call() {
+        let cache = PageCache::new();
+        let swept = |cache: &PageCache| cache.swept.load(Ordering::Relaxed);
+        cache.sweep(3);
+        assert_eq!(swept(&cache), 0);
+        // The call at 4 was cut short before it swept: the next sweeps.
+        cache.sweep(5);
+        assert_eq!(swept(&cache), 5);
+        cache.sweep(7);
+        assert_eq!(swept(&cache), 5);
+        cache.sweep(8);
+        assert_eq!(swept(&cache), 8);
+    }
 }

@@ -11,8 +11,16 @@
 //!
 //! It also holds how numbers are written in each language (SPEC §8.1): the
 //! decimal marker of quantities and numbers, a point in English and a
-//! comma in Polish ([`number_format`]).
+//! comma in Polish ([`number_format`]), and how dates are written, with
+//! the names of the months ([`date_form`], [`date_pattern`]).
 
+mod date;
+
+pub use self::date::{DATE_FIELDS, DATE_FORMS, PatternError, date_form, date_pattern};
+
+mod iso639;
+
+pub(crate) use self::iso639::unknown_language;
 use folio_component::{Registered, Value};
 use folio_math::NumberFormat;
 use folio_text::Lang;

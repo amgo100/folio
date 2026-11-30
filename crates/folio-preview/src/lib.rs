@@ -173,8 +173,9 @@
 //! alone that it does not have sends `{"type": "missing", "images":
 //! [hash, ..]}`, the hashes as 16 lowercase hexadecimal digits, and is sent
 //! the pages that show them again, whole. A client decodes JPEG, PNG, WebP and
-//! GIF itself (a JPEG as stored, without
-//! turning it by its Exif orientation, which PDF output ignores), and asks for SVG and PDF
+//! GIF itself (a JPEG's pixels as stored, without its Exif data, turned
+//! as the image item's orientation byte says, as the PDF writer turns
+//! them), and asks for SVG and PDF
 //! figures as SVG through `/figure/<hash>.svg`: `<hash>` is the content
 //! hash of the file's bytes (`Image::content_hash` of `folio-component`)
 //! as 16 lowercase hexadecimal digits. The answer is the SVG that

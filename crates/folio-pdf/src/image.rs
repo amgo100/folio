@@ -1,4 +1,5 @@
-//! Images in PDF (SPEC §11.1): JPEG passed through, PNG, WebP and GIF
+//! Images in PDF (SPEC §11.1): JPEG passed through, turned as its Exif
+//! orientation says by the matrix it is drawn with; PNG, WebP and GIF
 //! decoded and compressed by krilla, SVG drawn as vector paths through
 //! `usvg`, and PDF figures placed as form XObjects; where a PDF/UA level
 //! forbids embedded pages, a PDF figure is converted to SVG first (through
@@ -7,7 +8,7 @@
 use std::sync::Arc;
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Image, ImageFormat};
+use folio_component::{Image, ImageFormat, Orientation};
 use krilla::Data;
 use krilla::geom::{Size, Transform};
 use krilla::image::Image as KImage;
@@ -20,8 +21,9 @@ use crate::svg_fonts::SvgFonts;
 /// An image as krilla draws it.
 #[derive(Clone)]
 pub(crate) enum Drawable {
-    /// Pixels, encoded once per image.
-    Raster(KImage),
+    /// Pixels, encoded once per image, and how they are turned to show
+    /// them.
+    Raster(KImage, Orientation),
     /// A drawing, as vector paths.
     Svg(Arc<usvg::Tree>),
     /// The first page of a PDF document, as a form XObject.
@@ -70,7 +72,7 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     };
     if let Some(raster) = raster {
         return raster
-            .map(|r| (Drawable::Raster(r), None))
+            .map(|r| (Drawable::Raster(r, image.orientation()), None))
             .map_err(|e| broken(&e));
     }
     if image.format() == ImageFormat::Svg {
@@ -83,6 +85,7 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     let pdf = Arc::new(pdf);
     let newer = pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
     if embed && !newer {
+        settle(&pdf);
         return Ok((Drawable::Pdf(PdfDocument::new(pdf)), None));
     }
     let note = (embed && newer).then(|| {
@@ -106,6 +109,104 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
         .map_err(|e| broken(&e))
 }
 
+/// Reads what krilla's embedding of a PDF figure's first page reads, so
+/// that a broken cross-reference table is repaired now, before the
+/// embedding (#415). The reader repairs a table at most once, the first
+/// time an object it names cannot be read where it says, and an object read
+/// before then may not be found after. The embedding (`hayro-write`, as a
+/// form XObject) checks that an object exists and then copies it: a repair
+/// between the two left a reference to an object it never copied, on which
+/// krilla's writer panicked. Once every object the embedding reads has been
+/// read here, any repair has happened, and every object reads the same
+/// throughout the embedding; the order of reading does not matter.
+///
+/// It reads what the embedding reads, no more, so that a file whose page
+/// reads cleanly keeps its table: the page's content stream and its
+/// resources, merged as the embedding merges them (a page's own entry over
+/// an inherited one of the same name), and what they refer to, but for the
+/// keys the embedding leaves out (`IGNORE_KEYS` of `hayro-write` 0.7, and a
+/// stream's `Length`). Revisit the list with each `hayro-write` upgrade.
+fn settle(pdf: &Pdf) {
+    use std::collections::HashSet;
+
+    use hayro_svg::hayro_syntax::object::dict::keys;
+    use hayro_svg::hayro_syntax::object::{Dict, MaybeRef, ObjRef, Object};
+
+    /// The keys `hayro-write` 0.7 does not copy.
+    const LEFT_OUT: &[&[u8]] = &[
+        keys::METADATA,
+        keys::STRUCT_PARENT,
+        keys::OC,
+        keys::AF,
+        keys::PT_DATA,
+        keys::REF,
+        keys::LAST_MODIFIED,
+        keys::PIECE_INFO,
+        keys::STRUCT_PARENTS,
+        keys::OPI,
+    ];
+    fn push<'a>(dict: &Dict<'a>, stream: bool, out: &mut Vec<MaybeRef<Object<'a>>>) {
+        for (name, value) in dict.entries() {
+            let key: &[u8] = &name;
+            if !LEFT_OUT.contains(&key) && !(stream && key == keys::LENGTH) {
+                out.push(value);
+            }
+        }
+    }
+
+    let Some(page) = pdf.pages().first() else {
+        return;
+    };
+    let _ = page.page_stream();
+    let mut todo = Vec::new();
+    // Each kind of resource by name, the page's own first: an inherited
+    // entry of a name already taken is not read.
+    let mut taken: HashSet<(usize, Vec<u8>)> = HashSet::new();
+    let mut resources = Some(page.resources());
+    while let Some(r) = resources {
+        for (kind, dict) in [
+            &r.ext_g_states,
+            &r.shadings,
+            &r.patterns,
+            &r.x_objects,
+            &r.color_spaces,
+            &r.fonts,
+            &r.properties,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (name, value) in dict.entries() {
+                if taken.insert((kind, name.to_vec())) {
+                    todo.push(value);
+                }
+            }
+        }
+        resources = r.parent();
+    }
+    let mut seen: HashSet<ObjRef> = HashSet::new();
+    while let Some(value) = todo.pop() {
+        let object = match value {
+            MaybeRef::Ref(r) => {
+                if !seen.insert(r) {
+                    continue;
+                }
+                match pdf.xref().get::<Object<'_>>(r.into()) {
+                    Some(object) => object,
+                    None => continue,
+                }
+            }
+            MaybeRef::NotRef(object) => object,
+        };
+        match object {
+            Object::Dict(dict) => push(&dict, false, &mut todo),
+            Object::Array(array) => todo.extend(array.raw_iter()),
+            Object::Stream(stream) => push(stream.dict(), true, &mut todo),
+            _ => {}
+        }
+    }
+}
+
 /// An SVG drawing parsed, with its text set in `fonts` (see
 /// [`SvgFonts`]): text no face can set is not drawn.
 fn svg(bytes: &[u8], fonts: &SvgFonts) -> Result<Drawable, usvg::Error> {
@@ -118,7 +219,21 @@ fn svg(bytes: &[u8], fonts: &SvgFonts) -> Result<Drawable, usvg::Error> {
 pub(crate) fn draw(surface: &mut Surface<'_>, drawable: &Drawable, x: f32, y: f32, size: Size) {
     surface.push_transform(&Transform::from_translate(x, y));
     match drawable {
-        Drawable::Raster(image) => surface.draw_image(image.clone(), size),
+        Drawable::Raster(image, Orientation::Normal) => surface.draw_image(image.clone(), size),
+        Drawable::Raster(image, orientation) => {
+            // The stored pixels, drawn at their size, are turned into the
+            // box shown.
+            let [a, b, c, d, e, f] =
+                orientation.transform(f64::from(size.width()), f64::from(size.height()));
+            let (w, h) = orientation.stored_size(f64::from(size.width()), f64::from(size.height()));
+            surface.push_transform(&Transform::from_row(
+                a as f32, b as f32, c as f32, d as f32, e as f32, f as f32,
+            ));
+            if let Some(stored) = Size::from_wh(w as f32, h as f32) {
+                surface.draw_image(image.clone(), stored);
+            }
+            surface.pop();
+        }
         Drawable::Svg(tree) => {
             let settings = SvgSettings {
                 embed_text: false,

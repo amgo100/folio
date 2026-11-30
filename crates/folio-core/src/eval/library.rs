@@ -1849,7 +1849,15 @@ pub(crate) fn call_method(
             ),
             _ => bail!(span, "arguments have no method `{name}`"),
         },
-        Value::Date(date) if name == "display" => Value::Str(eco_format!("{date}")),
+        // A date in a named form or a pattern, by default its long form, in
+        // the document's language (SPEC §4.4, D-594-1).
+        Value::Date(date) if name == "display" => {
+            let form = match args.eat() {
+                Some(arg) => Some((EcoString::from_value(arg.value).at(arg.span)?, arg.span)),
+                None => None,
+            };
+            Value::Str(vm.date_text(date, form, span)?)
+        }
         Value::Length(length) if length.em.is_zero() => {
             let pt = length.abs.to_pt();
             real(
@@ -2596,6 +2604,8 @@ pub(crate) enum MathItem {
     },
     /// The differential of `dif t`.
     Differential,
+    /// `dots`, centred or low by its neighbours (D-456-2).
+    Dots,
     /// A function that builds a node of the math tree when called:
     /// `frac(a, b)`.
     Func(MathFunc),
@@ -2606,6 +2616,22 @@ pub(crate) enum MathItem {
 pub(crate) enum MathFunc {
     /// `frac(num, den)`.
     Frac,
+    /// `binom(n, k)`, a binomial coefficient.
+    Binom,
+    /// `cancel(x, inverted: .., cross: ..)`, a body struck through.
+    Cancel,
+    /// `lr([0, 1))`: a body between delimiters that grow with it, whichever
+    /// they are.
+    Lr,
+    /// `limits(x)`: a body whose attachments are limits.
+    Limits,
+    /// `mid(|)`: a delimiter that grows with those of the body it stands in.
+    Mid,
+    /// `op("argmax", limits: ..)`: a named operator of the document's own.
+    Op,
+    /// `nuclide("U", 235, 92)`: a nuclide or a particle in isotope
+    /// notation.
+    Nuclide,
     /// `sqrt(x)`.
     Sqrt,
     /// `root(index, x)`.
@@ -2644,6 +2670,13 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
     use folio_math::MathVariant as V;
     &[
         ("frac", MathFunc::Frac),
+        ("binom", MathFunc::Binom),
+        ("cancel", MathFunc::Cancel),
+        ("lr", MathFunc::Lr),
+        ("limits", MathFunc::Limits),
+        ("mid", MathFunc::Mid),
+        ("op", MathFunc::Op),
+        ("nuclide", MathFunc::Nuclide),
         ("sqrt", MathFunc::Sqrt),
         ("root", MathFunc::Root),
         ("vec", MathFunc::Vector),
@@ -2698,6 +2731,9 @@ pub(crate) fn math_item(name: &str, called: bool) -> Option<MathItem> {
     };
     if called && let Some(item) = func() {
         return Some(item);
+    }
+    if name == "dots" {
+        return Some(MathItem::Dots);
     }
     if name == "dif" {
         return Some(MathItem::Differential);

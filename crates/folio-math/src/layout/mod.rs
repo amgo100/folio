@@ -33,6 +33,7 @@
 
 mod accent;
 mod alphabet;
+mod enclose;
 mod fenced;
 mod font;
 mod fraction;
@@ -44,7 +45,7 @@ mod table;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Abs, Em, FontId, FragmentItem, Glyph, GlyphRun, Paint, Path, Point, Shape, SourceRef,
+    Abs, Em, FontId, FragmentItem, Glyph, GlyphRun, Paint, Path, Point, Shape, SourceRef, Stroke,
 };
 use folio_syntax::Span;
 use unicode_math_class::MathClass;
@@ -639,6 +640,14 @@ impl Ctx {
                 out.extend(self.glyph("d", *span, class, style).map(Into::into));
             }
             Node::Frac(frac) => fraction::layout_frac(self, frac, style, out),
+            Node::Binom(binom) => fraction::layout_binom(self, binom, style, out),
+            Node::Boxed(boxed) => enclose::layout_boxed(self, boxed, style, out),
+            Node::Cancel(cancel) => enclose::layout_cancel(self, cancel, style, class, out),
+            Node::Phantom(phantom) => enclose::layout_phantom(self, phantom, style, out),
+            Node::Limits(limits) => {
+                let fragment = self.layout_row(&limits.body, style, class);
+                out.push(fragment);
+            }
             Node::Attach(attach) => scripts::layout_attach(self, attach, style, class, out),
             Node::Nary(nary) => scripts::layout_nary(self, nary, style, out),
             Node::Root(root) => radical::layout_root(self, root, style, out),
@@ -692,6 +701,14 @@ impl Ctx {
                 out.push(fragment);
             }
             Node::AlignPoint(_) => {}
+            // At its natural size; the delimited body it stands at the top
+            // level of grows it (`fenced`).
+            Node::Middle(atom) => {
+                out.extend(
+                    self.glyph(&atom.text, atom.span, class, style)
+                        .map(Into::into),
+                );
+            }
         }
     }
 
@@ -806,6 +823,26 @@ impl Ctx {
                         }),
                     ));
                 }
+                FrameItem::Line {
+                    dx,
+                    dy,
+                    thickness,
+                    span,
+                } => {
+                    let mut path = Path::new();
+                    path.move_to(Point::zero());
+                    path.line_to(Point::new(Abs::pt(*dx), Abs::pt(*dy)));
+                    out.push((
+                        Point::new(Abs::pt(x), Abs::pt(y)),
+                        FragmentItem::Shape {
+                            shape: Shape::stroked(
+                                path,
+                                Stroke::solid(self.fill.clone(), Abs::pt(*thickness)),
+                            ),
+                            source: source(*span),
+                        },
+                    ));
+                }
                 FrameItem::Rule {
                     width,
                     height,
@@ -873,6 +910,15 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
         Node::Delimited(d) => fenced_classes(d.open.is_some(), d.close.is_some()),
         Node::Matrix(m) => fenced_classes(m.open.is_some(), m.close.is_some()),
         Node::Cases(_) => fenced_classes(true, false),
+        Node::Binom(_) => fenced_classes(true, true),
+        Node::Limits(limits) => match limits.body.nodes() {
+            [one] => classes(one),
+            _ => same(MathClass::Normal),
+        },
+        Node::Cancel(cancel) => match cancel.body.nodes() {
+            [one] => classes(one),
+            _ => same(MathClass::Normal),
+        },
         Node::Attach(attach) => match attach.base.nodes() {
             [base] => classes(base),
             _ => same(MathClass::Normal),
@@ -883,6 +929,7 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
             [first, .., last] => (MathClass::Normal, classes(first).1, classes(last).2),
         },
         Node::AlignPoint(_) => same(MathClass::Space),
+        Node::Middle(_) => same(MathClass::Fence),
         _ => same(MathClass::Normal),
     }
 }

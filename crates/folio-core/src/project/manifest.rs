@@ -465,7 +465,8 @@ impl Manifest {
         cx.finish(manifest)
     }
 
-    /// Warnings, for a build of `variant`, about keys that this compiler
+    /// Warnings, for a build of `variant`, about a `lang` whose language is
+    /// not an ISO 639 code (D-591-1), and about keys that this compiler
     /// reads but does not act on yet, at each one that is given:
     /// `allow-local-packages`, as components and packages declare no
     /// formatting mode yet (SPEC §5.5). None depends on the variant any more, which the
@@ -481,6 +482,17 @@ impl Manifest {
                 formatting.allow_local_packages.span,
                 "allow-local-packages",
             ));
+        }
+        // D-591-1: a tag whose language is not an ISO 639 code is used,
+        // with no rules of its own.
+        let lang = &self.project.lang;
+        if given(lang.span)
+            && let Some(message) = crate::locale::unknown_language(lang.v.as_str())
+        {
+            out.push(
+                Diagnostic::warning(lang.span, message)
+                    .with_hint("write a language code such as `en`, `pl` or `de`"),
+            );
         }
         out
     }

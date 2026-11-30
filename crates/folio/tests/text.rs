@@ -271,6 +271,10 @@ fn reports_values_text_cannot_use() {
             ),
             (
                 Severity::Warning,
+                "`xx` is not a language code of ISO 639, so Folio knows no rules for it"
+            ),
+            (
+                Severity::Warning,
                 "there are no hyphenation patterns for the language `xx`"
             ),
         ]

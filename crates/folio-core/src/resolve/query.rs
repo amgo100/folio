@@ -19,7 +19,10 @@
 //! element in a tree, and [`sum`] totals a field over them.
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{BODY, ElementKind, Location, Name, QualifiedName, Value as Plain};
+use folio_component::{
+    BODY, Body, ElementKind, ElementSchema, Location, Name, QualifiedName, UNIVERSAL_FIELDS,
+    Value as Plain,
+};
 use folio_math::NumberFormat;
 use folio_syntax::Span;
 
@@ -297,7 +300,8 @@ impl Pieces {
                 Node::Space(_) | Node::Parbreak(_) | Node::Linebreak(_) => self.text(" "),
                 Node::Quote { double, .. } => self.text(if *double { "\"" } else { "'" }),
                 Node::Element(child) => self.element(child, reader),
-                Node::Slot(_) | Node::Rule(_) => {}
+                Node::Slot(slot) => self.write(slot.body.nodes(), reader),
+                Node::Rule(_) => {}
             }
         }
     }
@@ -358,6 +362,21 @@ impl Pieces {
             self.text(" ");
         }
     }
+}
+
+/// The text of a title that nodes show ([`read`]), with its formulas as
+/// their readings: a reference's supplement (#495). Also gives the images
+/// without `alt` text that it shows nothing for.
+pub(super) fn plain_title(nodes: &[Node], reader: &TitleReader<'_>) -> (EcoString, Vec<Span>) {
+    let title = read(nodes, reader);
+    let mut out = EcoString::new();
+    for piece in title.pieces {
+        match piece {
+            TitlePiece::Text(text) => out.push_str(&text),
+            TitlePiece::Formula { reading, .. } => out.push_str(&reading),
+        }
+    }
+    (out, title.no_alt)
 }
 
 /// The title that nodes show, with its white space collapsed and trimmed.
@@ -634,6 +653,39 @@ pub(super) fn group_unavailable(query: Span, group: &str) -> Diagnostic {
         ),
     )
     .with_hint("fix the errors of the group's other variants")
+}
+
+/// Whether instances of an element may have a field: one its schema
+/// declares, a slot of its body, its body where it has one, or one every
+/// element has.
+pub(super) fn has_field(schema: &ElementSchema, field: &str) -> bool {
+    schema.field(field).is_some()
+        || schema.slot(field).is_some()
+        || (field == BODY && !matches!(schema.body, Body::None))
+        || UNIVERSAL_FIELDS.contains(&field)
+}
+
+/// The warning for a total of a field that its element does not have, so
+/// that it is 0 (#606).
+pub(super) fn unknown_field(
+    query: Span,
+    name: &QualifiedName,
+    schema: &ElementSchema,
+    field: &str,
+) -> Diagnostic {
+    let fields: Vec<&str> = schema.fields.iter().map(|f| f.name.as_str()).collect();
+    let diagnostic = Diagnostic::warning(
+        query,
+        eco_format!("`{name}` has no field `{field}`, so this total is 0"),
+    );
+    match crate::project::suggest(field, &fields) {
+        Some(close) => diagnostic.with_hint(eco_format!("did you mean `{close}`?")),
+        None if fields.is_empty() => diagnostic,
+        None => {
+            let fields: Vec<String> = fields.iter().map(|f| format!("`{f}`")).collect();
+            diagnostic.with_hint(eco_format!("its fields are {}", fields.join(", ")))
+        }
+    }
 }
 
 /// The warning for a total whose field holds a value that is no number at

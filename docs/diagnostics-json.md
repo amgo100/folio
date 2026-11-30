@@ -95,6 +95,15 @@ Most diagnostics have no code yet. These have one:
 | `page-overflow` | warning | Something is taller than the space a page has for it. At what does not fit. |
 | `leak` | error | Something written to a variant's output comes from content the variant does not show, by its provenance (SPEC §6.4): a box, glyph, image, structure element, bookmark, alternate description, destination, link or metadata entry. At the hidden content. Reported by `folio check --leaks`, and by `folio build`, `folio check` and the outputs of `folio watch` in strict mode. |
 | `leak-text` | error | The text of an output, as a reader extracts it, holds six whole words in a row, or 30 letters and digits, of content the variant does not show (SPEC §6.4), unless it lies within a phrase of `[leaks] allow` in `folio.toml`. At the hidden content. Reported as `leak` is. |
+| `math-unknown-name` | error | A name in an equation that neither the script's bindings nor math define, or a dotted name that is no symbol (SPEC §8.1). At the name. |
+| `math-not-called` | error | A function of math, such as `frac`, named in an equation without its arguments. At the name. |
+| `math-arguments` | error | A function of math called with arguments it does not take: too many or too few, a named argument it does not have, a semicolon outside `mat(..)`, or a value it cannot take (`cancel(x, cross: 1)`). At the call or the argument. |
+| `math-misplaced` | error | An alignment point, a line break or a label off the top level of a line, a label on an inline formula or on a line that holds nothing else, or a value an equation cannot hold (content that is not math or text, a formula of several lines placed in another). At what is misplaced. |
+| `math-too-large` | error | A formula holds more nodes than an equation may, counting a formula placed in another as often as it is placed. At the equation. |
+| `tex-unknown-command` | error | A LaTeX formula (`$:tex …$`) uses a command Folio does not know (SPEC §8.1); the hint names the closest known command. At the command. |
+| `tex-unknown-environment` | error | A LaTeX formula uses an environment Folio does not know. At `\begin{..}`. |
+| `tex-unsupported` | error | A LaTeX formula uses a command Folio knows and does not read, such as `\tag` or `\color`; the hint says what to write instead. At the command. |
+| `tex-syntax` | error | A LaTeX formula is not well formed: an unclosed brace, a missing argument, a double superscript, an environment without its end. At the place in the formula. |
 
 `folio build` and `folio check` leave out `underfull-line`, `widow`, `orphan`, `broken-keep-with-next`, `broken-keep-together` and `broken-unbreakable`; `folio check --layout` includes them (SPEC §7.9).
 

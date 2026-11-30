@@ -271,3 +271,20 @@ fn a_script_keeps_the_space_before_quoted_text() {
     // Text with pre-scripts is not spaced from what comes before it.
     assert!(gap(r"3 {}^{1}_{0}\text{n}", "1") < word);
 }
+
+#[test]
+fn nested_middle_delimiters_are_laid_out_once() {
+    // Each level is laid out once, so deep nesting stays linear (#700).
+    let depth = 60;
+    let src = format!(
+        "{}x{}",
+        "\\left( a \\middle| ".repeat(depth),
+        " \\right)".repeat(depth)
+    );
+    let formula = tex::parse(&src, Span::detached(), 256).unwrap();
+    let font = font("NewCMMath-Regular.otf");
+    let display = layout_display(&formula, &options(font), &|_| {
+        folio_component::SourceRef::DETACHED
+    });
+    assert!(display.height > Abs::zero());
+}

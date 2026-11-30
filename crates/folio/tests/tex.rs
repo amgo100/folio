@@ -311,7 +311,10 @@ fn lines_alignment_points_and_labels() {
                s &= ut + \\frac{1}{2} a t^2 \\label{eq:s}\n\\end{align} $";
     assert_eq!(tree(tex), tree(native));
     // A label may stand anywhere in its line, as in LaTeX.
-    assert_eq!(tree("$:tex \\label{eq:x} x = 1$"), tree("$x = 1 <eq:x>$"));
+    assert_eq!(
+        tree("$:tex \\label{eq:x} x = 1 $"),
+        tree("$ x = 1 <eq:x> $")
+    );
     // The alignment environments hold the lines; so does the top level.
     for tex in [
         r"a &= b \\ c &= d",
@@ -332,11 +335,11 @@ fn lines_alignment_points_and_labels() {
     );
     // Line labels are labels of the document.
     assert_eq!(
-        errors("$:tex x \\label{eq:a} \\\\ y \\label{eq:a}$"),
+        errors("$:tex x \\label{eq:a} \\\\ y \\label{eq:a} $"),
         // The labels of a LaTeX formula point at its source.
         [error(
             "label `<eq:a>` is used twice",
-            " x \\label{eq:a} \\\\ y \\label{eq:a}"
+            " x \\label{eq:a} \\\\ y \\label{eq:a} "
         )]
     );
 }
@@ -417,7 +420,7 @@ fn errors_point_at_their_source() {
     assert_eq!(
         errors(
             "$:tex \\frac{1}{2$ $:tex x^2^3$ $:tex \\left( x$ $:tex (a & b)$ \
-             $:tex \\begin{foo} x \\end{foo}$ $:tex \\binom{n}{k}$ $:tex \\sqrt$ \
+             $:tex \\begin{foo} x \\end{foo}$ $:tex a \\hspace{1em} b$ $:tex \\sqrt$ \
              $:tex \\nonumber$ $:tex \\frac{a \\\\ b}{c}$ $:tex x \\label{a.b}$ \
              $:tex \\begin{pmatrix} a $ $:tex x = \\begin{align} a \\end{align}$ \
              $:tex \\begin{align} a $ $:tex x \\label{a} y \\label{b}$ \
@@ -433,7 +436,7 @@ fn errors_point_at_their_source() {
                 "&"
             ),
             error("unknown LaTeX environment `foo`", "\\begin{foo}"),
-            error("`\\binom` is not supported in LaTeX math", "\\binom"),
+            error("`\\hspace` is not supported in LaTeX math", "\\hspace"),
             error("missing radicand", "\\sqrt"),
             error("`\\nonumber` is not supported in LaTeX math", "\\nonumber"),
             error(
