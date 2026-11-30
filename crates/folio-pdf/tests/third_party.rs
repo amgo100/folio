@@ -539,8 +539,7 @@ fn krilla_svg_places_gif_frames() {
     let image = fs::read_to_string(root().join("third_party/krilla-svg/src/image.rs")).unwrap();
     let code = code(&image).join("\n");
     assert!(
-        code.contains("let (rgba, width, height) = gif_canvas(d)?;")
-            && code.contains("Image::from_rgba8(rgba, width, height)")
+        code.contains("Image::from_custom(gif_canvas(d)?, false)")
             && !code.contains("Image::from_gif("),
         "third_party/krilla-svg/src/image.rs no longer places a GIF's frame on its screen (#775)"
     );

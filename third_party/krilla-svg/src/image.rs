@@ -33,8 +33,7 @@ pub(crate) fn render(
         // Folio: the GIF's first frame at its offset on its screen, as Folio's
         // page images show it, not stretched over the screen (#775).
         ImageKind::GIF(d) => {
-            let (rgba, width, height) = gif_canvas(d)?;
-            let image = Image::from_rgba8(rgba, width, height);
+            let image = Image::from_custom(gif_canvas(d)?, false).ok()?;
             surface.draw_image(image, size);
         }
         ImageKind::WEBP(d) => {
@@ -56,10 +55,48 @@ pub(crate) fn render(
 // Folio: the most pixels a GIF is decoded with, as Folio decodes GIFs.
 const MAX_GIF_PIXELS: u64 = 8_192 * 8_192;
 
+// Folio: a GIF's first frame on a canvas the size of the GIF's screen, for
+// krilla: its colours and, unless every pixel is opaque, its alpha, as
+// krilla splits a GIF itself. It hashes its size with its pixels, as krilla
+// tells images apart by their hashes alone (#775).
+#[derive(Clone, Hash)]
+struct GifCanvas {
+    width: u32,
+    height: u32,
+    rgb: std::sync::Arc<[u8]>,
+    alpha: Option<std::sync::Arc<[u8]>>,
+}
+
+impl krilla::image::CustomImage for GifCanvas {
+    fn color_channel(&self) -> &[u8] {
+        &self.rgb
+    }
+
+    fn alpha_channel(&self) -> Option<&[u8]> {
+        self.alpha.as_deref()
+    }
+
+    fn bits_per_component(&self) -> krilla::image::BitsPerComponent {
+        krilla::image::BitsPerComponent::Eight
+    }
+
+    fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn icc_profile(&self) -> Option<&[u8]> {
+        None
+    }
+
+    fn color_space(&self) -> krilla::image::ImageColorspace {
+        krilla::image::ImageColorspace::Rgb
+    }
+}
+
 // Folio: a GIF's first frame placed at its offset on a transparent canvas
-// the size of the GIF's screen, as RGBA, with the canvas's width and
-// height; `None` when it cannot be decoded within `MAX_GIF_PIXELS` (#775).
-fn gif_canvas(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+// the size of the GIF's screen, as Folio draws GIFs; `None` when it cannot
+// be decoded within `MAX_GIF_PIXELS` (#775).
+fn gif_canvas(bytes: &[u8]) -> Option<GifCanvas> {
     let mut options = gif::DecodeOptions::new();
     options.set_color_output(gif::ColorOutput::RGBA);
     options.set_memory_limit(gif::MemoryLimit::Bytes(std::num::NonZeroU64::new(
@@ -94,5 +131,13 @@ fn gif_canvas(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
             }
         }
     }
-    Some((canvas, width, height))
+    let rgb: Vec<u8> = canvas.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    let alpha: Vec<u8> = canvas.chunks_exact(4).map(|p| p[3]).collect();
+    let opaque = alpha.iter().all(|&a| a == 255);
+    Some(GifCanvas {
+        width,
+        height,
+        rgb: rgb.into(),
+        alpha: (!opaque).then(|| alpha.into()),
+    })
 }
