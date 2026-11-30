@@ -2280,8 +2280,15 @@ impl<'a> Vm<'a> {
     /// and argument sinks can show. A closure with a sink is called with
     /// its arguments' spans; a call without them that fails is evaluated
     /// again with them, so that its errors point at the arguments.
-    fn call_closure(&mut self, closure: Closure, args: Args, span: Span) -> EvalResult<Value> {
+    fn call_closure(&mut self, closure: Closure, mut args: Args, span: Span) -> EvalResult<Value> {
         let depth = self.deeper(span)?;
+        // What an open call around this one made is not this call's to
+        // anchor when it returns it (#401).
+        if self.origin.is_open() {
+            for arg in args.items.make_mut() {
+                super::content::pass_in(&mut arg.value);
+            }
+        }
         let key = self.depth_key(depth, false);
         let name = closure.name().cloned();
         let (db, project, mode) = (self.db, self.project, self.mode.clone());

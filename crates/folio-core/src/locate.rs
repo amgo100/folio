@@ -79,17 +79,28 @@ pub struct Origin {
     /// The key, with [`Self::OPEN_BIT`] set for an open origin.
     key: u64,
     items: u64,
+    /// For an open origin, how many calls out from the innermost call
+    /// running the element was made: `0` for what that call made, one
+    /// more for each call its content was passed into as an argument and
+    /// has not returned from (#401). Only what the call returning made is
+    /// anchored at its site. Not part of a location.
+    outer: u16,
 }
 
 impl Origin {
     /// The origin of content made outside any loop or call.
-    pub const ROOT: Self = Self { key: 0, items: 0 };
+    pub const ROOT: Self = Self {
+        key: 0,
+        items: 0,
+        outer: 0,
+    };
 
     /// The origin of content made by a closure call, relative to the call,
     /// before the call returns.
     pub const OPEN: Self = Self {
         key: Self::OPEN_BIT,
         items: 0,
+        outer: 0,
     };
 
     /// The bit of the key that marks an open origin.
@@ -112,6 +123,7 @@ impl Origin {
         Self {
             key: if open { key | Self::OPEN_BIT } else { key },
             items,
+            outer: 0,
         }
     }
 
@@ -127,15 +139,38 @@ impl Origin {
     }
 
     /// The origin of what a closure call made at this open origin, once
-    /// the call returns at `site` to code at the origin `at`.
+    /// the call returns at `site` to code at the origin `at`. Content the
+    /// call was given, made by a call around it that has not returned
+    /// ([`passed_in`](Self::passed_in)), is not the call's: it keeps its
+    /// origin, one call nearer to the call that made it (#401).
     #[must_use]
     pub fn anchor(self, at: Self, site: Span) -> Self {
+        if self.outer > 0 {
+            return Self {
+                outer: self.outer - 1,
+                ..self
+            };
+        }
         let call = at.within(Frame::Call { span: site });
         Self::make(
             pair(call.bare(), self.bare()),
             pair(call.items, self.items),
             at.is_open(),
         )
+    }
+
+    /// The origin of an open element passed into a closure call as an
+    /// argument: made one call further out than the call it is passed to.
+    /// Any other origin is as it was.
+    #[must_use]
+    pub fn passed_in(self) -> Self {
+        if !self.is_open() {
+            return self;
+        }
+        Self {
+            outer: self.outer.saturating_add(1),
+            ..self
+        }
     }
 
     /// The origin of an element whose own origin is `own`, inside the

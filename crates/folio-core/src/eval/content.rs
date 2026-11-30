@@ -190,10 +190,12 @@ impl Content {
     /// at the origin `at` (`Origin::anchor`): the open elements at the
     /// top level, and those of its slots' bodies. Elements inside them
     /// take their origin from the element around them when the document
-    /// model locates them (`Origin::nested`), and elements that were made
-    /// before the call, such as its arguments, are not open: so anchoring
-    /// costs one step per node at the top level, however deeply the content
-    /// nests, and changes nothing it was given.
+    /// model locates them (`Origin::nested`). Elements the call was given
+    /// as arguments keep their origins: those made outside any open call
+    /// are not open, and those made by a call around it that has not
+    /// returned were marked as passed in ([`Content::pass_in`]), so the
+    /// call does not take them as its own (#401). Anchoring costs one step
+    /// per node at the top level, however deeply the content nests.
     pub(crate) fn anchor(&mut self, at: Origin, site: Span) {
         if !self.has_open() {
             return;
@@ -205,6 +207,25 @@ impl Content {
                     element.origin = element.origin.anchor(at, site);
                 }
                 Node::Slot(slot) => slot.body.anchor(at, site),
+                _ => {}
+            }
+        }
+    }
+
+    /// Marks the open elements at the top level, and those of its slots'
+    /// bodies, as passed into a closure call ([`Origin::passed_in`]), so
+    /// that the call does not anchor them as its own when it returns them.
+    pub(crate) fn pass_in(&mut self) {
+        if !self.has_open() {
+            return;
+        }
+        self.changed();
+        for node in self.nodes.make_mut() {
+            match node {
+                Node::Element(element) if element.origin.is_open() => {
+                    element.origin = element.origin.passed_in();
+                }
+                Node::Slot(slot) => slot.body.pass_in(),
                 _ => {}
             }
         }
@@ -410,6 +431,33 @@ fn dicts_same_but_origins(a: &Dict, b: &Dict) -> bool {
 /// content it is, or that an array or dictionary holds as an item. Content
 /// nested deeper in data is not anchored, so that a call returning a large
 /// table pays nothing for it; its instances are told apart by number.
+/// Marks the open content in a value passed into a closure call
+/// ([`Content::pass_in`]): content, and the content of arrays and
+/// dictionaries, as [`anchor`] reaches it.
+pub(crate) fn pass_in(value: &mut Value) {
+    match value {
+        Value::Content(content) => content.pass_in(),
+        Value::Array(array) => {
+            for i in 0..array.len() {
+                if matches!(array[i], Value::Content(_)) {
+                    array.update(i, pass_in);
+                }
+            }
+        }
+        Value::Dict(dict) => {
+            let keys: Vec<EcoString> = dict
+                .iter()
+                .filter(|(_, v)| matches!(v, Value::Content(_)))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for key in keys {
+                dict.update(&key, false, pass_in);
+            }
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn anchor(value: &mut Value, at: Origin, site: Span) {
     match value {
         Value::Content(content) => content.anchor(at, site),
