@@ -125,9 +125,11 @@ struct Out<'a> {
     /// The `Lbl` of a list item, around its markers, or for a display
     /// outside a list item, the `P` of its lead.
     label: Option<usize>,
-    /// For a list item, how many bytes of its marker ([`Tag::text`]) its
-    /// `Lbl` has yet to take.
-    marker: usize,
+    /// For a list item whose marker ([`Tag::text`]) its `Lbl` is still
+    /// taking, how many of its bytes it has taken; `None` for any other
+    /// node, and once the marker is whole or the text drawn departs from
+    /// it.
+    marker: Option<usize>,
     /// How many sections it is in, itself included.
     sections: u16,
     /// For a heading with text, where its first box is: its page and top.
@@ -215,8 +217,8 @@ impl<'a> Tagger<'a> {
             body: None,
             label: None,
             marker: match kind {
-                Kind::Input(tag) if is_marked(tag) => tag.text.as_ref().map_or(0, |t| t.len()),
-                _ => 0,
+                Kind::Input(tag) if is_marked(tag) => Some(0),
+                _ => None,
             },
             sections,
             top: None,
@@ -382,8 +384,8 @@ impl<'a> Tagger<'a> {
     }
 
     /// The list items around `node` whose markers its text may start
-    /// with, by their sources: those with bytes of their marker not yet
-    /// drawn. The text stage sets an item's marker at the start of its
+    /// with, by their sources: those whose marker is not yet whole
+    /// ([`Self::take_marker`]). The text stage sets an item's marker at the start of its
     /// first paragraph, with the item's source (SPEC §4.5). Most runs are
     /// in no such item, and the walk allocates nothing for them.
     pub(crate) fn marked_items(&self, node: usize) -> Vec<(SourceRef, usize)> {
@@ -391,7 +393,7 @@ impl<'a> Tagger<'a> {
         let mut at = Some(node);
         while let Some(n) = at {
             let out = &self.nodes[n];
-            if out.marker > 0
+            if out.marker.is_some()
                 && let Kind::Input(tag) = out.kind
             {
                 items.push((tag.source, n));
@@ -401,17 +403,29 @@ impl<'a> Tagger<'a> {
         items
     }
 
-    /// How many bytes of the marker of the list item `item` its `Lbl` has
-    /// yet to take.
-    pub(crate) fn marker_left(&self, item: usize) -> usize {
-        self.nodes[item].marker
-    }
-
-    /// Notes that `bytes` more of the marker of the list item `item` are
-    /// drawn.
-    pub(crate) fn take_marker(&mut self, item: usize, bytes: usize) {
-        let left = &mut self.nodes[item].marker;
-        *left = left.saturating_sub(bytes);
+    /// Whether a glyph of the list item `item`'s source showing `text` is
+    /// part of its marker: the glyphs that continue the marker's text, from
+    /// its start, are, until it is whole. The first that does not ends the
+    /// marker, so that text the item's template sets, or text without a
+    /// node of its own, after a marker or in place of one, stays out of the
+    /// `Lbl`.
+    pub(crate) fn take_marker(&mut self, item: usize, text: &str) -> bool {
+        let Kind::Input(tag) = self.nodes[item].kind else {
+            return false;
+        };
+        let out = &mut self.nodes[item];
+        let Some(taken) = out.marker else {
+            return false;
+        };
+        let marker = tag.text.as_deref().unwrap_or_default();
+        let rest = marker.get(taken..).unwrap_or_default();
+        if text.is_empty() || !rest.starts_with(text) {
+            out.marker = None;
+            return false;
+        }
+        let taken = taken + text.len();
+        out.marker = (taken < marker.len()).then_some(taken);
+        true
     }
 
     /// Adds content of the marker of the list item `item`, from
@@ -801,7 +815,9 @@ fn holds(tag: &Tag, location: Location) -> bool {
 /// Whether a node is a list item whose marker is its `Lbl`: any but a
 /// term list's, whose term is its label.
 fn is_marked(tag: &Tag) -> bool {
-    tag.role == Role::ListItem && !tag.children.iter().any(|c| c.role == Role::Label)
+    tag.role == Role::ListItem
+        && tag.text.as_ref().is_some_and(|t| !t.is_empty())
+        && !tag.children.iter().any(|c| c.role == Role::Label)
 }
 
 /// Whether a group of the element instance at `location` is a box of

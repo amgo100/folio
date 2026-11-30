@@ -316,6 +316,8 @@ fn list_markers_are_labels() {
             2,
             vec![
                 item(3, "1. ", vec![tag(Role::Paragraph, 4, vec![])]),
+                // Its template sets "Question 3" where the marker would be.
+                item(9, "3. ", vec![tag(Role::Paragraph, 10, vec![])]),
                 item(
                     5,
                     "2. ",
@@ -361,6 +363,7 @@ fn list_markers_are_labels() {
             2,
             vec![
                 boxed(3, vec![boxed(4, vec![first])]),
+                boxed(9, vec![boxed(10, vec![run("Question 3", 9)])]),
                 boxed(
                     5,
                     vec![boxed(6, vec![boxed(7, vec![boxed(8, vec![second])])])],
@@ -376,6 +379,10 @@ L Decimal
   LI
     Lbl
       ·
+    LBody
+      P
+        ·
+  LI
     LBody
       P
         ·

@@ -38,7 +38,7 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
     let bytes: &[u8] = image.bytes();
     match image.format() {
         ImageFormat::Png => pixels(png_rgba(bytes)?),
-        ImageFormat::Jpeg => pixels(turned(jpeg_rgba(bytes)?, image.orientation())),
+        ImageFormat::Jpeg => pixels(turned(jpeg_rgba(bytes)?, image.orientation())?),
         ImageFormat::Webp => pixels(webp_rgba(bytes)?),
         ImageFormat::Gif => pixels(gif_rgba(bytes)?),
         ImageFormat::Svg => svg_tree(bytes, fonts).map(Decoded::Vector),
@@ -83,12 +83,15 @@ fn pixels(rgba: Rgba) -> Option<Decoded> {
     Some(Decoded::Pixels(pixmap))
 }
 
-/// Pixels turned as `orientation` says, to show them.
-fn turned(rgba: Rgba, orientation: Orientation) -> Rgba {
+/// Pixels turned as `orientation` says, to show them, or `None` when
+/// there are not as many as their size says.
+fn turned(rgba: Rgba, orientation: Orientation) -> Option<Rgba> {
     let (width, height) = (rgba.width, rgba.height);
-    if orientation == Orientation::Normal || rgba.data.len() != width as usize * height as usize * 4
-    {
-        return rgba;
+    if orientation == Orientation::Normal {
+        return Some(rgba);
+    }
+    if rgba.data.len() != width as usize * height as usize * 4 {
+        return None;
     }
     let shown = if orientation.swaps_sides() {
         height
@@ -107,11 +110,11 @@ fn turned(rgba: Rgba, orientation: Orientation) -> Rgba {
     } else {
         (width, height)
     };
-    Rgba {
+    Some(Rgba {
         width,
         height,
         data,
-    }
+    })
 }
 
 fn png_rgba(bytes: &[u8]) -> Option<Rgba> {

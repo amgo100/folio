@@ -809,7 +809,9 @@ fn entry_links(
 ///
 /// A list item's text is its marker as Resolve gives it (`1. `), which the
 /// text stage sets at the start of its first paragraph: the PDF writer
-/// tags that many bytes of the item's glyphs as its `Lbl` (SPEC §11.1).
+/// tags the first glyphs of the item that show it as its `Lbl` (SPEC
+/// §11.1). Where a render template places the item's number instead, its
+/// text is not the marker's, and the item has no `Lbl`.
 pub(crate) fn structure(
     block: &TextBlock,
     text: &Text,

@@ -376,8 +376,8 @@ pub struct Tag {
     /// its structure element's title and its bookmark; a formula's
     /// source, for its alternate description; a list item's marker, as the
     /// text stage sets it at the start of its first paragraph (`1. `), for
-    /// its `Lbl`: the first glyphs of the item's source that show as many
-    /// bytes, counting a cluster once.
+    /// its `Lbl`: the first glyphs of the item's source that show its
+    /// text.
     pub text: Option<EcoString>,
     /// The nodes it holds, in document order.
     pub children: Vec<Tag>,
@@ -1701,9 +1701,9 @@ impl Writer<'_> {
         // of one footnote's anchor or of none, as the marker of an anchor is
         // content of its `Reference`.
         // A list item's marker, the first glyphs that name the item's
-        // source, as many bytes as its marker has ([`Tag::text`]), is
-        // content of the item's `Lbl` (SPEC §11.1): each piece is also of
-        // one item's marker or of none.
+        // source and show its marker's text ([`Tag::text`]), is content of
+        // the item's `Lbl` (SPEC §11.1): each piece is also of one item's
+        // marker or of none.
         let mut pieces: Vec<Piece> = Vec::with_capacity(1);
         // A copy's text links nowhere and is no anchor: it is an artifact.
         let linked = !self.links.sources.is_empty() && self.in_artifact == 0;
@@ -1741,23 +1741,29 @@ impl Writer<'_> {
                 vec![None; run.glyphs.len()]
             };
             let mut instance = Location::DETACHED;
+            let mut marker_before = None;
             let mut entries = run.instances.iter().peekable();
             for (i, (glyph, link)) in run.glyphs.iter().zip(links).enumerate() {
                 while let Some((_, location)) = entries.next_if(|(from, _)| *from as usize <= i) {
                     instance = *location;
                 }
-                let marker = items
-                    .iter()
-                    .find(|&&(source, item)| {
-                        source == glyph.source.0 && self.tagger.marker_left(item) > 0
-                    })
-                    .map(|&(_, item)| item);
-                // A cluster of several glyphs shows its bytes once.
-                if let Some(item) = marker
-                    && (i == 0 || run.glyphs[i - 1].range != glyph.range)
-                {
-                    self.tagger.take_marker(item, glyph.range.len());
-                }
+                // A glyph of a cluster after the first is of the marker
+                // when the first is; the first takes the cluster's text.
+                let same_cluster = i > 0 && run.glyphs[i - 1].range == glyph.range;
+                let marker = if same_cluster {
+                    marker_before
+                } else {
+                    let text = run
+                        .text
+                        .get(glyph.range.start as usize..glyph.range.end as usize)
+                        .unwrap_or_default();
+                    items
+                        .iter()
+                        .find(|&&(source, _)| source == glyph.source.0)
+                        .map(|&(_, item)| item)
+                        .filter(|&item| self.tagger.take_marker(item, text))
+                };
+                marker_before = marker;
                 let (link, anchor) = if marker.is_some() {
                     (None, None)
                 } else {

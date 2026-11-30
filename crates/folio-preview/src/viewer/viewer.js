@@ -309,10 +309,22 @@ function withoutExif(bytes) {
   const keep = [bytes.subarray(0, 2)];
   let at = 2;
   let dropped = false;
-  // Segments up to the start of the scan, each a marker and a length.
-  while (at + 4 <= bytes.length && bytes[at] === 0xff) {
+  // Segments up to the start of the scan, each a marker and a length,
+  // read as `folio-component` reads them for the orientation: fill bytes
+  // before a marker and markers without a length are kept as they are.
+  while (at + 2 <= bytes.length && bytes[at] === 0xff) {
     const marker = bytes[at + 1];
-    if (marker === 0xda || marker === 0xd9) break;
+    if (marker === 0xff) {
+      keep.push(bytes.subarray(at, at + 1));
+      at += 1;
+      continue;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      keep.push(bytes.subarray(at, at + 2));
+      at += 2;
+      continue;
+    }
+    if (marker === 0xda || marker === 0xd9 || at + 4 > bytes.length) break;
     const end = at + 2 + ((bytes[at + 2] << 8) | bytes[at + 3]);
     if (end > bytes.length) break;
     const exif = marker === 0xe1 && end - at >= 10 && bytes[at + 4] === 0x45
