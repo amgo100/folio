@@ -13,6 +13,9 @@
 //! decimal marker of quantities and numbers, a point in English and a
 //! comma in Polish ([`number_format`]).
 
+mod iso639;
+
+pub(crate) use self::iso639::unknown_language;
 use folio_component::{Registered, Value};
 use folio_math::NumberFormat;
 use folio_text::Lang;

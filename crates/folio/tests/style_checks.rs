@@ -139,3 +139,51 @@ fn a_token_cycle_is_reported_where_it_is_defined() {
     let errors = found.iter().filter(|(s, ..)| *s == Severity::Error).count();
     assert_eq!(errors, 2, "{found:?}");
 }
+
+/// A language tag whose language is not an ISO 639 code is a warning where
+/// it is written, in a stylesheet, in content and in the manifest
+/// (D-591-1); the tag is still used.
+#[test]
+fn an_unknown_language_code_warns() {
+    let warned = |found: &[(Severity, String, String)], code: &str| {
+        found.iter().any(|(s, m, _)| {
+            *s == Severity::Warning
+                && m.starts_with(&format!("`{code}`"))
+                && m.contains("is not a language code of ISO 639")
+        })
+    };
+    let found = diagnostics("paragraph { lang: \"xx-nonsense\"; }\n", "Text.\n");
+    assert!(warned(&found, "xx"), "{found:?}");
+    let found = diagnostics("", "#styled(lang: \"pk\")[Text.]\n");
+    assert!(warned(&found, "pk"), "{found:?}");
+    for style in [
+        "paragraph { lang: \"en-GB\"; }\n",
+        "paragraph { lang: \"fil\"; }\n",
+        "paragraph { lang: \"PL\"; }\n",
+    ] {
+        let found = diagnostics(style, "Text.\n");
+        assert!(
+            !found.iter().any(|(_, m, _)| m.contains("ISO 639")),
+            "{style}: {found:?}"
+        );
+    }
+
+    let manifest = MANIFEST.replace(
+        "compiler = \"0.0.0\"",
+        "compiler = \"0.0.0\"\nlang = \"xx-ZZ\"",
+    );
+    let mut world = World::new(&manifest).unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Warning
+                && d.message
+                    .starts_with("`xx` in `xx-ZZ` is not a language code of ISO 639")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}

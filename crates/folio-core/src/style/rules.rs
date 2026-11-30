@@ -1330,18 +1330,25 @@ impl<'a> Compiler<'a> {
                 let Some(value) = values.declaration(decl) else {
                     continue;
                 };
-                if let Err(message) = check_property(&value, property, false) {
-                    let mut diagnostic = Diagnostic::error(
-                        span,
-                        eco_format!("wrong value for `{}`: {message}", property.name),
-                    );
-                    if property.name.name.as_str() == "numbering" {
-                        diagnostic = diagnostic.with_hint(
-                            "`numbering` takes a pattern string, such as \"1.\", \"(a)\" or \"i\"",
+                match check_property(&value, property, false) {
+                    Err(message) => {
+                        let mut diagnostic = Diagnostic::error(
+                            span,
+                            eco_format!("wrong value for `{}`: {message}", property.name),
                         );
+                        if property.name.name.as_str() == "numbering" {
+                            diagnostic = diagnostic.with_hint(
+                                "`numbering` takes a pattern string, such as \"1.\", \"(a)\" or \"i\"",
+                            );
+                        }
+                        diag::report(self.db, diagnostic);
+                        continue;
                     }
-                    diag::report(self.db, diagnostic);
-                    continue;
+                    Ok(computed) => {
+                        if let Some(message) = super::value::warning(property, &computed) {
+                            diag::report(self.db, Diagnostic::warning(span, message));
+                        }
+                    }
                 }
                 if property.name.namespace.is_none()
                     && property.name.name.as_str() == "show-only"

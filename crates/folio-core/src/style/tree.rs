@@ -1191,15 +1191,21 @@ impl<'a> Walker<'a> {
                 ),
             );
         }
-        if let Err(message) = check_property(&declared, property, true) {
-            diag::report(
-                self.db,
-                Diagnostic::error(
-                    at(),
-                    eco_format!("wrong value for `{}` in `{key}`: {message}", property.name),
-                ),
-            );
-            return None;
+        let computed = match check_property(&declared, property, true) {
+            Ok(computed) => computed,
+            Err(message) => {
+                diag::report(
+                    self.db,
+                    Diagnostic::error(
+                        at(),
+                        eco_format!("wrong value for `{}` in `{key}`: {message}", property.name),
+                    ),
+                );
+                return None;
+            }
+        };
+        if let Some(message) = super::value::warning(property, &computed) {
+            diag::report(self.db, Diagnostic::warning(at(), message));
         }
         if property.name.namespace.is_none()
             && property.name.name.as_str() == "show-only"

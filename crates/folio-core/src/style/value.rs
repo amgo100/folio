@@ -261,6 +261,19 @@ pub(super) fn check_rule(value: &Declared) -> Result<Value, EcoString> {
     }
 }
 
+/// A warning about a value its property's readers can use, but not as
+/// written: a `lang` whose language is not an ISO 639 code (D-591-1).
+pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString> {
+    match (
+        property.name.namespace.is_none(),
+        property.name.name.as_str(),
+        computed,
+    ) {
+        (true, "lang", Value::Str(tag)) => crate::locale::unknown_language(tag),
+        _ => None,
+    }
+}
+
 /// The border styles layout draws (`layout::master::stroke`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
