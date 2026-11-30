@@ -273,6 +273,25 @@ let knownImages = new Map();
 const imageFailures = new Map();
 // How many times a figure is fetched again after a failure that may pass.
 const IMAGE_RETRIES = 3;
+// The content hashes of the SVG figures in `imageCache`, which the server
+// converts with the fonts of SVG text.
+const figureKeys = new Set();
+// The server's figure generation: when it changes, the fonts of SVG text
+// have changed, and every figure is fetched again (#532).
+let figureGeneration = null;
+
+// Drops the figures the viewer has, so that the pages that show them are
+// drawn with them fetched again, if `repaint`.
+function dropFigures(repaint) {
+  for (const key of figureKeys) {
+    const entry = imageCache.get(key);
+    if (entry && entry.source && entry.source.close) entry.source.close();
+    imageCache.delete(key);
+    imageFailures.delete(key);
+  }
+  figureKeys.clear();
+  if (repaint) repaintImages();
+}
 
 // A JPEG without its Exif segments (APP1 that starts with "Exif\0"): the
 // browser would turn the image by the orientation they give, which PDF
@@ -333,6 +352,9 @@ function imageOf(item) {
       () => settle(null), // Bytes that do not decode never will.
     );
   } else if (item.format === 4 || item.format === 5) {
+    // A PDF figure carries its fonts; an SVG figure's text is set in the
+    // fonts of SVG text.
+    if (item.format === 4) figureKeys.add(key);
     const img = new Image();
     img.decoding = "async";
     img.onload = () => {
@@ -353,7 +375,11 @@ function imageOf(item) {
         repaintImages();
       }, RETRY_AFTER * 2 ** (failures - 1));
     };
-    img.src = `/figure/${key}.svg?token=${encodeURIComponent(token)}`;
+    // The figure generation in the URL of an SVG figure, as the browser
+    // reuses an image a document has loaded from the same URL whatever its
+    // caching says.
+    const figures = item.format === 4 ? `figures=${figureGeneration}&` : "";
+    img.src = `/figure/${key}.svg?${figures}token=${encodeURIComponent(token)}`;
   } else {
     imageCache.set(key, { source: null }); // A format of a later version.
   }
@@ -390,6 +416,7 @@ function pruneImages() {
     if (entry.source && entry.source.close) entry.source.close();
     imageCache.delete(key);
     imageFailures.delete(key);
+    figureKeys.delete(key);
   }
 }
 
@@ -1053,7 +1080,9 @@ function connect() {
     knownImages = new Map();
     // The server may come back as another process, with other fonts.
     fontGeneration = null;
+    figureGeneration = null;
     dropGlyphs();
+    dropFigures(false);
     for (const page of pages) if (page) forget(page);
     statusLine.textContent = "Disconnected: is `folio watch` still running?";
     setTimeout(connect, 1000);
@@ -1073,6 +1102,19 @@ function apply({ update, frames }) {
       for (const page of pages) if (page) forget(page);
     }
     fontGeneration = update.fonts;
+  }
+  let figuresChanged = false;
+  if (update.figures !== undefined && update.figures !== figureGeneration) {
+    // Not on the first update of a connection, which shows every page.
+    figuresChanged = figureGeneration !== null;
+    // Set first: the pages drawn again fetch their figures by it. Figures
+    // fetched before it was known (while disconnected) are dropped too.
+    // The pages are drawn again at the end, from the lists of this update.
+    figureGeneration = update.figures;
+    if (figureKeys.size > 0) {
+      dropFigures(false);
+      for (const page of pages) if (page && page.images) page.drawn = 0;
+    }
   }
   while (pages.length > update.pages) {
     const page = pages.pop();
@@ -1122,6 +1164,14 @@ function apply({ update, frames }) {
       showImage(page, i, update.revision);
     }
     // A span map changes nothing that is drawn.
+  }
+  // A page shown as the server's image shows the figures in the fonts it
+  // was rendered with: it is asked for again.
+  if (figuresChanged) {
+    for (let i = 0; i < pages.length; i++) {
+      const page = pages[i];
+      if (page && page.img && !page.list) showImage(page, i, update.revision);
+    }
   }
   // The images of the lists the server sent for the pages the viewer has
   // are kept, as the server expects; the rest are dropped.
