@@ -45,6 +45,8 @@ struct Built {
     db: Arc<fontdb::Database>,
     loaded: Vec<Font>,
     family: Option<String>,
+    /// The names of the faces, by folded name ([`spellings`]).
+    spellings: Arc<Spellings>,
 }
 
 impl SvgFonts {
@@ -126,6 +128,7 @@ impl SvgFonts {
                 db.set_monospace_family(family.as_str());
             }
             Built {
+                spellings: Arc::new(spellings(&db)),
                 db: Arc::new(db),
                 loaded,
                 family,
@@ -151,8 +154,9 @@ impl SvgFonts {
         let unset = Arc::new(AtomicBool::new(false));
         let mut options = self.options();
         let flag = unset.clone();
+        let names = self.built().spellings.clone();
         options.font_resolver.select_font = Box::new(move |font, db| {
-            let found = select_font(font, db);
+            let found = select_font(font, db, &names);
             if found.is_none() {
                 flag.store(true, Ordering::Relaxed);
             }
@@ -165,8 +169,9 @@ impl SvgFonts {
         shown.read(drawn.root());
         let laid = if unset.load(Ordering::Relaxed) {
             let mut options = self.options();
+            let names = self.built().spellings.clone();
             options.font_resolver.select_font =
-                Box::new(move |font, db| select_font(font, db).or(Some(first)));
+                Box::new(move |font, db| select_font(font, db, &names).or(Some(first)));
             let Ok(tree) = usvg::Tree::from_data(svg, &options) else {
                 return Vec::new();
             };
@@ -204,7 +209,10 @@ impl SvgFonts {
                 .unwrap_or_else(|| usvg::Options::default().font_family),
             fontdb: self.db().clone(),
             font_resolver: usvg::FontResolver {
-                select_font: Box::new(|font, db| select_font(font, db)),
+                select_font: {
+                    let names = self.built().spellings.clone();
+                    Box::new(move |font, db| select_font(font, db, &names))
+                },
                 ..usvg::FontResolver::default()
             },
             ..usvg::Options::default()
@@ -212,44 +220,70 @@ impl SvgFonts {
     }
 }
 
+/// The names of a font database's faces by name folded as font lookup
+/// folds it (trimmed and in lower case), each spelling once, in the order
+/// of the faces.
+type Spellings = BTreeMap<String, Vec<String>>;
+
+/// The [`Spellings`] of a font database's faces.
+fn spellings(db: &fontdb::Database) -> Spellings {
+    let mut spellings = Spellings::new();
+    for (name, _) in db.faces().flat_map(|face| &face.families) {
+        let known = spellings.entry(name.trim().to_lowercase()).or_default();
+        if !known.contains(name) {
+            known.push(name.clone());
+        }
+    }
+    spellings
+}
+
 /// The face `usvg` sets a span of text in, as its default selector
 /// chooses it, but with the families a drawing names compared with the
-/// faces' names as font lookup compares them: without regard to case or
-/// the spaces around them, as CSS compares `font-family` names (#682).
-/// Each family is the first name of the faces that matches it, else as
-/// the drawing writes it; the document's font follows them all.
-/// `folio-render` sets SVG text with the same selector (`image::select_font`).
-fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::ID> {
-    let fold = |name: &str| name.trim().to_lowercase();
-    let spelt = |name: &str| -> String {
-        let wanted = fold(name);
-        db.faces()
-            .flat_map(|face| &face.families)
-            .map(|(known, _)| known)
-            .find(|known| fold(known) == wanted)
-            .map_or_else(|| name.to_owned(), Clone::clone)
-    };
-    let names: Vec<String> = font
+/// faces' names as font lookup compares them, without regard to case or
+/// the spaces around them (#682): each family as the drawing writes it,
+/// then each other spelling of it that faces have (`spellings`), in the
+/// order of the faces; the document's font follows them all. fontdb
+/// compares the names exactly. `folio-render` sets SVG text with the same
+/// selector (`image::select_font`), so that the preview shows what the
+/// PDF shows.
+fn select_font(
+    font: &usvg::Font,
+    db: &Arc<fontdb::Database>,
+    spellings: &Spellings,
+) -> Option<fontdb::ID> {
+    // Every name to try for each family of the drawing.
+    let names: Vec<Vec<&str>> = font
         .families()
         .iter()
         .map(|family| match family {
-            usvg::FontFamily::Named(name) => spelt(name),
-            _ => String::new(),
+            usvg::FontFamily::Named(name) => {
+                let mut names = vec![name.as_str()];
+                let others = spellings.get(&name.trim().to_lowercase());
+                names.extend(
+                    others
+                        .into_iter()
+                        .flatten()
+                        .map(String::as_str)
+                        .filter(|other| other != name),
+                );
+                names
+            }
+            _ => Vec::new(),
         })
         .collect();
-    let mut families: Vec<fontdb::Family<'_>> = font
-        .families()
-        .iter()
-        .zip(&names)
-        .map(|(family, name)| match family {
-            usvg::FontFamily::Serif => fontdb::Family::Serif,
-            usvg::FontFamily::SansSerif => fontdb::Family::SansSerif,
-            usvg::FontFamily::Cursive => fontdb::Family::Cursive,
-            usvg::FontFamily::Fantasy => fontdb::Family::Fantasy,
-            usvg::FontFamily::Monospace => fontdb::Family::Monospace,
-            usvg::FontFamily::Named(_) => fontdb::Family::Name(name),
-        })
-        .collect();
+    let mut families: Vec<fontdb::Family<'_>> = Vec::new();
+    for (family, names) in font.families().iter().zip(&names) {
+        match family {
+            usvg::FontFamily::Serif => families.push(fontdb::Family::Serif),
+            usvg::FontFamily::SansSerif => families.push(fontdb::Family::SansSerif),
+            usvg::FontFamily::Cursive => families.push(fontdb::Family::Cursive),
+            usvg::FontFamily::Fantasy => families.push(fontdb::Family::Fantasy),
+            usvg::FontFamily::Monospace => families.push(fontdb::Family::Monospace),
+            usvg::FontFamily::Named(_) => {
+                families.extend(names.iter().map(|name| fontdb::Family::Name(name)));
+            }
+        }
+    }
     families.push(fontdb::Family::Serif);
     let stretch = match font.stretch() {
         usvg::FontStretch::UltraCondensed => fontdb::Stretch::UltraCondensed,
@@ -280,7 +314,8 @@ fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::
 /// after the database's own, so that a drawing that names a family as
 /// stylesheets write it (`New Computer Modern`), or by its legacy name
 /// (`Foo Light`), finds the face its name table calls otherwise
-/// (`NewComputerModern10`, `Foo`): `usvg` matches the names exactly.
+/// (`NewComputerModern10`, `Foo`). fontdb compares names exactly;
+/// [`select_font`] turns a drawing's name into the faces' spellings.
 fn add_names(face: &mut fontdb::FaceInfo, font: &Font) {
     for name in &font.info().families {
         if !face
