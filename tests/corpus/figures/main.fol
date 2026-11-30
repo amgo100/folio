@@ -26,6 +26,10 @@ A photograph is kept as the JPEG it is:
 
 #figure[#image("assets/photo.jpg", alt: "A yellow disc on a blue and green gradient", width: 4cm)][A photograph]
 
+A photograph a phone stored on its side is shown upright, as its Exif orientation says:
+
+#figure[#image("assets/photo-turned.jpg", alt: "The same photograph turned a quarter turn clockwise", width: 3cm)][A photograph turned]
+
 Small pictures can stand in a line of text, such as a marker #image("assets/marker.webp", alt: "a red disc", width: 8pt) or a spring #image("assets/spring.gif", alt: "a zigzag spring", width: 24pt) between words.
 
 To compare the spectrum with the trace:

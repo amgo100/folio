@@ -33,7 +33,7 @@ async function main() {
     await page.goto(url);
     await page.locator('#status').filter({ hasText: /revision \d+/ }).waitFor({ timeout: TIMEOUT });
     let images = await drawn(page, problems);
-    await exifCheck(page, problems);
+    await exifCheck(page, problems, Boolean(file));
     if (file) {
       // The decoded images are forgotten, so that the viewer decodes them
       // again from the bytes it kept.
@@ -99,14 +99,33 @@ async function drawn(page, problems) {
   return images;
 }
 
-async function exifCheck(page, problems) {
-  // A JPEG turned by its Exif orientation is drawn as stored, as in the
-  // PDF: the viewer's `withoutExif` drops the segment.
+async function exifCheck(page, problems, figures) {
+  // A JPEG's pixels are decoded as stored, its Exif segment dropped by the
+  // viewer's `withoutExif`, and turned by the orientation the server sends
+  // (`drawOriented`), as the PDF writer turns them (SPEC §11.1).
   const exif = await page.evaluate(async () => {
-    const jpeg = pages
-      .flatMap((p) => (p && p.list ? p.list.items : []))
-      .find((it) => it.kind === 'image' && it.format === 0);
-    if (!jpeg) return null;
+    const items = pages.flatMap((p) => (p && p.list ? p.list.items : []));
+    const jpeg = items.find((it) => it.kind === 'image' && it.format === 0 && it.bytes.length > 0);
+    // The orientations the server sent for the JPEGs.
+    const sent = items.filter((it) => it.kind === 'image' && it.format === 0).map((it) => it.orientation);
+    // A picture of two pixels, red then blue, drawn 10 times larger by
+    // each orientation into a box of its turned size: where each colour
+    // lands, as the colour at the centre of each half of the box.
+    const data = new ImageData(Uint8ClampedArray.from([255, 0, 0, 255, 0, 0, 255, 255]), 2, 1);
+    const bitmap = await createImageBitmap(data);
+    const drawn = {};
+    for (let o = 1; o <= 8; o++) {
+      const [w, h] = o >= 5 ? [10, 20] : [20, 10];
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      drawOriented(ctx, bitmap, o, 0, 0, w, h);
+      const at = (x, y) => (ctx.getImageData(x, y, 1, 1).data[0] > 128 ? 'r' : 'b');
+      drawn[o] = o >= 5 ? at(5, 5) + at(5, 15) : at(5, 5) + at(15, 5);
+    }
+    if (!jpeg) return { sent, drawn };
     // APP1: "Exif\0\0", a little-endian TIFF header and one IFD entry,
     // the orientation (0x0112), a SHORT of 6: turned a quarter.
     const app1 = Uint8Array.from([
@@ -123,13 +142,31 @@ async function exifCheck(page, problems) {
       const b = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
       return [b.width, b.height];
     };
-    return { stored: await size(jpeg.bytes), turned: await size(turned), stripped: await size(withoutExif(turned)) };
+    return {
+      sent,
+      drawn,
+      stored: await size(jpeg.bytes),
+      turned: await size(turned),
+      stripped: await size(withoutExif(turned)),
+    };
   });
-  if (exif) {
+  // Red then blue, as each orientation shows them: left to right, or top
+  // to bottom for those that swap the sides.
+  const expected = { 1: 'rb', 2: 'br', 3: 'br', 4: 'rb', 5: 'rb', 6: 'rb', 7: 'br', 8: 'br' };
+  for (const [o, colours] of Object.entries(expected)) {
+    if (exif.drawn[o] !== colours) {
+      problems.push(`orientation ${o} draws ${exif.drawn[o]}, not ${colours}: ${JSON.stringify(exif.drawn)}`);
+    }
+  }
+  // The figures corpus has a photograph stored on its side (orientation 6).
+  if (figures && !exif.sent.includes(6)) {
+    problems.push(`no JPEG was sent with orientation 6: ${JSON.stringify(exif.sent)}`);
+  }
+  if (exif.stored) {
     const [w, h] = exif.stored;
     if (w !== h && exif.turned[0] !== h) problems.push(`the Exif test image was not turned: ${JSON.stringify(exif)}`);
     if (exif.stripped[0] !== w || exif.stripped[1] !== h) {
-      problems.push(`a JPEG is drawn turned by its Exif orientation: ${JSON.stringify(exif)}`);
+      problems.push(`a JPEG is decoded turned by its Exif data: ${JSON.stringify(exif)}`);
     }
   }
 }

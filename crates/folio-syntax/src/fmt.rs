@@ -58,7 +58,9 @@
 //!
 //! Formatting never changes what a file means: the result parses to the same
 //! tree apart from whitespace ([`equivalent`]), which [`format()`] checks
-//! before it answers. A file with syntax errors is left as it is.
+//! before it answers. A file with syntax errors is left as it is. Should the
+//! check ever fail, [`unsound_at`] names an edit at which it starts to fail,
+//! so the error can point at it.
 //!
 //! The formatter answers with [`Edits`], replacements of byte ranges of the
 //! original text, so a caller can apply them to a buffer in place, keep the
@@ -210,23 +212,106 @@ pub fn format_stylesheet(text: &str) -> Result<String, FormatError> {
 /// # Panics
 /// If `root` is neither.
 pub fn format(root: &SyntaxNode) -> Result<Edits, FormatError> {
-    let reparse: fn(&str) -> SyntaxNode = match root.kind() {
-        SyntaxKind::Markup => parse,
-        SyntaxKind::Stylesheet => parse_stylesheet,
-        kind => panic!("not the root of a file: {kind:?}"),
-    };
+    let reparse = reparser(root);
     if root.diagnosis().errors {
         return Err(FormatError::Syntax);
     }
     let edits = Walk::new(root).run();
-    if !edits.is_empty() {
-        let text = root.full_text();
-        let formatted = reparse(&edits.apply(&text));
-        if formatted.diagnosis().errors || !equivalent(root, &formatted) {
-            return Err(FormatError::Unsound);
-        }
+    if !edits.is_empty() && !sound(root, &edits, reparse, &root.full_text()) {
+        return Err(FormatError::Unsound);
     }
     Ok(edits)
+}
+
+/// Where formatting a file would change what it means, when [`format()`]
+/// answers [`FormatError::Unsound`]: an edit of the formatter's at which it
+/// starts to ([`unsound_edit`]). `None` when the file formats soundly or has
+/// syntax errors.
+///
+/// # Panics
+/// If `root` is not the root of a file, as for [`format()`].
+pub fn unsound_at(root: &SyntaxNode) -> Option<Unsound> {
+    reparser(root);
+    if root.diagnosis().errors {
+        return None;
+    }
+    unsound_edit(root, &Walk::new(root).run())
+}
+
+/// An edit at which a file starts to mean something else ([`unsound_edit`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Unsound {
+    /// The bytes the edit replaces, in the file's text.
+    pub range: Range<usize>,
+    /// Whether the other edits, without this one, keep the meaning. The
+    /// edit may still go wrong only together with an earlier one. Otherwise
+    /// other edits change the meaning too, alone or together with this one,
+    /// such as edits that only keep the meaning together (a list marker and
+    /// the lines that nest by its column) and are split here.
+    pub cause: bool,
+}
+
+/// An edit among `edits` at which the file starts to mean something else:
+/// the edits before it leave a file that parses to a tree [`equivalent`] to
+/// the original, and with it too the file has syntax errors or a tree that
+/// is not. `None` when the edits are sound together, or when the file has
+/// syntax errors, as no edit is then to blame. An edit that only goes wrong
+/// together with an earlier one is the one named.
+///
+/// The edit is found by halving the edits made, so it takes a number of
+/// parses that grows with the logarithm of the number of edits, and one
+/// more parse tells whether it is the cause ([`Unsound::cause`]). When the
+/// edits before several places are sound and those up to them not (an edit
+/// that changes the meaning and a later one that changes it back), the one
+/// found is one of them, not necessarily the first.
+///
+/// # Panics
+/// If `root` is not the root of a file, as for [`format()`], or an edit
+/// reaches past the end of its text.
+pub fn unsound_edit(root: &SyntaxNode, edits: &Edits) -> Option<Unsound> {
+    let reparse = reparser(root);
+    let text = root.full_text();
+    if root.diagnosis().errors || sound(root, edits, reparse, &text) {
+        return None;
+    }
+    // The first `sound_len` edits are sound together, the first
+    // `unsound_len` not. No edits are sound: they leave the file as it is.
+    let (mut sound_len, mut unsound_len) = (0, edits.len());
+    while unsound_len - sound_len > 1 {
+        let mid = sound_len + (unsound_len - sound_len) / 2;
+        let prefix = Edits(edits.0[..mid].to_vec());
+        if sound(root, &prefix, reparse, &text) {
+            sound_len = mid;
+        } else {
+            unsound_len = mid;
+        }
+    }
+    let at = unsound_len - 1;
+    let mut others = edits.0.clone();
+    others.remove(at);
+    Some(Unsound {
+        range: edits.0[at].range.clone(),
+        cause: sound(root, &Edits(others), reparse, &text),
+    })
+}
+
+/// The parser of the kind of file `root` is the root of.
+///
+/// # Panics
+/// If `root` is neither the root of content nor of a stylesheet.
+fn reparser(root: &SyntaxNode) -> fn(&str) -> SyntaxNode {
+    match root.kind() {
+        SyntaxKind::Markup => parse,
+        SyntaxKind::Stylesheet => parse_stylesheet,
+        kind => panic!("not the root of a file: {kind:?}"),
+    }
+}
+
+/// Whether `edits` of `text`, the text of `root`, give a file without
+/// syntax errors that is [`equivalent`] to it.
+fn sound(root: &SyntaxNode, edits: &Edits, reparse: fn(&str) -> SyntaxNode, text: &str) -> bool {
+    let formatted = reparse(&edits.apply(text));
+    !formatted.diagnosis().errors && equivalent(root, &formatted)
 }
 
 /// Whether two syntax trees of files are the same apart from whitespace that

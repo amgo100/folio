@@ -452,8 +452,8 @@ fn images_are_sent_once() {
 #[test]
 fn an_image_must_match_its_hash() {
     let mut bytes = wire::encode(&with_image(b"abc"));
-    // The last nine bytes are the hash and the flag.
-    let at = bytes.len() - 9;
+    // The last ten bytes are the hash, the flag and the orientation.
+    let at = bytes.len() - 10;
     bytes[at] ^= 1;
     assert_eq!(wire::decode(&bytes), Err(DecodeError::Invalid));
 }
@@ -464,11 +464,36 @@ fn an_image_must_match_its_hash() {
 fn images_without_a_hash_decode() {
     let list = with_image(b"abc");
     let bytes = wire::encode(&list);
-    // The image item is the last: drop its hash and flag, and shorten its
-    // body's length (one byte, as it is short).
-    let mut old = bytes[..bytes.len() - 9].to_vec();
+    // The image item is the last: drop its hash, flag and orientation,
+    // and shorten its body's length (one byte, as it is short).
+    let mut old = bytes[..bytes.len() - 10].to_vec();
     let item = 16 + 2 + bytes[17] as usize;
     assert_eq!(old[item], 4, "the image item");
-    old[item + 1] -= 9;
+    old[item + 1] -= 10;
     assert_eq!(wire::decode(&old), Ok(Message::List(list)));
+}
+
+/// A JPEG's orientation is sent as the last byte of its item, which must
+/// be the one its bytes give (a list from an encoder before it decodes, as
+/// `images_without_a_hash_decode` checks).
+#[test]
+fn an_image_carries_its_orientation() {
+    let photo = include_bytes!("../../../tests/corpus/figures/assets/photo-turned.jpg");
+    let mut list = with_image(b"");
+    let Command::Image(item) = &mut list.items.last_mut().unwrap().command else {
+        unreachable!()
+    };
+    item.image = Image::new(Arc::from(photo.as_slice()), ImageFormat::Jpeg);
+    let bytes = wire::encode(&list);
+    assert_eq!(bytes.last(), Some(&6), "Exif orientation 6");
+    assert_eq!(wire::decode(&bytes), Ok(Message::List(list.clone())));
+    // Another orientation is refused, and the image is not kept.
+    let mut images = wire::Images::new();
+    let mut wrong = bytes.clone();
+    *wrong.last_mut().unwrap() = 1;
+    assert_eq!(
+        wire::decode_with(&wrong, &mut images),
+        Err(DecodeError::Invalid)
+    );
+    assert_eq!(images.len(), 0);
 }

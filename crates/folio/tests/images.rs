@@ -9,6 +9,8 @@ use folio::{Abs, Diagnostic, FragmentItem, Severity, Target, World};
 
 const PNG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
 const JPEG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/photo.jpg");
+/// `photo.jpg` with Exif orientation 6: turned a quarter turn clockwise.
+const TURNED: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/photo-turned.jpg");
 const WEBP: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/marker.webp");
 const GIF: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/spring.gif");
 const SVG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/circuit.svg");
@@ -38,6 +40,7 @@ fn world(title: bool, text: &str) -> World {
     for (path, bytes) in [
         ("a.png", PNG),
         ("a.jpg", JPEG),
+        ("turned.jpg", TURNED),
         ("a.webp", WEBP),
         ("a.gif", GIF),
         ("a.svg", SVG),
@@ -103,6 +106,27 @@ fn natural_sizes() {
             ("PDF", 200.0, 100.0),
         ]
     );
+}
+
+/// A JPEG photograph with an Exif orientation is as large as it is shown,
+/// turned: a phone's photograph stored on its side is as tall as it is
+/// wide stored (SPEC §11.1, D-603-1). Its file is passed through as it is.
+#[test]
+fn a_turned_photograph_is_sized_as_shown() {
+    let world = world(
+        true,
+        "#image(\"a.jpg\", alt: \"j\") #image(\"turned.jpg\", alt: \"t\")\n",
+    );
+    assert_eq!(
+        images(&world),
+        [("JPEG", 120.0, 90.0), ("JPEG", 90.0, 120.0)]
+    );
+    let (pdf, diagnostics) = compile(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/DCTDecode").count(), 2, "JPEG passed through");
+    // Both stored 160 × 120 pixels.
+    assert_eq!(text.matches("/Width 160/Height 120").count(), 2, "{text}");
 }
 
 /// `width: auto` narrows an image wider than its lines to their width; a

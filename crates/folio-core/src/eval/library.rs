@@ -1849,7 +1849,15 @@ pub(crate) fn call_method(
             ),
             _ => bail!(span, "arguments have no method `{name}`"),
         },
-        Value::Date(date) if name == "display" => Value::Str(eco_format!("{date}")),
+        // A date in a named form or a pattern, by default its long form, in
+        // the document's language (SPEC §4.4, D-594-1).
+        Value::Date(date) if name == "display" => {
+            let form = match args.eat() {
+                Some(arg) => Some((EcoString::from_value(arg.value).at(arg.span)?, arg.span)),
+                None => None,
+            };
+            Value::Str(vm.date_text(date, form, span)?)
+        }
         Value::Length(length) if length.em.is_zero() => {
             let pt = length.abs.to_pt();
             real(
