@@ -283,8 +283,11 @@ check and gathers the diagnostics.
 checkout records 0 instructions, which means Callgrind counted nothing,
 rather than reporting it as a regression of +inf% or an improvement of
 100%. On Linux it links both builds with `-z separate-code`, appended to
-any `RUSTFLAGS` already set: Rust links with LLD there, and Valgrind 3.22
-cannot always read the symbols of a binary LLD lays out without it (#662).
+the rustflags the environment already sets (`RUSTFLAGS`, or
+`CARGO_ENCODED_RUSTFLAGS` when set): Rust links with LLD on x86_64 Linux,
+and Valgrind 3.22 cannot always read the symbols of a binary LLD lays out
+without it (#662). Rustflags in Cargo's config files do not apply to the
+gate's builds.
 
 `folio-wall` (`scripts/bench.sh --wall`) prints three tables, each against
 the limits of SPEC §14.1 and §15:

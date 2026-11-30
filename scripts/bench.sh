@@ -80,12 +80,21 @@ cleanup() {
 trap cleanup EXIT
 cleanup
 
-# Rust links with LLD on Linux, and Valgrind 3.22 cannot always read the
-# symbols of a binary LLD lays out without separate code segments: Callgrind
-# then counts nothing, and every benchmark looks infinitely slower (#662).
-# Both builds get the same flag, so the comparison stays like for like.
+# Rust links with LLD on x86_64 Linux, and Valgrind 3.22 cannot always read
+# the symbols of a binary LLD lays out without separate code segments:
+# Callgrind then counts nothing, and every benchmark looks infinitely slower
+# (#662). Both builds get the same flag (on every Linux host: it is GNU ld's
+# default), so the comparison stays like for like. It is appended to the
+# rustflags the environment sets, which replace those of Cargo's config
+# files for both builds alike.
 if [[ "$(uname -s)" == Linux ]]; then
-    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-Wl,-z,separate-code"
+    link_arg="-C link-arg=-Wl,-z,separate-code"
+    if [[ -n "${CARGO_ENCODED_RUSTFLAGS+set}" ]]; then
+        # Cargo reads this one first and ignores RUSTFLAGS.
+        export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}${link_arg// /$'\x1f'}"
+    else
+        export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$link_arg"
+    fi
 fi
 
 # Fails unless every benchmark whose Callgrind files under $home end in
@@ -103,7 +112,7 @@ check_counts() {
         found=1
         total=$(awk '/^events:/ && $2 != "Ir" { bad = 1 }
                      /^summary:/ { n += $2 }
-                     END { print bad ? -1 : n + 0 }' "${files[@]}")
+                     END { if (bad) print -1; else printf "%.0f\n", n }' "${files[@]}")
         if [[ "$total" == -1 ]]; then
             echo "error: ${dir#"$home"/}: Callgrind's first event is not Ir" >&2
             exit 1
