@@ -1117,7 +1117,7 @@ impl<'a> Compiler<'a> {
             // A declaration that cannot apply has no effect whether or not
             // a stage reads its property: one warning says so.
             if !self.lint_inapplicable(property, value, &selectors, decl.span) {
-                self.lint_not_implemented(property, value, false, decl.span);
+                self.lint_not_implemented(property, value, false, &|| decl.span);
             }
         }
     }
@@ -1192,7 +1192,7 @@ impl<'a> Compiler<'a> {
         property: &Property,
         value: &Declared,
         element: &eval::Element,
-        span: Span,
+        span: &dyn Fn() -> Span,
     ) -> bool {
         let name = &element.name;
         let why = match applies_to(property) {
@@ -1212,7 +1212,7 @@ impl<'a> Compiler<'a> {
             .borrow_mut()
             .insert((property.name.clone(), name.clone()))
         {
-            diag::report(self.db, why.diagnostic(property, true, span));
+            diag::report(self.db, why.diagnostic(property, true, span()));
         }
         true
     }
@@ -1346,13 +1346,14 @@ impl<'a> Compiler<'a> {
     /// Warns that a declaration sets a property no stage reads yet, so it
     /// has no effect: in a stylesheet, a scoped rule or an element's own
     /// fields alike. `content` says whether the value comes from content,
-    /// which writes keywords as strings (see [`coerce`]).
+    /// which writes keywords as strings (see [`coerce`]). `span` gives
+    /// where, worked out only when it is reported.
     pub(super) fn lint_not_implemented(
         &self,
         property: &Property,
         value: Option<&Declared>,
         content: bool,
-        span: Span,
+        span: &dyn Fn() -> Span,
     ) {
         // Most properties are never reported: skip computing their values.
         if not_implemented(property, None).is_none() {
@@ -1374,7 +1375,7 @@ impl<'a> Compiler<'a> {
             diag::report(
                 self.db,
                 Diagnostic::warning(
-                    span,
+                    span(),
                     eco_format!(
                         "`{}` is not implemented yet, so this declaration has no effect",
                         property.name
@@ -1389,12 +1390,13 @@ impl<'a> Compiler<'a> {
     fn property(&self, decl: ast::Declaration<'_>) -> Option<PropId> {
         let ident = decl.property();
         let namespace = decl.namespace().map(|n| n.get().clone());
-        self.resolve(namespace.as_deref(), ident.get(), ident.span())
+        self.resolve(namespace.as_deref(), ident.get(), &|| ident.span())
     }
 
     /// Resolves a property named in content, as a key of an `override`
-    /// field or a layout hint: `space-before`, `multicol.columns`.
-    pub(super) fn property_named(&self, text: &str, span: Span) -> Option<PropId> {
+    /// field or a layout hint: `space-before`, `multicol.columns`. `span`
+    /// gives where, worked out only when a name is reported.
+    pub(super) fn property_named(&self, text: &str, span: &dyn Fn() -> Span) -> Option<PropId> {
         match text.split_once('.') {
             Some((namespace, name)) => self.resolve(Some(namespace), name, span),
             None => self.resolve(None, text, span),
@@ -1404,14 +1406,19 @@ impl<'a> Compiler<'a> {
     /// Resolves a property name: built-in and office properties first,
     /// then those of components, through the lockfile's bindings for an
     /// unqualified name (SPEC §3.6). Reports a name that does not resolve.
-    fn resolve(&self, namespace: Option<&str>, name: &str, span: Span) -> Option<PropId> {
+    fn resolve(
+        &self,
+        namespace: Option<&str>,
+        name: &str,
+        span: &dyn Fn() -> Span,
+    ) -> Option<PropId> {
         let written = match namespace {
             Some(namespace) => eco_format!("{namespace}.{name}"),
             None => name.into(),
         };
         let unknown = |hint: Option<EcoString>| {
             let mut diagnostic =
-                Diagnostic::error(span, eco_format!("unknown property `{written}`"));
+                Diagnostic::error(span(), eco_format!("unknown property `{written}`"));
             if let Some(hint) = hint {
                 diagnostic = diagnostic.with_hint(hint);
             }
@@ -1460,7 +1467,7 @@ impl<'a> Compiler<'a> {
                 self.properties.find(&full)
             }
             Some(Err(error)) if error.reason != Reason::Unknown => {
-                diag::report(self.db, Diagnostic::error(span, error.to_string()));
+                diag::report(self.db, Diagnostic::error(span(), error.to_string()));
                 None
             }
             _ => unknown(confusable(name)),

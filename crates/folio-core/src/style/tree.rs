@@ -990,7 +990,8 @@ impl<'a> Walker<'a> {
             }
             let scoped = usize::from(scope.is_some());
             // Problems are reported where the field, or the entry of a
-            // dictionary literal, was written, else at the element.
+            // dictionary literal, was written, else at the element. That
+            // is read from the syntax only when there is one to report.
             let at = |entry: Option<&str>| {
                 let written = written.get_or_init(|| self.written(element));
                 let find = |entry| {
@@ -1007,8 +1008,8 @@ impl<'a> Walker<'a> {
             if field == "override" {
                 if let Value::Dict(dict) = value {
                     for (name, v) in dict.iter() {
-                        let at = at(Some(name));
-                        if let Some(decl) = self.inline_decl(key, name, v, element, at, applies) {
+                        let at = || at(Some(name));
+                        if let Some(decl) = self.inline_decl(key, name, v, element, &at, applies) {
                             ranked[2 + scoped].push(decl);
                         }
                     }
@@ -1016,12 +1017,14 @@ impl<'a> Walker<'a> {
             } else if styled && is_style_field(field) {
                 // Every property of `styled`, a hint's included, is its
                 // own declaration, the strongest form.
-                if let Some(decl) = self.inline_decl(key, field, value, element, at(None), applies)
+                if let Some(decl) =
+                    self.inline_decl(key, field, value, element, &|| at(None), applies)
                 {
                     ranked[4].push(decl);
                 }
             } else if LAYOUT_HINTS.contains(&field)
-                && let Some(decl) = self.inline_decl(key, field, value, element, at(None), applies)
+                && let Some(decl) =
+                    self.inline_decl(key, field, value, element, &|| at(None), applies)
             {
                 ranked[scoped].push(decl);
             }
@@ -1044,25 +1047,26 @@ impl<'a> Walker<'a> {
 
     /// A declaration of the field `key`: `override` or a hint, with the
     /// warning a stylesheet's declaration would give if no stage reads its
-    /// property yet, reported at `span`: where the field or the entry was
-    /// written.
+    /// property yet. Its problems are reported at `at`: where the field or
+    /// the entry was written, worked out only when there is one.
     fn inline_decl(
         &self,
         key: &str,
         name: &str,
         value: &Value,
         element: &Element,
-        span: Span,
+        at: &dyn Fn() -> Span,
         applies: bool,
     ) -> Option<Decl> {
-        let prop = self.compiler.property_named(name, span)?;
+        let span = element.span;
+        let prop = self.compiler.property_named(name, at)?;
         let property = self.cascade.properties.get(prop);
-        let declared = self.resolve_tokens(value, span, applies)?;
+        let declared = self.resolve_tokens(value, span, at, applies)?;
         if holds_colour(value) {
             diag::report(
                 self.db,
                 Diagnostic::warning(
-                    span,
+                    at(),
                     eco_format!("a raw colour for `{}` in `{key}`", property.name),
                 )
                 .with_code(OVERRIDE_LITERAL)
@@ -1075,7 +1079,7 @@ impl<'a> Walker<'a> {
             diag::report(
                 self.db,
                 Diagnostic::error(
-                    span,
+                    at(),
                     eco_format!("wrong value for `{}` in `{key}`: {message}", property.name),
                 ),
             );
@@ -1085,10 +1089,10 @@ impl<'a> Walker<'a> {
         if applies
             && !self
                 .compiler
-                .lint_inapplicable_to(property, &declared, element, span)
+                .lint_inapplicable_to(property, &declared, element, at)
         {
             self.compiler
-                .lint_not_implemented(property, Some(&declared), true, span);
+                .lint_not_implemented(property, Some(&declared), true, at);
         }
         Some(Decl {
             prop,
@@ -1100,14 +1104,21 @@ impl<'a> Walker<'a> {
     /// The declared value of a field's value, with its token references
     /// (`tok.warn`, SPEC §5.4) resolved against the build's tokens: as the
     /// whole value, or as items of a list. `None` after an error, such as
-    /// an unknown token, which is reported at `span` where the element
+    /// an unknown token, which is reported at `at` where the element
     /// `applies` to the build and left unreported where it does not.
-    fn resolve_tokens(&self, value: &Value, span: Span, applies: bool) -> Option<Declared> {
+    /// `span`, the element's, names the file whose tokens apply.
+    fn resolve_tokens(
+        &self,
+        value: &Value,
+        span: Span,
+        at: &dyn Fn() -> Span,
+        applies: bool,
+    ) -> Option<Declared> {
         if !holds_token(value) {
             return Some(Declared::Value(value.clone()));
         }
         let values = Values::new(self.compiler.values, self.file_of(span)).applying(applies);
-        resolve_tokens(&values, value, span)
+        resolve_tokens(&values, value, span, at)
     }
 
     /// The view of child `i` of `siblings` in a role, as a set of rules
@@ -1393,13 +1404,18 @@ fn holds_token(value: &Value) -> bool {
 
 /// A value with its token references resolved; see
 /// [`Walker::resolve_tokens`].
-fn resolve_tokens(values: &Values<'_>, value: &Value, span: Span) -> Option<Declared> {
+fn resolve_tokens(
+    values: &Values<'_>,
+    value: &Value,
+    span: Span,
+    at: &dyn Fn() -> Span,
+) -> Option<Declared> {
     match value {
-        Value::Token(name) => values.token(name, span),
+        Value::Token(name) => values.token(name, span, at),
         Value::Array(items) if holds_token(value) => items
             .iter()
             .map(|item| match item {
-                Value::Token(name) => values.token(name, span),
+                Value::Token(name) => values.token(name, span, at),
                 _ => Some(Declared::Value(item.clone())),
             })
             .collect::<Option<EcoVec<_>>>()

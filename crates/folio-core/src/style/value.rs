@@ -569,10 +569,19 @@ impl<'a> Values<'a> {
         self.report(self.expr(expr))
     }
 
-    /// The value of the token that content names `tok.name` (SPEC §5.4),
-    /// as `$name` gives it, reporting errors at `span`.
-    pub(super) fn token(&self, name: &str, span: Span) -> Option<Declared> {
-        self.report(self.tokens.get_as(self, name, span, "tok."))
+    /// The value of a token that content names (`tok.warn`, SPEC §5.4),
+    /// for an element at `span`. An error is reported at `at`: where in
+    /// the content the reference was written, worked out only when there
+    /// is one.
+    pub(super) fn token(&self, name: &str, span: Span, at: &dyn Fn() -> Span) -> Option<Declared> {
+        let result = self.tokens.get_as(self, name, span, "tok.");
+        self.report(result.map_err(|fail| match fail {
+            Fail::Error(mut error) if error.span == span => {
+                error.span = at();
+                Fail::Error(error)
+            }
+            other => other,
+        }))
     }
 
     fn report(&self, result: VResult<Declared>) -> Option<Declared> {

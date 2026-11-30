@@ -652,6 +652,11 @@ fn styled_field_errors_point_at_the_field() {
             "\"big\"",
         ),
         (
+            "Read #styled(font-weight: 700, color: tok.nope)[this].\n",
+            "unknown token `tok.nope`",
+            "tok.nope",
+        ),
+        (
             "Read #figure(width: 50%, override: (space-after: 1pt, colr: \"red\"))[].\n",
             "unknown property `colr`",
             "colr",
