@@ -49,8 +49,8 @@ use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use ecow::{EcoVec, eco_format};
-use folio_component::{Abs, Fragment, FragmentItem, Location, Name, Size};
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::{Abs, Fragment, FragmentItem, Location, Name, Size, Value};
 use folio_syntax::Span;
 
 use super::cache::Cache;
@@ -66,7 +66,7 @@ use crate::fonts::{Fonts, fonts};
 use crate::hash::Fx;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::PageNumbers;
-use crate::style::{DeclValue, NodeName, NodeView, Position, Properties, Styled, Subject};
+use crate::style::{DeclValue, NodeView, Properties, Styled};
 use crate::text::{SpaceKind, Text, TextBlock, TextObject, text};
 
 mod assemble;
@@ -454,10 +454,36 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let fonts = fonts(db, build.project(db));
     let (master, requested) = PageMaster::checked(&styled.page, props);
     let quiet = build.is_pass(db);
-    if let Some(requested) = requested
-        && !quiet
-    {
-        report_page_size(db, build, master, requested, text.root.span);
+    if !quiet {
+        // Each master's size, reported once at each declaration that
+        // asked for a size outside PDF's limits.
+        let mut reported = std::collections::HashSet::new();
+        if let Some(requested) = requested {
+            let view = crate::style::master_view(None, false, false);
+            report_page_size(
+                db,
+                build,
+                view,
+                master,
+                requested,
+                text.root.span,
+                &mut reported,
+            );
+        }
+        for style in &styled.masters {
+            if let (master, Some(requested)) = PageMaster::checked(&style.page, props) {
+                let view = crate::style::master_view(style.name.as_ref(), style.first, style.left);
+                report_page_size(
+                    db,
+                    build,
+                    view,
+                    master,
+                    requested,
+                    text.root.span,
+                    &mut reported,
+                );
+            }
+        }
     }
     let project = build.project(db);
     let input = Input {
@@ -466,6 +492,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         props,
         fonts,
         master,
+        styled,
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -536,6 +563,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         props,
         fonts,
         master,
+        styled,
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -575,6 +603,7 @@ pub fn paginate(
         props,
         fonts,
         master,
+        styled,
     };
     build_pages(
         &input,
@@ -595,6 +624,8 @@ struct Input<'a> {
     props: &'a Properties,
     fonts: &'a Fonts,
     master: PageMaster,
+    /// The styles of the masters (SPEC §7.1).
+    styled: &'a Styled,
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -620,6 +651,7 @@ fn build_pages(
         props,
         fonts,
         master,
+        styled,
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
     // them, and forget nothing, so that they do not age the pages that only
@@ -697,8 +729,33 @@ fn build_pages(
         flows.push((size, flow));
         flows.len() - 1
     };
-    // The master of each page.
-    let master_of = |page: usize| regions.master.map_or(master, |f| f(page));
+    // The master of each page (SPEC §7.1): of the name the leaf it starts
+    // at asks for, as `page:first`, `page:left` and `page:right` style it,
+    // mirrored on a left-hand page of a two-sided document (D-77-1).
+    // Pages count from 1, so the first is a right-hand page.
+    let page_value = |name: &str| styled.page.value(props, super::builtin(props, name));
+    let two_sided = matches!(page_value("sides"), Some(Value::Keyword(k)) if k.as_str() == "two");
+    let multiple = match page_value("page-count-multiple") {
+        Some(Value::Int(n @ (2 | 4))) => *n as usize,
+        _ => 1,
+    };
+    let mut memo: HashMap<(Option<EcoString>, bool, bool), PageMaster> = HashMap::new();
+    let mut master_of = |page: usize, name: Option<&EcoString>| -> PageMaster {
+        if let Some(f) = regions.master {
+            return f(page);
+        }
+        let (first, left) = (page == 0, page % 2 == 1);
+        *memo.entry((name.cloned(), first, left)).or_insert_with(|| {
+            let style = styled.master(name.map(|n| n.as_str()), first, left);
+            let master = PageMaster::of(&style.page, props);
+            if two_sided && left {
+                master.mirrored()
+            } else {
+                master
+            }
+        })
+    };
+    let blank_name: EcoString = "blank".into();
 
     // The page and its body are boxes of the document.
     let root = text.root.location;
@@ -721,7 +778,17 @@ fn build_pages(
     let mut queue: EcoVec<Carried> = EcoVec::new();
     let mut complete = true;
     loop {
-        let mut page_master = master_of(pages.len());
+        // The master the leaf the page starts at asks for: the last
+        // leaf's for pages of notes after the end of the flow.
+        let name = {
+            let items = &flows[current].1.items;
+            items
+                .get(state.item)
+                .or(items.last())
+                .and_then(|item| item.master())
+                .cloned()
+        };
+        let mut page_master = master_of(pages.len(), name.as_ref());
         // A page starts in the flow of its master's body; a band that
         // continues keeps the flow it started in, as a paragraph keeps
         // its breaks.
@@ -747,14 +814,15 @@ fn build_pages(
             sweep(now);
             std::panic::resume_unwind(cancelled);
         }
-        // `break-before: odd-page` and `even-page` pad with a blank page,
-        // of the master of its place.
+        // `break-before: odd-page` and `even-page` pad with a page of the
+        // `blank` master.
         if state != State::START
             && state.line == 0
             && state.band.is_empty()
             && let Some(odd) = flow.boundary(state.item).parity
             && (pages.len() % 2 == 0) != odd
         {
+            let page_master = master_of(pages.len(), Some(&blank_name));
             let fragment = blank(&page_master);
             hashes.push(keyed(content_hash(&fragment)));
             pages.push(Page {
@@ -766,7 +834,7 @@ fn build_pages(
             // flow.
             continue;
         }
-        page_master = master_of(pages.len());
+        page_master = master_of(pages.len(), name.as_ref());
         let body = flows[current].0.width;
         let width = regions
             .width
@@ -824,6 +892,18 @@ fn build_pages(
             ..out.next.clone()
         };
         queue = out.queue.clone();
+    }
+    // `page-count-multiple` pads the document with pages of the `blank`
+    // master.
+    while complete && !pages.len().is_multiple_of(multiple) {
+        let page_master = master_of(pages.len(), Some(&blank_name));
+        let fragment = blank(&page_master);
+        hashes.push(keyed(content_hash(&fragment)));
+        pages.push(Page {
+            fragment: dress(&fragment, root),
+            lines: EcoVec::new(),
+            master: page_master,
+        });
     }
     sweep(now);
     let pages = Pages {
@@ -942,23 +1022,14 @@ fn blank(master: &PageMaster) -> Fragment {
 fn report_page_size(
     db: &dyn Db,
     build: Build<'_>,
+    page: NodeView,
     master: PageMaster,
     requested: Size,
     root: Span,
+    reported: &mut std::collections::HashSet<Span>,
 ) {
     let cascade = crate::style::cascade(db, build.base(db));
     let page_size = super::builtin(&cascade.properties, "page-size");
-    let page = NodeView {
-        subject: Subject {
-            name: NodeName::Page,
-            classes: EcoVec::new(),
-            label: None,
-            fields: EcoVec::new(),
-        },
-        pos: Position::default(),
-        prev: EcoVec::new(),
-        children: EcoVec::new(),
-    };
     let span = cascade
         .rules
         .iter()
@@ -970,6 +1041,9 @@ fn report_page_size(
                     if crate::style::compute(value, Abs::pt(10.0)).is_ok())
         })
         .map_or(root, |decl| decl.span);
+    if !reported.insert(span) {
+        return;
+    }
     let side = |a: Abs| {
         if a.to_pt().abs() < 1e6 {
             eco_format!("{:.1}pt", a.to_pt())

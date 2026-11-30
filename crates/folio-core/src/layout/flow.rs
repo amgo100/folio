@@ -41,7 +41,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::{
     Abs, Color, Em, FragmentItem, Location, Name, Paint, Point, Size, SourceRef, Stroke, Value,
 };
@@ -743,6 +743,19 @@ pub(super) struct Item {
 }
 
 impl Item {
+    /// The named master of the leaf's pages (SPEC §7.1): that of the
+    /// innermost block it is in with `break-before: page(name)`, or `None`
+    /// for the master the document's pages have.
+    pub(super) fn master(&self) -> Option<&EcoString> {
+        self.stack
+            .iter()
+            .rev()
+            .find_map(|(b, _)| match &b.break_before {
+                BreakBefore::Named(name) => Some(name),
+                _ => None,
+            })
+    }
+
     /// The boundary between lines `line - 1` and `line` of `paragraph`,
     /// this item's paragraph broken into lines: the leading between them,
     /// and what a break there costs.
@@ -879,6 +892,14 @@ impl Flow {
             space_at: &space_at,
         };
         let mut flow = builder.flow(&text.root);
+        // A page break comes where the named master of the pages changes
+        // (SPEC §7.1, D-77-2): before a block that asks for another master
+        // than the leaf before it, and after the last leaf of such a block.
+        for i in 1..flow.items.len() {
+            if flow.items[i - 1].master() != flow.items[i].master() {
+                flow.items[i].before.forced = true;
+            }
+        }
         // A note or cell may be built more than once; each space counts
         // once, as last built.
         let mut seen = HashSet::new();
@@ -2408,7 +2429,9 @@ impl Builder<'_> {
                     out.parts.push(Part::Solid(b.inset().top));
                     if prev.is_some() {
                         match b.break_before {
-                            BreakBefore::Auto => {}
+                            // A master's pages break where the master
+                            // changes ([`Flow::new`]).
+                            BreakBefore::Auto | BreakBefore::Named(_) => {}
                             BreakBefore::Page => out.forced = true,
                             BreakBefore::OddPage => {
                                 out.forced = true;

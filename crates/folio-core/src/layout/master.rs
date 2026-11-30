@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use ecow::EcoString;
 use folio_component::{Abs, Color, Dash, LineCap, Paint, Point, Rect, Size, Stroke, Value};
 use folio_syntax::Span;
 
@@ -276,7 +277,7 @@ impl Rules {
 }
 
 /// Whether a block starts a new page (`break-before`).
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub enum BreakBefore {
     /// Where it falls: `auto`, and `column` in a body of one column.
     Auto,
@@ -286,6 +287,10 @@ pub enum BreakBefore {
     OddPage,
     /// On a new even page, after a blank odd one if need be.
     EvenPage,
+    /// On pages of the named master, `page(name)` (SPEC §7.1): the
+    /// block's pages are that master's, and a page break comes where the
+    /// master changes.
+    Named(EcoString),
 }
 
 impl BlockBox {
@@ -327,6 +332,10 @@ impl BlockBox {
                     "even-page" => BreakBefore::EvenPage,
                     // A column break needs columns, which a column set
                     // makes (§13.2).
+                    _ => BreakBefore::Auto,
+                },
+                Some(Value::Call(name, args)) if name.as_str() == "page" => match args.first() {
+                    Some(Value::Keyword(master)) => BreakBefore::Named(master.as_str().into()),
                     _ => BreakBefore::Auto,
                 },
                 _ => BreakBefore::Auto,

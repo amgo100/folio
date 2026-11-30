@@ -465,3 +465,87 @@ fn page_selectors_and_values_that_cannot_apply_are_reported() {
         );
     }
 }
+
+#[test]
+fn a_two_sided_document_mirrors_left_hand_pages_and_pads_to_a_multiple() {
+    let text = format!("{}\n\n{}\n", prose(300), prose(300));
+    let world = world(BOOKLET, &text);
+    let pages = pages(&world);
+    // Padded to a multiple of four pages with `blank` pages.
+    assert_eq!(pages.pages.len() % 4, 0, "{}", pages.pages.len());
+    let filled = pages.pages.iter().filter(|p| !p.lines.is_empty()).count();
+    assert!(filled < pages.pages.len());
+    for page in &pages.pages[filled..] {
+        assert!(page.lines.is_empty());
+    }
+    // The first page has its own top margin; the inner margin is on the
+    // left of right-hand pages and on the right of left-hand ones.
+    let a5 = Abs::mm(148.0);
+    for (i, page) in pages.pages.iter().enumerate() {
+        let master = page.master;
+        let top = if i == 0 { 40.0 } else { 15.0 };
+        assert!(close(master.body.origin.y, Abs::mm(top)), "{i}");
+        let left = !i.is_multiple_of(2);
+        assert_eq!(master.inner_right, left, "{i}");
+        let inner = master.region(Region::MarginInner);
+        assert!(close(inner.size.width, Abs::mm(25.0)), "{i}");
+        let outer = master.region(Region::MarginOuter);
+        let outer_width = if left { 30.0 } else { 15.0 };
+        assert!(close(outer.size.width, Abs::mm(outer_width)), "{i}");
+        if left {
+            assert!(close(inner.origin.x + inner.size.width, a5), "{i}");
+        } else {
+            assert!(close(inner.origin.x, Abs::zero()), "{i}");
+        }
+        assert_eq!(body(page).0, master.body.origin, "{i}");
+    }
+}
+
+#[test]
+fn one_sided_documents_keep_the_inner_margin_on_the_left() {
+    let world = world("", &format!("{}\n", prose(600)));
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 2);
+    for page in &pages.pages {
+        assert!(!page.master.inner_right);
+        assert!(close(page.master.body.origin.x, Abs::mm(25.0)));
+    }
+}
+
+#[test]
+fn a_named_master_lasts_as_long_as_the_element_that_asks_for_it() {
+    let style = "page.landscape { page-size: A5 landscape; }\n\
+                 figure.wide { break-before: page(landscape); }\n";
+    let text = format!(
+        "{}\n\n#figure(class: \"wide\")[Wide one.]\n\n#figure(class: \"wide\")[Wide two.]\n\n\
+         After the wide ones.\n",
+        prose(40)
+    );
+    let world = world(style, &text);
+    let pages = pages(&world);
+    let (first, _) = find(&pages, "quick");
+    let (one, _) = find(&pages, "one.");
+    let (two, _) = find(&pages, "two.");
+    let (after, _) = find(&pages, "After");
+    // The wide figures share a landscape page; the text after them starts
+    // a new portrait page.
+    assert_eq!((first, one, two, after), (0, 1, 1, 2));
+    let size = |i: usize| pages.pages[i].master.size;
+    assert!(close(size(0).width, Abs::mm(148.0)));
+    assert!(close(size(1).width, Abs::mm(210.0)));
+    assert!(close(size(1).height, Abs::mm(148.0)));
+    assert!(close(size(2).width, Abs::mm(148.0)));
+    assert_eq!(pages.pages[1].fragment.size, size(1));
+}
+
+#[test]
+fn padding_pages_are_blank_pages() {
+    let style = "figure { break-before: odd-page; }\n\
+                 page.blank { margin-top: 50mm; }\n";
+    let world = world(style, "Before.\n\n#figure[After.]\n");
+    let pages = pages(&world);
+    assert_eq!(pages.pages.len(), 3);
+    assert!(pages.pages[1].lines.is_empty());
+    assert!(close(pages.pages[1].master.body.origin.y, Abs::mm(50.0)));
+    assert!(close(pages.pages[2].master.body.origin.y, Abs::mm(15.0)));
+}
