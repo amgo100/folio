@@ -13,7 +13,9 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, FontId, Fragment, FragmentItem, ImageBox, Location, Point, Size, Value};
+use folio_component::{
+    Abs, FontId, Fragment, FragmentItem, ImageBox, Location, Point, Size, Value,
+};
 use folio_math::layout::{
     DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
 };
