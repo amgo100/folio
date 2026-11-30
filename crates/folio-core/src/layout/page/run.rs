@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use ecow::EcoVec;
-use folio_component::Abs;
+use folio_component::{Abs, Size};
 use folio_syntax::Span;
 
 use super::super::flow::{
@@ -14,7 +14,6 @@ use super::super::flow::{
     UNBREAKABLE, Walk,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
-use super::super::master::PageMaster;
 use super::assemble::assemble;
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
@@ -22,7 +21,8 @@ use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 pub(in crate::layout) struct PageRequest<'a> {
     pub(super) flow: &'a Flow,
     pub(super) caches: Caches<'a>,
-    pub(super) master: PageMaster,
+    /// The size of the page's body: its master's body.
+    pub(super) region: Size,
     /// Where the page starts.
     pub(super) state: State,
     /// The notes carried over to it.
@@ -187,7 +187,7 @@ impl<'a> Run<'a> {
         PageRequest {
             flow: page.flow,
             caches: page.caches,
-            master: page.master,
+            region: page.region,
             state: State::START,
             queue: &[],
             width: page.body,
@@ -623,7 +623,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let mut run = Run::new(page, page.flow, page.state.clone(), true);
     let mut notes = NoteSet::new(page);
     let first = page.state == State::START && page.queue.is_empty();
-    let height = page.master.body.size.height;
+    let height = page.region.height;
     let found = if run.get(0).is_some() {
         let found = break_page(&mut run, &mut notes, height, first);
         // The notes anchored after the break are the next page's; without

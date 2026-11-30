@@ -2619,6 +2619,9 @@ pub(crate) enum MathFunc {
     Limits,
     /// `op("argmax", limits: ..)`: a named operator of the document's own.
     Op,
+    /// `nuclide("U", 235, 92)`: a nuclide or a particle in isotope
+    /// notation.
+    Nuclide,
     /// `sqrt(x)`.
     Sqrt,
     /// `root(index, x)`.
@@ -2662,6 +2665,7 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
         ("lr", MathFunc::Lr),
         ("limits", MathFunc::Limits),
         ("op", MathFunc::Op),
+        ("nuclide", MathFunc::Nuclide),
         ("sqrt", MathFunc::Sqrt),
         ("root", MathFunc::Root),
         ("vec", MathFunc::Vector),
