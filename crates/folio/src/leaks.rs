@@ -45,6 +45,7 @@ use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::fonts;
 use folio_core::layout::pages;
+use folio_core::lint::ContentFinder;
 use folio_core::model::document;
 use folio_core::pipeline::selected_root;
 use folio_core::resolve::replaces;
@@ -720,17 +721,21 @@ fn apart(element: &Element) -> bool {
 /// The content an element holds: its content fields, and the content in
 /// its arrays and dictionaries, in order.
 fn contents(element: &Element) -> Vec<&Content> {
-    fn walk<'a>(value: &'a Value, out: &mut Vec<&'a Content>) {
+    fn walk<'a>(value: &'a Value, found: &mut ContentFinder, out: &mut Vec<&'a Content>) {
         match value {
             Value::Content(content) => out.push(content),
-            Value::Array(items) => items.iter().for_each(|item| walk(item, out)),
-            Value::Dict(dict) => dict.iter().for_each(|(_, item)| walk(item, out)),
+            // A list or dictionary without content is not walked, as its
+            // shared parts could take exponential time (#491).
+            _ if !found.holds(value) => {}
+            Value::Array(items) => items.iter().for_each(|item| walk(item, found, out)),
+            Value::Dict(dict) => dict.iter().for_each(|(_, item)| walk(item, found, out)),
             _ => {}
         }
     }
     let mut out = Vec::new();
+    let mut found = ContentFinder::default();
     for (_, field) in element.fields.iter() {
-        walk(field, &mut out);
+        walk(field, &mut found, &mut out);
     }
     out
 }

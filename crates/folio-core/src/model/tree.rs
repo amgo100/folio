@@ -550,6 +550,8 @@ fn check_labels(db: &dyn Db, root: &Element) {
     struct Walk<'a> {
         db: &'a dyn Db,
         seen: BTreeMap<EcoString, Span>,
+        /// Which shared lists and dictionaries hold content (#491).
+        content: crate::lint::ContentFinder,
     }
     impl<'a> Walk<'a> {
         fn label(&mut self, label: &EcoString, span: Span) {
@@ -581,6 +583,10 @@ fn check_labels(db: &dyn Db, root: &Element) {
                         }
                     }
                 }
+                // Without content, a list or dictionary holds no label: it
+                // is not walked, as its shared parts could take exponential
+                // time.
+                Value::Array(_) | Value::Dict(_) if !self.content.holds(value) => {}
                 Value::Array(items) => items.iter().for_each(|v| self.value(v)),
                 Value::Dict(dict) => dict.iter().for_each(|(_, v)| self.value(v)),
                 // The labels of an equation's lines (SPEC §8.1).
@@ -596,6 +602,7 @@ fn check_labels(db: &dyn Db, root: &Element) {
     let mut walk = Walk {
         db,
         seen: BTreeMap::new(),
+        content: crate::lint::ContentFinder::default(),
     };
     walk.element(root);
 }
