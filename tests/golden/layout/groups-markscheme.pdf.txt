@@ -30,6 +30,7 @@ page 1 419.53 × 595.28, 14 line(s)
         box (0.00, 155.25) 334.49 × 21.22 main.fol:15:1 baselines 14.29..14.29
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 237.22 51 glyph(s) "The time of flight follows from the vertical motion:"
         box (0.00, 181.72) 334.49 × 21.30 main.fol:17:1 baselines 14.10..14.10
+          box (0.00, 14.10) 0.00 × 0.00
           text (147.44, 14.10) NewCMMath-Regular 10.50 w 4.92 1 glyph(s) "𝑠"
           text (155.28, 14.10) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
           text (167.42, 6.99) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "1"
@@ -50,6 +51,7 @@ page 2 419.53 × 595.28, 11 line(s)
           box (0.00, 0.00) 334.49 × 21.22 main.fol:22:3 baselines 14.29..14.29
             text (1.66, 14.29) SourceSerif4-Regular 10.50 w 331.17 72 glyph(s) "A parabola from the cliff top to a point 16 m from its foot, reached after"
           box (0.00, 26.47) 334.49 × 31.92 main.fol:24:3 baselines 19.53..19.53
+            box (0.00, 19.53) 0.00 × 0.00
             text (105.66, 19.53) NewCMMath-Regular 10.50 w 3.79 1 glyph(s) "𝑡"
             text (112.36, 19.53) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
             text (123.45, 18.80) NewCMMath-Regular 10.50 w 10.50 1 glyph(s) "√"
@@ -87,6 +89,7 @@ page 2 419.53 × 595.28, 11 line(s)
           box (0.00, 26.47) 334.49 × 21.22 main.fol:33:2 baselines 14.29..14.29
             text (55.39, 14.29) SourceSerif4-Regular 10.50 w 223.70 49 glyph(s) "Figure\u{a0}4: The launch, with the velocity resolved."
         box (0.00, 134.03) 334.49 × 25.17 main.fol:35:1 baselines 15.82..15.82
+          box (0.00, 15.82) 0.00 × 0.00
           text (136.55, 15.82) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
           text (147.69, 15.82) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
           text (159.83, 8.71) NewCMMath-Regular 10.50 w 6.01 1 glyph(s) "𝑢"

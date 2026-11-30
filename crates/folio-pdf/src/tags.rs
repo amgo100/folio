@@ -27,8 +27,10 @@
 //! the item's `Lbl`, before its `LBody`, so that the number is not part of
 //! the `Formula` (#407), or, outside a list item, for a `P` before the
 //! display. Its equation numbers are drawn in boxes without a source after
-//! the formula: the tagger reads them after the `Formula`, in a `P` of
-//! their own or the paragraph around it (#658).
+//! the formula (the lead's box comes first, empty where the display has no
+//! lead): the tagger reads them after the `Formula`, in the element around
+//! it where that holds text, such as a paragraph or a table's cell, else in
+//! a `P` of their own right after it (#658).
 //!
 //! A heading is `H1` to `H6` by the sections around it, so levels never
 //! skip, as PDF/UA-1 asks (§7.4.2), whatever levels the source wrote.
@@ -255,16 +257,15 @@ impl<'a> Tagger<'a> {
         // A box without a source in a display's is its lead, the markers of
         // the element it starts (SPEC §4.5, D-326-1), or an equation number
         // (SPEC §8.2, #658). Math layout draws only glyphs and shapes, so
-        // these are the only such boxes there, and it draws the lead first,
-        // before the formula, and the numbers last.
+        // these are the only such boxes there. It draws the lead first, an
+        // empty one where a display with numbers has none, and the numbers
+        // after the formula, so the first such box is the lead.
         if location == Location::DETACHED
             && let Kind::Input(tag) = self.nodes[node].kind
             && tag.role == Role::Formula
         {
-            // What the formula draws, its content or the links in it, comes
-            // between them.
             let out = &mut self.nodes[node];
-            if out.led || !out.kids.is_empty() {
+            if out.led {
                 return self.number(node);
             }
             out.led = true;
@@ -391,24 +392,17 @@ impl<'a> Tagger<'a> {
     }
 
     /// The node the equation numbers of the display `formula` are content
-    /// of, read after the formula: the paragraph or table cell around it,
-    /// else a `P` right after the formula, so that they are not part of
-    /// the `Formula`, whose alternate description does not read them, nor
-    /// of another element's that would hide them, such as a `Figure`'s
-    /// (SPEC §11.1, #658).
+    /// of, read after the formula, so that they are not part of the
+    /// `Formula`, whose alternate description does not read them (SPEC
+    /// §11.1, #658): the element around it where that holds text, such as
+    /// a paragraph or a table's cell, else a `P` right after the formula.
+    /// In a `Figure`, whose alternate description stands for all it holds,
+    /// they are its content, as the formula is.
     fn number(&mut self, formula: usize) -> usize {
         let Some(parent) = self.nodes[formula].parent else {
             return formula;
         };
-        let paragraph = match self.nodes[parent].kind {
-            Kind::Text => true,
-            Kind::Input(tag) => matches!(
-                tag.role,
-                Role::Paragraph | Role::TableHeader(_) | Role::TableCell(_)
-            ),
-            _ => false,
-        };
-        if paragraph {
+        if holds_text(self.nodes[parent].kind) {
             return parent;
         }
         if let Some(number) = self.nodes[formula].number {

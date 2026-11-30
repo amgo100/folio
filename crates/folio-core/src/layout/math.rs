@@ -611,7 +611,16 @@ pub(super) fn display_content(
     let mut items = EcoVec::with_capacity(math.items.len());
     // The lead first, as it is read first, in a box of its own that no node
     // makes, so that the PDF writer tags it as the label of the item around
-    // the display, not as part of the formula (SPEC §11.1, #407).
+    // the display, not as part of the formula (SPEC §11.1, #407). A display
+    // with numbers but no lead has an empty box in its place, so that the
+    // writer tells the boxes apart by order alone: the first is the lead,
+    // the others the numbers (#658).
+    if lead.is_none() && !numbers.is_empty() {
+        items.push((
+            Point::new(Abs::zero(), first + above),
+            FragmentItem::Group(Fragment::new(Size::zero())),
+        ));
+    }
     if let Some(lead) = lead {
         let lx = if rtl { width - lead_width } else { Abs::zero() };
         let mut group = Fragment::new(Size::new(lead.width, lead.ascent + lead.descent));

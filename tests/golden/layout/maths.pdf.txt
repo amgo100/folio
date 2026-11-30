@@ -60,6 +60,7 @@ page 1 419.53 × 595.28, 15 line(s)
           text (220.41, 56.84) SourceSerif4-Regular 10.50 w 108.41 23 glyph(s) " for any motion along a"
           text (0.00, 78.06) SourceSerif4-Regular 10.50 w 185.46 41 glyph(s) "straight line with constant acceleration."
         box (0.00, 122.95) 328.82 × 54.99 main.fol:7:1 baselines 7.85..52.39
+          box (0.00, 7.85) 0.00 × 0.00
           text (135.14, 7.85) NewCMMath-Regular 10.50 w 5.21 1 glyph(s) "𝑣"
           text (143.27, 7.85) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
           text (154.35, 7.85) NewCMMath-Regular 10.50 w 6.01 1 glyph(s) "𝑢"
@@ -101,6 +102,7 @@ page 1 419.53 × 595.28, 15 line(s)
           text (243.88, 14.29) SourceSerif4-Regular 10.50 w 84.94 17 glyph(s) ". Newton’s second"
           text (0.00, 35.51) SourceSerif4-Regular 10.50 w 115.12 26 glyph(s) "law in its general form is"
         box (0.00, 232.38) 328.82 × 21.71 main.fol:13:1 baselines 14.40..14.40
+          box (0.00, 14.40) 0.00 × 0.00
           text (117.35, 14.40) NewCMMath-Regular 10.50 w 8.16 1 glyph(s) "𝐹"
           text (128.42, 14.40) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
           text (140.56, 7.29) NewCMMath-Regular 10.50 w 5.84 1 glyph(s) "d"
@@ -197,6 +199,7 @@ page 2 419.53 × 595.28, 14 line(s)
     box (0.00, 0.00) 328.82 × 484.50 main.fol:1:2 baselines 15.40..480.98
       box (0.00, 0.00) 328.82 × 231.17 main.fol:17:1 baselines 15.40..222.81
         box (0.00, 0.00) 328.82 × 26.86 main.fol:21:1 baselines 15.40..15.40
+          box (0.00, 15.40) 0.00 × 0.00
           text (118.76, 15.40) NewCMMath-Regular 10.50 w 8.37 1 glyph(s) "𝑉"
           text (130.04, 15.40) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
           text (141.13, 15.40) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "−"
@@ -266,6 +269,7 @@ page 2 419.53 × 595.28, 14 line(s)
             text (0.00, 7.40) NewCMMath-Regular 10.50 w 5.07 1 glyph(s) "𝜃"
           text (101.36, 61.73) SourceSerif4-Regular 10.50 w 61.41 14 glyph(s) " is the matrix"
         box (0.00, 107.52) 328.82 × 25.12 main.fol:25:1 baselines 15.18..15.18
+          box (0.00, 15.18) 0.00 × 0.00
           text (111.04, 15.18) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
           text (119.26, 15.18) NewCMMath-Regular 10.50 w 4.08 1 glyph(s) "("
           text (123.34, 15.18) NewCMMath-Regular 10.50 w 5.07 1 glyph(s) "𝜃"
@@ -290,6 +294,7 @@ page 2 419.53 × 595.28, 14 line(s)
             text (0.00, 7.17) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
           text (227.95, 14.29) SourceSerif4-Regular 10.50 w 10.13 3 glyph(s) " is"
         box (0.00, 165.86) 328.82 × 36.23 main.fol:29:1 baselines 20.74..20.74
+          box (0.00, 20.74) 0.00 × 0.00
           text (111.99, 20.74) NewCMMath-Regular 10.50 w 8.37 1 glyph(s) "𝑉"
           text (120.36, 20.74) NewCMMath-Regular 10.50 w 4.08 1 glyph(s) "("
           text (124.44, 20.74) NewCMMath-Regular 10.50 w 4.87 1 glyph(s) "𝑟"
@@ -323,6 +328,7 @@ page 2 419.53 × 595.28, 14 line(s)
           box (315.40, 12.88) 13.42 × 10.46 baselines 7.85..7.85
             text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(7)"
         box (0.00, 208.09) 328.82 × 23.08 main.fol:31:1 baselines 14.73..14.73
+          box (0.00, 14.73) 0.00 × 0.00
           text (124.97, 14.73) NewCMMath-Regular 10.50 w 14.67 3 glyph(s) "lim"
           text (122.70, 21.03) NewCMMath-Regular 7.35 w 4.41 1 glyph(s) "𝑛"
           text (127.11, 21.03) NewCMMath-Regular 7.35 w 7.35 1 glyph(s) "→"
@@ -399,6 +405,7 @@ page 2 419.53 × 595.28, 14 line(s)
           text (0.00, 120.39) SourceSerif4-Regular 10.50 w 328.82 72 glyph(s) "form a salt. A slow neutron splits a nucleus of uranium-235 into barium,"
           text (0.00, 141.61) SourceSerif4-Regular 10.50 w 132.36 27 glyph(s) "krypton and three neutrons:"
         box (0.00, 186.51) 328.82 × 11.79 main.fol:37:1 baselines 8.87..8.87
+          box (0.00, 8.87) 0.00 × 0.00
           text (102.87, 8.87) NewCMMath-Regular 10.50 w 7.88 1 glyph(s) "U"
           text (91.84, 4.90) NewCMMath-Regular 7.35 w 11.02 3 glyph(s) "235"
           text (95.52, 11.63) NewCMMath-Regular 7.35 w 7.35 2 glyph(s) "92"
