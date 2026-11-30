@@ -176,11 +176,17 @@ fn exam_and_mark_scheme_number_alike_and_total_alike() {
         assert_eq!(total, Some(Value::Int(10)), "{variant}");
     }
 
-    // A part's marks stand beside it in both; a question's trailer shows
-    // the marks it gives.
+    // A part's marks end its text in both, as its trailer (D-609-1); a
+    // question's total shows the marks it gives.
     for paragraphs in [&exam, &scheme] {
-        assert!(paragraphs.iter().any(|p| p == "[2]"));
-        assert!(paragraphs.iter().any(|p| p == "[3]"));
+        assert!(
+            paragraphs.iter().any(|p| p.ends_with("\u{2003}[2]")),
+            "{paragraphs:?}"
+        );
+        assert!(
+            paragraphs.iter().any(|p| p.ends_with("\u{2003}[3]")),
+            "{paragraphs:?}"
+        );
         assert!(
             paragraphs
                 .iter()

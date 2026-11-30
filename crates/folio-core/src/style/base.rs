@@ -195,6 +195,39 @@ impl Builder<'_> {
         });
     }
 
+    /// A rule in blocks, as [`Builder::rule_in`] makes it, that also
+    /// declares render templates, such as a `trailer`: each the text of
+    /// its declaration, parsed again.
+    pub(super) fn rule_with_templates(
+        &mut self,
+        blocks: &[(&str, &[&str])],
+        order: u32,
+        selector: Selector,
+        decls: Vec<(&str, Declared)>,
+        templates: Vec<(&str, &str)>,
+    ) {
+        let before = self.out.len();
+        self.rule_in(blocks, order, selector, decls);
+        if self.out.len() == before {
+            return;
+        }
+        for (name, text) in templates {
+            let sheet = folio_syntax::parse_stylesheet(&format!("x {{ {text} }}"));
+            let Some(node) = find_declaration(&sheet) else {
+                continue;
+            };
+            let prop = self.prop(name);
+            let Some(rule) = self.out.get_mut(before) else {
+                return;
+            };
+            rule.declarations.push(Decl {
+                prop,
+                value: DeclValue::Template(node),
+                span: Span::detached(),
+            });
+        }
+    }
+
     /// Whether a block applies to the build, as the cascade decides it.
     fn applies(&self, kind: &str, names: &[&str]) -> bool {
         match kind {
@@ -416,21 +449,37 @@ pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> St
 
 /// The call that builds a rule in blocks.
 fn rule_call(blocks: &[Block], rule: &Rule, props: &Properties) -> String {
-    let decls: Vec<String> = rule
-        .declarations
-        .iter()
-        .map(|d| {
-            let name = props.get(d.prop).name.to_string();
-            let value = match &d.value {
-                DeclValue::Value(value) => declared(value),
-                DeclValue::Template(_) => "unsupported(\"template\")".into(),
-            };
-            format!("({name:?}, {value})")
-        })
-        .collect();
+    let mut decls: Vec<String> = Vec::new();
+    // Render templates, such as a `trailer`, as the text of their
+    // declarations, which the builder parses again.
+    let mut templates: Vec<String> = Vec::new();
+    for d in &rule.declarations {
+        let name = props.get(d.prop).name.to_string();
+        match &d.value {
+            DeclValue::Value(value) => decls.push(format!("({name:?}, {})", declared(value))),
+            DeclValue::Template(node) => {
+                templates.push(format!("({name:?}, {:?})", node.full_text().as_str()));
+            }
+        }
+    }
     let selector = selector(&rule.selector);
     let order = rule.priority.order;
     let decls = decls.join(", ");
+    if !templates.is_empty() {
+        let blocks: Vec<String> = blocks
+            .iter()
+            .map(|(kind, names)| {
+                let names: Vec<String> =
+                    names.iter().map(|n| format!("{:?}", n.as_str())).collect();
+                format!("({:?}, &[{}])", kind.as_str(), names.join(", "))
+            })
+            .collect();
+        return format!(
+            "b.rule_with_templates(&[{}], {order}, {selector}, vec![{decls}], vec![{}]);",
+            blocks.join(", "),
+            templates.join(", ")
+        );
+    }
     if blocks.is_empty() {
         format!("b.rule({order}, {selector}, vec![{decls}]);")
     } else {
@@ -538,4 +587,12 @@ fn value_code(value: &eval::Value) -> String {
         eval::Value::Str(s) => format!("str({:?})", s.as_str()),
         other => format!("unsupported({:?})", other.type_name()),
     }
+}
+
+/// The first declaration in a parsed stylesheet.
+fn find_declaration(node: &folio_syntax::SyntaxNode) -> Option<folio_syntax::SyntaxNode> {
+    if node.kind() == folio_syntax::SyntaxKind::Declaration {
+        return Some(node.clone());
+    }
+    node.children().find_map(find_declaration)
 }
