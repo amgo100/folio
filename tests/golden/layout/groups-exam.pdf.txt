@@ -1,6 +1,6 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
-page 1 419.53 × 595.28, 14 line(s)
+page 1 419.53 × 595.28, 10 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 20.82..429.88
     box (0.00, 0.00) 334.49 × 437.08 main.fol:1:2 baselines 20.82..429.88
       box (0.00, 0.00) 334.49 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
@@ -47,7 +47,7 @@ page 1 419.53 × 595.28, 14 line(s)
           text (182.78, 10.29) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "2"
           box (321.07, 6.25) 13.42 × 10.46 baselines 7.85..7.85
             text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(1)"
-page 2 419.53 × 595.28, 7 line(s)
+page 2 419.53 × 595.28, 5 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 13.47..196.55
     box (0.00, 0.00) 334.49 × 200.07 main.fol:1:2 baselines 13.47..196.55
       box (0.00, 0.00) 334.49 × 200.07 main.fol:29:1 baselines 13.47..196.55

@@ -227,6 +227,10 @@ pub struct Resolution {
     /// Whether footnotes are numbered from 1 on every page: `page {
     /// counter-reset: footnote; }`.
     pub footnotes_per_page: bool,
+    /// Whether a footnote is anchored in a float, whose note goes to the
+    /// page the float is placed on: footnotes are then numbered in the
+    /// order of their pages (SPEC §7.8, D-80-8).
+    pub footnotes_in_floats: bool,
     /// The queries: totals, outlines and figure lists (SPEC §4.5), in
     /// document order.
     pub queries: EcoVec<Query>,
@@ -297,6 +301,7 @@ impl PartialEq for Resolution {
             && self.pages == other.pages
             && self.footnotes == other.footnotes
             && self.footnotes_per_page == other.footnotes_per_page
+            && self.footnotes_in_floats == other.footnotes_in_floats
             && self.queries == other.queries
             && self.left_out == other.left_out
             && self.citations == other.citations
@@ -316,6 +321,7 @@ impl Hash for Resolution {
         self.pages.hash(state);
         self.footnotes.hash(state);
         self.footnotes_per_page.hash(state);
+        self.footnotes_in_floats.hash(state);
         self.queries.hash(state);
         self.left_out.hash(state);
         self.citations.hash(state);
@@ -373,6 +379,13 @@ impl Resolution {
         Some(&self.references[*self.index.references.get(&location)?])
     }
 
+    /// Whether footnotes are numbered by the pages a layout pass found them
+    /// on: per page, or in the order of their pages where a float may move
+    /// a note (D-80-8).
+    pub fn footnotes_by_page(&self) -> bool {
+        self.footnotes_per_page || self.footnotes_in_floats
+    }
+
     /// What layout must find the pages of: the targets of the page-number
     /// references, each once, in the order they are first referred to,
     /// then, when footnotes are numbered per page, the footnotes, then the
@@ -382,7 +395,7 @@ impl Resolution {
         let footnotes = self
             .footnotes
             .iter()
-            .filter(|_| self.footnotes_per_page)
+            .filter(|_| self.footnotes_by_page())
             .map(|f| f.location);
         let entries = self.queries.iter().flat_map(|q| match &q.result {
             QueryResult::List(entries) => entries.iter().map(|e| e.target).collect(),
@@ -407,7 +420,7 @@ impl Resolution {
     /// knows a page, in document order.
     pub fn set_pages(&mut self, numbers: &PageNumbers) {
         let numbers = numbers.for_targets(self.page_targets());
-        if self.footnotes_per_page {
+        if self.footnotes_by_page() {
             self.number_footnotes(&numbers);
         }
         for r in self.references.make_mut() {
@@ -486,9 +499,11 @@ impl Resolution {
         self.nested = nested;
     }
 
-    /// Numbers the footnotes among those of their pages: a footnote on
-    /// another page than the one before it, or whose counter an element
-    /// restarted, is numbered 1. Footnotes on no known page count on from
+    /// Numbers the footnotes by their pages: in the order of their pages,
+    /// in document order within a page, so that a note a float moved is
+    /// numbered where it is set (D-80-8); and from 1 on each page where
+    /// footnotes are numbered per page. A footnote whose counter an element
+    /// restarted is numbered 1. Footnotes on no known page count on from
     /// the one before, so before any page is known they keep their
     /// numbers in document order.
     fn number_footnotes(&mut self, numbers: &PageNumbers) {
@@ -501,12 +516,28 @@ impl Resolution {
                 refs.entry(target.location).or_default().push(i);
             }
         }
+        // Each footnote's page, or the last page known before it.
+        let mut known = None;
+        let mut order: Vec<(Option<u32>, usize)> = (0..self.footnotes.len())
+            .map(|i| {
+                let page = numbers.page(self.footnotes[i].location).or(known);
+                known = page;
+                (page, i)
+            })
+            .collect();
+        if self.footnotes_in_floats {
+            order.sort_by_key(|&(page, i)| (page, i));
+        }
         let mut previous: Option<(Option<u32>, u64)> = None;
-        for i in 0..self.footnotes.len() {
+        for (page, i) in order {
             let footnote = &self.footnotes[i];
-            let page = numbers.page(footnote.location);
+            // An element restarted its counter at a footnote after the
+            // first whose value in document order is 1.
+            let restarted = i > 0 && footnote.value == 1;
             let value = match previous {
-                Some((before, n)) if before == page && footnote.value != 1 => n + 1,
+                Some((before, n)) if (before == page || !self.footnotes_per_page) && !restarted => {
+                    n + 1
+                }
                 _ => 1,
             };
             previous = Some((page, value));
@@ -588,6 +619,11 @@ pub fn resolve_tree(db: &dyn Db, build: Build<'_>, styled: &Styled) -> Resolutio
         shared_per_page(db, build, &mut walk);
     }
     walk.element(root, &styled.root);
+    // A numbering group that shares footnotes numbers them on its common
+    // tree, in document order, in every variant alike (D-80-8).
+    if walk.out.footnotes_in_floats && shares_footnotes(db, build, &mut walk) {
+        walk.out.footnotes_in_floats = false;
+    }
     // Numbers and labels are looked up as references resolve.
     // Citations first: a supplement shows a citation's text (#495).
     walk.citations(&styled.root.style);
@@ -714,6 +750,22 @@ fn page_resets(db: &dyn Db, build: Build<'_>, styled: &Styled) -> bool {
 /// the pages of each variant differ, so per-page numbering wins, and each
 /// variant numbers its footnotes by its own pages (#606). The common tree,
 /// which shared counters count, is on no page.
+/// Whether the build's numbering group shares the counter `footnote`, by
+/// the manifest.
+fn shares_footnotes(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) -> bool {
+    let project = build.project(db);
+    build
+        .variant(db)
+        .as_ref()
+        .and_then(|v| project.manifest(db).numbering_group(v.as_str()))
+        .is_some_and(|group| {
+            group.shared_counters.iter().any(|name| {
+                walk.counter_key(&name.v.to_string())
+                    .is_ok_and(|k| k == "footnote")
+            })
+        })
+}
+
 fn shared_per_page(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) {
     let project = build.project(db);
     let Some(group) = build
@@ -910,6 +962,11 @@ struct Walk<'a> {
     measured_labels: Vec<Labelled>,
     /// The elements of components' aggregates (D-72-1), by qualified name.
     aggregates: HashSet<QualifiedName>,
+    /// How many floats that may leave the flow the walk is in (D-80-8).
+    in_float: usize,
+    /// How many cells, footnotes and floats the walk is in, where a float
+    /// stays in the flow.
+    held: usize,
     /// Whether the walk is in a reference's supplement, whose footnotes are
     /// left out (SPEC §7.8, D-350-1).
     in_supplement: bool,
@@ -1047,6 +1104,8 @@ impl<'a> Walk<'a> {
             measured_labels: Vec::new(),
             aggregates: aggregate_elements(db, build),
             in_supplement: false,
+            in_float: 0,
+            held: 0,
             left_out_labels: HashMap::new(),
             written_empty: None,
         }
@@ -1135,6 +1194,24 @@ impl Walk<'_> {
             let pattern = self.pattern(&node.style);
             self.lists.push((0, pattern));
         }
+        // A float that may leave the flow, as layout lets it (SPEC §7.5):
+        // one of the document's own flow, not in a cell, a footnote, another
+        // float or measured content, placed `auto`, `top`, `bottom` or
+        // `page`. Its notes go where it is placed.
+        let kept = is_builtin(&element.name, "cell") || is_builtin(&element.name, "footnote");
+        let leaves = match node
+            .style
+            .value(self.props, self.props.builtin("placement"))
+        {
+            None | Some(StyleValue::Auto) => true,
+            Some(StyleValue::Keyword(k)) => matches!(k.as_str(), "top" | "bottom" | "page"),
+            Some(_) => false,
+        };
+        let float =
+            element.kind == ElementKind::Float && self.held == 0 && !self.measuring && leaves;
+        let holds = kept || element.kind == ElementKind::Float;
+        self.in_float += usize::from(float);
+        self.held += usize::from(holds);
         for (child, child_node) in styled_children(element, node) {
             match child {
                 Child::Element(child) => self.element(child, child_node),
@@ -1153,6 +1230,8 @@ impl Walk<'_> {
                 }
             }
         }
+        self.in_float -= usize::from(float);
+        self.held -= usize::from(holds);
         self.measured(element.location, None);
         if list {
             self.lists.pop();
@@ -1367,6 +1446,7 @@ impl Walk<'_> {
                     style.value(self.props, self.ids.marker),
                     Some(StyleValue::Str(_))
                 );
+            self.out.footnotes_in_floats |= self.in_float > 0;
             self.out.footnotes.push(Footnote {
                 location: element.location,
                 value: number.values.last().copied().unwrap_or(1),

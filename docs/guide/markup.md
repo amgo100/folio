@@ -253,8 +253,20 @@ figure, is set in the line:
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 ```
 
-At present a figure stays where it is written; it does not float to the top of
-a page.
+A figure stays where it is written when it fits there. One that does not
+fit on what is left of the page floats: it moves to the top or foot of a
+later page, and the text after it fills the space it would have left
+empty. A reader finds it by its number. `placement` chooses where a figure
+may go: `here` keeps it where it is written, `top` and `bottom` send it to
+the top or foot of a page, and `page` to a page of figures alone:
+
+```fsty
+figure.wide { placement: page; }
+```
+
+A figure inside an exam question always stays with its question. See
+[the property reference](properties.md#placement) for the limits on how
+much of a page floats take.
 
 ## Citations
 

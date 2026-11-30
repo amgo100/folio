@@ -221,6 +221,8 @@ impl LayoutCx for Cx<'_> {
             width,
             body: leaf.body,
             reserve: None,
+            floats: &[],
+            limits: super::floats::Limits::DEFAULT,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
