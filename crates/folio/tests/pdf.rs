@@ -401,6 +401,18 @@ impl Expected<'_> {
     /// Writes a grid's cells page by page, each page's in the order of the
     /// cells.
     fn grid(&mut self, block: &TextBlock) {
+        let mut parts = Vec::new();
+        self.grid_parts(block, &mut parts);
+        for (page, text) in parts {
+            self.reach(page);
+            self.out.push_str(&text);
+        }
+    }
+
+    /// The text of a grid's cells, each part with the page it is on, page
+    /// by page and each page's in the order of the cells; a grid in a cell
+    /// in the same way.
+    fn grid_parts(&self, block: &TextBlock, out: &mut Vec<(usize, String)>) {
         let mut parts: Vec<(usize, usize, String)> = Vec::new();
         for (c, child) in block.children.iter().enumerate() {
             let mut cell = Vec::new();
@@ -410,11 +422,9 @@ impl Expected<'_> {
             }
             parts.extend(cell.into_iter().map(|(page, text)| (page, c, text)));
         }
+        // A stable sort, so a cell's parts on one page keep their order.
         parts.sort_by_key(|(page, c, _)| (*page, *c));
-        for (page, _, text) in parts {
-            self.reach(page);
-            self.out.push_str(&text);
-        }
+        out.extend(parts.into_iter().map(|(page, _, text)| (page, text)));
     }
 
     /// The text of a cell's block, each part with the page it is on.
@@ -429,6 +439,10 @@ impl Expected<'_> {
         {
             let page = self.first_page.get(&location).copied().unwrap_or(self.page);
             out.push((page, format!("{}\n", boxes.concat())));
+            return;
+        }
+        if matches!(block.table, Some(TableRole::Grid { .. })) {
+            self.grid_parts(block, out);
             return;
         }
         for child in block.children.iter() {
@@ -1422,16 +1436,16 @@ fn a_part_broken_across_pages_reads_in_order() {
     assert!(tree.ends_with(part), "{tree}");
     // The content, which `pdftotext` reads, is in drawing order: the marks
     // on the first page, before what is left of the body on the next.
-    let expected = expected_text(&world, None);
-    let marks = expected.find("[2]").unwrap();
-    assert!(marks < expected.find("Show that").unwrap(), "{expected}");
-    assert!(
-        marks
-            < expected
-                .rfind("The string vibrates at its fundamental frequency.")
-                .unwrap(),
-        "{expected}"
-    );
+    let drawn = folio_pdf::extract_text(&pdf).unwrap().pages;
+    assert!(drawn[0].ends_with("[2]"), "{drawn:#?}");
+    let next: String = drawn[1].chars().take(24).collect();
+    assert!(next.contains("vibrates"), "the body continues: {drawn:#?}");
+    let flat = expected_text(&world, None)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let marks = flat.find("[2]").unwrap();
+    assert!(flat[marks..].contains(next.trim()), "{flat}");
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
         write_out(&out, "broken-part", &pdf, &world, None);
     }
