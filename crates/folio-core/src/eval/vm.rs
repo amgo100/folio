@@ -790,7 +790,8 @@ impl<'a> Vm<'a> {
                 ast::Expr::FuncCall(call)
                     if rows
                         && is_variant_call(call)
-                        && self.scopes.get(&callee_name(call)).is_none() =>
+                        && self.scopes.get(&callee_name(call)).is_none()
+                        && !self.poisoned.contains(&callee_name(call)) =>
                 {
                     self.nest(|vm| vm.variant_rows(call))
                 }
@@ -1068,8 +1069,9 @@ impl<'a> Vm<'a> {
                 return Err(
                     EvalError::new(span, "a pipe row makes cells only in a grid's body")
                         .with_hint(
-                            "put it in `#grid(..)[..]`, directly or in a `#for`, `#while` or `#if` \
-                         there, or write `\\|` for a pipe at the start of a line",
+                            "put it in `#grid(..)[..]`, directly or in the `[..]` body of a `#for`, \
+                         `#while`, `#if` or `#in-variant` there, or write `\\|` for a pipe at the \
+                         start of a line",
                         )
                         .into(),
                 );
@@ -2468,6 +2470,16 @@ impl<'a> Vm<'a> {
                         && named.name().get().as_str() == "variant" =>
                 {
                     name = Some(named.expr());
+                }
+                ast::Arg::Named(named)
+                    if body.is_none()
+                        && named.scope().is_none()
+                        && named.name().get().as_str() == "body" =>
+                {
+                    match named.expr() {
+                        ast::Expr::ContentBlock(block) => body = Some(block),
+                        _ => return Err(usage().into()),
+                    }
                 }
                 _ => return Err(usage().into()),
             }

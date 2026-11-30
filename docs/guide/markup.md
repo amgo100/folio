@@ -350,8 +350,9 @@ the mark scheme shows:
 ```
 
 The question paper leaves the row out, and the rows below it move up
-without a gap. `#if variant == "markscheme"` does the same, and `#cell`s work in
-both as rows do. [SPEC §7.4](../SPEC.md#74-tables) has the details.
+without a gap. `#cell`s work there as rows do, and `#except-variant` gives
+a row to every variant but one. [SPEC §7.4](../SPEC.md#74-tables) has the
+details.
 
 Scripts cannot read the clock, the network or files outside the project,
 so a project builds the same way on every computer. The date scripts see

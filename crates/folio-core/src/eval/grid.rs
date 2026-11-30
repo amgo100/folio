@@ -89,14 +89,18 @@ impl Vm<'_> {
                 self.step(row.span())?;
                 continue;
             }
-            // In a loop or condition, a `|---|` line would mark header rows
-            // that depend on what the script makes.
+            // In a loop, a condition or content for some variants, a
+            // `|---|` line would mark header rows that depend on what the
+            // script or the variant makes.
             if self.nested_rows && row.is_separator() {
                 return Err(EvalError::new(
                     row.span(),
                     "a `|---|` line marks header rows only directly in a grid's body",
                 )
-                .with_hint("write the header row and the line before the loop or condition")
+                .with_hint(
+                    "write the header row and the line directly in the grid's body, before the \
+                     loop, condition or `#in-variant`",
+                )
                 .into());
             }
             let cells = self.nest(|vm| vm.table_row(row))?;

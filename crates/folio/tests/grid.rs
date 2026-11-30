@@ -1154,7 +1154,7 @@ fn rows_and_cells_for_some_variants_are_the_grids() {
     let source = "#grid(column-tracks: 2)[\n\
                   \x20 | a | b |\n\
                   \x20 #in-variant(\"markscheme\")[\n    | c | d |\n  ]\n\
-                  \x20 #except-variant(variant: \"markscheme\")[#cell[e] #cell[f]]\n\
+                  \x20 #except-variant(variant: \"markscheme\", body: [#cell[e] #cell[f]])\n\
                   \x20 | g | h |\n]\n";
     let (exam, messages) = variant_hashes(source, "exam");
     assert!(messages.is_empty(), "{messages:?}");
