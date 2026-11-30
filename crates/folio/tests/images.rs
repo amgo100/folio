@@ -474,6 +474,24 @@ fn colr_fonts_set_svg_text() {
     assert_ne!(compiled(&colr), compiled(&plain));
 }
 
+/// The PDF writer draws SVG text as the paths `usvg` flattens it to, as
+/// the preview does, so COLR glyphs are painted within Folio's limits: a
+/// glyph that would paint 255 to the fifth power times is drawn as its
+/// outline, not painted in full by krilla (#745).
+#[test]
+fn pdf_svg_text_is_drawn_as_usvg_flattens_it() {
+    let font = include_bytes!("../../folio-pdf/tests/data/colr-nested.ttf").to_vec();
+    let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+    world.set_fonts([folio::FontFile::new(
+        folio::FontOrigin::Project("fonts/colr-nested.ttf".into()),
+        font,
+    )]);
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">B</text></svg>"#;
+    world.set_file("t.svg", svg.as_bytes().to_vec()).unwrap();
+    let (pdf, _) = compile(&world);
+    assert!(!pdf.is_empty());
+}
+
 /// Changing an image's bytes at the same size changes its page's hash, so
 /// the preview draws the page again.
 #[test]

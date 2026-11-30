@@ -43,7 +43,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Abs, Color, Em, FragmentItem, Location, Name, Paint, Point, Size, SourceRef, Stroke, Value,
+    Abs, Color, Em, FragmentItem, Location, Mark, Name, Paint, Point, Size, SourceRef, Stroke,
+    Value,
 };
 
 // `pub(super)` while `layout::math` still names the hasher through this module.
@@ -831,6 +832,11 @@ pub(super) struct Flow {
     /// in the flows of notes and cells, whose spaces their build's flow
     /// holds.
     pub spaces: EcoVec<SpaceHeight>,
+    /// The running marks its elements set (SPEC §7.8), each with the leaf
+    /// it is set at, the first of its element's block, in order. The marks
+    /// of cells and containers are set at their band's or container's leaf.
+    /// Empty in the flows of notes.
+    pub marks: Vec<(usize, Mark)>,
 }
 
 impl Flow {
@@ -911,6 +917,7 @@ impl Flow {
             cells: Vec::new(),
             spaces: &spaces,
             space_at: &space_at,
+            marks: Vec::new(),
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -1181,6 +1188,38 @@ fn leaf_height(leaf: &Leaf) -> Abs {
         Leaf::Band(band) => band.height,
         Leaf::Container(leaf) => leaf.height,
     }
+}
+
+/// The text of a running mark from its paragraph's text: without the
+/// placeholders of inline objects (formulas, images, footnote anchors),
+/// and with runs of breakable spaces made one, no-break spaces kept.
+fn mark_text(text: &str) -> EcoString {
+    let breakable = |c: char| {
+        c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}' | '\u{2060}')
+    };
+    let mut out = EcoString::new();
+    let mut space = false;
+    for c in text.chars().filter(|&c| c != folio_text::OBJECT) {
+        if breakable(c) {
+            space = !out.is_empty();
+        } else {
+            if space {
+                out.push(' ');
+                space = false;
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The first paragraph of `block`, in document order, as an index into the
+/// build's text.
+fn first_paragraph(block: &TextBlock) -> Option<usize> {
+    block.children.iter().find_map(|child| match child {
+        TextFlow::Paragraph(i) => Some(*i),
+        TextFlow::Block(b) => first_paragraph(b),
+    })
 }
 
 /// Whether a block that opens at the start of `flow` asks for a page break
@@ -1618,6 +1657,8 @@ struct Builder<'a> {
     /// The spaces of the text, by element instance and part, as indices
     /// into [`Text::spaces`].
     space_at: &'a SpaceIndex,
+    /// The running marks set so far ([`Flow::marks`]).
+    marks: Vec<(usize, Mark)>,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -1666,6 +1707,7 @@ impl Builder<'_> {
             origins: self.origins,
             cells: self.cells,
             spaces: EcoVec::new(),
+            marks: self.marks,
         };
         // Inner blocks first, so that an outer block measures the inner
         // ones grown.
@@ -1673,6 +1715,33 @@ impl Builder<'_> {
             flow.fill(fill);
         }
         flow
+    }
+
+    /// The running mark `block` sets (SPEC §7.8): where its `running-mark`
+    /// is `true`, or `auto` on a heading or a section (whose first
+    /// paragraph is its heading), the text of its first paragraph, with its
+    /// marker. A footnote's note sets none.
+    fn mark(&self, block: &TextBlock) -> Option<Mark> {
+        if self.in_note || block.part.is_some() {
+            return None;
+        }
+        let sets = match block
+            .style
+            .value(self.props, super::builtin(self.props, "running-mark"))
+        {
+            Some(Value::Bool(sets)) => *sets,
+            _ => {
+                block.element.namespace.is_none()
+                    && matches!(block.element.name.as_str(), "heading" | "section")
+            }
+        };
+        if !sets {
+            return None;
+        }
+        let paragraph = first_paragraph(block)?;
+        let text = self.text.paragraphs.get(paragraph)?.shaped.text();
+        let text = mark_text(text);
+        Some(Mark::new(block.element.clone(), text, block.location, true))
     }
 
     /// The note of a footnote, whose block is `block`: a flow of its own.
@@ -1710,6 +1779,7 @@ impl Builder<'_> {
             cells: Vec::new(),
             spaces: self.spaces,
             space_at: self.space_at,
+            marks: Vec::new(),
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let mut flow = builder.flow(block);
@@ -1733,6 +1803,9 @@ impl Builder<'_> {
     }
     fn block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
         (self.check)();
+        if let Some(mark) = self.mark(block) {
+            self.marks.push((self.items.len(), mark));
+        }
         let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
         self.pending
@@ -1854,6 +1927,16 @@ impl Builder<'_> {
                 cells,
             })
             .collect();
+        // The cells' marks, set at their bands' leaves.
+        let mut cell_marks: Vec<Vec<Mark>> = cells
+            .iter_mut()
+            .map(|(_, flow)| {
+                std::mem::take(&mut flow.marks)
+                    .into_iter()
+                    .map(|(_, m)| m)
+                    .collect()
+            })
+            .collect();
         let heights: Vec<Abs> = cells.iter().map(|(_, flow)| flow_height(flow)).collect();
         let breakable = matches!(
             block
@@ -1939,6 +2022,14 @@ impl Builder<'_> {
                 self.items.len(),
                 members.iter().map(|&i| origins[i].clone()).collect(),
             ));
+            for &i in &members {
+                let at = self.items.len();
+                self.marks.extend(
+                    std::mem::take(&mut cell_marks[i])
+                        .into_iter()
+                        .map(|m| (at, m)),
+                );
+            }
             // A block at the start of a cell that asks for a page break
             // breaks before the row (#593): a cell's own flow keeps no
             // break before its first leaf.
@@ -2009,6 +2100,7 @@ impl Builder<'_> {
             cells: Vec::new(),
             spaces: self.spaces,
             space_at: self.space_at,
+            marks: Vec::new(),
         };
         match child {
             TextFlow::Block(b) => {
@@ -2037,6 +2129,7 @@ impl Builder<'_> {
             origins: builder.origins,
             cells: Vec::new(),
             spaces: EcoVec::new(),
+            marks: builder.marks,
         };
         for fill in &builder.fills {
             flow.fill(fill);
@@ -2079,6 +2172,7 @@ impl Builder<'_> {
             cells: Vec::new(),
             spaces: self.spaces,
             space_at: self.space_at,
+            marks: Vec::new(),
         };
         let content = self
             .shared
@@ -2111,7 +2205,10 @@ impl Builder<'_> {
             origins: Vec::new(),
             cells: Vec::new(),
             spaces: EcoVec::new(),
+            marks: Vec::new(),
         };
+        // The child flow's marks are set at the container's leaf.
+        let marks = std::mem::take(&mut builder.marks);
         for fill in &builder.fills {
             flow.fill(fill);
         }
@@ -2126,6 +2223,8 @@ impl Builder<'_> {
             (x, width, self.width),
             height,
         );
+        let at = self.items.len();
+        self.marks.extend(marks.into_iter().map(|(_, m)| (at, m)));
         self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
     }
 
@@ -2354,6 +2453,7 @@ impl Builder<'_> {
             cells: Vec::new(),
             spaces: &discarded,
             space_at: self.space_at,
+            marks: Vec::new(),
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         match bare {

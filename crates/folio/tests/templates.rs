@@ -1020,3 +1020,186 @@ fn template_grid_hidden_cells_are_left_out() {
         "{body:?}"
     );
 }
+
+/// The cells of a template's grid are each other's siblings: `+` sees the
+/// cells before a cell, with their columns, as in a grid of the document
+/// (SPEC §5.1, §5.3, #539).
+#[test]
+fn template_grid_cells_are_siblings() {
+    let pt = |n| Some(folio_component::Value::Length(folio_component::Abs::pt(n)));
+    let grid = "grid(strong(\"a\"), strong(\"b\"), strong(\"c\"), columns: 2)";
+    // Every cell after the first.
+    assert_eq!(
+        template_cell_texts(grid, "cell + cell { indent: 5pt; }\n"),
+        [pt(0.0), pt(5.0), pt(5.0)]
+    );
+    // The cell after one in column 2: `c`, which starts the second row.
+    assert_eq!(
+        template_cell_texts(grid, "cell:nth-col(2) + cell { indent: 5pt; }\n"),
+        [pt(0.0), pt(0.0), pt(5.0)]
+    );
+    // Two cells back, and as the context of what a cell holds.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell:nth-col(1) + cell + cell > strong { indent: 5pt; }\n"
+        ),
+        [pt(0.0), pt(0.0), pt(5.0)]
+    );
+    // A cell hidden by the cells before it takes no column, so `c` moves
+    // up into column 2; one shown again by a later rule is kept.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell + cell { display: none; }\n\
+             cell + cell + cell { display: block; }\n\
+             cell:nth-col(2) { indent: 5pt; }\n"
+        ),
+        [pt(0.0), pt(5.0)]
+    );
+    // A cell hidden without columns stays hidden, though a rule that sees
+    // the column of the cell before it shows it.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell + cell { display: none; }\n\
+             cell:nth-col(1) + cell { display: block; }\n"
+        ),
+        [pt(0.0)]
+    );
+}
+
+/// The expansion of the example's template under `rules`, written out:
+/// blocks as their kind around what they hold, text as itself, slots and
+/// fields by name; the header, if any, first after `H:`.
+fn expansion_shape(template: &str, rules: &str) -> String {
+    fn write(pieces: &[folio::style::Piece], out: &mut String) {
+        for piece in pieces {
+            match piece {
+                folio::style::Piece::Text { text, .. } => out.push_str(text),
+                folio::style::Piece::Slot { name, .. } => out.push_str(&format!("slot({name})")),
+                folio::style::Piece::Field { name, .. } => out.push_str(&format!("field({name})")),
+                folio::style::Piece::Block(block) => {
+                    out.push_str(&format!("{:?}[", block.kind));
+                    write(&block.children, out);
+                    out.push(']');
+                }
+                _ => out.push('?'),
+            }
+        }
+    }
+    let style = format!("{TEMPLATES}\n{template}\nexample {{ template: shape; }}\n{rules}");
+    let content = format!("{CONTENT}\n#example[#statement[A] #solution[B]]\n");
+    let world = world(&style, &content);
+    let styled = styles(&world);
+    let example = styled
+        .nodes()
+        .into_iter()
+        .rev()
+        .find(|n| matches!(&n.name, NodeName::Element(e) if e.to_string() == "project.example"))
+        .unwrap();
+    let expansion = example.template.as_ref().unwrap();
+    let mut out = String::new();
+    if let Some(header) = &expansion.header {
+        out.push_str("H:");
+        write(&header.items, &mut out);
+        out.push(' ');
+    }
+    write(expansion.body.as_ref().unwrap(), &mut out);
+    out
+}
+
+/// What a template makes is left out, with what it holds, where it
+/// computes `display: none`: a header, a box, a rule, a row, a stack or a
+/// grid, `strong`, `emph` and a badge; a badge alone in a row's cell
+/// leaves the cell empty, and a layout left with nothing is no block
+/// (SPEC §5.3, #741).
+#[test]
+fn template_nodes_hidden_by_display_none_are_left_out() {
+    let template = "render example as shape {\n  \
+                    header: \"Head\";\n  \
+                    body: box(\"a\") rule() stack(\"b\") grid(\"c\", columns: 1) \
+                    strong(\"d\") emph(\"e\") row(badge(\"f\"), \"g\");\n}";
+    let shape = |rules: &str| expansion_shape(template, rules);
+    assert_eq!(
+        shape(""),
+        "H:Head Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]deRow[Cell[f]Cell[g]]"
+    );
+    assert_eq!(
+        shape("example > header { display: none; }\n"),
+        "Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]deRow[Cell[f]Cell[g]]"
+    );
+    assert_eq!(
+        shape(
+            "example > box, example > rule, example > stack, example grid, \
+             example strong, example emph { display: none; }\n"
+        ),
+        "H:Head Row[Cell[f]Cell[g]]"
+    );
+    assert_eq!(
+        shape("example > row { display: none; }\n"),
+        "H:Head Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]de"
+    );
+    // A cell or item left empty: a stack leaves the item out, a grid keeps
+    // the cell in its column, and a layout left with nothing is no block.
+    assert_eq!(
+        expansion_shape(
+            "render example as shape { body: stack(box(\"x\"), \"b\") \
+             grid(box(\"y\"), \"c\", columns: 2) grid(box(\"z\"), columns: 1); }",
+            "example box { display: none; }\n"
+        ),
+        "Box[Box[b]]Grid[Cell[]Cell[c]]"
+    );
+    // Through an alignment too, and a row's `space(..)` cells do not keep
+    // a row whose other cells hiding empties.
+    assert_eq!(
+        expansion_shape(
+            "render example as shape { body: stack(align-center(box(\"x\")), \"b\") \
+             row(strong(\"x\"), space(4mm), strong(\"y\")) \"end\"; }",
+            "example box, example strong { display: none; }\n"
+        ),
+        "Box[Box[b]]end"
+    );
+    // A layout empty for another reason than hiding, such as an unset
+    // field, is kept as it was.
+    assert_eq!(
+        expansion_shape(
+            "render example as shape { body: \
+             stack(grid(field(title), field(title), columns: 2)) box(\"x\"); }",
+            "example > box { display: none; }\n"
+        ),
+        "Box[Box[Grid[Cell[]Cell[]]]]"
+    );
+    // A box or an alignment hiding empties is left out as well.
+    assert_eq!(
+        expansion_shape(
+            "render example as shape { body: box(strong(\"x\")) align-end(emph(\"y\")) \"end\"; }",
+            "example strong, example emph { display: none; }\n"
+        ),
+        "end"
+    );
+    assert_eq!(
+        shape("example badge { display: none; }\n"),
+        "H:Head Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]deRow[Cell[]Cell[g]]"
+    );
+}
+
+/// A slot that a hidden node of a template holds is not placed, so the
+/// variant leaves the part out (SPEC §5.3, #741).
+#[test]
+fn slots_in_hidden_template_nodes_are_not_placed() {
+    let template = "render example as shape { body: box(slot(statement)) slot(solution); }";
+    let style = format!(
+        "{TEMPLATES}\n{template}\nexample {{ template: shape; }}\n\
+         example > box {{ display: none; }}\n"
+    );
+    let content = format!("{CONTENT}\n#example[#statement[Hidden words] #solution[Shown words]]\n");
+    let world = world(&style, &content);
+    let shown: Vec<String> = text(&world)
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect();
+    assert!(shown.iter().any(|t| t == "Shown words"), "{shown:?}");
+    assert!(!shown.iter().any(|t| t == "Hidden words"), "{shown:?}");
+}

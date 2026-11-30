@@ -1,0 +1,156 @@
+//! Page furniture (SPEC §3.2, §7.8): functions a component gives for the
+//! `content` of page headers and footers, and the view of a page they read.
+//!
+//! A component declares each function by name ([`FurnitureDecl`]) and
+//! computes its text in
+//! [`Component::furniture`](crate::Component::furniture). A stylesheet
+//! calls it in a header's or footer's `content` without arguments, as it
+//! calls `page-number()`: `page footer { content: turn-over(); }`. The
+//! core gives the function a [`PageView`]: the page's number and side, and
+//! the running marks (§7.8) set on it and carried into it.
+
+use ecow::{EcoString, EcoVec};
+
+use crate::names::{Name, QualifiedName};
+use crate::text::Location;
+
+/// The names that the core's own `content` functions have, which a
+/// component's furniture function may not take.
+pub const RESERVED_FURNITURE: [&str; 3] = ["page-number", "first-mark", "last-mark"];
+
+/// A declaration of a page-furniture function (SPEC §3.2): the name a
+/// stylesheet calls it by in `content`.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct FurnitureDecl {
+    /// The function's name, unqualified: stylesheets call it as
+    /// `name()`. It is unique among the components in use; where two
+    /// declare it, the first registered gives it.
+    pub name: Name,
+}
+
+impl FurnitureDecl {
+    /// A function named `name`.
+    pub fn new(name: Name) -> Self {
+        Self { name }
+    }
+}
+
+/// A running mark (SPEC §7.8): the text an element sets for headers and
+/// footers to print, with the element it comes from.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct Mark {
+    /// The element that set it, qualified for a component's element
+    /// (`exam.question`) and unqualified for a built-in one (`heading`).
+    pub element: QualifiedName,
+    /// Its text: the text of the element's first paragraph, with its
+    /// marker.
+    pub text: EcoString,
+    /// The element instance (SPEC §2.3).
+    pub location: Location,
+    /// Whether it is set on the page; else it is the last of its element
+    /// set on a page before, carried into this one.
+    pub here: bool,
+}
+
+impl Mark {
+    /// A mark of `element` with `text`.
+    pub fn new(element: QualifiedName, text: EcoString, location: Location, here: bool) -> Self {
+        Self {
+            element,
+            text,
+            location,
+            here,
+        }
+    }
+
+    /// Whether it is a mark of the element `name`: its qualified name
+    /// (`exam.question`), or its name alone (`question`, `heading`).
+    pub fn is_of(&self, name: &str) -> bool {
+        let element = &self.element;
+        element.name.as_str() == name
+            || element.namespace.as_ref().is_some_and(|ns| {
+                name.strip_prefix(ns.as_str())
+                    .and_then(|r| r.strip_prefix('.'))
+                    == Some(element.name.as_str())
+            })
+    }
+}
+
+/// What a furniture function sees of a page (SPEC §3.2, §7.8).
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct PageView {
+    /// The page's number, counted from 1.
+    pub number: usize,
+    /// Whether it is a left-hand page: an even one.
+    pub left: bool,
+    /// The marks it reads: for each element, the last set before the page
+    /// (carried in), then those set on it, in document order.
+    pub marks: EcoVec<Mark>,
+}
+
+impl PageView {
+    /// A view of page `number` with `marks`.
+    pub fn new(number: usize, left: bool, marks: EcoVec<Mark>) -> Self {
+        Self {
+            number,
+            left,
+            marks,
+        }
+    }
+
+    /// The first mark of element `name` set on the page, or the last set
+    /// before it where none is (`first-mark(..)`).
+    pub fn first_mark(&self, name: &str) -> Option<&Mark> {
+        let mut of = self.marks.iter().filter(|m| m.is_of(name));
+        let mut carried = None;
+        for mark in of.by_ref() {
+            if mark.here {
+                return Some(mark);
+            }
+            carried = Some(mark);
+        }
+        carried
+    }
+
+    /// The last mark of element `name` set on the page, or the last set
+    /// before it where none is (`last-mark(..)`).
+    pub fn last_mark(&self, name: &str) -> Option<&Mark> {
+        self.marks.iter().rev().find(|m| m.is_of(name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mark(element: &str, text: &str, here: bool) -> Mark {
+        Mark::new(
+            QualifiedName::new(element).unwrap(),
+            text.into(),
+            Location::DETACHED,
+            here,
+        )
+    }
+
+    #[test]
+    fn first_and_last_marks() {
+        let view = PageView::new(
+            3,
+            false,
+            EcoVec::from([
+                mark("heading", "1 Forces", false),
+                mark("exam.question", "Question 2", false),
+                mark("heading", "2 Energy", true),
+                mark("heading", "3 Waves", true),
+            ]),
+        );
+        assert_eq!(view.first_mark("heading").unwrap().text, "2 Energy");
+        assert_eq!(view.last_mark("heading").unwrap().text, "3 Waves");
+        assert_eq!(view.first_mark("question").unwrap().text, "Question 2");
+        assert_eq!(view.last_mark("exam.question").unwrap().text, "Question 2");
+        assert!(view.first_mark("section").is_none());
+    }
+}

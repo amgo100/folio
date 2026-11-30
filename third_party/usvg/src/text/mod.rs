@@ -11,7 +11,8 @@ use crate::{Cache, Font, FontStretch, FontStyle, Text};
 
 pub(crate) mod flatten;
 
-mod colr;
+// Folio: visible to the parser's cache, for `colr::SENTINEL`.
+pub(crate) mod colr;
 /// Provides access to the layout of a text node.
 pub mod layout;
 

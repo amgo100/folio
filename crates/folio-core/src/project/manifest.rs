@@ -163,9 +163,15 @@ pub enum FormattingMode {
     Strict,
 }
 
-/// `[leaks]`: the leak check's allowlist (SPEC §4.1, §6.4).
+/// `[leaks]`: whether builds run the leak check, and its allowlist (SPEC
+/// §4.1, §6.4).
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct Leaks {
+    /// `check`: whether every build runs the leak check without being
+    /// asked; `None` when not given, when a project with two or more
+    /// variants in a numbering group runs it (D-602-1). Strict mode and CI
+    /// builds run it whatever this says.
+    pub check: Option<Spanned<bool>>,
     /// Phrases the text search may find in any output of the project
     /// without reporting a leak: a match that lies within one of them, as
     /// the search compares text (letters and digits, without case), is not
@@ -904,7 +910,10 @@ fn read_formatting(cx: &mut Cx, table: &Table<'_>) -> Formatting {
 }
 
 fn read_leaks(cx: &mut Cx, table: &Table<'_>) -> Leaks {
-    table.check_keys(cx, &["allow"]);
+    table.check_keys(cx, &["allow", "check"]);
+    let check = table
+        .get("check")
+        .and_then(|v| v.bool(cx).map(|b| cx.spanned(b, v.span.clone())));
     let allow = table
         .get("allow")
         .map(|v| {
@@ -918,7 +927,7 @@ fn read_leaks(cx: &mut Cx, table: &Table<'_>) -> Leaks {
             })
         })
         .unwrap_or_default();
-    Leaks { allow }
+    Leaks { check, allow }
 }
 
 fn read_output(

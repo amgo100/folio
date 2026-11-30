@@ -4,9 +4,11 @@
 //! ([`Mode::Check`]).
 //!
 //! `folio check --leaks` checks each build for leaks (SPEC §6.4,
-//! [`folio::check_leaks`]); in a project in strict mode, compiling and
-//! checking do so without asking ([`folio::checks_leaks_by_default`]). A
-//! leak is an error, so a build that leaks writes no output.
+//! [`folio::check_leaks`]); with `--ci`, in a project in strict mode, and
+//! in one with two or more variants in a numbering group unless `[leaks]
+//! check = false`, compiling and checking do so without asking
+//! ([`folio::checks_leaks_by_default`], D-602-1). A leak is an error, so a
+//! build that leaks writes no output.
 
 use std::collections::HashMap;
 use std::fs;
@@ -18,8 +20,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ecow::EcoVec;
 use folio::diag::{self, Files, Resolved, TextFiles};
 use folio::{
-    BuildKey, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache, FormattingMode,
-    LayoutDiagnostics, Manifest, Name, ProjectPath, World, check_leaks_builds,
+    BuildKey, BuildMode, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache,
+    FormattingMode, LayoutDiagnostics, Manifest, Name, ProjectPath, World, check_leaks_builds,
     check_versioned_builds, checks_leaks_by_default, compile_versioned_builds,
 };
 use folio_syntax::DiagSpan;
@@ -49,17 +51,22 @@ pub(crate) enum Strict {
 
 /// Runs `folio build`, in the formatting mode `strict` forces, if any
 /// (`--strict`, `--strict=report`; SPEC §5.5). A forced strict mode
-/// checks for leaks as the project's own does.
-pub(crate) fn build(args: &ProjectArgs, strict: Option<Strict>) -> ExitCode {
+/// checks for leaks as the project's own does. With `ci` it is a CI build
+/// ([`BuildMode::Ci`], `--ci`).
+pub(crate) fn build(args: &ProjectArgs, strict: Option<Strict>, ci: bool) -> ExitCode {
     let mut report = Report::new(args);
+    let checks = Checks {
+        leaks: false,
+        ci,
+        strict,
+    };
     let status = run(
         args,
         Mode::Build,
         LayoutDiagnostics::Serious,
-        false,
+        checks,
         &mut report,
         None,
-        strict,
     );
     report.finish();
     status
@@ -71,18 +78,25 @@ pub(crate) fn build(args: &ProjectArgs, strict: Option<Strict>) -> ExitCode {
 pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &mut Report) -> bool;
 
 /// Runs `folio build` or `folio check`, showing the layout diagnostics
-/// that `layout` shows, checking for leaks when `leaks` is set (in strict
-/// mode compiling and checking already do), and running `then` after the
+/// that `layout` shows, checking for leaks when `leaks` is set (where
+/// [`folio::checks_leaks_by_default`] holds, compiling and checking
+/// already do), as CI builds when `ci` is set, and running `then` after the
 /// builds when they were run.
 pub(super) fn run_command_then(
     args: &ProjectArgs,
     mode: Mode,
     layout: LayoutDiagnostics,
     leaks: bool,
+    ci: bool,
     then: Option<Then<'_>>,
 ) -> ExitCode {
     let mut report = Report::new(args);
-    let status = run(args, mode, layout, leaks, &mut report, then, None);
+    let checks = Checks {
+        leaks,
+        ci,
+        strict: None,
+    };
+    let status = run(args, mode, layout, checks, &mut report, then);
     report.finish();
     status
 }
@@ -104,16 +118,27 @@ enum Done {
     },
 }
 
+/// What a command checks besides the builds' own diagnostics, and how.
+#[derive(Debug, Copy, Clone)]
+struct Checks {
+    /// Check every build for leaks (`folio check --leaks`).
+    leaks: bool,
+    /// Build as on a CI server (`--ci`, [`BuildMode::Ci`]).
+    ci: bool,
+    /// The formatting mode `folio build --strict` forces, if any.
+    strict: Option<Strict>,
+}
+
 /// Builds or checks, reporting what it finds to `report`.
 fn run(
     args: &ProjectArgs,
     mode: Mode,
     layout: LayoutDiagnostics,
-    leaks: bool,
+    checks: Checks,
     report: &mut Report,
     then: Option<Then<'_>>,
-    strict: Option<Strict>,
 ) -> ExitCode {
+    let Checks { leaks, ci, strict } = checks;
     let mut fail = |message: String| {
         report.diagnostics(&TextFiles::new(), &[error(message)]);
         ExitCode::from(FAILURE)
@@ -171,6 +196,9 @@ fn run(
     if let Some(today) = args.today {
         world.set_today(Some(today));
     }
+    if ci {
+        world.set_mode(BuildMode::Ci);
+    }
     match strict {
         Some(Strict::Enforce) => world.set_formatting_mode(FormattingMode::Strict, false),
         Some(Strict::Report) => {
@@ -218,7 +246,8 @@ fn run(
     };
 
     let mut outputs = outputs;
-    // In strict mode compiling and checking already did.
+    // Where the leak check runs by default, compiling and checking already
+    // did.
     if leaks && !checks_leaks_by_default(&world) {
         check_for_leaks(&world, &mut outputs);
     }

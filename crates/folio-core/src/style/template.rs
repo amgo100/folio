@@ -1101,13 +1101,15 @@ pub(super) trait Restyle {
     ) -> (ComputedStyle, Self::Cx);
 
     /// The style of a cell of a template's grid, in column `column`
-    /// (counted from 1, for `:nth-col(n)`), under `parent` in context `cx`;
-    /// and the context of its own children.
+    /// (counted from 1, for `:nth-col(n)`; 0 for none), after the cells
+    /// in the columns `prev` (in order, the nearest last, for `+`), under
+    /// `parent` in context `cx`; and the context of its own children.
     fn restyle_cell(
         &mut self,
         cx: Self::Cx,
         parent: &ComputedStyle,
         column: u32,
+        prev: &[u32],
     ) -> (ComputedStyle, Self::Cx);
 
     /// The style of a node no rule matches, such as a cell of a row, under
@@ -1126,6 +1128,18 @@ pub(super) fn displays_none(style: &ComputedStyle, props: &Properties) -> bool {
     match style.value(props, props.builtin("display")) {
         Some(folio_component::Value::None) => true,
         Some(folio_component::Value::Keyword(k)) => k.as_str() == "none",
+        _ => false,
+    }
+}
+
+/// Whether a piece holds nothing: a block, other than a rule or a space,
+/// whose children all hold nothing.
+fn holds_nothing(piece: &Piece) -> bool {
+    match piece {
+        Piece::Block(block) => {
+            !matches!(block.kind, BlockKind::Rule | BlockKind::Space)
+                && block.children.iter().all(holds_nothing)
+        }
         _ => false,
     }
 }
@@ -1158,19 +1172,30 @@ pub(super) fn expand<R: Restyle>(
         restyle,
         element,
         name: &element.element.name,
+        hidden: 0,
     };
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
         let (style, cx) = ex.restyle.restyle(part, cx, style, EcoVec::new());
+        // A header that `display: none` hides, or whose items hiding
+        // leaves with nothing, holds nothing.
+        let before = ex.hidden;
+        if ex.hides(&style) {
+            return Arranged {
+                items: EcoVec::new(),
+                style,
+            };
+        }
         let at = At {
             cx,
             block: style.clone(),
             inline: style.clone(),
         };
-        Arranged {
-            items: ex.items(items, &at),
-            style,
+        let mut items = ex.items(items, &at);
+        if ex.hidden > before && items.iter().all(holds_nothing) {
+            items = EcoVec::new();
         }
+        Arranged { items, style }
     });
     let body = template.body.as_ref().map(|items| {
         let at = At {
@@ -1209,6 +1234,11 @@ struct Expander<'r, 'e, R: Restyle> {
     restyle: &'r mut R,
     element: &'e Fields<'e>,
     name: &'e QualifiedName,
+    /// A count that goes up whenever `display: none` hides a node, so
+    /// that a block can tell whether hiding removed something from it: a
+    /// block hiding leaves with nothing is left out, one empty for other
+    /// reasons alone (an unset field) is kept.
+    hidden: usize,
 }
 
 /// Where items are expanded: the context of their nodes, the style of the
@@ -1284,6 +1314,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     Inline::Badge => part_name("badge"),
                 };
                 let (style, cx) = self.restyle.restyle(name, at.cx, &at.inline, EcoVec::new());
+                if self.hides(&style) {
+                    return;
+                }
                 let inner = At {
                     cx,
                     block: at.block.clone(),
@@ -1302,7 +1335,14 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 let (style, cx) =
                     self.restyle
                         .restyle(part_name("box"), at.cx, &at.block, EcoVec::new());
+                if self.hides(&style) {
+                    return;
+                }
+                let before = self.hidden;
                 let children = self.items(items, &at.with(cx, &style));
+                if self.hidden > before && children.iter().all(holds_nothing) {
+                    return;
+                }
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Box,
                     style,
@@ -1312,7 +1352,11 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Item::Align(align, items, span) => {
                 let extra = self.decls(&[("align", Declared::Keyword(name(align)))], *span);
                 let style = self.restyle.plain(&at.block, extra);
+                let before = self.hidden;
                 let children = self.items(items, &at.with(at.cx, &style));
+                if self.hidden > before && children.iter().all(holds_nothing) {
+                    return;
+                }
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Box,
                     style,
@@ -1327,6 +1371,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 let (style, _) = self
                     .restyle
                     .restyle(part_name("rule"), at.cx, &at.block, extra);
+                if self.hides(&style) {
+                    return;
+                }
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Rule,
                     style,
@@ -1370,6 +1417,13 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 }
             }
         }
+    }
+
+    /// Whether a style computes `display: none`, counting it as hidden.
+    fn hides(&mut self, style: &ComputedStyle) -> bool {
+        let none = displays_none(style, self.restyle.props());
+        self.hidden += usize::from(none);
+        none
     }
 
     /// A row, a stack or a grid.
@@ -1433,19 +1487,27 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Layout::Stack => EcoVec::new(),
         };
         let (style, cx) = self.restyle.restyle(name, at.cx, &at.block, extra);
+        if self.hides(&style) {
+            return None;
+        }
+        let start = self.hidden;
         // A template's cells flow row by row across the grid's columns: as
         // many tracks as its computed `column-tracks` give, or one. A cell
         // that `display: none` hides by the rules that do not test its
-        // column takes no column, as in a grid of the document (SPEC §7.4);
-        // a cell hidden by its column keeps its column and is left out.
+        // column (nor those of the cells before it) takes no column, as in
+        // a grid of the document (SPEC §7.4), and is left out; a cell
+        // hidden by a column keeps its column and is left out.
         let columns: Vec<u32> = match layout {
             Layout::Grid => {
                 let count = super::tree::column_count(&style, self.restyle.props())
                     .clamp(1, crate::text::MAX_TRACKS);
+                // The cells are probed as the cells before them make them,
+                // with no columns, as a grid of the document is.
+                let none = vec![0; shown.len()];
                 let mut placed = 0;
                 (0..shown.len())
-                    .map(|_| {
-                        let (probe, _) = self.restyle.restyle_cell(cx, &style, 0);
+                    .map(|i| {
+                        let (probe, _) = self.restyle.restyle_cell(cx, &style, 0, &none[..i]);
                         if displays_none(&probe, self.restyle.props()) {
                             return 0;
                         }
@@ -1457,14 +1519,27 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }
             Layout::Row | Layout::Stack => Vec::new(),
         };
-        let children: EcoVec<Piece> = shown
+        let cells: Vec<(Piece, bool)> = shown
             .iter()
             .enumerate()
             .filter_map(|(i, cell)| match layout {
-                Layout::Row => Some(self.row_cell(cell, cx, &style)),
+                // A `space(..)` cell of a row holds nothing on purpose.
+                Layout::Row => Some((
+                    self.row_cell(cell, cx, &style),
+                    !matches!(cell[..], [Item::Space(..)]),
+                )),
                 Layout::Grid => {
-                    let (cell_style, cell_cx) = self.restyle.restyle_cell(cx, &style, columns[i]);
-                    if displays_none(&cell_style, self.restyle.props()) {
+                    // A cell the probe hid stays hidden, though rules that
+                    // see the columns of the cells before it might show it
+                    // again: it has no column to be shown in.
+                    if columns[i] == 0 {
+                        self.hidden += 1;
+                        return None;
+                    }
+                    let (cell_style, cell_cx) =
+                        self.restyle
+                            .restyle_cell(cx, &style, columns[i], &columns[..i]);
+                    if self.hides(&cell_style) {
                         return None;
                     }
                     let mut children = EcoVec::new();
@@ -1476,13 +1551,17 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     for item in cell {
                         self.item(item, &inner, &mut children);
                     }
-                    Some(Piece::Block(Block {
-                        kind: BlockKind::Cell,
-                        style: cell_style,
-                        children,
-                    }))
+                    Some((
+                        Piece::Block(Block {
+                            kind: BlockKind::Cell,
+                            style: cell_style,
+                            children,
+                        }),
+                        true,
+                    ))
                 }
                 Layout::Stack => {
+                    let before = self.hidden;
                     let item_style = self.restyle.plain(&style, EcoVec::new());
                     let mut children = EcoVec::new();
                     let inner = At {
@@ -1493,18 +1572,33 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     for item in cell {
                         self.item(item, &inner, &mut children);
                     }
-                    Some(Piece::Block(Block {
-                        kind: BlockKind::Box,
-                        style: item_style,
-                        children,
-                    }))
+                    // An item hiding leaves with nothing is left out.
+                    if self.hidden > before && children.iter().all(holds_nothing) {
+                        return None;
+                    }
+                    Some((
+                        Piece::Block(Block {
+                            kind: BlockKind::Box,
+                            style: item_style,
+                            children,
+                        }),
+                        true,
+                    ))
                 }
             })
             .collect();
-        // A grid whose cells are all hidden is no block either.
-        if children.is_empty() {
+        // What its cells hold may all be hidden. A row or grid keeps a
+        // cell left with nothing in its column, but one whose cells, a
+        // row's `space(..)` cells aside, hiding leaves with nothing is no
+        // block either.
+        if self.hidden > start
+            && cells
+                .iter()
+                .all(|(piece, counts)| !counts || holds_nothing(piece))
+        {
             return None;
         }
+        let children = cells.into_iter().map(|(piece, _)| piece).collect();
         Some(Block {
             kind,
             style,
@@ -1537,7 +1631,17 @@ impl<R: Restyle> Expander<'_, '_, R> {
             });
         }
         if let [Item::Inline(Inline::Badge, items)] = inner[..] {
-            let (style, badge_cx) = self.restyle.restyle(part_name("badge"), cx, row, extra);
+            let (style, badge_cx) =
+                self.restyle
+                    .restyle(part_name("badge"), cx, row, extra.clone());
+            // A hidden badge leaves its cell, which keeps its column, empty.
+            if self.hides(&style) {
+                return Piece::Block(Block {
+                    kind: BlockKind::Cell,
+                    style: self.restyle.plain(row, extra),
+                    children: EcoVec::new(),
+                });
+            }
             let at = At {
                 cx: badge_cx,
                 block: style.clone(),

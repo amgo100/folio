@@ -9,7 +9,7 @@
 //! whose views it changes; every other node finds its match memoised, even
 //! though the document tree it belongs to is new (SPEC §5.1).
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -285,8 +285,9 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         variant: build.variant(db).clone(),
         target: build.target(db),
         expansions: HashMap::new(),
-        unknown_templates: std::collections::HashSet::new(),
+        unknown_templates: HashSet::new(),
         cell_columns: HashMap::new(),
+        probe_hidden: HashSet::new(),
         dropped: false,
     };
 
@@ -502,10 +503,15 @@ struct Walker<'a> {
     expansions: HashMap<ExpansionKey<'a>, Arc<Expansion>>,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
-    unknown_templates: std::collections::HashSet<(QualifiedName, EcoString)>,
+    unknown_templates: HashSet<(QualifiedName, EcoString)>,
     /// The column each block of a grid starts in, counted from 1, by its
     /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
     cell_columns: HashMap<Location, u32>,
+    /// The blocks of grids that the probe of `place_cells` hides, by
+    /// location: they take no column, and they are matched as the probe
+    /// matched them, with no columns for their previous siblings either,
+    /// so that they stay hidden (#753).
+    probe_hidden: HashSet<Location>,
     /// Whether the build drops the nodes being walked, as far as the style
     /// stage can tell before Select: an ancestor is an `#in-variant` of
     /// another variant or an `#except-variant` of this one, or computes
@@ -981,7 +987,16 @@ impl<'a> Walker<'a> {
                 Child::Element(element) => Some((i, *element)),
                 Child::Part(..) => None,
             })
-            .filter(|&(i, element)| self.kept(element) && !self.hidden(children, i, style, context))
+            .filter(|&(i, element)| {
+                if !self.kept(element) {
+                    return false;
+                }
+                let hidden = self.hidden(children, i, style, context);
+                if hidden {
+                    self.probe_hidden.insert(element.location);
+                }
+                !hidden
+            })
             .map(|(_, element)| element)
             .collect();
         let specs: Vec<CellSpec> = cells
@@ -1280,11 +1295,12 @@ impl<'a> Walker<'a> {
     /// only (SPEC §5.1): a part has no position and no previous siblings,
     /// and the elements around it skip it.
     fn view(&self, siblings: &[Child<'_>], i: usize, role: Role, needs: &Needs) -> NodeView {
-        self.view_with(siblings, i, role, needs, true)
+        self.view_with(siblings, i, role, needs, true, false)
     }
 
     /// [`view`](Self::view), with previous siblings only if `prev`: those
-    /// of a previous sibling are not seen.
+    /// of a previous sibling are not seen. With `blind`, the node is seen
+    /// without its column, as the probe of `place_cells` saw it.
     fn view_with(
         &self,
         siblings: &[Child<'_>],
@@ -1292,6 +1308,7 @@ impl<'a> Walker<'a> {
         role: Role,
         needs: &Needs,
         prev: bool,
+        blind: bool,
     ) -> NodeView {
         let name = name_of(siblings[i]);
         let own = needs.of(&name);
@@ -1299,9 +1316,15 @@ impl<'a> Walker<'a> {
         let body = body_range(siblings);
         let (full, prev) = if body.contains(&i) {
             let column = match siblings[i] {
-                Child::Element(element) => self.cell_columns.get(&element.location).copied(),
-                Child::Part(..) => None,
+                Child::Element(element) if !blind => {
+                    self.cell_columns.get(&element.location).copied()
+                }
+                _ => None,
             };
+            // A block the probe hid sees its previous siblings as the
+            // probe did, without their columns.
+            let blind = matches!(siblings[i], Child::Element(element)
+                if self.probe_hidden.contains(&element.location));
             let full = Position {
                 first: i == body.start,
                 last: i + 1 == body.end,
@@ -1312,7 +1335,7 @@ impl<'a> Walker<'a> {
             let count = if prev { need.prev } else { 0 };
             let prev = (1..=count)
                 .filter_map(|k| i.checked_sub(k).filter(|&j| j >= body.start))
-                .map(|j| self.view_with(siblings, j, Role::Context, needs, false))
+                .map(|j| self.view_with(siblings, j, Role::Context, needs, false, blind))
                 .collect();
             (full, prev)
         } else {
@@ -1372,6 +1395,7 @@ impl<'a> Restyle for Walker<'a> {
         cx: Self::Cx,
         parent: &ComputedStyle,
         column: u32,
+        prev: &[u32],
     ) -> (ComputedStyle, Self::Cx) {
         let name = NodeName::Element(QualifiedName::unqualified(
             Name::new("cell").expect("an identifier"),
@@ -1379,9 +1403,11 @@ impl<'a> Restyle for Walker<'a> {
         // The column is in the view of each role whose rules need it, as
         // the subject (`cell:nth-col(2)`) or as the context of what the cell
         // holds (`cell:nth-col(2) > strong`), so the memoised matches are
-        // keyed by it only there (#429, #537).
+        // keyed by it only there (#429, #537). The cells before it are
+        // its previous siblings, as many as `+` chains look at, each seen
+        // as a context with its column (`cell:nth-col(1) + cell`, #539).
         let needs = self.cascade.needs.of(&name);
-        let view = |role: Role| NodeView {
+        let cell = |role: Role, column: u32, prev: EcoVec<NodeView>| NodeView {
             subject: Subject {
                 name: name.clone(),
                 classes: EcoVec::new(),
@@ -1392,8 +1418,17 @@ impl<'a> Restyle for Walker<'a> {
                 column: if needs.need(role).column { column } else { 0 },
                 ..Position::default()
             },
-            prev: EcoVec::new(),
+            prev,
             children: EcoVec::new(),
+        };
+        let view = |role: Role| {
+            let before = prev
+                .iter()
+                .rev()
+                .take(needs.need(role).prev)
+                .map(|&column| cell(Role::Context, column, EcoVec::new()))
+                .collect();
+            cell(role, column, before)
         };
         let key = MatchKey::new(self.db, self.build, view(Role::Subject), cx);
         let matched = match_node(self.db, key).clone();

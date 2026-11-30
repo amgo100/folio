@@ -48,9 +48,11 @@ impl GroupId {
     pub const EXPORT: Self = Self(11);
     /// `math-font`, `math-style`, `decimal-marker`.
     pub const MATH: Self = Self(12);
+    /// `extend` (SPEC §7.1).
+    pub const EXTENT: Self = Self(13);
 
     /// The number of built-in groups.
-    const BUILTIN: u16 = 13;
+    const BUILTIN: u16 = 14;
 
     /// The index of the group in a computed style.
     pub fn index(self) -> usize {
@@ -137,6 +139,21 @@ impl Properties {
                 group: GroupId::EXPORT,
                 slot: 0,
             });
+        }
+        // `content` calls the furniture functions of the components in use
+        // (SPEC §3.2), as a stylesheet names them: unqualified.
+        let functions: Vec<Name> = host
+            .into_iter()
+            .flat_map(ComponentHost::components)
+            .flat_map(|c| c.declarations.furniture.iter().map(|f| f.name.clone()))
+            .collect();
+        if !functions.is_empty()
+            && let Some(content) = this
+                .props
+                .iter_mut()
+                .find(|p| p.name.namespace.is_none() && p.name.name.as_str() == "content")
+        {
+            content.ty = content_type(&functions);
         }
         for component in host.into_iter().flat_map(ComponentHost::components) {
             let namespace = component.manifest.namespace();
@@ -285,7 +302,9 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "marker-position" => "hanging markers",
         "trailer" => "block trailers",
         "grid-snap" | "baseline-grid" => "the baseline grid",
-        "margin-column" => "margin columns",
+        // SPEC §7.1: a block widened into a margin column, which needs
+        // margin columns laid out.
+        "margin-column" | "extend" => "margin columns",
         "placement" | "side" | "float-order" | "wrap" | "wrap-gap" | "wrap-shape" => {
             "placing floats and notes other than in the flow"
         }
@@ -317,7 +336,7 @@ pub(super) enum Applies {
     /// Elements, not pages.
     Elements,
     /// Blocks: elements, but not those that are always inline. The block
-    /// group but `width`.
+    /// group but `width`, and the extent group (`extend`).
     Blocks,
     /// Images only, so far: `width`.
     Images,
@@ -353,7 +372,9 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         _ => match property.name.name.as_str() {
             "counter-reset" | "font-size" => Applies::Anywhere,
             "width" => Applies::Images,
-            _ if property.group == GroupId::BLOCK => Applies::Blocks,
+            _ if property.group == GroupId::BLOCK || property.group == GroupId::EXTENT => {
+                Applies::Blocks
+            }
             _ => Applies::Elements,
         },
     }
@@ -399,6 +420,7 @@ const GROUP_NAMES: [&str; GroupId::BUILTIN as usize] = [
     "slides",
     "export",
     "math",
+    "extent",
 ];
 
 fn n(text: &str) -> Name {
@@ -410,6 +432,15 @@ pub(crate) const PAPER_SIZES: [&str; 5] = ["A3", "A4", "A5", "letter", "legal"];
 
 fn kw(words: &[&str]) -> PropertyType {
     PropertyType::Keyword(words.iter().map(|w| n(w)).collect())
+}
+
+/// The type of `content`: `none`, or text and calls of the core's
+/// furniture functions and `functions`, alone or in a list.
+fn content_type(functions: &[Name]) -> PropertyType {
+    let mut names: EcoVec<Name> = EcoVec::from([n("page-number"), n("first-mark"), n("last-mark")]);
+    names.extend(functions.iter().cloned());
+    let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
+    any_of([PropertyType::None, piece.clone(), list(piece)])
 }
 
 fn any_of(types: impl IntoIterator<Item = PropertyType>) -> PropertyType {
@@ -554,6 +585,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("breakable", Bool, Value::Bool(true), Layout);
+    // Whether an element sets a running mark for headers and footers
+    // (SPEC §7.8): `auto` for headings and sections alone.
+    prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
     prop(
         "width",
@@ -656,6 +690,19 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
     prop("template", Any, Value::Auto, Layout);
 
+    // SPEC §7.1: the horizontal span a block is laid out in, the body or
+    // the body with the margin column on one side or both. Blocks and
+    // containers, such as column sets; not inherited.
+    group = GroupId::EXTENT;
+    let mut prop =
+        |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
+    prop(
+        "extend",
+        any_of([PropertyType::None, kw(&["outer", "inner", "both"])]),
+        Value::None,
+        Layout,
+    );
+
     group = GroupId::PLACEMENT;
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
@@ -730,14 +777,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // What a page's header and footer print, and a `blank` page in its
-    // body (D-77-4): text and `page-number()`.
-    let piece = any_of([Str, PropertyType::Call(EcoVec::from([n("page-number")]))]);
-    prop(
-        "content",
-        any_of([PropertyType::None, piece.clone(), list(piece)]),
-        Value::None,
-        Layout,
-    );
+    // body (D-77-4): text, `page-number()`, running marks and the
+    // furniture functions of the components in use (SPEC §7.8), which
+    // [`Properties::new`] adds.
+    prop("content", content_type(&[]), Value::None, Layout);
 
     // Graphics inherit within a drawing and only repaint (SPEC §10.2).
     group = GroupId::GRAPHICS;
