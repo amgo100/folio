@@ -1069,13 +1069,16 @@ impl<'a> Walker<'a> {
     /// fields and layout hints (SPEC §5.4), checked against their
     /// properties, lowest priority first. They rank by form, not by the
     /// order the fields are written in: hints, then scoped hints, then
-    /// `override`, then scoped `override@…`. Where the element does not
+    /// `override`, then scoped `override@…`; of two scopes, a target ranks
+    /// above a variant, as the overlays of SPEC §5.1 do (D-592-1). Where
+    /// the element does not
     /// `apply` to the build, an unknown token leaves its declaration out
     /// without a word, as in a rule of another variant (SPEC §5.4).
     fn inline(&self, element: &Element, applies: bool) -> Vec<Decl> {
-        // One list per form, in rank order: [hint, scoped hint, override,
-        // scoped override, the fields of `styled`].
-        let mut ranked: [Vec<Decl>; 5] = Default::default();
+        // One list per form, in rank order: [hint, hint@variant,
+        // hint@target, override, override@variant, override@target, the
+        // fields of `styled`].
+        let mut ranked: [Vec<Decl>; 7] = Default::default();
         let styled = is_styled(&element.name);
         let written = std::cell::OnceCell::new();
         for (key, value) in element.fields.iter() {
@@ -1090,7 +1093,12 @@ impl<'a> Walker<'a> {
                     continue;
                 }
             }
-            let scoped = usize::from(scope.is_some());
+            // 0 unscoped, 1 for a variant, 2 for a target.
+            let scoped = match scope {
+                None => 0,
+                Some(scope) if Target::from_name(scope).is_some() => 2,
+                Some(_) => 1,
+            };
             // Problems are reported where the field, or the entry of a
             // dictionary literal, was written, else at the element. That
             // is read from the syntax only when there is one to report.
@@ -1112,7 +1120,7 @@ impl<'a> Walker<'a> {
                     for (name, v) in dict.iter() {
                         let at = || at(Some(name));
                         if let Some(decl) = self.inline_decl(key, name, v, element, &at, applies) {
-                            ranked[2 + scoped].push(decl);
+                            ranked[3 + scoped].push(decl);
                         }
                     }
                 }
@@ -1122,7 +1130,7 @@ impl<'a> Walker<'a> {
                 if let Some(decl) =
                     self.inline_decl(key, field, value, element, &|| at(None), applies)
                 {
-                    ranked[4].push(decl);
+                    ranked[6].push(decl);
                 }
             } else if LAYOUT_HINTS.contains(&field)
                 && let Some(decl) =
