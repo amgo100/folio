@@ -257,11 +257,18 @@ fn reports_values_text_cannot_use() {
     assert_eq!(
         messages,
         [
+            // Errors at the declarations since #591, which leave them out.
             (
-                Severity::Warning,
-                "`not-a-feature` is not an OpenType feature setting"
+                Severity::Error,
+                "wrong value for `features`: `not-a-feature` is not an OpenType feature \
+                 setting: write a tag of up to four characters, such as `smcp`, `-liga` or \
+                 `ss01=2`"
             ),
-            (Severity::Warning, "`english` is not a language tag"),
+            (
+                Severity::Error,
+                "wrong value for `lang`: `english` is not a language tag: write a BCP 47 \
+                 tag, such as `en`, `pl` or `en-GB`"
+            ),
             (
                 Severity::Warning,
                 "there are no hyphenation patterns for the language `xx`"
