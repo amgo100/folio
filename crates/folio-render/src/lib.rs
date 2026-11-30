@@ -26,7 +26,7 @@
 //! let square = Shape::filled(Path::rect(Abs::pt(5.0), Abs::pt(5.0)), Color::BLACK);
 //! page.push(
 //!     Point::new(Abs::pt(2.0), Abs::pt(2.0)),
-//!     FragmentItem::Shape { shape: square, source: SourceRef::DETACHED },
+//!     FragmentItem::shape(square, SourceRef::DETACHED),
 //! );
 //! let list = DisplayList::from_fragment(&page);
 //!

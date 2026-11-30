@@ -51,13 +51,14 @@ it (Apache License 2.0, section 4(b)), for example:
     // (third_party/typst/LICENSE). Modified for Folio.
 
 ================================================================================
-Patched crates: hayro-interpret, hayro-jpeg2000, hayro-syntax, kurbo, moxcms,
-usvg, svgtypes, resvg, tiny-skia, tiny-skia-path, ttf-parser
+Patched crates: hayro-interpret, hayro-jpeg2000, hayro-syntax, krilla-svg,
+kurbo, moxcms, usvg, svgtypes, resvg, tiny-skia, tiny-skia-path, ttf-parser
 
 Folio builds modified copies of these crates.io releases in place of the
 releases (SPEC §2.4, D-300-1): their floating-point code calls the `libm`
-crate where it called the platform's maths library. Each copy keeps its
-licence files, carries a `FOLIO.md` that names the release and states what
+crate where it called the platform's maths library, and krilla-svg draws
+SVG text as the paths usvg flattens it to (#745). Each copy keeps the
+licence files its release carries, carries a `FOLIO.md` that names the release and states what
 Folio changed, and marks every changed file with a comment that starts with
 "Folio:"; the whole change is in third_party/patches/. third_party/README.md
 describes them.
@@ -86,6 +87,11 @@ describes them.
   Copyright (c) 2011 Google Inc. and (c) 2020 Yevhenii Reizner.
   BSD-3-Clause: third_party/tiny-skia/LICENSE (and
   third_party/tiny-skia-path/LICENSE)
+
+* krilla-svg 0.8.1: https://github.com/LaurenzV/krilla
+  Copyright (c) Laurenz Stampfl.
+  MIT OR Apache-2.0, as its Cargo.toml states; the release carries no
+  licence files.
 
 * ttf-parser 0.25.1: https://github.com/harfbuzz/ttf-parser
   Copyright (c) 2018 Yevhenii Reizner.

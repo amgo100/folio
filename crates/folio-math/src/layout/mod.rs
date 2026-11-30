@@ -690,6 +690,13 @@ impl Ctx {
                 let row = quantity.lower(&self.number);
                 out.extend(self.layout_fragments(row.nodes(), style, false));
             }
+            // Select sets a number a script placed as the nodes of its body
+            // (`Row::flat_nodes`), so layout meets one only in a formula
+            // that no build selected; it is set as those nodes.
+            Node::Script(script) => {
+                let nodes = script.body.flat_nodes();
+                out.extend(self.layout_fragments(&nodes, style, false));
+            }
             Node::Decoration(decoration) => accent::layout_decoration(self, decoration, style, out),
             Node::Styled(styled) => {
                 let inner = Style {
@@ -834,13 +841,13 @@ impl Ctx {
                     path.line_to(Point::new(Abs::pt(*dx), Abs::pt(*dy)));
                     out.push((
                         Point::new(Abs::pt(x), Abs::pt(y)),
-                        FragmentItem::Shape {
-                            shape: Shape::stroked(
+                        FragmentItem::shape(
+                            Shape::stroked(
                                 path,
                                 Stroke::solid(self.fill.clone(), Abs::pt(*thickness)),
                             ),
-                            source: source(*span),
-                        },
+                            source(*span),
+                        ),
                     ));
                 }
                 FrameItem::Rule {
@@ -849,13 +856,13 @@ impl Ctx {
                     span,
                 } => out.push((
                     Point::new(Abs::pt(x), Abs::pt(y)),
-                    FragmentItem::Shape {
-                        shape: Shape::filled(
+                    FragmentItem::shape(
+                        Shape::filled(
                             Path::rect(Abs::pt(*width), Abs::pt(*height)),
                             self.fill.clone(),
                         ),
-                        source: source(*span),
-                    },
+                        source(*span),
+                    ),
                 )),
             }
         }

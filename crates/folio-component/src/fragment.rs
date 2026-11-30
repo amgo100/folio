@@ -117,7 +117,10 @@ pub enum FragmentItem {
     Group(Fragment),
     /// A run of glyphs, positioned by the start of its baseline.
     Text(GlyphRun),
-    /// A shape, positioned by the origin of its path.
+    /// A shape, positioned by the origin of its path. Outside this crate
+    /// it is built with [`FragmentItem::shape`] and matched with `..`, so
+    /// that a field added later breaks no code (D-587-1).
+    #[non_exhaustive]
     Shape {
         /// The shape.
         shape: Shape,
@@ -133,6 +136,13 @@ pub enum FragmentItem {
     /// An image, scaled to its box, positioned by its top-left corner
     /// (SPEC §7.2, §11.1).
     Image(ImageBox),
+}
+
+impl FragmentItem {
+    /// A shape item: `shape`, from the source node `source`.
+    pub fn shape(shape: Shape, source: SourceRef) -> Self {
+        Self::Shape { shape, source }
+    }
 }
 
 /// The box of an object (SPEC §7.2): content that is not text, laid out by

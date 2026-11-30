@@ -115,11 +115,15 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         // schema leaves it out; until LaTeX input is read into the same
         // tree (#41), `tex` holds a LaTeX equation's source instead.
         // Display equations step the counter `equation`, not one named
-        // after the element (SPEC §4.5).
+        // after the element (SPEC §4.5). `numbers` holds a `script-number`
+        // element for each number a script placed in the formula, in order,
+        // so that styles reach them (SPEC §4.4, D-660-1); Select sets the
+        // formula's numbers as they show.
         element("math", ElementKind::Inline, false)
             .fields([
                 FieldDecl::with_default(name("block"), FieldType::Bool, Value::Bool(false)),
                 optional("tex", FieldType::Str),
+                optional("numbers", FieldType::Content),
             ])
             .counter()
             .ref_key("equation")

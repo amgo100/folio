@@ -226,8 +226,14 @@ impl Content {
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
                 Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
                 Node::Element(element) => {
-                    for (_, value) in element.fields.iter() {
-                        if let Value::Content(body) = value {
+                    // A formula's `numbers` are numbers in its tree, which
+                    // plain text leaves out (D-660-1).
+                    let math =
+                        element.name.namespace.is_none() && element.name.name.as_str() == "math";
+                    for (key, value) in element.fields.iter() {
+                        if let Value::Content(body) = value
+                            && !(math && key == "numbers")
+                        {
                             body.write_plain(out);
                         }
                     }

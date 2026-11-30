@@ -1416,7 +1416,7 @@ fn content_hash(fragment: &Fragment) -> u64 {
                         glyph.range.hash(h);
                     }
                 }
-                FragmentItem::Shape { shape, source: _ } => {
+                FragmentItem::Shape { shape, .. } => {
                     2u8.hash(h);
                     shape.hash(h);
                 }
