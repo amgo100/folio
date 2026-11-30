@@ -195,6 +195,18 @@ impl Vm<'_> {
         block: bool,
         span: Span,
     ) -> EvalResult<Content> {
+        // Only the lines of a display are numbered and referred to
+        // (D-700-1).
+        if !block && let Some(label) = formula.labels().next() {
+            return Err(
+                misplaced(label.span, "a label on an inline formula labels nothing")
+                    .with_hint(
+                        "to number the formula and refer to it, make it a display: `$ a <x> $`",
+                    )
+                    .with_hint("or label an element around it, such as a figure or a paragraph")
+                    .into(),
+            );
+        }
         let content = self.builtin("math", [("block", Value::Bool(block))], span)?;
         let Some(element) = content.as_element() else {
             return Ok(content);

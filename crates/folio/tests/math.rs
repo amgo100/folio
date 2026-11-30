@@ -129,10 +129,20 @@ fn lines_alignment_points_and_labels() {
          num(2), a, s] <eq:suvat> \\ [s, &, rel(=), u, t, vary(+), frac([num(1)], [num(2)]), a, \
          attach([t], sup: [num(2)])] <eq:s> \\ [v, &, rel(=), u, vary(+), a, t]"
     );
-    // A trailing line break makes no empty line; an inline formula may be
-    // labelled too.
+    // A trailing line break makes no empty line; a label of an inline
+    // formula labels nothing (D-700-1).
     assert_eq!(tree("$a \\ b \\ $"), "[a] \\ [b]");
-    assert_eq!(tree("$x <eq:x>$"), "[x] <eq:x>");
+    assert_eq!(
+        errors("$x <eq:x>$ $:tex y \\label{eq:y}$"),
+        [
+            error("a label on an inline formula labels nothing", "<eq:x>"),
+            // At the LaTeX formula, whose nodes have its span (#721).
+            error(
+                "a label on an inline formula labels nothing",
+                " y \\label{eq:y}"
+            ),
+        ]
+    );
     // The closing `$` may stand on a line of its own.
     assert_eq!(
         tree("$\n  v = u + a t <eq:v>\n$"),
