@@ -907,10 +907,10 @@ fn set_numbers(fields: &mut crate::eval::Dict, formula: folio_math::Formula) {
 /// number where shown, as a placeholder's text where one replaces it, and
 /// not at all where it is left out, so that the value reaches no output,
 /// reading or later stage (SPEC §4.4, D-660-1). `fields` are the element's
-/// fields as Select changed them, if it did: a `numbers` field left out
-/// as a whole, by a template that does not place it or by `show-only`,
-/// leaves the numbers shown, as the formula is. Every such number is set
-/// here, so no later stage meets one. `None` for an element that is no formula, or one without
+/// fields as Select changed them, if it did: a `numbers` part left out as
+/// a whole leaves every number out, and one a placeholder replaced puts
+/// its text in each number's place. Every such number is set here, so no
+/// later stage meets one. `None` for an element that is no formula, or one without
 /// such numbers.
 fn script_numbers(
     element: &Element,
@@ -939,33 +939,51 @@ fn script_numbers(
         }
     };
     let written = elements(element.field(NUMBERS));
-    let shown: HashMap<Location, Element> = match fields.and_then(|f| f.get(NUMBERS)) {
-        Some(numbers) => elements(Some(numbers)),
-        None => written.clone(),
-    }
-    .into_iter()
-    .map(|element| (element.location, element))
-    .collect();
+    // The field as Select left it: as written where nothing changed it,
+    // and none where it left the field out as a whole, which leaves every
+    // number out, so that a value is never shown where its part is hidden.
+    let selected = match fields {
+        None => element.field(NUMBERS),
+        Some(fields) => fields.get(NUMBERS),
+    };
+    let shown: HashMap<Location, Element> = elements(selected)
+        .into_iter()
+        .map(|element| (element.location, element))
+        .collect();
+    // A placeholder of the whole part stands for each number.
+    let part_text = match selected {
+        Some(Value::Content(content)) if shown.is_empty() => {
+            let text = content.plain_text();
+            (!text.trim().is_empty()).then_some(text)
+        }
+        _ => None,
+    };
+    let text_node = |text: EcoString| {
+        // The text is the placeholder's, not the number's source, as a
+        // placeholder's text is elsewhere.
+        folio_math::Node::Text(folio_math::Atom {
+            text,
+            class: folio_math::MathClass::Normal,
+            span: Span::detached(),
+        })
+    };
     Some(formula.replace_scripts(|i, script| {
         let flat = || script.body.flat_nodes().to_vec();
         let Some(written) = written.get(i) else {
             return Some(flat());
         };
         Some(match shown.get(&written.location) {
-            None => Vec::new(),
+            None => match &part_text {
+                Some(text) => vec![text_node(text.clone())],
+                None => Vec::new(),
+            },
             // A placeholder left out the number's value.
             Some(shown) if shown.field("value").is_none() => {
                 let text = match shown.field(BODY) {
                     Some(Value::Content(body)) => body.plain_text(),
                     _ => EcoString::new(),
                 };
-                // The text is the placeholder's, not the number's source,
-                // as a placeholder's text is elsewhere.
-                vec![folio_math::Node::Text(folio_math::Atom {
-                    text,
-                    class: folio_math::MathClass::Normal,
-                    span: Span::detached(),
-                })]
+                vec![text_node(text)]
             }
             Some(_) => flat(),
         })

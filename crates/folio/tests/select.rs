@@ -720,6 +720,21 @@ fn a_script_number_in_a_formula_is_selected_as_in_text() {
         ]
     );
 
+    // The part that holds a formula's numbers, hidden as a whole, hides
+    // them all; a placeholder of it stands for each.
+    let part = world(
+        "math > numbers { display: none; }\n",
+        "@variant markscheme { math > numbers { display: placeholder(\"P\"); } }\n",
+        "$s = #(12.5) t$\n",
+    );
+    assert_eq!(formulas(&part, "exam"), ["[s, rel(=), t]"]);
+    assert_eq!(
+        formulas(&part, "markscheme"),
+        ["[s, rel(=), text(\"P\"), t]"]
+    );
+    let found = folio::check_leaks(&part, Target::Pdf, Some(&name("exam")), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+
     // Where nothing hides it, the number is set as it was written in the
     // formula: no stage after Select meets the script's node.
     let plain = world("", "", "#let v = 12.5\n$s = #v t$\n");
