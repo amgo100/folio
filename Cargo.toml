@@ -86,7 +86,9 @@ krilla-svg = "0.8.1"
 # the versions krilla uses. `roxmltree` finds text in SVG drawings.
 usvg = "0.47.0"
 roxmltree = "0.21.1"
-resvg = { version = "0.47.0", default-features = false }
+# `raster-images` draws the rasters SVG figures embed in page images, with
+# the decoders folio-render uses for plain images (#766).
+resvg = { version = "0.47.0", default-features = false, features = ["raster-images"] }
 hayro-syntax = "0.7.2"
 hayro-svg = { version = "0.7.0", default-features = false }
 imagesize = "0.14.0"

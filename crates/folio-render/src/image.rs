@@ -479,6 +479,41 @@ mod tests {
         }
     }
 
+    /// A JPEG an SVG drawing embeds is drawn in page images (#766), turned
+    /// by its Exif orientation as the PDF writer and the preview show it
+    /// (D-708-1): at its natural size the drawing is 120 × 160 and its
+    /// pixels are those of the JPEG decoded turned.
+    #[test]
+    fn a_jpeg_in_svg_is_drawn_turned() {
+        let jpeg = include_bytes!("../../../tests/corpus/figures/assets/photo-turned.jpg");
+        let mut href = String::from("data:image/jpeg;base64,");
+        base64(jpeg, &mut href);
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="160"><image xlink:href="{href}"/></svg>"#
+        );
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let Some(Decoded::Vector(tree)) = decode(&image, None) else {
+            panic!("an SVG drawing");
+        };
+        let mut drawn = tiny_skia::Pixmap::new(120, 160).unwrap();
+        resvg::render(&tree, tiny_skia::Transform::default(), &mut drawn.as_mut());
+        let jpeg = Image::new(Arc::from(jpeg.as_slice()), ImageFormat::Jpeg);
+        let Some(Decoded::Pixels(turned)) = decode(&jpeg, None) else {
+            panic!("a JPEG");
+        };
+        for (x, y) in [(0, 0), (119, 0), (0, 159), (81, 37), (60, 80), (119, 159)] {
+            let (a, b) = (drawn.pixel(x, y).unwrap(), turned.pixel(x, y).unwrap());
+            let close = |p: u8, q: u8| p.abs_diff(q) <= 2;
+            assert!(
+                a.alpha() == 255
+                    && close(a.red(), b.red())
+                    && close(a.green(), b.green())
+                    && close(a.blue(), b.blue()),
+                "({x}, {y}): drawn {a:?}, the JPEG turned {b:?}"
+            );
+        }
+    }
+
     /// A GIF whose screen is 65535 × 65535 is not decoded, rather than
     /// sizing an allocation of 17 GB.
     #[test]

@@ -34,6 +34,10 @@ A photograph a phone stored on its side is shown upright, as its Exif orientatio
 
 #figure[#image("assets/photo-turned.jpg", alt: "The same photograph turned a quarter turn clockwise", width: 3cm)][A photograph turned]
 
+A photograph can be framed in an SVG drawing that embeds it; it is shown upright there too:
+
+#figure[#image("assets/framed.svg", alt: "The same photograph upright, in a brown frame", width: 3cm)][A photograph in a frame]
+
 Small pictures can stand in a line of text, such as a marker #image("assets/marker.webp", alt: "a red disc", width: 8pt) or a spring #image("assets/spring.gif", alt: "a zigzag spring", width: 24pt) between words.
 
 To compare the spectrum with the trace:
