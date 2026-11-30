@@ -725,6 +725,7 @@ mod tests {
             last: false,
             index: 1,
             column: 0,
+            ..Position::default()
         };
         heading
             .subject
