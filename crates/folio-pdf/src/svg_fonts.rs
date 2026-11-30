@@ -5,10 +5,10 @@
 //! project pins (bundled, in its font directory, or locked in `folio.lock`),
 //! never the machine's other fonts, so that output does not depend on the
 //! machine (SPEC §2.4). A drawing's text is set in the families it names
-//! where the project has them, by any name Folio knows their faces by, else
-//! in the document's font: every generic
-//! family (`serif`, `sans-serif`, …) and a drawing that names no family
-//! resolve to the first family of the document's `font`. A character no
+//! where the project has them, by any name Folio knows their faces by,
+//! else in the document's font: every generic family (`serif`,
+//! `sans-serif`, …) and a drawing that names no family resolve to the
+//! first family of the document's `font`. A character no
 //! such face has falls back to the first face, in the order given, that
 //! has it. The text is drawn as outlines, as the figure's alt text carries
 //! its meaning.

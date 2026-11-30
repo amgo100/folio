@@ -513,14 +513,13 @@ fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts
     // A face ranks by the first family of the document's `font` that is
     // any of its names, so that fallback tries them in that order. A
     // stable sort keeps the order of the faces of each family.
-    pinned.sort_by_key(|(_, font)| {
-        families
+    let wanted: Vec<String> = families.iter().map(|family| fold(family)).collect();
+    pinned.sort_by_cached_key(|(_, font)| {
+        let names: Vec<String> = font.info().families.iter().map(|name| fold(name)).collect();
+        wanted
             .iter()
-            .position(|family| {
-                let family = fold(family);
-                font.info().families.iter().any(|name| fold(name) == family)
-            })
-            .unwrap_or(families.len())
+            .position(|family| names.contains(family))
+            .unwrap_or(wanted.len())
     });
     // The family as the first face that answers to it spells it, so that
     // spellings that differ in case give equal fonts; the font database
@@ -589,18 +588,25 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
         };
         let named_in_svg = svg_image_families(db, SvgImage::new(db, image.loaded.image.clone()));
         // Each colour family named, once, as the document or the drawing
-        // first writes it.
-        let mut warned: Vec<String> = Vec::new();
+        // first writes it: a name of a face already warned of is not
+        // warned of again.
+        let mut warned: Vec<&str> = Vec::new();
         let named = families
             .iter()
             .map(EcoString::as_str)
             .chain(named_in_svg.iter().map(String::as_str));
         for family in named {
             let folded = fold(family);
-            if warned.contains(&folded) || colour.binary_search(&folded.as_str()).is_err() {
+            if warned.contains(&folded.as_str()) || colour.binary_search(&folded.as_str()).is_err()
+            {
                 continue;
             }
-            warned.push(folded);
+            warned.extend(
+                pinned
+                    .iter()
+                    .filter(|(names, _)| names.contains(&folded))
+                    .flat_map(|(names, _)| names.iter().map(String::as_str)),
+            );
             let message =
                 eco_format!("the text of this SVG image is not set in `{family}`, a colour font");
             diag::report(
