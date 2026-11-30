@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 19:19:55.137161186 +0000
++++ b/Cargo.toml	2026-11-30 19:25:07.971013018 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 19:19:55.133773115 +0000
-@@ -0,0 +1,50 @@
++++ b/FOLIO.md	2026-11-30 19:25:07.969534346 +0000
+@@ -0,0 +1,51 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -43,7 +43,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  limits on COLR glyphs, as fonts are files Folio does not trust (Folio's
 +  SPEC §14.3, #531). A glyph may spend 1 MiB (`GLYPH_BUDGET`: the bytes
 +  of the outlines it builds and of the path data it writes, and 64 for each
-+  element), and the COLR glyphs of one drawing may add 200,000 nodes
++  element and, since #730, each transform), and the COLR glyphs of one drawing may add 200,000 nodes
 +  (`MAX_COLR_NODES`), after which no more are painted; a glyph past either
 +  is drawn with its plain outline. An SVG image nested in a drawing
 +  draws its COLR glyphs with their outlines (`Options::folio_no_colr`), so
@@ -52,7 +52,8 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
 +  figures' rasters, and SVG glyphs were parsed with options that load the
 +  files they name. Such glyphs are drawn with their outlines.
-+- `src/text/flatten.rs`, `src/parser/converter.rs`: COLR glyphs are
++- `src/text/flatten.rs`, `src/text/colr.rs`, `src/text/mod.rs`,
++  `src/parser/converter.rs`: COLR glyphs are
 +  painted with the colour of their text's fill as the foreground colour
 +  (black for a gradient or pattern fill, or none), not always black, and
 +  painted again for another colour only when they use the foreground: a
@@ -69,7 +70,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-11-30 19:19:55.134588666 +0000
++++ b/src/parser/converter.rs	2026-11-30 19:25:07.969932982 +0000
 @@ -52,13 +52,25 @@
      #[cfg(feature = "text")]
      cache_outline: HashMap<(ID, GlyphId), Option<tiny_skia_path::Path>>,
@@ -157,7 +158,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
  
              clip_paths: HashMap::new(),
              masks: HashMap::new(),
-@@ -205,7 +257,57 @@
+@@ -205,7 +257,59 @@
      }
  
      font_lookup!(fontdb_outline, cache_outline, outline, tiny_skia_path::Path);
@@ -195,7 +196,9 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 +            self.colr_painted = self.colr_painted.saturating_add(spent);
 +            // A glyph that is not drawn in colour is not drawn in any.
 +            let saw = saw && tree.is_some();
-+            self.cache_colr.insert((font, glyph), (tree.clone(), saw));
++            // The sentinel's drawing is kept only when it serves every colour.
++            let kept = if saw { None } else { tree.clone() };
++            self.cache_colr.insert((font, glyph), (kept, saw));
 +            if !saw {
 +                return tree;
 +            }
@@ -216,7 +219,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
      font_lookup!(fontdb_svg, cache_svg, svg, Node);
      font_lookup!(fontdb_raster, cache_raster, raster, BitmapImage);
  
-@@ -395,6 +497,11 @@
+@@ -395,6 +499,11 @@
          #[cfg(feature = "text")]
          opt.fontdb.clone(),
      );
@@ -230,7 +233,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
          if let Some(tag) = node.tag_name() {
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-11-30 19:19:55.134708158 +0000
++++ b/src/parser/marker.rs	2026-11-30 19:25:07.969991487 +0000
 @@ -419,7 +419,8 @@
      }
  
@@ -243,7 +246,7 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
  
 diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
 --- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mod.rs	2026-11-30 19:19:55.135259503 +0000
++++ b/src/parser/mod.rs	2026-11-30 19:25:07.970084344 +0000
 @@ -136,6 +136,9 @@
                      (opt.font_resolver.select_fallback)(c, used_fonts, db)
                  }),
@@ -256,7 +259,7 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
  
 diff -ruN a/src/parser/options.rs b/src/parser/options.rs
 --- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/options.rs	2026-11-30 19:19:55.135366975 +0000
++++ b/src/parser/options.rs	2026-11-30 19:25:07.970134245 +0000
 @@ -98,6 +98,11 @@
      /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
      /// certain attributes.
@@ -279,7 +282,7 @@ diff -ruN a/src/parser/options.rs b/src/parser/options.rs
  }
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-11-30 19:19:55.135443878 +0000
++++ b/src/parser/units.rs	2026-11-30 19:25:07.970160399 +0000
 @@ -54,7 +54,9 @@
                      | AId::Y1
                      | AId::Y2 => convert_percent(length, view_box.height()),
@@ -318,7 +321,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-11-30 19:19:55.136495143 +0000
++++ b/src/text/colr.rs	2026-11-30 19:25:07.970656828 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -476,7 +479,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  }
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-11-30 19:19:55.136435141 +0000
++++ b/src/text/flatten.rs	2026-11-30 19:25:07.970623655 +0000
 @@ -45,6 +45,46 @@
      }
  }
@@ -638,7 +641,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
              Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
 diff -ruN a/src/text/mod.rs b/src/text/mod.rs
 --- a/src/text/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/mod.rs	2026-11-30 19:19:55.136348398 +0000
++++ b/src/text/mod.rs	2026-11-30 19:25:07.970593744 +0000
 @@ -11,7 +11,8 @@
  
  pub(crate) mod flatten;

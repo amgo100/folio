@@ -290,7 +290,9 @@ impl Cache {
             self.colr_painted = self.colr_painted.saturating_add(spent);
             // A glyph that is not drawn in colour is not drawn in any.
             let saw = saw && tree.is_some();
-            self.cache_colr.insert((font, glyph), (tree.clone(), saw));
+            // The sentinel's drawing is kept only when it serves every colour.
+            let kept = if saw { None } else { tree.clone() };
+            self.cache_colr.insert((font, glyph), (kept, saw));
             if !saw {
                 return tree;
             }
