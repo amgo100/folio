@@ -113,7 +113,7 @@ Most diagnostics have no code yet. These have one:
 | --- | --- | --- |
 | `path` | string | The file, relative to the project directory, with `/` between directories. |
 | `bytes` | `{ "start", "end" }` | The byte range in the file, UTF-8, end exclusive, counted from the file's first byte, so an edit of a fix applies to the file as it is on disk. A byte order mark at the start of a text file (a source, or a data file such as CSV or JSON), which Folio leaves out of the file's text, counts (3 bytes). |
-| `start`, `end` | `{ "line", "column" }` | Where the range starts and ends. Lines and columns count from 1; columns count Unicode scalar values, not bytes or UTF-16 code units, and the byte order mark that Folio leaves out of a text file (a source, or a data file such as CSV or JSON) is not counted in the first line, as an editor shows it. A second mark after it, which a source's text keeps, counts as a character of the first line. The byte range is exact for any other measure. |
+| `start`, `end` | `{ "line", "column" }` | Where the range starts and ends. Lines and columns count from 1; columns count Unicode scalar values, not bytes or UTF-16 code units, and the byte order mark that Folio leaves out of a text file (a source, or a data file such as CSV or JSON) is not counted in the first line, as an editor shows it. A mark that a source's text keeps (a second one after it, or the only one of a source a program gave Folio as text) counts as a character of the first line. The byte range is exact for any other measure. |
 
 ### A build
 

@@ -764,9 +764,10 @@ const BOM: &[u8] = b"\xEF\xBB\xBF";
 ///
 /// A data file's text starts after its byte order mark, which is the
 /// file's `Files::text_start` (#623), so the ranges of a reader's errors
-/// count from there. A source's text starts after the mark the loader left
-/// out, but keeps a second mark, which a reader leaves out too: then its
-/// ranges start past that one (#673).
+/// count from there. A source's text may keep a mark: a second one after
+/// the mark the loader left out, or its only one when the world was given
+/// the text. A reader leaves that mark out too, so its ranges start past
+/// it, and the column of its message counts it (#673).
 #[derive(Debug, Copy, Clone)]
 struct DataFile {
     id: Option<FileId>,
