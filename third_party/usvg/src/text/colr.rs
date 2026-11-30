@@ -185,7 +185,9 @@ impl<'a> GlyphPainter<'a> {
     }
 
     fn paint_sweep_gradient(&mut self, _: ttf_parser::colr::SweepGradient<'a>) {
-        println!("Warning: sweep gradients are not supported.");
+        // Folio: a log message, not a line on standard output, which Folio's
+        // command line writes its JSON diagnostics to.
+        log::warn!("sweep gradients are not supported");
     }
 }
 
@@ -285,7 +287,8 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
             CompositeMode::Color => "color",
             CompositeMode::Luminosity => "luminosity",
             _ => {
-                println!("Warning: unsupported blend mode: {:?}", mode);
+                // Folio: a log message, not a line on standard output.
+                log::warn!("unsupported blend mode: {:?}", mode);
                 "normal"
             }
         };

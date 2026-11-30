@@ -378,46 +378,39 @@ fn svg_text_without_a_fallback_is_reported() {
     );
 }
 
-/// A colour font is left out of SVG text, with a warning at each SVG image
-/// whose text names it (#293).
+/// A colour font sets SVG text as other fonts do, without a warning: its
+/// glyphs are drawn in colour, turned by `libm`'s trigonometry (#531).
 #[test]
-fn colour_fonts_are_left_out_of_svg_text() {
-    // Fira Math with a `COLR` entry in its table directory, in the place
-    // of its `FFTM` table, so that the directory stays in order.
-    let mut font = include_bytes!("../../folio-math/tests/fonts/FiraMath-Regular.otf").to_vec();
-    let at = font.windows(4).position(|w| w == b"FFTM").unwrap();
-    font[at..at + 4].copy_from_slice(b"COLR");
+fn colour_fonts_set_svg_text() {
+    let font = include_bytes!("../../../tests/corpus/figures/fonts/FolioColour.ttf").to_vec();
     let svg = |family: &str| -> Vec<u8> {
         format!(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="{family}">Hi</text></svg>"#
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="{family}">COLR</text></svg>"#
         )
         .into_bytes()
     };
-    let warnings = |family: &str| {
+    let compiled = |family: &str| {
         let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
         world.set_fonts([folio::FontFile::new(
-            folio::FontOrigin::Project("fonts/FiraMath.otf".into()),
+            folio::FontOrigin::Project("fonts/FolioColour.ttf".into()),
             font.clone(),
         )]);
         world.set_file("t.svg", svg(family)).unwrap();
         let (pdf, diagnostics) = compile(&world);
-        assert!(!pdf.is_empty());
-        diagnostics
+        let warnings: Vec<String> = diagnostics
             .into_iter()
-            .filter(|d| d.message.contains("colour font"))
+            .filter(|d| d.message.contains("SVG") || d.message.contains("colour"))
             .map(|d| d.message.to_string())
-            .collect::<Vec<_>>()
+            .collect();
+        (pdf, warnings)
     };
-    assert_eq!(
-        warnings("Fira Math"),
-        ["the text of this SVG image is not set in `Fira Math`, a colour font"]
-    );
-    // The warning names the family as the drawing writes it (#626).
-    assert_eq!(
-        warnings("fira math, FIRA MATH"),
-        ["the text of this SVG image is not set in `fira math`, a colour font"]
-    );
-    assert!(warnings("Source Sans 3").is_empty());
+    let (colour, warnings) = compiled("Folio Colour");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    // Set in the colour font, the text is not the one set in the
+    // document's font.
+    let (fallback, warnings) = compiled("Source Sans 3");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_ne!(colour, fallback);
 }
 
 /// Changing an image's bytes at the same size changes its page's hash, so

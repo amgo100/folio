@@ -58,7 +58,7 @@ mod svg_fonts;
 mod tags;
 
 pub use extract::{Extracted, extract_text};
-pub use svg_fonts::{SvgFonts, is_colour, svg_families};
+pub use svg_fonts::{SvgFonts, svg_families};
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};

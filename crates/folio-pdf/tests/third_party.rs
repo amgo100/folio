@@ -1,7 +1,8 @@
 //! The patched upstream crates in `third_party/` (SPEC §2.4, D-300-1).
 //!
 //! SVG figures reach PDF through `usvg`, `svgtypes`, `kurbo`,
-//! `tiny-skia-path`, `resvg` and `tiny-skia`, and PDF figures converted to
+//! `tiny-skia-path`, `resvg` and `tiny-skia`, their text in colour fonts
+//! through `ttf-parser` (#531), and PDF figures converted to
 //! SVG through `hayro-interpret` and `hayro-syntax` (with `moxcms` for
 //! colour and `hayro-jpeg2000` for JPEG 2000 images), whose floating-point
 //! code called std's transcendental functions (`sin`, `atan2`, `powf`, …).

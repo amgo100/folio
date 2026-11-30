@@ -56,13 +56,11 @@ impl SvgFonts {
     /// The fonts of a project: `faces` are the faces it pins, each with a
     /// name that identifies it (such as its PostScript name and where its
     /// file is), in the order fallback tries them, and `family` is the first
-    /// family of the document's `font`. Colour fonts are left out (see
-    /// [`is_colour`]).
+    /// family of the document's `font`. Faces that draw in colour (`COLR`,
+    /// `CBDT`, `sbix` or `SVG ` tables) set text as the others do, their
+    /// glyphs drawn in their colours.
     pub fn new(faces: impl IntoIterator<Item = (EcoString, Font)>, family: Option<&str>) -> Self {
-        let (names, faces) = faces
-            .into_iter()
-            .filter(|(_, font)| !is_colour(font))
-            .unzip();
+        let (names, faces) = faces.into_iter().unzip();
         Self {
             faces,
             family: family.map(EcoString::from),
@@ -551,43 +549,6 @@ fn ignorable(c: char) -> bool {
     )
 }
 
-/// Whether a face can draw glyphs in colour: it has a `COLR`, `CBDT`,
-/// `sbix` or `SVG ` table. Such faces are left out of SVG text: drawing a COLR v1 glyph
-/// turns it with the platform's trigonometry (`ttf-parser`), so its
-/// outlines could differ between platforms (SPEC §2.4).
-pub fn is_colour(font: &Font) -> bool {
-    has_colour_table(font.data(), font.index()).unwrap_or(false)
-}
-
-/// Whether the face at `index` of a font file has a colour table, read
-/// from the file's table directory; `None` when the file is not readable
-/// as one.
-fn has_colour_table(data: &[u8], index: u32) -> Option<bool> {
-    let u32_at = |at: usize| -> Option<u32> {
-        Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
-    };
-    let u16_at = |at: usize| -> Option<u16> {
-        Some(u16::from_be_bytes(data.get(at..at + 2)?.try_into().ok()?))
-    };
-    // A collection lists the offset of each face's directory.
-    let start = if data.get(0..4)? == b"ttcf" {
-        if index >= u32_at(8)? {
-            return None;
-        }
-        usize::try_from(u32_at(12 + 4 * usize::try_from(index).ok()?)?).ok()?
-    } else {
-        0
-    };
-    let tables = usize::from(u16_at(start + 4)?);
-    Some((0..tables).any(|i| {
-        let at = start + 12 + 16 * i;
-        matches!(
-            data.get(at..at + 4),
-            Some(b"COLR" | b"CBDT" | b"sbix" | b"SVG ")
-        )
-    }))
-}
-
 impl Debug for SvgFonts {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_struct("SvgFonts")
@@ -621,19 +582,6 @@ mod tests {
 
     use super::*;
 
-    /// A font file's table directory naming `tags`, with no tables behind
-    /// them.
-    fn directory(tags: &[&[u8; 4]]) -> Vec<u8> {
-        let mut out = vec![0, 1, 0, 0];
-        out.extend(u16::try_from(tags.len()).unwrap().to_be_bytes());
-        out.extend([0; 6]);
-        for tag in tags {
-            out.extend(*tag);
-            out.extend([0; 12]);
-        }
-        out
-    }
-
     /// The faces of the glyphs of a group's text, nested drawings included.
     fn collect_fonts(group: &usvg::Group, out: &mut Vec<fontdb::ID>) {
         for node in group.children() {
@@ -651,33 +599,12 @@ mod tests {
     }
 
     #[test]
-    fn colour_tables_are_found() {
-        assert_eq!(
-            has_colour_table(&directory(&[b"cmap", b"glyf"]), 0),
-            Some(false)
-        );
-        assert_eq!(
-            has_colour_table(&directory(&[b"cmap", b"COLR"]), 0),
-            Some(true)
-        );
-        assert_eq!(has_colour_table(&directory(&[b"SVG "]), 0), Some(true));
-        assert_eq!(has_colour_table(b"no", 0), None);
-        // A collection names each face's directory.
-        let face = directory(&[b"sbix"]);
-        let mut collection = b"ttcf\0\x01\0\0\0\0\0\x01\0\0\0\x10".to_vec();
-        collection.extend(face);
-        assert_eq!(has_colour_table(&collection, 0), Some(true));
-        assert_eq!(has_colour_table(&collection, 1), None);
-    }
-
-    #[test]
     fn bundled_faces_set_svg_text() {
         let faces: Vec<(EcoString, Font)> = bundled()
             .iter()
             .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
             .map(|font| (font.info().postscript_name.clone(), font))
             .collect();
-        assert!(faces.iter().all(|(_, font)| !is_colour(font)));
         let fonts = SvgFonts::new(faces.clone(), Some("Source Serif 4"));
         assert!(!fonts.is_empty());
         assert_eq!(fonts.db().len(), faces.len());

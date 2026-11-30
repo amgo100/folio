@@ -1,0 +1,70 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
++++ b/Cargo.toml	2026-11-30 16:04:50.270266088 +0000
+@@ -68,6 +68,11 @@
+ name = "tables"
+ path = "tests/tables/main.rs"
+ 
++# Folio: libm, not optional, for the float functions whose std versions call
++# the platform's maths library (Folio's SPEC §2.4; see FOLIO.md).
++[dependencies.libm]
++version = "0.2.16"
++
+ [dependencies.core_maths]
+ version = "0.1.0"
+ optional = true
+diff -ruN a/FOLIO.md b/FOLIO.md
+--- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
++++ b/FOLIO.md	2026-11-30 16:04:50.272167021 +0000
+@@ -0,0 +1,24 @@
++# ttf-parser 0.25.1, patched for Folio
++
++This is the crates.io release of `ttf-parser` 0.25.1
++(https://crates.io/crates/ttf-parser/0.25.1), unpacked as published, with
++Folio's patch applied. Folio uses it through `[patch.crates-io]` in its root
++`Cargo.toml`. Its licence is unchanged: Apache-2.0 OR MIT (LICENSE-APACHE, LICENSE-MIT).
++
++`usvg` sets the text of SVG figures with it, and draws colour glyphs
++through it. Folio's changes make its floating-point code call the `libm`
++crate where it called std's transcendental functions, whose results come
++from the platform's maths library, so that SVG text set in colour fonts
++gives the same PDF bytes on every platform (Folio's SPEC §2.4, decision
++D-300-1, #531). Each changed place carries a comment that starts with
++`Folio:`.
++
++- `src/lib.rs`: `Transform::new_rotate` and `Transform::new_skew`, which
++  turn and skew the layers of COLR v1 glyphs, with `libm::cosf`,
++  `libm::sinf` and `libm::tanf`.
++- `Cargo.toml`: depends on `libm`.
++
++The whole change is `third_party/patches/ttf-parser.patch` in Folio's
++repository; `scripts/patch-third-party.sh` rebuilds this directory from the
++release and the patch, and `third_party/README.md` says how to move to a new
++release.
+diff -ruN a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/lib.rs	2026-11-30 16:04:50.270603633 +0000
+@@ -443,8 +443,9 @@
+     /// Creates a new rotation transform.
+     #[inline]
+     pub fn new_rotate(angle: f32) -> Self {
+-        let cc = (angle * core::f32::consts::PI).cos();
+-        let ss = (angle * core::f32::consts::PI).sin();
++        // Folio: `libm`, not the platform's maths library (SPEC §2.4).
++        let cc = libm::cosf(angle * core::f32::consts::PI);
++        let ss = libm::sinf(angle * core::f32::consts::PI);
+ 
+         Transform::new(cc, ss, -ss, cc, 0.0, 0.0)
+     }
+@@ -452,8 +453,9 @@
+     /// Creates a new skew transform.
+     #[inline]
+     pub fn new_skew(skew_x: f32, skew_y: f32) -> Self {
+-        let x = (skew_x * core::f32::consts::PI).tan();
+-        let y = (skew_y * core::f32::consts::PI).tan();
++        // Folio: `libm`, not the platform's maths library (SPEC §2.4).
++        let x = libm::tanf(skew_x * core::f32::consts::PI);
++        let y = libm::tanf(skew_y * core::f32::consts::PI);
+ 
+         Transform::new(1.0, y, -x, 1.0, 0.0, 0.0)
+     }

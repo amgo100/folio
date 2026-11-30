@@ -16,6 +16,10 @@ carries a comment that starts with `Folio:`.
   arrowheads other rotations on aarch64 than on x86-64 (#300).
 - `src/parser/units.rs`: the diagonal for percentages and the named font
   sizes multiply out instead of calling `powi`.
+- `src/text/colr.rs`: the two warnings of COLR glyph drawing (sweep
+  gradients and blend modes it does not draw) go to the `log` crate, as
+  usvg's other warnings do, instead of standard output, where Folio's
+  command line writes its JSON diagnostics (#531).
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/usvg.patch` in Folio's repository;
