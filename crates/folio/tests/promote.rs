@@ -197,6 +197,16 @@ fn refusals() {
             "ambiguous",
             &|e| *e == PromoteError::Ambiguous(vec![2, 29]),
         ),
+        (
+            "#for x in (1, 2) [\n#figure(override: (space-before: 3pt))[#x]\n]\n",
+            "in a loop",
+            &|e| *e == PromoteError::Repeated,
+        ),
+        (
+            "#let ball(x) = {\nfigure(override: (space-before: 3pt))[#x]\n}\n#ball[A]\n",
+            "in a function",
+            &|e| *e == PromoteError::Repeated,
+        ),
     ];
     for (main, what, expected) in cases {
         let mut world = World::builder().build(manifest, None).unwrap();
@@ -204,7 +214,7 @@ fn refusals() {
         world.set_source("styles/main.fsty", "").unwrap();
         world.set_source("styles/overrides.fsty", "").unwrap();
         let line = match *what {
-            "variable" | "rule in styled" => 2,
+            "variable" | "rule in styled" | "in a loop" | "in a function" => 2,
             _ => 1,
         };
         let error = promote(&world, "main.fol", line, None, &PromoteTo::Id).unwrap_err();
@@ -268,4 +278,97 @@ fn id_rules_forbidden_by_strict_mode() {
         sheet: None,
     };
     assert!(promote(&world, "main.fol", 1, None, &to).is_ok());
+}
+
+const SHEETS: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                      styles = [\"styles/main.fsty\"]\n\n[formatting]\n\
+                      overrides-sheet = \"styles/overrides.fsty\"\n";
+
+fn sheets_world(main: &str, sheet: &str, overrides: &str) -> World {
+    let mut world = World::builder().build(SHEETS, None).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("styles/main.fsty", sheet).unwrap();
+    world
+        .set_source("styles/overrides.fsty", overrides)
+        .unwrap();
+    world
+}
+
+/// A move whose rule a stylesheet rejects is refused with the error it
+/// would give, not as a rule that wins over it (D-71-4).
+#[test]
+fn a_move_that_gives_an_error_is_refused_with_it() {
+    let main = "#figure(override: (font-size: 120%))[A ball.] <fig:a>\n\nText.\n";
+    let mut world = sheets_world(main, "", "");
+    let promotion = promote(&world, "main.fol", 1, None, &PromoteTo::Id).unwrap();
+    let error = apply(&mut world, &promotion).unwrap_err();
+    let PromoteError::NewErrors(builds, errors) = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!(builds, &["pdf"]);
+    assert!(errors[0].contains("font-size"), "{errors:?}");
+    assert!(
+        error.to_string().contains("would give pdf an error"),
+        "{error}"
+    );
+    assert_eq!(world.source("main.fol").unwrap().text(), main);
+    assert_eq!(world.source("styles/overrides.fsty").unwrap().text(), "");
+}
+
+/// A class that other elements have already is refused as such: its rule
+/// would style them too.
+#[test]
+fn a_class_other_elements_have_is_refused_as_such() {
+    let main = "#figure(override: (space-before: 40pt))[A ball.]\n\n\
+                #figure(class: \"roomy\")[A box.]\n\nText.\n";
+    let mut world = sheets_world(main, "", "");
+    let to = PromoteTo::Class {
+        name: "roomy".into(),
+        sheet: None,
+    };
+    let promotion = promote(&world, "main.fol", 1, None, &to).unwrap();
+    let error = apply(&mut world, &promotion).unwrap_err();
+    assert_eq!(
+        error,
+        PromoteError::ClassInUse("roomy".into(), vec!["pdf".into()])
+    );
+    assert!(
+        error.to_string().contains("choose another class name"),
+        "{error}"
+    );
+    assert_eq!(world.source("main.fol").unwrap().text(), main);
+}
+
+/// A generated label is not one that a stylesheet rule still names, which
+/// would start to style the element.
+#[test]
+fn a_fresh_label_avoids_labels_stylesheets_name() {
+    let main = "#figure(override: (space-before: 3pt))[A ball.]\n\nText.\n";
+    let overrides = "#{figure:1} {\n  space-after: 40pt;\n}\n";
+    let mut world = sheets_world(main, "", overrides);
+    let promotion = promote(&world, "main.fol", 1, None, &PromoteTo::Id).unwrap();
+    assert_eq!(promotion.label.as_deref(), Some("figure:2"));
+    apply(&mut world, &promotion).unwrap();
+}
+
+/// Rules appended to a sheet with CRLF line endings have them too, and so
+/// do those appended to an empty sheet of a project whose content has them.
+#[test]
+fn appended_rules_keep_the_line_endings() {
+    let main = "#figure(override: (space-before: 3pt))[A ball.] <fig:a>\r\n\r\nText.\r\n";
+    for overrides in ["", "#{fig:b} {\r\n  space-after: 1pt;\r\n}\r\n"] {
+        let mut world = sheets_world(main, "", overrides);
+        let promotion = promote(&world, "main.fol", 1, None, &PromoteTo::Id).unwrap();
+        let written = apply(&mut world, &promotion).unwrap();
+        let (_, sheet) = written
+            .iter()
+            .find(|(path, _)| path == "styles/overrides.fsty")
+            .unwrap();
+        assert!(sheet.contains("\r\n"), "{sheet:?}");
+        assert_eq!(
+            sheet.matches('\n').count(),
+            sheet.matches("\r\n").count(),
+            "{sheet:?}"
+        );
+    }
 }
