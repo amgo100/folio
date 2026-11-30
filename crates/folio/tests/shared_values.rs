@@ -192,6 +192,22 @@ fn query_writes_a_value_too_large_as_a_placeholder() {
         "{:?}",
         queried.diagnostics
     );
+    // Many elements sharing one value share the budget of the build too.
+    let mut text = String::from("#let a = (1,)\n");
+    for _ in 0..16 {
+        text.push_str("#let a = (a, a)\n");
+    }
+    text.push_str("#for i in range(40) [#figure(override: (padding: a))[]]\n");
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", &text).unwrap();
+    let queried = folio::query::run(&world, &build, &query).unwrap();
+    let matches = queried.matches.unwrap();
+    assert_eq!(matches.len(), 40);
+    let written = matches
+        .iter()
+        .filter(|m| m.fields["override"] != serde_json::json!("<value too large to write>"))
+        .count();
+    assert!(written > 0 && written < 40, "{written}");
     // A value within the budget is written in full.
     let mut world = World::new(MANIFEST).unwrap();
     world

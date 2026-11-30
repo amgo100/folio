@@ -418,8 +418,8 @@ fn diagnostic(
 pub fn holds_style_values(element: &Element, key: &str) -> bool {
     let field = key.split_once('@').map_or(key, |(field, _)| field);
     field == "override"
-        || folio_component::LAYOUT_HINTS.contains(&field)
-        || (crate::style::is_styled(&element.name) && field != BODY)
+        || LAYOUT_HINTS.contains(&field)
+        || (crate::style::is_styled(&element.name) && crate::style::is_style_field(field))
 }
 
 /// Finds whether values hold content or a formula, at any depth, looking
@@ -576,7 +576,9 @@ impl Cx<'_> {
                     let children = self.in_content(content);
                     parts.push(Part::new(name, children).with_empty(content.is_empty()));
                 }
-                _ if !(self.reads)(key) => {}
+                // Style values are no part of an instance a lint judges,
+                // and are bounded by no type (D-735-1).
+                _ if !(self.reads)(key) || holds_style_values(element, key) => {}
                 _ => {
                     if let Some(plain) = plain(value) {
                         fields.push((name, plain));

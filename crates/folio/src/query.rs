@@ -491,6 +491,7 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
                 shown,
                 out: Vec::new(),
                 too_large: Default::default(),
+                budget: std::cell::Cell::new(MAX_JSON_ITEMS),
             };
             let root = Child::Element(&full.root);
             let view = walk.view(&[root], 0);
@@ -603,13 +604,16 @@ struct Walk<'a> {
     /// The elements one of whose fields was too large to write, with the
     /// field (D-735-1).
     too_large: std::cell::RefCell<Vec<(folio_syntax::Span, EcoString)>>,
+    /// The JSON items the fields may still write ([`MAX_JSON_ITEMS`]).
+    budget: std::cell::Cell<u64>,
 }
 
-/// The most items a field's value may write as JSON: lists, dictionaries
-/// and the values in them, each counted every time it is written. A value
-/// shares its parts, so `a = (a, a)` forty times would write 2^40 items;
-/// past this, the field is written as [`TOO_LARGE`] (D-735-1).
-const MAX_JSON_ITEMS: u64 = 100_000;
+/// The most items the fields of a build's matches may write as JSON:
+/// lists, dictionaries and the values in them, each counted every time it
+/// is written. A value shares its parts, so `a = (a, a)` forty times would
+/// write 2^40 items, and many elements can share one value; a field that
+/// would pass what is left of this is written as [`TOO_LARGE`] (D-735-1).
+const MAX_JSON_ITEMS: u64 = 1_000_000;
 
 /// What a field too large to write is written as.
 const TOO_LARGE: &str = "<value too large to write>";
@@ -726,7 +730,9 @@ impl Walk<'_> {
                 !matches!(key.as_str(), "body" | "class") && **value != eval::Value::None
             })
             .map(|(key, value)| {
-                if fits(value, &mut MAX_JSON_ITEMS.clone()) {
+                let mut left = self.budget.get();
+                if fits(value, &mut left) {
+                    self.budget.set(left);
                     (key.to_string(), self.json(value))
                 } else {
                     self.too_large
