@@ -18,6 +18,12 @@ carries a comment that starts with `Folio:`.
 - `src/filter/component_transfer.rs`: the `gamma` function with
   `libm::powf`.
 - `src/filter/iir_blur.rs`: the blur's post-scale with `libm::pow`.
+- `src/image.rs`: the decoding of the rasters a drawing embeds (the
+  `raster-images` feature, which Folio's page images use since #766)
+  follows Folio's own decoders for plain images (`folio-render`): every
+  format within the same pixel limit, GIF within the same memory limit
+  rather than gif's default of 50 MB, and a GIF's first frame placed at its
+  offset on a canvas the size of its screen rather than stretched over it.
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/resvg.patch` in Folio's repository;
