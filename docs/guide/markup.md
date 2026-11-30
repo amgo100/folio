@@ -127,6 +127,19 @@ A label is letters, digits, `-`, `_` and `:`, such as `fig:ramp` or
 `#ref(<sec:angular>, form: "page")` prints the page the element starts on,
 such as *page 2*.
 
+## Links
+
+An address written in the text, starting with `http://` or `https://`,
+is a link: `https://phet.colorado.edu` prints the address, and in the PDF
+a click on it opens the page. To show other words, give the address to
+`#link`: `#link("https://phet.colorado.edu")[the PhET simulations]` prints
+*the PhET simulations*, which open the address. The PDF tags each link for
+screen readers, which read its text.
+
+The text of a link is set plain, in the link's style: emphasis or strong
+text inside it is not kept yet, and Folio warns where it is left out.
+Style a link as a whole in a stylesheet: `link { color: $accent; }`.
+
 ## Footnotes
 
 `#footnote[...]` straight after a word sets a numbered note at the foot of

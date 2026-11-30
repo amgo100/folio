@@ -910,6 +910,49 @@ fn addresses_are_links() {
     }
 }
 
+/// `#link(address)[text]` shows its own text, which opens the address and
+/// describes the link; formatting inside the text is set plain, with a
+/// warning at it (SPEC §7.9, §11.1).
+#[test]
+fn a_link_has_its_own_text() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nWatch #link(\"https://www.youtube.com/watch?v=Xq1\")[a video of \
+             the experiment] first.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"), "PDF/UA-1");
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+    assert!(text.contains("/URI(https://www.youtube.com/watch?v=Xq1)"));
+    assert!(text.contains("/Contents(a video of the experiment)"));
+    // The page shows the text, not the address.
+    let pages = folio_pdf::extract_text(&pdf).unwrap().pages.concat();
+    assert!(pages.contains("a video of the experiment"), "{pages}");
+    assert!(!pages.contains("youtube"), "{pages}");
+
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nSee #link(\"https://example.org\")[the *notes*].\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert!(
+        diagnostics[0]
+            .message
+            .contains("`strong` in it has no effect yet"),
+        "{diagnostics:#?}"
+    );
+    assert!(String::from_utf8_lossy(&pdf).contains("/Contents(the notes)"));
+}
+
 /// A document with footnotes on small pages: a multi-line note in the
 /// middle of a paragraph, one long enough to continue on the next page,
 /// and notes numbered from 1 on each page (SPEC §7.8).

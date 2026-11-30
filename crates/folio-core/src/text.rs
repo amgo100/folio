@@ -2073,10 +2073,36 @@ impl Collector<'_> {
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }
+        // A link shows its body, or else its address, as one run of text of
+        // its own, which the PDF writer finds as the link's (SPEC §11.1).
         if is_builtin(&element.name, "link")
             && let Some(eval::Value::Str(dest)) = element.field("dest")
         {
-            out.push(dest, style, element.span);
+            match element.field(BODY) {
+                Some(eval::Value::Content(body)) if !body.is_empty() => {
+                    if let Some(Node::Element(inner)) =
+                        body.nodes().iter().find(|n| matches!(n, Node::Element(_)))
+                    {
+                        let message = eco_format!(
+                            "the text of a link is set plain, so `{}` in it has no effect yet",
+                            inner.name
+                        );
+                        diag::report(
+                            self.db,
+                            Diagnostic::warning(inner.span, message)
+                                .with_hint("style the whole link in a stylesheet: `link { .. }`"),
+                        );
+                    }
+                    out.push_part(
+                        &body.plain_text(),
+                        style,
+                        element.span,
+                        TextSource::WHOLE,
+                        false,
+                    );
+                }
+                _ => out.push(dest, style, element.span),
+            }
             return;
         }
         if let Some(eval::Value::Content(body)) = element.field(BODY) {
