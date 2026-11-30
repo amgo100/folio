@@ -116,7 +116,6 @@ pub use crate::text::TextObject;
 
 pub use crate::fonts::MATH_FONT;
 
-pub(crate) use self::flow::Fx;
 pub(crate) use crate::style::builtin;
 
 use crate::db::{Build, Db, Project};

@@ -6,7 +6,7 @@ use std::hash::BuildHasherDefault;
 use std::sync::LazyLock;
 
 use super::props::{PropId, Properties, Property};
-use crate::layout::Fx;
+use crate::hash::Fx;
 
 /// The id of a built-in property, as [`Properties::builtin`] finds it, from
 /// a table made once. Every registry registers the built-in properties
