@@ -183,6 +183,12 @@ pub(crate) enum Constant {
     FractionRuleThickness,
     FractionDenominatorGapMin,
     FractionDenomDisplayStyleGapMin,
+    StackTopShiftUp,
+    StackTopDisplayStyleShiftUp,
+    StackBottomShiftDown,
+    StackBottomDisplayStyleShiftDown,
+    StackGapMin,
+    StackDisplayStyleGapMin,
     OverbarVerticalGap,
     OverbarRuleThickness,
     OverbarExtraAscender,
@@ -233,6 +239,12 @@ impl Constant {
             Self::FractionRuleThickness => M::FractionRuleThickness,
             Self::FractionDenominatorGapMin => M::FractionDenominatorGapMin,
             Self::FractionDenomDisplayStyleGapMin => M::FractionDenomDisplayStyleGapMin,
+            Self::StackTopShiftUp => M::StackTopShiftUp,
+            Self::StackTopDisplayStyleShiftUp => M::StackTopDisplayStyleShiftUp,
+            Self::StackBottomShiftDown => M::StackBottomShiftDown,
+            Self::StackBottomDisplayStyleShiftDown => M::StackBottomDisplayStyleShiftDown,
+            Self::StackGapMin => M::StackGapMin,
+            Self::StackDisplayStyleGapMin => M::StackDisplayStyleGapMin,
             Self::OverbarVerticalGap => M::OverbarVerticalGap,
             Self::OverbarRuleThickness => M::OverbarRuleThickness,
             Self::OverbarExtraAscender => M::OverbarExtraAscender,
@@ -287,6 +299,14 @@ impl Constant {
             Self::FractionDenominatorDisplayStyleShiftDown => 0.69,
             Self::FractionNumeratorGapMin | Self::FractionDenominatorGapMin => 0.04,
             Self::FractionNumDisplayStyleGapMin | Self::FractionDenomDisplayStyleGapMin => 0.12,
+            // TeX's num3, num1, denom2 and denom1, and three and seven
+            // rule thicknesses.
+            Self::StackTopShiftUp => 0.44,
+            Self::StackTopDisplayStyleShiftUp => 0.68,
+            Self::StackBottomShiftDown => 0.34,
+            Self::StackBottomDisplayStyleShiftDown => 0.69,
+            Self::StackGapMin => 0.12,
+            Self::StackDisplayStyleGapMin => 0.28,
             Self::FractionRuleThickness
             | Self::OverbarRuleThickness
             | Self::UnderbarRuleThickness

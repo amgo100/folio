@@ -230,6 +230,60 @@ fn marks_that_do_not_add_up_are_a_warning() {
     assert_eq!(total, Some(Value::Int(12)));
 }
 
+/// #606: the lint reads what the variant shows, so a part the exam hides
+/// does not count toward the exam's sum, while the mark scheme's does.
+#[test]
+fn marks_sum_counts_only_the_parts_a_variant_shows() {
+    let text = "#question(marks: 4)[\n  #part(marks: 2)[A.]\n  #part(marks: 2, class: \"scheme-only\")[B.]\n]\n";
+    let styles = "part.scheme-only { display: none; }\n\
+                  @variant markscheme { part.scheme-only { display: block; } }\n";
+    let world = world(MANIFEST, styles, text);
+    let sums = |variant: &str| -> Vec<String> {
+        diagnostics(&world, variant)
+            .into_iter()
+            .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
+            .map(|d| d.message.to_string())
+            .collect()
+    };
+    assert_eq!(
+        sums("exam"),
+        ["the question has 4 marks, but its parts have 2 marks (field `marks`)"]
+    );
+    assert_eq!(sums("markscheme"), Vec::<String>::new());
+
+    // A mark scheme that condenses its questions to their answers and
+    // parts, as the guide's does, keeps the parts, and their marks add up.
+    let text =
+        "#question(marks: 4)[\n  #part(marks: 2)[A. #answer[Two.]]\n  #part(marks: 2)[B.]\n]\n";
+    let styles = "@variant markscheme { question { show-only: answer part; } }\n";
+    let condensed = self::world(MANIFEST, styles, text);
+    let found: Vec<_> = diagnostics(&condensed, "markscheme")
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+
+    // What the variant leaves out under a condensed question is left out:
+    // the exam-only part does not count in the mark scheme.
+    let text = "#question(marks: 4)[\n  #part(marks: 2)[A. #answer[Two.]]\n  #part(marks: 2)[B.]\n  \
+                #in-variant(\"exam\")[#part(marks: 1)[C.]]\n]\n";
+    let condensed = self::world(MANIFEST, styles, text);
+    let found: Vec<_> = diagnostics(&condensed, "markscheme")
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
+        .collect();
+    assert!(found.is_empty(), "{found:?}");
+    let found: Vec<String> = diagnostics(&condensed, "exam")
+        .into_iter()
+        .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(
+        found,
+        ["the question has 4 marks, but its parts have 5 marks (field `marks`)"]
+    );
+}
+
 #[test]
 fn half_marks_add_up() {
     let text = "Total: #exam.total-marks().\n\n\

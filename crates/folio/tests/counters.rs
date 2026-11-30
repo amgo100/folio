@@ -231,3 +231,46 @@ fn a_restart_within_an_element_inside_a_scope_outlasts_the_scope() {
         .collect();
     assert_eq!(notes, ["1.1", "1.1", "2.1", "2.1"]);
 }
+
+/// #606: a numbering group that shares `footnote` while `page` restarts
+/// it: per-page numbering wins, with a warning at the reset that names
+/// the shared counter.
+#[test]
+fn a_shared_footnote_counter_restarted_per_page_is_warned_about() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"footnote\"]\n";
+    let with = |style: &str| {
+        let mut world = World::new(manifest).unwrap();
+        world.set_source("main.fsty", style).unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "One#footnote[A note.] and two#footnote[Another.].\n",
+            )
+            .unwrap();
+        world
+    };
+    let warnings = |world: &World| -> Vec<folio::Diagnostic> {
+        folio::compile(world, Target::Pdf, Some(&name("exam")))
+            .unwrap()
+            .diagnostics
+            .iter()
+            .filter(|d| d.message.contains("numbered per page"))
+            .cloned()
+            .collect()
+    };
+    let world = with("page { counter-reset: footnote; }\n");
+    let found = warnings(&world);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        found[0].message,
+        "footnotes are numbered per page, so numbering group `paper` does not share them: \
+         each variant numbers them by its own pages"
+    );
+    assert_eq!(found[0].related.len(), 1, "{found:?}");
+    assert_eq!(warnings(&with("")), []);
+}

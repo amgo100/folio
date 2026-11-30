@@ -722,7 +722,9 @@ fn document_span(db: &dyn Db, build: Build<'_>, root: Span) -> DiagSpan {
 /// for each label the build shows, at the element it names (an equation's
 /// line goes to its equation), and a link for each reference, over the
 /// text Resolve gave it, to its label's destination. A reference that does
-/// not resolve goes nowhere.
+/// not resolve goes nowhere, and so does one to an element whose content
+/// the variant replaces, whose label has no destination, as its name
+/// reaches no output (SPEC §6.4, D-606-1).
 ///
 /// Every page is labelled with its plain number, for which the writer
 /// writes no labels.
@@ -730,6 +732,7 @@ fn navigation(resolution: &Resolution) -> Navigation {
     let mut destinations: Vec<Destination> = resolution
         .labels
         .iter()
+        .filter(|labelled| !labelled.replaced)
         .map(|labelled| Destination {
             name: labelled.label.clone(),
             location: labelled.target.location,
@@ -740,7 +743,14 @@ fn navigation(resolution: &Resolution) -> Navigation {
         .iter()
         .map(|reference| Link {
             source: reference.location.source,
-            destination: reference.target.map(|_| reference.label.clone()),
+            destination: reference
+                .target
+                .filter(|_| {
+                    resolution
+                        .label(&reference.label)
+                        .is_some_and(|labelled| !labelled.replaced)
+                })
+                .map(|_| reference.label.clone()),
             text: reference.text.clone(),
         })
         .collect();
@@ -765,7 +775,7 @@ fn entry_links(
     let mut named: std::collections::HashMap<Location, EcoString> = resolution
         .labels
         .iter()
-        .filter(|l| l.target.line.is_none())
+        .filter(|l| l.target.line.is_none() && !l.replaced)
         .map(|l| (l.target.location, l.label.clone()))
         .collect();
     for query in &resolution.queries {
