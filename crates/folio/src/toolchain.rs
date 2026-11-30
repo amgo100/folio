@@ -52,6 +52,14 @@ pub const CHANNEL_URL: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases")
 /// the official channel until the first release adds one (SPEC §16.1).
 pub const RELEASE_KEYS: &[[u8; 32]] = &[];
 
+/// Whether this Folio can install a release from the official channel:
+/// false while it trusts no release key ([`RELEASE_KEYS`]), as while
+/// releases are paused, when front ends suggest `--compiler current`
+/// rather than an install that would always be refused.
+pub fn can_install() -> bool {
+    !RELEASE_KEYS.is_empty()
+}
+
 /// The oldest compiler version that received security fixes when this
 /// version was released. A newer `channel.toml` that [`install`] has stored
 /// may raise it ([`security_fixes_from`]).
@@ -738,7 +746,8 @@ impl Display for InstallError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoKeys => f.write_str(
-                "this Folio trusts no release key, so it cannot verify a release to install",
+                "releases are paused: no version of Folio has been released, and this Folio \
+                 trusts no release key, so it cannot verify a release to install",
             ),
             Self::InvalidKey => f.write_str("a release key is not an Ed25519 public key"),
             Self::Download { url, message } => write!(f, "cannot download {url}: {message}"),

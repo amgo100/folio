@@ -236,9 +236,9 @@ Downloads a compiler version from the Folio release channel, checks its signatur
 | `--root <DIR>` | The project whose pin to install when no version is given |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 
-When a project pins a version other than the running one, `folio build`, `check`, `fmt` and `watch` hand the command to that version if it is installed. If it is not, they stop with an error that suggests `folio toolchain install`, or `--compiler current` to build with the running version.
+When a project pins a version other than the running one, `folio build`, `check`, `fmt` and `watch` hand the command to that version if it is installed. If it is not, they stop with an error that suggests `--compiler current` to build with the running version.
 
-At present `folio toolchain install` refuses every version: "this Folio trusts no release key, so it cannot verify a release to install". No version of Folio has been released yet, so there is nothing to install.
+Releases are paused: no version of Folio has been released, so there is nothing to install, and `folio toolchain install` refuses every version ("releases are paused: no version of Folio has been released, and this Folio trusts no release key, so it cannot verify a release to install"). Once releases resume, the error of a pin that is not installed also suggests `folio toolchain install`.
 
 ## `folio lsp`
 

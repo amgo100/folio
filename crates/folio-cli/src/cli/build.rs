@@ -361,40 +361,7 @@ pub(super) fn select(
     declared: &[BuildKey],
     args: &ProjectArgs,
 ) -> Result<Vec<BuildKey>, Diagnostic> {
-    let names = || -> String {
-        let names: Vec<_> = manifest
-            .variants
-            .iter()
-            .map(|v| format!("`{}`", v.name.v))
-            .collect();
-        names.join(", ")
-    };
-    for variant in &args.variants {
-        if !manifest
-            .variants
-            .iter()
-            .any(|v| v.name.v.as_str() == variant)
-        {
-            let error = error(format!("the manifest declares no variant `{variant}`"));
-            return Err(if manifest.variants.is_empty() {
-                error.with_hint("a project without variants is built once, for PDF")
-            } else {
-                error.with_hint(format!("it declares {}", names()))
-            });
-        }
-    }
-    let versions = &manifest.project.versions;
-    for version in &args.versions {
-        if !versions.iter().any(|v| v.v.as_str() == version) {
-            let error = error(format!("the manifest declares no version `{version}`"));
-            let names: Vec<_> = versions.iter().map(|v| format!("`{}`", v.v)).collect();
-            return Err(if versions.is_empty() {
-                error.with_hint("declare versions in `[project]`, as `versions = [\"A\", \"B\"]`")
-            } else {
-                error.with_hint(format!("it declares {}", names.join(", ")))
-            });
-        }
-    }
+    declares(manifest, &args.variants, &args.versions)?;
     let builds: Vec<_> = declared
         .iter()
         .filter(|build| {
@@ -419,6 +386,51 @@ pub(super) fn select(
         });
     }
     Ok(builds)
+}
+
+/// Checks that the manifest declares the variants and versions named on
+/// the command line; a name it does not declare is an error that lists
+/// those it does (SPEC §12.1).
+pub(super) fn declares(
+    manifest: &Manifest,
+    variants: &[String],
+    versions: &[String],
+) -> Result<(), Diagnostic> {
+    let names = || -> String {
+        let names: Vec<_> = manifest
+            .variants
+            .iter()
+            .map(|v| format!("`{}`", v.name.v))
+            .collect();
+        names.join(", ")
+    };
+    for variant in variants {
+        if !manifest
+            .variants
+            .iter()
+            .any(|v| v.name.v.as_str() == variant)
+        {
+            let error = error(format!("the manifest declares no variant `{variant}`"));
+            return Err(if manifest.variants.is_empty() {
+                error.with_hint("a project without variants is built once, for PDF")
+            } else {
+                error.with_hint(format!("it declares {}", names()))
+            });
+        }
+    }
+    let declared = &manifest.project.versions;
+    for version in versions {
+        if !declared.iter().any(|v| v.v.as_str() == version) {
+            let error = error(format!("the manifest declares no version `{version}`"));
+            let names: Vec<_> = declared.iter().map(|v| format!("`{}`", v.v)).collect();
+            return Err(if declared.is_empty() {
+                error.with_hint("declare versions in `[project]`, as `versions = [\"A\", \"B\"]`")
+            } else {
+                error.with_hint(format!("it declares {}", names.join(", ")))
+            });
+        }
+    }
+    Ok(())
 }
 
 /// A build as the messages of `folio build` name it: `exam (pdf)`, or

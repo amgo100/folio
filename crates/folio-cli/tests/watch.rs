@@ -242,3 +242,26 @@ fn shows_the_leaks_of_the_previewed_variant_in_strict_mode() {
         "{lines:#?}"
     );
 }
+
+#[test]
+fn an_undeclared_variant_or_version_is_an_error() {
+    // As for `folio build`: nothing is previewed or written (#601).
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/exam");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    for (flag, message) in [
+        ("--variant", "the manifest declares no variant `nope`"),
+        ("--versions", "the manifest declares no version `nope`"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_folio"))
+            .args(["watch", "--color", "never", flag, "nope", "--root"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(output.stdout.is_empty(), "nothing is served");
+        assert!(!dir.path().join("out").exists(), "nothing is written");
+    }
+}

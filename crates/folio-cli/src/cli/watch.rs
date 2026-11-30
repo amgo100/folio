@@ -24,7 +24,7 @@ use folio::{Date, Diagnostic, FileRead, Manifest, World};
 use folio_preview::{Event, Options, Outputs, Preview};
 use semver::Version;
 
-use super::build::{Written, build_name_text, error, print, write};
+use super::build::{Written, build_name_text, declares, error, print, write};
 use super::{Color, FAILURE, parse_date, project, toolchain};
 
 /// The arguments of `folio watch`.
@@ -86,6 +86,19 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     let Ok(pin) = check_pin(&root, current, color) else {
         return ExitCode::from(FAILURE);
     };
+    // A variant or version the manifest does not declare is an error, as
+    // for `folio build`. A manifest with errors is the preview's to report.
+    if let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST))
+        && let Ok(manifest) = Manifest::parse(&text, World::MANIFEST)
+        && let Err(error) = declares(
+            &manifest,
+            args.variant.as_slice(),
+            args.version.as_slice(),
+        )
+    {
+        print(&TextFiles::new(), &[error], color);
+        return ExitCode::from(FAILURE);
+    }
     // Whether writing has stopped; held while a revision's outputs are
     // checked and written, since quiet revisions write on threads that may
     // overlap.
@@ -194,11 +207,20 @@ fn pin_changed(root: &Path, started: Option<&Version>, color: bool) -> bool {
             folio::VERSION
         ),
     )
-    .with_hint(format!(
-        "restart `folio watch` to run Folio {} (`folio toolchain install {}` installs it), \
-         or with `--compiler current` to keep this version",
-        pin.v, pin.v
-    ));
+    .with_hint(match folio::toolchain::can_install() {
+        true => format!(
+            "restart `folio watch` to run Folio {} (`folio toolchain install {}` installs it), \
+             or with `--compiler current` to keep this version",
+            pin.v, pin.v
+        ),
+        // Releases are paused (D-75-6): there is nothing to install.
+        false => format!(
+            "restart `folio watch` with `--compiler current` to keep this version; Folio {} \
+             cannot be installed, as releases are paused and no version of Folio has been \
+             released",
+            pin.v
+        ),
+    });
     let mut files = TextFiles::new();
     files.insert(World::MANIFEST, project::MANIFEST, text);
     print(&files, &[error], color);
