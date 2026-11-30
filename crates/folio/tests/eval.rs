@@ -1382,7 +1382,10 @@ fn an_edit_to_a_question_bank_reevaluates_only_what_depends_on_it() {
 fn today_comes_from_the_manifest_or_the_host() {
     assert_eq!(messages("#today"), ["error: no date is set for `today`"]);
     let manifest = format!("{MANIFEST}today = 2026-11-24\n");
-    let mut logged = Logged::new(&manifest, &[("main.fol", "#today.display() #today.year")]);
+    let mut logged = Logged::new(
+        &manifest,
+        &[("main.fol", "#today.display(\"iso\") #today.year")],
+    );
     assert_eq!(logged.text(None), "2026-11-24 2026");
     logged.world.set_today(Some(Date {
         year: 2027,
@@ -1390,6 +1393,78 @@ fn today_comes_from_the_manifest_or_the_host() {
         day: 5,
     }));
     assert_eq!(logged.text(None), "2027-01-05 2027");
+}
+
+/// A date shown in markup, and `display()` without a form, write its long
+/// form in the document's language; `display` takes the named forms and
+/// patterns (SPEC §4.4, D-594-1).
+#[test]
+fn dates_are_shown_in_the_document_language() {
+    let main = "Today is #today. #today.display() \
+        | #today.display(\"numeric\") | #today.display(\"iso\") \
+        | #today.display(\"[month-alone] [year]\") | #today.display(\"[[[dd]]\")";
+    let english = format!("{MANIFEST}today = 2026-11-24\n");
+    assert_eq!(
+        Logged::new(&english, &[("main.fol", main)]).text(None),
+        "Today is 24 November 2026. 24 November 2026 | 24/11/2026 | 2026-11-24 \
+         | November 2026 | [24]"
+    );
+    let polish = format!("{MANIFEST}lang = \"pl\"\ntoday = 2026-11-24\n");
+    assert_eq!(
+        Logged::new(&polish, &[("main.fol", main)]).text(None),
+        "Today is 24 listopada 2026. 24 listopada 2026 | 24.11.2026 | 2026-11-24 \
+         | listopad 2026 | [24]"
+    );
+    // A cell of a grid's rows shows a date as markup does.
+    assert_eq!(
+        Logged::new(&polish, &[("main.fol", "#grid(rows: ((today,),))")]).text(None),
+        "24 listopada 2026"
+    );
+    // A no-break space keeps the day with its month.
+    let shown = Logged::new(&polish, &[("main.fol", "#today")]).content(None);
+    assert_eq!(shown.plain_text(), "24\u{a0}listopada 2026");
+}
+
+#[test]
+fn date_forms_and_patterns_are_checked() {
+    let manifest = format!("{MANIFEST}today = 2026-11-24\n");
+    let messages = |main: &str| {
+        Logged::new(&manifest, &[("main.fol", main)])
+            .errors()
+            .lines()
+            .map(str::trim_start)
+            .filter(|l| l.starts_with("error") || l.starts_with("= hint"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        messages("#today.display(\"short\")"),
+        [
+            "error: `short` is not a form of a date",
+            "= hint: write one of `\"long\"`, `\"numeric\"`, `\"iso\"`, or a pattern such as \
+             `\"[day] [month] [year]\"`"
+        ]
+    );
+    assert_eq!(
+        messages("#today.display(\"[weekday]\")")[0],
+        "error: `[weekday]` is not a field of a date"
+    );
+    assert_eq!(
+        messages("#today.display(\"Due: []\")")[0],
+        "error: `[]` is not a field of a date"
+    );
+    assert_eq!(
+        messages(&format!("#today.display(\"[{}]\")", "x".repeat(40)))[0],
+        format!("error: `[{}…]` is not a field of a date", "x".repeat(32))
+    );
+    assert_eq!(
+        messages("#today.display(\"[day\")")[0],
+        "error: a `[` in the pattern is not closed"
+    );
+    assert_eq!(
+        messages("#today.display(3)")[0],
+        "error: expected a string, found an int"
+    );
 }
 
 // ---- Limits ----
