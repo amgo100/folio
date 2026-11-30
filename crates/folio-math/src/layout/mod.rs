@@ -690,6 +690,13 @@ impl Ctx {
                 let row = quantity.lower(&self.number);
                 out.extend(self.layout_fragments(row.nodes(), style, false));
             }
+            // Select sets a number a script placed as the nodes of its body
+            // (`Row::flat_nodes`), so layout meets one only in a formula
+            // that no build selected; it is set as those nodes.
+            Node::Script(script) => {
+                let nodes = script.body.flat_nodes();
+                out.extend(self.layout_fragments(&nodes, style, false));
+            }
             Node::Decoration(decoration) => accent::layout_decoration(self, decoration, style, out),
             Node::Styled(styled) => {
                 let inner = Style {
