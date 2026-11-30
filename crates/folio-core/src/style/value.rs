@@ -245,7 +245,21 @@ pub(super) fn check(
             "expected {ty}, found {text:?}, which is not one of its keywords"
         ))
     } else {
-        Err(eco_format!("expected {ty}, found {}", describe(&computed)))
+        let found = describe(&computed);
+        // The slips of a first stylesheet, each with what to write (#600):
+        // a colour by its name, and a length without its unit.
+        let color = Value::Color(folio_component::Color::BLACK);
+        let length = Value::Length(Abs::pt(1.0));
+        let hint = match &computed {
+            Value::Keyword(_) if ty.accepts(&color) => {
+                "; write a colour as `#hex`, such as `#1f5fa8`, or `rgb(..)`"
+            }
+            Value::Int(_) | Value::Number(_) if ty.accepts(&length) => {
+                "; add a unit, such as `12pt`, `1em` or `5mm`"
+            }
+            _ => "",
+        };
+        Err(eco_format!("expected {ty}, found {found}{hint}"))
     }
 }
 
