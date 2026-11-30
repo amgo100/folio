@@ -484,7 +484,18 @@ impl<'s> Parser<'s> {
         loop {
             self.label = None;
             let nodes = self.row_items(Ctx::new(Level::Line))?.into_nodes();
-            let label = self.label.take().map(|(name, _)| Label {
+            let taken = self.label.take();
+            // A label on a line of nothing else names nothing.
+            if nodes.is_empty()
+                && let Some((_, range)) = &taken
+            {
+                return Err(TexError::new(
+                    range.clone(),
+                    "a label names the line it ends, and this line holds nothing else",
+                )
+                .with_hint("write `\\label{..}` after the content of the line it names"));
+            }
+            let label = taken.map(|(name, _)| Label {
                 name,
                 span: self.span,
             });
@@ -1300,6 +1311,101 @@ impl<'s> Parser<'s> {
                 items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
             }
             Cmd::Dots => items.push(Node::dots(span)),
+            Cmd::Middle => {
+                if let Some(c) = self.delimiter(range)? {
+                    items.push(Node::Middle(crate::Atom {
+                        text: c.into(),
+                        class: MathClass::Fence,
+                        span,
+                    }));
+                }
+            }
+            Cmd::Substack => {
+                let (tok, open) = self.next();
+                if tok != Tok::Open {
+                    return Err(
+                        TexError::new(range, "`\\substack` takes its lines in braces")
+                            .with_hint("as in `\\sum_{\\substack{i < n \\\\ i \\neq j}}`"),
+                    );
+                }
+                self.enter(&open)?;
+                let mut rows = Vec::new();
+                loop {
+                    let cell = self.row_items(Ctx::new(Level::Cell))?.into_nodes();
+                    let (tok, at) = self.next();
+                    match tok {
+                        Tok::Cmd("\\") => {
+                            self.line_break_args();
+                            rows.push(vec![Row::new(cell)]);
+                        }
+                        Tok::Close => {
+                            if !cell.is_empty() || rows.is_empty() {
+                                rows.push(vec![Row::new(cell)]);
+                            }
+                            break;
+                        }
+                        Tok::Eof => return Err(TexError::new(open, "unclosed brace")),
+                        tok => return Err(self.stray(tok, at)),
+                    }
+                }
+                self.leave();
+                items.push(Node::Matrix(Arc::new(Matrix {
+                    rows,
+                    open: None,
+                    close: None,
+                    align: Vec::new(),
+                    span,
+                })));
+            }
+            Cmd::MathOp => {
+                let body = self.arg(range.clone(), "operator")?;
+                match plain_text(&body) {
+                    Some(name) if name.chars().count() > 1 => {
+                        items.push(Node::Operator(Operator {
+                            name,
+                            limits: true,
+                            span,
+                        }));
+                    }
+                    _ => {
+                        return Err(TexError::new(
+                            range,
+                            "`\\mathop` takes an operator's name of letters here",
+                        )
+                        .with_hint("a large operator is its symbol: `\\sum`, `\\bigcup`"));
+                    }
+                }
+            }
+            Cmd::Class(class) => {
+                let body = self.arg(range.clone(), "symbol")?;
+                match body.nodes() {
+                    [node @ (Node::Symbol(atom) | Node::Ident(atom) | Node::Number(atom))]
+                        if atom.text.chars().count() == 1 =>
+                    {
+                        let symbol = Node::Symbol(crate::Atom {
+                            text: atom.text.clone(),
+                            class,
+                            span,
+                        });
+                        // A letter stays italic, as TeX keeps it.
+                        items.push(match node {
+                            Node::Ident(_) => Node::Styled(Arc::new(Styled {
+                                variant: MathVariant::Italic,
+                                body: Row::new([symbol]),
+                                span,
+                            })),
+                            _ => symbol,
+                        });
+                    }
+                    _ => {
+                        return Err(TexError::new(
+                            range,
+                            eco_format!("`\\{name}` takes one symbol here"),
+                        )
+                        .with_hint("the math tree gives a class to a symbol, not to a group"));
+                    }
+                }
+            }
             Cmd::Boxed => {
                 let body = self.arg(range, "body")?;
                 items.push(Node::Boxed(Arc::new(Boxed { body, span })));
@@ -1549,6 +1655,14 @@ enum Cmd {
     /// `{n \choose k}`: a binomial of what stands before it in its group
     /// and what follows.
     Choose,
+    /// `\middle|`: a delimiter that grows with `\left` and `\right`.
+    Middle,
+    /// `\substack{a \\ b}`: lines stacked, as limits of several lines.
+    Substack,
+    /// `\mathop{name}`: an operator of letters, with limits.
+    MathOp,
+    /// `\mathrel{x}` and its kin: one symbol in another class.
+    Class(MathClass),
     /// `\dots`, centred or low by its neighbours.
     Dots,
     /// `\boxed{..}`.
@@ -1707,15 +1821,15 @@ fn command(name: &str) -> Option<Cmd> {
             "equation numbers come from the `equation` counter and the `numbering` property; \
              a display cannot set its own",
         )),
-        "mathop" | "mathrel" | "mathbin" | "mathord" | "mathopen" | "mathclose" | "mathpunct" => {
-            Cmd::Unsupported(Some(
-                "the math tree keeps the class of each symbol; write the symbol itself, or `\\operatorname{..}` for an operator",
-            ))
-        }
-        "middle" => Cmd::Unsupported(Some(
-            "a delimiter between `\\left` and `\\right` does not grow; write it alone, as `\\mid`",
-        )),
-        "substack" => Cmd::Unsupported(Some("write the limits on one line, separated by commas")),
+        "mathop" => Cmd::MathOp,
+        "mathrel" => Cmd::Class(MathClass::Relation),
+        "mathbin" => Cmd::Class(MathClass::Binary),
+        "mathord" => Cmd::Class(MathClass::Normal),
+        "mathopen" => Cmd::Class(MathClass::Opening),
+        "mathclose" => Cmd::Class(MathClass::Closing),
+        "mathpunct" => Cmd::Class(MathClass::Punctuation),
+        "middle" => Cmd::Middle,
+        "substack" => Cmd::Substack,
         "color" | "textcolor" => Cmd::Unsupported(Some(
             "colours come from stylesheets; style the formula, or a span around it, by a class",
         )),
@@ -1739,6 +1853,19 @@ fn command(name: &str) -> Option<Cmd> {
         )),
         _ => return None,
     })
+}
+
+/// The letters of a row of letters or text, as an operator's name.
+fn plain_text(row: &Row) -> Option<EcoString> {
+    let mut out = EcoString::new();
+    for node in row.nodes() {
+        match node {
+            Node::Ident(atom) | Node::Text(atom) => out.push_str(&atom.text),
+            Node::Styled(styled) => out.push_str(&plain_text(&styled.body)?),
+            _ => return None,
+        }
+    }
+    (!out.is_empty() && out.chars().all(char::is_alphabetic)).then_some(out)
 }
 
 /// The symbol a control sequence stands for.
@@ -2284,7 +2411,6 @@ mod tests {
         assert!(hint("x \\nonumber").contains("`\\label{..}`"));
         assert!(hint("x \\tag{1}").contains("`equation` counter"));
         assert!(hint("\\textcolor{red}{x}").contains("stylesheets"));
-        assert!(hint("a \\mathrel{x} b").contains("`\\operatorname{..}`"));
     }
 
     #[test]
@@ -2311,6 +2437,36 @@ mod tests {
             "[phantom([a]), hphantom([b]), vphantom([c]), vphantom([open(()])]"
         );
         assert_eq!(repr("\\smash[b]{y} + \\smash{x}"), "[y, vary(+), x]");
+    }
+
+    #[test]
+    fn middles_substacks_and_classes() {
+        assert_eq!(
+            repr("\\left\\{ x \\middle| x > 0 \\right\\}"),
+            "[delim('{', [x, mid(|), x, rel(>), num(0)], '}')]"
+        );
+        assert_eq!(
+            repr("\\sum_{\\substack{i < n \\\\ i \\neq j}} a_i"),
+            "[nary(∑, sub: [mat(none, [[i, rel(<), n]], [[i, rel(≠), j]], none)]), attach([a], sub: [i])]"
+        );
+        assert_eq!(
+            repr("a \\mathrel{x} b \\mathbin{\\star} c \\mathop{\\mathrm{argmax}}_x"),
+            "[a, italic([rel(x)]), b, bin(⋆), c, attach([op(argmax, limits)], sub: [x])]"
+        );
+        assert_eq!(
+            error("\\mathrel{a b}"),
+            (
+                "`\\mathrel` takes one symbol here".into(),
+                "\\mathrel".into()
+            )
+        );
+        assert_eq!(
+            error("x \\\\ \\label{a}"),
+            (
+                "a label names the line it ends, and this line holds nothing else".into(),
+                "\\label{a}".into()
+            )
+        );
     }
 
     #[test]

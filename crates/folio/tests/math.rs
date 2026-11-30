@@ -129,10 +129,20 @@ fn lines_alignment_points_and_labels() {
          num(2), a, s] <eq:suvat> \\ [s, &, rel(=), u, t, vary(+), frac([num(1)], [num(2)]), a, \
          attach([t], sup: [num(2)])] <eq:s> \\ [v, &, rel(=), u, vary(+), a, t]"
     );
-    // A trailing line break makes no empty line; an inline formula may be
-    // labelled too.
+    // A trailing line break makes no empty line; a label of an inline
+    // formula labels nothing (D-700-1).
     assert_eq!(tree("$a \\ b \\ $"), "[a] \\ [b]");
-    assert_eq!(tree("$x <eq:x>$"), "[x] <eq:x>");
+    assert_eq!(
+        errors("$x <eq:x>$ $:tex y \\label{eq:y}$"),
+        [
+            error("a label on an inline formula labels nothing", "<eq:x>"),
+            // At the LaTeX formula, whose nodes have its span (#721).
+            error(
+                "a label on an inline formula labels nothing",
+                " y \\label{eq:y}"
+            ),
+        ]
+    );
     // The closing `$` may stand on a line of its own.
     assert_eq!(
         tree("$\n  v = u + a t <eq:v>\n$"),
@@ -532,7 +542,7 @@ fn lr_and_custom_operators() {
 fn math_errors_have_codes() {
     let world = world(
         "$as$ $frac$ $frac(a)$ $(a & b)$ $#(1, 2)$ \
-         $:tex \\fracc{1}{2}$ $:tex \\begin{foo} x \\end{foo}$ $:tex \\middle|$ $:tex x^2^3$",
+         $:tex \\fracc{1}{2}$ $:tex \\begin{foo} x \\end{foo}$ $:tex \\tag{1}$ $:tex x^2^3$",
     );
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     let codes: Vec<Option<&str>> = compiled
@@ -609,5 +619,30 @@ fn nuclides_build_what_pre_scripts_build() {
     assert_eq!(
         tree("#let iso(sym, mass) = $nuclide(sym, mass)$\n#iso(\"C\", 14)"),
         "[attach([text(\"C\")], pre-sup: [num(14)])]"
+    );
+}
+
+// ---- Follow-ups of #456 (#700) ----
+
+#[test]
+fn middles_and_labels_alone() {
+    assert_eq!(
+        tree("${x mid(|) x > 0}$"),
+        "[delim('{', [x, mid(|), x, rel(>), num(0)], '}')]"
+    );
+    assert_eq!(
+        errors("$mid(a b)$ ${x mid(=) y}$ $<x>$ $a \\ <y>$"),
+        [
+            error("`mid` takes one delimiter", "mid(a b)"),
+            error("`mid` takes one delimiter", "mid(=)"),
+            error(
+                "a label names the line it ends, and this line holds nothing else",
+                "<x>"
+            ),
+            error(
+                "a label names the line it ends, and this line holds nothing else",
+                "<y>"
+            ),
+        ]
     );
 }
