@@ -1483,7 +1483,7 @@ impl Writer<'_> {
         deferred.sort_by(|a, b| a.1.y.to_pt().total_cmp(&b.1.y.to_pt()));
         self.in_feet = true;
         for (note, at, node) in deferred {
-            self.tagger.start_note();
+            self.tagger.start_note(node);
             self.fragment(surface, &note, at, node);
             self.tagger.advance();
         }
@@ -1702,10 +1702,11 @@ impl Writer<'_> {
         let mut instance = None;
         let mut entries = run.instances.iter().peekable();
         for (i, (glyph, link)) in run.glyphs.iter().zip(links).enumerate() {
-            while let Some((_, at)) = entries.next_if(|(from, _)| *from as usize <= i) {
-                instance = Some(*at).filter(|at| *at != Location::DETACHED);
+            while let Some((_, location)) = entries.next_if(|(from, _)| *from as usize <= i) {
+                instance = Some(*location).filter(|l| *l != Location::DETACHED);
             }
-            let anchor = if self.in_artifact == 0 {
+            // A note's own marker, drawn with the notes, is no anchor's.
+            let anchor = if self.in_artifact == 0 && !self.in_feet {
                 self.tagger.anchor(node, glyph.source.0, instance)
             } else {
                 None

@@ -64,11 +64,16 @@ pub(crate) struct Tagger<'a> {
     /// by source, with their instances.
     feet: HashMap<SourceRef, Vec<u64>>,
     /// The node written for each footnote's note entered, by its location,
-    /// which a box of the note on a later page continues.
-    notes: HashMap<Location, usize>,
-    /// The `Reference` around the marker of each footnote's anchor, by the
-    /// footnote's location.
-    references: HashMap<Location, usize>,
+    /// with the page it was entered on: a box of the note on a later page
+    /// continues it.
+    notes: HashMap<Location, (usize, usize)>,
+    /// The `Reference` written last, with the footnote whose anchor's
+    /// marker it holds: the next piece of the same marker goes in it while
+    /// nothing has been added after it.
+    reference: Option<(Location, usize)>,
+    /// The `Reference` of each footnote's anchor, by the footnote's
+    /// location: its `Note` goes right after it.
+    anchors: HashMap<Location, usize>,
 }
 
 /// What the tagger gives: the tag tree, the headings for the outline, and
@@ -167,7 +172,8 @@ impl<'a> Tagger<'a> {
             links: Vec::new(),
             feet: HashMap::new(),
             notes: HashMap::new(),
-            references: HashMap::new(),
+            reference: None,
+            anchors: HashMap::new(),
         };
         fn feet(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
             if tag.foot {
@@ -212,12 +218,15 @@ impl<'a> Tagger<'a> {
         self.leading = true;
     }
 
-    /// Starts drawing the box of a footnote's note, after the rest of the
-    /// page: as at the top of a page, its first box continues the note's
-    /// last, so that what is left of a note from the page before continues
-    /// its paragraph (SPEC §7.8).
-    pub(crate) fn start_note(&mut self) {
-        self.leading = true;
+    /// Starts drawing a box of the footnote's note `node`, after the rest
+    /// of the page. What is left of a note from a page before starts as at
+    /// the top of a page, so its first box continues the note's last and
+    /// the paragraph it broke in goes on (SPEC §7.8).
+    pub(crate) fn start_note(&mut self, node: usize) {
+        self.leading = self
+            .notes
+            .values()
+            .any(|&(note, page)| note == node && page < self.page);
     }
 
     /// Notes that the walk has passed content or the end of a box, so the
@@ -241,7 +250,8 @@ impl<'a> Tagger<'a> {
         // What is left of a note on a later page is drawn in the body, not
         // in its anchor's paragraph: it continues the note entered before,
         // its first box at the top of the note (SPEC §7.8).
-        if let Some(&note) = self.notes.get(&location)
+        if let Some(&(note, page)) = self.notes.get(&location)
+            && page < self.page
             && note != node
         {
             return note;
@@ -410,12 +420,29 @@ impl<'a> Tagger<'a> {
             .flatten()
             .copied()
             .collect();
+        // A note goes right after its anchor's `Reference`, so that it is
+        // read where it is anchored, before the rest of the anchor's line.
+        let location = Location {
+            source: tag.source,
+            instance: tag.instance,
+        };
+        let reference = tag
+            .foot
+            .then(|| self.anchors.get(&location))
+            .flatten()
+            .copied();
         let kids = &mut self.nodes[parent].kids;
-        let at = kids
-            .iter()
-            .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
-            .filter(|_| !moves)
-            .unwrap_or(kids.len());
+        let after = reference.and_then(|r| {
+            kids.iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if *n == r))
+                .map(|i| i + 1)
+        });
+        let at = after.unwrap_or_else(|| {
+            kids.iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
+                .filter(|_| !moves)
+                .unwrap_or(kids.len())
+        });
         kids.insert(at, Kid::Node(child));
         let out = &mut self.nodes[node];
         if moves {
@@ -423,13 +450,7 @@ impl<'a> Tagger<'a> {
         }
         out.entered[index] = Some(child);
         if tag.foot {
-            self.notes.insert(
-                Location {
-                    source: tag.source,
-                    instance: tag.instance,
-                },
-                child,
-            );
+            self.notes.insert(location, (child, self.page));
         }
         if tag.role == Role::Heading {
             self.nodes[child].top = Some((self.page, pt(y)));
@@ -493,13 +514,15 @@ impl<'a> Tagger<'a> {
         if link.is_none()
             && let Some(anchor) = anchor
         {
-            let reference = match self.references.get(&anchor) {
-                Some(&r) if self.nodes[r].parent == Some(target) => r,
+            let last = self.nodes[target].kids.last();
+            let reference = match self.reference {
+                Some((at, r)) if at == anchor && matches!(last, Some(Kid::Node(n)) if *n == r) => r,
                 _ => {
                     let sections = self.nodes[target].sections;
                     let r = self.push(Kind::Reference, &[], sections, Some(target));
                     self.nodes[target].kids.push(Kid::Node(r));
-                    self.references.insert(anchor, r);
+                    self.reference = Some((anchor, r));
+                    self.anchors.insert(anchor, r);
                     r
                 }
             };

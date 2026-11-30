@@ -985,6 +985,41 @@ Document
     assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
 }
 
+/// The footnotes a loop makes from one source in one paragraph each have
+/// their own `Reference` before their own `Note` (#305).
+#[test]
+fn footnotes_of_a_loop_have_their_own_references() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Motion])\n\nThe ball falls#for i in (1, 2) [ far#footnote[Note \
+             #i.]] and lands.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  P
+    Reference
+    Note
+      P
+    Reference
+    Note
+      P
+";
+    assert_eq!(tree, expected, "{tree}");
+}
+
 /// A document whose only formulas are quantities, with no letter of the
 /// maths alphabets (#387): its quantities are formulas, whose text is
 /// marked for `tests/pdf/corpus.py` to compare as maths. With
