@@ -8,7 +8,7 @@ use crossbeam_channel::{Receiver, Sender, select};
 use folio::diag::Files;
 use folio::loader::{self, LoadError, Loader, ProjectErrors};
 use folio::{Diagnostic, FontCache, Manifest, World};
-use lsp_server::{Connection, ErrorCode, Message, Notification, Request, Response};
+use lsp_server::{Connection, ErrorCode, Message, Notification, Request, RequestId, Response};
 use lsp_types::notification::{self as note, Notification as _};
 use lsp_types::request::{self as req, Request as _};
 use lsp_types::{self as lsp, Uri};
@@ -21,6 +21,19 @@ type Messages = Vec<(lsp::MessageType, String)>;
 
 /// The command that starts the preview and answers its address.
 const PREVIEW_COMMAND: &str = "folio.preview";
+
+/// Whether a command's argument names a place as a code action does.
+fn is_place(argument: &serde_json::Value) -> bool {
+    argument.get("uri").is_some_and(|u| u.is_string())
+        && argument.get("position").is_some_and(|p| p.is_object())
+        && argument.get("revision").is_some_and(|r| r.is_u64())
+}
+
+/// The command that checks the move of a local override into an id rule
+/// and, when `folio promote` would make it, asks the client to apply its
+/// edit (`workspace/applyEdit`): the code action of a client that does not
+/// resolve code actions (D-639-1).
+const PROMOTE_COMMAND: &str = "folio.promote";
 
 /// The notification that shows the editor's cursor in the preview.
 const REVEAL: &str = "folio/reveal";
@@ -60,7 +73,7 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
             },
         )),
         execute_command_provider: Some(lsp::ExecuteCommandOptions {
-            commands: vec![PREVIEW_COMMAND.into()],
+            commands: vec![PREVIEW_COMMAND.into(), PROMOTE_COMMAND.into()],
             ..lsp::ExecuteCommandOptions::default()
         }),
         ..lsp::ServerCapabilities::default()
@@ -112,6 +125,7 @@ pub fn run(connection: &Connection, options: Options) -> Result<(), Error> {
         show_document,
         promotions: (0, Vec::new()),
         resolves_edits,
+        applying: Vec::new(),
     };
     server.watch = watch_support(&params);
     #[allow(deprecated)]
@@ -233,6 +247,9 @@ struct Server<'a> {
     /// Whether the client asks for a code action's edit when it is chosen
     /// (`codeAction/resolve`), so the edit is checked only then.
     resolves_edits: bool,
+    /// The `workspace/applyEdit` requests of `folio.promote` whose answers
+    /// are awaited, to say when the client did not apply an edit.
+    applying: Vec<RequestId>,
 }
 
 /// A promotion the code action checked, with whether `folio promote`
@@ -315,7 +332,7 @@ impl Server<'_> {
                                 self.notification(notification);
                             }
                         }
-                        Message::Response(_) => {}
+                        Message::Response(response) => self.response(response),
                     }
                 }
                 recv(results) -> done => {
@@ -368,6 +385,22 @@ impl Server<'_> {
                             }
                         }
                     }
+                    Ok((_, params)) if params.command == PROMOTE_COMMAND => {
+                        match params.arguments.first().filter(|a| is_place(a)) {
+                            Some(place) => {
+                                self.promote_command(place);
+                                Response::new_ok(id, serde_json::Value::Null)
+                            }
+                            None => Response::new_err(
+                                id,
+                                ErrorCode::InvalidParams as i32,
+                                format!(
+                                    "`{PROMOTE_COMMAND}` takes the place its code action names: \
+                                     `uri`, `position` and `revision`"
+                                ),
+                            ),
+                        }
+                    }
                     Ok((_, params)) => Response::new_err(
                         id,
                         ErrorCode::InvalidParams as i32,
@@ -403,9 +436,11 @@ impl Server<'_> {
     /// Answers `textDocument/codeAction`: at a local override, the action
     /// that moves it into an id rule of the overrides sheet, as `folio
     /// promote` does (SPEC §5.4); a quick fix of strict mode's error there
-    /// (SPEC §5.5). Like `folio promote`, it gives an edit only when the
-    /// output stays the same ([`Self::promotion_check`]): when the client
-    /// resolves the action, as it is chosen; otherwise before it is offered.
+    /// (SPEC §5.5). Like `folio promote`, it makes the move only when the
+    /// output stays the same ([`Self::promotion_check`]), checked when the
+    /// action is chosen, never when it is offered, as the cursor moves:
+    /// when the client resolves it, its edit; otherwise the command
+    /// `folio.promote`, which applies the edit (D-639-1).
     // `WorkspaceEdit::changes` is keyed by `Uri`, whose parsed parts are
     // cached inside it; the key is never changed while in the map.
     #[allow(clippy::mutable_key_type)]
@@ -424,16 +459,15 @@ impl Server<'_> {
             return none();
         };
         // The files it edits are known before it is checked.
-        let Some(edit) = self.workspace_edit(&promotion) else {
+        if self.workspace_edit(&promotion).is_none() {
             return none();
-        };
-        let edit = if self.resolves_edits {
-            None
-        } else if self.promotion_check(&promotion).is_ok() {
-            Some(edit)
-        } else {
-            return none();
-        };
+        }
+        let title = "Move to an id rule in the overrides sheet";
+        let place = serde_json::json!({
+            "uri": uri,
+            "position": params.range.start,
+            "revision": self.revision,
+        });
         let strict: Vec<lsp::Diagnostic> = params
             .context
             .diagnostics
@@ -442,21 +476,19 @@ impl Server<'_> {
             .cloned()
             .collect();
         let action = lsp::CodeAction {
-            title: "Move to an id rule in the overrides sheet".into(),
+            title: title.into(),
             kind: Some(if strict.is_empty() {
                 lsp::CodeActionKind::REFACTOR_REWRITE
             } else {
                 lsp::CodeActionKind::QUICKFIX
             }),
             diagnostics: (!strict.is_empty()).then_some(strict),
-            data: edit.is_none().then(|| {
-                serde_json::json!({
-                    "uri": uri,
-                    "position": params.range.start,
-                    "revision": self.revision,
-                })
+            command: (!self.resolves_edits).then(|| lsp::Command {
+                title: title.into(),
+                command: PROMOTE_COMMAND.into(),
+                arguments: Some(vec![place.clone()]),
             }),
-            edit,
+            data: self.resolves_edits.then_some(place),
             ..lsp::CodeAction::default()
         };
         Response::new_ok(id, vec![lsp::CodeActionOrCommand::CodeAction(action)])
@@ -474,9 +506,59 @@ impl Server<'_> {
                     return Response::new_err(id, ErrorCode::InvalidParams as i32, e.to_string());
                 }
             };
+        action.edit = self.checked_edit(action.data.take().as_ref());
+        Response::new_ok(id, action)
+    }
+
+    /// Runs the command `folio.promote` of [`Self::code_action`]: checks
+    /// the move, and asks the client to apply its edit.
+    fn promote_command(&mut self, place: &serde_json::Value) {
+        let Some(edit) = self.checked_edit(Some(place)) else {
+            return;
+        };
+        self.request_id += 1;
+        self.applying.push(self.request_id.into());
+        self.send(Request::new(
+            self.request_id.into(),
+            req::ApplyWorkspaceEdit::METHOD.into(),
+            lsp::ApplyWorkspaceEditParams {
+                label: Some("Move to an id rule in the overrides sheet".into()),
+                edit,
+            },
+        ));
+    }
+
+    /// Handles a response of the client: one to `workspace/applyEdit` that
+    /// says the edit was not applied is said to the user.
+    fn response(&mut self, response: Response) {
+        let Some(at) = self.applying.iter().position(|id| *id == response.id) else {
+            return;
+        };
+        self.applying.swap_remove(at);
+        let why = match response.response_result {
+            Ok(result) => match serde_json::from_value::<lsp::ApplyWorkspaceEditResponse>(result) {
+                Ok(answer) if answer.applied => return,
+                Ok(answer) => answer.failure_reason,
+                Err(_) => None,
+            },
+            Err(error) => Some(error.message),
+        };
+        self.show(
+            lsp::MessageType::WARNING,
+            match why {
+                Some(why) => format!("Folio: the editor did not move the override: {why}"),
+                None => "Folio: the editor did not move the override".into(),
+            },
+        );
+    }
+
+    /// The edit of the move of the override at a place that a code action
+    /// names, if `folio promote` would make it; otherwise none, with a
+    /// message that says why not.
+    fn checked_edit(&mut self, place: Option<&serde_json::Value>) -> Option<lsp::WorkspaceEdit> {
         let revision = self.revision;
         // The place names an override only in the revision it was offered in.
-        let place = action.data.take().and_then(|data| {
+        let place = place.and_then(|data| {
             (data.get("revision")?.as_u64()? == revision).then_some(())?;
             let uri: Uri = serde_json::from_value(data.get("uri")?.clone()).ok()?;
             let position: lsp::Position =
@@ -489,16 +571,18 @@ impl Server<'_> {
                 lsp::MessageType::WARNING,
                 "Folio: the document changed since the action was offered: ask for it again".into(),
             );
-            return Response::new_ok(id, action);
+            return None;
         };
         match self.promotion_check(&promotion) {
-            Ok(()) => action.edit = self.workspace_edit(&promotion),
-            Err(message) => self.show(
-                lsp::MessageType::WARNING,
-                format!("Folio: the override was not moved: {message}"),
-            ),
+            Ok(()) => self.workspace_edit(&promotion),
+            Err(message) => {
+                self.show(
+                    lsp::MessageType::WARNING,
+                    format!("Folio: the override was not moved: {message}"),
+                );
+                None
+            }
         }
-        Response::new_ok(id, action)
     }
 
     /// The promotion of the local override at a place in a document.

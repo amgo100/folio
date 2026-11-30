@@ -1579,9 +1579,9 @@ pub fn fix(world: &World, promotion: &Promotion, title: &str) -> Option<crate::F
 /// quick fix that moves it into an id rule of the overrides sheet, when
 /// the project has one whose id rules strict mode allows, and the one that
 /// moves it into a rule for the element's class, when it has one. A fix is
-/// offered only when `folio promote` would make it: when [`check`] finds
-/// that it leaves every build's output as it was. The world is left as it
-/// was.
+/// offered only when `folio promote` would make it: when it leaves every
+/// build's output as it was, as [`check_together`] finds for all of them
+/// at once. The world is left as it was.
 pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
     let formatting = &world.manifest().formatting;
     if formatting.overrides_sheet.is_none() || !formatting.allow_overrides_sheet.v {
@@ -1606,11 +1606,15 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
         }
     }
     // The labels the fixes generate, which each fix leaves to the others,
-    // and the fixes offered for each override, by file, where the override
+    // and the fixes to offer for each override, by file, where the override
     // starts and title: several diagnostics at one override share them.
     let mut reserved: Vec<EcoString> = Vec::new();
-    let mut offers: Vec<((EcoString, usize, String), Option<crate::Fix>)> = Vec::new();
-    for diagnostic in diagnostics {
+    let mut candidates: Vec<Candidate> = Vec::new();
+    // The overrides and titles whose fix cannot be written.
+    let mut failed: Vec<(EcoString, usize, String)> = Vec::new();
+    // For each wanted diagnostic, the candidates it offers.
+    let mut wants: Vec<(usize, Vec<usize>)> = Vec::new();
+    for (index, diagnostic) in diagnostics.iter().enumerate() {
         if !wanted(diagnostic) {
             continue;
         }
@@ -1623,40 +1627,237 @@ pub fn add_fixes(world: &mut World, diagnostics: &mut [crate::Diagnostic]) {
         }) else {
             continue;
         };
-        let mut offered = |world: &mut World, to: PromoteTo, title: &str| {
-            let key = (path.clone(), start, title.to_owned());
-            if let Some((_, fix)) = offers.iter().find(|(k, _)| *k == key) {
-                return fix.clone();
+        let mut offered = Vec::new();
+        let mut offer = |to: PromoteTo, title: String| {
+            let key = (path.clone(), start, title.clone());
+            if let Some(i) = candidates.iter().position(|c| c.key == key) {
+                offered.push(i);
+                return;
+            }
+            if failed.contains(&key) {
+                return;
             }
             let made = promote_at_reserving(world, &path, byte, &to, &reserved)
                 .ok()
-                .and_then(|promotion| {
-                    // The fix first: it needs every file in the world.
-                    let fix = fix(world, &promotion, title)?;
-                    check(world, &promotion).ok()?;
-                    reserved.extend(promotion.label);
-                    Some(fix)
-                });
-            offers.push((key, made.clone()));
-            made
+                // The fix first: it needs every file in the world.
+                .and_then(|promotion| Some((fix(world, &promotion, &title)?, promotion)));
+            let Some((fix, promotion)) = made else {
+                failed.push(key);
+                return;
+            };
+            reserved.extend(promotion.label.clone());
+            offered.push(candidates.len());
+            candidates.push(Candidate {
+                key,
+                promotion,
+                fix,
+            });
         };
-        diagnostic.fixes.extend(offered(
-            world,
+        offer(
             PromoteTo::Id,
-            "Move to an id rule in the overrides sheet",
-        ));
+            "Move to an id rule in the overrides sheet".into(),
+        );
         // And to a rule for the element's class, when it has one.
         if let Some(class) = class_at(world, &path, byte) {
-            diagnostic.fixes.extend(offered(
-                world,
+            offer(
                 PromoteTo::Class {
                     name: class.clone(),
                     sheet: None,
                 },
-                &format!("Move to a rule for class `{class}`"),
-            ));
+                format!("Move to a rule for class `{class}`"),
+            );
+        }
+        wants.push((index, offered));
+    }
+    // Only the fixes that leave every build as it was are offered, as
+    // `folio promote` would make them; checked together (D-639-1).
+    let passed = check_together(
+        world,
+        &candidates.iter().map(|c| &c.promotion).collect::<Vec<_>>(),
+    )
+    .passed;
+    for (index, offered) in wants {
+        for i in offered {
+            if passed[i] {
+                diagnostics[index].fixes.push(candidates[i].fix.clone());
+            }
         }
     }
+}
+
+/// A fix that [`add_fixes`] may offer: the override it is for, by file,
+/// where the override starts and title; its promotion, and the fix.
+struct Candidate {
+    key: (EcoString, usize, String),
+    promotion: Promotion,
+    fix: crate::Fix,
+}
+
+/// Which of several promotions leave every PDF build as it was, as
+/// [`check`] says of each, at the cost of few build passes rather than one
+/// for each: those whose edits do not overlap are made together and
+/// checked against one "before", and only a group that fails, or that takes
+/// an error away and so may hide one, is split in halves and checked again,
+/// down to the promotions that fail alone. It takes promotions that pass
+/// together to pass apart, as moves of different elements' overrides do.
+/// The world is left as it was.
+pub fn check_together(world: &mut World, promotions: &[&Promotion]) -> GroupCheck {
+    let mut checked = GroupCheck {
+        passed: vec![false; promotions.len()],
+        passes: 0,
+    };
+    if promotions.is_empty() {
+        return checked;
+    }
+    let builds: Vec<crate::BuildKey> = world
+        .versioned_builds()
+        .into_iter()
+        .filter(|b| b.target == OutputTarget::Pdf)
+        .collect();
+    let Ok(before) = outcomes(world, &builds) else {
+        return checked;
+    };
+    // Groups of promotions whose edits can be made together: an id rule
+    // and a class rule for one element edit the same call.
+    let mut groups: Vec<(Vec<usize>, FileEdits)> = Vec::new();
+    for (i, promotion) in promotions.iter().enumerate() {
+        match groups
+            .iter_mut()
+            .find(|(_, files)| fits(files, &promotion.files))
+        {
+            Some((members, files)) => {
+                members.push(i);
+                merge(files, &promotion.files);
+            }
+            None => groups.push((vec![i], promotion.files.clone())),
+        }
+    }
+    let mut queue: Vec<Vec<usize>> = groups.into_iter().map(|(m, _)| m).collect();
+    while let Some(members) = queue.pop() {
+        let mut files: Vec<(EcoString, Edits)> = Vec::new();
+        for &i in &members {
+            merge(&mut files, &promotions[i].files);
+        }
+        checked.passes += 1;
+        match unchanged(world, &files, &builds, &before) {
+            // A group that took an error away may hide one that a member
+            // gives: its members are checked apart.
+            Some((true, true)) if members.len() > 1 => {
+                let (a, b) = members.split_at(members.len() / 2);
+                queue.push(b.to_vec());
+                queue.push(a.to_vec());
+            }
+            Some((true, _)) => {
+                for i in members {
+                    checked.passed[i] = true;
+                }
+            }
+            Some((false, _)) if members.len() > 1 => {
+                let (a, b) = members.split_at(members.len() / 2);
+                queue.push(b.to_vec());
+                queue.push(a.to_vec());
+            }
+            // It fails alone, or the check could not run.
+            _ => {}
+        }
+    }
+    checked
+}
+
+/// Edits by project path.
+type FileEdits = Vec<(EcoString, Edits)>;
+
+/// What [`check_together`] found.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct GroupCheck {
+    /// Whether each promotion leaves every build as it was.
+    pub passed: Vec<bool>,
+    /// How many times it laid out the builds with edits made: once for each
+    /// group of promotions that could be made together, and again for each
+    /// half of a group that failed.
+    pub passes: usize,
+}
+
+/// Whether edits can be made with others: they overlap none of them.
+fn fits(files: &[(EcoString, Edits)], new: &[(EcoString, Edits)]) -> bool {
+    new.iter().all(|(path, edits)| {
+        let Some((_, made)) = files.iter().find(|(p, _)| p == path) else {
+            return true;
+        };
+        edits.iter().all(|e| {
+            made.iter().all(|m| {
+                // Touching is allowed; an insertion inside a replacement is
+                // not.
+                !(e.range.start < m.range.end && m.range.start < e.range.end)
+                    && !(e.range.is_empty()
+                        && m.range.start < e.range.start
+                        && e.range.start < m.range.end)
+                    && !(m.range.is_empty()
+                        && e.range.start < m.range.start
+                        && m.range.start < e.range.end)
+            })
+        })
+    })
+}
+
+/// Adds edits to those made, which they fit ([`fits`]).
+fn merge(files: &mut Vec<(EcoString, Edits)>, new: &[(EcoString, Edits)]) {
+    for (path, edits) in new {
+        let index = match files.iter().position(|(p, _)| p == path) {
+            Some(index) => index,
+            None => {
+                files.push((path.clone(), Edits::new()));
+                files.len() - 1
+            }
+        };
+        for edit in edits.iter() {
+            files[index]
+                .1
+                .replace(edit.range.clone(), edit.text.clone());
+        }
+    }
+}
+
+/// Whether edits leave every build as `before` shows it, the same pages and
+/// no error gained, and whether they take an error away. The world is left
+/// as it was; `None` when the edits cannot be made or the builds cannot be
+/// checked.
+fn unchanged(
+    world: &mut World,
+    files: &[(EcoString, Edits)],
+    builds: &[crate::BuildKey],
+    before: &[Outcome],
+) -> Option<(bool, bool)> {
+    let mut old = Vec::new();
+    let mut made = true;
+    for (path, edits) in files {
+        let text = world.source(path).map(|s| {
+            let start = crate::diag::Files::text_start(&*world, s.id());
+            (s.text().to_owned(), start)
+        });
+        let changed = edits.apply(text.as_ref().map_or("", |(t, _)| t.as_str()));
+        let unreadable = world
+            .unreadable_sources()
+            .find(|(p, _)| p.as_str() == path.as_str())
+            .map(|(_, why)| why.clone());
+        if world.set_source(path, &changed).is_err() {
+            made = false;
+            break;
+        }
+        old.push((path.clone(), text, unreadable));
+    }
+    let after = made.then(|| outcomes(world, builds).ok()).flatten();
+    restore(world, old);
+    let after = after?;
+    let same = before
+        .iter()
+        .zip(&after)
+        .all(|(b, a)| b.0 == a.0 && gained_errors(&b.1, &a.1).is_empty());
+    let fewer = before
+        .iter()
+        .zip(&after)
+        .any(|(b, a)| !gained_errors(&a.1, &b.1).is_empty());
+    Some((same, fewer))
 }
 
 /// A span as the byte range it points to now, which stays valid after an
