@@ -612,36 +612,41 @@ fn replaced(styled: &Styled, out: &mut HashSet<Location>) {
     out.remove(&Location::DETACHED);
 }
 
-/// Notes the labels of the instances `of` in a tree, and of an equation's
-/// lines.
+/// Notes the labels of the instances `of` in a tree and of everything
+/// inside them, an equation's lines included: none of them has a
+/// destination in the variant.
 fn labels(element: &Element, of: &HashSet<Location>, out: &mut HashSet<EcoString>) {
-    if of.contains(&element.location) {
-        if let Some(label) = &element.label {
-            out.insert(label.clone());
-        }
-        if let Some(Value::Math(formula)) = element.field("tree") {
-            for line in formula.lines() {
-                if let Some(label) = &line.label {
-                    out.insert(label.name.clone());
-                }
+    fn walk(element: &Element, of: &HashSet<Location>, inside: bool, out: &mut HashSet<EcoString>) {
+        let inside = inside || of.contains(&element.location);
+        if inside {
+            if let Some(label) = &element.label {
+                out.insert(label.clone());
             }
-        }
-    }
-    for content in contents(element) {
-        for node in content.nodes() {
-            match node {
-                Node::Element(child) => labels(child, of, out),
-                Node::Slot(slot) => {
-                    for node in slot.body.nodes() {
-                        if let Node::Element(child) = node {
-                            labels(child, of, out);
-                        }
+            if let Some(Value::Math(formula)) = element.field("tree") {
+                for line in formula.lines() {
+                    if let Some(label) = &line.label {
+                        out.insert(label.name.clone());
                     }
                 }
-                _ => {}
+            }
+        }
+        for content in contents(element) {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(child) => walk(child, of, inside, out),
+                    Node::Slot(slot) => {
+                        for node in slot.body.nodes() {
+                            if let Node::Element(child) = node {
+                                walk(child, of, inside, out);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
         }
     }
+    walk(element, of, false, out);
 }
 
 /// Notes what a variant's selected tree shows, and writes its text.

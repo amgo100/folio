@@ -251,11 +251,11 @@ fn marks_sum_counts_only_the_parts_a_variant_shows() {
     );
     assert_eq!(sums("markscheme"), Vec::<String>::new());
 
-    // A mark scheme that condenses its questions to their answers still
-    // counts the parts it condenses away: they are not hidden.
+    // A mark scheme that condenses its questions to their answers and
+    // parts, as the guide's does, keeps the parts, and their marks add up.
     let text =
         "#question(marks: 4)[\n  #part(marks: 2)[A. #answer[Two.]]\n  #part(marks: 2)[B.]\n]\n";
-    let styles = "@variant markscheme { question { show-only: answer; } }\n";
+    let styles = "@variant markscheme { question { show-only: answer part; } }\n";
     let condensed = self::world(MANIFEST, styles, text);
     let found: Vec<_> = diagnostics(&condensed, "markscheme")
         .into_iter()
@@ -263,8 +263,8 @@ fn marks_sum_counts_only_the_parts_a_variant_shows() {
         .collect();
     assert!(found.is_empty(), "{found:?}");
 
-    // What the variant leaves out under a condensed question is still left
-    // out: the exam-only part does not count in the mark scheme.
+    // What the variant leaves out under a condensed question is left out:
+    // the exam-only part does not count in the mark scheme.
     let text = "#question(marks: 4)[\n  #part(marks: 2)[A. #answer[Two.]]\n  #part(marks: 2)[B.]\n  \
                 #in-variant(\"exam\")[#part(marks: 1)[C.]]\n]\n";
     let condensed = self::world(MANIFEST, styles, text);

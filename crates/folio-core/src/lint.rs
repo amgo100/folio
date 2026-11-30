@@ -32,15 +32,14 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::model::document;
 use crate::project::{FormattingMode, PathPattern, Spanned};
-use crate::style::{NodeName, PropId, Properties, StyledNode};
 
 /// Runs the lints of the components a build uses, over what its variant
-/// shows, and reports what they find: the variant's document tree less
-/// what Select leaves out, so a lint sees no part that the
-/// variant hides (#606). A lint whose view is the same in every target of
-/// a variant reuses its result (`run_lint`). A build whose components
-/// declare no elements has nothing to lint, and does not read the tree
-/// here.
+/// shows: the document tree after Select, as every later stage reads it,
+/// so a lint sees no part that the variant hides, replaces or condenses
+/// away (#606). A build that cannot be styled lints its document tree. A
+/// lint whose view is the same in every target of a variant reuses its
+/// result (`run_lint`). A build whose components declare no elements has
+/// nothing to lint, and does not read the tree here.
 pub fn check_lints(db: &dyn Db, build: Build<'_>) {
     for &file in build_files(db, build) {
         if file.path(db).extension() == Some("fol") {
@@ -336,28 +335,28 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
     let Some(host) = component_host(db, project).as_ref() else {
         return;
     };
-    let Some(doc) = document(
-        db,
-        project,
-        build.variant(db).clone(),
-        build.version(db).clone(),
-    ) else {
-        return;
+    let root = match crate::pipeline::selected_root(db, build) {
+        Some(root) => root,
+        None => match document(
+            db,
+            project,
+            build.variant(db).clone(),
+            build.version(db).clone(),
+        ) {
+            Some(doc) => &doc.root,
+            None => return,
+        },
     };
-    // A build that cannot be styled lints its document tree whole.
-    let shown = Shown::of(db, build);
     for component in host.components().filter(|c| has_elements(c)) {
         let namespace = component.manifest.namespace();
         let mut spans = HashMap::new();
         let lint_reads = &component.declarations.lint_reads;
-        let mut cx = Cx {
+        let view = view(
             component,
-            namespace: &namespace,
-            spans: &mut spans,
-            reads: &|field| lint_reads.reads(field),
-            shown: shown.as_ref(),
-        };
-        let view = InstanceTree::new(cx.in_element(&doc.root));
+            root,
+            &|field| lint_reads.reads(field),
+            &mut spans,
+        );
         for found in run_lint(db, project, namespace.clone(), view).iter() {
             diag::report(db, diagnostic(&namespace, found, &spans));
         }
@@ -409,130 +408,6 @@ fn diagnostic(
     out
 }
 
-/// What a variant shows of its document tree, as the lints see it (#606):
-/// the tree less what Select removes (`display: none`, `#in-variant` of
-/// another variant, `#except-variant` of this one) and with the content
-/// of what it replaces (`hidden`, `answer-space`, a placeholder) left out,
-/// read from the styled tree before Select. What `show-only` condenses
-/// away stays, as the variant does not hide it but shows an element in
-/// brief: a mark scheme that shows only its questions' answers does not
-/// drop their parts' marks.
-struct Shown {
-    /// The variant's name.
-    variant: Option<Name>,
-    /// What Select does with element instances it does not show as they
-    /// are.
-    elements: HashMap<Location, Mode>,
-    /// What it does with parts of instances, by the instance and the
-    /// part's name.
-    parts: HashMap<(Location, EcoString), Mode>,
-}
-
-/// What Select does with an element or part that it does not show as it
-/// is, by its `display` (SPEC §6.3).
-#[derive(Copy, Clone, Eq, PartialEq)]
-enum Mode {
-    /// Left out, with everything it holds.
-    Removed,
-    /// Kept, with its content left out.
-    Replaced,
-}
-
-impl Shown {
-    /// What a build shows, or `None` when it could not be styled.
-    fn of(db: &dyn Db, build: Build<'_>) -> Option<Self> {
-        fn walk(
-            node: &StyledNode,
-            parent: Location,
-            props: &Properties,
-            display: PropId,
-            out: &mut Shown,
-        ) {
-            let mode = match node.style.value(props, display) {
-                Some(Plain::None) => Some(Mode::Removed),
-                Some(Plain::Keyword(mode))
-                    if matches!(mode.as_str(), "hidden" | "answer-space") =>
-                {
-                    Some(Mode::Replaced)
-                }
-                // A placeholder of anything but a text is removed.
-                Some(Plain::Call(name, args)) if name.as_str() == "placeholder" => {
-                    Some(match &args[..] {
-                        [Plain::Str(_)] => Mode::Replaced,
-                        _ => Mode::Removed,
-                    })
-                }
-                _ => None,
-            };
-            if let Some(mode) = mode {
-                match &node.name {
-                    NodeName::Element(_) if node.location != Location::DETACHED => {
-                        out.elements.insert(node.location, mode);
-                    }
-                    NodeName::Part(name) if parent != Location::DETACHED => {
-                        out.parts.insert((parent, name.as_str().into()), mode);
-                    }
-                    _ => {}
-                }
-            }
-            let parent = match node.name {
-                NodeName::Element(_) => node.location,
-                _ => parent,
-            };
-            for child in &node.children {
-                walk(child, parent, props, display, out);
-            }
-        }
-        let styled = crate::style::styles(db, build).as_ref()?;
-        let mut shown = Shown {
-            variant: build.variant(db).clone(),
-            elements: HashMap::new(),
-            parts: HashMap::new(),
-        };
-        let props = &styled.properties;
-        walk(
-            &styled.root,
-            Location::DETACHED,
-            props,
-            props.builtin("display"),
-            &mut shown,
-        );
-        Some(shown)
-    }
-
-    /// Whether the variant leaves an element out: by its `display`, or as
-    /// an `#in-variant` of another variant or an `#except-variant` of this
-    /// one.
-    fn removes(&self, element: &Element) -> bool {
-        if self.elements.get(&element.location) == Some(&Mode::Removed) {
-            return true;
-        }
-        if element.name.namespace.is_some() {
-            return false;
-        }
-        let inside = match element.name.name.as_str() {
-            "in-variant" => true,
-            "except-variant" => false,
-            _ => return false,
-        };
-        let Some(Value::Str(name)) = element.field("variant") else {
-            return false;
-        };
-        let this = self
-            .variant
-            .as_ref()
-            .is_some_and(|v| v.as_str() == name.as_str());
-        this != inside
-    }
-
-    /// Whether the variant leaves out the content of an element's field:
-    /// all of the element's, or of the part the field is.
-    fn empties(&self, element: &Element, field: &str) -> bool {
-        self.elements.get(&element.location) == Some(&Mode::Replaced)
-            || self.parts.contains_key(&(element.location, field.into()))
-    }
-}
-
 /// What walking the document tree for one component needs.
 struct Cx<'a> {
     component: &'a Registered,
@@ -541,9 +416,6 @@ struct Cx<'a> {
     spans: &'a mut HashMap<Location, Span>,
     /// Which fields the view holds (SPEC §3.5): those the call reads.
     reads: &'a dyn Fn(&str) -> bool,
-    /// What the variant shows, for a lint; `None` for a view of the whole
-    /// tree.
-    shown: Option<&'a Shown>,
 }
 
 /// The view of a component's instances in a tree (SPEC §3.2), holding only
@@ -560,7 +432,6 @@ pub(crate) fn view(
         namespace: &namespace,
         spans,
         reads,
-        shown: None,
     };
     InstanceTree::new(cx.in_element(root))
 }
@@ -569,9 +440,6 @@ impl Cx<'_> {
     /// The component's instances in an element: the element itself if it
     /// is one, else those in its fields, in their order.
     fn in_element(&mut self, element: &Element) -> Vec<Instance> {
-        if self.shown.is_some_and(|shown| shown.removes(element)) {
-            return Vec::new();
-        }
         if element.name.namespace.as_ref() == Some(self.namespace) {
             // An aggregate's element shows its value; it is not one of the
             // instances the aggregate reads (D-72-1).
@@ -585,19 +453,10 @@ impl Cx<'_> {
             return vec![self.instance(element)];
         }
         let mut out = Vec::new();
-        for (key, value) in element.fields.iter() {
-            if !self.empties(element, key) {
-                self.in_value(value, &mut out);
-            }
+        for (_, value) in element.fields.iter() {
+            self.in_value(value, &mut out);
         }
         out
-    }
-
-    /// Whether the variant leaves out the content of a field of an element
-    /// ([`Shown::empties`]).
-    fn empties(&self, element: &Element, field: &str) -> bool {
-        self.shown
-            .is_some_and(|shown| shown.empties(element, field))
     }
 
     /// The component's instances in a field's value, at any depth that no
@@ -647,9 +506,6 @@ impl Cx<'_> {
                 continue;
             };
             match value {
-                Value::Content(_) if self.empties(element, key) => {
-                    parts.push(Part::new(name, []).with_empty(true));
-                }
                 Value::Content(content) => {
                     let children = self.in_content(content);
                     parts.push(Part::new(name, children).with_empty(content.is_empty()));
