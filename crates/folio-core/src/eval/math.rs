@@ -201,7 +201,7 @@ impl Vm<'_> {
             return Err(
                 misplaced(label.span, "a label on an inline formula labels nothing")
                     .with_hint(
-                        "to number the formula and refer to it, make it a display: `$ a <x> $`",
+                        "to number the formula and refer to it, make it a display: `$ a <x> $`, or `$:tex a \\label{x} $` with a space before the closing `$`",
                     )
                     .with_hint("or label an element around it, such as a figure or a paragraph")
                     .into(),
@@ -1915,7 +1915,8 @@ fn arguments(span: Span, message: impl Into<EcoString>) -> EvalError {
 
 /// An error of something placed where an equation cannot hold it: an
 /// alignment point, a line break or a label off the top level of a line,
-/// or a value that is not math.
+/// a label on an inline formula or on a line of nothing else, or a value
+/// that is not math.
 fn misplaced(span: Span, message: impl Into<EcoString>) -> EvalError {
     EvalError::new(span, message).with_code("math-misplaced")
 }
