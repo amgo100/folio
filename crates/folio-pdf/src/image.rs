@@ -109,16 +109,90 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
         .map_err(|e| broken(&e))
 }
 
-/// Reads every object of a PDF figure once, so that a broken
-/// cross-reference table is repaired now, before krilla embeds the page
-/// (#415). The reader repairs a table the first time an object it names
-/// cannot be read where it says, and objects read before then may not be
-/// found after: krilla's embedding checks that an object exists and then
-/// copies it, and a repair between the two left a reference to an object
-/// it never copied, on which its writer panicked. Read once here, every
-/// object reads the same in the embedding.
+/// Reads what krilla's embedding of a PDF figure's first page reads, so
+/// that a broken cross-reference table is repaired now, before the
+/// embedding (#415). The reader repairs a table the first time an object
+/// it names cannot be read where it says, and an object read before then
+/// may not be found after. The embedding (`hayro-write`) checks that an
+/// object exists and then copies it: a repair between the two left a
+/// reference to an object it never copied, on which krilla's writer
+/// panicked. Read once here, in the same order of need, every object reads
+/// the same throughout the embedding. Only what the page reaches is read,
+/// as the embedding reads it: its group, its content stream and its
+/// resources, inherited ones too, and what they refer to, but for the keys
+/// the embedding leaves out. A file whose page reads cleanly keeps its
+/// table.
 fn settle(pdf: &Pdf) {
-    for _ in pdf.objects() {}
+    use std::collections::HashSet;
+
+    use hayro_svg::hayro_syntax::object::{Dict, MaybeRef, ObjRef, Object};
+
+    /// The keys `hayro-write` does not copy.
+    const LEFT_OUT: &[&[u8]] = &[
+        b"Metadata",
+        b"StructParent",
+        b"OC",
+        b"AF",
+        b"PtData",
+        b"Ref",
+        b"LastModified",
+        b"PieceInfo",
+        b"StructParents",
+        b"OPI",
+    ];
+    fn push<'a>(dict: &Dict<'a>, stream: bool, out: &mut Vec<MaybeRef<Object<'a>>>) {
+        for (name, value) in dict.entries() {
+            let key: &[u8] = &name;
+            if !LEFT_OUT.contains(&key) && !(stream && key == b"Length") {
+                out.push(value);
+            }
+        }
+    }
+
+    let Some(page) = pdf.pages().first() else {
+        return;
+    };
+    let _ = page.page_stream();
+    let mut todo = Vec::new();
+    if let Some(group) = page.raw().get_raw::<Object<'_>>(b"Group") {
+        todo.push(group);
+    }
+    let mut resources = Some(page.resources());
+    while let Some(r) = resources {
+        for dict in [
+            &r.ext_g_states,
+            &r.shadings,
+            &r.patterns,
+            &r.x_objects,
+            &r.color_spaces,
+            &r.fonts,
+            &r.properties,
+        ] {
+            push(dict, false, &mut todo);
+        }
+        resources = r.parent();
+    }
+    let mut seen: HashSet<ObjRef> = HashSet::new();
+    while let Some(value) = todo.pop() {
+        let object = match value {
+            MaybeRef::Ref(r) => {
+                if !seen.insert(r) {
+                    continue;
+                }
+                match pdf.xref().get::<Object<'_>>(r.into()) {
+                    Some(object) => object,
+                    None => continue,
+                }
+            }
+            MaybeRef::NotRef(object) => object,
+        };
+        match object {
+            Object::Dict(dict) => push(&dict, false, &mut todo),
+            Object::Array(array) => todo.extend(array.raw_iter()),
+            Object::Stream(stream) => push(stream.dict(), true, &mut todo),
+            _ => {}
+        }
+    }
 }
 
 /// An SVG drawing parsed, with its text set in `fonts` (see

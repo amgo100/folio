@@ -415,6 +415,9 @@ fn a_figure_whose_table_is_repaired_is_embedded() {
         compiled.diagnostics
     );
     let pdf = compiled.output.clone().expect("a PDF");
+    // The figure has no form XObjects of its own (its page draws shadings
+    // and rectangles), so a form in the output is its embedded page.
+    assert!(!String::from_utf8_lossy(&input[1..]).contains("/Form"));
     assert!(
         String::from_utf8_lossy(&pdf).contains("/Subtype/Form"),
         "the page as a form XObject"
