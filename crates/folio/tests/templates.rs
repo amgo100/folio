@@ -1150,6 +1150,26 @@ fn template_nodes_hidden_by_display_none_are_left_out() {
         ),
         "Box[Box[b]]Grid[Cell[]Cell[c]]"
     );
+    // Through an alignment too, and a row's `space(..)` cells do not keep
+    // a row whose other cells hiding empties.
+    assert_eq!(
+        expansion_shape(
+            "render example as shape { body: stack(align-center(box(\"x\")), \"b\") \
+             row(strong(\"x\"), space(4mm), strong(\"y\")) \"end\"; }",
+            "example box, example strong { display: none; }\n"
+        ),
+        "Box[Box[b]]end"
+    );
+    // A layout empty for another reason than hiding, such as an unset
+    // field, is kept as it was.
+    assert_eq!(
+        expansion_shape(
+            "render example as shape { body: \
+             stack(grid(field(title), field(title), columns: 2)) box(\"x\"); }",
+            "example > box { display: none; }\n"
+        ),
+        "Box[Box[Grid[Cell[]Cell[]]]]"
+    );
     assert_eq!(
         shape("example badge { display: none; }\n"),
         "H:Head Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]deRow[Cell[]Cell[g]]"
