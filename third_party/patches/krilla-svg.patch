@@ -1,7 +1,21 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
++++ b/Cargo.toml	2026-11-30 21:34:36.669223934 +0000
+@@ -40,6 +40,10 @@
+ [dependencies.fontdb]
+ version = "0.23.0"
+ 
++# Folio: gif, to place a GIF's first frame on its screen (FOLIO.md).
++[dependencies.gif]
++version = "0.14.1"
++
+ [dependencies.krilla]
+ version = "0.8.2"
+ features = ["raster-images"]
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 18:37:09.877822167 +0000
-@@ -0,0 +1,28 @@
++++ b/FOLIO.md	2026-11-30 21:34:36.669258174 +0000
+@@ -0,0 +1,34 @@
 +# krilla-svg 0.8.1, patched for Folio
 +
 +This is the crates.io release of `krilla-svg` 0.8.1
@@ -26,13 +40,19 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +still sets text through krilla's fonts; Folio does not register it with
 +krilla, and must not without routing its text through `flattened` too.
 +
++- `src/image.rs`, `Cargo.toml`: a GIF the drawing embeds is drawn as its
++  first frame placed at its offset on a transparent canvas the size of the
++  GIF's screen, as Folio's page images and plain GIF figures show it,
++  rather than the frame alone stretched over the screen (#775); this needs
++  `gif`.
++
 +The whole change is `third_party/patches/krilla-svg.patch` in Folio's
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 +release and the patch, and `third_party/README.md` says how to move to a new
 +release.
 diff -ruN a/src/group.rs b/src/group.rs
 --- a/src/group.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/group.rs	2026-11-30 18:37:09.877970034 +0000
++++ b/src/group.rs	2026-11-30 21:34:36.669410402 +0000
 @@ -68,6 +68,13 @@
          Node::Image(i) => {
              image::render(i, surface, process_context);
@@ -47,3 +67,67 @@ diff -ruN a/src/group.rs b/src/group.rs
          Node::Text(t) => text::render(t, surface, process_context),
      }
  }
+diff -ruN a/src/image.rs b/src/image.rs
+--- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/image.rs	2026-11-30 21:34:36.669427181 +0000
+@@ -30,8 +30,11 @@
+             let image = Image::from_png(d.clone().into(), false).ok()?;
+             surface.draw_image(image, size);
+         }
++        // Folio: the GIF's first frame at its offset on its screen, as Folio's
++        // page images show it, not stretched over the screen (#775).
+         ImageKind::GIF(d) => {
+-            let image = Image::from_gif(d.clone().into(), false).ok()?;
++            let (rgba, width, height) = gif_canvas(d)?;
++            let image = Image::from_rgba8(rgba, width, height);
+             surface.draw_image(image, size);
+         }
+         ImageKind::WEBP(d) => {
+@@ -49,3 +52,47 @@
+ 
+     Some(())
+ }
++
++// Folio: the most pixels a GIF is decoded with, as Folio decodes GIFs.
++const MAX_GIF_PIXELS: u64 = 8_192 * 8_192;
++
++// Folio: a GIF's first frame placed at its offset on a transparent canvas
++// the size of the GIF's screen, as RGBA, with the canvas's width and
++// height; `None` when it cannot be decoded within `MAX_GIF_PIXELS` (#775).
++fn gif_canvas(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
++    let mut options = gif::DecodeOptions::new();
++    options.set_color_output(gif::ColorOutput::RGBA);
++    options.set_memory_limit(gif::MemoryLimit::Bytes(std::num::NonZeroU64::new(
++        MAX_GIF_PIXELS * 4,
++    )?));
++    let mut decoder = options.read_info(std::io::Cursor::new(bytes)).ok()?;
++    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
++    if u64::from(width) * u64::from(height) > MAX_GIF_PIXELS || width == 0 || height == 0 {
++        return None;
++    }
++    let frame = decoder.read_next_frame().ok()??;
++    let (w, h) = (width as usize, height as usize);
++    let mut canvas = vec![0; w * h * 4];
++    let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
++    let (left, top) = (usize::from(frame.left), usize::from(frame.top));
++    for row in 0..fh {
++        let y = top + row;
++        if y >= h {
++            break;
++        }
++        for col in 0..fw {
++            let x = left + col;
++            if x >= w {
++                break;
++            }
++            let from = (row * fw + col) * 4;
++            let to = (y * w + x) * 4;
++            if let (Some(src), Some(dst)) =
++                (frame.buffer.get(from..from + 4), canvas.get_mut(to..to + 4))
++            {
++                dst.copy_from_slice(src);
++            }
++        }
++    }
++    Some((canvas, width, height))
++}

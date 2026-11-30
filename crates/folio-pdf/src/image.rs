@@ -67,7 +67,13 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
         ImageFormat::Jpeg => Some(KImage::from_jpeg(data(image), false)),
         ImageFormat::Png => Some(KImage::from_png(data(image), false)),
         ImageFormat::Webp => Some(KImage::from_webp(data(image), false)),
-        ImageFormat::Gif => Some(KImage::from_gif(data(image), false)),
+        // A GIF's first frame on its screen, as page images and the preview
+        // show it (#775); krilla would draw the frame alone over the screen.
+        ImageFormat::Gif => Some(
+            gif_canvas(image.bytes())
+                .map(|(rgba, width, height)| KImage::from_rgba8(rgba, width, height))
+                .ok_or_else(|| "its first frame cannot be decoded".to_string()),
+        ),
         ImageFormat::Svg | ImageFormat::Pdf => None,
     };
     if let Some(raster) = raster {
@@ -246,9 +252,94 @@ pub(crate) fn draw(surface: &mut Surface<'_>, drawable: &Drawable, x: f32, y: f3
     surface.pop();
 }
 
+/// The most pixels a GIF is decoded with, as `folio_render` and the core
+/// decode it (`folio_core::image::MAX_PIXELS`).
+const MAX_GIF_PIXELS: u64 = 8_192 * 8_192;
+
+/// A GIF's first frame placed at its offset on a transparent canvas the
+/// size of the GIF's screen, as RGBA, with the canvas's width and height,
+/// as `folio_render` draws it; `None` when it cannot be decoded within
+/// [`MAX_GIF_PIXELS`].
+pub(crate) fn gif_canvas(bytes: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    options.set_memory_limit(gif::MemoryLimit::Bytes(std::num::NonZeroU64::new(
+        MAX_GIF_PIXELS * 4,
+    )?));
+    let mut decoder = options.read_info(std::io::Cursor::new(bytes)).ok()?;
+    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
+    if u64::from(width) * u64::from(height) > MAX_GIF_PIXELS || width == 0 || height == 0 {
+        return None;
+    }
+    let frame = decoder.read_next_frame().ok()??;
+    let (w, h) = (width as usize, height as usize);
+    let mut canvas = vec![0; w * h * 4];
+    let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
+    let (left, top) = (usize::from(frame.left), usize::from(frame.top));
+    for row in 0..fh {
+        let y = top + row;
+        if y >= h {
+            break;
+        }
+        for col in 0..fw {
+            let x = left + col;
+            if x >= w {
+                break;
+            }
+            let from = (row * fw + col) * 4;
+            let to = (y * w + x) * 4;
+            if let (Some(src), Some(dst)) =
+                (frame.buffer.get(from..from + 4), canvas.get_mut(to..to + 4))
+            {
+                dst.copy_from_slice(src);
+            }
+        }
+    }
+    Some((canvas, width, height))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A GIF's first frame is placed at its offset on a canvas the size of
+    /// its screen, as page images show it (#775): a 2 × 2 red frame at
+    /// (2, 2) on a 4 × 4 screen fills the bottom right quarter alone.
+    #[test]
+    fn a_gif_frame_sits_on_its_screen() {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut bytes, 4, 4, &[255, 0, 0, 0, 0, 0]).unwrap();
+            let frame = gif::Frame {
+                left: 2,
+                top: 2,
+                width: 2,
+                height: 2,
+                buffer: std::borrow::Cow::Borrowed(&[0, 0, 0, 0]),
+                ..gif::Frame::default()
+            };
+            encoder.write_frame(&frame).unwrap();
+        }
+        let (rgba, width, height) = gif_canvas(&bytes).unwrap();
+        assert_eq!((width, height), (4, 4));
+        for y in 0..4 {
+            for x in 0..4 {
+                let at = (y * 4 + x) * 4;
+                let expected: &[u8] = if x >= 2 && y >= 2 {
+                    &[255, 0, 0, 255]
+                } else {
+                    &[0, 0, 0, 0]
+                };
+                assert_eq!(&rgba[at..at + 4], expected, "({x}, {y})");
+            }
+        }
+        let image = Image::new(bytes.into(), ImageFormat::Gif);
+        let (drawable, _) = prepare(&image, false, &SvgFonts::none()).unwrap();
+        let Drawable::Raster(raster, _) = drawable else {
+            panic!("a raster");
+        };
+        assert_eq!(raster.size(), (4, 4));
+    }
 
     /// A PDF figure whose form XObject draws itself, twice, is converted
     /// without it, in bounded time (#333): the PDF reader does not draw a

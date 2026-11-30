@@ -22,6 +22,12 @@ carries a comment that starts with `Folio:`.
 still sets text through krilla's fonts; Folio does not register it with
 krilla, and must not without routing its text through `flattened` too.
 
+- `src/image.rs`, `Cargo.toml`: a GIF the drawing embeds is drawn as its
+  first frame placed at its offset on a transparent canvas the size of the
+  GIF's screen, as Folio's page images and plain GIF figures show it,
+  rather than the frame alone stretched over the screen (#775); this needs
+  `gif`.
+
 The whole change is `third_party/patches/krilla-svg.patch` in Folio's
 repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 release and the patch, and `third_party/README.md` says how to move to a new
