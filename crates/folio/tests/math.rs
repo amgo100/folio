@@ -294,7 +294,8 @@ fn text_numbers_and_embedded_values() {
     assert_eq!(
         errors("$#1e99999$"),
         [(
-            "a power of ten can be at most 9999 in either direction".to_string(),
+            // The literal itself is too large to be finite (D-595-1).
+            "the number is too large".to_string(),
             "1e99999".to_string()
         )]
     );
