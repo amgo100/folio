@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use folio_core::text::TableRole;
+
 use folio::{
     Diagnostic, Fragment, FragmentItem, Name, Point, Severity, SourceRef, Target, Text, TextBlock,
     TextFlow, World,
@@ -380,9 +382,11 @@ impl Expected<'_> {
             self.out.push('\n');
             return;
         }
-        // A grid's cells are read page by page, as a row broken across
-        // pages is drawn (SPEC §7.4).
-        if block.element.namespace.is_none() && block.element.name.as_str() == "grid" {
+        // A grid's cells, a render template's grid's among them, are read
+        // page by page, as a row broken across pages is drawn: an exam
+        // part's marks before the rest of its body (SPEC §7.4, §11.1;
+        // #610). The structure tree keeps them in cell order.
+        if matches!(block.table, Some(TableRole::Grid { .. })) {
             self.grid(block);
             return;
         }
@@ -397,6 +401,18 @@ impl Expected<'_> {
     /// Writes a grid's cells page by page, each page's in the order of the
     /// cells.
     fn grid(&mut self, block: &TextBlock) {
+        let mut parts = Vec::new();
+        self.grid_parts(block, &mut parts);
+        for (page, text) in parts {
+            self.reach(page);
+            self.out.push_str(&text);
+        }
+    }
+
+    /// The text of a grid's cells, each part with the page it is on, page
+    /// by page and each page's in the order of the cells; a grid in a cell
+    /// in the same way.
+    fn grid_parts(&self, block: &TextBlock, out: &mut Vec<(usize, String)>) {
         let mut parts: Vec<(usize, usize, String)> = Vec::new();
         for (c, child) in block.children.iter().enumerate() {
             let mut cell = Vec::new();
@@ -406,11 +422,9 @@ impl Expected<'_> {
             }
             parts.extend(cell.into_iter().map(|(page, text)| (page, c, text)));
         }
+        // A stable sort, so a cell's parts on one page keep their order.
         parts.sort_by_key(|(page, c, _)| (*page, *c));
-        for (page, _, text) in parts {
-            self.reach(page);
-            self.out.push_str(&text);
-        }
+        out.extend(parts.into_iter().map(|(page, _, text)| (page, text)));
     }
 
     /// The text of a cell's block, each part with the page it is on.
@@ -425,6 +439,10 @@ impl Expected<'_> {
         {
             let page = self.first_page.get(&location).copied().unwrap_or(self.page);
             out.push((page, format!("{}\n", boxes.concat())));
+            return;
+        }
+        if matches!(block.table, Some(TableRole::Grid { .. })) {
+            self.grid_parts(block, out);
             return;
         }
         for child in block.children.iter() {
@@ -1461,6 +1479,73 @@ fn a_template_row_that_starts_a_page_is_its_own_row() {
     let tree = structure_tree(&pdf);
     let pair = "  Div\n    Table\n      TR\n        TD\n        TD\n      TR\n        TD\n          P\n        TD\n";
     assert_eq!(tree.matches(pair).count(), 30, "{tree}");
+}
+
+/// An exam part broken across pages: its marks cell is drawn on the first
+/// page, before the rest of its body on the next, while the structure tree
+/// reads the body whole and then the marks (#610). With `FOLIO_PDF_OUT`
+/// set, the PDF and its text in drawing order go there, for
+/// `tests/pdf/corpus.py` to check with `pdftotext`.
+#[test]
+fn a_part_broken_across_pages_reads_in_order() {
+    let body = "The string vibrates at its fundamental frequency. ".repeat(14);
+    let main = format!(
+        "#doc(title: [Waves])\n\n#question[\n  A wave travels along a string.\n\n  \
+         #part(marks: 2)[\n    {body}\n\n    Show that the speed is about 3.7.\n  ]\n]\n"
+    );
+    let mut world = world_with_wave(&main);
+    world
+        .set_source(
+            "page.fsty",
+            "page { page-size: 105mm 80mm; margin-top: 10mm; margin-bottom: 10mm; \
+             margin-inner: 10mm; margin-outer: 10mm; }\n",
+        )
+        .unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"page.fsty\"]\n";
+    world.set_manifest(manifest).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() >= 2, "the part breaks");
+    // The structure tree, which assistive technology reads, keeps the
+    // order of the cells: the body's paragraphs, both pages of the first,
+    // in its cell, then the marks.
+    let tree = structure_tree(&pdf);
+    let part = "\
+                    Table
+                      TR
+                        TD
+                        TD
+                          P
+                          P
+                        TD
+                          Div
+                            P
+";
+    assert!(tree.ends_with(part), "{tree}");
+    // The content, which `pdftotext` reads, is in drawing order: the marks
+    // on the first page, before what is left of the body on the next.
+    let drawn = folio_pdf::extract_text(&pdf).unwrap().pages;
+    assert!(drawn[0].contains("[2]"), "{drawn:#?}");
+    // The first whole word on the next page, past a hyphenated word's end.
+    let next = drawn[1]
+        .split_whitespace()
+        .skip(1)
+        .find(|w| !w.ends_with('-'))
+        .unwrap_or("");
+    assert!(
+        !next.is_empty() && !drawn[1].starts_with("Show"),
+        "the first paragraph continues: {drawn:#?}"
+    );
+    let flat = expected_text(&world, None)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let marks = flat.find("[2]").unwrap();
+    assert!(flat[marks..].contains(next), "{flat}");
+    if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
+        write_out(&out, "broken-part", &pdf, &world, None);
+    }
 }
 
 /// Footnotes inside an exam question, a list in it, a part and an answer
