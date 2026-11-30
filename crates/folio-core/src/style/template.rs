@@ -101,6 +101,12 @@ impl Template {
     pub fn has_body(&self) -> bool {
         self.body.is_some()
     }
+
+    /// The fields its items and conditions read: the computed fields among
+    /// them are the ones worth computing (D-477-1).
+    pub(super) fn reads(&self) -> &[Name] {
+        &self.reads
+    }
 }
 
 /// A primitive of a template, compiled.
@@ -237,6 +243,9 @@ pub(super) struct Fields<'e> {
     pub(super) hidden: Vec<Name>,
     /// The parts the variant shows as a space, with their blocks kept.
     pub(super) spaces: Vec<Name>,
+    /// The fields the element's component computes, with their values
+    /// (SPEC §3.2, D-477-1): read as the fields it was written with are.
+    pub(super) computed: Vec<(Name, eval::Value)>,
 }
 
 impl Fields<'_> {
@@ -246,7 +255,12 @@ impl Fields<'_> {
         if self.hidden.contains(name) {
             return None;
         }
-        self.element.field(name.as_str())
+        self.element.field(name.as_str()).or_else(|| {
+            self.computed
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, value)| value)
+        })
     }
 
     /// A field's value as a condition reads it: unset where the variant
@@ -849,6 +863,7 @@ impl Compile<'_> {
         };
         if schema.fields.iter().any(|f| &f.name == name)
             || matches!(&schema.body, Body::Slots(slots) if slots.iter().any(|s| &s.name == name))
+            || self.is_computed(schema, name)
         {
             return true;
         }
@@ -858,6 +873,20 @@ impl Compile<'_> {
             None,
         );
         false
+    }
+
+    /// Whether the component whose element `schema` is computes a field
+    /// of it named `name` (SPEC §3.2, D-477-1).
+    fn is_computed(&self, schema: &ElementSchema, name: &Name) -> bool {
+        crate::db::component_host(self.db, self.values.project)
+            .as_ref()
+            .is_some_and(|host| {
+                host.components().any(|c| {
+                    c.element(schema.name.as_str()) == Some(schema)
+                        && c.computed_field(schema.name.as_str(), name.as_str())
+                            .is_some()
+                })
+            })
     }
 
     /// Compiles a condition.

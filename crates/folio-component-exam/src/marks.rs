@@ -121,6 +121,16 @@ fn marks(instance: &Instance) -> Option<Marks> {
     own(instance).or_else(|| of_parts(instance))
 }
 
+/// The name of the computed field of a question that holds its total
+/// marks: its own `marks`, or else the sum of its parts' (D-477-1).
+pub const TOTAL: &str = "total";
+
+/// A question's total marks, the value of its computed field [`TOTAL`]:
+/// its own marks, or else its parts'; `None` when neither gives any.
+pub fn question_total(instance: &Instance) -> Option<Value> {
+    marks(instance).map(Marks::value)
+}
+
 /// The marks of the paper: of each question and part that no other holds,
 /// its own marks or else its parts'.
 pub fn total(view: &InstanceTree) -> Value {

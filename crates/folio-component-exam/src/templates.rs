@@ -17,12 +17,13 @@ pub const BADGE: &str = "badge";
 pub const MARKSCHEME_TABLE: &str = "markscheme-table";
 
 /// A question: its number beside its body, and after it the trailer with
-/// its marks, when it gives them, in the words of the paper's language
-/// (`word`, D-479-1).
+/// its total: its own marks, or else its parts' (the computed field
+/// `total`, D-477-1), in the words of the paper's language (`word`,
+/// D-479-1).
 const QUESTION_DEFAULT: &str = "
     body: stack(grid(strong(counter()), slot(), columns: 8mm 1fr))
-          box(strong(\"(\" word(total-for) \" \" term() \" \" counter() \": \" field(marks) \" \"
-              if field(marks) == 1 { word(mark) } else { word(marks) } \")\")) if field(marks);
+          box(strong(\"(\" word(total-for) \" \" term() \" \" counter() \": \" field(total) \" \"
+              if field(total) == 1 { word(mark) } else { word(marks) } \")\")) if field(total);
 ";
 
 /// A part: its number beside its body. Its marks stand in brackets at the
@@ -33,7 +34,9 @@ const PART_DEFAULT: &str = "
 ";
 
 /// A row of the mark scheme's table: the number, what the variant shows
-/// of the body (its answers and notes, with `show-only`), and the marks.
+/// of the body (its answers and notes, with `show-only`), and the marks it
+/// gives. A question that gives none leaves its marks to its parts' rows,
+/// so the column adds up to the paper's total.
 const TABLE_ROW: &str = "
     body: stack(stack(grid(strong(counter()), slot(), align-end(field(marks)) if field(marks),
                            columns: 18mm 1fr 15mm)));

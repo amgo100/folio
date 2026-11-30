@@ -1,8 +1,8 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 595.28 × 841.89, 2 page(s)
-page 1 595.28 × 841.89, 27 line(s)
-  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 21.81..650.86
-    box (0.00, 0.00) 481.89 × 654.55 main.fol:1:2 baselines 21.81..650.86
+page 1 595.28 × 841.89, 28 line(s)
+  box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 21.81..678.59
+    box (0.00, 0.00) 481.89 × 682.28 main.fol:1:2 baselines 21.81..678.59
       box (0.00, 0.00) 481.89 × 31.28 main.fol:1:2 baselines 21.81..21.81 keep penalty 10000
         text (0.00, 21.81) SourceSerif4-Bold 17.60 w 219.38 26 glyph(s) "Physics: Forces and motion"
       box (0.00, 48.88) 481.89 × 22.23 main.fol:6:1 baselines 14.97..14.97
@@ -11,10 +11,10 @@ page 1 595.28 × 841.89, 27 line(s)
         text (52.70, 14.97) SourceSerif4-Regular 11.00 w 209.08 45 glyph(s) " questions. The total mark for this paper is "
         text (261.78, 14.97) SourceSerif4-Regular 11.00 w 11.00 2 glyph(s) "10"
         text (272.78, 14.97) SourceSerif4-Regular 11.00 w 3.30 1 glyph(s) "."
-      box (0.00, 89.59) 481.89 × 564.96 main.fol:8:1 baselines 19.53..561.27
+      box (0.00, 89.59) 481.89 × 592.69 main.fol:8:1 baselines 19.53..589.00
         box (0.00, 0.00) 481.89 × 28.26 main.fol:8:1 baselines 19.53..19.53 keep penalty 10000
           text (0.00, 19.53) SourceSerif4-Bold 15.40 w 66.40 9 glyph(s) "Section A"
-        box (0.00, 44.76) 481.89 × 194.86 main.fol:10:2 baselines 14.97..182.70
+        box (0.00, 44.76) 481.89 × 222.59 main.fol:10:2 baselines 14.97..215.33
           box (0.00, 0.00) 481.89 × 194.86 main.fol:10:2 baselines 14.97..182.70
             box (0.00, 0.00) 481.89 × 194.86 main.fol:10:2 baselines 14.97..182.70
               box (0.00, 0.00) 481.89 × 194.86 main.fol:10:2 baselines 14.97..182.70
@@ -128,7 +128,9 @@ page 1 595.28 × 841.89, 27 line(s)
                                       text (31.31, 5.13) NewCMMath-Regular 7.70 w 5.99 1 glyph(s) "−"
                                       text (37.30, 5.13) NewCMMath-Regular 7.70 w 3.85 1 glyph(s) "2"
                                     text (141.36, 14.97) SourceSerif4-It 11.00 w 3.30 1 glyph(s) "."
-        box (0.00, 256.13) 481.89 × 308.83 main.fol:28:2 baselines 14.97..305.14
+          box (0.00, 200.36) 481.89 × 22.23 main.fol:10:2 baselines 14.97..14.97
+            text (328.47, 14.97) SourceSerif4-Bold 11.00 w 153.42 31 glyph(s) "(Total for Question 1: 5 marks)"
+        box (0.00, 283.86) 481.89 × 308.83 main.fol:28:2 baselines 14.97..305.14
           box (0.00, 0.00) 481.89 × 284.67 main.fol:28:2 baselines 14.97..272.51
             box (0.00, 0.00) 481.89 × 284.67 main.fol:28:2 baselines 14.97..272.51
               box (0.00, 0.00) 481.89 × 284.67 main.fol:28:2 baselines 14.97..272.51

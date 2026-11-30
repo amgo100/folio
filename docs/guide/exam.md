@@ -96,7 +96,8 @@ marks work: `marks: 1.5`.
 
 - A part with marks shows them in brackets at the end of its first line:
   *[2]*.
-- A question with marks shows *(Total for Question 2: 3 marks)* after it.
+- A question shows its total after it, *(Total for Question 2: 3 marks)*:
+  its own `marks:`, or else the sum of its parts' marks.
 - A question or part without `marks:` counts the marks of its parts.
 
 You can give a question's total and its parts' marks both. If they
@@ -181,10 +182,9 @@ question's own text, so a row holds the number, the answer and the marks.
 
 ## Known limits at present
 
-- A question that gives no `marks:` of its own, because only its parts
-  carry marks, shows no *(Total for Question N: M marks)* line, and its
-  row in the mark-scheme table shows no marks. The paper's total still
-  counts its parts. Give the question `marks:` as well to show its total.
+- In the mark-scheme table (`template: markscheme-table`), a question
+  that gives no `marks:` of its own shows no marks in its row: its parts'
+  rows show them, so the column adds up to the paper's total.
 - The mark-scheme table has three columns: number, answer and marks. It
   cannot yet split the answer into separate columns for the answer, the
   marks awarded and guidance.

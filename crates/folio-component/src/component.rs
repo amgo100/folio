@@ -2,11 +2,11 @@
 
 use ecow::{EcoString, EcoVec};
 
-use crate::aggregate::{AggregateDecl, LintReads};
+use crate::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 use crate::container::{ContainerDecl, LayoutContainer};
 use crate::element::{ElementSchema, LocaleString};
 use crate::furniture::{FurnitureDecl, PageView};
-use crate::instance::InstanceTree;
+use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
 use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
@@ -55,6 +55,17 @@ pub trait Component: Send + Sync {
     /// a component without aggregates keeps the default.
     fn aggregate(&self, name: &str, view: &InstanceTree) -> Option<Value> {
         let _ = (name, view);
+        None
+    }
+
+    /// The value of a computed field of one of the component's elements
+    /// (SPEC §3.2), as [`Declarations::computed_fields`] declares it, for
+    /// one instance: `instance` is its view, with its parts, holding only
+    /// the fields the declaration reads. The core calls it once per view
+    /// and caches the result. `None` leaves the field unset; a component
+    /// without computed fields keeps the default.
+    fn compute(&self, element: &str, field: &str, instance: &Instance) -> Option<Value> {
+        let _ = (element, field, instance);
         None
     }
 
@@ -143,6 +154,9 @@ pub struct Declarations {
     /// The component's aggregates (SPEC §3.2), each with the fields it
     /// reads.
     pub aggregates: EcoVec<AggregateDecl>,
+    /// The fields of its elements that it computes (SPEC §3.2), each with
+    /// the fields it reads.
+    pub computed_fields: EcoVec<ComputedFieldDecl>,
     /// The fields its lints read (SPEC §3.5); every field when not set.
     pub lint_reads: LintReads,
     /// The component's layout containers (SPEC §3.3), each with the
