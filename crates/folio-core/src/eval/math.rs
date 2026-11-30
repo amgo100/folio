@@ -19,7 +19,7 @@
 
 use std::sync::Arc;
 
-use ecow::{EcoString, EcoVec, eco_format};
+use ecow::{EcoString, eco_format};
 use folio_component::{Name, QualifiedName};
 use folio_math::{self as math, Atom, Formula, Line, MathClass, Number, Row, Unit};
 use folio_syntax::ast::{self, AstNode, MathTextKind};
@@ -540,7 +540,6 @@ impl Vm<'_> {
                 scope: None,
                 value,
                 spelling,
-                entries: EcoVec::new(),
             });
         }
         Ok(Args::new(args.span(), items.into_iter().collect()))

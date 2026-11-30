@@ -841,7 +841,6 @@ impl<'a> Values<'a> {
                     scope: None,
                     value: self.operand(expr)?,
                     spelling: eval::float_spelling(expr),
-                    entries: EcoVec::new(),
                 }),
                 ast::Arg::Named(named) => items.push(Arg {
                     span: named.span(),
@@ -849,7 +848,6 @@ impl<'a> Values<'a> {
                     scope: None,
                     value: self.operand(named.expr())?,
                     spelling: eval::float_spelling(named.expr()),
-                    entries: EcoVec::new(),
                 }),
                 ast::Arg::Spread(spread) => {
                     return bail(spread.span(), "a stylesheet value cannot spread");

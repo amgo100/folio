@@ -5,7 +5,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use ecow::{EcoString, EcoVec, eco_format};
+use ecow::{EcoString, eco_format};
 use folio_component::{Color, ElementKind, QualifiedName, Scalar};
 use folio_syntax::{DiagSpan, FileId, Span, ast};
 
@@ -279,7 +279,6 @@ fn quantity_func(vm: &mut Vm<'_>, args: &mut Args, value: bool, unit: bool) -> E
                     scope: None,
                     value: v,
                     spelling: pm_spelling,
-                    entries: EcoVec::new(),
                 })?,
                 pm_at,
             )),
@@ -1926,7 +1925,6 @@ fn call_with(vm: &mut Vm<'_>, func: &Func, values: &[Value], span: Span) -> Eval
                 scope: None,
                 value: value.clone(),
                 spelling: None,
-                entries: EcoVec::new(),
             })
             .collect(),
     );

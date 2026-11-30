@@ -1730,7 +1730,6 @@ impl<'a> Vm<'a> {
                         scope: None,
                         value: Value::Content(body),
                         spelling: None,
-                        entries: EcoVec::new(),
                     });
                 }
                 ast::Arg::Pos(expr) => items.push(Arg {
@@ -1739,7 +1738,6 @@ impl<'a> Vm<'a> {
                     scope: None,
                     value: self.expr(expr)?,
                     spelling: float_spelling(expr),
-                    entries: EcoVec::new(),
                 }),
                 ast::Arg::Named(named) => {
                     let name = named.name().get().clone();
@@ -1764,21 +1762,12 @@ impl<'a> Vm<'a> {
                         }
                         expr => self.expr(expr)?,
                     };
-                    // Where an element's `override` entries were written,
-                    // for the style stage's diagnostics.
-                    let entries = if element {
-                        dict_entries(named.expr())
-                    } else {
-                        EcoVec::new()
-                    };
-                    self.alloc(NODE * entries.len() as u64, named.span())?;
                     items.push(Arg {
                         span: named.span(),
                         name: Some(name),
                         scope: named.scope().map(|s| s.get().clone()),
                         value,
                         spelling: float_spelling(named.expr()),
-                        entries,
                     });
                 }
                 ast::Arg::Spread(spread) => match self.expr(spread.expr())? {
@@ -1791,7 +1780,6 @@ impl<'a> Vm<'a> {
                             scope: None,
                             value,
                             spelling: None,
-                            entries: EcoVec::new(),
                         }));
                     }
                     Value::Dict(dict) => {
@@ -1802,7 +1790,6 @@ impl<'a> Vm<'a> {
                             scope: None,
                             value: value.clone(),
                             spelling: None,
-                            entries: EcoVec::new(),
                         }));
                     }
                     Value::Args(args) => {
@@ -2595,7 +2582,6 @@ impl Vm<'_> {
                 scope: None,
                 value,
                 spelling: None,
-                entries: EcoVec::new(),
             })
             .collect();
         self.instantiate(&name, Args::new(span, items), span)
@@ -2954,31 +2940,4 @@ impl Args {
             Some(arg) => bail!(arg.span, "unexpected argument"),
         }
     }
-}
-
-/// The entries of a dictionary literal, each key with the span of its
-/// entry, except those a spread after them may replace. None for any
-/// other expression.
-fn dict_entries(expr: ast::Expr<'_>) -> EcoVec<(EcoString, Span)> {
-    let ast::Expr::Dict(dict) = expr else {
-        return EcoVec::new();
-    };
-    let mut entries: EcoVec<(EcoString, Span)> = EcoVec::new();
-    for item in dict.items() {
-        let (key, span) = match item {
-            ast::DictItem::Named(named) => (named.name().get().clone(), named.span()),
-            ast::DictItem::Keyed(keyed) => match keyed.key() {
-                ast::Expr::Str(key) => (key.get(), keyed.span()),
-                _ => continue,
-            },
-            // Its keys are not known here: the entries before it may be
-            // replaced, and a problem with one is reported at the field.
-            ast::DictItem::Spread(_) => {
-                entries.clear();
-                continue;
-            }
-        };
-        entries.push((key, span));
-    }
-    entries
 }

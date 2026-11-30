@@ -480,11 +480,6 @@ pub struct Element {
     pub label: Option<EcoString>,
     /// Where it was made: the markup or the call.
     pub span: Span,
-    /// Where the call wrote its named fields, and the entries of a
-    /// dictionary literal given as one, so that the style stage reports a
-    /// problem with an `override` entry or a field of `styled` there
-    /// (SPEC §5.4). Empty for an element markup made.
-    pub spans: FieldSpans,
     /// Which instance of the document tree it is (SPEC §1.5): the document
     /// model gives every element of the tree its location
     /// ([`crate::locate`]); evaluated content, which one call may place
@@ -494,57 +489,6 @@ pub struct Element {
     /// recorded them (`Content::stamp`); the document model builds its
     /// location from it.
     pub origin: Origin,
-}
-
-/// Where a call wrote an element's named fields and the entries of a
-/// dictionary literal given as one ([`Element::spans`]).
-#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
-pub struct FieldSpans(EcoVec<FieldSpan>);
-
-/// A field, or an entry of one, and where it was written.
-#[derive(Debug, Clone, Eq, PartialEq, Hash)]
-struct FieldSpan {
-    /// The field, with its scope: `override@markscheme`.
-    key: EcoString,
-    /// The entry of a dictionary literal given as the field.
-    entry: Option<EcoString>,
-    span: Span,
-}
-
-impl FieldSpans {
-    /// Records where the field `key` was written, and its entries.
-    pub(crate) fn push(&mut self, key: EcoString, span: Span, entries: &[(EcoString, Span)]) {
-        for (entry, span) in entries {
-            self.0.push(FieldSpan {
-                key: key.clone(),
-                entry: Some(entry.clone()),
-                span: *span,
-            });
-        }
-        self.0.push(FieldSpan {
-            key,
-            entry: None,
-            span,
-        });
-    }
-
-    /// Where the field `key` was written.
-    pub fn field(&self, key: &str) -> Option<Span> {
-        self.find(key, None)
-    }
-
-    /// Where the entry `entry` of the field `key` was written, if the
-    /// field was a dictionary literal.
-    pub fn entry(&self, key: &str, entry: &str) -> Option<Span> {
-        self.find(key, Some(entry))
-    }
-
-    fn find(&self, key: &str, entry: Option<&str>) -> Option<Span> {
-        self.0
-            .iter()
-            .find(|s| s.key == key && s.entry.as_deref() == entry)
-            .map(|s| s.span)
-    }
 }
 
 impl Element {
@@ -590,7 +534,6 @@ mod tests {
                 fields,
                 label: None,
                 span: Span::detached(),
-                spans: Default::default(),
                 location: Location::DETACHED,
                 origin: Origin::ROOT,
             })

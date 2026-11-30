@@ -975,6 +975,7 @@ impl<'a> Walker<'a> {
         // scoped override, the fields of `styled`].
         let mut ranked: [Vec<Decl>; 5] = Default::default();
         let styled = is_styled(&element.name);
+        let written = std::cell::OnceCell::new();
         for (key, value) in element.fields.iter() {
             let (field, scope) = match key.split_once('@') {
                 Some((field, scope)) => (field, Some(scope)),
@@ -990,11 +991,23 @@ impl<'a> Walker<'a> {
             let scoped = usize::from(scope.is_some());
             // Problems are reported where the field, or the entry of a
             // dictionary literal, was written, else at the element.
-            let at = element.spans.field(key).unwrap_or(element.span);
+            let at = |entry: Option<&str>| {
+                let written = written.get_or_init(|| self.written(element));
+                let find = |entry| {
+                    written
+                        .iter()
+                        .find(|w| w.key == *key && w.entry.as_deref() == entry)
+                        .map(|w| w.span)
+                };
+                entry
+                    .and_then(|entry| find(Some(entry)))
+                    .or_else(|| find(None))
+                    .unwrap_or(element.span)
+            };
             if field == "override" {
                 if let Value::Dict(dict) = value {
                     for (name, v) in dict.iter() {
-                        let at = element.spans.entry(key, name).unwrap_or(at);
+                        let at = at(Some(name));
                         if let Some(decl) = self.inline_decl(key, name, v, element, at, applies) {
                             ranked[2 + scoped].push(decl);
                         }
@@ -1003,16 +1016,82 @@ impl<'a> Walker<'a> {
             } else if styled && is_style_field(field) {
                 // Every property of `styled`, a hint's included, is its
                 // own declaration, the strongest form.
-                if let Some(decl) = self.inline_decl(key, field, value, element, at, applies) {
+                if let Some(decl) = self.inline_decl(key, field, value, element, at(None), applies)
+                {
                     ranked[4].push(decl);
                 }
             } else if LAYOUT_HINTS.contains(&field)
-                && let Some(decl) = self.inline_decl(key, field, value, element, at, applies)
+                && let Some(decl) = self.inline_decl(key, field, value, element, at(None), applies)
             {
                 ranked[scoped].push(decl);
             }
         }
         ranked.into_iter().flatten().collect()
+    }
+
+    /// Where the call that made `element` wrote its named fields, and the
+    /// entries of a dictionary literal given as one, read from its syntax:
+    /// instances do not keep the spans of their arguments. Empty for an
+    /// element that markup made; a field that the call does not name
+    /// itself, as one a spread gives, is not listed, nor is an entry that
+    /// a spread after it may replace.
+    fn written(&self, element: &Element) -> Vec<Written> {
+        let mut out = Vec::new();
+        let span = element.span;
+        let Some(id) = span.id() else {
+            return out;
+        };
+        let project = self.build.project(self.db);
+        let Some(source) = project
+            .sources(self.db)
+            .iter()
+            .map(|(_, file)| file.source(self.db))
+            .find(|source| source.id() == id)
+        else {
+            return out;
+        };
+        let Some(call) = source
+            .find(span)
+            .and_then(|node| node.get().cast::<ast::FuncCall<'_>>())
+        else {
+            return out;
+        };
+        for arg in call.args().items() {
+            let ast::Arg::Named(named) = arg else {
+                continue;
+            };
+            let key: EcoString = match named.scope() {
+                Some(scope) => eco_format!("{}@{}", named.name().get(), scope.get()),
+                None => named.name().get().clone(),
+            };
+            if let ast::Expr::Dict(dict) = named.expr() {
+                let start = out.len();
+                for item in dict.items() {
+                    let (entry, entry_span) = match item {
+                        ast::DictItem::Named(pair) => (pair.name().get().clone(), pair.span()),
+                        ast::DictItem::Keyed(pair) => match pair.key() {
+                            ast::Expr::Str(text) => (text.get(), pair.span()),
+                            _ => continue,
+                        },
+                        ast::DictItem::Spread(_) => {
+                            out.truncate(start);
+                            continue;
+                        }
+                    };
+                    out.push(Written {
+                        key: key.clone(),
+                        entry: Some(entry),
+                        span: entry_span,
+                    });
+                }
+            }
+            out.push(Written {
+                key,
+                entry: None,
+                span: named.span(),
+            });
+        }
+        out
     }
 
     /// A declaration of the field `key`: `override` or a hint, with the
@@ -1480,4 +1559,14 @@ fn is_builtin(element: &Element, name: &str) -> bool {
 /// Whether an element is a grid, whose blocks have columns.
 fn is_grid(element: &Element) -> bool {
     is_builtin(element, "grid")
+}
+
+/// A field, or an entry of a dictionary literal given as one, and where a
+/// call wrote it ([`Walker::written`]).
+struct Written {
+    /// The field, with its scope: `override@markscheme`.
+    key: EcoString,
+    /// The entry of the dictionary literal.
+    entry: Option<EcoString>,
+    span: Span,
 }

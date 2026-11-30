@@ -3,7 +3,7 @@
 //! Both make the same `cell` elements that `#cell[..]` makes, so the
 //! document model and layout see one kind of grid.
 
-use ecow::{EcoString, EcoVec, eco_format};
+use ecow::{EcoString, eco_format};
 use folio_component::{ElementKind, QualifiedName};
 use folio_syntax::Span;
 use folio_syntax::ast::{self, AstNode};
@@ -302,7 +302,6 @@ impl Vm<'_> {
                     scope: None,
                     value: Value::Int(1),
                     spelling: None,
-                    entries: EcoVec::new(),
                 }),
             }
         }
@@ -491,7 +490,6 @@ fn prepend_to_body(items: &mut Vec<Arg>, cells: Content, span: Span) {
             scope: None,
             value: Value::Content(cells),
             spelling: None,
-            entries: EcoVec::new(),
         }),
     }
 }
@@ -549,7 +547,6 @@ pub(super) fn separator_arg(rows: i64, span: Span) -> Arg {
         scope: None,
         value: Value::Int(rows),
         spelling: None,
-        entries: EcoVec::new(),
     }
 }
 
@@ -593,7 +590,6 @@ fn add_header_rows(items: &mut Vec<Arg>, rows: i64, span: Span) -> EvalResult<()
                 scope: None,
                 value: Value::Int(rows),
                 spelling: None,
-                entries: EcoVec::new(),
             });
             Ok(())
         }

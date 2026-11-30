@@ -16,7 +16,7 @@ use folio_component::{
 };
 use folio_syntax::{Span, is_valid_label_literal_id};
 
-use super::content::{Content, Element, FieldSpans, Node, Slot};
+use super::content::{Content, Element, Node, Slot};
 use super::error::{EvalError, EvalResult, StrResult, bail};
 use super::ops::a_type;
 use super::value::{Angle, Arg, Args, Array, Dict, Duration, Fraction, Func, Length, Value};
@@ -111,18 +111,11 @@ impl Vm<'_> {
         // Check each field.
         let mut fields = Dict::new();
         let mut label = None;
-        let mut spans = FieldSpans::default();
         for Given {
-            key,
-            field,
-            positional,
-            arg,
+            key, field, arg, ..
         } in given
         {
             let arg_span = arg.span;
-            if !positional {
-                spans.push(key.clone(), arg_span, &arg.entries);
-            }
             let value = arg.value;
             if field == BODY {
                 if let Some(value) = self.body(name, schema, value, arg_span)? {
@@ -235,7 +228,6 @@ impl Vm<'_> {
             fields,
             label,
             span,
-            spans,
             location: Location::DETACHED,
             origin: self.origin,
         })))
