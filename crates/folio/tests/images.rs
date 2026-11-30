@@ -388,6 +388,11 @@ fn colour_fonts_are_left_out_of_svg_text() {
         warnings("Fira Math"),
         ["the text of this SVG image is not set in `Fira Math`, a colour font"]
     );
+    // The warning names the family as the drawing writes it (#626).
+    assert_eq!(
+        warnings("fira math, FIRA MATH"),
+        ["the text of this SVG image is not set in `fira math`, a colour font"]
+    );
     assert!(warnings("Source Sans 3").is_empty());
 }
 
