@@ -389,3 +389,68 @@ fn an_answer_restating_a_reference_to_a_part_is_no_leak() {
     assert!(exam.contains("Part\u{a0}a"), "{exam}");
     assert_eq!(leaks(&world, "exam"), []);
 }
+
+/// A number a script shows that a placeholder replaces (#655, SPEC §6.3)
+/// shows the placeholder's text on the page and in every reading of it:
+/// the document's title, a reference's supplement and an outline entry.
+/// `hidden`, which leaves an inline element out whole (with a warning,
+/// SPEC §6.3), shows nothing. The written file holds none of the number's digits, and
+/// the leak check reports nothing.
+#[test]
+fn a_script_number_a_placeholder_replaces_shows_none_of_its_digits() {
+    for display in ["placeholder(\"[n]\")", "hidden"] {
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                &format!(
+                    "heading {{ numbering: \"1\"; }}\n\
+                     script-number {{ display: {display}; }}\n\
+                     @variant markscheme {{ script-number {{ display: auto; }} }}\n"
+                ),
+            )
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "#doc(title: [Paper #(7319)])\n\n#outline(heading)\n\n\
+                 = Part #(8462) <part>\n\n\
+                 The answer is #(5937) units, as @part[Part #(2648)] says.\n",
+            )
+            .unwrap();
+        let written = |variant: &str| {
+            let variant = Name::new(variant).unwrap();
+            let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).unwrap();
+            let bytes = compiled.output.clone().expect("the build writes a file");
+            let text = folio_pdf::extract_text(&bytes).expect("the file is read back");
+            let mut all = text.pages.join("\n");
+            for string in &text.strings {
+                all.push('\n');
+                all.push_str(string);
+            }
+            all
+        };
+        let numbers = ["7319", "8462", "5937", "2648"];
+        let exam = written("exam");
+        for number in numbers {
+            assert!(
+                !exam.contains(number),
+                "{display}: {number} in the exam: {exam}"
+            );
+        }
+        assert_eq!(
+            exam.contains("[n]"),
+            display != "hidden",
+            "{display}: {exam}"
+        );
+        let markscheme = written("markscheme");
+        for number in numbers {
+            assert!(
+                markscheme.contains(number),
+                "{display}: {number} not in the mark scheme: {markscheme}"
+            );
+        }
+        assert_eq!(leaks(&world, "exam"), [], "{display}");
+        assert_eq!(leaks(&world, "markscheme"), [], "{display}");
+    }
+}
