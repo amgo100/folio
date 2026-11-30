@@ -79,6 +79,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
 | `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` falls where `auto` would, with a warning |
 | `breakable` | `true`, `false` | `true` | no | yes |
+| `running-mark` | `auto`, `true`, `false`: the element sets a running mark, its first paragraph's text, for headers and footers; `auto` for headings and sections | `auto` | no | yes |
 | `trailer` | A render template set after the block | `none` | no | warns |
 | `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0 | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
@@ -156,7 +157,7 @@ Applies to pages only: page properties go in the `page { .. }` rule, or in a rul
 | `page-count-multiple` | `1`, `2` or `4`: pads the document with pages of the `blank` master to a multiple of that many pages | `1` | no | yes |
 | `margin-column` | Not settled yet | `none` | no | warns |
 | `baseline-grid` | `none`, or a length | `none` | no | warns |
-| `content` | `none`, text, `page-number()`, or several of them: `"Page " page-number()`. What a header or footer prints, and a `blank` page in its body | `none` | no | yes |
+| `content` | `none`, text, `page-number()`, `first-mark(..)`, `last-mark(..)`, a component's furniture function such as `turn-over()`, or several of them: `"Page " page-number()`. `first-mark(section)` is the first section that starts on the page, or the last before it; `last-mark(heading)` the last heading on it, or the last before it; a component's element is named as a string, `"exam.question"`. What a header or footer prints, and a `blank` page in its body | `none` | no | yes |
 
 ## Graphics
 

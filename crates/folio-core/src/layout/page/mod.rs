@@ -59,7 +59,7 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, ContainerState, Fragment, FragmentItem, Location, Name, Point, Size, Value,
+    Abs, ContainerState, Fragment, FragmentItem, Location, Mark, Name, PageView, Point, Size, Value,
 };
 use folio_syntax::Span;
 
@@ -73,6 +73,7 @@ use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
+use crate::component::ComponentHost;
 use crate::db::{Build, Db, component_host};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, fonts};
@@ -585,7 +586,8 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         );
         furniture_text(db, key).as_ref()
     };
-    let containers = Containers::new(component_host(db, project).as_ref(), props);
+    let host = component_host(db, project);
+    let containers = Containers::new(host.as_ref(), props);
     let input = Input {
         text,
         lines,
@@ -595,6 +597,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         styled,
         furnish: Some(&furnish),
         containers: &containers,
+        host: host.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -715,6 +718,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         );
         furniture_text(db, key).as_ref()
     };
+    let host = component_host(db, build.project(db));
     let input = Input {
         text,
         lines,
@@ -723,7 +727,8 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         master,
         styled,
         furnish: Some(&furnish),
-        containers: &Containers::new(component_host(db, build.project(db)).as_ref(), props),
+        containers: &Containers::new(host.as_ref(), props),
+        host: host.as_ref(),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -767,6 +772,7 @@ pub fn paginate(
         // Test hooks lay out the flow; furniture is drawn by the queries.
         furnish: None,
         containers: &Containers::default(),
+        host: None,
     };
     build_pages(
         &input,
@@ -812,6 +818,9 @@ struct Input<'a> {
     furnish: Option<&'a Furnish<'a>>,
     /// The layout containers of the components in use (SPEC §3.3).
     containers: &'a Containers,
+    /// The components in use, whose furniture functions headers and
+    /// footers call (SPEC §3.2).
+    host: Option<&'a ComponentHost>,
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -842,6 +851,7 @@ fn build_pages(
         styled,
         furnish,
         containers,
+        host,
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
     // them, and forget nothing, so that they do not age the pages that only
@@ -863,22 +873,27 @@ fn build_pages(
         now,
         containers,
     };
+    // The last running mark of each element set on the pages so far, in
+    // the order the elements first set one (SPEC §7.8): the furniture part
+    // of the flow state.
+    let mut carried: Vec<Mark> = Vec::new();
     let furnisher = furnish.map(|furnish| Furnisher {
         furnish,
         props,
         fonts,
         caches,
+        host,
     });
     // A page with its furniture (SPEC §7.1), and the hash of what it shows.
     let furnished = |mut fragment: Fragment,
                      hash: u64,
-                     number: usize,
+                     view: &PageView,
                      master: &PageMaster,
                      style: &MasterStyle,
                      blank: bool| {
         let Some(group) = furnisher
             .as_ref()
-            .and_then(|f| f.furniture(number, master, style, blank))
+            .and_then(|f| f.furniture(view, master, style, blank))
         else {
             return (fragment, hash);
         };
@@ -1091,7 +1106,7 @@ fn build_pages(
             let (fragment, hash) = furnished(
                 dress(&body, root, &page_master),
                 hash,
-                pages.len() + 1,
+                &view_of(pages.len() + 1, &carried, &[]),
                 &page_master,
                 style,
                 true,
@@ -1147,14 +1162,34 @@ fn build_pages(
             .collect();
         notes(&out, &rebroken);
         let style = master_style(&dressing);
+        // The running marks set on the page (SPEC §7.8): at the leaves
+        // whose first line or part it places.
+        let starts_inside = state.line > 0 || !state.band.is_empty() || state.container.is_some();
+        let ends_inside =
+            out.next.line > 0 || !out.next.band.is_empty() || out.next.container.is_some();
+        let from = state.item + usize::from(starts_inside);
+        let to = state.item + out.next.item + usize::from(ends_inside);
+        let lo = flow.marks.partition_point(|(i, _)| *i < from);
+        let hi = flow.marks.partition_point(|(i, _)| *i < to);
+        let set: Vec<Mark> = flow.marks[lo..hi.max(lo)]
+            .iter()
+            .map(|(_, m)| m.clone())
+            .collect();
+        let view = view_of(pages.len() + 1, &carried, &set);
         let (fragment, hash) = furnished(
             fragment,
             page_hash(out.hash, &page_master),
-            pages.len() + 1,
+            &view,
             &page_master,
             style,
             false,
         );
+        for mark in set {
+            match carried.iter_mut().find(|m| m.element == mark.element) {
+                Some(slot) => *slot = mark,
+                None => carried.push(mark),
+            }
+        }
         hashes.push(keyed(hash));
         let lines = out
             .lines
@@ -1212,7 +1247,7 @@ fn build_pages(
         let (fragment, hash) = furnished(
             dress(&body, root, &page_master),
             hash,
-            pages.len() + 1,
+            &view_of(pages.len() + 1, &carried, &[]),
             &page_master,
             style,
             true,
@@ -1255,6 +1290,17 @@ pub(super) struct Placements {
     pub placed: Vec<(Abs, HashSet<usize>, HashSet<Location>)>,
     /// The lines broken at each width other than the default master's.
     pub brokens: Vec<(Abs, super::Broken)>,
+}
+
+/// What furniture functions see of page `number`: the marks `carried`
+/// into it, then those `set` on it (SPEC §7.8).
+fn view_of(number: usize, carried: &[Mark], set: &[Mark]) -> PageView {
+    let marks = carried
+        .iter()
+        .map(|m| Mark::new(m.element.clone(), m.text.clone(), m.location, false))
+        .chain(set.iter().cloned())
+        .collect();
+    PageView::new(number, number.is_multiple_of(2), marks)
 }
 
 /// Adds what leaves `items` of `flow` hold to `into`, but what `seen`

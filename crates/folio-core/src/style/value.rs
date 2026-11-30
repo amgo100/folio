@@ -499,6 +499,16 @@ fn out_of_range(
                 single => std::slice::from_ref(single),
             };
             items.iter().find_map(|item| match item {
+                // A running mark names one element (SPEC §7.8).
+                Value::Call(name, args) if matches!(name.as_str(), "first-mark" | "last-mark") => {
+                    match args.as_slice() {
+                        [Value::Keyword(_) | Value::Str(_)] => None,
+                        _ => Some(eco_format!(
+                            "`{name}(..)` names one element, such as `{name}(section)` or \
+                             `{name}(\"exam.question\")`"
+                        )),
+                    }
+                }
                 Value::Call(name, args) if !args.is_empty() => {
                     Some(eco_format!("`{name}()` takes no arguments"))
                 }
