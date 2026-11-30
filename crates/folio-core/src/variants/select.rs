@@ -464,6 +464,14 @@ impl Select<'_> {
                 }
             }
         }
+        // A formula's numbers that scripts placed are set as their
+        // `script-number` elements show (D-660-1).
+        if let Some(formula) = script_numbers(element, fields.as_ref()) {
+            let fields = fields.get_or_insert_with(|| element.fields.clone());
+            fields.insert("tree".into(), Value::Math(formula));
+            fields.remove(NUMBERS);
+            edits.parts.insert(NUMBERS.into(), None);
+        }
         let Some(fields) = fields else {
             return Out::Same;
         };
@@ -866,6 +874,76 @@ fn text_content(text: EcoString) -> Content {
 /// as its body.
 fn placeholder(element: &Element, text: EcoString) -> Element {
     replaced(element, text_content(text))
+}
+
+/// The field of a `math` element that holds a `script-number` element for
+/// each number a script placed in its formula (SPEC §4.4, D-660-1).
+const NUMBERS: &str = "numbers";
+
+/// The formula of a `math` element with the numbers scripts placed in it
+/// set as their `script-number` elements show in the variant: as the
+/// number where shown, as a placeholder's text where one replaces it, and
+/// not at all where it is left out, so that the value reaches no output,
+/// reading or later stage (SPEC §4.4, D-660-1). `fields` are the element's
+/// fields as Select changed them, if it did. Every such number is set
+/// here, so no later stage meets one. `None` for an element that is no
+/// formula, or one without such numbers.
+fn script_numbers(
+    element: &Element,
+    fields: Option<&crate::eval::Dict>,
+) -> Option<folio_math::Formula> {
+    if element.name.namespace.is_some() || element.name.name.as_str() != "math" {
+        return None;
+    }
+    let Some(Value::Math(formula)) = element.field("tree") else {
+        return None;
+    };
+    if formula.scripts().is_empty() {
+        return None;
+    }
+    let elements = |content: Option<&Value>| -> Vec<Element> {
+        match content {
+            Some(Value::Content(content)) => content
+                .nodes()
+                .iter()
+                .filter_map(|node| match node {
+                    Node::Element(element) => Some(element.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let written = elements(element.field(NUMBERS));
+    let shown: HashMap<Location, Element> = match fields {
+        Some(fields) => elements(fields.get(NUMBERS)),
+        None => written.clone(),
+    }
+    .into_iter()
+    .map(|element| (element.location, element))
+    .collect();
+    Some(formula.replace_scripts(|i, script| {
+        let flat = || script.body.flat_nodes().to_vec();
+        let Some(written) = written.get(i) else {
+            return Some(flat());
+        };
+        Some(match shown.get(&written.location) {
+            None => Vec::new(),
+            // A placeholder left out the number's value.
+            Some(shown) if shown.field("value").is_none() => {
+                let text = match shown.field(BODY) {
+                    Some(Value::Content(body)) => body.plain_text(),
+                    _ => EcoString::new(),
+                };
+                vec![folio_math::Node::Text(folio_math::Atom {
+                    text,
+                    class: folio_math::MathClass::Normal,
+                    span: script.span,
+                })]
+            }
+            Some(_) => flat(),
+        })
+    }))
 }
 
 /// An element with every field of content, and every other field a

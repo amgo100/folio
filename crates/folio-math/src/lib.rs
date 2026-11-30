@@ -27,6 +27,7 @@
 //! | [`Node::Phantom`] | `m:phant` with `m:show` off, and `m:zeroWid` or `m:zeroAsc` and `m:zeroDesc` for a phantom of one dimension |
 //! | [`Node::Operator`] | `m:func` with an upright `m:fName` |
 //! | [`Node::Quantity`] | the nodes [`Quantity::lower`] makes, in the [`NumberFormat`] of its text |
+//! | [`Node::Script`] | the nodes of its body, as if they stood in its place |
 //! | atoms and text | `m:r` runs; `m:nor` for text; numbers in the [`NumberFormat`] of their text ([`quantity::format_numbers`]) |
 //! | lines with alignment points | `m:eqArr` with `&` in its runs |
 //!
@@ -77,6 +78,31 @@ impl Formula {
         let lines: EcoVec<Line> = lines.into_iter().collect();
         let depth = lines.iter().map(|line| line.row.depth()).max().unwrap_or(0);
         Self { lines, depth }
+    }
+
+    /// The numbers scripts placed in the formula ([`Node::Script`]), in
+    /// order: line by line, and in each row node by node, the rows inside a
+    /// node in the order [`Node::rows`] gives them.
+    pub fn scripts(&self) -> Vec<&ScriptNumber> {
+        let mut out = Vec::new();
+        for line in self.lines.iter() {
+            line.row.scripts(&mut out);
+        }
+        out
+    }
+
+    /// The formula with the numbers scripts placed in it replaced: `f` is
+    /// given each, with its index in [`scripts`](Self::scripts), and
+    /// returns the nodes to set in its place, or `None` to keep it.
+    pub fn replace_scripts(
+        &self,
+        mut f: impl FnMut(usize, &ScriptNumber) -> Option<Vec<Node>>,
+    ) -> Self {
+        let mut index = 0;
+        Self::new(self.lines.iter().map(|line| Line {
+            row: line.row.replace_scripts(&mut index, &mut f),
+            ..line.clone()
+        }))
     }
 
     /// A formula of one line, without a label.
@@ -180,6 +206,7 @@ pub struct Row {
     size: u64,
     hash: u64,
     has_vector: bool,
+    has_script: bool,
 }
 
 impl Row {
@@ -202,6 +229,9 @@ impl Row {
         let has_vector = nodes.iter().any(|node| {
             matches!(node, Node::Vector(_)) || node.rows().into_iter().any(Row::has_vector)
         });
+        let has_script = nodes.iter().any(|node| {
+            matches!(node, Node::Script(_)) || node.rows().into_iter().any(Row::has_script)
+        });
         let mut hasher = DefaultHasher::new();
         nodes.hash(&mut hasher);
         Self {
@@ -210,6 +240,7 @@ impl Row {
             size,
             hash: hasher.finish(),
             has_vector,
+            has_script,
         }
     }
 
@@ -240,6 +271,85 @@ impl Row {
     /// so this takes constant time.
     pub fn has_vector(&self) -> bool {
         self.has_vector
+    }
+
+    /// Whether the row or a row inside it holds a [`Node::Script`]. Cached,
+    /// so this takes constant time.
+    pub fn has_script(&self) -> bool {
+        self.has_script
+    }
+
+    /// The nodes, with each [`Node::Script`] among them replaced by the
+    /// nodes of its body, as layout and the reading set them: a number a
+    /// script placed is set as if written in its place.
+    pub fn flat_nodes(&self) -> std::borrow::Cow<'_, [Node]> {
+        if !self
+            .nodes
+            .iter()
+            .any(|node| matches!(node, Node::Script(_)))
+        {
+            return std::borrow::Cow::Borrowed(&self.nodes);
+        }
+        let mut out = Vec::with_capacity(self.nodes.len());
+        for node in self.nodes.iter() {
+            match node {
+                Node::Script(script) => out.extend(script.body.flat_nodes().iter().cloned()),
+                node => out.push(node.clone()),
+            }
+        }
+        std::borrow::Cow::Owned(out)
+    }
+
+    /// The numbers scripts placed in the row, in order ([`Formula::scripts`]).
+    fn scripts<'a>(&'a self, out: &mut Vec<&'a ScriptNumber>) {
+        if !self.has_script {
+            return;
+        }
+        for node in self.nodes.iter() {
+            match node {
+                Node::Script(script) => out.push(script),
+                node => {
+                    for row in node.rows() {
+                        row.scripts(out);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The row with the numbers scripts placed in it replaced, counting
+    /// them from `*index` on ([`Formula::replace_scripts`]).
+    fn replace_scripts(
+        &self,
+        index: &mut usize,
+        f: &mut dyn FnMut(usize, &ScriptNumber) -> Option<Vec<Node>>,
+    ) -> Row {
+        if !self.has_script {
+            return self.clone();
+        }
+        let mut out = Vec::with_capacity(self.nodes.len());
+        for node in self.nodes.iter() {
+            match node {
+                Node::Script(script) => {
+                    let i = *index;
+                    *index += 1;
+                    match f(i, script) {
+                        Some(nodes) => out.extend(nodes),
+                        None => out.push(node.clone()),
+                    }
+                }
+                node if node.rows().iter().any(|row| row.has_script()) => {
+                    let rows: Vec<Row> = node
+                        .rows()
+                        .into_iter()
+                        .map(|row| row.replace_scripts(index, f))
+                        .collect();
+                    out.push(node.with_rows(rows));
+                }
+                node => out.push(node.clone()),
+            }
+        }
+        Row::new(out)
     }
 
     /// The cell boundaries of a line: the row split at its top-level
@@ -425,6 +535,13 @@ pub enum Node {
     /// nodes [`Quantity::lower`] makes in the [`NumberFormat`] of the
     /// formula's computed style (SPEC §8.1).
     Quantity(Arc<Quantity>),
+    /// A number a script placed in the formula: `$s = #v t$` (SPEC §4.4,
+    /// D-660-1). Its body is the number as it is set, which layout and the
+    /// reading set as if it stood in the row itself
+    /// ([`Row::flat_nodes`]); the `math` element that holds the formula
+    /// has a `script-number` element for it, so that the variant's styles
+    /// reach it, and Select replaces it where they hide it.
+    Script(Arc<ScriptNumber>),
 }
 
 impl Node {
@@ -455,6 +572,7 @@ impl Node {
             Self::Phantom(phantom) => phantom.span,
             Self::Limits(limits) => limits.span,
             Self::Quantity(quantity) => quantity.span,
+            Self::Script(script) => script.span,
         }
     }
 
@@ -500,6 +618,126 @@ impl Node {
             Self::Cancel(cancel) => vec![&cancel.body],
             Self::Phantom(phantom) => vec![&phantom.body],
             Self::Limits(limits) => vec![&limits.body],
+            Self::Script(script) => vec![&script.body],
+        }
+    }
+
+    /// The node with its rows replaced, in the order [`rows`](Self::rows)
+    /// gives them. A node without rows is as it was.
+    pub fn with_rows(&self, rows: Vec<Row>) -> Self {
+        let mut rows = rows.into_iter();
+        let mut next = || rows.next().unwrap_or_default();
+        let opt = |row: &Option<Row>, next: &mut dyn FnMut() -> Row| row.as_ref().map(|_| next());
+        match self {
+            Self::Ident(_)
+            | Self::Number(_)
+            | Self::Symbol(_)
+            | Self::Text(_)
+            | Self::Middle(_)
+            | Self::Operator(_)
+            | Self::Differential(_)
+            | Self::AlignPoint(_)
+            | Self::Quantity(_) => self.clone(),
+            Self::Frac(frac) => Self::Frac(Arc::new(Frac {
+                num: next(),
+                den: next(),
+                span: frac.span,
+            })),
+            Self::Binom(binom) => Self::Binom(Arc::new(Binom {
+                upper: next(),
+                lower: next(),
+                span: binom.span,
+            })),
+            Self::Attach(attach) => {
+                let pre_sub = opt(&attach.pre_sub, &mut next);
+                let pre_sup = opt(&attach.pre_sup, &mut next);
+                let base = next();
+                let sub = opt(&attach.sub, &mut next);
+                let sup = opt(&attach.sup, &mut next);
+                Self::Attach(Arc::new(Attach {
+                    base,
+                    sub,
+                    sup,
+                    pre_sub,
+                    pre_sup,
+                    ..Attach::clone(attach)
+                }))
+            }
+            Self::Nary(nary) => {
+                let sub = opt(&nary.sub, &mut next);
+                let sup = opt(&nary.sup, &mut next);
+                Self::Nary(Arc::new(Nary {
+                    sub,
+                    sup,
+                    ..Nary::clone(nary)
+                }))
+            }
+            Self::Root(root) => {
+                let index = opt(&root.index, &mut next);
+                let radicand = next();
+                Self::Root(Arc::new(Root {
+                    index,
+                    radicand,
+                    span: root.span,
+                }))
+            }
+            Self::Delimited(delimited) => Self::Delimited(Arc::new(Delimited {
+                body: next(),
+                ..Delimited::clone(delimited)
+            })),
+            Self::Matrix(matrix) => Self::Matrix(Arc::new(Matrix {
+                rows: matrix
+                    .rows
+                    .iter()
+                    .map(|row| row.iter().map(|_| next()).collect())
+                    .collect(),
+                ..Matrix::clone(matrix)
+            })),
+            Self::Cases(cases) => Self::Cases(Arc::new(Cases {
+                cases: cases.cases.iter().map(|_| next()).collect(),
+                span: cases.span,
+            })),
+            Self::Accent(accent) => Self::Accent(Arc::new(Accent {
+                base: next(),
+                ..Accent::clone(accent)
+            })),
+            Self::Vector(vector) => Self::Vector(Arc::new(Vector {
+                base: next(),
+                ..Vector::clone(vector)
+            })),
+            Self::Decoration(decoration) => {
+                let body = next();
+                let annotation = opt(&decoration.annotation, &mut next);
+                Self::Decoration(Arc::new(Decoration {
+                    body,
+                    annotation,
+                    ..Decoration::clone(decoration)
+                }))
+            }
+            Self::Styled(styled) => Self::Styled(Arc::new(Styled {
+                body: next(),
+                ..Styled::clone(styled)
+            })),
+            Self::Boxed(boxed) => Self::Boxed(Arc::new(Boxed {
+                body: next(),
+                span: boxed.span,
+            })),
+            Self::Cancel(cancel) => Self::Cancel(Arc::new(Cancel {
+                body: next(),
+                ..Cancel::clone(cancel)
+            })),
+            Self::Phantom(phantom) => Self::Phantom(Arc::new(Phantom {
+                body: next(),
+                ..Phantom::clone(phantom)
+            })),
+            Self::Limits(limits) => Self::Limits(Arc::new(Limits {
+                body: next(),
+                span: limits.span,
+            })),
+            Self::Script(script) => Self::Script(Arc::new(ScriptNumber {
+                body: next(),
+                ..ScriptNumber::clone(script)
+            })),
         }
     }
 
@@ -820,6 +1058,11 @@ impl Node {
             Self::AlignPoint(_) => out.push('&'),
             Self::Middle(atom) => write!(out, "mid({})", atom.text).unwrap(),
             Self::Quantity(quantity) => quantity.write_repr(out),
+            Self::Script(script) => {
+                out.push_str("script(");
+                row(out, &script.body);
+                out.push(')');
+            }
         }
     }
 }
@@ -1255,6 +1498,18 @@ pub struct Phantom {
     /// Whether it takes the body's height and depth.
     pub height: bool,
     /// Where it was written.
+    pub span: Span,
+}
+
+/// A number a script placed in a formula ([`Node::Script`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct ScriptNumber {
+    /// The number as a literal, as a `script-number` element's `value`
+    /// holds it: `12.5`, `-3`, `6.02e23`.
+    pub value: EcoString,
+    /// The nodes that set it.
+    pub body: Row,
+    /// Where the script placed it.
     pub span: Span,
 }
 
