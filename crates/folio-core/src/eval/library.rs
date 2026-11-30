@@ -743,37 +743,60 @@ fn parse_hex(hex: &str) -> StrResult<Color> {
 /// which is not part of the data (SPEC §4.4), the span of the path, and
 /// where errors in the file point.
 fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile)> {
-    let (bytes, span, id, _) = load_named(vm, args)?;
-    let bytes = match bytes.strip_prefix(BOM) {
+    let (bytes, span, file, _) = load_named(vm, args)?;
+    let (bytes, file) = match bytes.strip_prefix(BOM) {
         Some(rest) => {
             // The text after the mark is a copy, which counts too.
             vm.alloc(rest.len() as u64, span)?;
-            Bytes::from(rest)
+            (Bytes::from(rest), file.past_mark())
         }
-        None => bytes,
+        None => (bytes, file),
     };
-    Ok((bytes, span, DataFile { id }))
+    Ok((bytes, span, file))
 }
 
 /// The UTF-8 byte order mark, which some editors and Excel's "CSV UTF-8"
 /// put before a file's text.
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
-/// The file a data reader's errors point into: its id, if it has one. The
-/// byte ranges of its errors count in the text the reader read, after any
-/// byte order mark, as those of sources do; the mark is the file's
-/// `Files::text_start` (#623).
+/// The file a data reader's errors point into: its id, if it has one, and
+/// where the text the reader read starts in the file's text.
+///
+/// A data file's text starts after its byte order mark, which is the
+/// file's `Files::text_start` (#623), so the ranges of a reader's errors
+/// count from there. A source's text starts after the mark the loader left
+/// out, but keeps a second mark, which a reader leaves out too: then its
+/// ranges start past that one (#673).
 #[derive(Debug, Copy, Clone)]
 struct DataFile {
     id: Option<FileId>,
+    /// Whether the file is a source, whose text keeps a second mark.
+    source: bool,
+    /// The bytes of the file's text before the text the reader read.
+    skip: usize,
 }
 
-/// Reads the file the first argument names, as [`load`] does, and gives
-/// its path in the project too.
-fn load_named(
-    vm: &mut Vm<'_>,
-    args: &mut Args,
-) -> EvalResult<(Bytes, Span, Option<FileId>, EcoString)> {
+impl DataFile {
+    /// The file once a reader has left out the byte order mark that starts
+    /// the bytes it was given: a mark that the file's text keeps, as a
+    /// source's does, moves its ranges past it.
+    fn past_mark(self) -> Self {
+        Self {
+            skip: self.skip + if self.source { BOM.len() } else { 0 },
+            ..self
+        }
+    }
+
+    /// Where a range of the text the reader read lies in the file's text.
+    fn place(self, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+        range.start + self.skip..range.end + self.skip
+    }
+}
+
+/// Reads the file the first argument names, as [`load`] does, but with any
+/// byte order mark the file's text has, and gives its path in the project
+/// too.
+fn load_named(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile, EcoString)> {
     let arg = args
         .eat()
         .ok_or_else(|| EvalError::new(args.span, "missing argument: path"))?;
@@ -787,11 +810,21 @@ fn load_named(
         );
     };
     report_read(vm.db, path.clone(), FileKind::Data);
-    let (bytes, id) = if let Some(file) = data_file(vm.db, vm.project, path.clone()) {
-        (file.bytes(vm.db).clone(), file.id(vm.db))
+    let (bytes, file) = if let Some(data) = data_file(vm.db, vm.project, path.clone()) {
+        let file = DataFile {
+            id: data.id(vm.db),
+            source: false,
+            skip: 0,
+        };
+        (data.bytes(vm.db).clone(), file)
     } else if let Some(file) = source_file(vm.db, vm.project, path.clone()) {
         let source = file.source(vm.db);
-        (Bytes::from(source.text().as_bytes()), Some(source.id()))
+        let file = DataFile {
+            id: Some(source.id()),
+            source: true,
+            skip: 0,
+        };
+        (Bytes::from(source.text().as_bytes()), file)
     } else if vm.project.unreadable(vm.db).contains_key(&path) {
         // A source the host found but could not take: say why.
         let (message, hint) = missing_source(vm.db, vm.project, &path);
@@ -804,7 +837,7 @@ fn load_named(
         bail!(span, "file `{}` not found", path.as_str());
     };
     vm.alloc(bytes.len() as u64, span)?;
-    Ok((bytes, span, id, path.as_str().into()))
+    Ok((bytes, span, file, path.as_str().into()))
 }
 
 fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, DataFile)> {
@@ -853,6 +886,7 @@ impl DataError {
     fn at(self, span: Span, file: DataFile) -> Stop {
         let mut error = EvalError::new(span, self.message);
         if let (Some(id), Some(range)) = (file.id, self.range) {
+            let range = file.place(range);
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         error.into()
@@ -864,10 +898,16 @@ impl DataError {
 /// `type`, `title`, `authors` (given name first) and `year`, with `none`
 /// for what the entry does not give.
 fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    let (bytes, span, id, path) = load_named(vm, args)?;
+    let (bytes, span, file, path) = load_named(vm, args)?;
+    // The parser leaves out a leading mark, and counts its ranges after it.
+    let file = match bytes.starts_with(BOM) {
+        true => file.past_mark(),
+        false => file,
+    };
     let library = crate::resolve::cite::Library::parse(&path, &bytes).map_err(|err| {
         let mut error = EvalError::new(span, eco_format!("cannot read `{path}`: {}", err.message));
-        if let (Some(id), Some(range)) = (id, err.range) {
+        if let (Some(id), Some(range)) = (file.id, err.range) {
+            let range = file.place(range);
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         Stop::from(error)
