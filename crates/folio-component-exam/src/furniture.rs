@@ -103,7 +103,7 @@ mod tests {
     #[test]
     fn turn_over_on_right_hand_pages_but_the_last() {
         let page = |number: usize, last: bool| {
-            PageView::new(number, number % 2 == 0, EcoVec::new()).with_last(last)
+            PageView::new(number, number.is_multiple_of(2), EcoVec::new()).with_last(last)
         };
         assert_eq!(
             furniture(TURN_OVER, &page(1, false)).as_deref(),
