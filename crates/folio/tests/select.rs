@@ -639,3 +639,104 @@ fn what_makes_in_variant_a_block() {
         diagnostics(&heading, "exam")
     );
 }
+
+/// The trees of the formulas a variant shows, in document order.
+fn formulas(world: &World, variant: &str) -> Vec<String> {
+    fn walk(content: &folio::eval::Content, out: &mut Vec<String>) {
+        for node in content.nodes() {
+            if let folio::eval::Node::Element(element) = node {
+                if let Some(folio::eval::Value::Math(formula)) = element.field("tree") {
+                    out.push(formula.repr());
+                }
+                for (_, value) in element.fields.iter() {
+                    if let folio::eval::Value::Content(content) = value {
+                        walk(content, out);
+                    }
+                }
+            }
+        }
+    }
+    let root = folio::select(world, Target::Pdf, Some(&name(variant)))
+        .unwrap()
+        .unwrap();
+    let mut out = Vec::new();
+    walk(
+        &folio::eval::Content::node(folio::eval::Node::Element(root.root)),
+        &mut out,
+    );
+    out
+}
+
+/// A number a script places in a formula is a `script-number` as one in
+/// text is, so a rule on `script-number` reaches it there too, and the
+/// value reaches no output where it is hidden (SPEC §4.4, D-660-1).
+#[test]
+fn a_script_number_in_a_formula_is_selected_as_in_text() {
+    let placed = world(
+        "script-number { display: placeholder(\"[n]\"); }\n",
+        "@variant markscheme { script-number { display: auto; } }\n",
+        "#let v = 12.5\nThe speed is #v, so $s = #v t$.\n",
+    );
+    assert_eq!(formulas(&placed, "exam"), ["[s, rel(=), text(\"[n]\"), t]"]);
+    assert!(paragraphs(&placed, "exam")[0].starts_with("The speed is [n], so "));
+    assert_eq!(
+        formulas(&placed, "markscheme"),
+        ["[s, rel(=), num(12.5), t]"]
+    );
+    let errors = |world: &World, variant: &str| -> Vec<String> {
+        diagnostics(world, variant)
+            .into_iter()
+            .filter(|(severity, ..)| *severity == Severity::Error)
+            .map(|(_, _, message)| message)
+            .collect()
+    };
+    assert!(errors(&placed, "exam").is_empty());
+    // The leak check finds no hidden content in either build: the shown
+    // numbers are shown, and the hidden value reaches no output.
+    for variant in ["exam", "markscheme"] {
+        let found = folio::check_leaks(&placed, Target::Pdf, Some(&name(variant)), None).unwrap();
+        let found: Vec<String> = found.iter().map(|d| d.message.to_string()).collect();
+        assert!(found.is_empty(), "{variant}: {found:?}");
+    }
+
+    // Left out: the formula keeps the rest. A negative number, a number
+    // with a power of ten and one spliced in with a formula are numbers
+    // a script placed too.
+    let hidden = world(
+        "script-number { display: none; }\n",
+        "@variant markscheme { script-number { display: auto; } }\n",
+        "#let f = $#(-3) x$\n$#f + #(6.02e23) = #f$\n",
+    );
+    assert_eq!(formulas(&hidden, "exam"), ["[x, vary(+), rel(=), x]"]);
+    for variant in ["exam", "markscheme"] {
+        let found = folio::check_leaks(&hidden, Target::Pdf, Some(&name(variant)), None).unwrap();
+        assert!(found.is_empty(), "{variant}: {found:?}");
+    }
+    assert_eq!(
+        formulas(&hidden, "markscheme"),
+        [
+            "[vary(−), num(3), x, vary(+), num(6.02), bin(×), attach([num(10)], sup: [num(23)]), \
+          rel(=), vary(−), num(3), x]"
+        ]
+    );
+
+    // The part that holds a formula's numbers, hidden as a whole, hides
+    // them all; a placeholder of it stands for each.
+    let part = world(
+        "math > numbers { display: none; }\n",
+        "@variant markscheme { math > numbers { display: placeholder(\"P\"); } }\n",
+        "$s = #(12.5) t$\n",
+    );
+    assert_eq!(formulas(&part, "exam"), ["[s, rel(=), t]"]);
+    assert_eq!(
+        formulas(&part, "markscheme"),
+        ["[s, rel(=), text(\"P\"), t]"]
+    );
+    let found = folio::check_leaks(&part, Target::Pdf, Some(&name("exam")), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+
+    // Where nothing hides it, the number is set as it was written in the
+    // formula: no stage after Select meets the script's node.
+    let plain = world("", "", "#let v = 12.5\n$s = #v t$\n");
+    assert_eq!(formulas(&plain, "exam"), ["[s, rel(=), num(12.5), t]"]);
+}

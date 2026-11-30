@@ -1020,3 +1020,51 @@ fn template_grid_hidden_cells_are_left_out() {
         "{body:?}"
     );
 }
+
+/// The cells of a template's grid are each other's siblings: `+` sees the
+/// cells before a cell, with their columns, as in a grid of the document
+/// (SPEC §5.1, §5.3, #539).
+#[test]
+fn template_grid_cells_are_siblings() {
+    let pt = |n| Some(folio_component::Value::Length(folio_component::Abs::pt(n)));
+    let grid = "grid(strong(\"a\"), strong(\"b\"), strong(\"c\"), columns: 2)";
+    // Every cell after the first.
+    assert_eq!(
+        template_cell_texts(grid, "cell + cell { indent: 5pt; }\n"),
+        [pt(0.0), pt(5.0), pt(5.0)]
+    );
+    // The cell after one in column 2: `c`, which starts the second row.
+    assert_eq!(
+        template_cell_texts(grid, "cell:nth-col(2) + cell { indent: 5pt; }\n"),
+        [pt(0.0), pt(0.0), pt(5.0)]
+    );
+    // Two cells back, and as the context of what a cell holds.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell:nth-col(1) + cell + cell > strong { indent: 5pt; }\n"
+        ),
+        [pt(0.0), pt(0.0), pt(5.0)]
+    );
+    // A cell hidden by the cells before it takes no column, so `c` moves
+    // up into column 2; one shown again by a later rule is kept.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell + cell { display: none; }\n\
+             cell + cell + cell { display: block; }\n\
+             cell:nth-col(2) { indent: 5pt; }\n"
+        ),
+        [pt(0.0), pt(5.0)]
+    );
+    // A cell hidden without columns stays hidden, though a rule that sees
+    // the column of the cell before it shows it.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell + cell { display: none; }\n\
+             cell:nth-col(1) + cell { display: block; }\n"
+        ),
+        [pt(0.0)]
+    );
+}

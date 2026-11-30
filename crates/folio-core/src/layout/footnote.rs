@@ -509,9 +509,6 @@ pub(super) fn separator(top: Abs, width: Abs, rtl: bool) -> (Point, FragmentItem
     };
     (
         Point::new(x, y),
-        FragmentItem::Shape {
-            shape: Shape::stroked(path, stroke),
-            source: SourceRef::DETACHED,
-        },
+        FragmentItem::shape(Shape::stroked(path, stroke), SourceRef::DETACHED),
     )
 }

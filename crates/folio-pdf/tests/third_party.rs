@@ -56,9 +56,10 @@ const ALLOWED: &[(&str, &str, &str, usize, &str)] = &[(
 )];
 
 /// The patched crates whose patch needs no `libm`: `hayro-syntax` only
-/// multiplies out a `powi`, and `hayro-jpeg2000` only unfuses a
-/// multiply-add and turns its SIMD paths off.
-const WITHOUT_LIBM: &[&str] = &["hayro-jpeg2000", "hayro-syntax"];
+/// multiplies out a `powi`, `hayro-jpeg2000` only unfuses a multiply-add
+/// and turns its SIMD paths off, and `krilla-svg` only draws text as the
+/// paths usvg flattens it to (#745).
+const WITHOUT_LIBM: &[&str] = &["hayro-jpeg2000", "hayro-syntax", "krilla-svg"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -370,6 +371,21 @@ fn colour_crates_round_the_same_on_every_cpu() {
          would differ by machine (SPEC §2.4, #312); write `a * b + c` and use \
          `libm` (third_party/moxcms/src/folio_libm.rs):\n{}",
         failures.join("\n")
+    );
+}
+
+/// krilla-svg's copy draws text that is not embedded as the paths usvg
+/// flattens it to (#745); a copy moved to a new release must keep that, or
+/// PDF colour glyphs would be painted by krilla's fonts again.
+#[test]
+fn krilla_svg_draws_flattened_text() {
+    let group = fs::read_to_string(root().join("third_party/krilla-svg/src/group.rs")).unwrap();
+    let code = code(&group).join("\n");
+    assert!(
+        code.contains("Node::Text(t) if !process_context.svg_settings.embed_text =>")
+            && code.contains("render(t.flattened(), surface, process_context)"),
+        "third_party/krilla-svg/src/group.rs no longer draws text that is not \
+         embedded as usvg flattens it (#745)"
     );
 }
 

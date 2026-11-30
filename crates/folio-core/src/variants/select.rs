@@ -464,6 +464,15 @@ impl Select<'_> {
                 }
             }
         }
+        // A formula's numbers that scripts placed are set as their
+        // `script-number` elements show (D-660-1).
+        if let Some(formula) = script_numbers(element, fields.as_ref()) {
+            set_numbers(
+                fields.get_or_insert_with(|| element.fields.clone()),
+                formula,
+            );
+            edits.parts.insert(NUMBERS.into(), None);
+        }
         let Some(fields) = fields else {
             return Out::Same;
         };
@@ -678,6 +687,13 @@ impl Select<'_> {
                     .insert(key.clone(), Value::Content(tidy(nodes)));
             }
         }
+        // A formula's numbers that scripts placed are set as shown.
+        if let Some(formula) = script_numbers(element, fields.as_ref()) {
+            set_numbers(
+                fields.get_or_insert_with(|| element.fields.clone()),
+                formula,
+            );
+        }
         Some(match fields {
             None => (Node::Element(element.clone()), false),
             Some(fields) => (
@@ -866,6 +882,112 @@ fn text_content(text: EcoString) -> Content {
 /// as its body.
 fn placeholder(element: &Element, text: EcoString) -> Element {
     replaced(element, text_content(text))
+}
+
+/// The field of a `math` element that holds a `script-number` element for
+/// each number a script placed in its formula (SPEC §4.4, D-660-1).
+const NUMBERS: &str = "numbers";
+
+/// Gives a `math` element's fields the formula with its numbers set
+/// ([`script_numbers`]). The `script-number` elements shown stay, in an
+/// array rather than as content: no later stage sets them apart from the
+/// formula, which a field of content would ask of the text stage (a
+/// display is a formula only while it holds no content), and the leak
+/// check still finds them shown where the formula shows their numbers.
+fn set_numbers(fields: &mut crate::eval::Dict, formula: folio_math::Formula) {
+    fields.insert("tree".into(), Value::Math(formula));
+    if let Some(Value::Content(numbers)) = fields.get(NUMBERS).cloned() {
+        let numbers = Value::Array([Value::Content(numbers)].into_iter().collect());
+        fields.insert(NUMBERS.into(), numbers);
+    }
+}
+
+/// The formula of a `math` element with the numbers scripts placed in it
+/// set as their `script-number` elements show in the variant: as the
+/// number where shown, as a placeholder's text where one replaces it, and
+/// not at all where it is left out, so that the value reaches no output,
+/// reading or later stage (SPEC §4.4, D-660-1). `fields` are the element's
+/// fields as Select changed them, if it did: a `numbers` part left out as
+/// a whole leaves every number out, and one a placeholder replaced puts
+/// its text in each number's place. Every such number is set here, so no
+/// later stage meets one. `None` for an element that is no formula, or one without
+/// such numbers.
+fn script_numbers(
+    element: &Element,
+    fields: Option<&crate::eval::Dict>,
+) -> Option<folio_math::Formula> {
+    if element.name.namespace.is_some() || element.name.name.as_str() != "math" {
+        return None;
+    }
+    let Some(Value::Math(formula)) = element.field("tree") else {
+        return None;
+    };
+    if formula.scripts().is_empty() {
+        return None;
+    }
+    let elements = |content: Option<&Value>| -> Vec<Element> {
+        match content {
+            Some(Value::Content(content)) => content
+                .nodes()
+                .iter()
+                .filter_map(|node| match node {
+                    Node::Element(element) => Some(element.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        }
+    };
+    let written = elements(element.field(NUMBERS));
+    // The field as Select left it: as written where nothing changed it,
+    // and none where it left the field out as a whole, which leaves every
+    // number out, so that a value is never shown where its part is hidden.
+    let selected = match fields {
+        None => element.field(NUMBERS),
+        Some(fields) => fields.get(NUMBERS),
+    };
+    let shown: HashMap<Location, Element> = elements(selected)
+        .into_iter()
+        .map(|element| (element.location, element))
+        .collect();
+    // A placeholder of the whole part stands for each number.
+    let part_text = match selected {
+        Some(Value::Content(content)) if shown.is_empty() => {
+            let text = content.plain_text();
+            (!text.trim().is_empty()).then_some(text)
+        }
+        _ => None,
+    };
+    let text_node = |text: EcoString| {
+        // The text is the placeholder's, not the number's source, as a
+        // placeholder's text is elsewhere.
+        folio_math::Node::Text(folio_math::Atom {
+            text,
+            class: folio_math::MathClass::Normal,
+            span: Span::detached(),
+        })
+    };
+    Some(formula.replace_scripts(|i, script| {
+        let flat = || script.body.flat_nodes().to_vec();
+        let Some(written) = written.get(i) else {
+            return Some(flat());
+        };
+        Some(match shown.get(&written.location) {
+            None => match &part_text {
+                Some(text) => vec![text_node(text.clone())],
+                None => Vec::new(),
+            },
+            // A placeholder left out the number's value.
+            Some(shown) if shown.field("value").is_none() => {
+                let text = match shown.field(BODY) {
+                    Some(Value::Content(body)) => body.plain_text(),
+                    _ => EcoString::new(),
+                };
+                vec![text_node(text)]
+            }
+            Some(_) => flat(),
+        })
+    }))
 }
 
 /// An element with every field of content, and every other field a
