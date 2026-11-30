@@ -633,13 +633,13 @@ impl Reading {
 fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
     let builtin =
         |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
-    let display = builtin("math") && matches!(element.field("block"), Some(Value::Bool(true)));
     if element.kind == ElementKind::Note {
         // Its anchor stands in the line.
         out.anchor();
         return;
     }
-    if element.kind != ElementKind::Inline || display {
+    // Evaluation makes a display, and a block of code, a block.
+    if element.kind != ElementKind::Inline {
         return;
     }
     if let Some(text) = (reader.shown)(element) {
@@ -657,25 +657,28 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
         out.push(dest);
         return;
     }
+    // Code without the line breaks at its end, as the text stage sets it.
+    if builtin("raw")
+        && let Some(Value::Str(text)) = element.field("text")
+    {
+        out.push(text.trim_end_matches('\n'));
+        return;
+    }
     if let Some(Value::Content(body)) = element.field("body") {
         body.write_reading(reader, out);
         return;
     }
     // An element that Select replaced by a placeholder shows its body, as
-    // above; one without a body shows its formula, `alt` text or code.
+    // above; one without a body shows its formula or `alt` text.
     if builtin("math")
         && let Some(Value::Math(formula)) = element.field("tree")
     {
-        out.object(&formula.reading(&reader.number));
+        out.object(formula.reading(&reader.number).trim());
     } else if builtin("image") {
         match element.field("alt") {
             Some(Value::Str(alt)) => out.object(alt),
             _ => out.object(""),
         }
-    } else if builtin("raw")
-        && let Some(Value::Str(text)) = element.field("text")
-    {
-        out.push(text);
     }
 }
 
