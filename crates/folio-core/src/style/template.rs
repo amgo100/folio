@@ -371,6 +371,40 @@ impl Compile<'_> {
         })
     }
 
+    /// Compiles the value of a `trailer` declaration (SPEC §5.1, §5.2) for
+    /// `element`: its items, as the body of a template without a name.
+    /// `None` after an error, which is reported, and for a value of no
+    /// items.
+    pub(super) fn trailer(
+        &self,
+        declaration: &folio_syntax::SyntaxNode,
+        element: QualifiedName,
+    ) -> Option<Template> {
+        let declaration = declaration.cast::<ast::Declaration<'_>>()?;
+        let span = declaration.to_untyped().span();
+        let mut items = EcoVec::new();
+        let mut ok = true;
+        for expr in declaration.values() {
+            ok &= self.push(expr, &mut items);
+        }
+        if !ok || items.is_empty() {
+            return None;
+        }
+        let mut reads = EcoVec::new();
+        let mut office = OfficeClass::Block;
+        scan(&items, &mut reads, &mut office);
+        Some(Template {
+            element,
+            name: None,
+            priority: (Origin::Default, 0),
+            span,
+            office,
+            header: None,
+            body: Some(items),
+            reads,
+        })
+    }
+
     /// Compiles an item, and adds what it gives to `out`. `false` after an
     /// error, which is reported.
     fn push(&self, expr: ast::Expr<'_>, out: &mut EcoVec<Item>) -> bool {

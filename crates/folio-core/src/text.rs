@@ -346,6 +346,10 @@ pub struct TextParagraph {
     /// The anchors of the footnotes in the paragraph, in the order of the
     /// text.
     pub notes: EcoVec<TextAnchor>,
+    /// Where the block trailer it ends with starts in its text (SPEC §5.1,
+    /// §5.2): an `align-end` trailer, which the line it is on sets flush
+    /// with the end of the line's slot.
+    pub trailer: Option<usize>,
 }
 
 /// An object character of a paragraph's text (SPEC §7.2): content that is
@@ -459,6 +463,7 @@ pub fn text(db: &dyn Db, build: Build<'_>) -> Option<Text> {
             sources: p.sources.clone(),
             objects: p.objects.clone(),
             notes: p.notes.clone(),
+            trailer: p.trailer,
         })
         .collect();
     Some(Text {
@@ -508,6 +513,8 @@ pub struct CollectedParagraph {
     pub objects: EcoVec<TextObject>,
     /// As [`TextParagraph::notes`].
     pub notes: EcoVec<TextAnchor>,
+    /// As [`TextParagraph::trailer`].
+    pub trailer: Option<usize>,
 }
 
 /// The paragraphs of a build, collected from the styled tree and set in
@@ -649,6 +656,7 @@ pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Op
             sources: p.sources,
             objects: p.objects,
             notes: p.notes,
+            trailer: p.trailer,
         })
         .collect();
     Some(Text {
@@ -1245,7 +1253,7 @@ impl Collector<'_> {
     fn slot(&mut self, element: &Element, node: &StyledNode, name: &Name, content: &Content) {
         if name.as_str() == BODY {
             let mut kids = StyledChildren::new(node);
-            self.content(content, &node.style, element, &mut kids);
+            self.body(content, &node.style, element, node, &mut kids);
             return;
         }
         let Some(part) = part_node(node, name) else {
@@ -1495,7 +1503,7 @@ impl Collector<'_> {
             };
             if key == BODY {
                 let mut body_kids = StyledChildren::new(node);
-                self.content(content, &node.style, element, &mut body_kids);
+                self.body(content, &node.style, element, node, &mut body_kids);
             } else if let Some(field) = Name::new(key)
                 && let Some(part_node) = kids.iter().find_map(|(child, node)| match child {
                     Child::Part(name, _) if *name == key.as_str() => Some(*node),
@@ -1525,6 +1533,194 @@ impl Collector<'_> {
                     self.space(space, element);
                 }
             }
+        }
+    }
+
+    /// Collects the body of `element`, as [`Self::content`] does, and sets
+    /// the element's block trailer (SPEC §5.1, §5.2) at the end of the
+    /// body's host paragraph: the last of the paragraphs it starts with,
+    /// before its first block that is not a paragraph. A body that starts
+    /// with such a block, or has no text, takes the trailer in a paragraph
+    /// of its own at its start.
+    fn body<'a>(
+        &mut self,
+        content: &'a Content,
+        style: &ComputedStyle,
+        element: &Element,
+        node: &StyledNode,
+        kids: &mut StyledChildren<'a>,
+    ) {
+        let Some(trailer) = node.trailer.clone() else {
+            self.content(content, style, element, kids);
+            return;
+        };
+        let at = self.blocks.last().map_or(0, |b| b.children.len());
+        let new_paragraph = |this: &Self, from: usize| {
+            this.blocks.last().and_then(|b| {
+                b.children[from.min(b.children.len())..]
+                    .iter()
+                    .find_map(|child| match child {
+                        TextFlow::Paragraph(i) => Some(*i),
+                        TextFlow::Block(_) => None,
+                    })
+            })
+        };
+        let host = if is_inline(content) {
+            self.content(content, style, element, kids);
+            new_paragraph(self, at)
+        } else {
+            let mut host = None;
+            let mut leading = true;
+            for child in content_elements(content) {
+                let Some(child_node) = kids.element(child) else {
+                    continue;
+                };
+                let before = self.blocks.last().map_or(0, |b| b.children.len());
+                self.element(child, child_node);
+                if !leading {
+                    continue;
+                }
+                if !is_builtin(&child.name, "paragraph") {
+                    leading = false;
+                    continue;
+                }
+                // The paragraph element's block, and the paragraph in it.
+                let block = self
+                    .blocks
+                    .last()
+                    .and_then(|b| b.children.get(before))
+                    .and_then(|child| match child {
+                        TextFlow::Block(block) => {
+                            block.children.iter().rev().find_map(|c| match c {
+                                TextFlow::Paragraph(i) => Some(*i),
+                                TextFlow::Block(_) => None,
+                            })
+                        }
+                        TextFlow::Paragraph(i) => Some(*i),
+                    });
+                if block.is_some() {
+                    host = block;
+                }
+            }
+            host
+        };
+        self.set_trailer(host, at, element, node, &trailer);
+    }
+
+    /// Sets an expanded trailer at the end of paragraph `host`, after a gap
+    /// of an em space after which a line may break, so that the trailer
+    /// stands at the end of the paragraph's last line where it fits, and
+    /// on a line of its own where it does not; its spaces do not break.
+    /// Without a host, it is a paragraph of its own at child `at` of the
+    /// innermost open block.
+    fn set_trailer(
+        &mut self,
+        host: Option<usize>,
+        at: usize,
+        element: &Element,
+        node: &StyledNode,
+        trailer: &Expansion,
+    ) {
+        let Some(pieces) = &trailer.body else {
+            return;
+        };
+        // An `align-end` trailer is set flush with the end of its line.
+        let (flush, pieces): (bool, &[TemplatePiece]) = match pieces.as_slice() {
+            [TemplatePiece::Block(block)] if block.kind == BlockKind::Box => {
+                let align = block.style.value(&self.props, self.props.builtin("align"));
+                let end = matches!(align, Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right"));
+                (end, block.children.as_slice())
+            }
+            other => (false, other),
+        };
+        let mut builder = Builder::default();
+        let mut first_style = None;
+        self.trailer_text(element, pieces, &mut builder, &mut first_style);
+        if builder.text.trim().is_empty() {
+            return;
+        }
+        let Some(host) = host.filter(|&h| h < self.pending.len()) else {
+            // A paragraph of its own, flush with the end of its line.
+            let mut own = Builder::default();
+            std::mem::swap(&mut own, &mut builder);
+            let before = self.pending.len();
+            self.finish_as(own, &node.style, element.span, element.location);
+            if self.pending.len() > before {
+                self.pending[before].trailer = flush.then_some(0);
+                if let Some(block) = self.blocks.last_mut()
+                    && let Some(TextFlow::Paragraph(_)) = block.children.last()
+                {
+                    let child = block.children.pop().expect("a child");
+                    let at = at.min(block.children.len());
+                    block.children.insert(at, child);
+                }
+            }
+            return;
+        };
+        let gap_style = first_style.unwrap_or_else(|| node.style.clone());
+        let mut full = Builder::default();
+        full.push_part(
+            "\u{2003}",
+            &gap_style,
+            element.span,
+            TextSource::WHOLE,
+            false,
+        );
+        let start = full.text.len();
+        for piece in &builder.pieces {
+            let text = builder.text[piece.range.clone()].to_owned();
+            full.push_part(&text, &piece.style, piece.span, TextSource::WHOLE, false);
+        }
+        let (segments, styles) = self.segments_of(&full);
+        let paragraph = &mut self.pending[host];
+        let base = paragraph.paragraph.text.len();
+        let mut text: EcoString = paragraph.paragraph.text.clone();
+        text.push_str(&full.text);
+        let mut all = paragraph.paragraph.segments.clone();
+        all.extend(segments.into_iter().map(|mut s| {
+            s.range = s.range.start + base..s.range.end + base;
+            s
+        }));
+        paragraph.paragraph = Paragraph {
+            text,
+            segments: all,
+        };
+        paragraph.segments.extend(styles);
+        paragraph
+            .sources
+            .extend(full.sources.into_iter().map(|mut source| {
+                source.range = source.range.start + base..source.range.end + base;
+                source
+            }));
+        paragraph.trailer = flush.then_some(base + start);
+    }
+
+    /// The text of a trailer's pieces, with spaces that do not break, into
+    /// `builder`; the style of its first piece into `first`.
+    fn trailer_text(
+        &mut self,
+        element: &Element,
+        pieces: &[TemplatePiece],
+        builder: &mut Builder,
+        first: &mut Option<ComputedStyle>,
+    ) {
+        for piece in pieces {
+            let (text, style) = match piece {
+                TemplatePiece::Text { text, style } => (text.clone(), style),
+                TemplatePiece::Counter { style } => match self.counter_text(element) {
+                    Some(number) => (number, style),
+                    None => continue,
+                },
+                TemplatePiece::Block(block) => {
+                    self.trailer_text(element, &block.children, builder, first);
+                    continue;
+                }
+                // Content, slots and images are not set in a trailer.
+                _ => continue,
+            };
+            first.get_or_insert_with(|| style.clone());
+            let text = text.replace(" ", "\u{a0}");
+            builder.push_part(&text, style, element.span, TextSource::WHOLE, false);
         }
     }
 
@@ -2074,6 +2270,30 @@ impl Collector<'_> {
         if builder.text.is_empty() {
             return;
         }
+        let (segments, styles) = self.segments_of(&builder);
+        let index = self.pending.len();
+        if let Some(block) = self.blocks.last_mut() {
+            block.children.push(TextFlow::Paragraph(index));
+        }
+        self.pending.push(CollectedParagraph {
+            paragraph: Paragraph {
+                text: builder.text.as_str().into(),
+                segments,
+            },
+            style: style.clone(),
+            span,
+            location,
+            segments: styles,
+            sources: builder.sources.into_iter().collect(),
+            objects: builder.objects.into_iter().collect(),
+            notes: builder.anchors.into_iter().collect(),
+            trailer: None,
+        });
+    }
+
+    /// The segments of a collected paragraph's text, with fonts by
+    /// fallback, and the style and face of each.
+    fn segments_of(&mut self, builder: &Builder) -> (EcoVec<Segment>, EcoVec<SegmentStyle>) {
         let text = builder.text.as_str();
         let mut segments = EcoVec::new();
         let mut styles = EcoVec::new();
@@ -2115,23 +2335,7 @@ impl Collector<'_> {
                 });
             }
         }
-        let index = self.pending.len();
-        if let Some(block) = self.blocks.last_mut() {
-            block.children.push(TextFlow::Paragraph(index));
-        }
-        self.pending.push(CollectedParagraph {
-            paragraph: Paragraph {
-                text: builder.text.as_str().into(),
-                segments,
-            },
-            style: style.clone(),
-            span,
-            location,
-            segments: styles,
-            sources: builder.sources.into_iter().collect(),
-            objects: builder.objects.into_iter().collect(),
-            notes: builder.anchors.into_iter().collect(),
-        });
+        (segments, styles)
     }
 
     /// The shaping handle of a face.

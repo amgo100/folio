@@ -24,12 +24,11 @@ const QUESTION_DEFAULT: &str = "
               if field(marks) == 1 { \"mark\" } else { \"marks\" } \")\")) if field(marks);
 ";
 
-/// A part: its number beside its body, and its marks in brackets at the
-/// end of the row, level with its first line; the default stylesheet
-/// sets a gap before them.
+/// A part: its number beside its body. Its marks stand in brackets at the
+/// right margin, level with the end of its text: the default stylesheet
+/// sets them as the part's trailer (D-609-1).
 const PART_DEFAULT: &str = "
-    body: stack(grid(counter(), slot(), align-end(\"[\" field(marks) \"]\") if field(marks),
-                     columns: 9mm 1fr auto));
+    body: stack(grid(counter(), slot(), columns: 9mm 1fr));
 ";
 
 /// A row of the mark scheme's table: the number, what the variant shows

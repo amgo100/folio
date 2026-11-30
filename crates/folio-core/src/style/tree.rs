@@ -18,7 +18,7 @@ use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{FileId, Span, SyntaxNode};
 use folio_text::Lang;
 
-use super::computed::{ComputedStyle, Styler};
+use super::computed::{Computed, ComputedStyle, Styler};
 use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
@@ -149,6 +149,11 @@ pub struct StyledNode {
     /// expanded: what the text stage collects in place of its content.
     /// `None` for an element without one, and for a part.
     pub template: Option<Arc<Expansion>>,
+    /// The element's block trailer (SPEC §5.1, §5.2), expanded: the pieces
+    /// its computed `trailer` gives, which the text stage sets at the end
+    /// of the last line of the element's first paragraphs. `None` for an
+    /// element without one, and for a part.
+    pub trailer: Option<Arc<Expansion>>,
 }
 
 /// The name of the part of a `math` element that holds the style of its
@@ -285,6 +290,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         variant: build.variant(db).clone(),
         target: build.target(db),
         expansions: HashMap::new(),
+        trailers: HashMap::new(),
         unknown_templates: std::collections::HashSet::new(),
         cell_columns: HashMap::new(),
         dropped: false,
@@ -500,6 +506,8 @@ struct Walker<'a> {
     /// Expanded templates, by template, element context, style and the
     /// values of the fields the template reads.
     expansions: HashMap<ExpansionKey<'a>, Arc<Expansion>>,
+    /// The `trailer` declarations compiled, by declaration and element.
+    trailers: HashMap<(SyntaxNode, QualifiedName), Option<Arc<Template>>>,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: std::collections::HashSet<(QualifiedName, EcoString)>,
@@ -684,11 +692,18 @@ impl<'a> Walker<'a> {
                 style: note,
                 children: EcoVec::new(),
                 template: None,
+                trailer: None,
             });
         }
         let template = match child {
             Child::Element(element) => {
                 self.template(element, siblings, i, context, &style, &children)
+            }
+            Child::Part(..) => None,
+        };
+        let trailer = match child {
+            Child::Element(element) => {
+                self.trailer(element, siblings, i, context, &style, &children)
             }
             Child::Part(..) => None,
         };
@@ -700,6 +715,7 @@ impl<'a> Walker<'a> {
             style,
             children,
             template,
+            trailer,
         }
     }
 
@@ -786,6 +802,87 @@ impl<'a> Walker<'a> {
         Some(expansion)
     }
 
+    /// The block trailer of an element whose style is `style`, expanded
+    /// (SPEC §5.1, §5.2): the pieces its computed `trailer` gives, if any.
+    /// A trailer shows with its element: one that a variant hides or
+    /// replaces has none.
+    fn trailer(
+        &mut self,
+        element: &Element,
+        siblings: &[Child<'_>],
+        i: usize,
+        context: Option<ContextKey<'a>>,
+        style: &ComputedStyle,
+        children: &[StyledNode],
+    ) -> Option<Arc<Expansion>> {
+        let cascade = self.cascade;
+        let props = &cascade.properties;
+        let Computed::Template(declaration) = style.get(props, props.builtin("trailer")) else {
+            return None;
+        };
+        let shown = match style.value(props, props.builtin("display")) {
+            None | Some(folio_component::Value::Auto) => true,
+            Some(folio_component::Value::Keyword(k)) => matches!(k.as_str(), "block" | "auto"),
+            Some(_) => false,
+        };
+        if !shown {
+            return None;
+        }
+        // A named template a project chooses shows what it places: the
+        // trailer belongs to the element's own look, with or without its
+        // default template.
+        if let Some(folio_component::Value::Keyword(name)) =
+            style.value(props, props.builtin("template"))
+            && name.as_str() != "none"
+        {
+            return None;
+        }
+        if let Some(folio_component::Value::Str(_)) = style.value(props, props.builtin("template"))
+        {
+            return None;
+        }
+        let declaration = declaration.clone();
+        let key = (declaration.clone(), element.name.clone());
+        let compiled = match self.trailers.get(&key) {
+            Some(compiled) => compiled.clone(),
+            None => {
+                let file = self.file_of(declaration.span());
+                let values = Values::new(self.compiler.values, file);
+                let project = self.build.project(self.db);
+                let compiled = template::Compile {
+                    db: self.db,
+                    values: &values,
+                    schema: crate::model::schema(self.db, project, &element.name),
+                    applies: true,
+                }
+                .trailer(&declaration, element.name.clone())
+                .map(Arc::new);
+                self.trailers.insert(key, compiled.clone());
+                compiled
+            }
+        }?;
+        let (removed, spaces) = hidden_parts(props, style, children, element);
+        let fields = template::Fields {
+            element,
+            hidden: removed,
+            spaces,
+        };
+        let view = self.view(siblings, i, Role::Context, &cascade.needs);
+        let cx = Some(ContextKey::new(self.db, view, context));
+        let key = (
+            Arc::as_ptr(&compiled),
+            cx,
+            style.clone(),
+            template::read_fields(&compiled, &fields),
+        );
+        if let Some(expansion) = self.expansions.get(&key) {
+            return Some(expansion.clone());
+        }
+        let expansion = Arc::new(template::expand(self, &compiled, &fields, style, cx));
+        self.expansions.insert(key, expansion.clone());
+        Some(expansion)
+    }
+
     /// The part that styles the vectors of the `math` element at child `i`
     /// of `siblings` (see [`StyledNode`]): the element seen with the class
     /// `vector` added, in the element's own context, so that it matches
@@ -834,6 +931,7 @@ impl<'a> Walker<'a> {
             style: self.compute(Some(style), &matched, &local),
             children: EcoVec::new(),
             template: None,
+            trailer: None,
         }
     }
 

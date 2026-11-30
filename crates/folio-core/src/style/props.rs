@@ -298,7 +298,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     Some(match property.name.name.as_str() {
         // Markers are set inside the first line until layout hangs them.
         "marker-position" => "hanging markers",
-        "trailer" => "block trailers",
         "grid-snap" | "baseline-grid" => "the baseline grid",
         "margin-column" => "margin columns",
         "placement" | "side" | "float-order" | "wrap" | "wrap-gap" | "wrap-shape" => {

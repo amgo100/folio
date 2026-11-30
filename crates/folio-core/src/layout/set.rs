@@ -36,6 +36,12 @@ pub(super) fn set_line(
         out,
         current: None,
     };
+    // A block trailer on the line is set flush with the end of the slot
+    // (SPEC §5.1, §5.2): what the line leaves of its slot comes before it.
+    let mut trailer = info
+        .trailer
+        .filter(|&at| !rtl && line.range.contains(&at) && at < line.content_end)
+        .map(|at| (at, (info.slot.width - line.x - line.width).max(Abs::zero())));
 
     // A hyphen at the left: the repeated one of a left-to-right line, or
     // the inserted one of a right-to-left line.
@@ -115,6 +121,14 @@ pub(super) fn set_line(
                 end,
                 units_per_em,
             } = placed;
+            if let Some((at, shift)) = trailer
+                && cluster >= at
+            {
+                // A run of its own, which starts where the trailer does.
+                runs.flush();
+                pen += shift;
+                trailer = None;
+            }
             let mut advance = em(g.x_advance, units_per_em).at(size);
             if last_cluster != Some(cluster) {
                 last_cluster = Some(cluster);
