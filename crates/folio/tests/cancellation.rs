@@ -140,6 +140,12 @@ fn run_text(world: &World) -> Result<(), Cancelled> {
     stopped(folio::text(world, Target::Pdf, None))
 }
 
+/// A DOCX build's checks: its paragraphs collected, and not shaped, so
+/// that the stage's time is the walk's.
+fn run_collect(world: &World) -> Result<(), Cancelled> {
+    folio::check(world, Target::Docx, None).map(drop)
+}
+
 fn run_lines(world: &World) -> Result<(), Cancelled> {
     stopped(folio::lines(world, Target::Pdf, None))
 }
@@ -181,7 +187,7 @@ fn check(world: &World) {
 /// The long queries of a compilation, and the preview's first pages.
 /// Queries start before those they call, so each is warmed through the
 /// ones it calls: `pages` starts before `lines`, and `lines` before `text`.
-const STAGES: [Stage; 10] = [
+const STAGES: [Stage; 11] = [
     // Evaluation, in loops of the script and of the library (SPEC §4.4).
     Stage {
         source: script_loop,
@@ -222,6 +228,17 @@ const STAGES: [Stage; 10] = [
         query: "text",
         warm: styles,
         run: run_text,
+        millis: true,
+    },
+    // Collecting the paragraphs, the walk that `text` starts with, timed
+    // in a DOCX build, which collects them without shaping: an edit stops
+    // it between paragraphs (#261).
+    Stage {
+        source: document,
+        name: "collect_text",
+        query: "collect_text",
+        warm: styles,
+        run: run_collect,
         millis: true,
     },
     Stage {

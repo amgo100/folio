@@ -111,6 +111,7 @@ impl Furnisher<'_, '_> {
                 maths: &lines.maths,
             },
             &lines.grids,
+            &mut || {},
         );
         let mut items = Vec::new();
         let mut y = Abs::zero();
