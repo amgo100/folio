@@ -97,6 +97,19 @@ pub enum LoadError {
 impl Display for LoadError {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            // `--root forces/folio.toml`: the manifest itself, where its
+            // directory is meant (#600).
+            Self::NoManifest { dir, above: false }
+                if dir.file_name().is_some_and(|name| name == MANIFEST) =>
+            {
+                write!(
+                    f,
+                    "`{}` is the {MANIFEST} file; the project's root is the directory that holds it: `{}`",
+                    dir.display(),
+                    dir.parent()
+                        .map_or_else(|| ".".into(), |p| p.display().to_string())
+                )
+            }
             Self::NoManifest { dir, above: false } => {
                 write!(f, "`{}` holds no {MANIFEST}", dir.display())
             }

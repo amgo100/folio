@@ -1104,10 +1104,35 @@ impl Vm<'_> {
         }
         match self.value_in_math(expr)? {
             Some(value) => number_of(&value, span),
-            None => Err(EvalError::new(span, "expected a number")
-                .with_hint("write a number such as `9.81` or `6.02e23`, or a value with `#`")
-                .into()),
+            None => {
+                let mut error = EvalError::new(span, "expected a number")
+                    .with_hint("write a number such as `9.81` or `6.02e23`, or a value with `#`");
+                if let Some(hint) = self.hyphenated_hint(expr) {
+                    error = error.with_hint(hint);
+                }
+                Err(error.into())
+            }
         }
+    }
+
+    /// A hint for a name with a hyphen that the script binds, written in an
+    /// equation, where a hyphen is a minus: `range-of(speed, angle)` is
+    /// `range` minus `of(speed, angle)` (#600).
+    fn hyphenated_hint(&self, expr: ast::Expr<'_>) -> Option<EcoString> {
+        let text = expr.to_untyped().full_text();
+        let name = text.split('(').next()?.trim();
+        if !name.contains('-') || name.contains(char::is_whitespace) {
+            return None;
+        }
+        let bound =
+            matches!(self.math_binding(name), Ok(Some(_))) || self.globals.get(name).is_some();
+        bound.then(|| {
+            let (first, rest) = name.split_once('-').unwrap_or((name, ""));
+            eco_format!(
+                "in an equation, `{name}` is `{first}` minus `{rest}`: write `#{text}` to use the \
+                 script's `{name}`"
+            )
+        })
     }
 
     /// The value of an argument of `qty`, `unit` or `num` in an equation,

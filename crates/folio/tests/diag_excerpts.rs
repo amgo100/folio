@@ -31,3 +31,91 @@ fn a_long_line_is_shown_as_a_window() {
     assert!(short.contains("Some #oops here."), "{short}");
     assert!(!short.contains('…'), "{short}");
 }
+
+/// Markdown habits get hints for what Folio writes instead (#600).
+#[test]
+fn markdown_habits() {
+    let text = rendered("# Heading\n\nText.\n");
+    assert!(text.contains("headings are written with `=`"), "{text}");
+    let text = rendered("Some **bold** text.\n");
+    assert_eq!(text.matches("warning").count(), 1, "{text}");
+    assert!(text.contains("`*bold*`"), "{text}");
+}
+
+/// The warning for a font family no font has points at the declaration
+/// that names it, with the text set in it beside it (#600).
+#[test]
+fn an_unknown_family_points_at_its_declaration() {
+    let manifest = format!("{MANIFEST}styles = [\"main.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            "doc { font: \"Source Serif 4\", \"Nonexistent Family\"; }\n",
+        )
+        .unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let text = diag::render(&world, &compiled.diagnostics, false);
+    assert!(
+        text.contains("the font family `Nonexistent Family` is not available"),
+        "{text}"
+    );
+    assert!(text.contains("main.fsty:1:"), "{text}");
+    assert!(text.contains("text set in it"), "{text}");
+}
+
+/// `--root` given the manifest rather than its directory says so (#600).
+#[test]
+fn a_root_that_is_the_manifest() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("folio.toml");
+    std::fs::write(&manifest, MANIFEST).unwrap();
+    let error = folio::loader::find_root(Some(&manifest)).unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains("is the folio.toml file"), "{message}");
+    assert!(
+        message.contains(&dir.path().display().to_string()),
+        "{message}"
+    );
+}
+
+/// A colour by its name and a length without its unit get hints (#600).
+#[test]
+fn stylesheet_slips() {
+    let manifest = format!("{MANIFEST}styles = [\"main.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world
+        .set_source("main.fsty", "doc { color: red; font-size: 12; }\n")
+        .unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let text = diag::render(&world, &compiled.diagnostics, false);
+    assert!(text.contains("write a colour as `#hex`"), "{text}");
+    assert!(text.contains("add a unit, such as `12pt`"), "{text}");
+}
+
+/// Slips in content and scripts, each reported once, with what to write.
+#[test]
+fn content_slips() {
+    // An inner block closed by the `]` meant for the outer one.
+    let text = rendered("#strong[\n  Outer.\n  #emph[\n    Inner.\n]\n\nAfter.\n");
+    assert!(
+        text.contains("the `]` on line 5 closes the `[` of line 3"),
+        "{text}"
+    );
+    // A field without its colon is one error.
+    let text = rendered("#element thing(name str)\n");
+    assert_eq!(text.matches("error").count(), 1, "{text}");
+    assert!(text.contains("a field is written `name: type`"), "{text}");
+    // A name close to one that is bound.
+    let text = rendered("#queston[x]\n#let speed = 1\n#spead\n");
+    assert!(text.contains("did you mean `question`?"), "{text}");
+    assert!(text.contains("did you mean `speed`?"), "{text}");
+    // A hyphenated name the script binds, in an equation.
+    let text = rendered("#let range-of(a, b) = a\n$qty(range-of(1, 2), \"m\")$\n");
+    assert!(
+        text.contains("in an equation, `range-of` is `range` minus `of`"),
+        "{text}"
+    );
+}
