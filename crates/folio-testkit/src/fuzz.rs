@@ -1662,10 +1662,7 @@ fn wire_seeds() -> Vec<(&'static str, String, Vec<u8>)> {
     let mut fragment = Fragment::new(Size::new(Abs::pt(20.0), Abs::pt(20.0)));
     fragment.push(
         Point::new(Abs::pt(2.0), Abs::pt(3.0)),
-        FragmentItem::Shape {
-            shape: Shape::stroked(path, stroke),
-            source: SourceRef(5),
-        },
+        FragmentItem::shape(Shape::stroked(path, stroke), SourceRef(5)),
     );
     let list = DisplayList::from_fragment(&fragment);
     out.push(("wire", "path.bin".into(), wire::encode(&list)));

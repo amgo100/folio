@@ -1101,13 +1101,15 @@ pub(super) trait Restyle {
     ) -> (ComputedStyle, Self::Cx);
 
     /// The style of a cell of a template's grid, in column `column`
-    /// (counted from 1, for `:nth-col(n)`), under `parent` in context `cx`;
-    /// and the context of its own children.
+    /// (counted from 1, for `:nth-col(n)`; 0 for none), after the cells
+    /// in the columns `prev` (in order, the nearest last, for `+`), under
+    /// `parent` in context `cx`; and the context of its own children.
     fn restyle_cell(
         &mut self,
         cx: Self::Cx,
         parent: &ComputedStyle,
         column: u32,
+        prev: &[u32],
     ) -> (ComputedStyle, Self::Cx);
 
     /// The style of a node no rule matches, such as a cell of a row, under
@@ -1119,6 +1121,15 @@ pub(super) trait Restyle {
 
     /// The properties.
     fn props(&self) -> &Properties;
+}
+
+/// Whether a style computes `display: none`.
+pub(super) fn displays_none(style: &ComputedStyle, props: &Properties) -> bool {
+    match style.value(props, props.builtin("display")) {
+        Some(folio_component::Value::None) => true,
+        Some(folio_component::Value::Keyword(k)) => k.as_str() == "none",
+        _ => false,
+    }
 }
 
 /// The fields of an element that a template reads, with their values: a
@@ -1425,20 +1436,51 @@ impl<R: Restyle> Expander<'_, '_, R> {
         };
         let (style, cx) = self.restyle.restyle(name, at.cx, &at.block, extra);
         // A template's cells flow row by row across the grid's columns: as
-        // many tracks as its computed `column-tracks` give, or one.
-        let count = match layout {
-            Layout::Grid => super::tree::column_count(&style, self.restyle.props())
-                .clamp(1, crate::text::MAX_TRACKS),
-            Layout::Row | Layout::Stack => 1,
+        // many tracks as its computed `column-tracks` give, or one. A cell
+        // that `display: none` hides by the rules that do not test its
+        // column (nor those of the cells before it) takes no column, as in
+        // a grid of the document (SPEC §7.4), and is left out; a cell
+        // hidden by a column keeps its column and is left out.
+        let columns: Vec<u32> = match layout {
+            Layout::Grid => {
+                let count = super::tree::column_count(&style, self.restyle.props())
+                    .clamp(1, crate::text::MAX_TRACKS);
+                // The cells are probed as the cells before them make them,
+                // with no columns, as a grid of the document is.
+                let none = vec![0; shown.len()];
+                let mut placed = 0;
+                (0..shown.len())
+                    .map(|i| {
+                        let (probe, _) = self.restyle.restyle_cell(cx, &style, 0, &none[..i]);
+                        if displays_none(&probe, self.restyle.props()) {
+                            return 0;
+                        }
+                        let column = u32::try_from(placed % count + 1).unwrap_or(u32::MAX);
+                        placed += 1;
+                        column
+                    })
+                    .collect()
+            }
+            Layout::Row | Layout::Stack => Vec::new(),
         };
-        let children = shown
+        let children: EcoVec<Piece> = shown
             .iter()
             .enumerate()
-            .map(|(i, cell)| match layout {
-                Layout::Row => self.row_cell(cell, cx, &style),
+            .filter_map(|(i, cell)| match layout {
+                Layout::Row => Some(self.row_cell(cell, cx, &style)),
                 Layout::Grid => {
-                    let column = u32::try_from(i % count + 1).unwrap_or(u32::MAX);
-                    let (cell_style, cell_cx) = self.restyle.restyle_cell(cx, &style, column);
+                    // A cell the probe hid stays hidden, though rules that
+                    // see the columns of the cells before it might show it
+                    // again: it has no column to be shown in.
+                    if columns[i] == 0 {
+                        return None;
+                    }
+                    let (cell_style, cell_cx) =
+                        self.restyle
+                            .restyle_cell(cx, &style, columns[i], &columns[..i]);
+                    if displays_none(&cell_style, self.restyle.props()) {
+                        return None;
+                    }
                     let mut children = EcoVec::new();
                     let inner = At {
                         cx: cell_cx,
@@ -1448,11 +1490,11 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     for item in cell {
                         self.item(item, &inner, &mut children);
                     }
-                    Piece::Block(Block {
+                    Some(Piece::Block(Block {
                         kind: BlockKind::Cell,
                         style: cell_style,
                         children,
-                    })
+                    }))
                 }
                 Layout::Stack => {
                     let item_style = self.restyle.plain(&style, EcoVec::new());
@@ -1465,14 +1507,18 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     for item in cell {
                         self.item(item, &inner, &mut children);
                     }
-                    Piece::Block(Block {
+                    Some(Piece::Block(Block {
                         kind: BlockKind::Box,
                         style: item_style,
                         children,
-                    })
+                    }))
                 }
             })
             .collect();
+        // A grid whose cells are all hidden is no block either.
+        if children.is_empty() {
+            return None;
+        }
         Some(Block {
             kind,
             style,

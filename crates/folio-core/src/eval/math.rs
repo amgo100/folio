@@ -200,7 +200,44 @@ impl Vm<'_> {
         if !block && let Some(label) = formula.labels().next() {
             return Err(inline_formula_label(label.span).into());
         }
-        let content = self.builtin("math", [("block", Value::Bool(block))], span)?;
+        // A `script-number` element for each number a script placed, in
+        // order, which the variant's styles reach and Select applies to
+        // the formula (D-660-1).
+        let mut numbers = Content::new();
+        for script in formula.scripts() {
+            // Select pairs the numbers with their elements by index, so
+            // each has one; a literal is always a number's.
+            let text = match Number::parse(&script.value) {
+                Ok(number) => crate::locale::number_text(&number, &folio_math::NumberFormat::POINT),
+                Err(_) => script.value.clone(),
+            };
+            self.alloc((script.value.len() + text.len()) as u64, script.span)?;
+            let body = Content::node(Node::Text {
+                text,
+                span: script.span,
+            });
+            let element = self.builtin(
+                super::content::SCRIPT_NUMBER,
+                [
+                    ("value", Value::Str(script.value.clone())),
+                    ("body", Value::Content(body)),
+                ],
+                script.span,
+            )?;
+            numbers.extend(element);
+        }
+        let content = if numbers.is_empty() {
+            self.builtin("math", [("block", Value::Bool(block))], span)?
+        } else {
+            self.builtin(
+                "math",
+                [
+                    ("block", Value::Bool(block)),
+                    ("numbers", Value::Content(numbers)),
+                ],
+                span,
+            )?
+        };
         let Some(element) = content.as_element() else {
             return Ok(content);
         };
@@ -380,7 +417,7 @@ impl Vm<'_> {
                 {
                     let number = Number::parse(&spelling)
                         .map_err(|message| EvalError::new(span, message))?;
-                    number_nodes(&number, span, out);
+                    script_number(&number, span, out);
                     return Ok(());
                 }
                 self.place_in_math(value, level, span, out)?;
@@ -1168,8 +1205,11 @@ impl Vm<'_> {
     ) -> EvalResult<()> {
         match value {
             Value::None => {}
-            Value::Int(n) => number(&n.to_string(), span, out),
-            Value::Float(f) => float(f.get(), span, out)?,
+            Value::Int(n) => script_number(&Number::from_int(n), span, out),
+            Value::Float(f) => match Number::from_float(f.get()) {
+                Some(number) => script_number(&number, span, out),
+                None => float(f.get(), span, out)?,
+            },
             Value::Str(text) => out.push(math::Node::text(text, span)),
             Value::Math(formula) => self.splice(&formula, level, span, out)?,
             Value::Content(content) => {
@@ -1214,7 +1254,7 @@ impl Vm<'_> {
                         Node::Element(element)
                             if let Some(number) = super::content::script_number(element) =>
                         {
-                            number_nodes(&number, element.span, out);
+                            script_number(&number, element.span, out);
                         }
                         _ => {
                             return Err(misplaced(
@@ -1855,6 +1895,19 @@ fn float(value: f64, span: Span, out: &mut Vec<math::Node>) -> EvalResult<()> {
         }
     }
     Ok(())
+}
+
+/// A number a script placed in a formula: its nodes ([`number_nodes`]) in
+/// a [`math::Node::Script`] with its literal, for which the formula's
+/// `math` element holds a `script-number` element (SPEC §4.4, D-660-1).
+fn script_number(number: &Number, span: Span, out: &mut Vec<math::Node>) {
+    let mut body = Vec::new();
+    number_nodes(number, span, &mut body);
+    out.push(math::Node::Script(Arc::new(math::ScriptNumber {
+        value: eco_format!("{number}"),
+        body: Row::new(body),
+        span,
+    })));
 }
 
 /// The nodes of a number in a formula: a minus sign, its mantissa as a

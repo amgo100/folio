@@ -311,7 +311,7 @@ impl DisplayList {
                     command: Command::Glyphs(glyphs(run, x, y)),
                     span: box_span,
                 }),
-                FragmentItem::Shape { shape, source } => {
+                FragmentItem::Shape { shape, source, .. } => {
                     // A shape is drawn for the instance whose box holds
                     // it, as a glyph is.
                     let instance = if source.is_detached() {

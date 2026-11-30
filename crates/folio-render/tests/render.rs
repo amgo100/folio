@@ -61,13 +61,13 @@ fn page(font: FontBytes<'_>) -> Fragment {
     page.push_fragment(Point::new(Abs::pt(10.0), Abs::pt(10.0)), inner);
     page.push(
         Point::new(Abs::pt(80.0), Abs::pt(5.0)),
-        FragmentItem::Shape {
-            shape: Shape::filled(
+        FragmentItem::shape(
+            Shape::filled(
                 Path::rect(Abs::pt(10.0), Abs::pt(10.0)),
                 Color::rgb(255, 0, 0),
             ),
-            source: SourceRef::DETACHED,
-        },
+            SourceRef::DETACHED,
+        ),
     );
     page.push(
         Point::new(Abs::pt(75.0), Abs::pt(25.0)),
@@ -267,10 +267,7 @@ fn dashed_line() -> DisplayList {
     let mut page = Fragment::new(Size::new(Abs::pt(100.0), Abs::pt(20.0)));
     page.push(
         Point::zero(),
-        FragmentItem::Shape {
-            shape: Shape::stroked(path, stroke),
-            source: SourceRef(9),
-        },
+        FragmentItem::shape(Shape::stroked(path, stroke), SourceRef(9)),
     );
     DisplayList::from_fragment(&page)
 }

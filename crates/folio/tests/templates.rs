@@ -980,3 +980,91 @@ fn template_grid_columns_reach_contexts_and_count_repeats() {
         [pt(0.0), pt(0.0), pt(5.0), pt(0.0)]
     );
 }
+
+/// A cell of a template's grid that `display: none` hides is left out.
+/// One hidden by its column keeps the column it was matched in, as in a
+/// grid of the document, where only a `display` that does not test the
+/// column frees one (SPEC §5.3, §7.4, #538).
+#[test]
+fn template_grid_hidden_cells_are_left_out() {
+    let pt = |n| Some(folio_component::Value::Length(folio_component::Abs::pt(n)));
+    // `a` and `c` start column 1 and are hidden; `b` keeps column 2.
+    assert_eq!(
+        template_cell_texts(
+            "grid(\"a\", \"b\", \"c\", columns: 2)",
+            "cell:nth-col(1) { display: none; }\ncell:nth-col(2) { indent: 5pt; }\n"
+        ),
+        [pt(5.0)]
+    );
+    // A grid whose cells are all hidden is no block: the body keeps
+    // nothing of it.
+    let style = format!(
+        "{TEMPLATES}\n\
+         render example as table {{ body: grid(\"a\", \"b\", columns: 2); }}\n\
+         example {{ template: table; }}\n\
+         cell {{ display: none; }}\n"
+    );
+    let content = format!("{CONTENT}\n#example[#statement[A] #solution[B]]\n");
+    let world = world(&style, &content);
+    let styled = styles(&world);
+    let example = styled
+        .nodes()
+        .into_iter()
+        .find(|n| matches!(&n.name, NodeName::Element(e) if e.to_string() == "project.example"))
+        .unwrap();
+    let body = example.template.as_ref().unwrap().body.as_ref().unwrap();
+    assert!(
+        !body
+            .iter()
+            .any(|piece| matches!(piece, folio::style::Piece::Block(_))),
+        "{body:?}"
+    );
+}
+
+/// The cells of a template's grid are each other's siblings: `+` sees the
+/// cells before a cell, with their columns, as in a grid of the document
+/// (SPEC §5.1, §5.3, #539).
+#[test]
+fn template_grid_cells_are_siblings() {
+    let pt = |n| Some(folio_component::Value::Length(folio_component::Abs::pt(n)));
+    let grid = "grid(strong(\"a\"), strong(\"b\"), strong(\"c\"), columns: 2)";
+    // Every cell after the first.
+    assert_eq!(
+        template_cell_texts(grid, "cell + cell { indent: 5pt; }\n"),
+        [pt(0.0), pt(5.0), pt(5.0)]
+    );
+    // The cell after one in column 2: `c`, which starts the second row.
+    assert_eq!(
+        template_cell_texts(grid, "cell:nth-col(2) + cell { indent: 5pt; }\n"),
+        [pt(0.0), pt(0.0), pt(5.0)]
+    );
+    // Two cells back, and as the context of what a cell holds.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell:nth-col(1) + cell + cell > strong { indent: 5pt; }\n"
+        ),
+        [pt(0.0), pt(0.0), pt(5.0)]
+    );
+    // A cell hidden by the cells before it takes no column, so `c` moves
+    // up into column 2; one shown again by a later rule is kept.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell + cell { display: none; }\n\
+             cell + cell + cell { display: block; }\n\
+             cell:nth-col(2) { indent: 5pt; }\n"
+        ),
+        [pt(0.0), pt(5.0)]
+    );
+    // A cell hidden without columns stays hidden, though a rule that sees
+    // the column of the cell before it shows it.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell + cell { display: none; }\n\
+             cell:nth-col(1) + cell { display: block; }\n"
+        ),
+        [pt(0.0)]
+    );
+}

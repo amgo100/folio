@@ -1062,12 +1062,7 @@ impl<'a> Walker<'a> {
 
     /// Whether a style computes `display: none`.
     fn displays_none(&self, style: &ComputedStyle) -> bool {
-        let props = &self.cascade.properties;
-        match style.value(props, props.builtin("display")) {
-            Some(folio_component::Value::None) => true,
-            Some(folio_component::Value::Keyword(k)) => k.as_str() == "none",
-            _ => false,
-        }
+        template::displays_none(style, &self.cascade.properties)
     }
 
     /// The declarations an element makes for itself: its `override`
@@ -1377,6 +1372,7 @@ impl<'a> Restyle for Walker<'a> {
         cx: Self::Cx,
         parent: &ComputedStyle,
         column: u32,
+        prev: &[u32],
     ) -> (ComputedStyle, Self::Cx) {
         let name = NodeName::Element(QualifiedName::unqualified(
             Name::new("cell").expect("an identifier"),
@@ -1384,9 +1380,11 @@ impl<'a> Restyle for Walker<'a> {
         // The column is in the view of each role whose rules need it, as
         // the subject (`cell:nth-col(2)`) or as the context of what the cell
         // holds (`cell:nth-col(2) > strong`), so the memoised matches are
-        // keyed by it only there (#429, #537).
+        // keyed by it only there (#429, #537). The cells before it are
+        // its previous siblings, as many as `+` chains look at, each seen
+        // as a context with its column (`cell:nth-col(1) + cell`, #539).
         let needs = self.cascade.needs.of(&name);
-        let view = |role: Role| NodeView {
+        let cell = |role: Role, column: u32, prev: EcoVec<NodeView>| NodeView {
             subject: Subject {
                 name: name.clone(),
                 classes: EcoVec::new(),
@@ -1397,8 +1395,17 @@ impl<'a> Restyle for Walker<'a> {
                 column: if needs.need(role).column { column } else { 0 },
                 ..Position::default()
             },
-            prev: EcoVec::new(),
+            prev,
             children: EcoVec::new(),
+        };
+        let view = |role: Role| {
+            let before = prev
+                .iter()
+                .rev()
+                .take(needs.need(role).prev)
+                .map(|&column| cell(Role::Context, column, EcoVec::new()))
+                .collect();
+            cell(role, column, before)
         };
         let key = MatchKey::new(self.db, self.build, view(Role::Subject), cx);
         let matched = match_node(self.db, key).clone();

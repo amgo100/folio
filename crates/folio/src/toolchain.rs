@@ -490,6 +490,11 @@ pub struct Installed {
 /// is lower than that of the one stored in `toolchains`, or the same with
 /// other bytes ([`InstallError::ChannelReplayed`]): the transport may be
 /// replaying an older, validly signed copy.
+///
+/// A binary that the channel does not have, where its `channel.toml`
+/// verified, is [`InstallError::NoBinary`] rather than a failed download:
+/// the version is not published for this platform, as when a release
+/// leaves out macOS, or not published at all.
 pub fn install(
     version: &Version,
     channel: &Channel,
@@ -541,7 +546,24 @@ pub fn install(
     }
 
     let binary_path = Channel::binary_path(version);
-    let (binary, _) = channel.fetch(fetch, &binary_path, &binary_path)?;
+    // The channel file verified above, so the channel answers: a binary it
+    // does not have is a version it has not released for this platform
+    // (or not released at all), not a failed download.
+    let binary_url = format!("{}/{binary_path}", channel.url);
+    let (binary, _) =
+        channel
+            .fetch(fetch, &binary_path, &binary_path)
+            .map_err(|error| match error {
+                InstallError::Download { url, message }
+                    if url == binary_url && not_found(&url, &message) =>
+                {
+                    InstallError::NoBinary {
+                        version: version.clone(),
+                        asset: asset_name(),
+                    }
+                }
+                error => error,
+            })?;
     // Unique to this install, even beside another of the same version in
     // this process.
     static STAGINGS: AtomicU64 = AtomicU64::new(0);
@@ -633,6 +655,19 @@ fn check_channel(
     Ok((info, bytes, signature))
 }
 
+/// Whether a download failed because there is no file at the URL: `curl
+/// --fail` reports an HTTP 404 as "The requested URL returned error: 404",
+/// which GitHub answers for an asset that a release does not have and for
+/// a release that does not exist. A `file://` file counts as missing only
+/// when its path does not exist, as `curl` says "Couldn't open file" for
+/// any file it cannot open.
+fn not_found(url: &str, message: &str) -> bool {
+    match url.strip_prefix("file://") {
+        Some(path) => !Path::new(path).exists(),
+        None => message.contains("returned error: 404"),
+    }
+}
+
 /// Opens and locks a lock file, which stays locked until the returned file
 /// is dropped. `None` when it cannot be opened or locked (some network file
 /// systems cannot lock): callers go on without the lock, as an unlikely
@@ -716,6 +751,16 @@ pub enum InstallError {
         /// Why.
         message: String,
     },
+    /// The channel has no binary of a version for this platform: its
+    /// `channel.toml` verified, but the binary is not there, because the
+    /// version was released without this platform or not released at all.
+    NoBinary {
+        /// The version.
+        version: Version,
+        /// The name of this platform's binary on the channel
+        /// ([`asset_name`]).
+        asset: String,
+    },
     /// A file's signature does not verify with any of the channel's keys,
     /// or is not a signature.
     Signature {
@@ -750,6 +795,11 @@ impl Display for InstallError {
             ),
             Self::InvalidKey => f.write_str("a release key is not an Ed25519 public key"),
             Self::Download { url, message } => write!(f, "cannot download {url}: {message}"),
+            Self::NoBinary { version, asset } => write!(
+                f,
+                "the release channel has no Folio {version} for this platform (`{asset}`): that \
+                 version was not released, or not for this platform; nothing was installed"
+            ),
             Self::Signature { name } => write!(
                 f,
                 "the signature of `{name}` does not verify with a Folio release key; nothing was \

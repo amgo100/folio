@@ -254,7 +254,7 @@ impl LayoutCx for Cx<'_> {
                 ),
             ));
         }
-        self.reports.extend(out.containers.iter().cloned());
+        self.reports.extend(out.reports.iter().cloned());
         let mut next = out.next;
         next.item += state.item;
         let end = if next.line > 0 || !next.band.is_empty() || next.container.is_some() {

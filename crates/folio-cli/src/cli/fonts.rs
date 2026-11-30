@@ -4,8 +4,8 @@
 //! text in the same faces.
 //!
 //! Without families, it locks every system face that a build of the
-//! project sets text or formulas in; with families, every system face of
-//! them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
+//! project, in any of its versions, sets text or formulas in; with
+//! families, every system face of them (D-396-1 = A). It rewrites `folio.lock` whole, in the form Folio
 //! writes (D-396-2 = A). It stores files in the font cache only, never in
 //! the project, and skips a face whose licence forbids embedding (D-396-3 =
 //! C). It never changes an existing lock unless `--update` asks: a face
@@ -42,7 +42,8 @@ enum FontsCommand {
 #[derive(Debug, Args)]
 struct LockArgs {
     /// The families to lock, every face of each that the system has
-    /// [default: every system font the project's builds set text in]
+    /// [default: every system font the project's builds, in every version,
+    /// set text in]
     #[arg(value_name = "FAMILY")]
     families: Vec<String>,
 
@@ -153,22 +154,35 @@ fn lock(args: &LockArgs) -> ExitCode {
         }
     };
     if args.families.is_empty() {
-        for (variant, target) in world.builds() {
-            let name = match &variant {
+        // Builds that cannot be styled, once each with the versions that
+        // cannot, in the manifest's order.
+        let mut unstyled: Vec<(String, Vec<String>)> = Vec::new();
+        // Every version of a shuffled paper: a script that reads `version`
+        // can set text in one version that the others do not (SPEC §6.4).
+        for build in world.versioned_builds() {
+            let (variant, target) = (&build.variant, build.target);
+            let name = match variant {
                 Some(variant) => format!("{variant} ({target})"),
                 None => format!("the document ({target})"),
             };
-            let text = match folio::text(&world, target, variant.as_ref()) {
+            let text = match folio::text_versioned(
+                &world,
+                target,
+                variant.as_ref(),
+                build.version.as_ref(),
+            ) {
                 Ok(Some(text)) => text,
                 // Its text is unknown, so are its fonts.
                 Ok(None) => {
-                    problems.push(
-                        error(format!(
-                            "the build of {name} cannot be styled, so the fonts it uses are \
-                             not known"
-                        ))
-                        .with_hint("`folio check` shows why"),
-                    );
+                    let index = match unstyled.iter().position(|(n, _)| *n == name) {
+                        Some(index) => index,
+                        None => {
+                            unstyled.push((name, Vec::new()));
+                            unstyled.len() - 1
+                        }
+                    };
+                    let version = build.version.as_ref().map(ToString::to_string);
+                    unstyled[index].1.extend(version);
                     continue;
                 }
                 Err(e) => return fail(e.to_string()),
@@ -192,6 +206,19 @@ fn lock(args: &LockArgs) -> ExitCode {
             for face in used {
                 want(face);
             }
+        }
+        for (name, versions) in unstyled {
+            let name = match versions.as_slice() {
+                [] => name,
+                [version] => format!("{name} in version {version}"),
+                versions => format!("{name} in versions {}", versions.join(", ")),
+            };
+            problems.push(
+                error(format!(
+                    "the build of {name} cannot be styled, so the fonts it uses are not known"
+                ))
+                .with_hint("`folio check` shows why"),
+            );
         }
     } else {
         for family in &args.families {

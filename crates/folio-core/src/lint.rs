@@ -408,6 +408,50 @@ fn diagnostic(
     out
 }
 
+/// Finds whether values hold content or a formula, at any depth, looking
+/// at each list and dictionary once however often it is shared (#491).
+///
+/// Values share their parts: `a = (a, a)` forty times is a list of 2^40
+/// items in a few lines of script. A walk that looks for elements in a
+/// field (labels, a component's instances, the text a variant shows) asks
+/// first whether a list or dictionary holds content, and skips it when it
+/// does not, so such a value costs a walk of its distinct parts only. A
+/// finder remembers what it found by the address of each list's and
+/// dictionary's storage, and keeps a copy of each, which shares that
+/// storage, so that no address it remembers is freed and reused while it
+/// lives: shared storage never changes in place.
+#[derive(Debug, Default)]
+pub struct ContentFinder {
+    known: HashMap<(usize, usize), bool>,
+    /// The values remembered, which keep their storage alive.
+    kept: Vec<Value>,
+}
+
+impl ContentFinder {
+    /// Whether a value is or holds content or a formula.
+    pub fn holds(&mut self, value: &Value) -> bool {
+        let key = match value {
+            Value::Content(_) | Value::Math(_) => return true,
+            Value::Array(items) | Value::Call(_, items) => (items.storage(), items.len()),
+            Value::Dict(dict) => (dict.storage(), dict.len()),
+            _ => return false,
+        };
+        if let Some(&known) = self.known.get(&key) {
+            return known;
+        }
+        let found = match value {
+            Value::Array(items) | Value::Call(_, items) => {
+                items.as_slice().iter().any(|item| self.holds(item))
+            }
+            Value::Dict(dict) => dict.iter().any(|(_, item)| self.holds(item)),
+            _ => false,
+        };
+        self.known.insert(key, found);
+        self.kept.push(value.clone());
+        found
+    }
+}
+
 /// What walking the document tree for one component needs.
 struct Cx<'a> {
     component: &'a Registered,
@@ -416,6 +460,8 @@ struct Cx<'a> {
     spans: &'a mut HashMap<Location, Span>,
     /// Which fields the view holds (SPEC §3.5): those the call reads.
     reads: &'a dyn Fn(&str) -> bool,
+    /// Which shared lists and dictionaries hold content (#491).
+    content: ContentFinder,
 }
 
 /// The view of a component's instances in a tree (SPEC §3.2), holding only
@@ -432,6 +478,7 @@ pub(crate) fn view(
         namespace: &namespace,
         spans,
         reads,
+        content: ContentFinder::default(),
     };
     InstanceTree::new(cx.in_element(root))
 }
@@ -464,6 +511,9 @@ impl Cx<'_> {
     fn in_value(&mut self, value: &Value, out: &mut Vec<Instance>) {
         match value {
             Value::Content(content) => out.extend(self.in_content(content)),
+            // A list or dictionary without content holds no instance: it is
+            // not walked, as its shared parts could take exponential time.
+            _ if !self.content.holds(value) => {}
             Value::Array(items) => {
                 for item in items.as_slice() {
                     self.in_value(item, out);

@@ -668,10 +668,10 @@ fn writes_pdf_ua_1() {
     let mut pages = [one_page()];
     pages[0].push(
         Point::zero(),
-        FragmentItem::Shape {
-            shape: Shape::filled(Path::rect(Abs::pt(10.0), Abs::pt(10.0)), Color::BLACK),
-            source: SourceRef(1),
-        },
+        FragmentItem::shape(
+            Shape::filled(Path::rect(Abs::pt(10.0), Abs::pt(10.0)), Color::BLACK),
+            SourceRef(1),
+        ),
     );
     let structure = structure();
     let written = write(&document(&pages, &structure)).unwrap();
