@@ -1,0 +1,23 @@
+// Strict: a sizing hint (`width`) and a class are allowed; how the figure
+// keeps with what follows is an id rule of the overrides sheet.
+#figure(caption: [A cell and two resistors in series.])[
+  #image("../assets/circuit.svg", alt: "A cell of 6.0 V in series with resistors of 4.0 and 8.0 ohms and an ammeter.", width: 60%)
+] <fig:circuit>
+
+#question(marks: 4)[
+  @fig:circuit shows a cell of e.m.f. #qty(6.0, "V") and negligible internal resistance in series with two resistors.
+
+  #part(marks: 2)[
+    Calculate the current $I$ in the circuit.
+    #answer(lines: 3)[
+      $I = V / (R_1 + R_2) = 6.0 / 12 = qty(0.50, "A")$ #mark("M1") #mark("A1")
+    ]
+  ]
+  #part(marks: 2)[
+    Calculate the potential difference across the #qty(8.0, "ohm") resistor.
+    #answer(lines: 3)[
+      $V_2 = I R_2 = qty(4.0, "V")$ #mark("M1") #mark("A1")
+      #markscheme-note[Award both marks for a ratio argument: the potential difference across resistors in series divides as their resistances.]
+    ]
+  ]
+] <q:series>

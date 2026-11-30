@@ -1,0 +1,16 @@
+#doc(title: [Circuits: worksheet], subject: "Topic 4: the potential difference across resistors in series")
+
+// A worksheet in a strict project (SPEC §5.5): the questions, in
+// `questions/`, carry no formatting of their own; this introduction is not
+// strict, and styles one passage itself (SPEC §5.4).
+
+Answer *all* questions. Read #styled(color: tok.accent, font-weight: 700)[every unit] in the data before you start.
+The worksheet has #exam.total-marks() marks.
+
+= Series circuits
+
+#include "questions/series.fol"
+
+= Measurements
+
+#include "questions/readings.fol"

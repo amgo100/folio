@@ -646,6 +646,7 @@ impl Walk<'_> {
                 last: i + 1 == body.end,
                 index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
                 column: 0,
+                ..Position::default()
             };
             let count = if prev { self.query.prev } else { 0 };
             let prev = (1..=count)

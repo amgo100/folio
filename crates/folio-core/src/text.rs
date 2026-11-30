@@ -521,7 +521,6 @@ pub struct CollectedParagraph {
 /// PowerPoint; and elements that layout does not draw yet.
 #[salsa::tracked(returns(ref))]
 pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
-    let project = build.project(db);
     let styled = step_styled(db, build)?;
     let resolution = resolution(db, build)?;
     let root = crate::pipeline::selected_root(db, build)?;
@@ -535,12 +534,38 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
                 .collect()
         })
         .unwrap_or_default();
-    let fonts = fonts(db, project);
     db.font_runs().tick();
+    let mut collector = collector(db, build, styled, resolution, spaces);
+    collector.element(root, &styled.root);
+
+    let root = collector.root.take().expect("the root is a block");
+    Some(Collected {
+        paragraphs: collector.pending.into_iter().collect(),
+        root,
+        maths: collector.maths.into_iter().collect(),
+        notes: collector
+            .notes
+            .into_iter()
+            .map(|note| note.expect("every footnote is collected"))
+            .collect(),
+        continued: collector.continued.into_iter().collect(),
+        spaces: collector.measured.into_iter().collect(),
+    })
+}
+
+/// A collector of the paragraphs of a build, from its first paragraph.
+fn collector<'a>(
+    db: &'a dyn Db,
+    build: Build<'_>,
+    styled: &'a crate::style::Styled,
+    resolution: &'a Resolution,
+    spaces: HashMap<(Location, Option<Name>), &'a Space>,
+) -> Collector<'a> {
+    let project = build.project(db);
+    let fonts = fonts(db, project);
     let default_lang =
         Lang::new(project.manifest(db).project.lang.v.as_str()).unwrap_or_else(Lang::english);
-
-    let mut collector = Collector {
+    Collector {
         db,
         width_reported: &styled.width_reported,
         project,
@@ -568,21 +593,71 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
         spaces,
         measuring: None,
         measured: Vec::new(),
-    };
-    collector.element(root, &styled.root);
+    }
+}
 
-    let root = collector.root.take().expect("the root is a block");
-    Some(Collected {
-        paragraphs: collector.pending.into_iter().collect(),
-        root,
-        maths: collector.maths.into_iter().collect(),
-        notes: collector
-            .notes
-            .into_iter()
-            .map(|note| note.expect("every footnote is collected"))
-            .collect(),
-        continued: collector.continued.into_iter().collect(),
-        spaces: collector.measured.into_iter().collect(),
+/// Text a page prints apart from the flow (SPEC §7.1): what the `content`
+/// of a page's header or footer, or of a `blank` page, gives for one page,
+/// in a build, with the style of its part (`header`, `footer`) or of the
+/// page (`None`).
+#[salsa::interned(debug)]
+pub(crate) struct FurnitureKey<'db> {
+    #[returns(copy)]
+    build: Build<'db>,
+    #[returns(ref)]
+    style: ComputedStyle,
+    #[returns(ref)]
+    part: Option<Name>,
+    #[returns(ref)]
+    text: EcoString,
+}
+
+/// The text of a page's header, footer or blank page, `key`: one paragraph
+/// in a block of its style, set in fonts by fallback and shaped, standing
+/// for the document's root, which the page builder sets on each page with
+/// that page's number. `None` when the document could not be styled.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Option<Text> {
+    let build = key.build(db);
+    let styled = step_styled(db, build)?;
+    let resolution = resolution(db, build)?;
+    let root = crate::pipeline::selected_root(db, build)?;
+    let style = key.style(db);
+    let mut collector = collector(db, build, styled, resolution, HashMap::new());
+    collector.open(style, root, key.part(db).clone());
+    let mut builder = Builder::default();
+    builder.push_part(key.text(db), style, root.span, TextSource::WHOLE, false);
+    collector.finish_as(builder, style, root.span, root.location);
+    collector.close();
+    let block = collector.root.take()?;
+    let inputs: Vec<Paragraph> = collector
+        .pending
+        .iter()
+        .map(|p| p.paragraph.clone())
+        .collect();
+    let shaped = db.text_cache().shape_all_checked(&inputs, &mut || {});
+    let paragraphs = collector
+        .pending
+        .into_iter()
+        .zip(shaped)
+        .map(|(p, shaped)| TextParagraph {
+            shaped,
+            style: p.style,
+            span: p.span,
+            location: p.location,
+            segments: p.segments,
+            sources: p.sources,
+            objects: p.objects,
+            notes: p.notes,
+        })
+        .collect();
+    Some(Text {
+        paragraphs,
+        root: block,
+        maths: EcoVec::new(),
+        notes: EcoVec::new(),
+        continued: EcoVec::new(),
+        spaces: EcoVec::new(),
     })
 }
 

@@ -2606,6 +2606,9 @@ pub(crate) enum MathItem {
 pub(crate) enum MathFunc {
     /// `frac(num, den)`.
     Frac,
+    /// `nuclide("U", 235, 92)`: a nuclide or a particle in isotope
+    /// notation.
+    Nuclide,
     /// `sqrt(x)`.
     Sqrt,
     /// `root(index, x)`.
@@ -2644,6 +2647,7 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
     use folio_math::MathVariant as V;
     &[
         ("frac", MathFunc::Frac),
+        ("nuclide", MathFunc::Nuclide),
         ("sqrt", MathFunc::Sqrt),
         ("root", MathFunc::Root),
         ("vec", MathFunc::Vector),

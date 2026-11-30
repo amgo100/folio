@@ -1,8 +1,8 @@
 //! The differential test of incremental compilation (SPEC §2.3, §14.2):
-//! random sequences of edits to the content and stylesheets of the corpus
-//! projects, applied in place to one world, after each of which every
-//! build must have the outputs and diagnostics of a world built afresh
-//! from the same texts ([`folio_testkit::fuzz::Edits::check`]), and the
+//! random sequences of edits to the content, stylesheets, manifests, data
+//! files and images of the corpus projects, applied in place to one world,
+//! after each of which every build must have the outputs and diagnostics
+//! of a world built afresh from the same files ([`folio_testkit::fuzz::Edits::check`]), and the
 //! same span maps.
 //!
 //! It catches results that outlive their inputs: in the memoised queries,

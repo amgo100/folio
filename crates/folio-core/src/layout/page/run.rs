@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use ecow::EcoVec;
-use folio_component::Abs;
+use folio_component::{Abs, Size};
 use folio_syntax::Span;
 
 use super::super::flow::{
@@ -14,7 +14,6 @@ use super::super::flow::{
     UNBREAKABLE, Walk,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
-use super::super::master::PageMaster;
 use super::assemble::assemble;
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
@@ -22,13 +21,18 @@ use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 pub(in crate::layout) struct PageRequest<'a> {
     pub(super) flow: &'a Flow,
     pub(super) caches: Caches<'a>,
-    pub(super) master: PageMaster,
+    /// The size of the page's body: its master's body.
+    pub(super) region: Size,
     /// Where the page starts.
     pub(super) state: State,
     /// The notes carried over to it.
     pub(in crate::layout) queue: &'a [Carried],
     /// The width of its body.
     pub(super) width: Abs,
+    /// The width of the body `flow` was built for: the master's, but for
+    /// a band that continues from a page of another width, whose flow it
+    /// keeps.
+    pub(super) body: Abs,
     /// The space a line reserves at the page's foot, by its leaf and line.
     pub(super) reserve: Option<&'a dyn Fn(usize, usize) -> Abs>,
 }
@@ -176,17 +180,18 @@ impl<'a> Run<'a> {
         run
     }
 
-    /// The region cells are laid out in: the master's body, whatever the
-    /// page's width, as their tracks were sized in it.
+    /// The region cells are laid out in: the body their flow was built
+    /// for, whatever the page's width, as their tracks were sized in it.
     pub(super) fn cell_page(&self) -> PageRequest<'a> {
         let page = self.page;
         PageRequest {
             flow: page.flow,
             caches: page.caches,
-            master: page.master,
+            region: page.region,
             state: State::START,
             queue: &[],
-            width: page.master.body.size.width,
+            width: page.body,
+            body: page.body,
             reserve: None,
         }
     }
@@ -455,14 +460,14 @@ impl<'a> Run<'a> {
                 self.read_band(k, band, None, before, false);
             }
             Leaf::Box(object) => {
-                let body = page.master.body.size.width;
+                let body = page.body;
                 self.leaves.push(Placed {
                     object: Some(BlockObject::at_width(object, body, width)),
                     ..empty(&item.before)
                 });
             }
             Leaf::Paragraph(info) => {
-                let body = page.master.body.size.width;
+                let body = page.body;
                 let (paragraph, rebroken) = info.at_width(body, width, page.caches);
                 // A paragraph whose objects the test hook sized was broken
                 // again with them, so its lines are not those that `lines`
@@ -618,7 +623,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let mut run = Run::new(page, page.flow, page.state.clone(), true);
     let mut notes = NoteSet::new(page);
     let first = page.state == State::START && page.queue.is_empty();
-    let height = page.master.body.size.height;
+    let height = page.region.height;
     let found = if run.get(0).is_some() {
         let found = break_page(&mut run, &mut notes, height, first);
         // The notes anchored after the break are the next page's; without

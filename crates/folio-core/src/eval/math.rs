@@ -571,6 +571,8 @@ impl Vm<'_> {
         let mut delim: Option<(ast::Expr<'_>, Span)> = None;
         let mut pm: Option<ast::Expr<'_>> = None;
         let mut digits: Option<ast::Expr<'_>> = None;
+        let mut mass: Option<(ast::Expr<'_>, Span)> = None;
+        let mut atomic: Option<(ast::Expr<'_>, Span)> = None;
         let numeric = matches!(func, MathFunc::Quantity | MathFunc::Num);
         for item in args.arg_items() {
             match item.arg {
@@ -585,6 +587,16 @@ impl Vm<'_> {
                 }
                 ast::Arg::Named(named) if numeric && named.name().get() == "digits" => {
                     digits = Some(named.expr());
+                }
+                ast::Arg::Named(named)
+                    if func == MathFunc::Nuclide && named.name().get() == "a" =>
+                {
+                    mass = Some((named.expr(), named.span()));
+                }
+                ast::Arg::Named(named)
+                    if func == MathFunc::Nuclide && named.name().get() == "z" =>
+                {
+                    atomic = Some((named.expr(), named.span()));
                 }
                 ast::Arg::Named(named) => bail!(
                     named.span(),
@@ -644,6 +656,32 @@ impl Vm<'_> {
                     None => None,
                 };
                 math::Node::Quantity(Arc::new(quantity(value, pm, unit, digits, span)?))
+            }
+            MathFunc::Nuclide => {
+                let (symbol, mass_pos, atomic_pos) = match exprs.as_slice() {
+                    [symbol] => (*symbol, None, None),
+                    [symbol, a] => (*symbol, Some(*a), None),
+                    [symbol, a, z] => (*symbol, Some(*a), Some(*z)),
+                    _ => {
+                        return Err(arity(
+                            name,
+                            span,
+                            "a symbol, and a mass number and an atomic number",
+                        )
+                        .into());
+                    }
+                };
+                for (pos, named, what) in [
+                    (mass_pos, mass, "mass number `a`"),
+                    (atomic_pos, atomic, "atomic number `z`"),
+                ] {
+                    if let (Some(_), Some((_, at))) = (pos, named) {
+                        bail!(at, "the {what} is given twice");
+                    }
+                }
+                let mass = mass_pos.or(mass.map(|(expr, _)| expr));
+                let atomic = atomic_pos.or(atomic.map(|(expr, _)| expr));
+                self.nuclide(symbol, mass, atomic, span)?
             }
             MathFunc::Frac => {
                 let [num, den] =
@@ -787,6 +825,90 @@ impl Vm<'_> {
                 }))
             }
         })
+    }
+
+    /// The node of `nuclide(..)` (SPEC §8.1, D-475-1): its symbol, upright,
+    /// with the mass number and the atomic number as pre-scripts, as
+    /// `""_92^235 "U"` makes it. A particle (`alpha`, `beta`, `n`, `p`,
+    /// `e`) has its usual symbol and numbers, which arguments override.
+    fn nuclide(
+        &mut self,
+        symbol: ast::Expr<'_>,
+        mass: Option<ast::Expr<'_>>,
+        atomic: Option<ast::Expr<'_>>,
+        span: Span,
+    ) -> EvalResult<math::Node> {
+        let value = match self.value_in_math(symbol)? {
+            Some(value) => value,
+            None => self.math_arg_value(symbol)?,
+        };
+        let Value::Str(text) = value else {
+            return Err(
+                EvalError::new(symbol.span(), "expected the symbol in quotes")
+                    .with_hint("as in `nuclide(\"U\", 235, 92)` or `nuclide(\"alpha\")`")
+                    .into(),
+            );
+        };
+        let (shown, numbers): (EcoString, Option<(i64, i64)>) = match text.as_str() {
+            "alpha" => ("α".into(), Some((4, 2))),
+            "beta" => ("β".into(), Some((0, -1))),
+            "n" => ("n".into(), Some((1, 0))),
+            "p" => ("p".into(), Some((1, 1))),
+            "e" => ("e".into(), Some((0, -1))),
+            _ if !text.is_empty() && text.chars().all(char::is_alphabetic) => (text.clone(), None),
+            _ => bail!(symbol.span(), "a nuclide's symbol is made of letters"),
+        };
+        // A number given as an argument keeps the argument's span; a
+        // particle's own number has the call's.
+        let mut number =
+            |expr: Option<ast::Expr<'_>>, default: Option<i64>, what: &str, min: i64| {
+                let Some(expr) = expr else {
+                    return Ok(default.map(|n| (n, span)));
+                };
+                match self.value_in_math(expr)? {
+                    Some(Value::Int(n)) if n >= min => Ok(Some((n, expr.span()))),
+                    _ => Err(Stop::from(EvalError::new(
+                        expr.span(),
+                        eco_format!("expected {what}"),
+                    ))),
+                }
+            };
+        let mass = number(
+            mass,
+            numbers.map(|(a, _)| a),
+            "a mass number: an integer of 0 or more",
+            0,
+        )?;
+        let atomic = number(
+            atomic,
+            numbers.map(|(_, z)| z),
+            "an atomic number: an integer",
+            i64::MIN,
+        )?;
+        if mass.is_none() {
+            return Err(EvalError::new(span, "`nuclide` takes a mass number")
+                .with_hint("as in `nuclide(\"C\", 14)`; a particle's numbers are known: `nuclide(\"alpha\")`")
+                .into());
+        }
+        let script = |(n, at): (i64, Span)| {
+            let mut nodes = Vec::with_capacity(2);
+            if n < 0 {
+                nodes.push(math::Node::symbol('−', at));
+            }
+            nodes.push(math::Node::number(n.unsigned_abs().to_string().into(), at));
+            Row::new(nodes)
+        };
+        // A symbol shown as written keeps the span of its argument.
+        let at = if shown == text { symbol.span() } else { span };
+        Ok(math::Node::Attach(Arc::new(math::Attach {
+            base: Row::new([math::Node::text(shown, at)]),
+            sub: None,
+            sup: None,
+            primes: 0,
+            pre_sub: atomic.map(script),
+            pre_sup: mass.map(script),
+            span,
+        })))
     }
 
     /// The number an argument of `qty` or `num` gives: a decimal literal as

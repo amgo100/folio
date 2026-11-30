@@ -41,7 +41,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec};
 use folio_component::{
     Abs, Color, Em, FragmentItem, Location, Name, Paint, Point, Size, SourceRef, Stroke, Value,
 };
@@ -384,6 +384,14 @@ impl ParagraphInfo {
     /// through the line-break cache, with the hyphens its new lines need,
     /// and shared with the flows that break it at that width too. The
     /// second value says whether it was broken again.
+    ///
+    /// Blocks are as much narrower as their body because their padding and
+    /// borders are lengths; what depends on the body's width (tables, and
+    /// images sized by a ratio) is laid out in a flow of that width
+    /// instead (SPEC §7.1), whose cells keep their flow when a row
+    /// continues. So this serves a paragraph that continues onto a page of
+    /// another width, at the width it started at, and the region widths
+    /// that the test hooks give.
     pub(super) fn at_width(
         self: &Arc<Self>,
         body: Abs,
@@ -735,6 +743,19 @@ pub(super) struct Item {
 }
 
 impl Item {
+    /// The named master of the leaf's pages (SPEC §7.1): that of the
+    /// innermost block it is in with `break-before: page(name)`, or `None`
+    /// for the master the document's pages have.
+    pub(super) fn master(&self) -> Option<&EcoString> {
+        self.stack
+            .iter()
+            .rev()
+            .find_map(|(b, _)| match &b.break_before {
+                BreakBefore::Named(name) => Some(name),
+                _ => None,
+            })
+    }
+
     /// The boundary between lines `line - 1` and `line` of `paragraph`,
     /// this item's paragraph broken into lines: the leading between them,
     /// and what a break there costs.
@@ -871,6 +892,14 @@ impl Flow {
             space_at: &space_at,
         };
         let mut flow = builder.flow(&text.root);
+        // A page break comes where the named master of the pages changes
+        // (SPEC §7.1, D-77-2): before a block that asks for another master
+        // than the leaf before it, and after the last leaf of such a block.
+        for i in 1..flow.items.len() {
+            if flow.items[i - 1].master() != flow.items[i].master() {
+                flow.items[i].before.forced = true;
+            }
+        }
         // A note or cell may be built more than once; each space counts
         // once, as last built.
         let mut seen = HashSet::new();
@@ -883,6 +912,33 @@ impl Flow {
         kept.reverse();
         flow.spaces = kept.into_iter().collect();
         flow
+    }
+
+    /// Where leaf `item` of this flow stands in `other`, a flow of the same
+    /// text built for a body of another size (SPEC §7.1): the leaf of the
+    /// same paragraph, or the leaf of the same innermost block counted in
+    /// order, or its last where `other` holds fewer, as the content that
+    /// a hidden block measures may (§6.3). The end of the flow stands at
+    /// the end of `other`.
+    pub(super) fn leaf_in(&self, item: usize, other: &Flow) -> usize {
+        if item >= self.items.len() {
+            return other.items.len();
+        }
+        let key =
+            |flow: &Flow, i: usize| (flow.origins[i], flow.items[i].stack.last().map(|(_, l)| *l));
+        let wanted = key(self, item);
+        let nth = (0..item).filter(|&i| key(self, i) == wanted).count();
+        let mut last = None;
+        for (n, i) in (0..other.items.len())
+            .filter(|&i| key(other, i) == wanted)
+            .enumerate()
+        {
+            if n == nth {
+                return i;
+            }
+            last = Some(i);
+        }
+        last.unwrap_or(item.min(other.items.len()))
     }
 
     /// The boundary before leaf `i`, or after the last for `i == len`.
@@ -2373,7 +2429,9 @@ impl Builder<'_> {
                     out.parts.push(Part::Solid(b.inset().top));
                     if prev.is_some() {
                         match b.break_before {
-                            BreakBefore::Auto => {}
+                            // A master's pages break where the master
+                            // changes ([`Flow::new`]).
+                            BreakBefore::Auto | BreakBefore::Named(_) => {}
                             BreakBefore::Page => out.forced = true,
                             BreakBefore::OddPage => {
                                 out.forced = true;

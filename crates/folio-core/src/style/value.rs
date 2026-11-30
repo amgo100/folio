@@ -300,7 +300,63 @@ fn out_of_range(
         },
         "border" | "border-top" | "border-right" | "border-bottom" | "border-left"
         | "header-rule" => border(name, declared, computed, content),
+        "page-size" => page_size(computed),
+        "page-count-multiple" => match computed {
+            Value::Int(1 | 2 | 4) => None,
+            Value::Int(n) => Some(eco_format!(
+                "`page-count-multiple` is 2, for leaves printed on both sides, 4, for \
+                 booklets, or 1, not {n}"
+            )),
+            _ => None,
+        },
+        "break-before" => match computed {
+            Value::Call(_, args) => match args.as_slice() {
+                [Value::Keyword(_)] => None,
+                _ => Some("`page(..)` names one page master, such as `page(landscape)`".into()),
+            },
+            _ => None,
+        },
+        "content" => {
+            let items = match computed {
+                Value::Array(items) => items.as_slice(),
+                single => std::slice::from_ref(single),
+            };
+            items.iter().find_map(|item| match item {
+                Value::Call(name, args) if !args.is_empty() => {
+                    Some(eco_format!("`{name}()` takes no arguments"))
+                }
+                _ => None,
+            })
+        }
         _ => None,
+    }
+}
+
+/// What is wrong with a page size (D-77-3): a paper size, a paper size
+/// followed by `landscape` or `portrait`, or a width and a height.
+fn page_size(computed: &Value) -> Option<EcoString> {
+    let paper = |v: &Value| matches!(v, Value::Keyword(k) if super::props::PAPER_SIZES.contains(&k.as_str()));
+    let turn = |v: &Value| matches!(v, Value::Keyword(k) if matches!(k.as_str(), "landscape" | "portrait"));
+    let length = |v: &Value| matches!(v, Value::Length(_) | Value::Em(_));
+    let wrong = || {
+        Some(EcoString::from(
+            "a page size is a paper size (`A4`), a paper size turned (`A4 landscape`), \
+             or a width and a height (`210mm 297mm`)",
+        ))
+    };
+    match computed {
+        Value::Keyword(_) => None,
+        Value::Length(_) | Value::Em(_) => Some(
+            "a page size needs a width and a height, such as `100mm 150mm`: one length \
+             does not say which"
+                .into(),
+        ),
+        Value::Array(items) => match items.as_slice() {
+            [a, b] if paper(a) && turn(b) => None,
+            [a, b] if length(a) && length(b) => None,
+            _ => wrong(),
+        },
+        _ => wrong(),
     }
 }
 

@@ -23,17 +23,25 @@
 //! page, nested as the blocks are, with its background and borders, its
 //! lines as glyph runs, its baselines and its keep data.
 //!
-//! **The cache** ([`PageCache`]): each page, keyed on the master, the width
-//! of its region, the state coming into it (whether it is the first, and
-//! where in the flow it starts: a leaf, or a line of a paragraph broken at
-//! some width), the first slice of the layout part of the flow state
-//! (§2.3), and the leaves and boundaries its builder read, from its first
+//! **The flow state** has two parts (§2.3). The layout part
+//! ([`LayoutPart`]) is where a page starts in its flow and the notes
+//! carried over to it: it decides the page's breaks. The furniture part
+//! ([`Furniture`]) is the page's number and the name of the master its
+//! leaf asks for: it chooses the master, which places the body, and what
+//! the header and footer print, but never moves a break.
+//!
+//! **The cache** ([`PageCache`]): each page's body, keyed on the size of
+//! its master's body, the width of its region, the layout part coming into
+//! it (whether it is the first, and where in the flow it starts: a leaf, or
+//! a line of a paragraph broken at some width, with the notes carried
+//! over), and the leaves and boundaries its builder read, from its first
 //! leaf to the boundary after the last line it considered. A page whose
 //! content is unchanged, wherever an edit has moved it, is found there and
-//! not broken or assembled again, and keeps its fragment: the page as
-//! dressed for the document is kept with it, so an unchanged page shares
-//! its fragment's content with the page it was before. The full two-part
-//! flow state (§2.3) comes with page furniture and floats.
+//! not broken or assembled again, and keeps its body's content; it is then
+//! dressed on its master, so a page that moved to the other side of a
+//! two-sided document is only dressed again. Once a run finds a page of an
+//! earlier run, it tries that run's next page first (the convergence
+//! short-circuit).
 //!
 //! **Changed pages** ([`Pages::hashes`]): each page has a hash of what it
 //! shows, computed once when it is assembled. It leaves out the sources
@@ -49,14 +57,16 @@ use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
-use ecow::{EcoVec, eco_format};
-use folio_component::{Abs, Fragment, FragmentItem, Location, Name, Size};
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::{Abs, Fragment, FragmentItem, Location, Name, Point, Size, Value};
 use folio_syntax::Span;
 
+use self::cache::RunPage;
 use super::cache::Cache;
 use super::codes;
 use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
+use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
@@ -66,8 +76,8 @@ use crate::fonts::{Fonts, fonts};
 use crate::hash::Fx;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::PageNumbers;
-use crate::style::{DeclValue, NodeName, NodeView, Position, Properties, Styled, Subject};
-use crate::text::{SpaceKind, Text, TextBlock, TextObject, text};
+use crate::style::{ComputedStyle, DeclValue, MasterStyle, NodeView, Properties, Styled};
+use crate::text::{FurnitureKey, SpaceKind, Text, TextBlock, TextObject, furniture_text, text};
 
 mod assemble;
 mod cache;
@@ -113,6 +123,9 @@ pub struct Pages {
     /// measure with Folio's layout (§2.1). Each is found by its location
     /// and part; they are in the order layout built them, a space inside
     /// a cell or note with its cell's or note's flow, not document order.
+    /// They are measured in the body of the document's master, as the
+    /// Office writers lay pages out, whatever master the page that shows
+    /// one has in PDF (SPEC §7.1).
     pub spaces: EcoVec<SpaceHeight>,
 }
 
@@ -224,19 +237,29 @@ fn visit(fragment: &Fragment, f: &mut dyn FnMut(Location)) {
 /// as a page taken from the cache shares them with the page it was, or
 /// else by comparing their content.
 fn same(a: &Fragment, b: &Fragment) -> bool {
-    let shared = a.items.as_ptr() == b.items.as_ptr() && a.items.len() == b.items.len();
-    if shared {
-        a.size == b.size
-            // Span maps name sources, not instances.
-            && a.source == b.source
-            && a.first_baseline == b.first_baseline
-            && a.last_baseline == b.last_baseline
-            && a.keep_with_next == b.keep_with_next
-            && a.break_penalty_after == b.break_penalty_after
-            && a.artifact == b.artifact
-    } else {
-        a == b
+    let fields = a.size == b.size
+        // Span maps name sources, not instances.
+        && a.source == b.source
+        && a.first_baseline == b.first_baseline
+        && a.last_baseline == b.last_baseline
+        && a.keep_with_next == b.keep_with_next
+        && a.break_penalty_after == b.break_penalty_after
+        && a.artifact == b.artifact;
+    if !fields || a.items.len() != b.items.len() {
+        return false;
     }
+    if a.items.as_ptr() == b.items.as_ptr() {
+        return true;
+    }
+    // A page is dressed again on each run, so its body, which the page
+    // cache shares, is compared by pointer one level down.
+    a.items.iter().zip(&b.items).all(|((p, x), (q, y))| {
+        p == q
+            && match (x, y) {
+                (FragmentItem::Group(x), FragmentItem::Group(y)) => same(x, y),
+                _ => x == y,
+            }
+    })
 }
 
 /// One page.
@@ -247,6 +270,8 @@ pub struct Page {
     pub fragment: Fragment,
     /// The lines on the page, in order.
     pub lines: EcoVec<LineRef>,
+    /// Its master (SPEC §7.1).
+    pub master: PageMaster,
 }
 
 /// A line of a build's text.
@@ -276,6 +301,49 @@ pub(super) struct State {
     /// When the page starts inside a band of a grid (SPEC §7.4), where
     /// each of its cells continues; else empty.
     band: EcoVec<CellAt>,
+}
+
+/// The layout part of the flow state coming into a page (SPEC §2.3): what
+/// decides its breaks. It is where the page starts in its flow and the
+/// notes carried over to it; it is `Eq`, hashes stably and holds positions
+/// and shared notes, never fragments. The page cache finds a page by it,
+/// with the size of the master's body, the region's width and the leaves
+/// the page read (`cache::Entry::matches`), and two runs that reach equal
+/// states over the same flow break the rest alike.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct LayoutPart {
+    /// Where the page starts.
+    state: State,
+    /// The notes carried over to it (SPEC §7.8).
+    queue: EcoVec<Carried>,
+}
+
+/// The furniture part of the flow state of a page (SPEC §2.3): what
+/// dresses it but never moves a break. Its number, counted from 1, says
+/// whether it is the first and its side; the name of the master its leaf
+/// asks for chooses its master's style. Pages whose furniture part alone
+/// differs from a run before are found in the page cache and dressed
+/// again: their masters place their bodies and print their headers and
+/// footers.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Furniture {
+    /// The page's number, counted from 1.
+    number: usize,
+    /// The name of the master its leaf asks for: `None` for the default
+    /// master.
+    master: Option<EcoString>,
+}
+
+impl Furniture {
+    /// Whether the page is the first.
+    fn first(&self) -> bool {
+        self.number == 1
+    }
+
+    /// Whether it is a left-hand page: an even one.
+    fn left(&self) -> bool {
+        self.number.is_multiple_of(2)
+    }
 }
 
 /// Where a cell of a band continues on the next page: where in its flow,
@@ -375,8 +443,9 @@ struct PageOut {
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
-/// what will make them vary: masters per page, floats and footnotes
-/// (SPEC §7.1, §7.8). Without hooks, every page's body is the master's.
+/// what will make them vary: masters chosen by rules and names, floats
+/// and footnotes (SPEC §7.1, §7.8). Without hooks, every page has the
+/// document's master and its body.
 #[derive(Copy, Clone, Default)]
 pub struct Regions<'a> {
     /// The width of the body of each page, by the page's index, where it
@@ -384,6 +453,12 @@ pub struct Regions<'a> {
     /// body is, and a paragraph that starts on the page is broken at its
     /// width.
     pub width: Option<&'a dyn Fn(usize) -> Abs>,
+    /// The master of each page, by the page's index, where it is not the
+    /// document's, as masters chosen by rules and by name will give
+    /// (SPEC §7.1). Tables, measured spaces and `min-height` are laid out
+    /// in the body of each page's master, and a paragraph that starts on
+    /// a page is broken at its width.
+    pub master: Option<&'a dyn Fn(usize) -> PageMaster>,
     /// The space a line reserves at the foot of the page it is placed on,
     /// as a footnote will: the body's height left for the flow shrinks by
     /// it as the page is filled, and a line that does not fit with what it
@@ -413,6 +488,7 @@ impl Debug for Regions<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_struct("Regions")
             .field("width", &self.width.is_some())
+            .field("master", &self.master.is_some())
             .field("reserve", &self.reserve.is_some())
             .field("object", &self.object.is_some())
             .field("block", &self.block.is_some())
@@ -422,11 +498,12 @@ impl Debug for Regions<'_> {
 
 /// The pages of a build, or `None` when the document could not be styled.
 /// Reports constraints that a page break had to relax, and content that
-/// does not fit on a page. Every region is the master's body, so every
-/// paragraph is broken as [`lines`] broke it, which reports its lines;
-/// the page builder reports the lines of paragraphs that a region breaks
-/// at another width, which only the test hooks of [`paginate`] make, and
-/// [`lines`] is to leave them to it once masters vary.
+/// does not fit on a page. [`lines`] reports the lines of every paragraph
+/// as it broke them, at the default master's width, and the page builder
+/// reports the lines of paragraphs that a region breaks again at another
+/// width, such as one that continues onto a page of another width. The
+/// lines of paragraphs laid out in the body of a master of another width
+/// are not reported at that width yet (#690).
 ///
 /// The pages carry the page numbers their page-number references were set
 /// with ([`Pages::page_refs`]); the fixpoint finds where they put each
@@ -444,18 +521,56 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let fonts = fonts(db, build.project(db));
     let (master, requested) = PageMaster::checked(&styled.page, props);
     let quiet = build.is_pass(db);
-    if let Some(requested) = requested
-        && !quiet
-    {
-        report_page_size(db, build, master, requested, text.root.span);
+    if !quiet {
+        // Each master's size, reported once at each declaration that
+        // asked for a size outside PDF's limits.
+        let mut reported = std::collections::HashSet::new();
+        if let Some(requested) = requested {
+            let view = crate::style::master_view(None, false, false);
+            report_page_size(
+                db,
+                build,
+                view,
+                master,
+                requested,
+                text.root.span,
+                &mut reported,
+            );
+        }
+        for style in &styled.masters {
+            if let (master, Some(requested)) = PageMaster::checked(&style.page, props) {
+                let view = crate::style::master_view(style.name.as_ref(), style.first, style.left);
+                report_page_size(
+                    db,
+                    build,
+                    view,
+                    master,
+                    requested,
+                    text.root.span,
+                    &mut reported,
+                );
+            }
+        }
     }
     let project = build.project(db);
+    let furnish = |style: &ComputedStyle, part: Option<&Name>, text: &str| {
+        let key = FurnitureKey::new(
+            db,
+            build,
+            style.clone(),
+            part.cloned(),
+            EcoString::from(text),
+        );
+        furniture_text(db, key).as_ref()
+    };
     let input = Input {
         text,
         lines,
         props,
         fonts,
         master,
+        styled,
+        furnish: Some(&furnish),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -520,12 +635,24 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
     let props = &styled.properties;
     let fonts = fonts(db, build.project(db));
     let (master, _) = PageMaster::checked(&styled.page, props);
+    let furnish = |style: &ComputedStyle, part: Option<&Name>, text: &str| {
+        let key = FurnitureKey::new(
+            db,
+            build,
+            style.clone(),
+            part.cloned(),
+            EcoString::from(text),
+        );
+        furniture_text(db, key).as_ref()
+    };
     let input = Input {
         text,
         lines,
         props,
         fonts,
         master,
+        styled,
+        furnish: Some(&furnish),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -565,6 +692,9 @@ pub fn paginate(
         props,
         fonts,
         master,
+        styled,
+        // Test hooks lay out the flow; furniture is drawn by the queries.
+        furnish: None,
     };
     build_pages(
         &input,
@@ -585,6 +715,10 @@ struct Input<'a> {
     props: &'a Properties,
     fonts: &'a Fonts,
     master: PageMaster,
+    /// The styles of the masters (SPEC §7.1).
+    styled: &'a Styled,
+    /// The text of the furniture of pages, where they print any.
+    furnish: Option<&'a Furnish<'a>>,
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -610,6 +744,8 @@ fn build_pages(
         props,
         fonts,
         master,
+        styled,
+        furnish,
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
     // them, and forget nothing, so that they do not age the pages that only
@@ -628,40 +764,138 @@ fn build_pages(
         shared: &cache.shared,
         now,
     };
-    let body = master.body.size.width;
-    let flow = Flow::new(
-        text,
-        caches,
-        &lines.paragraphs,
-        &lines.slots,
+    let furnisher = furnish.map(|furnish| Furnisher {
+        furnish,
         props,
         fonts,
-        body,
-        master.body.size.height,
-        Sizes {
-            inline: regions.object,
-            block: regions.block,
-            maths: &lines.maths,
-        },
-        &lines.grids,
-    );
-    // The paragraph at the end of `path` in the band at leaf `item`.
-    let cell_paragraph = |item: usize, path: &[(usize, usize)]| {
-        cell_origin(&flow.cells, item, path).unwrap_or(usize::MAX)
-    };
-    let paragraph = |item: usize| match flow.origins[item] {
-        Origin::Paragraph(p) => p,
-        Origin::Empty => usize::MAX,
-    };
-    let reserve = regions.reserve.map(|f| {
-        move |item: usize, line: usize| {
-            f(LineRef {
-                paragraph: paragraph(item),
-                line,
-            })
-        }
+        caches,
     });
-    let reserve = reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs);
+    // A page with its furniture (SPEC §7.1), and the hash of what it shows.
+    let furnished = |mut fragment: Fragment,
+                     hash: u64,
+                     number: usize,
+                     master: &PageMaster,
+                     style: &MasterStyle,
+                     blank: bool| {
+        let Some(group) = furnisher
+            .as_ref()
+            .and_then(|f| f.furniture(number, master, style, blank))
+        else {
+            return (fragment, hash);
+        };
+        let mut mixed = Fx::default();
+        mixed.write_u64(hash);
+        mixed.write_u64(content_hash(&group));
+        fragment.push_fragment(Point::default(), group);
+        (fragment, mixed.finish())
+    };
+    let sizes = Sizes {
+        inline: regions.object,
+        block: regions.block,
+        maths: &lines.maths,
+    };
+    // The flow of the text in a body of each size its pages' masters have,
+    // the default master's first: tables, measured spaces and `min-height`
+    // laid out in that body (SPEC §7.1). Lines broken at another width are
+    // kept with their flow.
+    let mut flows: Vec<(Size, Flow)> = vec![(
+        master.body.size,
+        Flow::new(
+            text,
+            caches,
+            &lines.paragraphs,
+            &lines.slots,
+            props,
+            fonts,
+            master.body.size.width,
+            master.body.size.height,
+            sizes,
+            &lines.grids,
+        ),
+    )];
+    let flow_for = |flows: &mut Vec<(Size, Flow)>, size: Size, check: &mut dyn FnMut()| -> usize {
+        if let Some(at) = flows.iter().position(|(s, _)| *s == size) {
+            return at;
+        }
+        let other;
+        let at_width = if size.width == master.body.size.width {
+            lines
+        } else {
+            other = super::lines_at(
+                text,
+                props,
+                fonts,
+                lines.maths.clone(),
+                layout_cache,
+                size.width,
+                // The cache still forgets what it would have when `check`
+                // unwinds, as between pages.
+                &mut || {
+                    let checked =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut *check));
+                    if let Err(cancelled) = checked {
+                        sweep(now);
+                        std::panic::resume_unwind(cancelled);
+                    }
+                },
+            )
+            .lines;
+            &other
+        };
+        let flow = Flow::new(
+            text,
+            caches,
+            &at_width.paragraphs,
+            &at_width.slots,
+            props,
+            fonts,
+            size.width,
+            size.height,
+            sizes,
+            &at_width.grids,
+        );
+        flows.push((size, flow));
+        flows.len() - 1
+    };
+    // The master of each page (SPEC §7.1): of the name the leaf it starts
+    // at asks for, as `page:first`, `page:left` and `page:right` style it,
+    // mirrored on a left-hand page of a two-sided document (D-77-1).
+    // Pages count from 1, so the first is a right-hand page.
+    let page_value = |name: &str| styled.page.value(props, super::builtin(props, name));
+    let two_sided = matches!(page_value("sides"), Some(Value::Keyword(k)) if k.as_str() == "two");
+    let multiple = match page_value("page-count-multiple") {
+        Some(Value::Int(n @ (2 | 4))) => *n as usize,
+        _ => 1,
+    };
+    let mut memo: HashMap<(Option<EcoString>, bool, bool), PageMaster> = HashMap::new();
+    let mut master_of = |furniture: &Furniture| -> PageMaster {
+        if let Some(f) = regions.master {
+            return f(furniture.number - 1);
+        }
+        let (first, left) = (furniture.first(), furniture.left());
+        let name = furniture.master.as_ref();
+        *memo.entry((name.cloned(), first, left)).or_insert_with(|| {
+            let style = styled.master(name.map(|n| n.as_str()), first, left);
+            let master = PageMaster::of(&style.page, props);
+            if two_sided && left {
+                master.mirrored()
+            } else {
+                master
+            }
+        })
+    };
+    let blank_name: EcoString = "blank".into();
+    let master_style = |furniture: &Furniture| {
+        styled.master(
+            furniture.master.as_deref(),
+            furniture.first(),
+            furniture.left(),
+        )
+    };
+    let furniture = |page: usize, master: Option<&EcoString>| Furniture {
+        number: page + 1,
+        master: master.cloned(),
+    };
 
     // The page and its body are boxes of the document.
     let root = text.root.location;
@@ -678,10 +912,58 @@ fn build_pages(
     };
     let mut pages = EcoVec::new();
     let mut hashes = EcoVec::new();
-    let mut state = State::START;
-    let mut queue: EcoVec<Carried> = EcoVec::new();
+    let mut layout = LayoutPart {
+        state: State::START,
+        queue: EcoVec::new(),
+    };
+    // The flow `state` stands in.
+    let mut current = 0;
     let mut complete = true;
-    while state.item < flow.items.len() || !queue.is_empty() {
+    // The pages of earlier runs, by body: a page found there is followed
+    // by the page after it in that run, tried first (SPEC §2.3).
+    let previous = cache.runs();
+    let runs: HashMap<*const PageOut, (usize, usize)> = previous
+        .iter()
+        .enumerate()
+        .flat_map(|(r, run)| {
+            run.iter()
+                .enumerate()
+                .map(move |(p, (_, out))| (Arc::as_ptr(out), (r, p)))
+        })
+        .collect();
+    let mut follow: Option<RunPage> = None;
+    let mut run: Vec<RunPage> = Vec::new();
+    loop {
+        let LayoutPart { state, queue } = &mut layout;
+        // The master the leaf the page starts at asks for: the last
+        // leaf's for pages of notes after the end of the flow.
+        let name = {
+            let items = &flows[current].1.items;
+            items
+                .get(state.item)
+                .or(items.last())
+                .and_then(|item| item.master())
+                .cloned()
+        };
+        let mut page_master = master_of(&furniture(pages.len(), name.as_ref()));
+        // A page starts in the flow of its master's body; a band that
+        // continues keeps the flow it started in, as a paragraph keeps
+        // its breaks.
+        if state.band.is_empty() {
+            let at = flow_for(&mut flows, page_master.body.size, &mut *check);
+            if at != current {
+                let item = flows[current].1.leaf_in(state.item, &flows[at].1);
+                *state = State {
+                    item,
+                    ..state.clone()
+                };
+                current = at;
+            }
+        }
+        let flow = &flows[current].1;
+        if state.item >= flow.items.len() && queue.is_empty() {
+            break;
+        }
         if last.is_some_and(|last| pages.len() > last) {
             complete = false;
             break;
@@ -692,55 +974,138 @@ fn build_pages(
             sweep(now);
             std::panic::resume_unwind(cancelled);
         }
-        // `break-before: odd-page` and `even-page` pad with a blank page.
-        if state != State::START
+        // `break-before: odd-page` and `even-page` pad with a page of the
+        // `blank` master.
+        if *state != State::START
             && state.line == 0
             && state.band.is_empty()
             && let Some(odd) = flow.boundary(state.item).parity
             && (pages.len() % 2 == 0) != odd
         {
-            let fragment = blank(&master);
-            hashes.push(keyed(content_hash(&fragment)));
+            let blank = furniture(pages.len(), Some(&blank_name));
+            let page_master = master_of(&blank);
+            let body = Fragment::new(page_master.body.size);
+            let style = master_style(&blank);
+            let hash = page_hash(content_hash(&body), &page_master);
+            let (fragment, hash) = furnished(
+                dress(&body, root, &page_master),
+                hash,
+                pages.len() + 1,
+                &page_master,
+                style,
+                true,
+            );
+            hashes.push(keyed(hash));
             pages.push(Page {
-                fragment: dress(&fragment, root),
+                fragment,
                 lines: EcoVec::new(),
+                master: page_master,
             });
+            // The page after it may have another master, and so another
+            // flow.
+            continue;
         }
-        let width = regions.width.map_or(body, |f| f(pages.len()));
-        let page = PageRequest {
-            flow: &flow,
-            caches,
-            master,
-            state: state.clone(),
-            queue: &queue,
-            width,
-            reserve,
+        let dressing = furniture(pages.len(), name.as_ref());
+        page_master = master_of(&dressing);
+        let body = flows[current].0.width;
+        let width = regions
+            .width
+            .map_or(page_master.body.size.width, |f| f(pages.len()));
+        let paragraph = |item: usize| match flow.origins[item] {
+            Origin::Paragraph(p) => p,
+            Origin::Empty => usize::MAX,
         };
-        let (out, fragment) = cache.page(&page, root);
+        let reserve = regions.reserve.map(|f| {
+            move |item: usize, line: usize| {
+                f(LineRef {
+                    paragraph: paragraph(item),
+                    line,
+                })
+            }
+        });
+        let page = PageRequest {
+            flow,
+            caches,
+            region: page_master.body.size,
+            state: state.clone(),
+            queue,
+            width,
+            body,
+            reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
+        };
+        let (key, out) = cache.page(&page, follow.as_ref());
+        follow = runs
+            .get(&Arc::as_ptr(&out))
+            .and_then(|&(r, p)| previous[r].get(p + 1).cloned());
+        run.push((key, out.clone()));
+        let fragment = dress(&out.fragment, root, &page_master);
         let rebroken: Vec<(usize, &ParagraphLayout)> = out
             .rebroken
             .iter()
             .map(|(k, layout)| (paragraph(state.item + k), &**layout))
             .collect();
         notes(&out, &rebroken);
-        hashes.push(keyed(out.hash));
+        let style = master_style(&dressing);
+        let (fragment, hash) = furnished(
+            fragment,
+            page_hash(out.hash, &page_master),
+            pages.len() + 1,
+            &page_master,
+            style,
+            false,
+        );
+        hashes.push(keyed(hash));
         let lines = out
             .lines
             .iter()
             .map(|(k, line, cell)| LineRef {
                 paragraph: match cell {
                     None => paragraph(state.item + k),
-                    Some(path) => cell_paragraph(state.item + k, path),
+                    Some(path) => {
+                        cell_origin(&flow.cells, state.item + k, path).unwrap_or(usize::MAX)
+                    }
                 },
                 line: *line,
             })
             .collect();
-        pages.push(Page { fragment, lines });
-        state = State {
+        pages.push(Page {
+            fragment,
+            lines,
+            master: page_master,
+        });
+        *state = State {
             item: state.item + out.next.item,
             ..out.next.clone()
         };
-        queue = out.queue.clone();
+        *queue = out.queue.clone();
+    }
+    // `page-count-multiple` pads the document with pages of the `blank`
+    // master.
+    while complete && !pages.len().is_multiple_of(multiple) {
+        let blank = furniture(pages.len(), Some(&blank_name));
+        let page_master = master_of(&blank);
+        let body = Fragment::new(page_master.body.size);
+        let style = master_style(&blank);
+        let hash = page_hash(content_hash(&body), &page_master);
+        let (fragment, hash) = furnished(
+            dress(&body, root, &page_master),
+            hash,
+            pages.len() + 1,
+            &page_master,
+            style,
+            true,
+        );
+        hashes.push(keyed(hash));
+        pages.push(Page {
+            fragment,
+            lines: EcoVec::new(),
+            master: page_master,
+        });
+    }
+    // A run cut short by `last` is not followed: the full run of the same
+    // build comes after it.
+    if last.is_none() {
+        cache.record(run);
     }
     sweep(now);
     let pages = Pages {
@@ -748,7 +1113,7 @@ fn build_pages(
         pages,
         hashes,
         page_refs: PageNumbers::default(),
-        spaces: flow.spaces.clone(),
+        spaces: flows[0].1.spaces.clone(),
     };
     (pages, complete)
 }
@@ -831,25 +1196,28 @@ fn content_hash(fragment: &Fragment) -> u64 {
     hasher.finish()
 }
 
-/// A page and its body as boxes of the document's root, `root`. Pages come
-/// from the cache whatever document they were made for, so they are
-/// dressed afterwards; the cache keeps a page as it was last dressed.
-fn dress(page: &Fragment, root: Location) -> Fragment {
-    let mut page = page.clone().with_location(root);
-    for (_, item) in page.items.make_mut() {
-        if let FragmentItem::Group(body) = item {
-            body.source = root.source;
-            body.instance = root.instance;
-        }
-    }
+/// A page of a master with `body` in its body region, the page and its
+/// body as boxes of the document's root, `root`. The cache keeps bodies
+/// whatever document and master they were made for, so pages are dressed
+/// afterwards: a page whose master only places its body elsewhere, as a
+/// mirrored master does, is dressed again, not broken again (SPEC §2.3).
+fn dress(body: &Fragment, root: Location, master: &PageMaster) -> Fragment {
+    let mut body = body.clone();
+    body.source = root.source;
+    body.instance = root.instance;
+    let mut page = Fragment::new(master.size).with_location(root);
+    page.push_fragment(master.body.origin, body);
     page
 }
 
-/// A page without content.
-fn blank(master: &PageMaster) -> Fragment {
-    let mut page = Fragment::new(master.size);
-    page.push_fragment(master.body.origin, Fragment::new(master.body.size));
-    page
+/// The content hash of a page from that of its body: where its master
+/// places the body, and the page's size.
+fn page_hash(body: u64, master: &PageMaster) -> u64 {
+    let mut hasher = Fx::default();
+    hasher.write_u64(body);
+    master.size.hash(&mut hasher);
+    master.body.origin.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Reports a page size outside PDF's limits (SPEC §11.1), at the
@@ -859,23 +1227,14 @@ fn blank(master: &PageMaster) -> Fragment {
 fn report_page_size(
     db: &dyn Db,
     build: Build<'_>,
+    page: NodeView,
     master: PageMaster,
     requested: Size,
     root: Span,
+    reported: &mut std::collections::HashSet<Span>,
 ) {
     let cascade = crate::style::cascade(db, build.base(db));
     let page_size = super::builtin(&cascade.properties, "page-size");
-    let page = NodeView {
-        subject: Subject {
-            name: NodeName::Page,
-            classes: EcoVec::new(),
-            label: None,
-            fields: EcoVec::new(),
-        },
-        pos: Position::default(),
-        prev: EcoVec::new(),
-        children: EcoVec::new(),
-    };
     let span = cascade
         .rules
         .iter()
@@ -887,6 +1246,9 @@ fn report_page_size(
                     if crate::style::compute(value, Abs::pt(10.0)).is_ok())
         })
         .map_or(root, |decl| decl.span);
+    if !reported.insert(span) {
+        return;
+    }
     let side = |a: Abs| {
         if a.to_pt().abs() < 1e6 {
             eco_format!("{:.1}pt", a.to_pt())
