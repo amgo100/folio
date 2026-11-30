@@ -230,3 +230,67 @@ fn columns_are_the_style_stages() {
     assert_eq!(texts, ["c"]);
     assert_eq!(red.len(), 1, "{red:?}");
 }
+
+/// A cell that a scoped rule of content hides takes no column, as one the
+/// stylesheet hides does not (#787): the cells after it move one column
+/// back, for `:nth-col(n)` rules and for queries alike.
+#[test]
+fn a_cell_a_scoped_rule_hides_takes_no_column() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("main.fsty", "cell:nth-col(1) { color: #d62728; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#styled[\n  #rule cell:nth(1) { display: none; }\n  \
+             #grid(column-tracks: (1fr, 1fr))[\n    #cell[a] #cell[b] #cell[c]\n  ]\n]\n",
+        )
+        .unwrap();
+    let build = BuildKey {
+        variant: None,
+        version: None,
+        target: Target::Pdf,
+    };
+    let query = Query::new(&world, "cell:nth-col(1)").unwrap();
+    let queried = query::run(&world, &build, &query).unwrap();
+    assert!(!queried.has_errors(), "{:?}", queried.diagnostics);
+    let texts: Vec<String> = queried
+        .matches
+        .unwrap()
+        .iter()
+        .map(|m| m.text.clone())
+        .collect();
+    assert_eq!(texts, ["b"]);
+    // The stylesheet's rule styles the same cell.
+    let styled = folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+    let red = folio_component::Value::Color(folio_component::Color::rgb(0xd6, 0x27, 0x28));
+    let cells: Vec<bool> = styled
+        .nodes()
+        .into_iter()
+        .filter(
+            |n| matches!(&n.name, folio::style::NodeName::Element(q) if q.to_string() == "cell"),
+        )
+        .map(|n| styled.value(n, "color") == Some(&red))
+        .collect();
+    assert_eq!(cells, [false, true, false]);
+
+    // A rule in the cell's own content hides it in the same way.
+    world
+        .set_source(
+            "main.fol",
+            "#grid(column-tracks: (1fr, 1fr))[\n  \
+             #cell[#rule cell { display: none; }\n a] #cell[b] #cell[c]\n]\n",
+        )
+        .unwrap();
+    let queried = query::run(&world, &build, &query).unwrap();
+    let texts: Vec<String> = queried
+        .matches
+        .unwrap()
+        .iter()
+        .map(|m| m.text.clone())
+        .collect();
+    assert_eq!(texts, ["b"]);
+}
