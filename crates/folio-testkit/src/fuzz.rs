@@ -647,31 +647,35 @@ pub struct Edits {
 
 impl Edits {
     /// Reads a project and then up to [`MAX_EDITS`] edits of five bytes
-    /// each. The project is named when the bytes start with `@`: the name
-    /// runs to the first NUL byte (`@maths\0`), so a committed input keeps
-    /// its project whatever projects the corpus gains (#379); an unknown
-    /// name is no input. Otherwise the first byte picks one of
-    /// [`corpus::projects`] by its index, which more projects shift, as a
-    /// fuzzer's random bytes may. Either way, the project has the images the
-    /// snippets name. Each edit is the source
+    /// each. The project is named when the bytes start with `@` and the
+    /// name of a project of [`corpus::projects`], ended by a NUL byte
+    /// (`@maths\0`), so that a committed input keeps its project whatever
+    /// projects the corpus gains (#379). Otherwise, as for most of a
+    /// fuzzer's random bytes, the first byte picks a project by its index,
+    /// which more projects shift. Either way, the project has the images the
+    /// snippets name. The edits keep their meaning only as long as the
+    /// project's texts and the snippet lists do: the test
+    /// `differential_regressions_make_their_edits` pins those of the
+    /// committed inputs. Each edit is the source
     /// (an index into the project's sources in order of path), where the
     /// edit starts (two bytes, little-endian, wrapped to the text's
     /// length in characters), how many characters it removes (up to 15),
     /// and what it inserts (an index into [`CONTENT_SNIPPETS`] or
     /// [`SHEET_SNIPPETS`], wrapped to one more than its length, which
     /// inserts nothing). Bytes left over are ignored. `None` without a
-    /// project byte and at least one edit.
+    /// project and at least one edit.
     pub fn decode(data: &[u8]) -> Option<Self> {
         // Read once: the fuzzer runs the target many times a second.
         static PROJECTS: OnceLock<Vec<corpus::Project>> = OnceLock::new();
         let projects = PROJECTS.get_or_init(with_snippet_images);
-        let (project, rest) = match data.strip_prefix(b"@") {
-            Some(named) => {
-                let end = named.iter().position(|&b| b == 0)?;
-                let name = std::str::from_utf8(&named[..end]).ok()?;
-                let project = projects.iter().find(|p| p.name == name)?;
-                (project.clone(), &named[end + 1..])
-            }
+        let named = data.strip_prefix(b"@").and_then(|named| {
+            let end = named.iter().position(|&b| b == 0)?;
+            let name = std::str::from_utf8(&named[..end]).ok()?;
+            let project = projects.iter().find(|p| p.name == name)?;
+            Some((project.clone(), &named[end + 1..]))
+        });
+        let (project, rest) = match named {
+            Some(named) => named,
             None => {
                 let (&first, rest) = data.split_first()?;
                 (projects[usize::from(first) % projects.len()].clone(), rest)
@@ -1514,8 +1518,62 @@ mod tests {
         let edits = Edits::decode(b"@maths\0\x01\x03\x00\x0d\x20").unwrap();
         assert_eq!(edits.project.name, "maths");
         assert_eq!(edits.ops, [[1, 3, 0, 13, 32]]);
-        assert!(Edits::decode(b"@no-such-project\0\x01\x03\x00\x0d\x20").is_none());
-        assert!(Edits::decode(b"@maths").is_none());
         assert!(Edits::decode(b"@maths\0").is_none());
+        // Otherwise `@` is the first byte of an input by index, as random
+        // bytes are.
+        let unnamed = Edits::decode(b"@no-such-project\0\x01\x03\x00\x0d\x20").unwrap();
+        let by_index = Edits::decode(b"@nxxxx").unwrap();
+        assert_eq!(unnamed.project.name, by_index.project.name);
+        assert_eq!(by_index.ops, [*b"nxxxx"]);
+    }
+
+    /// The committed inputs of the differential target name their project
+    /// and still make the edits they were committed for, so a change to the
+    /// corpus or the snippet lists cannot quietly turn them into other
+    /// edits, or into none.
+    #[test]
+    fn differential_regressions_make_their_edits() {
+        let expected: &[(&str, &[(&str, std::ops::Range<usize>, &str)])] = &[(
+            // #379: a reparse of a broken stylesheet.
+            "stylesheet-edits-in-maths",
+            &[
+                ("main.fol", 1223..1237, "#["),
+                ("main.fol", 415..429, "#"),
+                ("styles/maths.fsty", 272..280, ""),
+                ("styles/maths.fsty", 3..16, ""),
+                ("main.fol", 61..65, "_"),
+                ("styles/maths.fsty", 269..271, ";"),
+            ],
+        )];
+        let dir = super::regressions_dir("differential");
+        let mut files: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "README.md")
+            .collect();
+        files.sort();
+        let mut names: Vec<&str> = expected.iter().map(|(name, _)| *name).collect();
+        names.sort();
+        assert_eq!(files, names, "every committed input is pinned here");
+        for (file, edits) in expected {
+            let bytes = std::fs::read(dir.join(file)).unwrap();
+            assert!(bytes.starts_with(b"@"), "{file} names its project");
+            let decoded = Edits::decode(&bytes).unwrap_or_else(|| panic!("{file} decodes"));
+            let mut sources = decoded.project.sources.clone();
+            let mut made = Vec::new();
+            for &op in &decoded.ops {
+                let edit = Edits::edit(&sources, op);
+                sources
+                    .get_mut(&edit.path)
+                    .unwrap()
+                    .replace_range(edit.range.clone(), &edit.with);
+                made.push((edit.path, edit.range, edit.with));
+            }
+            let want: Vec<_> = edits
+                .iter()
+                .map(|(p, r, w)| (p.to_string(), r.clone(), w.to_string()))
+                .collect();
+            assert_eq!(made, want, "{file}");
+        }
     }
 }
