@@ -1179,6 +1179,26 @@ fn leaf_height(leaf: &Leaf) -> Abs {
     }
 }
 
+/// Whether a block that opens at the start of `flow` asks for a page break
+/// before it, with the parity of the page after: what a cell's flow, which
+/// keeps no break before its first leaf, asks of its row.
+fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
+    flow.items
+        .first()?
+        .before
+        .parts
+        .iter()
+        .find_map(|part| match part {
+            Part::Open(block, _) => match block.break_before {
+                BreakBefore::Page => Some(None),
+                BreakBefore::OddPage => Some(Some(true)),
+                BreakBefore::EvenPage => Some(Some(false)),
+                BreakBefore::Auto | BreakBefore::Named(_) => None,
+            },
+            _ => None,
+        })
+}
+
 /// How tall a flow is, unbroken, from the top of its outermost box to the
 /// bottom: what a cell of a band needs.
 pub(super) fn flow_height(flow: &Flow) -> Abs {
@@ -1856,7 +1876,21 @@ impl Builder<'_> {
                 self.items.len(),
                 members.iter().map(|&i| origins[i].clone()).collect(),
             ));
+            // A block at the start of a cell that asks for a page break
+            // breaks before the row (#593): a cell's own flow keeps no
+            // break before its first leaf.
+            let breaks = band
+                .cells
+                .iter()
+                .find_map(|cell| breaks_at_start(&cell.flow));
             self.leaf(Leaf::Band(band), Origin::Empty);
+            if let Some(parity) = breaks
+                && self.items.len() > 1
+                && let Some(item) = self.items.last_mut()
+            {
+                item.before.forced = true;
+                item.before.parity = item.before.parity.or(parity);
+            }
         }
         // A break between the header bands, or directly after them, costs
         // a keep.

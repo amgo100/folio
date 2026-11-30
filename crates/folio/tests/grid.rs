@@ -1195,3 +1195,100 @@ fn rows_and_cells_for_some_variants_are_the_grids() {
         ]
     );
 }
+
+/// The stroked lines of a page, each with how far below the top of the
+/// box it is drawn in it lies.
+fn strokes(fragment: &Fragment, out: &mut Vec<Abs>) {
+    for (pos, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => strokes(group, out),
+            FragmentItem::Shape { shape, .. } if shape.stroke.is_some() => {
+                let y = shape
+                    .path
+                    .0
+                    .iter()
+                    .map(|el| match el {
+                        folio_component::PathItem::MoveTo(p)
+                        | folio_component::PathItem::LineTo(p) => p.y,
+                        _ => Abs::zero(),
+                    })
+                    .fold(Abs::zero(), Abs::max);
+                out.push(pos.y + y);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A nested grid that breaks across pages is open at the foot of every
+/// page but its last: neither it nor the cell around it draws its bottom
+/// border there (#593).
+#[test]
+fn a_nested_grid_across_pages_stays_open() {
+    let mut inner = String::from("#grid(column-tracks: (auto, 1fr))[\n");
+    for i in 1..=50 {
+        inner.push_str(&format!("#cell[In {i}] #cell[V {i}]\n"));
+    }
+    inner.push_str("]\n");
+    let world = world(
+        "grid { row-breakable: true; }\n.outer { border-bottom: 2pt solid #ff0000; }\n",
+        &format!(
+            "#grid(column-tracks: (1fr, 1fr))[\n#cell(class: \"outer\")[{inner}] #cell[Beside]\n]\n"
+        ),
+    );
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 3, "{} pages", pages.pages.len());
+    for (i, page) in pages.pages.iter().enumerate() {
+        let mut lines = Vec::new();
+        strokes(&page.fragment, &mut lines);
+        let bottoms = lines.iter().filter(|y| y.to_pt() > 1.0).count();
+        if i + 1 < pages.pages.len() {
+            assert_eq!(bottoms, 0, "page {i}: {lines:?}");
+        } else {
+            // The outer cell's border, the inner grid's and the outer
+            // grid's close on the last page.
+            assert!(bottoms >= 3, "page {i}: {lines:?}");
+        }
+    }
+    let last = pages.pages.len() - 1;
+    assert!(find(&pages.pages[last], "In 50").is_some());
+}
+
+fn page_of(pages: &Pages, text: &str) -> Option<usize> {
+    pages.pages.iter().position(|p| find(p, text).is_some())
+}
+
+/// `break-before: page` on a block at the start of a cell breaks before
+/// its row; inside a cell, it breaks the row there where rows may break,
+/// and is reported where they may not (#593).
+#[test]
+fn a_page_break_in_a_cell_breaks_its_row_or_is_reported() {
+    let style = ".pb { break-before: page; }\n";
+    let at_start = world(
+        style,
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[Alpha] #cell[Beta]\n\
+         #cell[#figure(class: \"pb\")[Moved.]] #cell[Delta]\n]\n",
+    );
+    let pages_a = pages(&at_start);
+    assert_eq!(page_of(&pages_a, "Alpha"), Some(0));
+    assert_eq!(page_of(&pages_a, "Moved."), Some(1));
+    assert_eq!(page_of(&pages_a, "Delta"), Some(1));
+
+    let text = "#grid(column-tracks: (1fr, 1fr))[\n#cell[First words.\n\n\
+                #figure(class: \"pb\")[Moved.]] #cell[Beside]\n]\n";
+    let breaking = world(&format!("{style}grid {{ row-breakable: true; }}\n"), text);
+    let pages_b = pages(&breaking);
+    assert_eq!(page_of(&pages_b, "First"), Some(0));
+    assert_eq!(page_of(&pages_b, "Moved."), Some(1));
+    assert!(!codes(&breaking).contains(&"page-overflow".to_owned()));
+
+    let unbreaking = world(style, text);
+    let pages_c = pages(&unbreaking);
+    assert_eq!(page_of(&pages_c, "Moved."), Some(0));
+    let warned: Vec<String> = diagnostics(&unbreaking)
+        .iter()
+        .filter(|d| d.message.contains("asks for a page break inside a row"))
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(warned.len(), 1, "{warned:?}");
+}

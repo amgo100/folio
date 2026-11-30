@@ -432,7 +432,10 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             continue;
         }
         let mut cell_run = Run::new(&page, &cell.flow, start.state.clone(), false);
-        cell_run.get(kept - 1);
+        // The leaf after the last placed is read too, so that the boundary
+        // after the part is the one before it, not the flow's end, which
+        // closes every block of the cell (#593).
+        cell_run.get(kept);
         let complete = kept == piece.total[c];
         let floor = if !complete || (cell.last && !piece.fresh) {
             top + height

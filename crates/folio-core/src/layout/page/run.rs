@@ -14,6 +14,7 @@ use super::super::flow::{
     UNBREAKABLE, Walk,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
+use super::super::master::BreakBefore;
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
@@ -444,6 +445,13 @@ impl<'a> Run<'a> {
                         let b = run.boundary(m);
                         next.penalty += b.penalty;
                         next.constraints.extend(b.constraints.iter().copied());
+                        // A page break a block inside a cell asks for
+                        // breaks the row there, where it may break
+                        // (#593); `layout_page` reports one it may not.
+                        if b.forced && band.breakable {
+                            next.forced = true;
+                            next.parity = next.parity.or(b.parity);
+                        }
                     }
                     CellAt {
                         state: run.state_at(m, &start.state),
@@ -796,6 +804,25 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
     (bottom + carried.height > height - reserved).then_some(read)
 }
 
+/// The block whose `break-before` forces the break before `item`, if one
+/// does.
+fn page_break_asked(item: &super::super::flow::Item) -> Option<Span> {
+    if !item.before.forced {
+        return None;
+    }
+    item.before.parts.iter().rev().find_map(|part| match part {
+        Part::Open(block, _)
+            if matches!(
+                block.break_before,
+                BreakBefore::Page | BreakBefore::OddPage | BreakBefore::EvenPage
+            ) =>
+        {
+            Some(block.span)
+        }
+        _ => None,
+    })
+}
+
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
@@ -898,12 +925,32 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         ..next
     };
     let queue = notes.carried(&found.notes).into_iter().collect();
-    let mut containers = EcoVec::new();
+    let mut reports = EcoVec::new();
     let mut inner = EcoVec::new();
-    for leaf in placed {
+    for (k, leaf) in placed.iter().enumerate() {
         if let Some(laid) = &leaf.container {
-            containers.extend(laid.reports.iter().cloned());
+            reports.extend(laid.reports.iter().cloned());
             inner.push((leaf.item - start, laid.items.clone()));
+        }
+        // A page break asked for inside a cell of a row that may not break
+        // is not made: reported on the page that starts the row (#593).
+        if let Some(piece) = &leaf.piece
+            && piece.fresh
+            && piece.read == k
+            && !piece.repeat
+            && !piece.band.breakable
+        {
+            for cell in &piece.band.cells {
+                for span in cell.flow.items[1..].iter().filter_map(page_break_asked) {
+                    reports.push((
+                        span,
+                        "this asks for a page break inside a row of a grid that does not break \
+                         there, so no break is made; let the grid's rows break with \
+                         `row-breakable: true`"
+                            .into(),
+                    ));
+                }
+            }
         }
     }
     let out = PageOut {
@@ -917,7 +964,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         overflow,
         queue,
         note_overflow,
-        containers,
+        reports,
         inner,
     };
     (out, run, found.read)
