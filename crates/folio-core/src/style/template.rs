@@ -1482,7 +1482,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }
             Layout::Row | Layout::Stack => Vec::new(),
         };
-        let children: EcoVec<Piece> = shown
+        let mut children: EcoVec<Piece> = shown
             .iter()
             .enumerate()
             .filter_map(|(i, cell)| match layout {
@@ -1534,8 +1534,19 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 }
             })
             .collect();
-        // A grid whose cells are all hidden is no block either.
-        if children.is_empty() {
+        // What a cell or item holds may all be hidden. A stack leaves out
+        // an item left empty; a row or grid keeps an empty cell in its
+        // column, but one whose cells are all hidden or empty, other than
+        // a row's `space(..)` cells, is no block either.
+        let empty = |piece: &Piece| matches!(piece, Piece::Block(b) if b.children.is_empty());
+        if let Layout::Stack = layout {
+            children.retain(|piece| !empty(piece));
+        }
+        let spaced = matches!(layout, Layout::Row)
+            && shown
+                .iter()
+                .any(|cell| matches!(cell[..], [Item::Space(..)]));
+        if !spaced && children.iter().all(empty) {
             return None;
         }
         Some(Block {
@@ -1570,12 +1581,14 @@ impl<R: Restyle> Expander<'_, '_, R> {
             });
         }
         if let [Item::Inline(Inline::Badge, items)] = inner[..] {
-            let (style, badge_cx) = self.restyle.restyle(part_name("badge"), cx, row, extra);
+            let (style, badge_cx) =
+                self.restyle
+                    .restyle(part_name("badge"), cx, row, extra.clone());
             // A hidden badge leaves its cell, which keeps its column, empty.
             if displays_none(&style, self.restyle.props()) {
                 return Piece::Block(Block {
                     kind: BlockKind::Cell,
-                    style: self.restyle.plain(row, EcoVec::new()),
+                    style: self.restyle.plain(row, extra),
                     children: EcoVec::new(),
                 });
             }

@@ -1112,7 +1112,8 @@ fn expansion_shape(template: &str, rules: &str) -> String {
 /// What a template makes is left out, with what it holds, where it
 /// computes `display: none`: a header, a box, a rule, a row, a stack or a
 /// grid, `strong`, `emph` and a badge; a badge alone in a row's cell
-/// leaves the cell empty (SPEC §5.3, #741).
+/// leaves the cell empty, and a layout left with nothing is no block
+/// (SPEC §5.3, #741).
 #[test]
 fn template_nodes_hidden_by_display_none_are_left_out() {
     let template = "render example as shape {\n  \
@@ -1134,6 +1135,20 @@ fn template_nodes_hidden_by_display_none_are_left_out() {
              example strong, example emph { display: none; }\n"
         ),
         "H:Head Row[Cell[f]Cell[g]]"
+    );
+    assert_eq!(
+        shape("example > row { display: none; }\n"),
+        "H:Head Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]de"
+    );
+    // A cell or item left empty: a stack leaves the item out, a grid keeps
+    // the cell in its column, and a layout left with nothing is no block.
+    assert_eq!(
+        expansion_shape(
+            "render example as shape { body: stack(box(\"x\"), \"b\") \
+             grid(box(\"y\"), \"c\", columns: 2) grid(box(\"z\"), columns: 1); }",
+            "example box { display: none; }\n"
+        ),
+        "Box[Box[b]]Grid[Cell[]Cell[c]]"
     );
     assert_eq!(
         shape("example badge { display: none; }\n"),
