@@ -1527,13 +1527,17 @@ mod tests {
         assert_eq!(by_index.ops, [*b"nxxxx"]);
     }
 
+    /// An edit a committed input makes: the path, the bytes replaced and
+    /// what replaces them.
+    type PinnedEdit = (&'static str, std::ops::Range<usize>, &'static str);
+
     /// The committed inputs of the differential target name their project
     /// and still make the edits they were committed for, so a change to the
     /// corpus or the snippet lists cannot quietly turn them into other
     /// edits, or into none.
     #[test]
     fn differential_regressions_make_their_edits() {
-        let expected: &[(&str, &[(&str, std::ops::Range<usize>, &str)])] = &[(
+        let expected: &[(&str, &[PinnedEdit])] = &[(
             // #379: a reparse of a broken stylesheet.
             "stylesheet-edits-in-maths",
             &[
