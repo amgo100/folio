@@ -463,6 +463,47 @@ fn embedded_jpegs_turn_by_exif() {
     }
 }
 
+/// Every Exif orientation turns an embedded JPEG by the matrix that
+/// `folio_component::Orientation` gives a plain JPEG figure (#708).
+#[test]
+fn embedded_jpegs_turn_as_plain_ones() {
+    let stored = fs::read(root().join("tests/corpus/figures/assets/photo-turned.jpg")).unwrap();
+    let at = stored
+        .windows(8)
+        .position(|w| w == [0x12, 0x01, 3, 0, 1, 0, 0, 0])
+        .unwrap()
+        + 8;
+    for value in 1..=8u16 {
+        let mut jpeg = stored.clone();
+        jpeg[at] = value as u8;
+        let encoded: String = jpeg.iter().map(|b| format!("%{b:02X}")).collect();
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="200" height="200"><image xlink:href="data:image/jpeg,{encoded}"/></svg>"#
+        );
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+        let image = first_image(tree.root()).expect("an image");
+        let orientation = folio_component::Orientation::from_exif(value).unwrap();
+        // The size shown, at the image's natural size.
+        let (w, h) = if orientation.swaps_sides() {
+            (120.0, 160.0)
+        } else {
+            (160.0, 120.0)
+        };
+        let [a, b, c, d, e, f] = orientation.transform(w, h);
+        for (x, y) in [(0.0f32, 0.0f32), (160.0, 0.0), (0.0, 120.0), (37.0, 81.0)] {
+            let mut point = usvg::tiny_skia_path::Point::from_xy(x, y);
+            image.abs_transform().map_point(&mut point);
+            let (x, y) = (f64::from(x), f64::from(y));
+            let expected = (a * x + c * y + e, b * x + d * y + f);
+            assert_eq!(
+                (f64::from(point.x), f64::from(point.y)),
+                expected,
+                "orientation {value}, stored ({x}, {y})"
+            );
+        }
+    }
+}
+
 /// The image of the first `feImage` of a group's filters, nested groups
 /// included.
 fn filter_image(group: &usvg::Group) -> Option<&usvg::Image> {

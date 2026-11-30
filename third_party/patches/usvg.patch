@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 20:15:16.955438114 +0000
++++ b/Cargo.toml	2026-11-30 20:18:02.106835709 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,7 +15,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 20:15:16.952340487 +0000
++++ b/FOLIO.md	2026-11-30 20:18:02.103850175 +0000
 @@ -0,0 +1,48 @@
 +# usvg 0.47.0, patched for Folio
 +
@@ -67,7 +67,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-11-30 20:15:16.953170671 +0000
++++ b/src/parser/converter.rs	2026-11-30 20:18:02.104728747 +0000
 @@ -59,6 +59,9 @@
      cache_raster: HashMap<(ID, GlyphId), Option<BitmapImage>>,
      #[cfg(feature = "text")]
@@ -135,7 +135,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
          if let Some(tag) = node.tag_name() {
 diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
 --- a/src/parser/filter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/filter.rs	2026-11-30 20:15:16.953473215 +0000
++++ b/src/parser/filter.rs	2026-11-30 20:18:02.105029367 +0000
 @@ -858,7 +858,8 @@
          log::warn!("The 'feImage' element lacks the 'xlink:href' attribute. Skipped.");
      })?;
@@ -148,8 +148,8 @@ diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
  
 diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 --- a/src/parser/folio_exif.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/parser/folio_exif.rs	2026-11-30 20:15:16.953251921 +0000
-@@ -0,0 +1,149 @@
++++ b/src/parser/folio_exif.rs	2026-11-30 20:18:02.104796489 +0000
+@@ -0,0 +1,150 @@
 +// Folio: the Exif orientation of a JPEG image, so that an image an SVG
 +// drawing embeds is shown turned as browsers show it (Folio's SPEC §11.1,
 +// decision D-708-1, #708). This module is Folio's own, as Folio reads the
@@ -185,8 +185,8 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +/// The Exif `Orientation` of a JPEG file, the offset of its value in the
 +/// file and whether the TIFF data is big-endian.
 +fn orientation_at(bytes: &[u8]) -> Option<(u16, usize, bool)> {
-+    let start = exif_tiff(bytes)?;
-+    let (value, at, big) = tiff_orientation(bytes.get(start..)?)?;
++    let (start, end) = exif_tiff(bytes)?;
++    let (value, at, big) = tiff_orientation(bytes.get(start..end)?)?;
 +    Some((value, start.checked_add(at)?, big))
 +}
 +
@@ -221,8 +221,9 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +}
 +
 +/// Where the TIFF data of a JPEG file's first Exif segment (APP1 that
-+/// starts with `Exif\0\0`) starts, among the segments before the scan.
-+fn exif_tiff(bytes: &[u8]) -> Option<usize> {
++/// starts with `Exif\0\0`) starts and ends, among the segments before the
++/// scan; the data is read only within the segment.
++fn exif_tiff(bytes: &[u8]) -> Option<(usize, usize)> {
 +    if bytes.get(..2)? != [0xFF, 0xD8] {
 +        return None;
 +    }
@@ -255,7 +256,7 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +        let end = at.checked_add(2)?.checked_add(len)?;
 +        let data = bytes.get(at.checked_add(4)?..end)?;
 +        if marker == 0xE1 && data.starts_with(b"Exif\0\0") {
-+            return at.checked_add(10);
++            return Some((at.checked_add(10)?, end));
 +        }
 +        at = end;
 +    }
@@ -301,7 +302,7 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +}
 diff -ruN a/src/parser/image.rs b/src/parser/image.rs
 --- a/src/parser/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/image.rs	2026-11-30 20:15:16.953305278 +0000
++++ b/src/parser/image.rs	2026-11-30 20:18:02.104852079 +0000
 @@ -155,7 +155,9 @@
          String::new()
      };
@@ -381,7 +382,7 @@ diff -ruN a/src/parser/image.rs b/src/parser/image.rs
      g.calculate_bounding_boxes();
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-11-30 20:15:16.953414361 +0000
++++ b/src/parser/marker.rs	2026-11-30 20:18:02.104964573 +0000
 @@ -419,7 +419,8 @@
      }
  
@@ -394,7 +395,7 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
  
 diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
 --- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mod.rs	2026-11-30 20:15:16.953558711 +0000
++++ b/src/parser/mod.rs	2026-11-30 20:18:02.105100726 +0000
 @@ -4,6 +4,8 @@
  mod clippath;
  mod converter;
@@ -416,7 +417,7 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
  
 diff -ruN a/src/parser/options.rs b/src/parser/options.rs
 --- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/options.rs	2026-11-30 20:15:16.953676010 +0000
++++ b/src/parser/options.rs	2026-11-30 20:18:02.105254583 +0000
 @@ -98,6 +98,11 @@
      /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
      /// certain attributes.
@@ -439,7 +440,7 @@ diff -ruN a/src/parser/options.rs b/src/parser/options.rs
  }
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-11-30 20:15:16.953732251 +0000
++++ b/src/parser/units.rs	2026-11-30 20:18:02.105317045 +0000
 @@ -54,7 +54,9 @@
                      | AId::Y1
                      | AId::Y2 => convert_percent(length, view_box.height()),
@@ -478,7 +479,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-11-30 20:15:16.954826310 +0000
++++ b/src/text/colr.rs	2026-11-30 20:18:02.106348474 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -603,7 +604,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  }
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-11-30 20:15:16.954750908 +0000
++++ b/src/text/flatten.rs	2026-11-30 20:18:02.106278801 +0000
 @@ -45,6 +45,31 @@
      }
  }
@@ -698,7 +699,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
              Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
 diff -ruN a/src/writer.rs b/src/writer.rs
 --- a/src/writer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/writer.rs	2026-11-30 20:15:16.952934940 +0000
++++ b/src/writer.rs	2026-11-30 20:18:02.104487079 +0000
 @@ -1089,8 +1089,18 @@
  
      fn write_image_data(&mut self, kind: &ImageKind) {

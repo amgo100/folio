@@ -33,8 +33,8 @@ pub(crate) fn upright(bytes: &[u8]) -> Option<Vec<u8>> {
 /// The Exif `Orientation` of a JPEG file, the offset of its value in the
 /// file and whether the TIFF data is big-endian.
 fn orientation_at(bytes: &[u8]) -> Option<(u16, usize, bool)> {
-    let start = exif_tiff(bytes)?;
-    let (value, at, big) = tiff_orientation(bytes.get(start..)?)?;
+    let (start, end) = exif_tiff(bytes)?;
+    let (value, at, big) = tiff_orientation(bytes.get(start..end)?)?;
     Some((value, start.checked_add(at)?, big))
 }
 
@@ -69,8 +69,9 @@ pub(crate) fn transform(stored: Size, orientation: u16) -> Transform {
 }
 
 /// Where the TIFF data of a JPEG file's first Exif segment (APP1 that
-/// starts with `Exif\0\0`) starts, among the segments before the scan.
-fn exif_tiff(bytes: &[u8]) -> Option<usize> {
+/// starts with `Exif\0\0`) starts and ends, among the segments before the
+/// scan; the data is read only within the segment.
+fn exif_tiff(bytes: &[u8]) -> Option<(usize, usize)> {
     if bytes.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
@@ -103,7 +104,7 @@ fn exif_tiff(bytes: &[u8]) -> Option<usize> {
         let end = at.checked_add(2)?.checked_add(len)?;
         let data = bytes.get(at.checked_add(4)?..end)?;
         if marker == 0xE1 && data.starts_with(b"Exif\0\0") {
-            return at.checked_add(10);
+            return Some((at.checked_add(10)?, end));
         }
         at = end;
     }
