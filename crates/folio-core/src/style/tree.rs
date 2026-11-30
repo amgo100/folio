@@ -1062,7 +1062,7 @@ impl<'a> Walker<'a> {
 
     /// Whether a style computes `display: none`.
     fn displays_none(&self, style: &ComputedStyle) -> bool {
-        super::template::displays_none(style, &self.cascade.properties)
+        template::displays_none(style, &self.cascade.properties)
     }
 
     /// The declarations an element makes for itself: its `override`
