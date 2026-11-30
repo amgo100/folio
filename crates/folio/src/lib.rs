@@ -525,8 +525,10 @@ pub fn evaluate(world: &World, variant: Option<&Name>) -> Result<Option<eval::Co
 /// evaluation reads, each once, with how it is read. Its second part is
 /// the diagnostics of finding and evaluating them, which [`compile`]
 /// reports too. Sources are named literally, so every one a build reaches
-/// is found from the sources' text, past any error; a data file that a
-/// script names may not be read when an error stops the script first.
+/// is found from the sources' text, past errors of evaluation, though a
+/// syntax error can hide an include, as an unclosed raw block does; a data
+/// file that a script names may not be read when an error stops the
+/// script first.
 ///
 /// The stylesheet that `[formatting] overrides-sheet` names is read by
 /// the cascade, so it is not among them. Fails when an edit to the world

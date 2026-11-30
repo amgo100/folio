@@ -1018,6 +1018,22 @@ fn formatting_with_errors_still_finds_every_included_file() {
 }
 
 #[test]
+fn formatting_warns_when_a_syntax_error_may_hide_an_include() {
+    // An unclosed raw block turns the include after it into raw text, so
+    // b.fol is not found: a warning says a file was left as it is.
+    let dir = project(&[
+        ("folio.toml", MANIFEST),
+        ("main.fol", "```\nunclosed raw\n#include \"b.fol\"\n"),
+        ("b.fol", "#f(x:1)\n"),
+    ]);
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    let text = stderr(&output);
+    assert!(text.contains("1 file(s) that no build read"), "{text}");
+    let read = fs::read_to_string(dir.path().join("b.fol")).unwrap();
+    assert_eq!(read, "#f(x:1)\n", "{text}");
+}
+
+#[test]
 fn formatting_formats_the_overrides_sheet() {
     // The cascade reads the overrides sheet without listing it among a
     // build's files; `folio promote` writes to it, and `folio fmt` keeps

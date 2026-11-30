@@ -6,8 +6,9 @@
 //! (`folio::sources_read`), without styling or laying them out: it formats
 //! those, as `folio check` reports on them, and leaves alone a `.fol` or
 //! `.fsty` file that no build reads, such as a draft (D-601-2). Sources
-//! are found from the text, past any error; when the compiler fails on a
-//! build and so leaves a source unread, a warning says so. It rewrites each source
+//! are found from the text, past errors of evaluation; when a source does
+//! not parse, or the compiler fails on a build, and a source is left
+//! unread, a warning says so. A failure of the compiler is an error. It rewrites each source
 //! that formatting changes, through a temporary file that takes the file's permissions and
 //! keeps its byte order mark; a read-only file is an error. Like `folio
 //! build`, it runs the compiler version that `folio.toml` pins (SPEC §2.4).
@@ -93,7 +94,8 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     // The sources the builds read, under every path they name them by: a
     // file no build reads is left alone, as `folio check` leaves it
     // (D-601-2). Sources are named literally and found from the sources'
-    // text, past any error, so only a failure of the compiler can leave
+    // text, past errors of evaluation. A syntax error can hide an include,
+    // as an unclosed raw block does, and a failure of the compiler leaves
     // the list unknown: that is said below, once, when it leaves a source
     // unformatted.
     let mut read: HashSet<String> = HashSet::new();
@@ -118,7 +120,10 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
             // says the compiler failed.
             Err(folio::Failed::Internal(error)) => {
                 incomplete = true;
-                diagnostics.push(error);
+                // Builds that waited on one panic report it alike.
+                if !diagnostics.contains(&error) {
+                    diagnostics.push(error);
+                }
             }
             Err(folio::Failed::Cancelled) => incomplete = true,
         }
@@ -128,6 +133,12 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     if let Some(sheet) = &world.manifest().formatting.overrides_sheet {
         read.insert(sheet.v.as_str().to_owned());
     }
+    // A source that does not parse may hide what it names.
+    incomplete |= read.iter().any(|path| {
+        world
+            .source(path)
+            .is_some_and(|source| !source.root().errors_and_warnings().0.is_empty())
+    });
     // Each file once, however many links in the project lead to it.
     let unread: HashSet<_> = world
         .source_paths()
@@ -143,12 +154,15 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
             Diagnostic::warning(
                 DiagSpan::detached(),
                 format!(
-                    "the compiler failed on a build, so the files it reads are not known: {} \
-                     file(s) that no other build read are left as they are",
+                    "a source does not parse, or the compiler failed, so the files the builds \
+                     read are not all known: {} file(s) that no build read are left as they are",
                     unread.len()
                 ),
             )
-            .with_hint("a draft that nothing includes stays as it is in any case"),
+            .with_hint(
+                "once the sources parse, `folio fmt` finds every file they include; a draft \
+                 that nothing includes stays as it is",
+            ),
         );
     }
     let read_by_builds = |path: &str| read.contains(path);
