@@ -85,3 +85,22 @@ fn content_passed_through_an_inner_call_keeps_its_origin() {
     let unique: std::collections::HashSet<_> = exam.iter().collect();
     assert_eq!(unique.len(), 4, "{exam:?}");
 }
+
+/// Content an inner call returns deeper than it was given keeps the
+/// origin of the call that made it too: the loop iteration around that
+/// call tells it apart, so it pairs across variants that run the loop for
+/// different items.
+#[test]
+fn content_returned_deeper_than_given_keeps_its_origin() {
+    let world = grouped(
+        "#let f(x) = ((x,),)\n\
+         #let g() = { let s = [= A\n\n]; f(s).at(0).at(0) }\n\
+         #for i in range(2) { if variant == \"markscheme\" or i == 1 { g() } }\n",
+    );
+    let exam = locations(&world, "exam", "heading");
+    let markscheme = locations(&world, "markscheme", "heading");
+    assert_eq!(exam.len(), 1);
+    assert_eq!(markscheme.len(), 2);
+    assert_eq!(exam[0], markscheme[1]);
+    assert_ne!(markscheme[0], markscheme[1]);
+}

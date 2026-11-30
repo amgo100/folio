@@ -231,6 +231,38 @@ impl Content {
         }
     }
 
+    /// [`release`] of content: elements marked as passed in anywhere in it
+    /// are one call nearer to the call that made them, and where `top`,
+    /// the open elements the call made are anchored, as [`Content::anchor`]
+    /// does.
+    fn release(&mut self, at: Origin, site: Span, top: bool) {
+        self.changed();
+        for node in self.nodes.make_mut() {
+            match node {
+                Node::Element(element) => {
+                    if element.origin.is_passed_in() || (top && element.origin.is_open()) {
+                        element.origin = element.origin.anchor(at, site);
+                    }
+                    let keys: Vec<EcoString> = element
+                        .fields
+                        .iter()
+                        .filter(|(_, v)| {
+                            matches!(v, Value::Content(_) | Value::Array(_) | Value::Dict(_))
+                        })
+                        .map(|(k, _)| k.clone())
+                        .collect();
+                    for key in keys {
+                        element
+                            .fields
+                            .update(&key, false, |v| release_value(v, at, site, false));
+                    }
+                }
+                Node::Slot(slot) => slot.body.release(at, site, top),
+                _ => {}
+            }
+        }
+    }
+
     /// The text of the content without markup, as a test or a lint reads
     /// it: text and the bodies of elements, with spaces and breaks as one
     /// space.
@@ -426,38 +458,101 @@ fn dicts_same_but_origins(a: &Dict, b: &Dict) -> bool {
         })
 }
 
-/// Anchors what a closure call made in the value it returned, at the call
-/// site `site` in code at the origin `at` ([`Content::anchor`]): the
-/// content it is, or that an array or dictionary holds as an item. Content
-/// nested deeper in data is not anchored, so that a call returning a large
-/// table pays nothing for it; its instances are told apart by number.
 /// Marks the open content in a value passed into a closure call
 /// ([`Content::pass_in`]): content, and the content of arrays and
-/// dictionaries, as [`anchor`] reaches it.
-pub(crate) fn pass_in(value: &mut Value) {
+/// dictionaries, as [`anchor`] reaches it. Returns whether it marked any,
+/// and copies nothing that holds no open content.
+pub(crate) fn pass_in(value: &mut Value) -> bool {
     match value {
-        Value::Content(content) => content.pass_in(),
+        Value::Content(content) if content.has_open() => {
+            content.pass_in();
+            true
+        }
+        Value::Array(array) => {
+            let mut marked = false;
+            for i in 0..array.len() {
+                if matches!(&array[i], Value::Content(c) if c.has_open()) {
+                    array.update(i, |item| marked |= pass_in(item));
+                }
+            }
+            marked
+        }
+        Value::Dict(dict) => {
+            let keys: Vec<EcoString> = dict
+                .iter()
+                .filter(|(_, v)| matches!(v, Value::Content(c) if c.has_open()))
+                .map(|(k, _)| k.clone())
+                .collect();
+            let mut marked = false;
+            for key in keys {
+                dict.update(&key, false, |v| marked |= pass_in(v));
+            }
+            marked
+        }
+        _ => false,
+    }
+}
+
+/// Whether a value holds open content where [`pass_in`] marks it.
+pub(crate) fn holds_open(value: &Value) -> bool {
+    match value {
+        Value::Content(content) => content.has_open(),
+        Value::Array(array) => array
+            .iter()
+            .any(|item| matches!(item, Value::Content(c) if c.has_open())),
+        Value::Dict(dict) => dict
+            .iter()
+            .any(|(_, item)| matches!(item, Value::Content(c) if c.has_open())),
+        _ => false,
+    }
+}
+
+/// What a closure call returned, once it was given content marked as passed
+/// in ([`pass_in`]): every element marked anywhere in it is one call nearer
+/// to the call that made it, wherever the call put it, and what the call
+/// made is anchored as [`anchor`] anchors it. A call given no marked
+/// content is anchored by [`anchor`] alone, which reaches the top only.
+pub(crate) fn release(value: &mut Value, at: Origin, site: Span) {
+    release_value(value, at, site, true);
+}
+
+/// [`release`] at a depth: `top` where [`anchor`] reaches.
+fn release_value(value: &mut Value, at: Origin, site: Span, top: bool) {
+    match value {
+        Value::Content(content) => content.release(at, site, top),
         Value::Array(array) => {
             for i in 0..array.len() {
-                if matches!(array[i], Value::Content(_)) {
-                    array.update(i, pass_in);
+                if matches!(
+                    &array[i],
+                    Value::Content(_) | Value::Array(_) | Value::Dict(_)
+                ) {
+                    let inner = top && matches!(&array[i], Value::Content(_));
+                    array.update(i, |item| release_value(item, at, site, inner));
                 }
             }
         }
         Value::Dict(dict) => {
             let keys: Vec<EcoString> = dict
                 .iter()
-                .filter(|(_, v)| matches!(v, Value::Content(_)))
+                .filter(|(_, v)| matches!(v, Value::Content(_) | Value::Array(_) | Value::Dict(_)))
                 .map(|(k, _)| k.clone())
                 .collect();
             for key in keys {
-                dict.update(&key, false, pass_in);
+                dict.update(&key, false, |v| {
+                    let inner = top && matches!(v, Value::Content(_));
+                    release_value(v, at, site, inner);
+                });
             }
         }
         _ => {}
     }
 }
 
+/// Anchors what a closure call made in the value it returned, at the call
+/// site `site` in code at the origin `at` ([`Content::anchor`]): the
+/// content it is, or that an array or dictionary holds as an item. Content
+/// nested deeper in data is not anchored, so that a call returning a large
+/// table pays nothing for it; its instances are told apart by number.
 pub(crate) fn anchor(value: &mut Value, at: Origin, site: Span) {
     match value {
         Value::Content(content) => content.anchor(at, site),

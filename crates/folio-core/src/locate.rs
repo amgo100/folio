@@ -159,6 +159,12 @@ impl Origin {
         )
     }
 
+    /// Whether the origin was marked as passed into a call that has not
+    /// returned ([`passed_in`](Self::passed_in)).
+    pub fn is_passed_in(self) -> bool {
+        self.outer > 0
+    }
+
     /// The origin of an open element passed into a closure call as an
     /// argument: made one call further out than the call it is passed to.
     /// Any other origin is as it was.

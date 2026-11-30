@@ -2284,9 +2284,15 @@ impl<'a> Vm<'a> {
         let depth = self.deeper(span)?;
         // What an open call around this one made is not this call's to
         // anchor when it returns it (#401).
-        if self.origin.is_open() {
+        let mut marked = false;
+        if self.origin.is_open()
+            && args
+                .items
+                .iter()
+                .any(|arg| super::content::holds_open(&arg.value))
+        {
             for arg in args.items.make_mut() {
-                super::content::pass_in(&mut arg.value);
+                marked |= super::content::pass_in(&mut arg.value);
             }
         }
         let key = self.depth_key(depth, false);
@@ -2338,7 +2344,13 @@ impl<'a> Vm<'a> {
             // is anchored at this one (SPEC §2.3).
             Ok(value) => {
                 let mut value = value.clone();
-                anchor(&mut value, self.origin, span);
+                // Content it was given may come back anywhere in what it
+                // returns, and is one call nearer to the call that made it.
+                if marked {
+                    super::content::release(&mut value, self.origin, span);
+                } else {
+                    anchor(&mut value, self.origin, span);
+                }
                 Ok(value)
             }
             Err(Stop::Error(error)) => {

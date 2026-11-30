@@ -1068,6 +1068,23 @@ fn status(p95: Duration, bounds: Bounds) -> &'static str {
     }
 }
 
+/// Prints the reference document's page count and the threads the
+/// scenarios run on.
+fn print_reference() {
+    let reference = refdoc::generate(&Spec::REFERENCE);
+    let world = reference.world(BuildMode::Build);
+    println!(
+        "reference document: {} pages (meant for {}), {} threads",
+        // Tolerant here, so that the M0 exit check still runs when the
+        // reference document cannot be laid out.
+        folio::pages(&world, Target::Pdf, None)
+            .expect("not cancelled")
+            .map_or(0, |pages| pages.pages.len()),
+        Spec::REFERENCE.pages,
+        std::thread::available_parallelism().map_or(1, |n| n.get())
+    );
+}
+
 fn main() -> ExitCode {
     let mut iterations = 20;
     let mut keystrokes = 40;
@@ -1110,18 +1127,17 @@ fn main() -> ExitCode {
     if cfg!(debug_assertions) {
         eprintln!("warning: an unoptimised build; run with `cargo run --release`");
     }
-    let reference = refdoc::generate(&Spec::REFERENCE);
-    let world = reference.world(BuildMode::Build);
-    println!(
-        "reference document: {} pages (meant for {}), {} threads",
-        // Tolerant here, so that the M0 exit check still runs when the
-        // reference document cannot be laid out.
-        folio::pages(&world, Target::Pdf, None)
-            .expect("not cancelled")
-            .map_or(0, |pages| pages.pages.len()),
-        Spec::REFERENCE.pages,
-        std::thread::available_parallelism().map_or(1, |n| n.get())
-    );
+    let known: Vec<&str> = scenarios().iter().map(|s| s.name).collect();
+    if let Some(name) = only.iter().find(|name| !known.contains(&name.as_str())) {
+        eprintln!(
+            "no scenario `{name}`; the scenarios are {}",
+            known.join(", ")
+        );
+        return ExitCode::from(2);
+    }
+    if only.is_empty() {
+        print_reference();
+    }
 
     println!(
         "\n{:<16} {:>10} {:>10} {:>10} {:>10}  status",
@@ -1129,7 +1145,8 @@ fn main() -> ExitCode {
     );
     let mut failed = false;
     let mut p95s = Vec::new();
-    let painted = playwright();
+    let painted =
+        (only.is_empty() || only.iter().any(|name| name == "watch-paint")) && playwright();
     for scenario in scenarios() {
         if !only.is_empty() && !only.iter().any(|name| name == scenario.name) {
             continue;
