@@ -980,12 +980,14 @@ fn json_duplicate_key(text: &str) -> Option<(String, std::ops::Range<usize>)> {
                     i += if bytes[i] == b'\\' { 2 } else { 1 };
                 }
                 let range = start..(i + 1).min(bytes.len());
-                if key_next && let Some(Some(keys)) = open.last_mut() {
-                    // The key as its escapes spell it.
-                    let key: String = serde_json::from_str(&text[range.clone()]).ok()?;
-                    if !keys.insert(key.clone()) {
-                        return Some((key, range));
-                    }
+                // The key as its escapes spell it; serde_json read it so
+                // already, so it reads again.
+                if key_next
+                    && let Some(Some(keys)) = open.last_mut()
+                    && let Ok(key) = serde_json::from_str::<String>(&text[range.clone()])
+                    && !keys.insert(key.clone())
+                {
+                    return Some((key, range));
                 }
                 key_next = false;
             }
