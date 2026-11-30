@@ -581,7 +581,7 @@ fn a_title_that_is_not_shown_reads_as_one_that_is() {
         .set_source(
             "main.fol",
             "#doc(title: [Energia $E = m c^2$ i #image(\"a.png\", alt: \"fala\") \
-             #(1.5)#footnote[Przypis.] \"gazu\" z @wstep])\n\n= Wstęp <wstep>\n\nTekst.\n",
+             #(1.5)#footnote[Przypis.] \"gazu\" z @wstep na https://x.org])\n\n= Wstęp <wstep>\n\nTekst.\n",
         )
         .unwrap();
     world
@@ -600,6 +600,7 @@ fn a_title_that_is_not_shown_reads_as_one_that_is() {
     assert!(!shown.contains("Przypis"), "{shown}");
     assert!(shown.contains("\u{201E}gazu\u{201D}"), "{shown}");
     assert!(shown.contains("rozdz."), "{shown}");
+    assert!(shown.ends_with("na https://x.org"), "{shown}");
     assert_eq!(header, shown);
 }
 

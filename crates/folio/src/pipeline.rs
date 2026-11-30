@@ -266,23 +266,31 @@ fn field_reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString 
         }
     };
     let resolution = resolution(db, build);
+    // As the text stage shows them: what Resolve gave them, or `??`.
     let shown = |element: &Element| {
-        let resolution = resolution?;
         let builtin =
             |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+        let unresolved = || EcoString::from(folio_core::resolve::UNRESOLVED);
         if builtin("cite") {
-            return resolution
-                .citation(element.location)
-                .map(|c| c.text.clone());
+            return Some(
+                resolution
+                    .and_then(|r| r.citation(element.location))
+                    .map_or_else(unresolved, |c| c.text.clone()),
+            );
         }
         if builtin("ref") {
-            return resolution
-                .reference(element.location)
-                .map(|r| r.text.clone());
+            return Some(
+                resolution
+                    .and_then(|r| r.reference(element.location))
+                    .map_or_else(unresolved, |r| r.text.clone()),
+            );
         }
-        match resolution.query(element.location).map(|q| &q.result) {
+        match resolution
+            .and_then(|r| r.query(element.location))
+            .map(|q| &q.result)
+        {
             Some(folio_core::resolve::QueryResult::Total(text)) => Some(text.clone()),
-            _ => None,
+            _ => builtin("total").then(unresolved),
         }
     };
     let reader = folio_core::eval::Reader {

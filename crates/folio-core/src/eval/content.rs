@@ -245,29 +245,35 @@ impl Content {
     /// reference, a citation, a total) as that text, a formula as its math
     /// tree's reading ([`folio_math::Formula::reading`]), an image as its
     /// `alt` text, code as its text and a number a script shows as the text
-    /// stage writes it, each as [`Reader`] says; a note is left out, as it
-    /// shows only its anchor. It is what the text of a shown block reads
-    /// as, so that one field reads the same whether it is shown or not.
+    /// stage writes it, each as [`Reader`] says; an element that is not
+    /// inline, such as a note, which shows only its anchor, or a float, is
+    /// left out, and an inline element shows its body. It is what the text
+    /// of a shown block reads as, so that one field reads the same whether
+    /// it is shown or not.
     pub fn reading(&self, reader: &Reader<'_>) -> EcoString {
-        let mut out = EcoString::new();
+        let mut out = Reading::default();
         self.write_reading(reader, &mut out);
-        out
+        out.text
     }
 
-    fn write_reading(&self, reader: &Reader<'_>, out: &mut EcoString) {
+    fn write_reading(&self, reader: &Reader<'_>, out: &mut Reading) {
         for (i, node) in self.nodes.iter().enumerate() {
             match node {
-                Node::Text { text, .. } => out.push_str(text),
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(' '),
+                Node::Text { text, .. } => out.push(text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
                 Node::Quote { double, .. } => {
                     // Opening or closing by the text on either side, as the
-                    // text stage chooses.
-                    let after = match self.nodes.get(i + 1) {
-                        Some(Node::Text { text, .. }) => text.chars().next(),
-                        Some(Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_)) => Some(' '),
-                        _ => None,
+                    // text stage chooses: an object before it reads as the
+                    // object character, and the text after it is the first
+                    // that follows, in this content or an element's.
+                    let before = if out.object {
+                        Some('\u{FFFC}')
+                    } else {
+                        out.text.chars().last()
                     };
-                    out.push(reader.quotes.mark(*double, out.chars().last(), after));
+                    let after = self.nodes[i + 1..].first().and_then(first_char);
+                    let mark = reader.quotes.mark(*double, before, after);
+                    out.push(mark.encode_utf8(&mut [0; 4]));
                 }
                 Node::Element(element) => element_reading(element, reader, out),
                 Node::Slot(slot) => slot.body.write_reading(reader, out),
@@ -566,52 +572,86 @@ impl Debug for Reader<'_> {
     }
 }
 
-/// Writes the reading of an element ([`Content::reading`]).
-fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut EcoString) {
-    if element.kind == ElementKind::Note {
+/// The text a reading has written, and whether it ended with an object, a
+/// formula or an image, which the text stage sets as an object character.
+#[derive(Default)]
+struct Reading {
+    text: EcoString,
+    object: bool,
+}
+
+impl Reading {
+    fn push(&mut self, text: &str) {
+        self.text.push_str(text);
+        self.object = false;
+    }
+
+    fn object(&mut self, text: &str) {
+        self.text.push_str(text);
+        self.object = true;
+    }
+}
+
+/// The first character a node shows, as far as a quotation mark before it
+/// needs: a space's, text's, or that of an element's body.
+fn first_char(node: &Node) -> Option<char> {
+    match node {
+        Node::Text { text, .. } => text.chars().next(),
+        Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => Some(' '),
+        Node::Element(element) => match element.field("body") {
+            Some(Value::Content(body)) => body.nodes.first().and_then(first_char),
+            _ => None,
+        },
+        Node::Slot(slot) => slot.body.nodes.first().and_then(first_char),
+        Node::Quote { .. } | Node::Rule(_) => None,
+    }
+}
+
+/// Writes the reading of an element ([`Content::reading`]), as the text
+/// stage sets it in a line: an element that is not inline, such as a note,
+/// a float or a block, has no text there, and a display is a block of its
+/// own; an inline element shows its body.
+fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
+    let builtin =
+        |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+    let display = builtin("math") && matches!(element.field("block"), Some(Value::Bool(true)));
+    if element.kind != ElementKind::Inline || display {
         return;
     }
     if let Some(text) = (reader.shown)(element) {
-        out.push_str(&text);
+        out.push(&text);
         return;
     }
-    let builtin =
-        |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
-    // An element that Select replaced by a placeholder has lost what it
-    // stands for, and reads as its content, as other elements do.
-    let has_content = element
-        .fields
-        .iter()
-        .any(|(_, value)| matches!(value, Value::Content(_)));
     // A number a script shows, which also has a body, for plain text.
     if let Some(value) = script_number(element) {
-        out.push_str(&crate::locale::number_text(&value, &reader.number));
+        out.push(&crate::locale::number_text(&value, &reader.number));
         return;
     }
-    if !has_content {
-        if builtin("math")
-            && let Some(Value::Math(formula)) = element.field("tree")
-        {
-            out.push_str(&formula.reading(&reader.number));
-            return;
-        }
-        if builtin("image") {
-            if let Some(Value::Str(alt)) = element.field("alt") {
-                out.push_str(alt);
-            }
-            return;
-        }
-        if builtin("raw")
-            && let Some(Value::Str(text)) = element.field("text")
-        {
-            out.push_str(text);
-            return;
-        }
+    if builtin("link")
+        && let Some(Value::Str(dest)) = element.field("dest")
+    {
+        out.push(dest);
+        return;
     }
-    for (_, value) in element.fields.iter() {
-        if let Value::Content(body) = value {
-            body.write_reading(reader, out);
+    if let Some(Value::Content(body)) = element.field("body") {
+        body.write_reading(reader, out);
+        return;
+    }
+    // An element that Select replaced by a placeholder shows its body, as
+    // above; one without a body shows its formula, `alt` text or code.
+    if builtin("math")
+        && let Some(Value::Math(formula)) = element.field("tree")
+    {
+        out.object(&formula.reading(&reader.number));
+    } else if builtin("image") {
+        match element.field("alt") {
+            Some(Value::Str(alt)) => out.object(alt),
+            _ => out.object(""),
         }
+    } else if builtin("raw")
+        && let Some(Value::Str(text)) = element.field("text")
+    {
+        out.push(text);
     }
 }
 
