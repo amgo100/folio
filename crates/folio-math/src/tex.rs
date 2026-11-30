@@ -44,8 +44,9 @@ use ecow::{EcoString, eco_format};
 use folio_syntax::Span;
 
 use crate::{
-    Accent, Attach, Cases, ColumnAlign, Decoration, DecorationKind, Delimited, Formula, Frac,
-    Label, Line, MathClass, MathVariant, Matrix, Node, Operator, Root, Row, Styled, Vector,
+    Accent, Attach, Binom, Boxed, Cancel, CancelStroke, Cases, ColumnAlign, Decoration,
+    DecorationKind, Delimited, Formula, Frac, Label, Limits, Line, MathClass, MathVariant, Matrix,
+    Node, Operator, Phantom, Root, Row, Styled, Vector,
 };
 
 /// An error in LaTeX input.
@@ -574,6 +575,41 @@ impl<'s> Parser<'s> {
         }
         match name.as_str() {
             "cases" | "dcases" => self.cases(&name, whole),
+            // Cases behind a closing brace: their columns start-aligned.
+            "rcases" | "drcases" => {
+                let align = vec![ColumnAlign::Left, ColumnAlign::Left];
+                let matrix = self.matrix(&name, None, None, align, whole)?;
+                Ok(Node::Delimited(Arc::new(Delimited {
+                    open: None,
+                    body: Row::new([matrix]),
+                    close: Some('}'),
+                    span: self.span,
+                })))
+            }
+            // An alignment inside a line, beside other math: a matrix
+            // without delimiters, whose columns alternately end and start
+            // at the alignment points; `gathered` centres its lines.
+            "aligned" | "alignedat" | "gathered" | "split" => {
+                self.skip_env_args(&name)?;
+                let node = self.matrix(&name, None, None, Vec::new(), whole)?;
+                let Node::Matrix(matrix) = node else {
+                    unreachable!("a matrix")
+                };
+                let mut matrix = Arc::unwrap_or_clone(matrix);
+                if name != "gathered" {
+                    let width = matrix.rows.first().map_or(0, Vec::len);
+                    matrix.align = (0..width)
+                        .map(|i| {
+                            if i % 2 == 0 {
+                                ColumnAlign::Right
+                            } else {
+                                ColumnAlign::Left
+                            }
+                        })
+                        .collect();
+                }
+                Ok(Node::Matrix(Arc::new(matrix)))
+            }
             name if is_lines_env(name) => Err(TexError::new(
                 whole,
                 eco_format!("`{name}` can only hold a whole equation"),
@@ -1183,18 +1219,12 @@ impl<'s> Parser<'s> {
             }
             Cmd::Set(over) => {
                 let annotation = self.arg(range.clone(), "annotation")?;
-                let base = self.arg(range.clone(), "relation")?;
+                let mut base = self.arg(range.clone(), "base")?;
+                // A relation's annotations are its limits; any other body
+                // is marked as taking limits.
                 if !matches!(base.nodes(), [Node::Symbol(atom)] if atom.class == MathClass::Relation)
                 {
-                    return Err(TexError::new(
-                        range,
-                        eco_format!("`\\{name}` sets an annotation over or under a relation only"),
-                    )
-                    .with_hint(if over {
-                        "over another body, write an accent (`\\dot{x}`) or a brace with its annotation: `\\overbrace{a + b}^{n}`"
-                    } else {
-                        "under an operator, write its limits (`\\lim_{x \\to 0}`); under another body, a brace with its annotation: `\\underbrace{a + b}_{n}`"
-                    }));
+                    base = Row::new([Node::Limits(Arc::new(Limits { body: base, span }))]);
                 }
                 let (sub, sup) = if over {
                     (None, Some(annotation))
@@ -1211,6 +1241,81 @@ impl<'s> Parser<'s> {
                     span,
                 })));
             }
+            Cmd::ExtArrow(arrow) => {
+                let sub = self.optional_arg()?;
+                let sup = self.arg(range, "annotation")?;
+                let base = Row::new([Node::Limits(Arc::new(Limits {
+                    body: Row::new([Node::symbol(arrow, span)]),
+                    span,
+                }))]);
+                items.push(Node::Attach(Arc::new(Attach {
+                    base,
+                    sub: sub.filter(|row| !row.is_empty()),
+                    sup: Some(sup).filter(|row| !row.is_empty()),
+                    primes: 0,
+                    pre_sub: None,
+                    pre_sup: None,
+                    span,
+                })));
+            }
+            Cmd::Binom => {
+                let upper = self.arg(range.clone(), "upper row")?;
+                let lower = self.arg(range, "lower row")?;
+                items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
+            }
+            Cmd::Choose => {
+                if let Some(align) = &items.align {
+                    return Err(TexError::new(
+                        align.clone(),
+                        "`\\choose` takes what stands before it in its group, which cannot hold an alignment point",
+                    )
+                    .with_hint("write the binomial as `\\binom{n}{k}`"));
+                }
+                let upper = Row::new(std::mem::take(items).into_nodes());
+                let lower = Row::new(self.row_items(ctx)?.into_nodes());
+                items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
+            }
+            Cmd::Boxed => {
+                let body = self.arg(range, "body")?;
+                items.push(Node::Boxed(Arc::new(Boxed { body, span })));
+            }
+            Cmd::Cancel(stroke) => {
+                let body = self.arg(range, "body")?;
+                items.push(Node::Cancel(Arc::new(Cancel { body, stroke, span })));
+            }
+            Cmd::Phantom { width, height } => {
+                let body = self.arg(range, "body")?;
+                items.push(Node::Phantom(Arc::new(Phantom {
+                    body,
+                    width,
+                    height,
+                    span,
+                })));
+            }
+            Cmd::Strut => items.push(Node::Phantom(Arc::new(Phantom {
+                body: Row::new([Node::symbol('(', span)]),
+                width: false,
+                height: true,
+                span,
+            }))),
+            Cmd::Smash => {
+                // Only layout would see the height it takes away.
+                if self.eat_char('[').is_some() {
+                    let (tok, range) = self.next();
+                    let side = matches!(tok, Tok::Char('t' | 'b'));
+                    if !side || self.eat_char(']').is_none() {
+                        return Err(TexError::new(range, "`\\smash` takes `[t]` or `[b]`"));
+                    }
+                }
+                let body = self.arg(range, "body")?;
+                items.push_group(body);
+            }
+            Cmd::Shape(variant, c) => items.push(Node::Styled(Arc::new(Styled {
+                variant,
+                body: Row::new([Node::symbol(c, span)]),
+                span,
+            }))),
+            Cmd::Upright(text) => items.push(Node::text(text.into(), span)),
             Cmd::Vector => {
                 let base = self.arg(range, "vector")?;
                 items.push(Node::Vector(Arc::new(Vector {
@@ -1407,9 +1512,33 @@ enum Cmd {
     Accent(char),
     /// `\vec{F}`.
     Vector,
-    /// `\overset{a}{=}` (`true`) or `\underset{a}{=}`: an annotation over
-    /// or under a relation, its limits.
+    /// `\overset{a}{x}` (`true`) or `\underset{a}{x}`: an annotation over
+    /// or under a body, its limits.
     Set(bool),
+    /// `\xrightarrow[below]{above}` and its kin: an arrow that grows
+    /// to the width of its annotations, its limits.
+    ExtArrow(char),
+    /// `\binom{n}{k}` and its kin.
+    Binom,
+    /// `{n \choose k}`: a binomial of what stands before it in its group
+    /// and what follows.
+    Choose,
+    /// `\boxed{..}`.
+    Boxed,
+    /// `\cancel{..}`, `\bcancel{..}` and `\xcancel{..}`.
+    Cancel(CancelStroke),
+    /// `\phantom{..}` (width and height), `\hphantom` (width) and
+    /// `\vphantom` (height).
+    Phantom { width: bool, height: bool },
+    /// `\mathstrut`: the height of a parenthesis.
+    Strut,
+    /// `\smash{..}`, read as its argument.
+    Smash,
+    /// A letter in an alphabet other than its own: `\varOmega`, an
+    /// italic capital, and `\upmu`, an upright small letter.
+    Shape(MathVariant, char),
+    /// A symbol of text, set upright: `\AA`.
+    Upright(&'static str),
     /// A line or brace over or under its argument.
     Decoration(DecorationKind),
     /// A math alphabet for its argument.
@@ -1440,6 +1569,23 @@ fn command(name: &str) -> Option<Cmd> {
     if let Some(limits) = crate::operator(name) {
         return Some(Cmd::Operator(limits));
     }
+    // `\varOmega` and the other italic capitals; `\upmu` and the other
+    // upright small letters of the `upgreek` package.
+    if let Some(c) = name
+        .strip_prefix("var")
+        .filter(|rest| rest.starts_with(char::is_uppercase))
+        .and_then(symbol_of)
+    {
+        return Some(Cmd::Shape(MathVariant::Italic, c));
+    }
+    if let Some(c) = name
+        .strip_prefix("up")
+        .filter(|rest| rest.starts_with(char::is_lowercase))
+        .and_then(symbol_of)
+        .filter(|c| ('α'..='ω').contains(c) || matches!(c, 'ϵ' | 'ϑ' | 'ϖ' | 'ϱ' | 'ς' | 'ϕ'))
+    {
+        return Some(Cmd::Shape(MathVariant::Upright, c));
+    }
     Some(match name {
         "quad" => Cmd::Spaces(1),
         "qquad" => Cmd::Spaces(2),
@@ -1455,6 +1601,35 @@ fn command(name: &str) -> Option<Cmd> {
         "sqrt" => Cmd::Sqrt,
         "vec" => Cmd::Vector,
         "overset" | "stackrel" => Cmd::Set(true),
+        "xrightarrow" => Cmd::ExtArrow('→'),
+        "xleftarrow" => Cmd::ExtArrow('←'),
+        "xleftrightarrow" => Cmd::ExtArrow('↔'),
+        "xRightarrow" => Cmd::ExtArrow('⇒'),
+        "xLeftarrow" => Cmd::ExtArrow('⇐'),
+        "xLeftrightarrow" => Cmd::ExtArrow('⇔'),
+        "xmapsto" => Cmd::ExtArrow('↦'),
+        "binom" | "dbinom" | "tbinom" => Cmd::Binom,
+        "choose" => Cmd::Choose,
+        "boxed" => Cmd::Boxed,
+        "cancel" => Cmd::Cancel(CancelStroke::Up),
+        "bcancel" => Cmd::Cancel(CancelStroke::Down),
+        "xcancel" => Cmd::Cancel(CancelStroke::Cross),
+        "phantom" => Cmd::Phantom {
+            width: true,
+            height: true,
+        },
+        "hphantom" => Cmd::Phantom {
+            width: true,
+            height: false,
+        },
+        "vphantom" => Cmd::Phantom {
+            width: false,
+            height: true,
+        },
+        "mathstrut" => Cmd::Strut,
+        "smash" => Cmd::Smash,
+        "AA" => Cmd::Upright("Å"),
+        "pmb" => Cmd::Style(V::Bold),
         "underset" => Cmd::Set(false),
         "hat" | "widehat" => Cmd::Accent('\u{302}'),
         "grave" => Cmd::Accent('\u{300}'),
@@ -1503,11 +1678,20 @@ fn command(name: &str) -> Option<Cmd> {
             "equation numbers come from the `equation` counter and the `numbering` property; \
              a display cannot set its own",
         )),
-        "binom" | "dbinom" | "tbinom" | "choose" => Cmd::Unsupported(Some(
-            "the math tree has no binomial yet; write `\\begin{pmatrix} n \\\\ k \\end{pmatrix}`",
+        "mathop" | "mathrel" | "mathbin" | "mathord" | "mathopen" | "mathclose" | "mathpunct" => {
+            Cmd::Unsupported(Some(
+                "the math tree keeps the class of each symbol; write the symbol itself, or `\\operatorname{..}` for an operator",
+            ))
+        }
+        "middle" => Cmd::Unsupported(Some(
+            "a delimiter between `\\left` and `\\right` does not grow; write it alone, as `\\mid`",
         )),
-        "phantom" | "hphantom" | "vphantom" => Cmd::Unsupported(Some(
-            "the math tree has no phantoms yet; align lines with `&` and space them with `\\quad`",
+        "substack" => Cmd::Unsupported(Some("write the limits on one line, separated by commas")),
+        "color" | "textcolor" => Cmd::Unsupported(Some(
+            "colours come from stylesheets; style the formula, or a span around it, by a class",
+        )),
+        "hspace" => Cmd::Unsupported(Some(
+            "space a formula with `\\,`, `\\:`, `\\;`, `\\quad` and `\\qquad`",
         )),
         "rm" => Cmd::Unsupported(Some("write `\\mathrm{..}` around what is upright")),
         "bf" => Cmd::Unsupported(Some("write `\\mathbf{..}` around what is bold")),
@@ -1520,8 +1704,7 @@ fn command(name: &str) -> Option<Cmd> {
         "ce" | "pu" => Cmd::Unsupported(Some(
             "chemical formulas (mhchem) are not read; write subscripts with `\\mathrm`: `\\mathrm{H_2O}`",
         )),
-        "substack" | "middle" | "boxed" | "cancel" | "color" | "hspace" | "intertext"
-        | "newcommand" | "renewcommand" | "def" => Cmd::Unsupported(None),
+        "intertext" | "newcommand" | "renewcommand" | "def" => Cmd::Unsupported(None),
         "[" | "]" | "(" | ")" => Cmd::Unsupported(Some(
             "the dollars already make the equation; remove `\\[`, `\\]`, `\\(` and `\\)`",
         )),
@@ -1594,6 +1777,7 @@ pub const SYMBOLS: &[(&str, char)] = &[
     ("aleph", 'ℵ'),
     ("partial", '∂'),
     ("nabla", '∇'),
+    ("triangle", '△'),
     ("infty", '∞'),
     ("degree", '°'),
     ("prime", '′'),
@@ -1671,6 +1855,10 @@ pub const SYMBOLS: &[(&str, char)] = &[
     ("leftarrow", '←'),
     ("gets", '←'),
     ("uparrow", '↑'),
+    ("nearrow", '↗'),
+    ("nwarrow", '↖'),
+    ("searrow", '↘'),
+    ("swarrow", '↙'),
     ("downarrow", '↓'),
     ("leftrightarrow", '↔'),
     ("updownarrow", '↕'),
@@ -1907,6 +2095,20 @@ const NAMES: &[&str] = &[
     "overset",
     "underset",
     "stackrel",
+    "xrightarrow",
+    "xleftarrow",
+    "binom",
+    "dbinom",
+    "tbinom",
+    "boxed",
+    "cancel",
+    "bcancel",
+    "xcancel",
+    "phantom",
+    "hphantom",
+    "vphantom",
+    "mathstrut",
+    "smash",
     "hat",
     "widehat",
     "grave",
@@ -2051,7 +2253,51 @@ mod tests {
         }
         assert!(hint("x \\nonumber").contains("`\\label{..}`"));
         assert!(hint("x \\tag{1}").contains("`equation` counter"));
-        assert!(hint("\\binom{n}{k}").contains("pmatrix"));
+        assert!(hint("\\textcolor{red}{x}").contains("stylesheets"));
+        assert!(hint("a \\mathrel{x} b").contains("`\\operatorname{..}`"));
+    }
+
+    #[test]
+    fn binomials_boxes_cancel_strokes_and_phantoms() {
+        assert_eq!(repr("\\binom{n}{k}"), "[binom([n], [k])]");
+        assert_eq!(
+            repr("\\dbinom n2 + \\tbinom{a}{b}"),
+            "[binom([n], [num(2)]), vary(+), binom([a], [b])]"
+        );
+        assert_eq!(
+            repr("{n+1 \\choose k}"),
+            "[binom([n, vary(+), num(1)], [k])]"
+        );
+        assert_eq!(
+            repr("\\boxed{E = m c^2}"),
+            "[boxed([E, rel(=), m, attach([c], sup: [num(2)])])]"
+        );
+        assert_eq!(
+            repr("\\cancel{x} \\bcancel{y} \\xcancel{z}"),
+            "[cancel([x]), cancel([y], inverted), cancel([z], cross)]"
+        );
+        assert_eq!(
+            repr("\\phantom{a} \\hphantom{b} \\vphantom{c} \\mathstrut"),
+            "[phantom([a]), hphantom([b]), vphantom([c]), vphantom([open(()])]"
+        );
+        assert_eq!(repr("\\smash[b]{y} + \\smash{x}"), "[y, vary(+), x]");
+    }
+
+    #[test]
+    fn letters_symbols_and_inner_environments() {
+        assert_eq!(
+            repr("\\varOmega \\upmu \\AA \\triangle \\nearrow \\pmb{x}"),
+            "[italic([Ω]), upright([μ]), text(\"Å\"), sym(△), rel(↗), bold([x])]"
+        );
+        assert_eq!(
+            repr("f(x) = \\begin{rcases} a & x > 0 \\\\ b & x \\le 0 \\end{rcases}"),
+            "[f, delim('(', [x], ')'), rel(=), delim(none, [mat(none, [[a], [x, rel(>), num(0)]], \
+             [[b], [x, rel(≤), num(0)]], none, align: ll)], '}')]"
+        );
+        assert_eq!(
+            repr("x = \\begin{aligned} a &= b \\\\ c &= d \\end{aligned}"),
+            "[x, rel(=), mat(none, [[a], [rel(=), b]], [[c], [rel(=), d]], none, align: rl)]"
+        );
     }
 
     #[test]
@@ -2068,12 +2314,12 @@ mod tests {
             repr("x \\underset{n \\to 0}{\\to} y"),
             "[x, attach([rel(→)], sub: [n, rel(→), num(0)]), y]"
         );
+        // Over any other body, the annotation is a limit of the body.
+        assert_eq!(repr("\\overset{a}{x}"), "[attach([limits([x])], sup: [a])]");
         assert_eq!(
-            error("\\overset{a}{x}"),
-            (
-                "`\\overset` sets an annotation over or under a relation only".into(),
-                "\\overset".into()
-            )
+            repr("A \\xrightarrow[\\Delta]{\\text{heat}} B \\xleftarrow{} C"),
+            "[A, attach([limits([rel(→)])], sub: [Δ], sup: [text(\"heat\")]), B, \
+             attach([limits([rel(←)])]), C]"
         );
         assert_eq!(
             repr("\\imath + \\jmath + \\hbar"),

@@ -492,6 +492,17 @@ mod tests {
     }
 
     #[test]
+    fn binomials_cancel_strokes_boxes_and_phantoms() {
+        assert_eq!(
+            read("\\binom{n}{k} + \\cancel{x}"),
+            "binom(n, k) + cancel(x)"
+        );
+        assert_eq!(read("\\boxed{E = m c^2}"), "E = m c^2");
+        assert_eq!(read("a \\phantom{b} c"), "a c");
+        assert_eq!(read("A \\xrightarrow{t} B"), "A →^t B");
+    }
+
+    #[test]
     fn quantities_read_in_their_number_format() {
         let quantity = Quantity {
             value: Some(crate::Number::parse("12345.5").unwrap()),
