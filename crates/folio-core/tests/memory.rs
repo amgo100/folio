@@ -102,11 +102,14 @@ fn peak_memory_stays_within_a_multiple_of_the_limit() {
     let baseline = peak_memory();
     for script in SCRIPTS {
         let errors = evaluate_script(script);
-        // A representation stops at its own limit, below the memory limit.
+        // A script that writes a representation may stop at its own
+        // limit, below the memory limit.
+        let writes_repr = script.contains("repr(") || script.contains("#panic(a)");
         assert!(
             errors.iter().any(|error| {
                 error.contains("exceeded the memory limit")
-                    || error.contains("the representation of this value is longer than")
+                    || (writes_repr
+                        && error.contains("the representation of this value is longer than"))
             }),
             "{script}\n{errors:?}"
         );

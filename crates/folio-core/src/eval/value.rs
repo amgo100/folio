@@ -282,8 +282,10 @@ impl Value {
 
     /// Whether two strings, arrays, dictionaries or content share their
     /// storage, so that they are the same value: shared storage is never
-    /// changed in place. Values that share nothing, or of other types, are
-    /// not, even when they are equal.
+    /// changed in place. Two empty arrays or empty content always do, as
+    /// they point at the same empty storage. Other values that share
+    /// nothing, and values of other types, do not, even when they are
+    /// equal.
     pub(crate) fn same_storage(&self, other: &Self) -> bool {
         fn same<T>(a: &[T], b: &[T]) -> bool {
             a.len() == b.len() && std::ptr::eq(a.as_ptr(), b.as_ptr())

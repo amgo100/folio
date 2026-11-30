@@ -1503,6 +1503,11 @@ fn a_sum_that_copies_a_shared_operand_counts_the_copy() {
     // `sum` extends its running total in place and counts what it adds.
     let main = "#let a = (\"ab\" * 8,) * 10000\n#str(a.sum().len())\n";
     assert_eq!(limited(SMALL, &[("main.fol", main)]).text(None), "160000");
+    // Its first item may be shared, and the first sum counts its copy.
+    let main = "#let a = range(2000)\n#let b = ()\n\
+                #for i in range(3000) { b.push((a, (0,)).sum()) }\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(errors.contains("memory limit"), "{errors}");
 }
 
 #[test]
@@ -1523,12 +1528,12 @@ fn joining_strings_counts_and_writes_the_whole_string() {
 #[test]
 fn a_representation_longer_than_its_limit_is_an_error() {
     // A value that holds one part many times has a representation far
-    // longer than its memory; writing it stops at 4 MiB (#625).
+    // longer than its memory; writing it stops at 16 MiB (#625).
     let main = "#let a = (1,)\n#for i in range(60) { a = (a, a) }\n#repr(a).len()\n";
     let messages = messages(main);
     assert_eq!(
         messages,
-        ["error: the representation of this value is longer than 4 MiB"]
+        ["error: the representation of this value is longer than 16 MiB"]
     );
     // Below the limit, it is written.
     let main = "#let a = (1,)\n#for i in range(10) { a = (a, a) }\n#(repr(a).len() > 0)\n";

@@ -2123,9 +2123,15 @@ fn array_method(
             } else {
                 ast::BinOp::Mul
             };
-            for item in iter {
+            // The first item may be shared, so the first sum makes a new
+            // value and counts it; later sums extend that value in place.
+            for (i, item) in iter.enumerate() {
                 vm.tick();
-                acc = vm.accumulate(op, acc, item, span)?;
+                acc = if i == 0 {
+                    vm.apply(op, acc, item, span)?
+                } else {
+                    vm.accumulate(op, acc, item, span)?
+                };
             }
             acc
         }

@@ -2835,9 +2835,9 @@ fn steps_exceeded(span: Span, limits: Limits) -> EvalError {
 
 /// The longest representation of a value that evaluation writes (#625):
 /// far more than a document shows, and short enough to write in a few
-/// tens of milliseconds, so that a value that holds one part many times
+/// hundred milliseconds, so that a value that holds one part many times
 /// fails quickly rather than after writing a third of the memory limit.
-pub(crate) const MAX_REPR: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_REPR: usize = 16 * 1024 * 1024;
 
 fn repr_too_long(span: Span) -> EvalError {
     EvalError::new(
