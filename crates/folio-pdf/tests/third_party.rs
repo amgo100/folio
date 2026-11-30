@@ -374,6 +374,21 @@ fn colour_crates_round_the_same_on_every_cpu() {
     );
 }
 
+/// krilla-svg's copy draws text that is not embedded as the paths usvg
+/// flattens it to (#745); a copy moved to a new release must keep that, or
+/// PDF colour glyphs would be painted by krilla's fonts again.
+#[test]
+fn krilla_svg_draws_flattened_text() {
+    let group = fs::read_to_string(root().join("third_party/krilla-svg/src/group.rs")).unwrap();
+    let code = code(&group).join("\n");
+    assert!(
+        code.contains("Node::Text(t) if !process_context.svg_settings.embed_text =>")
+            && code.contains("render(t.flattened(), surface, process_context)"),
+        "third_party/krilla-svg/src/group.rs no longer draws text that is not \
+         embedded as usvg flattens it (#745)"
+    );
+}
+
 #[test]
 fn arrowheads_turn_by_libm() {
     // An arrow along (12, 5): glibc's `atan2f` gives it another angle on

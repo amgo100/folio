@@ -1,7 +1,7 @@
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 18:33:31.132678740 +0000
-@@ -0,0 +1,24 @@
++++ b/FOLIO.md	2026-11-30 18:37:09.877822167 +0000
+@@ -0,0 +1,28 @@
 +# krilla-svg 0.8.1, patched for Folio
 +
 +This is the crates.io release of `krilla-svg` 0.8.1
@@ -22,13 +22,17 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  false, as Folio always sets it) is drawn as `usvg::Text::flattened`,
 +  through the same code as the drawing's other paths.
 +
++`render_svg_glyph` (for SVG glyphs of OpenType fonts in krilla's own text)
++still sets text through krilla's fonts; Folio does not register it with
++krilla, and must not without routing its text through `flattened` too.
++
 +The whole change is `third_party/patches/krilla-svg.patch` in Folio's
 +repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 +release and the patch, and `third_party/README.md` says how to move to a new
 +release.
 diff -ruN a/src/group.rs b/src/group.rs
 --- a/src/group.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/group.rs	2026-11-30 18:33:31.133043574 +0000
++++ b/src/group.rs	2026-11-30 18:37:09.877970034 +0000
 @@ -68,6 +68,13 @@
          Node::Image(i) => {
              image::render(i, surface, process_context);

@@ -18,6 +18,10 @@ carries a comment that starts with `Folio:`.
   false, as Folio always sets it) is drawn as `usvg::Text::flattened`,
   through the same code as the drawing's other paths.
 
+`render_svg_glyph` (for SVG glyphs of OpenType fonts in krilla's own text)
+still sets text through krilla's fonts; Folio does not register it with
+krilla, and must not without routing its text through `flattened` too.
+
 The whole change is `third_party/patches/krilla-svg.patch` in Folio's
 repository; `scripts/patch-third-party.sh` rebuilds this directory from the
 release and the patch, and `third_party/README.md` says how to move to a new
