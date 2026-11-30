@@ -799,6 +799,7 @@ impl<'a> Walker<'a> {
                 self.db,
                 self.build.project(self.db),
                 element,
+                chosen.reads(),
             ),
         };
         // The element as its parts see it.
@@ -888,6 +889,7 @@ impl<'a> Walker<'a> {
                 self.db,
                 self.build.project(self.db),
                 element,
+                compiled.reads(),
             ),
         };
         let view = self.view(siblings, i, Role::Context, &cascade.needs);

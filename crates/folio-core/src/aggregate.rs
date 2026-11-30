@@ -66,9 +66,10 @@ pub fn run_aggregate(
     component.aggregate(name.as_str(), &view)
 }
 
-/// The computed fields of an element of a component in use (SPEC §3.2,
-/// D-477-1), with the values the component gives them: what templates
-/// read with `field(..)` beside the fields the element was written with.
+/// The computed fields among `reads` of an element of a component in use
+/// (SPEC §3.2, D-477-1), with the values the component gives them: what
+/// templates read with `field(..)` beside the fields the element was
+/// written with. Only those asked for are computed.
 /// Each is computed from the element's view as the variant's document has
 /// it, before Select leaves anything out, holding only the fields its
 /// declaration reads. A value of another type than the declaration's is
@@ -77,6 +78,7 @@ pub fn computed_fields(
     db: &dyn Db,
     project: Project,
     element: &Element,
+    reads: &[Name],
 ) -> Vec<(Name, eval::Value)> {
     let Some(namespace) = &element.name.namespace else {
         return Vec::new();
@@ -94,7 +96,7 @@ pub fn computed_fields(
         .declarations
         .computed_fields
         .iter()
-        .filter(|decl| decl.element == element.name.name)
+        .filter(|decl| decl.element == element.name.name && reads.contains(&decl.name))
         .filter_map(|decl| {
             let reads = |field: &str| decl.reads.iter().any(|f| f.as_str() == field);
             let view = view(component, element, &reads, &mut HashMap::new());

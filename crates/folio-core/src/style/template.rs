@@ -101,6 +101,12 @@ impl Template {
     pub fn has_body(&self) -> bool {
         self.body.is_some()
     }
+
+    /// The fields its items and conditions read: the computed fields among
+    /// them are the ones worth computing (D-477-1).
+    pub(super) fn reads(&self) -> &[Name] {
+        &self.reads
+    }
 }
 
 /// A primitive of a template, compiled.

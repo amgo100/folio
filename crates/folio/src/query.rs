@@ -666,10 +666,12 @@ impl Walk<'_> {
             {
                 // A component's computed fields are computed from the
                 // document as written, as templates read them (D-477-1).
+                let names = self.computed_names(element);
                 let computed = folio_core::aggregate::computed_fields(
                     self.world.db(),
                     self.world.project(),
                     element,
+                    &names,
                 );
                 self.out.push(self.matched(shown, &computed));
             }
@@ -727,6 +729,29 @@ impl Walk<'_> {
             prev,
             children: siblings[i].children().iter().map(|c| c.subject()).collect(),
         }
+    }
+
+    /// The names of the fields the component of `element` computes for it.
+    fn computed_names(&self, element: &Element) -> Vec<Name> {
+        let Some(namespace) = &element.name.namespace else {
+            return Vec::new();
+        };
+        folio_core::db::component_host(self.world.db(), self.world.project())
+            .as_ref()
+            .and_then(|host| {
+                host.components()
+                    .find(|c| c.manifest.namespace() == *namespace)
+            })
+            .map(|component| {
+                component
+                    .declarations
+                    .computed_fields
+                    .iter()
+                    .filter(|d| d.element == element.name.name)
+                    .map(|d| d.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn matched(&self, element: &Element, computed: &[(Name, eval::Value)]) -> Match {

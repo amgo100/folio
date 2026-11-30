@@ -182,6 +182,9 @@ question's own text, so a row holds the number, the answer and the marks.
 
 ## Known limits at present
 
+- In the mark-scheme table (`template: markscheme-table`), a question
+  that gives no `marks:` of its own shows no marks in its row: its parts'
+  rows show them, so the column adds up to the paper's total.
 - The mark-scheme table has three columns: number, answer and marks. It
   cannot yet split the answer into separate columns for the answer, the
   marks awarded and guidance.
