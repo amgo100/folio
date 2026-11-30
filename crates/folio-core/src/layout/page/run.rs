@@ -698,7 +698,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             notes: placed,
         }
     };
-    let fragment = assemble(&run, &notes, &found, first);
+    let (fragment, used) = assemble(&run, &notes, &found, first);
     let relaxed = if found.forced {
         EcoVec::new()
     } else {
@@ -766,6 +766,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let out = PageOut {
         hash: content_hash(&fragment),
         fragment,
+        used,
         next,
         lines,
         rebroken,

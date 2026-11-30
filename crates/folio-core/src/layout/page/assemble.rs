@@ -117,8 +117,15 @@ impl Assembler {
 }
 
 /// Assembles the body of the page `found` breaks `run` at, with its notes,
-/// `notes` placed as it says: the page's master places it (`dress`).
-pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first: bool) -> Fragment {
+/// `notes` placed as it says: the page's master places it (`dress`). With
+/// it, how tall its content is: to the foot of the last block it holds, or
+/// the whole region where it sets notes at its foot.
+pub(super) fn assemble(
+    run: &Run<'_>,
+    notes: &NoteSet<'_>,
+    found: &Break,
+    first: bool,
+) -> (Fragment, Abs) {
     let page = run.page;
     let widen = page.width - page.body;
     let new_asm = || Assembler {
@@ -167,6 +174,7 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
     }
 
     let mut asm = new_asm();
+    let mut used = Abs::zero();
     if found.end > 0 {
         let mut attach = |k: usize, asm: &mut Assembler| {
             for (anchor, items) in &mut sets {
@@ -190,10 +198,13 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
         while !asm.open.is_empty() {
             asm.close(y, true);
         }
+        used = y;
     }
     // The separator, and the notes carried over, which no line on the page
     // anchors.
     if last.is_some() {
+        // Notes are set at the region's foot.
+        used = height;
         let (pos, rule) = footnote::separator(top, page.width);
         asm.items.push((pos, rule));
     }
@@ -209,7 +220,7 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
         content.first_baseline = first;
         content.last_baseline = last;
     }
-    content
+    (content, used)
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of

@@ -418,6 +418,9 @@ type PageLine = (usize, usize, Option<EcoVec<(usize, usize)>>);
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct PageOut {
     fragment: Fragment,
+    /// How tall the content is, from the top of the body: to the foot of
+    /// its last block, or the whole body where notes are set at its foot.
+    used: Abs,
     /// The content hash of the fragment ([`content_hash`]).
     hash: u64,
     /// Where the next page starts: its leaf counted from the page's first,
