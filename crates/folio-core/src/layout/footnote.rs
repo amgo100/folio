@@ -494,15 +494,21 @@ fn between(end: &Boundary, start: &Boundary) -> Abs {
 }
 
 /// The separator rule above the notes whose top is at `top`, for a body
-/// `width` wide: a third of it, from its start.
-pub(super) fn separator(top: Abs, width: Abs) -> (Point, FragmentItem) {
+/// `width` wide: a third of it, from its start, which is its right edge
+/// when the notes' language runs right to left (`rtl`).
+pub(super) fn separator(top: Abs, width: Abs, rtl: bool) -> (Point, FragmentItem) {
     let y = top + SKIP - RULE_ABOVE;
     let mut path = Path::new();
     path.move_to(Point::new(Abs::zero(), Abs::zero()));
     path.line_to(Point::new(width / 3.0, Abs::zero()));
     let stroke = Stroke::solid(Paint::Solid(Color::BLACK), RULE);
+    let x = if rtl {
+        width - width / 3.0
+    } else {
+        Abs::zero()
+    };
     (
-        Point::new(Abs::zero(), y),
+        Point::new(x, y),
         FragmentItem::Shape {
             shape: Shape::stroked(path, stroke),
             source: SourceRef::DETACHED,

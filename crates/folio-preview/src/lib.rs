@@ -24,6 +24,10 @@
 //! the project has been quiet for a second ([`Options::idle`]), through
 //! [`Options::on_outputs`], never on every keystroke, and never while
 //! `folio.toml` or `folio.lock` has errors, as `folio build` refuses them.
+//! A hook whose write failed asks for the outputs again
+//! ([`Outputs::retry`]), and is handed them again after a quiet period
+//! that doubles with each attempt, up to 32 idle periods, until it stops
+//! asking or an edit makes a new revision.
 //!
 //! # Security
 //!
@@ -203,6 +207,7 @@ use std::fmt::{self, Debug, Display, Formatter};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -379,6 +384,21 @@ pub struct Outputs {
     pub unshown: Vec<Diagnostic>,
     /// The files their diagnostics point into.
     pub files: Arc<dyn Files + Send + Sync>,
+    /// Whether the hook asked for the outputs again ([`Outputs::retry`]).
+    pub(crate) retry: AtomicBool,
+}
+
+impl Outputs {
+    /// Asks for the outputs of this revision to be handed to the hook
+    /// again once the project has been quiet for [`Options::idle`] more,
+    /// as for a write that failed: a full disk, or a file another program
+    /// holds open. An edit before then makes a new revision, whose outputs
+    /// are handed over instead. The hook may ask each time it is handed
+    /// them, for as long as writing fails; the wait doubles with each
+    /// attempt, up to 32 idle periods.
+    pub fn retry(&self) {
+        self.retry.store(true, Ordering::Relaxed);
+    }
 }
 
 impl Debug for Outputs {

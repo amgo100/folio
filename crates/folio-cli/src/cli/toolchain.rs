@@ -136,6 +136,14 @@ fn install(args: &InstallArgs) -> ExitCode {
                 ],
             )
         }
+        // Releases are paused (D-75-6): there is nothing to install.
+        Err(e @ InstallError::NoKeys) if !toolchain::can_install() => fail(
+            e.to_string(),
+            &[
+                "releases are paused: no version of Folio has been released",
+                "`--compiler current` builds a project with this version",
+            ],
+        ),
         Err(e) => fail(e.to_string(), &[]),
     }
 }
@@ -482,10 +490,14 @@ fn cannot_run(binary: &Path, version: &Version, why: &std::io::Error, color: boo
         "cannot run Folio {version} at `{}`: {why}",
         binary.display()
     ))
-    .with_hint(format!(
-        "`folio toolchain install {version}` installs it, after removing `{}`",
-        binary.parent().unwrap_or(binary).display()
-    ));
+    .with_hint(match toolchain::can_install() {
+        true => format!(
+            "`folio toolchain install {version}` installs it, after removing `{}`",
+            binary.parent().unwrap_or(binary).display()
+        ),
+        // Releases are paused (D-75-6): nothing can be installed.
+        false => "`--compiler current` builds with this version instead".into(),
+    });
     print(&TextFiles::new(), &[error], color);
     ExitCode::from(FAILURE)
 }
@@ -513,18 +525,21 @@ pub(crate) fn check_version(
         dispatched.as_ref(),
         toolchains.as_ref(),
         &floor,
+        toolchain::can_install(),
     )
 }
 
 /// [`check`], given what it reads from the environment: the version that
 /// handed the build to this one, the toolchain cache and the oldest version
-/// that still receives security fixes.
+/// that still receives security fixes, and whether a release can be
+/// installed (D-75-6: not while releases are paused).
 fn check_pin(
     pinned: &Spanned<Version, DiagSpan>,
     current: bool,
     dispatched: Option<&OsString>,
     toolchains: Option<&Toolchains>,
     floor: &Version,
+    installable: bool,
 ) -> Option<Diagnostic> {
     let version = folio::VERSION;
     if pinned.v.to_string() == version {
@@ -556,14 +571,28 @@ fn check_pin(
                 toolchains.binary(&pinned.v).display(),
                 pinned.v
             ))
-            .with_hint(format!(
-                "remove that directory and run `folio toolchain install {}`, or unset \
-                 {DISPATCHED} if it was not set by Folio",
-                pinned.v
-            )),
+            .with_hint(match installable {
+                true => format!(
+                    "remove that directory and run `folio toolchain install {}`, or unset \
+                     {DISPATCHED} if it was not set by Folio",
+                    pinned.v
+                ),
+                // Releases are paused (D-75-6): nothing can be installed.
+                false => format!(
+                    "remove that directory and build with `--compiler current`, or unset \
+                     {DISPATCHED} if it was not set by Folio"
+                ),
+            }),
         (_, None) => error
             .with_hint("there is no toolchain cache to find it in")
             .with_hint("set FOLIO_CACHE_DIR to the directory that holds `toolchains`"),
+        (None, Some(_)) if !installable => error
+            .with_hint("`--compiler current` builds with this version instead")
+            .with_hint(format!(
+                "Folio {} is not installed, and none can be: releases are paused and no \
+                 version of Folio has been released",
+                pinned.v
+            )),
         (None, Some(_)) => error
             .with_hint(format!(
                 "Folio {} is not installed: `folio toolchain install {}` installs it",
@@ -631,6 +660,16 @@ mod tests {
         compiler = \"0.0.0\"\n";
 
     fn checked(pin: &str, current: bool, dispatched: bool, floor: &str) -> Option<Diagnostic> {
+        checked_with(pin, current, dispatched, floor, true)
+    }
+
+    fn checked_with(
+        pin: &str,
+        current: bool,
+        dispatched: bool,
+        floor: &str,
+        installable: bool,
+    ) -> Option<Diagnostic> {
         let world = World::new(&MANIFEST.replace("0.0.0", pin)).unwrap();
         let toolchains = Toolchains::new("/cache/toolchains");
         let by = OsString::from("9.9.9");
@@ -640,6 +679,7 @@ mod tests {
             dispatched.then_some(&by),
             Some(&toolchains),
             &Version::parse(floor).unwrap(),
+            installable,
         )
     }
 
@@ -655,6 +695,26 @@ mod tests {
                 .iter()
                 .any(|h| h.contains("`folio toolchain install 99.0.0`")),
             "{missing:?}"
+        );
+
+        // While releases are paused, nothing can be installed (D-75-6): the
+        // hint leads with `--compiler current` and suggests no install.
+        let paused = checked_with("99.0.0", false, false, "0.0.0", false).unwrap();
+        assert!(paused.is_error());
+        assert!(
+            paused.hints[0].contains("`--compiler current`"),
+            "{paused:?}"
+        );
+        assert!(
+            paused.hints[1].contains("releases are paused"),
+            "{paused:?}"
+        );
+        assert!(
+            paused
+                .hints
+                .iter()
+                .all(|h| !h.contains("toolchain install")),
+            "{paused:?}"
         );
 
         let current = checked("99.0.0", true, false, "0.0.0").unwrap();

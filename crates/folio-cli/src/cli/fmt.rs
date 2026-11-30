@@ -1,9 +1,13 @@
 //! `folio fmt` (SPEC §12.1): formats the `.fol` and `.fsty` files of a
 //! project canonically ([`folio_syntax::fmt`]).
 //!
-//! It reads the project's files as `folio build` does, so it formats the
-//! sources that a build reads, and rewrites each one that formatting
-//! changes, through a temporary file that takes the file's permissions and
+//! It reads the project's files as `folio build` does and checks every
+//! build, in every version, to find the sources they read: it formats
+//! those, as `folio check` reports on them, and leaves alone a `.fol` or
+//! `.fsty` file that no build reads, such as a draft (D-601-2). A build
+//! with errors may not have read every file it names; when such a build
+//! leaves a source unread, a warning says so. It rewrites each source
+//! that formatting changes, through a temporary file that takes the file's permissions and
 //! keeps its byte order mark; a read-only file is an error. Like `folio
 //! build`, it runs the compiler version that `folio.toml` pins (SPEC §2.4).
 //! A file with syntax errors is left as it is and its errors are reported;
@@ -22,7 +26,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use folio::loader::{LoadError, Loader};
-use folio::{Diagnostic, Fix, World};
+use folio::{Diagnostic, FileKind, Fix, World};
 use folio_syntax::fmt::{self, FormatError};
 use folio_syntax::{DiagSpan, FileId, SyntaxNode};
 
@@ -34,6 +38,10 @@ use super::{FAILURE, toolchain};
 /// The code of the error that `--check` reports for a file that is not
 /// formatted.
 const UNFORMATTED: &str = "unformatted";
+
+/// The code of the error that a long-lived world reports for a query that
+/// panicked.
+const INTERNAL_ERROR: &str = "internal-error";
 
 /// Runs `folio fmt`.
 pub(crate) fn fmt(args: &FmtArgs) -> ExitCode {
@@ -61,7 +69,9 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         Ok(loader) => loader,
         Err(e) => return fail(e.to_string()),
     };
-    let mut world = match loader.world(World::builder()) {
+    // A world that turns a panic of the checks below into an error, so
+    // that formatting, which needs no build, still runs.
+    let mut world = match loader.world(World::builder().long_lived(true)) {
         Ok(world) => world,
         Err(LoadError::Project(errors)) => {
             report.diagnostics(&errors.files, &errors.diagnostics);
@@ -83,12 +93,74 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     if let Err(e) = loader.load(&mut world, &mut diagnostics) {
         return fail(e.to_string());
     }
+    // The sources the builds read, under every path they name them by: a
+    // file no build reads is left alone, as `folio check` leaves it
+    // (D-601-2). A build with errors may not have read every file it
+    // names, as an error inside code skips the rest of it: that is said
+    // below, once, when it leaves a source unformatted.
+    let mut read: HashSet<String> = HashSet::new();
+    let mut incomplete = false;
+    for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
+        // A check that panicked answers with every source to watch, not
+        // with the files it read.
+        let Some(checked) = output.result.ok().filter(|checked| {
+            !checked
+                .diagnostics
+                .iter()
+                .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR))
+        }) else {
+            incomplete = true;
+            continue;
+        };
+        incomplete |= checked.has_errors();
+        read.extend(
+            checked
+                .files
+                .iter()
+                .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
+                .map(|f| f.path.as_str().to_owned()),
+        );
+    }
+    // The overrides sheet, which the cascade reads without listing it
+    // among a build's files, and which `folio promote` writes to.
+    if let Some(sheet) = &world.manifest().formatting.overrides_sheet {
+        read.insert(sheet.v.as_str().to_owned());
+    }
+    // Each file once, however many links in the project lead to it.
+    let unread: HashSet<_> = world
+        .source_paths()
+        .filter(|p| !read.contains(p.as_str()))
+        .map(|p| {
+            root.join(p.as_str())
+                .canonicalize()
+                .unwrap_or_else(|_| root.join(p.as_str()))
+        })
+        .collect();
+    if incomplete && !unread.is_empty() {
+        diagnostics.push(
+            Diagnostic::warning(
+                DiagSpan::detached(),
+                format!(
+                    "a build has errors, so it may not have read every file it names: {} \
+                     file(s) that no build read are left as they are",
+                    unread.len()
+                ),
+            )
+            .with_hint(
+                "once `folio check` reports no errors, `folio fmt` formats every file the builds \
+                 read; a draft that nothing includes stays as it is",
+            ),
+        );
+    }
+    let read_by_builds = |path: &str| read.contains(path);
     // A source the loader could not take is not formatted. A build that
-    // names it reports why; this command runs none, so it says so itself.
-    // An output is no source of the project: nothing to say of it.
+    // names it reports why; this command reports no build's diagnostics,
+    // so it says so itself. An output is no source of the project: nothing
+    // to say of it.
     for (path, why) in world
         .unreadable_sources()
         .filter(|(_, why)| !matches!(why, folio::Unreadable::Output(_)))
+        .filter(|(path, _)| read_by_builds(path.as_str()))
     {
         let mut warning = Diagnostic::warning(
             DiagSpan::detached(),
@@ -108,6 +180,7 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     let mut paths: Vec<String> = world
         .source_paths()
         .map(|p| p.as_str().to_owned())
+        .filter(|p| read_by_builds(p))
         .collect();
     paths.sort();
     let mut formatted = Vec::new();

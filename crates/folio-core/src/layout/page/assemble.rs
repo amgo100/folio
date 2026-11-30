@@ -147,6 +147,9 @@ pub(super) fn assemble(
     // and draw nothing (SPEC §6.3): the notes drawn are set one after
     // another below the separator, and the space kept is below them.
     let mut last: Option<usize> = None;
+    // Whether the language of the first note drawn runs right to left,
+    // which sets the separator at the right (#287).
+    let mut rtl: Option<bool> = None;
     // Each note's items, with the leaf whose line anchors it.
     let mut sets: Vec<(Option<usize>, Items)> = Vec::new();
     for (i, (note, &m)) in notes.runs.iter().zip(&placed.leaves).enumerate() {
@@ -157,6 +160,11 @@ pub(super) fn assemble(
             y += notes.gap(prev, placed.leaves[prev], i);
         }
         last = Some(i);
+        rtl = rtl.or_else(|| {
+            let (info, _) = note.run.leaves[..m].iter().find_map(|p| p.line.as_ref())?;
+            let lang = info.shaped.paragraph.segments.first()?.lang.as_ref()?;
+            Some(lang.dir() == folio_text::Dir::Rtl)
+        });
         let mut asm = new_asm();
         y = lay(
             &note.run,
@@ -205,7 +213,7 @@ pub(super) fn assemble(
     if last.is_some() {
         // Notes are set at the region's foot.
         used = height;
-        let (pos, rule) = footnote::separator(top, page.width);
+        let (pos, rule) = footnote::separator(top, page.width, rtl == Some(true));
         asm.items.push((pos, rule));
     }
     for (_, items) in sets {
