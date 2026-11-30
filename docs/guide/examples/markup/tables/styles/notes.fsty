@@ -1,0 +1,5 @@
+page { page-size: A4; margin-top: 20mm; margin-bottom: 20mm; margin-inner: 20mm; margin-outer: 20mm; }
+doc { font: "Source Serif 4", "STIX Two Math"; font-size: 11pt; }
+heading { font: "Source Sans 3", "STIX Two Math"; numbering: "1."; }
+figure { numbering: "1"; }
+math { numbering: "(1)"; }

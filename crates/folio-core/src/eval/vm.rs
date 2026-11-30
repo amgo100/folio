@@ -784,6 +784,16 @@ impl<'a> Vm<'a> {
                 }
                 // A loop or condition directly in a grid's body: its bodies
                 // are the grid's body too (D-596-1).
+                // Content for some variants there is chosen here, as a
+                // condition on `variant` is, so that its rows and cells are
+                // the grid's in the variants it names (D-596-2).
+                ast::Expr::FuncCall(call)
+                    if rows
+                        && is_variant_call(call)
+                        && self.scopes.get(&callee_name(call)).is_none() =>
+                {
+                    self.nest(|vm| vm.variant_rows(call))
+                }
                 ast::Expr::ForLoop(_) | ast::Expr::WhileLoop(_) | ast::Expr::Conditional(_)
                     if rows =>
                 {
@@ -2421,6 +2431,87 @@ impl<'a> Vm<'a> {
         }
     }
 
+    /// `#in-variant(name)[..]` or `#except-variant(name)[..]` standing
+    /// directly in a grid's body (SPEC §7.4, D-596-2): its body, as the
+    /// grid's body, in the variants it is shown in, and nothing in the
+    /// others. It reads `variant`, as `#if variant == name` does, so the
+    /// file is evaluated per variant. The name must be a declared variant,
+    /// and the call takes only the name and the body, since there is no
+    /// element left to give fields to.
+    fn variant_rows(&mut self, call: ast::FuncCall<'_>) -> EvalResult<Content> {
+        let span = call.span();
+        self.step(span)?;
+        let ast::Expr::Ident(callee) = call.callee() else {
+            unreachable!("checked by `is_variant_call`");
+        };
+        let element = callee.get().as_str();
+        let usage = || {
+            EvalError::new(
+                span,
+                eco_format!(
+                    "in a grid's body, `#{element}` takes only a variant and its rows or cells"
+                ),
+            )
+            .with_hint(eco_format!("write `#{element}(\"markscheme\")[| a | b |]`"))
+        };
+        let mut name = None;
+        let mut body = None;
+        for arg in call.args().items() {
+            match arg {
+                ast::Arg::Pos(ast::Expr::ContentBlock(block)) if body.is_none() => {
+                    body = Some(block);
+                }
+                ast::Arg::Pos(expr) if name.is_none() => name = Some(expr),
+                ast::Arg::Named(named)
+                    if name.is_none()
+                        && named.scope().is_none()
+                        && named.name().get().as_str() == "variant" =>
+                {
+                    name = Some(named.expr());
+                }
+                _ => return Err(usage().into()),
+            }
+        }
+        let (Some(name_expr), Some(body)) = (name, body) else {
+            return Err(usage().into());
+        };
+        let name = match self.expr(name_expr)? {
+            Value::Str(name) => name,
+            other => bail!(
+                name_expr.span(),
+                "expected a string, found {}",
+                a_type(other.type_name())
+            ),
+        };
+        let manifest = self.project.manifest(self.db);
+        if manifest.variant(&name).is_none() {
+            let declared: Vec<String> = manifest
+                .variants
+                .iter()
+                .map(|v| format!("`{}`", v.name.v))
+                .collect();
+            return Err(EvalError::new(
+                name_expr.span(),
+                eco_format!("no variant `{name}` is declared"),
+            )
+            .with_hint(if declared.is_empty() {
+                eco_format!("declare it as `[variants.{name}]` in folio.toml")
+            } else {
+                eco_format!("the declared variants are {}", declared.join(", "))
+            })
+            .into());
+        }
+        let current = self.variant()?;
+        let is_current = matches!(&current, Value::Str(v) if *v == name);
+        if is_current != (element == "in-variant") {
+            return Ok(Content::new());
+        }
+        match self.branch_body(ast::Expr::ContentBlock(body), true)? {
+            Value::Content(content) => Ok(content),
+            _ => Ok(Content::new()),
+        }
+    }
+
     /// Handles a `break`, `continue` or `return` at the end of a loop body:
     /// whether to leave the loop.
     fn leave_loop(&mut self) -> bool {
@@ -2961,6 +3052,21 @@ fn field(target: Value, name: &str, span: Span) -> EvalResult<Value> {
             _ => bail!(span, "a date has no field `{name}`"),
         },
         v => bail!(span, "{} has no fields", a_type(v.type_name())),
+    }
+}
+
+/// Whether a call names `#in-variant` or `#except-variant`, which a grid's
+/// body resolves itself ([`Vm::variant_rows`]).
+fn is_variant_call(call: ast::FuncCall<'_>) -> bool {
+    matches!(call.callee(), ast::Expr::Ident(ident)
+        if matches!(ident.get().as_str(), "in-variant" | "except-variant"))
+}
+
+/// The name a call's callee is, for [`is_variant_call`].
+fn callee_name(call: ast::FuncCall<'_>) -> EcoString {
+    match call.callee() {
+        ast::Expr::Ident(ident) => ident.get().clone(),
+        _ => EcoString::new(),
     }
 }
 

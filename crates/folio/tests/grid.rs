@@ -1123,3 +1123,75 @@ fn rows_in_loops_are_checked() {
     // A grid in a loop's body is a grid of its own.
     assert!(errors("#grid[\n  #for i in (1,) [\n    #grid[\n      | a |\n      |---|\n      | b |\n    ]\n  ]\n]\n").is_empty());
 }
+
+/// A world with the variants `exam` and `markscheme`, built for one.
+fn variant_hashes(text: &str, variant: &str) -> (Vec<u64>, Vec<String>) {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", PAGE).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let name = folio::Name::new(variant).unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let pages = folio::pages(&world, Target::Pdf, Some(&name))
+        .unwrap()
+        .unwrap();
+    (pages.hashes.to_vec(), messages)
+}
+
+/// `#in-variant` and `#except-variant` directly in a grid's body give
+/// their rows and cells to the grid in the variants they name, and nothing
+/// in the others (SPEC §7.4, D-596-2).
+#[test]
+fn rows_and_cells_for_some_variants_are_the_grids() {
+    let source = "#grid(column-tracks: 2)[\n\
+                  \x20 | a | b |\n\
+                  \x20 #in-variant(\"markscheme\")[\n    | c | d |\n  ]\n\
+                  \x20 #except-variant(variant: \"markscheme\")[#cell[e] #cell[f]]\n\
+                  \x20 | g | h |\n]\n";
+    let (exam, messages) = variant_hashes(source, "exam");
+    assert!(messages.is_empty(), "{messages:?}");
+    let (written, _) = variant_hashes(
+        "#grid(column-tracks: 2)[\n  | a | b |\n  #cell[e] #cell[f]\n  | g | h |\n]\n",
+        "exam",
+    );
+    assert_eq!(exam, written);
+    let (scheme, messages) = variant_hashes(source, "markscheme");
+    assert!(messages.is_empty(), "{messages:?}");
+    let (written, _) = variant_hashes(
+        "#grid(column-tracks: 2)[\n  | a | b |\n\n  | c | d |\n\n  | g | h |\n]\n",
+        "markscheme",
+    );
+    assert_eq!(scheme, written);
+
+    // A name no variant has, and fields the call cannot give.
+    let (_, messages) = variant_hashes("#grid[\n  #in-variant(\"slides\")[| a |]\n]\n", "exam");
+    assert_eq!(messages, ["no variant `slides` is declared"]);
+    let (_, messages) = variant_hashes(
+        "#grid[\n  #in-variant(\"exam\", class: \"x\")[| a |]\n]\n",
+        "exam",
+    );
+    assert_eq!(
+        messages,
+        ["in a grid's body, `#in-variant` takes only a variant and its rows or cells"]
+    );
+    // Elsewhere, and in a cell, `#in-variant` is the element it was.
+    let (_, messages) = variant_hashes(
+        "#in-variant(\"slides\")[a]\n\n#grid[\n  | #in-variant(\"slides\")[b] |\n]\n",
+        "exam",
+    );
+    assert_eq!(
+        messages,
+        [
+            "no variant `slides` is declared, so this `in-variant` is never shown",
+            "no variant `slides` is declared, so this `in-variant` is never shown"
+        ]
+    );
+}
