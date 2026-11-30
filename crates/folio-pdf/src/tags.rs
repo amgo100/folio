@@ -12,14 +12,18 @@
 //! or the calls of a closure make from one source. A group that matches
 //! no child, such as a page's body region, belongs to the node around it.
 //!
-//! The tree written follows the input with four kinds of elements added: a
+//! The tree written follows the input with five kinds of elements added: a
 //! `P` around text that a node holds directly where PDF expects no text
 //! (in a `Sect` or `Div`), the `LBody` of a list item, around all it
 //! holds but its label, the `Lbl` of a list item whose markers layout sets
 //! beside a display that starts it (SPEC §4.5, D-326-1), and a `Link`
 //! around the text of each link, with its annotations (one for each page it
-//! is on) first, as PDF/UA-1 asks (§7.18.5). Such markers are drawn in a
-//! box without a source inside the display's: the tagger takes that box for
+//! is on) first, as PDF/UA-1 asks (§7.18.5), and a `Reference` around the
+//! marker of each footnote's anchor, in the text around it, with the
+//! footnote's `Note` right after it (SPEC §7.8).
+//!
+//! The markers of a list item set beside a display are drawn in a box
+//! without a source inside the display's: the tagger takes that box for
 //! the item's `Lbl`, before its `LBody`, so that the number is not part of
 //! the `Formula` (#407), or, outside a list item, for a `P` before the
 //! display. A heading is `H1` to `H6` by the sections around
@@ -61,6 +65,19 @@ pub(crate) struct Tagger<'a> {
     /// The nodes of the input that are footnotes' notes ([`Tag::foot`]),
     /// by source, with their instances.
     feet: HashMap<SourceRef, Vec<u64>>,
+    /// The node written for each footnote's note entered, by its location,
+    /// with the page it was entered on: a box of the note on a later page
+    /// continues it.
+    notes: HashMap<Location, usize>,
+    /// The page each note in [`Self::notes`] was entered on, by its node.
+    note_pages: HashMap<usize, usize>,
+    /// The `Reference` written last, with the footnote whose anchor's
+    /// marker it holds: the next piece of the same marker goes in it while
+    /// nothing has been added after it.
+    reference: Option<(Location, usize)>,
+    /// The `Reference` of each footnote's anchor, by the footnote's
+    /// location: its `Note` goes right after it.
+    anchors: HashMap<Location, usize>,
 }
 
 /// What the tagger gives: the tag tree, the headings for the outline, and
@@ -133,6 +150,8 @@ enum Kind<'a> {
     ListLabel,
     /// A link: its annotations and the content they cover.
     Link,
+    /// The marker of a footnote's anchor.
+    Reference,
 }
 
 enum Kid {
@@ -156,6 +175,10 @@ impl<'a> Tagger<'a> {
             undescribed: Vec::new(),
             links: Vec::new(),
             feet: HashMap::new(),
+            notes: HashMap::new(),
+            note_pages: HashMap::new(),
+            reference: None,
+            anchors: HashMap::new(),
         };
         fn feet(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
             if tag.foot {
@@ -200,6 +223,17 @@ impl<'a> Tagger<'a> {
         self.leading = true;
     }
 
+    /// Starts drawing a box of the footnote's note `node`, after the rest
+    /// of the page. What is left of a note from a page before starts as at
+    /// the top of a page, so its first box continues the note's last and
+    /// the paragraph it broke in goes on (SPEC §7.8).
+    pub(crate) fn start_note(&mut self, node: usize) {
+        self.leading = self
+            .note_pages
+            .get(&node)
+            .is_some_and(|&page| page < self.page);
+    }
+
     /// Notes that the walk has passed content or the end of a box, so the
     /// boxes that follow on the page start there.
     pub(crate) fn advance(&mut self) {
@@ -217,6 +251,18 @@ impl<'a> Tagger<'a> {
             && tag.role == Role::Formula
         {
             return self.lead(node);
+        }
+        // What is left of a note on a later page is drawn in the body, not
+        // in its anchor's paragraph: it continues the note entered before,
+        // its first box at the top of the note (SPEC §7.8).
+        if let Some(&note) = self.notes.get(&location)
+            && self
+                .note_pages
+                .get(&note)
+                .is_some_and(|&page| page < self.page)
+            && note != node
+        {
+            return note;
         }
         let out = &self.nodes[node];
         let children = out.children;
@@ -373,7 +419,23 @@ impl<'a> Tagger<'a> {
         let children = out.children;
         let tag = &children[index];
         let sections = out.sections + u16::from(tag.role == Role::Section);
-        let parent = self.container(node, tag.role);
+        // A note goes right after its anchor's `Reference`, in the node
+        // that holds it, such as the `P` of text a `Div` holds directly, so
+        // that it is read where it is anchored, before the rest of the
+        // anchor's line.
+        let location = Location {
+            source: tag.source,
+            instance: tag.instance,
+        };
+        let reference = tag
+            .foot
+            .then(|| self.anchors.get(&location))
+            .flatten()
+            .and_then(|&r| Some((self.nodes[r].parent?, r)));
+        let parent = match reference {
+            Some((holder, _)) => holder,
+            None => self.container(node, tag.role),
+        };
         let child = self.push(Kind::Input(tag), &tag.children, sections, Some(parent));
         // A note found behind the cursor goes before the nodes entered
         // after it in document order, so the tree keeps the source's order.
@@ -382,18 +444,29 @@ impl<'a> Tagger<'a> {
             .flatten()
             .copied()
             .collect();
+        let reference = reference.map(|(_, r)| r);
         let kids = &mut self.nodes[parent].kids;
-        let at = kids
-            .iter()
-            .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
-            .filter(|_| !moves)
-            .unwrap_or(kids.len());
+        let after = reference.and_then(|r| {
+            kids.iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if *n == r))
+                .map(|i| i + 1)
+        });
+        let at = after.unwrap_or_else(|| {
+            kids.iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
+                .filter(|_| !moves)
+                .unwrap_or(kids.len())
+        });
         kids.insert(at, Kid::Node(child));
         let out = &mut self.nodes[node];
         if moves {
             out.cursor = Some(index);
         }
         out.entered[index] = Some(child);
+        if tag.foot {
+            self.notes.insert(location, child);
+            self.note_pages.insert(child, self.page);
+        }
         if tag.role == Role::Heading {
             self.nodes[child].top = Some((self.page, pt(y)));
         }
@@ -414,12 +487,67 @@ impl<'a> Tagger<'a> {
             .is_some_and(|instances| instances.contains(&location.instance))
     }
 
+    /// Whether a glyph of `source` from the element instance `instance`,
+    /// drawn in a box of `node`, is the marker of that footnote's anchor:
+    /// a glyph of a footnote's own source and instance, which the text
+    /// stage names on every glyph of a marker, outside its note.
+    pub(crate) fn anchor(&self, node: usize, source: SourceRef, instance: Location) -> bool {
+        if instance.source != source || !self.is_foot_box(instance) {
+            return false;
+        }
+        // The marker before a note's text is the note's own.
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if self.is_foot(n) {
+                return false;
+            }
+            at = self.nodes[n].parent;
+        }
+        true
+    }
+
+    /// Whether the `Reference` `r` of the footnote `anchor` is the last
+    /// thing `holder` holds but the footnote's `Note`, so that the next
+    /// piece of the anchor's marker goes on in it.
+    fn continues(&self, holder: usize, r: usize, anchor: Location) -> bool {
+        let note = self.notes.get(&anchor).copied();
+        let kids = &self.nodes[holder].kids;
+        let is = |kid: Option<&Kid>, node: Option<usize>| matches!((kid, node), (Some(Kid::Node(n)), Some(m)) if *n == m);
+        let len = kids.len();
+        is(kids.last(), Some(r))
+            || (len >= 2 && is(kids.last(), note) && is(kids.get(len - 2), Some(r)))
+    }
+
     /// Adds marked content to `node`: to the `Link` of run `link` in it,
-    /// if it is a link's text.
-    pub(crate) fn content(&mut self, node: usize, id: Identifier, link: Option<usize>) {
+    /// if it is a link's text, or to the `Reference` of the footnote
+    /// `anchor`, if it is the marker of its anchor.
+    pub(crate) fn content(
+        &mut self,
+        node: usize,
+        id: Identifier,
+        link: Option<usize>,
+        anchor: Option<Location>,
+    ) {
         let target = self.text_target(node);
         self.note_heading(target);
         self.note_figure(target);
+        if link.is_none()
+            && let Some(anchor) = anchor
+        {
+            let reference = match self.reference {
+                Some((at, r)) if at == anchor && self.continues(target, r, at) => r,
+                _ => {
+                    let sections = self.nodes[target].sections;
+                    let r = self.push(Kind::Reference, &[], sections, Some(target));
+                    self.nodes[target].kids.push(Kid::Node(r));
+                    self.reference = Some((anchor, r));
+                    self.anchors.insert(anchor, r);
+                    r
+                }
+            };
+            self.nodes[reference].kids.push(Kid::Content(id));
+            return;
+        }
         let Some(link) = link else {
             self.nodes[target].kids.push(Kid::Content(id));
             return;
@@ -535,7 +663,7 @@ impl<'a> Tagger<'a> {
                     | Role::TableHeader(_)
                     | Role::TableCell(_)
             ),
-            Kind::Top | Kind::ListBody | Kind::Link => false,
+            Kind::Top | Kind::ListBody | Kind::Link | Kind::Reference => false,
         };
         if holds_text {
             return node;
@@ -660,7 +788,7 @@ enum Place {
 fn place(kind: &Kind<'_>) -> Place {
     match kind {
         Kind::ListBody | Kind::ListLabel => Place::ItemPart,
-        Kind::Top | Kind::Text | Kind::Link => Place::Other,
+        Kind::Top | Kind::Text | Kind::Link | Kind::Reference => Place::Other,
         Kind::Input(tag) => match tag.role {
             Role::Table => Place::Table,
             Role::TableRow => Place::Row,
@@ -753,6 +881,7 @@ fn group(
         Kind::ListBody => KTag::LBody.into(),
         Kind::ListLabel => KTag::Lbl.into(),
         Kind::Link => KTag::Link.into(),
+        Kind::Reference => KTag::Reference.into(),
         Kind::Input(tag) => match tag.role {
             Role::Document | Role::Group => KTag::Div.into(),
             Role::Title => KTag::Title.into(),

@@ -47,6 +47,9 @@ fn peak_memory() -> u64 {
 /// Scripts that allocate without end, or walk exponentially large trees of
 /// shared parts, each in a way the evaluator once did not count (#321).
 const SCRIPTS: &[&str] = &[
+    // A sum that copies a shared array (#373).
+    "#let a = range(200000)\n#let b = ()\n#let i = 0\n\
+     #while i < 3000 { b.push(a + ()); i += 1 }\n",
     // Library functions that copy an array.
     "#let a = range(200000)\n#let b = ()\n#let i = 0\n\
      #while i < 3000 { b.push(a.rev()); i += 1 }\n",
@@ -99,10 +102,15 @@ fn peak_memory_stays_within_a_multiple_of_the_limit() {
     let baseline = peak_memory();
     for script in SCRIPTS {
         let errors = evaluate_script(script);
+        // A script that writes a representation may stop at its own
+        // limit, below the memory limit.
+        let writes_repr = script.contains("repr(") || script.contains("#panic(a)");
         assert!(
-            errors
-                .iter()
-                .any(|error| error.contains("exceeded the memory limit")),
+            errors.iter().any(|error| {
+                error.contains("exceeded the memory limit")
+                    || (writes_repr
+                        && error.contains("the representation of this value is longer than"))
+            }),
             "{script}\n{errors:?}"
         );
     }

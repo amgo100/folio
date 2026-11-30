@@ -55,7 +55,7 @@ use folio_syntax::Span;
 
 use super::cache::Cache;
 use super::codes;
-use super::flow::{Caches, CellOrigins, Constraint, Flow, Fx, Origin, Sizes, Walk};
+use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
 use super::master::PageMaster;
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
@@ -63,6 +63,7 @@ use super::{Lines, lines, report_lines};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, fonts};
+use crate::hash::Fx;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::PageNumbers;
 use crate::style::{DeclValue, NodeName, NodeView, Position, Properties, Styled, Subject};

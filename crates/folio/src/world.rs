@@ -64,7 +64,9 @@ pub struct World {
     lockfile_text: Option<Lines<String>>,
     /// The bytes before the text of each source read from disk that start
     /// with some: a byte order mark, which the loader leaves out of the
-    /// text ([`Files::text_start`]).
+    /// text ([`Files::text_start`]). A data file's mark is not kept here:
+    /// it is read from the file's contents, which the readers took it out
+    /// of (#623).
     text_starts: Arc<BTreeMap<FileId, usize>>,
     /// In a long-lived world, what the last compilation of each build that
     /// did not panic gave, shared by every handle.
@@ -996,8 +998,13 @@ impl World {
 
     /// The text of a data file with an id, as a build read it.
     fn data_lines(&self, id: FileId) -> Option<Lines<String>> {
+        content_lines(self.data_content(id)?)
+    }
+
+    /// The contents of a data file with an id.
+    fn data_content(&self, id: FileId) -> Option<&FileContent> {
         let file = self.project.files(&self.db).get(self.ids.path(id)?)?;
-        content_lines(file.content(&self.db))
+        Some(file.content(&self.db))
     }
 
     fn assign_id(&mut self, path: &ProjectPath) -> Result<FileId, WorldError> {
@@ -1031,7 +1038,13 @@ impl Files for World {
     }
 
     fn text_start(&self, id: FileId) -> usize {
-        self.text_starts.get(&id).copied().unwrap_or(0)
+        match self.text_starts.get(&id) {
+            Some(&start) => start,
+            None if Files::source(self, id).is_none() => {
+                self.data_content(id).map_or(0, content_text_start)
+            }
+            None => 0,
+        }
     }
 }
 
@@ -1048,10 +1061,22 @@ impl Debug for World {
 const MAX_DATA_IDS: usize = 32_768;
 
 /// The text of a data file's contents as a build read them, if it read them
-/// and they are UTF-8.
+/// and they are UTF-8: what comes after a leading byte order mark, which the
+/// readers leave out and their ranges do not count (SPEC §4.4, #623).
 fn content_lines(content: &FileContent) -> Option<Lines<String>> {
     let bytes = content.loaded()?.ok()?;
-    Some(Lines::new(String::from_utf8(bytes.to_vec()).ok()?))
+    let text = bytes.get(content_text_start(content)..)?;
+    Some(Lines::new(String::from_utf8(text.to_vec()).ok()?))
+}
+
+/// How many bytes of a data file's contents come before its text: the three
+/// of a leading UTF-8 byte order mark, if it has one.
+fn content_text_start(content: &FileContent) -> usize {
+    const BOM: &[u8] = b"\xEF\xBB\xBF";
+    match content.loaded() {
+        Some(Ok(bytes)) if bytes.starts_with(BOM) => BOM.len(),
+        _ => 0,
+    }
 }
 
 /// The raw id of the first source; 1 and 2 are the manifest and lockfile.
@@ -1168,7 +1193,13 @@ impl Files for Snapshot {
     }
 
     fn text_start(&self, id: FileId) -> usize {
-        self.text_starts.get(&id).copied().unwrap_or(0)
+        match self.text_starts.get(&id) {
+            Some(&start) => start,
+            None if !self.sources.contains_key(&id) => {
+                self.data.get(&id).map_or(0, content_text_start)
+            }
+            None => 0,
+        }
     }
 }
 

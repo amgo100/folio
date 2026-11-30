@@ -17,11 +17,11 @@ use folio_math::layout::{DisplayMath, InlineMath, MathFont, MathOptions, SetText
 use folio_syntax::Span;
 use folio_text::{Glyph, Lang, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
-use super::flow::Fx;
 use super::paragraph::{
     LineSlot, Measures, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
     SegmentMetrics, hyphen_glyphs, layout_paragraph, measure_paragraph,
 };
+use crate::hash::Fx;
 
 /// How many calls of [`Cache::layout_all`] a paragraph's lines are kept
 /// without being asked for.

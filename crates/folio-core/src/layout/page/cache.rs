@@ -9,11 +9,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ecow::EcoVec;
 use folio_component::{Abs, Fragment, Location};
 
-use super::super::flow::{Boundary, Fx, Item, Shared};
+use super::super::flow::{Boundary, Item, Shared};
 use super::super::footnote::Carried;
 use super::super::master::PageMaster;
 use super::run::{PageRequest, layout_page};
 use super::{MAX_AGE, PageOut, State, dress};
+use crate::hash::Fx;
 
 /// Pages broken and assembled, memoised.
 ///
