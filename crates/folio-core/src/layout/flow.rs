@@ -831,7 +831,9 @@ impl Flow {
     /// hyphens they need and share what earlier flows built. `height` is
     /// the body's height, which bounds `min-height` with the padding and
     /// borders around it ([`Builder::room`]). `sizes` gives objects
-    /// sizes, and paragraphs with sized objects are broken again.
+    /// sizes, and paragraphs with sized objects are broken again. `check`
+    /// runs before each block and may unwind, so that an edit stops the
+    /// walk (SPEC §2.3).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         text: &Text,
@@ -844,7 +846,10 @@ impl Flow {
         height: Abs,
         sizes: Sizes<'_>,
         grids: &[GridLayout],
+        check: &mut dyn FnMut(),
     ) -> Self {
+        let check = RefCell::new(check);
+        let check = || (*check.borrow_mut())();
         let Caches { cache, shared, now } = caches;
         let grids: HashMap<Location, GridLayout> =
             grids.iter().map(|g| (g.location, g.clone())).collect();
@@ -864,6 +869,7 @@ impl Flow {
             .collect();
         let builder = Builder {
             sizes,
+            check: &check,
             displays,
             text,
             cache,
@@ -1457,6 +1463,8 @@ pub(super) struct Sizes<'a> {
 
 struct Builder<'a> {
     sizes: Sizes<'a>,
+    /// Runs before each block, and may unwind.
+    check: &'a dyn Fn(),
     /// The displays of the build, by the location of their element, as
     /// indices into [`Text::maths`].
     displays: HashMap<Location, usize>,
@@ -1579,6 +1587,7 @@ impl Builder<'_> {
             cache: self.cache,
             shared: self.shared,
             now: self.now,
+            check: self.check,
             layouts: self.layouts,
             slots: self.slots,
             props: self.props,
@@ -1622,6 +1631,7 @@ impl Builder<'_> {
         })
     }
     fn block(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
+        (self.check)();
         let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
         self.pending
@@ -1842,6 +1852,7 @@ impl Builder<'_> {
             cache: self.cache,
             shared: self.shared,
             now: self.now,
+            check: self.check,
             layouts: self.layouts,
             slots: self.slots,
             props: self.props,
@@ -2100,6 +2111,7 @@ impl Builder<'_> {
             cache: self.cache,
             shared: self.shared,
             now: self.now,
+            check: self.check,
             layouts: self.layouts,
             slots: self.slots,
             props: self.props,

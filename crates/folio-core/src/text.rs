@@ -2049,6 +2049,8 @@ impl Collector<'_> {
         span: Span,
         location: Location,
     ) {
+        // An edit stops the walk between paragraphs (SPEC §2.3, #261).
+        self.db.unwind_if_revision_cancelled();
         // A paragraph that ends at a footnote left out after a space ends
         // without the space.
         if std::mem::take(&mut self.left_out_note) {

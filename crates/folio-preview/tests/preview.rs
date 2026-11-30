@@ -1914,3 +1914,60 @@ fn the_viewer_fetches_figures_again() {
         ],
     );
 }
+
+#[test]
+fn the_preview_leaves_out_the_layout_details_plain_check_leaves_out() {
+    // SPEC §7.9, §12.2: the preview shows the diagnostics of plain `folio
+    // check`, without underfull lines, in the previewed version and in the
+    // variant's other versions, whose diagnostics are merged with them.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\nversions = [\"A\", \"B\"]\n";
+    let style = "page { page-size: A6; }\n\
+                 doc { font: \"Source Serif 4\"; justify: true; }\n\
+                 paragraph { hyphenate: false; }\n";
+    let text = "Incomprehensibilities notwithstanding, characteristically \
+                unconventional internationalisation considerations overwhelmingly \
+                predominate.\n\n#if version == \"B\" [#nope]\n";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("folio.toml"), manifest).unwrap();
+    std::fs::create_dir(dir.path().join("styles")).unwrap();
+    std::fs::write(dir.path().join("styles/main.fsty"), style).unwrap();
+    std::fs::write(dir.path().join("main.fol"), text).unwrap();
+
+    // The check reports underfull lines in both versions.
+    let mut world = folio::World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", style).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let underfull = |diagnostics: &[folio::Diagnostic]| {
+        diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some("underfull-line"))
+    };
+    for version in ["A", "B"] {
+        let version = folio::Name::new(version).unwrap();
+        let checked =
+            folio::check_versioned(&world, folio::Target::Pdf, None, Some(&version)).unwrap();
+        assert!(underfull(&checked.diagnostics), "{:?}", checked.diagnostics);
+    }
+
+    // The preview of A shows B's error but neither version's underfull
+    // lines.
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let first = updated(&events, |u| u.pages > 0);
+    assert!(
+        first.diagnostics.iter().any(|d| d.is_error()),
+        "{:?}",
+        first.diagnostics
+    );
+    assert!(!underfull(&first.diagnostics), "{:?}", first.diagnostics);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    let codes: Vec<&str> = received.update["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["code"].as_str())
+        .collect();
+    assert!(!codes.contains(&"underfull-line"), "{codes:?}");
+    preview.stop();
+}

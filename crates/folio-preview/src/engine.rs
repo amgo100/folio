@@ -1782,7 +1782,10 @@ fn check(
         .diagnostics
         .iter()
         .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR));
-    diagnostics.extend(checked.diagnostics.iter().cloned());
+    // The diagnostics of plain `folio check`: layout's details only on
+    // request (SPEC §7.9, §12.2).
+    let shown = |diagnostic: &&Diagnostic| LayoutDiagnostics::Serious.shows(diagnostic);
+    diagnostics.extend(checked.diagnostics.iter().filter(shown).cloned());
     // The variant's other versions, whose diagnostics are shown with these,
     // as `folio check` merges them (SPEC §6.4): an error only one version
     // gives is seen whichever is previewed. They are checked in parallel,
@@ -1800,7 +1803,7 @@ fn check(
         .collect();
     let merge_others = |diagnostics: &mut Vec<Diagnostic>| -> Option<()> {
         for output in folio::check_versioned_builds(world, others.iter().cloned()) {
-            for diagnostic in output.result.ok()?.diagnostics.iter() {
+            for diagnostic in output.result.ok()?.diagnostics.iter().filter(shown) {
                 if !diagnostics.contains(diagnostic) {
                     diagnostics.push(diagnostic.clone());
                 }
