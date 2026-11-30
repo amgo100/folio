@@ -50,6 +50,16 @@ pub enum Declared {
 /// become absolute, and the result is plain data.
 pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
     Ok(match value {
+        // A value nested deeper than any property reads is refused before
+        // it is walked: content's values share their parts, so `a = (a,
+        // a)` forty times is a value of 2^40 items in a few lines (#491).
+        // Every value caches its depth, so this takes constant time.
+        Declared::Value(value) if value.depth() > MAX_NESTING => {
+            return Err(eco_format!(
+                "a property value nests lists, dictionaries and calls at most \
+                 {MAX_NESTING} deep"
+            ));
+        }
         Declared::Value(value) => plain(value, font_size)?,
         Declared::Keyword(word) => Value::Keyword(word.clone()),
         Declared::Call(name, args) => Value::Call(
@@ -66,6 +76,12 @@ pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
         ),
     })
 }
+
+/// How deeply a property value may nest lists, dictionaries and keyword
+/// calls, as [`eval::Value::depth`] counts it: a list of `repeat(..)` of
+/// `minmax(..)`, such as the `column-tracks` value `(repeat(2, minmax(2cm,
+/// 1fr)), 1fr)`, nests three deep, the deepest value a property reads.
+const MAX_NESTING: u32 = 3;
 
 /// A value of the evaluator as plain data.
 fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {
