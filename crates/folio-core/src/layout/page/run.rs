@@ -156,6 +156,8 @@ pub(in crate::layout) struct Run<'a> {
     /// Whether the page is the document's first, which keeps the spaces
     /// before its first leaf.
     pub(super) first: bool,
+    /// A boundary where nothing lies, after a container that broke.
+    none: Boundary,
 }
 
 impl<'a> Run<'a> {
@@ -178,6 +180,7 @@ impl<'a> Run<'a> {
             room: page.region.height,
             broken: None,
             first: false,
+            none: Boundary::default(),
         };
         if let Some(item) = flow.items.get(state.item)
             && let Leaf::Band(band) = &item.leaf
@@ -344,6 +347,23 @@ impl<'a> Run<'a> {
                 .filter(|&c| c.to_pt() > EPSILON && c.to_pt() < full.to_pt() - EPSILON)
                 .collect()
         };
+        // Where each cell asks for a page break inside it (#593): the read
+        // keeps nothing of the cell past it in a part, and a cut stands at
+        // it, so that the break is the part's end even after a leaf that
+        // adds no height.
+        let forced: Vec<Option<usize>> = if band.breakable && !repeat {
+            runs.iter()
+                .zip(&heights)
+                .map(|(run, h)| (1..h.len()).find(|&m| run.boundary(m).forced))
+                .collect()
+        } else {
+            vec![None; runs.len()]
+        };
+        for (m, h) in forced.iter().zip(&heights) {
+            if let Some(m) = *m {
+                cuts.push(h[m - 1]);
+            }
+        }
         cuts.push(full);
         cuts.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
         cuts.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= EPSILON);
@@ -359,11 +379,16 @@ impl<'a> Run<'a> {
             let last = index + 1 == cuts.len();
             let kept: EcoVec<usize> = heights
                 .iter()
-                .map(|h| {
-                    if last {
+                .enumerate()
+                .map(|(c, h)| {
+                    let all = if last {
                         h.len()
                     } else {
                         h.partition_point(|&y| y.to_pt() <= cut.to_pt() + EPSILON)
+                    };
+                    match forced[c] {
+                        Some(m) if !last && kept_before[c] < m && all > m => m,
+                        _ => all,
                     }
                 })
                 .collect();
@@ -444,6 +469,13 @@ impl<'a> Run<'a> {
                         let b = run.boundary(m);
                         next.penalty += b.penalty;
                         next.constraints.extend(b.constraints.iter().copied());
+                        // A page break a block inside a cell asks for
+                        // breaks the row there, where it may break
+                        // (#593); `layout_page` reports one it may not.
+                        if b.forced && band.breakable {
+                            next.forced = true;
+                            next.parity = next.parity.or(b.parity);
+                        }
                     }
                     CellAt {
                         state: run.state_at(m, &start.state),
@@ -480,9 +512,22 @@ impl<'a> Run<'a> {
     /// The boundary before leaf `i`, or after the last for the leaf past
     /// it, once [`Run::get`] has read it.
     pub(in crate::layout) fn boundary(&self, i: usize) -> &Boundary {
-        self.leaves
-            .get(i)
-            .map_or(&self.flow.end, |leaf| &leaf.before)
+        if let Some(leaf) = self.leaves.get(i) {
+            return &leaf.before;
+        }
+        if i == self.leaves.len() {
+            // After a layout container that broke, the flow goes on in the
+            // next region, and nothing ends here; before a leaf not read
+            // yet, the boundary is the one before its item, as reading it
+            // would give.
+            if self.broken.is_some() {
+                return &self.none;
+            }
+            if let Some(item) = self.flow.items.get(self.next) {
+                return &item.before;
+            }
+        }
+        &self.flow.end
     }
 
     /// Where the flow continues after its first `end` leaves read, for a
@@ -898,12 +943,29 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         ..next
     };
     let queue = notes.carried(&found.notes).into_iter().collect();
-    let mut containers = EcoVec::new();
+    let mut reports = EcoVec::new();
     let mut inner = EcoVec::new();
-    for leaf in placed {
+    for (k, leaf) in placed.iter().enumerate() {
         if let Some(laid) = &leaf.container {
-            containers.extend(laid.reports.iter().cloned());
+            reports.extend(laid.reports.iter().cloned());
             inner.push((leaf.item - start, laid.items.clone()));
+        }
+        // A page break asked for inside a cell of a row that may not break
+        // is not made: reported on the page that starts the row (#593).
+        if let Some(piece) = &leaf.piece
+            && piece.fresh
+            && piece.read == k
+            && !piece.repeat
+        {
+            for &span in &piece.band.dropped {
+                reports.push((
+                    span,
+                    "this asks for a page break inside a row of a grid that does not break \
+                         there, so no break is made; let the grid's rows break with \
+                         `row-breakable: true`"
+                        .into(),
+                ));
+            }
         }
     }
     let out = PageOut {
@@ -917,7 +979,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         overflow,
         queue,
         note_overflow,
-        containers,
+        reports,
         inner,
     };
     (out, run, found.read)
