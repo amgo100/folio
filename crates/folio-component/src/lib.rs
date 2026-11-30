@@ -46,6 +46,7 @@ mod container;
 mod draw;
 mod element;
 mod fragment;
+mod furniture;
 mod geom;
 mod image;
 mod instance;
@@ -73,6 +74,7 @@ pub use self::element::{
     LocaleString, SlotDecl, UNIVERSAL_FIELDS, Within,
 };
 pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
+pub use self::furniture::{FurnitureDecl, Mark, PageView, RESERVED_FURNITURE};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
 pub use self::image::{Image, ImageFormat, Orientation};
 pub use self::instance::{Instance, InstanceTree, Part};

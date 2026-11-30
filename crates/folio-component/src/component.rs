@@ -5,6 +5,7 @@ use ecow::{EcoString, EcoVec};
 use crate::aggregate::{AggregateDecl, LintReads};
 use crate::container::{ContainerDecl, LayoutContainer};
 use crate::element::{ElementSchema, LocaleString};
+use crate::furniture::{FurnitureDecl, PageView};
 use crate::instance::InstanceTree;
 use crate::lint::LintDiagnostic;
 use crate::names::{ComponentName, Name, Target};
@@ -62,6 +63,15 @@ pub trait Component: Send + Sync {
     /// not know; a component without containers keeps the default.
     fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
         let _ = name;
+        None
+    }
+
+    /// The text of one of the component's page-furniture functions (SPEC
+    /// §3.2, §7.8), named as [`Declarations::furniture`] declares it, for
+    /// the page `page`; `None` prints nothing. It is pure, as every call of
+    /// a component is (SPEC §3.5).
+    fn furniture(&self, name: &str, page: &PageView) -> Option<EcoString> {
+        let _ = (name, page);
         None
     }
 }
@@ -138,6 +148,9 @@ pub struct Declarations {
     /// The component's layout containers (SPEC §3.3), each with the
     /// property that opens it.
     pub containers: EcoVec<ContainerDecl>,
+    /// The component's page-furniture functions (SPEC §3.2, §7.8), which
+    /// headers and footers call in `content`.
+    pub furniture: EcoVec<FurnitureDecl>,
 }
 
 impl Declarations {

@@ -13,6 +13,7 @@ use crate::component::{
 };
 use crate::container::LayoutContainer;
 use crate::element::{BODY, Body, ElementKind, ElementSchema, LocaleString, UNIVERSAL_FIELDS};
+use crate::furniture::{PageView, RESERVED_FURNITURE};
 use crate::instance::InstanceTree;
 use crate::lint::LintDiagnostic;
 use crate::names::{ComponentName, Name};
@@ -108,6 +109,7 @@ impl Registry {
         check_templates(&mut cx, &decls.templates, &decls.elements);
         check_aggregates(&mut cx, decls);
         check_containers(&mut cx, decls);
+        check_furniture(&mut cx, decls);
         cx.errors
     }
 }
@@ -172,6 +174,12 @@ impl Registered {
     /// it with (SPEC §3.3).
     pub fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
         self.component.layout_container(name)
+    }
+
+    /// The text of one of the component's page-furniture functions for a
+    /// page ([`Component::furniture`]); `None` prints nothing.
+    pub fn furniture(&self, name: &str, page: &PageView) -> Option<EcoString> {
+        self.component.furniture(name, page)
     }
 
     /// The aggregate with a name, within the component's namespace.
@@ -292,6 +300,21 @@ fn check_containers(cx: &mut Checker, decls: &Declarations) {
                 container.trigger
             )),
             Some(_) => {}
+        }
+    }
+}
+
+fn check_furniture(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.furniture.iter().map(|f| &f.name).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("page-furniture function `{name}` is declared twice")
+    });
+    for decl in &decls.furniture {
+        if RESERVED_FURNITURE.contains(&decl.name.as_str()) {
+            cx.error(eco_format!(
+                "page-furniture function `{}` has the name of a core `content` function",
+                decl.name
+            ));
         }
     }
 }
@@ -867,6 +890,26 @@ mod tests {
                  component's properties",
                 "layout container `spread` is opened by `spread`, which is inherited; a \
                  trigger must not be",
+            ]
+        );
+    }
+
+    #[test]
+    fn checks_furniture_functions() {
+        use crate::furniture::FurnitureDecl;
+        let mut declarations = example();
+        declarations.furniture = EcoVec::from([
+            FurnitureDecl::new(name("turn-over")),
+            FurnitureDecl::new(name("turn-over")),
+            FurnitureDecl::new(name("page-number")),
+        ]);
+        let mut registry = Registry::new();
+        let errors = messages(registry.register(Test(manifest("blocks"), declarations)));
+        assert_eq!(
+            errors,
+            [
+                "page-furniture function `turn-over` is declared twice",
+                "page-furniture function `page-number` has the name of a core `content` function",
             ]
         );
     }

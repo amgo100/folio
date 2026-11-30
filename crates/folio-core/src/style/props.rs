@@ -138,6 +138,21 @@ impl Properties {
                 slot: 0,
             });
         }
+        // `content` calls the furniture functions of the components in use
+        // (SPEC §3.2), as a stylesheet names them: unqualified.
+        let functions: Vec<Name> = host
+            .into_iter()
+            .flat_map(ComponentHost::components)
+            .flat_map(|c| c.declarations.furniture.iter().map(|f| f.name.clone()))
+            .collect();
+        if !functions.is_empty()
+            && let Some(content) = this
+                .props
+                .iter_mut()
+                .find(|p| p.name.namespace.is_none() && p.name.name.as_str() == "content")
+        {
+            content.ty = content_type(&functions);
+        }
         for component in host.into_iter().flat_map(ComponentHost::components) {
             let namespace = component.manifest.namespace();
             if component.declarations.properties.is_empty() {
@@ -412,6 +427,15 @@ fn kw(words: &[&str]) -> PropertyType {
     PropertyType::Keyword(words.iter().map(|w| n(w)).collect())
 }
 
+/// The type of `content`: `none`, or text and calls of the core's
+/// furniture functions and `functions`, alone or in a list.
+fn content_type(functions: &[Name]) -> PropertyType {
+    let mut names: EcoVec<Name> = EcoVec::from([n("page-number"), n("first-mark"), n("last-mark")]);
+    names.extend(functions.iter().cloned());
+    let piece = any_of([PropertyType::Str, PropertyType::Call(names)]);
+    any_of([PropertyType::None, piece.clone(), list(piece)])
+}
+
 fn any_of(types: impl IntoIterator<Item = PropertyType>) -> PropertyType {
     PropertyType::AnyOf(types.into_iter().collect())
 }
@@ -554,6 +578,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("breakable", Bool, Value::Bool(true), Layout);
+    // Whether an element sets a running mark for headers and footers
+    // (SPEC §7.8): `auto` for headings and sections alone.
+    prop("running-mark", any_of([Auto, Bool]), Value::Auto, Layout);
     prop("trailer", Template, Value::None, Layout);
     prop(
         "width",
@@ -730,14 +757,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // What a page's header and footer print, and a `blank` page in its
-    // body (D-77-4): text and `page-number()`.
-    let piece = any_of([Str, PropertyType::Call(EcoVec::from([n("page-number")]))]);
-    prop(
-        "content",
-        any_of([PropertyType::None, piece.clone(), list(piece)]),
-        Value::None,
-        Layout,
-    );
+    // body (D-77-4): text, `page-number()`, running marks and the
+    // furniture functions of the components in use (SPEC §7.8), which
+    // [`Properties::new`] adds.
+    prop("content", content_type(&[]), Value::None, Layout);
 
     // Graphics inherit within a drawing and only repaint (SPEC §10.2).
     group = GroupId::GRAPHICS;

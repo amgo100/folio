@@ -9,12 +9,13 @@
 //! structure (§11.1).
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, Fragment, FragmentItem, Name, Point, Size, Value};
+use folio_component::{Abs, Fragment, FragmentItem, Name, PageView, Point, Size, Value};
 
 use super::flow::{Caches, Flow, Leaf, Sizes};
 use super::master::{PageMaster, Region};
 use super::math::Maths;
 use super::set::set_line;
+use crate::component::ComponentHost;
 use crate::fonts::Fonts;
 use crate::style::{ComputedStyle, MasterStyle, Properties};
 use crate::text::Text;
@@ -29,16 +30,20 @@ pub(super) struct Furnisher<'a, 'f> {
     pub props: &'a Properties,
     pub fonts: &'a Fonts,
     pub caches: Caches<'a>,
+    /// The components in use, whose furniture functions `content` calls
+    /// (SPEC §3.2).
+    pub host: Option<&'a ComponentHost>,
 }
 
 impl Furnisher<'_, '_> {
-    /// The furniture of page `number`, counted from 1, of a master and its
-    /// style, as a group in the page's coordinates; `blank` for a page of
-    /// the `blank` master that padding adds, whose body prints the page's
-    /// `content`. `None` when the page prints nothing apart from its flow.
+    /// The furniture of the page `page` shows (its number counted from 1,
+    /// and its running marks), of a master and its style, as a group in
+    /// the page's coordinates; `blank` for a page of the `blank` master
+    /// that padding adds, whose body prints the page's `content`. `None`
+    /// when the page prints nothing apart from its flow.
     pub(super) fn furniture(
         &self,
-        number: usize,
+        page: &PageView,
         master: &PageMaster,
         style: &MasterStyle,
         blank: bool,
@@ -55,7 +60,7 @@ impl Furnisher<'_, '_> {
             if region == Region::Body && !blank {
                 continue;
             }
-            let Some(text) = content(part_style, self.props, number) else {
+            let Some(text) = content(part_style, self.props, page, self.host) else {
                 continue;
             };
             let Some(text) = (self.furnish)(part_style, part, &text) else {
@@ -134,10 +139,17 @@ impl Furnisher<'_, '_> {
     }
 }
 
-/// The text of a `content` value for page `number`: its strings, and the
-/// page's number for each `page-number()`. `None` for `none` and for text
-/// that prints nothing.
-fn content(style: &ComputedStyle, props: &Properties, number: usize) -> Option<EcoString> {
+/// The text of a `content` value for `page`: its strings, the page's
+/// number for each `page-number()`, the text of the running marks that
+/// `first-mark(..)` and `last-mark(..)` name (SPEC §7.8), and what the
+/// furniture functions of the components in use give (§3.2). `None` for
+/// `none` and for text that prints nothing.
+fn content(
+    style: &ComputedStyle,
+    props: &Properties,
+    page: &PageView,
+    host: Option<&ComponentHost>,
+) -> Option<EcoString> {
     let value = style.value(props, super::builtin(props, "content"))?;
     let pieces = match value {
         Value::Array(items) => items.as_slice(),
@@ -147,11 +159,52 @@ fn content(style: &ComputedStyle, props: &Properties, number: usize) -> Option<E
     for piece in pieces {
         match piece {
             Value::Str(text) => out.push_str(text),
-            Value::Call(name, _) if name.as_str() == "page-number" => {
-                out.push_str(&eco_format!("{number}"))
-            }
+            Value::Call(name, args) => match name.as_str() {
+                "page-number" => out.push_str(&eco_format!("{}", page.number)),
+                which @ ("first-mark" | "last-mark") => {
+                    let Some(element) = args.first().and_then(mark_name) else {
+                        continue;
+                    };
+                    let mark = if which == "first-mark" {
+                        page.first_mark(&element)
+                    } else {
+                        page.last_mark(&element)
+                    };
+                    if let Some(mark) = mark {
+                        out.push_str(&mark.text);
+                    }
+                }
+                function => {
+                    // The first component in use that declares it gives
+                    // it.
+                    let text = host
+                        .into_iter()
+                        .flat_map(ComponentHost::components)
+                        .find_map(|c| {
+                            c.declarations
+                                .furniture
+                                .iter()
+                                .any(|f| f.name.as_str() == function)
+                                .then(|| c.furniture(function, page))
+                                .flatten()
+                        });
+                    if let Some(text) = text {
+                        out.push_str(&text);
+                    }
+                }
+            },
             _ => {}
         }
     }
     (!out.trim().is_empty()).then_some(out)
+}
+
+/// The element a mark function names: `section`, `heading` or a string
+/// such as `"exam.question"`.
+fn mark_name(value: &Value) -> Option<EcoString> {
+    match value {
+        Value::Keyword(name) => Some(name.as_str().into()),
+        Value::Str(name) => Some(name.clone()),
+        _ => None,
+    }
 }
