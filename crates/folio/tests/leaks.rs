@@ -523,7 +523,9 @@ fn leaked_text_is_reported_at_the_words_it_quotes() {
     let found = leaks(&world, "exam");
     assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
     assert!(
-        found[0].message.contains("the equations of uniformly accelerated"),
+        found[0]
+            .message
+            .contains("the equations of uniformly accelerated"),
         "{found:?}"
     );
     let main = world.source("main.fol").unwrap();
