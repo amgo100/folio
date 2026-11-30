@@ -130,7 +130,7 @@ Applies to blocks, and to containers such as column sets. A block widened with `
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `extend` | `none`; `outer`, `inner` or `both`: the body and the margin column on that side, mirrored on two-sided documents as `margin-column` is | `none` | no | warns: margin columns are not laid out yet |
+| `extend` | `none`; `outer`, `inner` or `both`: the body together with the margin column on that side. On a two-sided document `outer` and `inner` mirror between left and right pages; on a one-sided one `outer` is the right and `inner` the left. `both` widens each side that has a margin column | `none` | no | warns: margin columns are not laid out yet |
 
 ## Placement
 

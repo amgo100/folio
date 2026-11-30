@@ -321,7 +321,7 @@ pub(super) enum Applies {
     /// Elements, not pages.
     Elements,
     /// Blocks: elements, but not those that are always inline. The block
-    /// group but `width`.
+    /// group but `width`, and the extent group (`extend`).
     Blocks,
     /// Images only, so far: `width`.
     Images,

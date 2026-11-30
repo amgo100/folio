@@ -246,9 +246,12 @@ fn extend_is_checked_and_warns_until_margin_columns_are_laid_out() {
     // On an element that is always inline it cannot apply.
     let found = diagnostics("strong { extend: both; }\n", "Text.\n");
     assert!(
-        found
-            .iter()
-            .any(|(s, m, _)| *s == Severity::Warning && m.contains("`extend`")),
+        found.iter().any(|(s, m, _)| *s == Severity::Warning
+            && m.starts_with("`extend` does not apply to `strong`, which is inline")),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|(_, m, _)| m.contains("not implemented")),
         "{found:?}"
     );
 }
