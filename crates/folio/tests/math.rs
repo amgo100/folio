@@ -484,6 +484,15 @@ fn binomials_cancel_strokes_and_limits() {
             "[sym(…), vary(+), sym(⋯)]",
         ]
     );
+    // Past spaces and through scripts; a unary sign is no operator.
+    assert_eq!(
+        formulas("$a + thin dots$ $x =^\"def\" dots$ $(-dots, -1)$"),
+        [
+            "[a, vary(+), space(\u{2009}), sym(⋯)]",
+            "[x, attach([rel(=)], sup: [text(\"def\")]), sym(⋯)]",
+            "[delim('(', [vary(−), sym(…), punct(,), vary(−), num(1)], ')')]",
+        ]
+    );
 }
 
 #[test]

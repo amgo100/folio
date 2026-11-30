@@ -822,25 +822,61 @@ fn write_delim(out: &mut String, delim: Option<char>) {
     }
 }
 
-/// Gives each of the dots chosen by context its form, by its neighbours.
+/// Gives each of the dots chosen by context its form, by its neighbours:
+/// the nodes beside it, past spaces and alignment points, and through the
+/// base of scripts or limits. A sign counts as an operator where an
+/// operand stands before it, so that `-dots` stays low.
 fn resolve_dots(nodes: &mut [Node]) {
-    let operator = |node: Option<&Node>| {
-        matches!(
-            node,
-            Some(Node::Symbol(atom)) if matches!(
-                atom.class,
-                MathClass::Binary | MathClass::Relation | MathClass::Vary
-            )
-        )
+    fn core(node: &Node) -> Option<&Atom> {
+        match node {
+            Node::Symbol(atom) => Some(atom),
+            Node::Attach(attach) => attach.base.nodes().first().and_then(core),
+            Node::Limits(limits) => limits.body.nodes().first().and_then(core),
+            _ => None,
+        }
+    }
+    fn skipped(node: &Node) -> bool {
+        match node {
+            Node::AlignPoint(_) => true,
+            Node::Symbol(atom) => {
+                atom.class == MathClass::Space || atom.text.chars().all(char::is_whitespace)
+            }
+            _ => false,
+        }
+    }
+    let before = |nodes: &[Node], i: usize| (0..i).rev().find(|&j| !skipped(&nodes[j]));
+    let after = |nodes: &[Node], i: usize| (i + 1..nodes.len()).find(|&j| !skipped(&nodes[j]));
+    let operand = |node: &Node| {
+        !matches!(core(node), Some(atom) if matches!(
+            atom.class,
+            MathClass::Binary
+                | MathClass::Relation
+                | MathClass::Vary
+                | MathClass::Opening
+                | MathClass::Punctuation
+                | MathClass::Large
+        ))
     };
     for i in 0..nodes.len() {
         if !nodes[i].is_auto_dots() {
             continue;
         }
-        let centred =
-            operator(i.checked_sub(1).and_then(|j| nodes.get(j))) || operator(nodes.get(i + 1));
+        let left = before(nodes, i).is_some_and(|j| match core(&nodes[j]) {
+            Some(atom) if matches!(atom.class, MathClass::Binary | MathClass::Relation) => true,
+            // A sign is binary after an operand, unary elsewhere.
+            Some(atom) if atom.class == MathClass::Vary => {
+                before(nodes, j).is_some_and(|k| operand(&nodes[k]))
+            }
+            _ => false,
+        });
+        let right = after(nodes, i).is_some_and(|j| {
+            matches!(core(&nodes[j]), Some(atom) if matches!(
+                atom.class,
+                MathClass::Binary | MathClass::Relation | MathClass::Vary
+            ))
+        });
         let span = nodes[i].span();
-        nodes[i] = Node::symbol(if centred { '⋯' } else { '…' }, span);
+        nodes[i] = Node::symbol(if left || right { '⋯' } else { '…' }, span);
     }
 }
 
