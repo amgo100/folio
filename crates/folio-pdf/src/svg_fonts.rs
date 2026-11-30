@@ -5,7 +5,8 @@
 //! project pins (bundled, in its font directory, or locked in `folio.lock`),
 //! never the machine's other fonts, so that output does not depend on the
 //! machine (SPEC §2.4). A drawing's text is set in the families it names
-//! where the project has them, else in the document's font: every generic
+//! where the project has them, by any name Folio knows their faces by, else
+//! in the document's font: every generic
 //! family (`serif`, `sans-serif`, …) and a drawing that names no family
 //! resolve to the first family of the document's `font`. A character no
 //! such face has falls back to the first face, in the order given, that
@@ -92,32 +93,31 @@ impl SvgFonts {
     fn built(&self) -> &Built {
         self.db.get_or_init(|| {
             let mut db = fontdb::Database::new();
-            let mut others = Vec::new();
             let mut loaded = Vec::new();
-            // The faces the database kept, with the fonts they are of.
-            let mut kept_faces: Vec<(fontdb::ID, &Font)> = Vec::new();
             for font in &self.faces {
+                // Each file is read in a database of its own, as a
+                // collection loads every face and only the one given is
+                // kept, in the order of the faces.
+                let mut scratch = fontdb::Database::new();
                 let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
-                let ids = db.load_font_source(fontdb::Source::Binary(data));
-                // A collection loads every face; only the one given is kept.
-                let (kept, rest): (Vec<_>, Vec<_>) = ids
-                    .into_iter()
-                    .partition(|&id| db.face(id).is_some_and(|face| face.index == font.index()));
+                scratch.load_font_source(fontdb::Source::Binary(data));
+                let kept: Vec<fontdb::FaceInfo> = scratch
+                    .faces()
+                    .filter(|face| face.index == font.index())
+                    .cloned()
+                    .collect();
                 if !kept.is_empty() {
                     loaded.push(font.clone());
                 }
-                kept_faces.extend(kept.into_iter().map(|id| (id, font)));
-                others.extend(rest);
-            }
-            // Removed only once every face is in, so that no face takes the
-            // place of a removed one and the faces keep their order.
-            for id in others {
-                db.remove_face(id);
+                for mut face in kept {
+                    add_names(&mut face, font);
+                    db.push_face_info(face);
+                }
             }
             let family = self
                 .family
                 .as_ref()
-                .map(|family| database_family(&db, &kept_faces, family));
+                .map(|family| database_family(&db, family));
             if let Some(family) = &family {
                 db.set_serif_family(family.as_str());
                 db.set_sans_serif_family(family.as_str());
@@ -209,48 +209,38 @@ impl SvgFonts {
     }
 }
 
+/// Adds to the names a face of the font database answers to every family
+/// name Folio knows its font by ([`folio_fonts::FontInfo::families`]),
+/// after the database's own, so that a drawing that names a family as
+/// stylesheets write it (`New Computer Modern`), or by its legacy name
+/// (`Foo Light`), finds the face its name table calls otherwise
+/// (`NewComputerModern10`, `Foo`): `usvg` matches the names exactly.
+fn add_names(face: &mut fontdb::FaceInfo, font: &Font) {
+    for name in &font.info().families {
+        if !face
+            .families
+            .iter()
+            .any(|(known, _)| known == name.as_str())
+        {
+            face.families
+                .push((name.to_string(), fontdb::Language::English_UnitedStates));
+        }
+    }
+}
+
 /// The name the font database knows `family`, a family of the document's
-/// `font`, by. The database knows a face by the family its name table
-/// gives (`NewComputerModern10`), which need not be the one stylesheets
-/// write (`New Computer Modern`). A name of the database's that is the
-/// family's is kept; else the database's name of the first face that
-/// answers to the family, where every face of that name answers to it too,
-/// so that a family named by its legacy name (`Foo Light`) is not taken
-/// for another face of its typographic family (`Foo`). Else the family as
-/// written, which no face has: text set in it is not drawn, with a
-/// warning. Names are compared as font lookup compares them.
-fn database_family(db: &fontdb::Database, faces: &[(fontdb::ID, &Font)], family: &str) -> String {
+/// `font`, by: the first name of the faces that is the family's, compared
+/// as font lookup compares names, as the faces answer to every name Folio
+/// knows them by ([`add_names`]). Else the family as written, which no
+/// face has: text set in it is not drawn, with a warning.
+fn database_family(db: &fontdb::Database, family: &str) -> String {
     let fold = |name: &str| name.trim().to_lowercase();
     let wanted = fold(family);
-    let names = |id: fontdb::ID| {
-        db.face(id)
-            .map(|face| {
-                face.families
-                    .iter()
-                    .map(|(name, _)| name.as_str())
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default()
-    };
-    if let Some(name) = faces
-        .iter()
-        .flat_map(|&(id, _)| names(id))
+    db.faces()
+        .flat_map(|face| &face.families)
+        .map(|(name, _)| name)
         .find(|name| fold(name) == wanted)
-    {
-        return name.to_owned();
-    }
-    let answers = |font: &Font| font.info().families.iter().any(|name| fold(name) == wanted);
-    faces
-        .iter()
-        .find(|(_, font)| answers(font))
-        .and_then(|&(id, _)| names(id).first().map(|name| (*name).to_owned()))
-        .filter(|name| {
-            faces
-                .iter()
-                .filter(|&&(id, _)| names(id).contains(&name.as_str()))
-                .all(|(_, font)| answers(font))
-        })
-        .unwrap_or_else(|| family.to_owned())
+        .map_or_else(|| family.to_owned(), Clone::clone)
 }
 
 /// The font families an SVG drawing names, in the order they appear:
@@ -569,6 +559,22 @@ mod tests {
         out
     }
 
+    /// The faces of the glyphs of a group's text, nested drawings included.
+    fn collect_fonts(group: &usvg::Group, out: &mut Vec<fontdb::ID>) {
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(inner) => collect_fonts(inner, out),
+                usvg::Node::Text(text) => out.extend(
+                    text.layouted()
+                        .iter()
+                        .flat_map(|span| &span.positioned_glyphs)
+                        .map(|glyph| glyph.font),
+                ),
+                _ => {}
+            }
+        }
+    }
+
     #[test]
     fn colour_tables_are_found() {
         assert_eq!(
@@ -610,18 +616,30 @@ mod tests {
         assert_eq!(fonts, SvgFonts::new(faces.clone(), Some("Source Serif 4")));
         assert_ne!(fonts, SvgFonts::new(faces.clone(), Some("Source Sans 3")));
         assert!(SvgFonts::none().is_empty());
-        // A family that the faces' name tables call otherwise resolves to
-        // the database's name of its faces (#568).
-        let modern = SvgFonts::new(faces, Some("New Computer Modern"));
+        // A family that the faces' name tables call otherwise is one of
+        // the names the faces answer to (#568, #626).
+        let modern = SvgFonts::new(faces.clone(), Some("new computer modern"));
         let named = modern.options().font_family;
-        assert_ne!(named, "New Computer Modern");
-        assert!(
-            modern
-                .db()
-                .faces()
-                .any(|face| face.families.iter().any(|(family, _)| *family == named))
-        );
+        assert_eq!(named, "New Computer Modern");
         assert_eq!(modern.db().family_name(&fontdb::Family::Serif), named);
+        // A drawing that names a family as stylesheets write it is set in
+        // its faces, not in the document's font (#626).
+        let serif = SvgFonts::new(faces, Some("Source Serif 4"));
+        let face_of = |fonts: &SvgFonts, svg: &str| {
+            let tree = usvg::Tree::from_data(svg.as_bytes(), &fonts.options()).unwrap();
+            let mut ids = Vec::new();
+            collect_fonts(tree.root(), &mut ids);
+            ids.iter()
+                .map(|&id| fonts.db().face(id).unwrap().post_script_name.clone())
+                .collect::<Vec<_>>()
+        };
+        let drawn = face_of(
+            &serif,
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+             <text y='8' font-family='New Computer Modern'>F</text></svg>",
+        );
+        assert_eq!(drawn.len(), 1);
+        assert!(drawn[0].starts_with("NewCM10-"), "{drawn:?}");
         let unnamed = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
                        <text y='8'>Fx</text><text font-family='serif'>Fx</text></svg>";
         assert!(modern.missing(unnamed.as_bytes()).is_empty());

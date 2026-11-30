@@ -504,32 +504,33 @@ fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts
     let families = key.families(db);
     // Family names compared as font lookup compares them.
     let fold = |name: &str| name.trim().to_lowercase();
-    let rank = |face: &folio_core::fonts::Face| {
-        families
-            .iter()
-            .position(|family| fold(family) == fold(&face.family))
-            .unwrap_or(families.len())
-    };
-    let mut pinned: Vec<&folio_core::fonts::Face> = fonts
+    let mut pinned: Vec<(&folio_core::fonts::Face, folio_fonts::Font)> = fonts
         .faces()
         .iter()
         .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
+        .filter_map(|face| Some((face, face.font()?)))
         .collect();
-    // A stable sort keeps the order of the faces of each family.
-    pinned.sort_by_key(|face| rank(face));
-    // The family as the faces name it, which `usvg` matches exactly.
-    let family = families.first().map(|family| {
-        pinned
+    // A face ranks by the first family of the document's `font` that is
+    // any of its names, so that fallback tries them in that order. A
+    // stable sort keeps the order of the faces of each family.
+    pinned.sort_by_key(|(_, font)| {
+        families
             .iter()
-            .find(|face| fold(&face.family) == fold(family))
-            .map_or(family, |face| &face.family)
-            .clone()
+            .position(|family| {
+                let family = fold(family);
+                font.info().families.iter().any(|name| fold(name) == family)
+            })
+            .unwrap_or(families.len())
     });
-    let faces = pinned.into_iter().filter_map(|face| {
-        let name = eco_format!("{} {:?}", face.postscript_name, face.origin);
-        Some((name, face.font()?))
+    let faces = pinned.into_iter().map(|(face, font)| {
+        (
+            eco_format!("{} {:?}", face.postscript_name, face.origin),
+            font,
+        )
     });
-    folio_pdf::SvgFonts::new(faces, family.as_deref())
+    // The font database matches the family to a name of the faces.
+    let family = families.first().map(EcoString::as_str);
+    folio_pdf::SvgFonts::new(faces, family)
 }
 
 /// Warns, at each SVG image with text, of the colour fonts that its text
