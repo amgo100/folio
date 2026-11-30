@@ -36,7 +36,7 @@ use crate::style::{PropId, Properties, StyledNode};
 
 /// Runs the lints of the components a build uses, over what its variant
 /// shows, and reports what they find: the variant's document tree less
-/// what Select leaves out ([`Shown`]), so a lint sees no part that the
+/// what Select leaves out, so a lint sees no part that the
 /// variant hides (#606). A lint whose view is the same in every target of
 /// a variant reuses its result (`run_lint`). A build whose components
 /// declare no elements has nothing to lint, and does not read the tree
