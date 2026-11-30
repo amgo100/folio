@@ -522,15 +522,25 @@ fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts
             })
             .unwrap_or(families.len())
     });
+    // The family as the first face that answers to it spells it, so that
+    // spellings that differ in case give equal fonts; the font database
+    // knows the face by that name too.
+    let family = families.first().map(|family| {
+        let wanted = fold(family);
+        pinned
+            .iter()
+            .flat_map(|(_, font)| font.info().families.iter())
+            .find(|name| fold(name) == wanted)
+            .unwrap_or(family)
+            .clone()
+    });
     let faces = pinned.into_iter().map(|(face, font)| {
         (
             eco_format!("{} {:?}", face.postscript_name, face.origin),
             font,
         )
     });
-    // The font database matches the family to a name of the faces.
-    let family = families.first().map(EcoString::as_str);
-    folio_pdf::SvgFonts::new(faces, family)
+    folio_pdf::SvgFonts::new(faces, family.as_deref())
 }
 
 /// Warns, at each SVG image with text, of the colour fonts that its text
@@ -545,19 +555,39 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
             .iter()
             .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
     };
-    // The families every pinned face of which is a colour face.
-    let mut colour: Vec<EcoString> = Vec::new();
+    // Family names compared as font lookup compares them.
+    let fold = |name: &str| name.trim().to_lowercase();
+    // Every name a face answers to, folded.
+    let names = |face: &folio_core::fonts::Face| -> Vec<String> {
+        face.font().map_or_else(
+            || vec![fold(&face.family)],
+            |font| font.info().families.iter().map(|name| fold(name)).collect(),
+        )
+    };
+    let is_colour = |face: &folio_core::fonts::Face| {
+        face.font().is_some_and(|font| folio_pdf::is_colour(&font))
+    };
+    // The families every pinned face of which is a colour face, with the
+    // names they answer to that only colour faces answer to.
+    let mut colour: Vec<(EcoString, Vec<String>)> = Vec::new();
     for face in pinned() {
         let family = &face.family;
-        if colour.iter().any(|f| f.eq_ignore_ascii_case(family)) {
+        if colour.iter().any(|(f, _)| f.eq_ignore_ascii_case(family)) {
             continue;
         }
-        let only_colour = pinned()
-            .filter(|other| other.family.eq_ignore_ascii_case(family))
-            .all(|other| other.font().is_some_and(|font| folio_pdf::is_colour(&font)));
-        if only_colour {
-            colour.push(family.clone());
+        let group = || pinned().filter(|other| other.family.eq_ignore_ascii_case(family));
+        if !group().all(is_colour) {
+            continue;
         }
+        let mut answers: Vec<String> = group().flat_map(names).collect();
+        answers.sort_unstable();
+        answers.dedup();
+        answers.retain(|name| {
+            pinned()
+                .filter(|other| names(other).contains(name))
+                .all(is_colour)
+        });
+        colour.push((family.clone(), answers));
     }
     if colour.is_empty() {
         return;
@@ -568,12 +598,12 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
             continue;
         };
         let named_in_svg = svg_image_families(db, SvgImage::new(db, image.loaded.image.clone()));
-        for family in &colour {
+        for (family, answers) in &colour {
             let named = families
                 .iter()
                 .map(EcoString::as_str)
                 .chain(named_in_svg.iter().map(String::as_str))
-                .any(|f| f.eq_ignore_ascii_case(family));
+                .any(|f| answers.contains(&fold(f)));
             if named {
                 let message = eco_format!(
                     "the text of this SVG image is not set in `{family}`, a colour font"
