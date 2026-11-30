@@ -40,10 +40,14 @@
 //!   dropped at a page break; a block broken across pages is sliced.
 //! - **Regions**: the page builder breaks each paragraph into lines at the
 //!   width of the region it starts in, through the line-break cache, and a
-//!   paragraph that continues on the next page keeps those breaks. The
-//!   height left for the flow can shrink as a page is filled, as footnotes
-//!   will make it; [`Regions`] holds test hooks that vary a page's width
-//!   and reserve space at its foot.
+//!   paragraph that continues on the next page keeps those breaks. Each
+//!   page is laid out in the body of its master ([`PageMaster::region`]):
+//!   the flow is built once for each body size the masters have, with its
+//!   tables, measured spaces and `min-height` sized in that body, and a
+//!   page starts at the same leaf of its master's flow. The height left
+//!   for the flow can shrink as a page is filled, as footnotes make it;
+//!   [`Regions`] holds test hooks that choose a page's master, vary its
+//!   width and reserve space at its foot.
 //! - **Breaking**: strictly forward, each page at its cheapest break, where
 //!   a break costs how empty it leaves the page plus the penalties of the
 //!   widow, orphan and keep constraints it goes against ([`WIDOW`],
@@ -78,6 +82,7 @@
 mod cache;
 mod flow;
 mod footnote;
+mod furniture;
 mod grid;
 pub mod linebreak;
 mod master;
@@ -98,7 +103,7 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, Stats};
 pub use self::flow::{KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
-pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Rules, Sides};
+pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Region, Rules, Sides};
 use self::math::maths;
 pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::page::{
@@ -168,6 +173,100 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     let maths = maths(db, build).unwrap_or_default();
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
+    let Broken {
+        lines,
+        objects,
+        display_widths,
+    } = lines_at(
+        text,
+        props,
+        fonts,
+        maths,
+        db.layout_cache(),
+        width,
+        &mut || db.unwind_if_revision_cancelled(),
+    );
+    // A layout pass of the page-number fixpoint reports nothing: the build
+    // reports its own lines (`crate::pipeline::settle`).
+    if build.is_pass(db) {
+        return Some(lines);
+    }
+    // The content that spaces measure is not shown (SPEC §6.3).
+    let (measured, measured_blocks) = measured_content(text);
+    for (i, (paragraph, layout)) in text.paragraphs.iter().zip(&lines.paragraphs).enumerate() {
+        if !measured.contains(&i) {
+            let objects = &objects[i];
+            report_lines(db, build.project(db), props, paragraph, layout, objects);
+        }
+    }
+    // A grid whose tracks need more than its width is overfull (SPEC
+    // §7.4, §7.9).
+    for grid in &lines.grids {
+        if grid.overflow > Abs::zero() && !measured_blocks.contains(&grid.location) {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    grid.span,
+                    eco_format!(
+                        "this grid is overfull: its columns are {:.1}pt wider than its space",
+                        grid.overflow.to_pt()
+                    ),
+                )
+                .with_code(codes::OVERFULL_LINE)
+                .with_hint(
+                    "narrow its fixed `column-tracks`, or let its text break with \
+                     `hyphenate: true`",
+                ),
+            );
+        }
+    }
+    // A display wider than its block is an overfull line (SPEC §7.9).
+    for (i, content) in display_widths {
+        if measured_blocks.contains(&text.maths[i].location) {
+            continue;
+        }
+        let maths = &lines.maths;
+        let Some(display) = maths.display(i) else {
+            continue;
+        };
+        // The markers set beside it take the start of its first line.
+        let lead = text.maths[i]
+            .lead
+            .and_then(|p| lines.paragraphs.get(p)?.lines.first().map(|l| l.width))
+            .unwrap_or_default();
+        let overflow = math::display_overflow(display, content, lead);
+        if overflow.to_pt() > 0.1 {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    text.maths[i].span,
+                    eco_format!(
+                        "this display is overfull: {:.1}pt wider than its space",
+                        overflow.to_pt()
+                    ),
+                )
+                .with_code(codes::OVERFULL_LINE)
+                .with_hint("break it into lines with `\\`, or align its lines at `&`"),
+            );
+        }
+    }
+    Some(lines)
+}
+
+/// The paragraphs of a build's text broken into lines of a body `width`
+/// wide ([`Lines`]), with its grids laid out at that width, and what the
+/// reports of [`lines`] read: each paragraph's objects as it was broken
+/// with them, and the widths of the blocks of displays. `check` runs
+/// between paragraphs and may unwind.
+pub(super) fn lines_at(
+    text: &Text,
+    props: &Properties,
+    fonts: &Fonts,
+    maths: Maths,
+    cache: &Cache,
+    width: Abs,
+    check: &mut dyn FnMut(),
+) -> Broken {
     let mut metrics = FaceMetrics::new(fonts);
     let inputs: Vec<ParagraphInput<'_>> = text
         .paragraphs
@@ -181,7 +280,6 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // Grids are laid out from the measures of their cells' paragraphs:
     // their images at their natural widths, or at none where their width
     // is a ratio of their lines' (SPEC §7.4).
-    let cache = db.layout_cache();
     let measure = |i: usize| {
         let paragraph = &text.paragraphs[i];
         let input = &inputs[i];
@@ -284,11 +382,8 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         .map(|(input, slot)| (input, &slot[..]))
         .collect();
     // An edit stops the query between paragraphs (SPEC §2.3).
-    let paragraphs: EcoVec<Arc<ParagraphLayout>> = db
-        .layout_cache()
-        .layout_all_checked(&jobs, &mut || db.unwind_if_revision_cancelled())
-        .into_iter()
-        .collect();
+    let paragraphs: EcoVec<Arc<ParagraphLayout>> =
+        cache.layout_all_checked(&jobs, check).into_iter().collect();
 
     let lines = Lines {
         width,
@@ -297,71 +392,23 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         maths,
         grids: grids.into_iter().collect(),
     };
-    // A layout pass of the page-number fixpoint reports nothing: the build
-    // reports its own lines (`crate::pipeline::settle`).
-    if build.is_pass(db) {
-        return Some(lines);
+    let objects = jobs.into_iter().map(|(input, _)| input.objects).collect();
+    Broken {
+        lines,
+        objects,
+        display_widths,
     }
-    // The content that spaces measure is not shown (SPEC §6.3).
-    let (measured, measured_blocks) = measured_content(text);
-    for (i, (paragraph, layout)) in text.paragraphs.iter().zip(&lines.paragraphs).enumerate() {
-        if !measured.contains(&i) {
-            let objects = &jobs[i].0.objects;
-            report_lines(db, build.project(db), props, paragraph, layout, objects);
-        }
-    }
-    // A grid whose tracks need more than its width is overfull (SPEC
-    // §7.4, §7.9).
-    for grid in &lines.grids {
-        if grid.overflow > Abs::zero() && !measured_blocks.contains(&grid.location) {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    grid.span,
-                    eco_format!(
-                        "this grid is overfull: its columns are {:.1}pt wider than its space",
-                        grid.overflow.to_pt()
-                    ),
-                )
-                .with_code(codes::OVERFULL_LINE)
-                .with_hint(
-                    "narrow its fixed `column-tracks`, or let its text break with \
-                     `hyphenate: true`",
-                ),
-            );
-        }
-    }
-    // A display wider than its block is an overfull line (SPEC §7.9).
-    for (i, content) in display_widths {
-        if measured_blocks.contains(&text.maths[i].location) {
-            continue;
-        }
-        let maths = &lines.maths;
-        let Some(display) = maths.display(i) else {
-            continue;
-        };
-        // The markers set beside it take the start of its first line.
-        let lead = text.maths[i]
-            .lead
-            .and_then(|p| lines.paragraphs.get(p)?.lines.first().map(|l| l.width))
-            .unwrap_or_default();
-        let overflow = math::display_overflow(display, content, lead);
-        if overflow.to_pt() > 0.1 {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    text.maths[i].span,
-                    eco_format!(
-                        "this display is overfull: {:.1}pt wider than its space",
-                        overflow.to_pt()
-                    ),
-                )
-                .with_code(codes::OVERFULL_LINE)
-                .with_hint("break it into lines with `\\`, or align its lines at `&`"),
-            );
-        }
-    }
-    Some(lines)
+}
+
+/// What [`lines_at`] gives.
+pub(super) struct Broken {
+    /// The lines.
+    pub lines: Lines,
+    /// The sizes of each paragraph's objects, as it was broken with them.
+    pub objects: Vec<EcoVec<ObjectMetrics>>,
+    /// The width of the content of each display's block, by its index
+    /// into the build's formulas.
+    pub display_widths: Vec<(usize, Abs)>,
 }
 
 /// The paragraphs of the content that spaces measure (SPEC §6.3), by index

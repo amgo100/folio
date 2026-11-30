@@ -121,7 +121,7 @@ impl Assembler {
 pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first: bool) -> Fragment {
     let page = run.page;
     let master = &page.master;
-    let widen = page.width - master.body.size.width;
+    let widen = page.width - page.body;
     let new_asm = || Assembler {
         open: Vec::new(),
         items: Vec::new(),
@@ -417,8 +417,8 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             open: Vec::new(),
             items: Vec::new(),
             baselines: None,
-            // Cells are laid out in the master's body, whatever the page's
-            // width.
+            // Cells are laid out in the body of their flow, whatever the
+            // page's width.
             widen: Abs::zero(),
             floor,
         };

@@ -983,6 +983,8 @@ fn part_names(host: Option<&ComponentHost>) -> BTreeSet<Name> {
     }
     // The parts render templates make (SPEC §5.3).
     out.extend(TEMPLATE_PARTS.iter().filter_map(|name| Name::new(name)));
+    // A page's header and footer (SPEC §7.1).
+    out.extend(FURNITURE.iter().filter_map(|name| Name::new(name)));
     out
 }
 
@@ -1196,7 +1198,10 @@ impl<'a> Compiler<'a> {
     ) -> bool {
         let name = &element.name;
         let why = match applies_to(property) {
-            Applies::Pages => Inapplicable::OffPage(vec![eco_format!("`{name}`")]),
+            Applies::Pages | Applies::DocumentPages => {
+                Inapplicable::OffPage(vec![eco_format!("`{name}`")])
+            }
+            Applies::Furniture => Inapplicable::OffFurniture(vec![eco_format!("`{name}`")]),
             Applies::Blocks if element.kind == folio_component::ElementKind::Inline => {
                 Inapplicable::Inline(vec![name.clone()])
             }
@@ -1224,14 +1229,28 @@ impl<'a> Compiler<'a> {
         // A compound selector with `page` in it was left out (`selector`).
         if page {
             return match applies {
-                Applies::Pages | Applies::Anywhere => None,
+                Applies::Pages | Applies::Anywhere | Applies::Furniture => None,
+                // Read from the `page` rule of every page (SPEC §7.1).
+                Applies::DocumentPages
+                    if !subject.pseudos.is_empty() || !subject.classes.is_empty() =>
+                {
+                    Some(Inapplicable::SomePages)
+                }
+                Applies::DocumentPages => None,
                 _ => Some(Inapplicable::OnPage),
             };
         }
+        // A page's header and footer take `content` and the text and
+        // paragraph properties; their boxes are not drawn.
+        if is_furniture(&selector.steps) && matches!(applies, Applies::Blocks | Applies::Images) {
+            return Some(Inapplicable::Furniture);
+        }
         match applies {
+            Applies::Furniture if is_furniture(&selector.steps) => None,
+            Applies::Furniture => Some(Inapplicable::OffFurniture(vec![describe(subject)])),
             // A selector that matches the page's view, as `[level!=1]`
             // does, sets the page.
-            Applies::Pages => (!selector.matches(&[&page_view()]))
+            Applies::Pages | Applies::DocumentPages => (!selector.matches(&[&page_view()]))
                 .then(|| Inapplicable::OffPage(vec![describe(subject)])),
             Applies::Blocks => match &subject.name {
                 Some(NodeName::Element(element)) if self.always_inline(element) => {
@@ -1493,15 +1512,22 @@ impl<'a> Compiler<'a> {
             steps.push((combinator, compound));
         }
         // A page stands alone: no element is its parent or child, so a
-        // selector that relates it to another cannot match (SPEC §5.1).
-        if steps.len() > 1 && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page)) {
+        // selector that relates it to another cannot match (SPEC §5.1),
+        // but for its header and footer (`page footer`, `page:first >
+        // header`; §7.1).
+        if steps.len() > 1
+            && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page))
+            && !is_furniture(&steps)
+        {
             let message = "a page is not inside the document or around its elements, \
                            so this selector cannot match and the rule is ignored";
             if self.applies.get() {
                 diag::report(
                     self.db,
-                    Diagnostic::warning(selector.span(), message)
-                        .with_hint("write page rules as `page { .. }`"),
+                    Diagnostic::warning(selector.span(), message).with_hint(
+                        "write page rules as `page { .. }`, and its header and footer as \
+                         `page header { .. }` and `page footer { .. }`",
+                    ),
                 );
             }
             return None;
@@ -1556,13 +1582,12 @@ impl<'a> Compiler<'a> {
                             }
                         }
                     };
-                    // Masters by position come with page masters (SPEC
-                    // §7.1); until then the page's view has no position.
+                    // A page is told apart by being the first and by its
+                    // side (SPEC §7.1); its place in the build is known
+                    // only once its pages are, so `:last` and `:nth(n)`
+                    // cannot match it.
                     if out.name == Some(NodeName::Page)
-                        && matches!(
-                            name.get().as_str(),
-                            "first" | "last" | "nth" | "left" | "right"
-                        )
+                        && matches!(name.get().as_str(), "last" | "nth")
                     {
                         // A malformed position is still an error.
                         let written = if name.get().as_str() == "nth" {
@@ -1573,9 +1598,27 @@ impl<'a> Compiler<'a> {
                         self.warn_not_yet(
                             span,
                             eco_format!(
-                                "`page:{written}` cannot match yet: pages are not told apart by \
-                                 position, so the rule is ignored"
+                                "`page:{written}` cannot match: pages are told apart only as \
+                                 the first and by their side, `page:first`, `page:left` and \
+                                 `page:right`, so the rule is ignored"
                             ),
+                        );
+                        return None;
+                    }
+                    if matches!(name.get().as_str(), "left" | "right")
+                        && out.name != Some(NodeName::Page)
+                    {
+                        diag::report(
+                            self.db,
+                            Diagnostic::warning(
+                                span,
+                                eco_format!(
+                                    "`:{}` tells pages apart by their side, so it matches \
+                                     only `page`; the rule is ignored",
+                                    name.get()
+                                ),
+                            )
+                            .with_hint("write `page:left { .. }` or `page:right { .. }`"),
                         );
                         return None;
                     }
@@ -1595,6 +1638,8 @@ impl<'a> Compiler<'a> {
                     }
                     match name.get().as_str() {
                         "first" => out.pseudos.push(Pseudo::First),
+                        "left" => out.pseudos.push(Pseudo::Left),
+                        "right" => out.pseudos.push(Pseudo::Right),
                         "last" => out.pseudos.push(Pseudo::Last),
                         "nth" => out.pseudos.push(Pseudo::Nth(position("nth")?)),
                         "nth-col" => out.pseudos.push(Pseudo::NthCol(position("nth-col")?)),
@@ -1634,7 +1679,7 @@ impl<'a> Compiler<'a> {
                             diag::report(
                                 self.db,
                                 Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
-                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`"),
+                                    .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, and `:left` and `:right` for pages"),
                             );
                             return None;
                         }
@@ -1642,16 +1687,15 @@ impl<'a> Compiler<'a> {
                 }
             }
         }
-        // Named masters (`page.landscape`, chosen by `break-before:
-        // page(landscape)`) come with page masters (SPEC §7.1).
-        if out.name == Some(NodeName::Page)
-            && let Some(class) = out.classes.first()
-        {
+        // A page has one master's name at most (`page.landscape`, chosen
+        // by `break-before: page(landscape)`; SPEC §7.1).
+        if out.name == Some(NodeName::Page) && out.classes.len() > 1 {
             self.warn_not_yet(
                 compound.span(),
                 eco_format!(
-                    "`page.{class}` cannot match yet: there are no named page masters, \
-                     so the rule is ignored"
+                    "a page has one master's name, so `page.{}` cannot match and the \
+                     rule is ignored",
+                    out.classes.join(".")
                 ),
             );
             return None;
@@ -1895,6 +1939,24 @@ pub(super) fn page_view() -> NodeView {
     }
 }
 
+/// Whether a selector of two steps names a page's header or footer:
+/// `page header`, `page.landscape > footer`. The page's furniture is
+/// matched as a part of the page, and only so.
+pub(super) fn is_furniture(steps: &[(Option<ast::Combinator>, Compound)]) -> bool {
+    let [
+        (_, page),
+        (Some(ast::Combinator::Descendant | ast::Combinator::Child), part),
+    ] = steps
+    else {
+        return false;
+    };
+    page.name == Some(NodeName::Page)
+        && matches!(&part.name, Some(NodeName::Part(name)) if FURNITURE.contains(&name.as_str()))
+}
+
+/// The parts of a page (SPEC §7.1).
+pub(crate) const FURNITURE: [&str; 2] = ["header", "footer"];
+
 /// A subject compound written out for a warning: its element's name, its
 /// first class or its label, in code.
 fn describe(subject: &Compound) -> EcoString {
@@ -1914,6 +1976,13 @@ enum Inapplicable {
     OffPage(Vec<EcoString>),
     /// Another property on a page.
     OnPage,
+    /// `content` on something other than a page or its header or footer.
+    OffFurniture(Vec<EcoString>),
+    /// A block property on a page's header or footer.
+    Furniture,
+    /// A property of the document's pages as a whole in a rule for some
+    /// pages.
+    SomePages,
     /// A block property on elements that are always inline.
     Inline(Vec<QualifiedName>),
     /// `width` on elements other than an image.
@@ -1935,7 +2004,8 @@ impl Inapplicable {
                     }
                 }
             }
-            (Self::OffPage(names), Self::OffPage(more)) => {
+            (Self::OffPage(names), Self::OffPage(more))
+            | (Self::OffFurniture(names), Self::OffFurniture(more)) => {
                 for name in more {
                     if !names.contains(&name) {
                         names.push(name);
@@ -1982,6 +2052,36 @@ impl Inapplicable {
                 eco_format!("`{name}` applies to pages only, {}", effect(&join(what))),
             )
             .with_hint("set it in the `page { .. }` rule"),
+            Self::OffFurniture(what) => Diagnostic::warning(
+                span,
+                eco_format!(
+                    "`{name}` applies to pages and their headers and footers only, {}",
+                    effect(&join(what))
+                ),
+            )
+            .with_hint(
+                "set what a header or footer prints in `page header { .. }` or \
+                 `page footer { .. }`, and what a blank page prints in `page.blank { .. }`",
+            ),
+            Self::SomePages => Diagnostic::warning(
+                span,
+                eco_format!(
+                    "`{name}` is set for all of a document's pages at once, {}",
+                    effect("these pages")
+                ),
+            )
+            .with_hint("set it in the `page { .. }` rule"),
+            Self::Furniture => Diagnostic::warning(
+                span,
+                eco_format!(
+                    "`{name}` does not apply to a page's header or footer, {}",
+                    effect("headers and footers")
+                ),
+            )
+            .with_hint(
+                "a header or footer takes `content` and the text properties, such as \
+                 `font-size` and `align`",
+            ),
             Self::OnPage => Diagnostic::warning(
                 span,
                 eco_format!("`{name}` does not apply to pages, {}", effect("pages")),

@@ -77,7 +77,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `background` | `none`, or a colour | `none` | no | yes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
-| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column` | `auto` | no | yes; `column` falls where `auto` would, with a warning |
+| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` falls where `auto` would, with a warning |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `trailer` | A render template set after the block | `none` | no | warns |
 | `width` | `auto`, a length, a ratio such as `60%`, or a number | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
@@ -143,20 +143,20 @@ Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and 
 
 ## Page
 
-Applies to pages only: page properties go in the `page { .. }` rule, which takes no other property but `counter-reset` and `font-size`. See [page setup](stylesheets.md#page-setup).
+Applies to pages only: page properties go in the `page { .. }` rule, or in a rule for some pages (`page:first`, `page:left`, `page:right`) or a named master (`page.landscape`), which take no other property but `counter-reset` and `font-size`. `content` also applies to a page's header and footer, `page header { .. }` and `page footer { .. }`, which take the text properties as well. See [page setup](stylesheets.md#page-setup).
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `page-size` | `A3`, `A4`, `A5`, `letter`, `legal`, or a width and a height: `210mm 297mm` | `A4` | no | yes |
+| `page-size` | `A3`, `A4`, `A5`, `letter`, `legal`, one of them turned (`A4 landscape`, `A4 portrait`), or a width and a height: `210mm 297mm` | `A4` | no | yes |
 | `margin-top` | A length | `20mm` | no | yes |
 | `margin-bottom` | A length | `20mm` | no | yes |
-| `margin-inner` | A length: the left margin of every page | `20mm` | no | yes |
-| `margin-outer` | A length: the right margin of every page | `20mm` | no | yes |
+| `margin-inner` | A length: the margin on the binding side, the left of every page unless `sides: two` | `20mm` | no | yes |
+| `margin-outer` | A length: the margin on the other side | `20mm` | no | yes |
+| `sides` | `one`, or `two`: left-hand pages mirror the inner and outer margins | `one` | no | yes |
+| `page-count-multiple` | `1`, `2` or `4`: pads the document with pages of the `blank` master to a multiple of that many pages | `1` | no | yes |
 | `margin-column` | Not settled yet | `none` | no | warns |
 | `baseline-grid` | `none`, or a length | `none` | no | warns |
-| `header` | A render template | `none` | no | warns |
-| `footer` | A render template | `none` | no | warns |
-| `content` | A render template | `none` | no | warns |
+| `content` | `none`, text, `page-number()`, or several of them: `"Page " page-number()`. What a header or footer prints, and a `blank` page in its body | `none` | no | yes |
 
 ## Graphics
 
