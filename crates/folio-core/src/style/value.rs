@@ -239,6 +239,41 @@ pub(super) fn check_property(
     Ok(computed)
 }
 
+/// Checks the length of a template's `space(..)` (SPEC §5.3): a length
+/// within the limit of lengths that is not negative at any font size.
+pub(super) fn check_space(value: &Declared) -> Result<Value, EcoString> {
+    let computed = check(value, &PropertyType::Length, false)?;
+    match signs(value, &computed) {
+        Some((abs, em)) if abs < 0.0 || em < 0.0 => {
+            Err("a space must not be negative, whatever the size of the font".into())
+        }
+        _ => Ok(computed),
+    }
+}
+
+/// Checks the border of a template's `rule(..)` (SPEC §5.3), as
+/// `border-top` takes it.
+pub(super) fn check_rule(value: &Declared) -> Result<Value, EcoString> {
+    let computed = check(value, &PropertyType::Any, false)?;
+    match border("border-top", value, &computed, false) {
+        Some(message) => Err(message),
+        None => Ok(computed),
+    }
+}
+
+/// A warning about a value its property's readers can use, but not as
+/// written: a `lang` whose language is not an ISO 639 code (D-591-1).
+pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString> {
+    match (
+        property.name.namespace.is_none(),
+        property.name.name.as_str(),
+        computed,
+    ) {
+        (true, "lang", Value::Str(tag)) => crate::locale::unknown_language(tag),
+        _ => None,
+    }
+}
+
 /// The border styles layout draws (`layout::master::stroke`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
@@ -253,6 +288,35 @@ fn signs(declared: &Declared, computed: &Value) -> Option<(f64, f64)> {
             _ => None,
         },
     }
+}
+
+/// The signs of each length of a value that is a length or a list of
+/// them, as [`signs`] gives them: the items as written where the value
+/// is a list.
+fn lengths<'a>(
+    declared: &'a Declared,
+    computed: &'a Value,
+) -> impl Iterator<Item = (f64, f64)> + 'a {
+    let items: &[Value] = match computed {
+        Value::Array(items) => items,
+        single => std::slice::from_ref(single),
+    };
+    items.iter().enumerate().filter_map(move |(i, item)| {
+        let written = match declared {
+            Declared::List(list) => list.get(i).cloned(),
+            // Content writes a list as an array.
+            Declared::Value(eval::Value::Array(list)) => list.get(i).cloned().map(Declared::Value),
+            single if items.len() == 1 => Some(single.clone()),
+            _ => None,
+        };
+        match written {
+            Some(written) => signs(&written, item),
+            None => match item {
+                Value::Length(l) => Some((l.to_pt(), 0.0)),
+                _ => None,
+            },
+        }
+    })
 }
 
 /// What is wrong with a value of the built-in property `name` that its
@@ -296,6 +360,47 @@ fn out_of_range(
                 "`padding` takes one to four lengths, not {}",
                 items.len()
             )),
+            _ if lengths(declared, computed).any(|(abs, em)| abs < 0.0 || em < 0.0) => {
+                Some("padding must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        "min-height" => match signs(declared, computed) {
+            Some((abs, em)) if abs < 0.0 || em < 0.0 => {
+                Some("`min-height` must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        "rule-spacing" => match signs(declared, computed) {
+            Some((abs, em)) if abs < 0.0 || em < 0.0 || (abs == 0.0 && em == 0.0) => Some(
+                "`rule-spacing` must be positive, whatever the size of the font: ruled lines \
+                 need room to write on"
+                    .into(),
+            ),
+            _ => None,
+        },
+        "rule-lines" => match computed {
+            Value::Int(n) if *n < 0 => Some(eco_format!(
+                "`rule-lines` counts lines and must not be negative, not {n}"
+            )),
+            _ => None,
+        },
+        "lang" => match computed {
+            Value::Str(tag) if folio_text::Lang::new(tag).is_none() => Some(eco_format!(
+                "`{tag}` is not a language tag: write a BCP 47 tag, such as `en`, `pl` or `en-GB`"
+            )),
+            _ => None,
+        },
+        "features" => match computed {
+            Value::Array(items) => items.iter().find_map(|item| match item {
+                Value::Str(text) if folio_text::Feature::parse(text).is_none() => {
+                    Some(eco_format!(
+                        "`{text}` is not an OpenType feature setting: write a tag of up to \
+                         four characters, such as `smcp`, `-liga` or `ss01=2`"
+                    ))
+                }
+                _ => None,
+            }),
             _ => None,
         },
         "border" | "border-top" | "border-right" | "border-bottom" | "border-left"
@@ -472,6 +577,8 @@ pub(super) struct Tokens {
     values: RefCell<HashMap<EcoString, Option<Declared>>>,
     /// The tokens being evaluated, to find cycles.
     active: RefCell<Vec<EcoString>>,
+    /// The tokens defined in terms of themselves, sorted ([`Self::cycles`]).
+    cyclic: Vec<EcoString>,
 }
 
 impl Tokens {
@@ -483,10 +590,86 @@ impl Tokens {
         // A stable sort keeps source order within an origin, so a later
         // definition replaces an earlier one as the map is built.
         defs.sort_by_key(|(_, def)| def.origin);
-        Self {
+        let mut this = Self {
             defs: defs.into_iter().collect(),
             values: RefCell::default(),
             active: RefCell::default(),
+            cyclic: Vec::new(),
+        };
+        // A token in a cycle has no value: [`Self::report_cycles`] reports
+        // it where it is defined, so a use of it says nothing more. Most
+        // tables have no token that names another, and are not searched.
+        this.cyclic = this.cycles();
+        for name in &this.cyclic {
+            this.values.borrow_mut().insert(name.clone(), None);
+        }
+        this
+    }
+
+    /// The tokens defined in terms of themselves, directly or through
+    /// others (`$d: $e; $e: $d;`), sorted by name. Found from the names
+    /// their definitions write, without evaluating them.
+    fn cycles(&self) -> Vec<EcoString> {
+        fn names(node: &SyntaxNode, out: &mut Vec<EcoString>) {
+            if let Some(token) = node.cast::<ast::TokenName<'_>>() {
+                out.push(token.get().into());
+            }
+            for child in node.children() {
+                names(child, out);
+            }
+        }
+        let uses: HashMap<&EcoString, Vec<EcoString>> = self
+            .defs
+            .iter()
+            .map(|(name, def)| {
+                let mut out = Vec::new();
+                // The definition's values, not its own name.
+                if let Some(decl) = def.node.cast::<ast::TokenDecl<'_>>() {
+                    for value in decl.values() {
+                        names(value.to_untyped(), &mut out);
+                    }
+                }
+                (name, out)
+            })
+            .collect();
+        // A token is in a cycle when it reaches itself; each search visits
+        // a token once, so this is quadratic at worst.
+        let mut out: Vec<EcoString> = uses
+            .keys()
+            .filter(|&&start| {
+                let mut seen = std::collections::HashSet::new();
+                let mut stack: Vec<&EcoString> = uses[start].iter().collect();
+                while let Some(name) = stack.pop() {
+                    if name == start {
+                        return true;
+                    }
+                    if seen.insert(name)
+                        && let Some(next) = uses.get(name)
+                    {
+                        stack.extend(next.iter());
+                    }
+                }
+                false
+            })
+            .map(|&name| name.clone())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Reports each token defined in terms of itself where it is defined,
+    /// whether or not a rule uses it (SPEC §5.1, #591).
+    pub(super) fn report_cycles(&self, db: &dyn Db) {
+        for name in &self.cyclic {
+            let def = &self.defs[name];
+            diag::report(
+                db,
+                EvalError::new(
+                    def.node.span(),
+                    eco_format!("token `${name}` is defined in terms of itself"),
+                )
+                .into(),
+            );
         }
     }
 
@@ -547,7 +730,10 @@ impl Tokens {
 }
 
 /// The name among `names` closest to `name`, if one is close.
-fn closest<'a>(name: &str, names: impl Iterator<Item = &'a EcoString>) -> Option<&'a EcoString> {
+pub(super) fn closest<'a>(
+    name: &str,
+    names: impl Iterator<Item = &'a EcoString>,
+) -> Option<&'a EcoString> {
     names
         .map(|n| (distance(name, n), n))
         .filter(|(d, _)| *d <= 2)

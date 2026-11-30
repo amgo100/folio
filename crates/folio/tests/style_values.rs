@@ -1,7 +1,9 @@
 //! Values whose type fits but that would draw garbage are errors at the
 //! declaration (SPEC §5.1, #346): a font size that is not positive,
 //! negative leading or line counts, a font weight outside 1 to 1000,
-//! padding of more than four lengths, and borders that are not a width, a
+//! padding of more than four lengths or of a negative one, sized blocks
+//! with a negative height or line count or ruled lines no distance apart,
+//! language tags and feature settings that are not ones, and borders that are not a width, a
 //! style and a colour. A length is judged wherever it applies: its em part
 //! and its absolute part apart.
 
@@ -85,6 +87,47 @@ fn values_that_would_draw_garbage_are_errors() {
             "grid { header-rule: banana; }",
             "`banana` is not a border style",
         ),
+        // SPEC §6.3, #591: sized blocks.
+        (
+            "paragraph { padding: -3pt; }",
+            "padding must not be negative",
+        ),
+        (
+            "paragraph { padding: 2pt -1em; }",
+            "padding must not be negative",
+        ),
+        (
+            "paragraph { min-height: -5pt; }",
+            "`min-height` must not be negative",
+        ),
+        (
+            "paragraph { min-height: 1em - 30pt; }",
+            "`min-height` must not be negative",
+        ),
+        (
+            "paragraph { rule-lines: -2; }",
+            "`rule-lines` counts lines and must not be negative",
+        ),
+        (
+            "paragraph { rule-spacing: -3pt; }",
+            "`rule-spacing` must be positive",
+        ),
+        (
+            "paragraph { rule-spacing: 0pt; }",
+            "`rule-spacing` must be positive",
+        ),
+        (
+            "paragraph { lang: \"not a tag\"; }",
+            "`not a tag` is not a language tag",
+        ),
+        (
+            "paragraph { features: \"smcpx\"; }",
+            "`smcpx` is not an OpenType feature setting",
+        ),
+        (
+            "paragraph { features: \"smcp\", \"ss01=x\"; }",
+            "`ss01=x` is not an OpenType feature setting",
+        ),
     ] {
         let errors = errors(style);
         assert!(
@@ -111,6 +154,10 @@ fn values_readers_can_use_are_accepted() {
         "$accent: #336699;\nparagraph { border-left: 1.5pt solid $accent; }",
         "paragraph { border-top: 0.5pt none; border-bottom: hidden; }",
         "grid { header-rule: 0.4pt solid; }",
+        "paragraph { padding: 0pt; min-height: 0pt; rule-lines: 0; rule-spacing: 1pt; }",
+        "paragraph { min-height: 2em; rule-lines: 3; rule-spacing: 1.5em; }",
+        "paragraph { lang: \"en-GB\"; features: \"smcp\", \"-liga\", \"ss01=2\"; }",
+        "paragraph { features: none; lang: auto; }",
     ] {
         assert_eq!(errors(style), Vec::<String>::new(), "{style}");
     }
@@ -118,6 +165,31 @@ fn values_readers_can_use_are_accepted() {
 
 /// Content writes a border's style as a string (SPEC §4.2): it is checked
 /// as the keyword it names.
+/// Values from content are checked as a stylesheet's are (SPEC §5.4).
+#[test]
+fn values_from_content_are_checked_too() {
+    for (text, expected) in [
+        (
+            "#figure(override: (padding: (1pt, -2pt)))[A]\n",
+            "padding must not be negative",
+        ),
+        (
+            "#figure(override: (min-height: -1cm))[A]\n",
+            "`min-height` must not be negative",
+        ),
+        (
+            "#styled(lang: \"en_GB\")[A]\n",
+            "`en_GB` is not a language tag",
+        ),
+    ] {
+        let errors = errors_of("", text);
+        assert!(
+            errors.iter().any(|e| e.contains(expected)),
+            "{text}: {errors:?}"
+        );
+    }
+}
+
 #[test]
 fn borders_in_content_take_strings() {
     for text in [
