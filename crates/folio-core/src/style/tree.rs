@@ -57,6 +57,10 @@ pub struct Styled {
     /// scoped rule warned that it has no effect, which the text stage does
     /// not warn of again (SPEC §5.2).
     pub width_reported: BTreeSet<QualifiedName>,
+    /// The column each block of a grid starts in, counted from 1, by its
+    /// location, in document order: what `:nth-col(n)` tests (SPEC §5.1,
+    /// §7.4), and what `folio query` matches it against (#644).
+    pub cell_columns: EcoVec<(Location, u32)>,
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -254,6 +258,33 @@ fn match_node<'db>(db: &'db dyn Db, key: MatchKey<'db>) -> EcoVec<u32> {
 /// built.
 #[salsa::tracked(returns(ref))]
 pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
+    style_build(db, build, false)
+}
+
+/// The column each block of a grid starts in, counted from 1, by its
+/// location, in document order, as the style stage places it for
+/// `:nth-col(n)` (SPEC §5.1, §7.4): for `folio query`, whose selectors may
+/// test columns that no rule of the build's stylesheets does (#644). The
+/// build is styled again with every grid's blocks placed, so builds whose
+/// rules need no columns do not place them. Empty when the document could
+/// not be built.
+#[salsa::tracked(returns(ref))]
+pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
+    let placed = match styles(db, build) {
+        Some(styled) if !styled.cell_columns.is_empty() => Some(styled),
+        _ => None,
+    };
+    match placed {
+        Some(styled) => styled.cell_columns.clone(),
+        None => style_build(db, build, true)
+            .map(|styled| styled.cell_columns)
+            .unwrap_or_default(),
+    }
+}
+
+/// Styles a build's document ([`styles`]), placing the blocks of every
+/// grid in columns when `columns`, as well as where a rule tests them.
+fn style_build(db: &dyn Db, build: Build<'_>, columns: bool) -> Option<Styled> {
     let project = build.project(db);
     // The rules first, so that their errors are reported even when the
     // document cannot be built.
@@ -293,6 +324,8 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         trailers: HashMap::new(),
         unknown_templates: HashSet::new(),
         cell_columns: HashMap::new(),
+        columns_in_order: Vec::new(),
+        place_all: columns,
         probe_hidden: HashSet::new(),
         dropped: false,
     };
@@ -370,6 +403,11 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
+        cell_columns: walker
+            .columns_in_order
+            .iter()
+            .map(|location| (*location, walker.cell_columns[location]))
+            .collect(),
     })
 }
 
@@ -515,6 +553,12 @@ struct Walker<'a> {
     /// The column each block of a grid starts in, counted from 1, by its
     /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
     cell_columns: HashMap<Location, u32>,
+    /// The blocks of [`Self::cell_columns`], in the order they were first
+    /// placed ([`Styled::cell_columns`]).
+    columns_in_order: Vec<Location>,
+    /// Whether every grid's blocks are placed in columns, whether or not a
+    /// rule tests them ([`cell_columns`]).
+    place_all: bool,
     /// The blocks of grids that the probe of `place_cells` hides, by
     /// location: they take no column, and they are matched as the probe
     /// matched them, with no columns for their previous siblings either,
@@ -664,7 +708,7 @@ impl<'a> Walker<'a> {
         });
         if let Child::Element(element) = child
             && is_grid(element)
-            && (self.cascade.needs.any_column() || self.scoped_needs.any_column())
+            && (self.place_all || self.cascade.needs.any_column() || self.scoped_needs.any_column())
         {
             self.place_cells(&grandchildren, inherited, child_context);
         }
@@ -1129,7 +1173,9 @@ impl<'a> Walker<'a> {
         let (places, _) = place(&specs, count);
         for (element, place) in cells.iter().zip(places) {
             let column = u32::try_from(place.column + 1).unwrap_or(u32::MAX);
-            self.cell_columns.insert(element.location, column);
+            if self.cell_columns.insert(element.location, column).is_none() {
+                self.columns_in_order.push(element.location);
+            }
         }
     }
 
