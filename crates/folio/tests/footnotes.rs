@@ -796,3 +796,41 @@ fn display_line_labels_and_rules_in_footnotes_left_out() {
     );
     assert!(text(&world).notes.is_empty());
 }
+
+#[test]
+fn a_note_longer_than_a_page_holds_the_body_back_until_it_ends() {
+    // A note of 2,800 words in the second paragraph, and more paragraphs
+    // after it (#357).
+    let source = format!(
+        "{}\n\n{}#footnote[{}] {}\n\n{}\n\n{}\n",
+        prose(1, 60),
+        prose(2, 20),
+        prose(3, 2800),
+        prose(4, 10),
+        prose(5, 120),
+        prose(6, 120)
+    );
+    let world = world("", &source);
+    let pages = pages(&world);
+    let note = text(&world).notes[0].location;
+    let shown = pages_showing(&pages, note);
+    assert!(shown.len() > 3, "the note runs over {} pages", shown.len());
+    // The pages the note continues on hold the note alone until it ends:
+    // the body is not cut into single lines between them.
+    let lines: Vec<usize> = pages.pages.iter().map(|p| p.lines.len()).collect();
+    let middle = &shown[1..shown.len() - 1];
+    for &p in middle {
+        assert_eq!(lines[p], 0, "page {p} of {lines:?}");
+    }
+    // No page holds a single line of the body but the anchor's, where the
+    // note starts with its anchor's line (SPEC §7.8), and the last.
+    let last = pages.pages.len() - 1;
+    for (p, &n) in lines.iter().enumerate() {
+        assert!(
+            n != 1 || p == last || p == shown[0],
+            "page {p} holds one line: {lines:?}"
+        );
+    }
+    // Before #357, each page of the note held one line of the body.
+    assert!(lines[shown[shown.len() - 1]] > 1, "{lines:?}");
+}

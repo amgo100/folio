@@ -617,6 +617,38 @@ pub(super) fn break_page<'a>(
     }
 }
 
+/// Whether the notes carried over to a page leave room for fewer of the
+/// body's lines than its first paragraph's `orphans`, at least one: the
+/// page then takes notes only, and the body starts on the next, so that a
+/// note longer than a page does not let the body advance a line per page
+/// (SPEC §7.8).
+fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> bool {
+    if run.page.queue.is_empty() {
+        return false;
+    }
+    let first = &run.leaves[0];
+    let take = match &first.line {
+        Some((paragraph, line)) => paragraph
+            .orphans
+            .saturating_sub(*line)
+            .min(paragraph.layout.lines.len() - line)
+            .max(1),
+        None => 1,
+    };
+    let mut needed = run.leaves[0].before.walk(Walk::Top, |_, _| {});
+    for k in 0..take {
+        if run.get(k).is_none() {
+            break;
+        }
+        if k > 0 {
+            needed += run.boundary(k).gap();
+        }
+        needed += run.leaves[k].height();
+    }
+    // The notes carried over, placed below that much of the body.
+    notes.place(height - needed, false).split
+}
+
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
@@ -624,7 +656,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
     let mut notes = NoteSet::new(page);
     let first = page.state == State::START && page.queue.is_empty();
     let height = page.region.height;
-    let found = if run.get(0).is_some() {
+    let found = if run.get(0).is_some() && !notes_only(&mut run, &notes, height) {
         let found = break_page(&mut run, &mut notes, height, first);
         // The notes anchored after the break are the next page's; without
         // them, the set is what the break's placement was made for, as the
@@ -632,8 +664,8 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         notes.keep_before(found.end);
         found
     } else {
-        // Only notes carried over are left: the page holds what fits of
-        // them.
+        // Only notes carried over are left, or they leave room for too few
+        // of the body's lines: the page holds what fits of them.
         let placed = notes.place(height, true);
         let placed = if placed.leaves.iter().any(|&m| m > 0) {
             placed
