@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 17:19:30.833276368 +0000
++++ b/Cargo.toml	2026-11-30 20:10:00.301185359 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 17:19:30.833313458 +0000
-@@ -0,0 +1,40 @@
++++ b/FOLIO.md	2026-11-30 20:10:00.300283733 +0000
+@@ -0,0 +1,46 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -52,6 +52,12 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
 +  figures' rasters, and SVG glyphs were parsed with options that load the
 +  files they name. Such glyphs are drawn with their outlines.
++- `src/parser/folio_exif.rs`, `src/parser/image.rs`,
++  `src/parser/filter.rs`, `src/parser/mod.rs`: a JPEG image the drawing
++  embeds (`<image>`, `feImage`) is turned or mirrored as its Exif
++  `Orientation` says, as browsers show it: it is fitted to its box at the
++  size turned, and drawn at its stored size inside a group whose transform
++  turns it (#708, D-708-1).
 +- `Cargo.toml`: depends on `libm`.
 +
 +The whole change is `third_party/patches/usvg.patch` in Folio's repository;
@@ -59,7 +65,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-11-30 17:19:30.834088264 +0000
++++ b/src/parser/converter.rs	2026-11-30 20:10:00.300585943 +0000
 @@ -59,6 +59,9 @@
      cache_raster: HashMap<(ID, GlyphId), Option<BitmapImage>>,
      #[cfg(feature = "text")]
@@ -125,9 +131,233 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
  
      for node in svg_doc.descendants() {
          if let Some(tag) = node.tag_name() {
+diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
+--- a/src/parser/filter.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/filter.rs	2026-11-30 20:10:00.300672210 +0000
+@@ -858,7 +858,8 @@
+         log::warn!("The 'feImage' element lacks the 'xlink:href' attribute. Skipped.");
+     })?;
+     let img_data = super::image::get_href_data(href, state)?;
+-    let actual_size = img_data.actual_size()?;
++    // Folio: the size shown, turned by a JPEG's Exif orientation (#708).
++    let actual_size = super::image::shown_size(&img_data)?;
+ 
+     let aspect: AspectRatio = fe.attribute(AId::PreserveAspectRatio).unwrap_or_default();
+ 
+diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
+--- a/src/parser/folio_exif.rs	1970-01-01 00:00:00.000000000 +0000
++++ b/src/parser/folio_exif.rs	2026-11-30 20:10:00.300611849 +0000
+@@ -0,0 +1,127 @@
++// Folio: the Exif orientation of a JPEG image, so that an image an SVG
++// drawing embeds is shown turned as browsers show it (Folio's SPEC §11.1,
++// decision D-708-1, #708). This module is Folio's own, as Folio reads the
++// orientation of its own images (`folio_component::Orientation`).
++
++use tiny_skia_path::Transform;
++
++use crate::Size;
++
++/// The Exif `Orientation` (1 to 8) of a JPEG file, or 1 when it has none.
++pub(crate) fn orientation(bytes: &[u8]) -> u16 {
++    exif_tiff(bytes)
++        .and_then(tiff_orientation)
++        .filter(|value| (1..=8).contains(value))
++        .unwrap_or(1)
++}
++
++/// Whether an orientation shows the image on its side.
++pub(crate) fn swaps_sides(orientation: u16) -> bool {
++    (5..=8).contains(&orientation)
++}
++
++/// The size an image of `stored` size is shown at.
++pub(crate) fn shown_size(stored: Size, orientation: u16) -> Size {
++    if swaps_sides(orientation) {
++        Size::from_wh(stored.height(), stored.width()).unwrap_or(stored)
++    } else {
++        stored
++    }
++}
++
++/// The transform from an image of `stored` size, as stored, to the image
++/// shown: the stored pixels turned or mirrored into `shown_size`.
++pub(crate) fn transform(stored: Size, orientation: u16) -> Transform {
++    let (w, h) = (stored.width(), stored.height());
++    match orientation {
++        2 => Transform::from_row(-1.0, 0.0, 0.0, 1.0, w, 0.0),
++        3 => Transform::from_row(-1.0, 0.0, 0.0, -1.0, w, h),
++        4 => Transform::from_row(1.0, 0.0, 0.0, -1.0, 0.0, h),
++        5 => Transform::from_row(0.0, 1.0, 1.0, 0.0, 0.0, 0.0),
++        6 => Transform::from_row(0.0, 1.0, -1.0, 0.0, h, 0.0),
++        7 => Transform::from_row(0.0, -1.0, -1.0, 0.0, h, w),
++        8 => Transform::from_row(0.0, -1.0, 1.0, 0.0, 0.0, w),
++        _ => Transform::default(),
++    }
++}
++
++/// The TIFF data of a JPEG file's first Exif segment (APP1 that starts
++/// with `Exif\0\0`), among the segments before the scan.
++fn exif_tiff(bytes: &[u8]) -> Option<&[u8]> {
++    if bytes.get(..2)? != [0xFF, 0xD8] {
++        return None;
++    }
++    let mut at: usize = 2;
++    loop {
++        if *bytes.get(at)? != 0xFF {
++            return None;
++        }
++        let marker = *bytes.get(at.checked_add(1)?)?;
++        match marker {
++            // Fill bytes before a marker.
++            0xFF => {
++                at = at.checked_add(1)?;
++                continue;
++            }
++            // Markers without a length.
++            0x01 | 0xD0..=0xD7 => {
++                at = at.checked_add(2)?;
++                continue;
++            }
++            // The start of the scan, or the end of the image.
++            0xDA | 0xD9 => return None,
++            _ => {}
++        }
++        let len = usize::from(u16::from_be_bytes([
++            *bytes.get(at.checked_add(2)?)?,
++            *bytes.get(at.checked_add(3)?)?,
++        ]))
++        .max(2);
++        let end = at.checked_add(2)?.checked_add(len)?;
++        let data = bytes.get(at.checked_add(4)?..end)?;
++        if marker == 0xE1 {
++            if let Some(tiff) = data.strip_prefix(b"Exif\0\0") {
++                return Some(tiff);
++            }
++        }
++        at = end;
++    }
++}
++
++/// The value of the `Orientation` tag (0x0112, one SHORT) in the first
++/// image directory of TIFF data.
++fn tiff_orientation(tiff: &[u8]) -> Option<u16> {
++    let big = match tiff.get(..2)? {
++        b"II" => false,
++        b"MM" => true,
++        _ => return None,
++    };
++    let u16_at = |at: usize| -> Option<u16> {
++        let b: [u8; 2] = tiff.get(at..at.checked_add(2)?)?.try_into().ok()?;
++        Some(if big {
++            u16::from_be_bytes(b)
++        } else {
++            u16::from_le_bytes(b)
++        })
++    };
++    let u32_at = |at: usize| -> Option<u32> {
++        let b: [u8; 4] = tiff.get(at..at.checked_add(4)?)?.try_into().ok()?;
++        Some(if big {
++            u32::from_be_bytes(b)
++        } else {
++            u32::from_le_bytes(b)
++        })
++    };
++    if u16_at(2)? != 42 {
++        return None;
++    }
++    let ifd = usize::try_from(u32_at(4)?).ok()?;
++    let count = usize::from(u16_at(ifd)?);
++    (0..count).find_map(|i| {
++        let entry = ifd.checked_add(2)?.checked_add(12usize.checked_mul(i)?)?;
++        let at = |offset: usize| entry.checked_add(offset);
++        (u16_at(entry)? == 0x0112 && u16_at(at(2)?)? == 3 && u32_at(at(4)?)? == 1)
++            .then(|| u16_at(at(8)?))
++            .flatten()
++    })
++}
+diff -ruN a/src/parser/image.rs b/src/parser/image.rs
+--- a/src/parser/image.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/image.rs	2026-11-30 20:10:00.300626256 +0000
+@@ -155,7 +155,9 @@
+         String::new()
+     };
+ 
+-    let actual_size = kind.actual_size()?;
++    // Folio: the size the image is shown at, turned as its Exif orientation
++    // says (#708).
++    let actual_size = shown_size(&kind)?;
+ 
+     let x = node.convert_user_length(AId::X, state, Length::zero());
+     let y = node.convert_user_length(AId::Y, state, Length::zero());
+@@ -203,6 +205,20 @@
+     )
+ }
+ 
++// Folio: an image's orientation: a JPEG's Exif one, else 1 (as stored).
++fn orientation(kind: &ImageKind) -> u16 {
++    match kind {
++        ImageKind::JPEG(data) => super::folio_exif::orientation(data),
++        _ => 1,
++    }
++}
++
++// Folio: the size an image is shown at, its sides swapped when its Exif
++// orientation turns it on its side (#708).
++pub(crate) fn shown_size(kind: &ImageKind) -> Option<Size> {
++    Some(super::folio_exif::shown_size(kind.actual_size()?, orientation(kind)))
++}
++
+ pub(crate) fn convert_inner(
+     kind: ImageKind,
+     id: String,
+@@ -236,17 +252,38 @@
+     let abs_transform = parent.abs_transform.pre_concat(image_ts);
+     let abs_bounding_box = view_box.transform(parent.abs_transform)?;
+ 
+-    let mut g = Group::empty();
+-    g.id = id;
+-    g.children.push(Node::Image(Box::new(Image {
++    // Folio: `actual_size` is the size shown; a JPEG turned by its Exif
++    // orientation is drawn at its stored size inside a group that turns it
++    // into the shown one (#708).
++    let orientation = orientation(&kind);
++    let stored_size = if orientation == 1 {
++        actual_size
++    } else {
++        kind.actual_size()?
++    };
++    let turn = super::folio_exif::transform(stored_size, orientation);
++    let image = Node::Image(Box::new(Image {
+         id: String::new(),
+         visible,
+-        size: actual_size,
++        size: stored_size,
+         rendering_mode,
+         kind,
+-        abs_transform,
++        abs_transform: abs_transform.pre_concat(turn),
+         abs_bounding_box,
+-    })));
++    }));
++
++    let mut g = Group::empty();
++    g.id = id;
++    if orientation == 1 {
++        g.children.push(image);
++    } else {
++        let mut turned = Group::empty();
++        turned.transform = turn;
++        turned.abs_transform = abs_transform.pre_concat(turn);
++        turned.children.push(image);
++        turned.calculate_bounding_boxes();
++        g.children.push(Node::Group(Box::new(turned)));
++    }
+     g.transform = image_ts;
+     g.abs_transform = abs_transform;
+     g.calculate_bounding_boxes();
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-11-30 17:19:30.833638120 +0000
++++ b/src/parser/marker.rs	2026-11-30 20:10:00.300655589 +0000
 @@ -419,7 +419,8 @@
      }
  
@@ -140,8 +370,17 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
  
 diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
 --- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mod.rs	2026-11-30 17:19:30.833684144 +0000
-@@ -136,6 +136,9 @@
++++ b/src/parser/mod.rs	2026-11-30 20:10:00.300698232 +0000
+@@ -4,6 +4,8 @@
+ mod clippath;
+ mod converter;
+ mod filter;
++// Folio: the Exif orientation of embedded JPEG images (#708).
++mod folio_exif;
+ mod image;
+ mod marker;
+ mod mask;
+@@ -136,6 +138,9 @@
                      (opt.font_resolver.select_fallback)(c, used_fonts, db)
                  }),
              },
@@ -153,7 +392,7 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
  
 diff -ruN a/src/parser/options.rs b/src/parser/options.rs
 --- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/options.rs	2026-11-30 17:19:30.833705804 +0000
++++ b/src/parser/options.rs	2026-11-30 20:10:00.300725413 +0000
 @@ -98,6 +98,11 @@
      /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
      /// certain attributes.
@@ -176,7 +415,7 @@ diff -ruN a/src/parser/options.rs b/src/parser/options.rs
  }
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-11-30 17:19:30.834041989 +0000
++++ b/src/parser/units.rs	2026-11-30 20:10:00.300739409 +0000
 @@ -54,7 +54,9 @@
                      | AId::Y1
                      | AId::Y2 => convert_percent(length, view_box.height()),
@@ -215,7 +454,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-11-30 17:19:30.834164231 +0000
++++ b/src/text/colr.rs	2026-11-30 20:10:00.301010450 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -340,7 +579,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  }
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-11-30 17:19:30.834195068 +0000
++++ b/src/text/flatten.rs	2026-11-30 20:10:00.300992627 +0000
 @@ -45,6 +45,31 @@
      }
  }

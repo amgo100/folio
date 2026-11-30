@@ -858,7 +858,8 @@ fn convert_image_inner(
         log::warn!("The 'feImage' element lacks the 'xlink:href' attribute. Skipped.");
     })?;
     let img_data = super::image::get_href_data(href, state)?;
-    let actual_size = img_data.actual_size()?;
+    // Folio: the size shown, turned by a JPEG's Exif orientation (#708).
+    let actual_size = super::image::shown_size(&img_data)?;
 
     let aspect: AspectRatio = fe.attribute(AId::PreserveAspectRatio).unwrap_or_default();
 

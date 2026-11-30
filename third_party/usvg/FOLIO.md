@@ -33,6 +33,12 @@ carries a comment that starts with `Folio:`.
   `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
   figures' rasters, and SVG glyphs were parsed with options that load the
   files they name. Such glyphs are drawn with their outlines.
+- `src/parser/folio_exif.rs`, `src/parser/image.rs`,
+  `src/parser/filter.rs`, `src/parser/mod.rs`: a JPEG image the drawing
+  embeds (`<image>`, `feImage`) is turned or mirrored as its Exif
+  `Orientation` says, as browsers show it: it is fitted to its box at the
+  size turned, and drawn at its stored size inside a group whose transform
+  turns it (#708, D-708-1).
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/usvg.patch` in Folio's repository;

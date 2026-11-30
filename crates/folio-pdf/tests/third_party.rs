@@ -389,6 +389,47 @@ fn krilla_svg_draws_flattened_text() {
     );
 }
 
+/// A JPEG an SVG drawing embeds is shown turned by its Exif orientation,
+/// as browsers and plain JPEG figures show it (D-708-1, #708): stored 160 ×
+/// 120 with orientation 6, it is shown 120 × 160, its stored top-left
+/// corner at the top right, at its natural size or fitted to a box.
+#[test]
+fn embedded_jpegs_turn_by_exif() {
+    let jpeg = fs::read(root().join("tests/corpus/figures/assets/photo-turned.jpg")).unwrap();
+    let encoded: String = jpeg.iter().map(|b| format!("%{b:02X}")).collect();
+    let href = format!("data:image/jpeg,{encoded}");
+    for size in ["", r#" width="60""#] {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="160"><image xlink:href="{href}"{size}/></svg>"#
+        );
+        let tree = usvg::Tree::from_str(&svg, &usvg::Options::default()).unwrap();
+        let image = first_image(tree.root()).expect("an image");
+        assert_eq!(
+            (image.size().width(), image.size().height()),
+            (160.0, 120.0)
+        );
+        let scale = if size.is_empty() { 1.0 } else { 0.5 };
+        let bbox = image.abs_bounding_box();
+        assert_eq!(
+            (bbox.width(), bbox.height()),
+            (120.0 * scale, 160.0 * scale),
+            "{size}"
+        );
+        let mut corner = usvg::tiny_skia_path::Point::from_xy(0.0, 0.0);
+        image.abs_transform().map_point(&mut corner);
+        assert_eq!((corner.x, corner.y), (120.0 * scale, 0.0), "{size}");
+    }
+}
+
+/// The first raster image of a group, nested groups included.
+fn first_image(group: &usvg::Group) -> Option<&usvg::Image> {
+    group.children().iter().find_map(|node| match node {
+        usvg::Node::Image(image) => Some(image.as_ref()),
+        usvg::Node::Group(inner) => first_image(inner),
+        _ => None,
+    })
+}
+
 #[test]
 fn arrowheads_turn_by_libm() {
     // An arrow along (12, 5): glibc's `atan2f` gives it another angle on
