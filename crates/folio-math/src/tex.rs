@@ -61,6 +61,11 @@ pub struct TexError {
     /// Whether the formula nests more deeply than the reader allows, rather
     /// than being wrong.
     pub too_deep: bool,
+    /// What kind of error it is, as the code of its diagnostic
+    /// (`docs/diagnostics-json.md`): `tex-unknown-command`,
+    /// `tex-unknown-environment`, `tex-unsupported`, or `tex-syntax` for
+    /// input that is not well formed.
+    pub code: &'static str,
 }
 
 impl TexError {
@@ -70,7 +75,13 @@ impl TexError {
             message: message.into(),
             hints: Vec::new(),
             too_deep: false,
+            code: "tex-syntax",
         }
+    }
+
+    fn with_code(mut self, code: &'static str) -> Self {
+        self.code = code;
+        self
     }
 
     fn with_hint(mut self, hint: impl Into<EcoString>) -> Self {
@@ -619,6 +630,7 @@ impl<'s> Parser<'s> {
                 whole,
                 eco_format!("unknown LaTeX environment `{name}`"),
             )
+            .with_code("tex-unknown-environment")
             .with_hint("Folio reads the matrices (`matrix`, `pmatrix`, `bmatrix`, …), `cases`, `array` and the alignment environments (`align`, `gather`, …)")),
         }
     }
@@ -1441,7 +1453,8 @@ impl<'s> Parser<'s> {
                 let error = TexError::new(
                     range,
                     eco_format!("`\\{name}` is not supported in LaTeX math"),
-                );
+                )
+                .with_code("tex-unsupported");
                 return Err(match hint {
                     Some(hint) => error.with_hint(hint),
                     None => error,
@@ -2044,7 +2057,8 @@ fn double_script(sup: bool, range: Range<usize>) -> TexError {
 /// The error of an unknown control sequence, with the known one it is
 /// closest to as a hint.
 fn unknown_command(name: &str, range: Range<usize>) -> TexError {
-    let error = TexError::new(range, eco_format!("unknown LaTeX command `\\{name}`"));
+    let error = TexError::new(range, eco_format!("unknown LaTeX command `\\{name}`"))
+        .with_code("tex-unknown-command");
     let names = SYMBOLS
         .iter()
         .map(|&(entry, _)| entry)

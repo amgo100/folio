@@ -496,3 +496,34 @@ fn lr_and_custom_operators() {
         ]
     );
 }
+
+// ---- Codes (D-456-1) ----
+
+#[test]
+fn math_errors_have_codes() {
+    let world = world(
+        "$as$ $frac$ $frac(a)$ $(a & b)$ $#(1, 2)$ \
+         $:tex \\fracc{1}{2}$ $:tex \\begin{foo} x \\end{foo}$ $:tex \\middle|$ $:tex x^2^3$",
+    );
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let codes: Vec<Option<&str>> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .map(|d| d.code.as_deref())
+        .collect();
+    assert_eq!(
+        codes,
+        [
+            Some("math-unknown-name"),
+            Some("math-not-called"),
+            Some("math-arguments"),
+            Some("math-misplaced"),
+            Some("math-misplaced"),
+            Some("tex-unknown-command"),
+            Some("tex-unknown-environment"),
+            Some("tex-unsupported"),
+            Some("tex-syntax"),
+        ]
+    );
+}

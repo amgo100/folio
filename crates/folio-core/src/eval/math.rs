@@ -159,6 +159,9 @@ impl Vm<'_> {
             };
             let mut eval_error = EvalError::new(body.span(), message)
                 .with_sub_range(tex_sub_range(text, error.range));
+            if !error.too_deep {
+                eval_error = eval_error.with_code(error.code);
+            }
             for hint in error.hints {
                 eval_error = eval_error.with_hint(hint);
             }
@@ -292,7 +295,7 @@ impl Vm<'_> {
                 out.push(math::Node::AlignPoint(span));
             }
             ast::Expr::Linebreak(_) => {
-                return Err(EvalError::new(
+                return Err(misplaced(
                     span,
                     "a line break can only be at the top level of an equation",
                 )
@@ -477,10 +480,11 @@ impl Vm<'_> {
                     self.math_expr(expr, Level::Nested, &mut body)?
                 }
                 ast::MathArgItem::Arg(arg) => {
-                    bail!(
+                    return Err(arguments(
                         arg.span(),
-                        "only a function can take named or spread arguments"
+                        "only a function can take named or spread arguments",
                     )
+                    .into());
                 }
                 ast::MathArgItem::Comma(c, node) | ast::MathArgItem::Semicolon(c, node) => {
                     body.push(math::Node::symbol(c, node.span()))
@@ -597,23 +601,32 @@ impl Vm<'_> {
                 {
                     flags.push((flag, named.expr()));
                 }
-                ast::Arg::Named(named) => bail!(
-                    named.span(),
-                    "`{name}` has no argument `{}`",
-                    named.name().get()
-                ),
+                ast::Arg::Named(named) => {
+                    return Err(arguments(
+                        named.span(),
+                        eco_format!("`{name}` has no argument `{}`", named.name().get()),
+                    )
+                    .into());
+                }
                 ast::Arg::Spread(spread) => {
-                    bail!(spread.span(), "arguments cannot be spread in an equation")
+                    return Err(arguments(
+                        spread.span(),
+                        "arguments cannot be spread in an equation",
+                    )
+                    .into());
                 }
             }
         }
         if func != MathFunc::Matrix
             && let Some(&(expr, _)) = pos.iter().find(|(_, semicolon)| *semicolon)
         {
-            bail!(
+            return Err(arguments(
                 expr.span(),
-                "a semicolon separates the rows of `mat(..)`, not the arguments of `{name}`"
-            );
+                eco_format!(
+                    "a semicolon separates the rows of `mat(..)`, not the arguments of `{name}`"
+                ),
+            )
+            .into());
         }
         let exprs: Vec<ast::Expr<'_>> = pos.iter().map(|&(expr, _)| expr).collect();
         Ok(match func {
@@ -698,15 +711,16 @@ impl Vm<'_> {
                 };
                 let value = self.math_arg_value(expr)?;
                 let Value::Str(text) = value else {
-                    return Err(EvalError::new(
-                        expr.span(),
-                        "expected the operator's name in quotes",
-                    )
-                    .with_hint("as in `op(\"argmax\")`")
-                    .into());
+                    return Err(
+                        arguments(expr.span(), "expected the operator's name in quotes")
+                            .with_hint("as in `op(\"argmax\")`")
+                            .into(),
+                    );
                 };
                 if text.is_empty() || !text.chars().all(char::is_alphabetic) {
-                    bail!(expr.span(), "an operator's name is made of letters");
+                    return Err(
+                        arguments(expr.span(), "an operator's name is made of letters").into(),
+                    );
                 }
                 let mut limits = false;
                 for (_, expr) in flags {
@@ -765,7 +779,7 @@ impl Vm<'_> {
                 let [base, accent] =
                     self.math_args::<2>(name, &exprs, span, "a base and an accent")?;
                 let accent = combining(&accent).ok_or_else(|| {
-                    EvalError::new(exprs[1].span(), "this is not an accent")
+                    arguments(exprs[1].span(), "this is not an accent")
                         .with_hint("an accent is one character, as in `accent(x, \"~\")` or `accent(x, arrow.r)`")
                 })?;
                 math::Node::Accent(Arc::new(math::Accent { base, accent, span }))
@@ -835,7 +849,7 @@ impl Vm<'_> {
                 }
                 let width = rows[0].len();
                 if let Some(i) = rows.iter().position(|row| row.len() != width) {
-                    return Err(EvalError::new(
+                    return Err(arguments(
                         row_spans[i],
                         eco_format!(
                             "this row has {}, but the first has {}",
@@ -861,7 +875,7 @@ impl Vm<'_> {
     fn math_flag(&mut self, expr: ast::Expr<'_>) -> EvalResult<bool> {
         match self.math_arg_value(expr)? {
             Value::Bool(value) => Ok(value),
-            _ => Err(EvalError::new(expr.span(), "expected `#true` or `#false`")
+            _ => Err(arguments(expr.span(), "expected `#true` or `#false`")
                 .with_hint("in an equation, a boolean is code: `cancel(x, cross: #true)`")
                 .into()),
         }
@@ -965,7 +979,7 @@ impl Vm<'_> {
             _ => None,
         };
         pair.ok_or_else(|| {
-            EvalError::new(
+            arguments(
                 span,
                 eco_format!(
                     "expected an opening delimiter or `none`, found {}",
@@ -1041,7 +1055,7 @@ impl Vm<'_> {
                             number_nodes(&number, element.span, out);
                         }
                         _ => {
-                            return Err(EvalError::new(
+                            return Err(misplaced(
                                 span,
                                 "this content cannot be placed in an equation",
                             )
@@ -1057,11 +1071,16 @@ impl Vm<'_> {
                     }
                 }
             }
-            other => bail!(
-                span,
-                "{} cannot be placed in an equation",
-                a_type(other.type_name())
-            ),
+            other => {
+                return Err(misplaced(
+                    span,
+                    eco_format!(
+                        "{} cannot be placed in an equation",
+                        a_type(other.type_name())
+                    ),
+                )
+                .into());
+            }
         }
         Ok(())
     }
@@ -1078,7 +1097,7 @@ impl Vm<'_> {
             return Ok(());
         }
         let Some(row) = formula.as_row() else {
-            return Err(EvalError::new(
+            return Err(misplaced(
                 span,
                 "a formula of several lines or with a label cannot be placed in another",
             )
@@ -1119,6 +1138,7 @@ fn too_large(span: Span) -> EvalError {
         span,
         eco_format!("a formula holds more than {MAX_FORMULA_NODES} nodes"),
     )
+    .with_code("math-too-large")
     .with_hint("a formula placed in another counts as often as it is placed")
 }
 
@@ -1574,7 +1594,7 @@ fn lr(body: Row, span: Span) -> EvalResult<math::Node> {
         _ => None,
     };
     if open.is_none() && close.is_none() {
-        return Err(EvalError::new(span, "`lr` takes a body between delimiters")
+        return Err(arguments(span, "`lr` takes a body between delimiters")
             .with_hint("as in `lr([0, 1))` or `lr(\\{ x)`")
             .into());
     }
@@ -1589,7 +1609,7 @@ fn lr(body: Row, span: Span) -> EvalResult<math::Node> {
 }
 
 fn misplaced_align_point(span: Span) -> EvalError {
-    EvalError::new(
+    misplaced(
         span,
         "an alignment point can only be at the top level of a line or a case",
     )
@@ -1645,7 +1665,7 @@ fn fold_pre_scripts(out: &mut Vec<math::Node>, before: usize) {
 /// infinity.
 fn float(value: f64, span: Span, out: &mut Vec<math::Node>) -> EvalResult<()> {
     if value.is_nan() {
-        bail!(span, "NaN cannot be placed in an equation");
+        return Err(misplaced(span, "NaN cannot be placed in an equation").into());
     }
     match Number::from_float(value) {
         Some(number) => number_nodes(&number, span, out),
@@ -1699,12 +1719,26 @@ fn is_combining(c: char) -> bool {
 
 /// The error of a function of math called with the wrong arguments.
 fn arity(name: &str, span: Span, what: &str) -> EvalError {
-    EvalError::new(span, eco_format!("`{name}` takes {what}"))
+    arguments(span, eco_format!("`{name}` takes {what}"))
+}
+
+/// An error in the arguments of a function of math: their number, a named
+/// argument it does not have, or a value it cannot take.
+fn arguments(span: Span, message: impl Into<EcoString>) -> EvalError {
+    EvalError::new(span, message).with_code("math-arguments")
+}
+
+/// An error of something placed where an equation cannot hold it: an
+/// alignment point, a line break or a label off the top level of a line,
+/// or a value that is not math.
+fn misplaced(span: Span, message: impl Into<EcoString>) -> EvalError {
+    EvalError::new(span, message).with_code("math-misplaced")
 }
 
 /// The error of a name that is neither bound nor a name of math.
 fn unknown_name(name: &str, span: Span) -> EvalError {
-    let mut error = EvalError::new(span, eco_format!("unknown name `{name}` in an equation"));
+    let mut error = EvalError::new(span, eco_format!("unknown name `{name}` in an equation"))
+        .with_code("math-unknown-name");
     let letters: Vec<String> = name.chars().map(String::from).collect();
     if name.chars().all(char::is_alphabetic) && letters.len() <= 4 {
         error = error.with_hint(eco_format!(
@@ -1719,15 +1753,18 @@ fn unknown_name(name: &str, span: Span) -> EvalError {
 
 /// The error of a function of math named without its arguments.
 fn not_called(name: &str, span: Span) -> EvalError {
-    EvalError::new(span, eco_format!("`{name}` is a function")).with_hint(eco_format!(
-        "call it with its arguments in parentheses: `{name}(..)`"
-    ))
+    EvalError::new(span, eco_format!("`{name}` is a function"))
+        .with_code("math-not-called")
+        .with_hint(eco_format!(
+            "call it with its arguments in parentheses: `{name}(..)`"
+        ))
 }
 
 /// The error of a dotted name that is not a symbol.
 fn unknown_symbol(name: &str, span: Span) -> EvalError {
     let base = name.split('.').next().unwrap_or(name);
-    let error = EvalError::new(span, eco_format!("unknown symbol `{name}`"));
+    let error =
+        EvalError::new(span, eco_format!("unknown symbol `{name}`")).with_code("math-unknown-name");
     if folio_math::is_symbol_base(base) {
         error.with_hint(eco_format!("`{base}` has no variant with these modifiers"))
     } else {
@@ -1737,6 +1774,6 @@ fn unknown_symbol(name: &str, span: Span) -> EvalError {
 
 /// The error of a label that does not end a line.
 fn label_not_at_end(span: Span) -> EvalError {
-    EvalError::new(span, "a label in an equation ends a line")
+    misplaced(span, "a label in an equation ends a line")
         .with_hint("write it before the line break `\\` or the closing `$`")
 }
