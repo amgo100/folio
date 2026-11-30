@@ -30,9 +30,10 @@ pub(crate) fn reparse(
     let failure = if root.diagnosis().errors {
         Failure::NotHere
     } else {
+        let indentation = moves_indentation(root, text, &replaced, replacement_len);
         let edit_end = replaced.start + replacement_len;
         match try_reparse(text, replaced, replacement_len, None, root, 0, style) {
-            Ok(range) if reusable(root, text, &range, edit_end) => return range,
+            Ok(range) if reusable(root, text, &range, edit_end, indentation) => return range,
             // The tree is whole and numbered: the full parse is spliced into
             // it as into the old tree.
             Ok(_) => Failure::NotHere,
@@ -87,18 +88,73 @@ pub(crate) const DEPTH_GUARD: usize = 64;
 /// edit, would need them again.
 ///
 /// A list, enum or term marker takes its column from the text before it on
-/// its line (`Parser::current_column`), so a reparse is also parsed in full
-/// when the edit, which ends at `edit_end`, is on the line of a marker after
-/// the range: one past the `]` or `}` of the block the reparse stayed in
-/// (#597). The markup reparser takes in such a marker among its own items
-/// (`widen_to_line`), so this happens only when an edit inside a block
-/// changes the indentation of a line on which a later `[` opens a list.
-fn reusable(root: &SyntaxNode, text: &str, range: &Range<usize>, edit_end: usize) -> bool {
+/// its line, or, in a content block whose `[` is on its line, from that
+/// line's indentation (`Parser::current_column`). The markup reparser takes
+/// in a marker after the edit on its line among its own items
+/// (`widen_to_line`); past the `]` or `}` of the block a reparse stayed in,
+/// only a `[` can open a list on the line, whose markers depend on nothing
+/// but its indentation. So a reparse is also parsed in full when the edit,
+/// which ends at `edit_end`, moves the indentation of its line
+/// (`indentation`, [`moves_indentation`]) and a marker follows the range on
+/// that line (#597).
+fn reusable(
+    root: &SyntaxNode,
+    text: &str,
+    range: &Range<usize>,
+    edit_end: usize,
+    indentation: bool,
+) -> bool {
     !root.diagnosis().errors
         && !reaches_depth(root, range, 0, 0)
-        && !(edit_end <= range.end
+        && !(indentation
+            && edit_end <= range.end
             && !text[edit_end..range.end].chars().any(is_newline)
             && scan_line(root, 0, range.end) == Scan::Marker)
+}
+
+/// Whether replacing `replaced` of the old tree `root` with
+/// `replacement_len` bytes, which the new `text` holds, may change the
+/// indentation of a line: the edit starts in a line's leading spaces and
+/// tabs, or it adds or removes a newline.
+fn moves_indentation(
+    root: &SyntaxNode,
+    text: &str,
+    replaced: &Range<usize>,
+    replacement_len: usize,
+) -> bool {
+    let before = &text[..replaced.start];
+    let line = match before.char_indices().rev().find(|&(_, c)| is_newline(c)) {
+        Some((i, c)) => &before[i + c.len_utf8()..],
+        None => before,
+    };
+    line.chars().all(|c| c == ' ' || c == '\t')
+        || text[replaced.start..replaced.start + replacement_len]
+            .chars()
+            .any(is_newline)
+        || has_newline(root, 0, replaced)
+}
+
+/// Whether the text of `node`, which starts at `offset`, holds a newline in
+/// `range`. Visits only the nodes that overlap the range.
+fn has_newline(node: &SyntaxNode, offset: usize, range: &Range<usize>) -> bool {
+    if !node.is_inner() {
+        let text = node.leaf_text();
+        let from = range.start.saturating_sub(offset).min(text.len());
+        let to = (range.end - offset.min(range.end)).min(text.len());
+        return from < to && text[from..to].chars().any(is_newline);
+    }
+    let mut start = offset;
+    for child in node.children() {
+        let end = start + child.len();
+        if start >= range.end {
+            break;
+        }
+        if end > range.start && has_newline(child, start, range) {
+            return true;
+        }
+        start = end;
+    }
+    false
 }
 
 /// Whether a node overlapping `range` (with `node` starting at `offset`) lies
@@ -914,6 +970,20 @@ mod tests {
         test("#g[\n  x] #f[- a\n  b]", Edit::Range(4..5), "", All);
         test("#{\n  1} #f[- a\n  b]", Edit::Range(4..5), "", All);
         test("#g[\n x] #f[- a\n  b]", Edit::At(4), " ", All);
+        // So is one that removes a newline before that line's text.
+        test(
+            "x\n\n#g[x\n  y] #f[- a\n  b]\n\nz~w",
+            Edit::Range(7..8),
+            "",
+            All,
+        );
+        // Other edits there are not.
+        test(
+            "x\n\n#g[abc] #f[- a\n b]\n\nmore~text~here",
+            Edit::After("ab"),
+            "z",
+            Incr("abzc"),
+        );
         // Typing in a line of text without items reparses only around it.
         test("a~b~c~d~e~f~g~h~i", Edit::Match("e"), "ee", Incr("~d~ee~f"));
     }

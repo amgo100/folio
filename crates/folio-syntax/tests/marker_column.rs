@@ -92,6 +92,8 @@ fn edits_before_a_marker_reparse_as_a_full_parse() {
         ("#g[\n  x] #f[- a\n  b]", 4, ""),
         ("#{\n  1} #f[- a\n  b]", 4, ""),
         ("#g[\n x] #f[- a\n  b]", 4, " "),
+        ("x\n\n#g[x\n  y] #f[- a\n  b]\n\nz", 7, ""),
+        ("#g[abc] #f[- a\n b]", 5, "z"),
     ] {
         let mut source = Source::detached(text);
         source.edit(at..at + usize::from(with.is_empty()), with);
