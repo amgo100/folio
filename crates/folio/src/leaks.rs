@@ -1058,16 +1058,9 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
         .passages
         .iter()
         .map(|passage| {
-            let text = passage.text.as_str();
-            let written: Vec<&str> = text
-                .split_whitespace()
-                .filter(|w| w.chars().any(char::is_alphanumeric))
-                .collect();
-            // Each word is a slice of the text.
-            let offsets = written
-                .iter()
-                .map(|w| w.as_ptr() as usize - text.as_ptr() as usize)
-                .collect();
+            let (offsets, written): (Vec<usize>, Vec<&str>) = words_at(&passage.text)
+                .filter(|(_, w)| w.chars().any(char::is_alphanumeric))
+                .unzip();
             let compared: Vec<String> = written.iter().map(|w| normalise(w)).collect();
             let mut starts = Vec::with_capacity(compared.len());
             let mut all: Vec<char> = Vec::new();
@@ -1162,6 +1155,25 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
             found.text(p.of.node_at(p.offsets[first]), &words);
         }
     }
+}
+
+/// The words of a text split at whitespace, as [`str::split_whitespace`]
+/// gives them, each with the byte it starts at.
+fn words_at(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut rest = text.char_indices().peekable();
+    std::iter::from_fn(move || {
+        while rest.next_if(|(_, c)| c.is_whitespace()).is_some() {}
+        let (start, _) = rest.next()?;
+        let mut end = text.len();
+        while let Some(&(i, c)) = rest.peek() {
+            if c.is_whitespace() {
+                end = i;
+                break;
+            }
+            rest.next();
+        }
+        Some((start, &text[start..end]))
+    })
 }
 
 /// The windows of hidden passages found in a text: runs of characters,
@@ -1986,6 +1998,21 @@ mod tests {
             .iter()
             .map(|d| d.message.clone())
             .collect()
+    }
+
+    #[test]
+    fn words_are_split_as_split_whitespace_splits_them() {
+        for text in ["", "  ", "one", " one  two\tthree\n", "é ü\u{a0}x  ", "a"] {
+            let words: Vec<&str> = words_at(text).map(|(_, w)| w).collect();
+            assert_eq!(
+                words,
+                text.split_whitespace().collect::<Vec<_>>(),
+                "{text:?}"
+            );
+            for (at, word) in words_at(text) {
+                assert_eq!(&text[at..at + word.len()], word, "{text:?}");
+            }
+        }
     }
 
     #[test]
