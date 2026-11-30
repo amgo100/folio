@@ -21,7 +21,9 @@ use super::value::{
     Angle, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, ITEM, Length, Module, NODE,
     Scope, Value,
 };
-use super::{Cost, Limits, MAX_NESTING, Memo, Mode, eval_file_for, globals, reachable, today};
+use super::{
+    Calls, Cost, Limits, MAX_NESTING, Memo, Mode, eval_file_for, globals, reachable, today,
+};
 use crate::component::Reason;
 use crate::db::{Db, Project, component_host, missing_source, source_file};
 use crate::locate::{Frame, Origin, item_key};
@@ -89,6 +91,12 @@ pub(crate) struct Vm<'a> {
     /// What this evaluation has cost so far, including the calls and
     /// imports it made.
     pub(crate) cost: Cost,
+    /// The distinct calls and imports made so far, directly or through
+    /// others, each counted once in `cost` ([`Vm::count_calls`]).
+    calls: Calls,
+    /// What the calls and imports in `calls` cost themselves, which `cost`
+    /// includes.
+    calls_cost: Cost,
     /// The iterations of library functions' loops over large values,
     /// which count no steps, made so far ([`Vm::tick`]).
     ticks: u64,
@@ -137,8 +145,9 @@ pub(crate) struct Vm<'a> {
 /// What an error marker shows (SPEC §12.2).
 const MARKER: &str = "[error]";
 
-/// The bytes a call of a closure counts against the memory limit: at least
-/// what the memo tables keep for it.
+/// The bytes of the memory limit that stand for one distinct call or
+/// import, which the memo tables keep: the limit on distinct calls is the
+/// memory limit divided by this, 524,288 calls by default (D-595-1).
 const CALL: u64 = 1024;
 
 /// Whether an element is an error marker.
@@ -206,6 +215,8 @@ impl<'a> Vm<'a> {
             },
             limits: *project.limits(db),
             cost: Cost::default(),
+            calls: Calls::new(),
+            calls_cost: Cost::default(),
             ticks: 0,
             flow: None,
             recover: false,
@@ -378,6 +389,45 @@ impl<'a> Vm<'a> {
             ],
             span,
         )
+    }
+
+    /// What this evaluation cost itself, without the calls and imports it
+    /// made, and those calls and imports, for its memo.
+    pub(crate) fn costs(&mut self) -> (Cost, Arc<Calls>) {
+        let own = self.cost.minus(self.calls_cost);
+        (own, Arc::new(std::mem::take(&mut self.calls)))
+    }
+
+    /// Counts a call or import whose memo is `memo` and whose key is `key`
+    /// against the limits: what it and each of the calls and imports it made
+    /// cost themselves, each only the first time this evaluation uses it.
+    /// The number of distinct calls and imports has a limit of its own.
+    fn count_calls<T>(&mut self, key: u128, memo: &Memo<T>, span: Span) -> EvalResult<()> {
+        if self.calls.contains_key(&key) {
+            return Ok(());
+        }
+        self.calls.insert(key, memo.own);
+        let mut added = memo.own;
+        for (&call, &cost) in memo.calls.iter() {
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.calls.entry(call) {
+                entry.insert(cost);
+                added = added.plus(cost);
+            }
+        }
+        self.calls_cost = self.calls_cost.plus(added);
+        let limit = (self.limits.memory / CALL).max(1);
+        if self.calls.len() as u64 > limit {
+            return Err(EvalError::new(
+                span,
+                eco_format!("evaluation made more than {limit} different calls"),
+            )
+            .with_hint(
+                "a call with the same arguments is reused and counts once; \
+                 check for a function that keeps being called with new arguments",
+            )
+            .into());
+        }
+        self.charge(added, span)
     }
 
     /// Counts what a call or import cost against the limits.
@@ -1933,9 +1983,6 @@ impl<'a> Vm<'a> {
     /// again with them, so that its errors point at the arguments.
     fn call_closure(&mut self, closure: Closure, args: Args, span: Span) -> EvalResult<Value> {
         let depth = self.deeper(span)?;
-        // The memo tables keep every call: its arguments, its result and
-        // what it read. Each call counts that, whether it runs or is reused.
-        self.alloc(CALL, span)?;
         let key = self.depth_key(depth, false);
         let name = closure.name().cloned();
         let (db, project, mode) = (self.db, self.project, self.mode.clone());
@@ -1960,23 +2007,26 @@ impl<'a> Vm<'a> {
                 _ => shared,
             }
         };
-        let memo = if closure.has_sink() {
-            self.exact(key, depth, |depth| lookup(&args, depth))
+        let (memo, call) = if closure.has_sink() {
+            let call = call_key(&("call", &closure, &args, &self.mode));
+            (self.exact(key, depth, |depth| lookup(&args, depth)), call)
         } else {
             let anywhere = args.without_spans();
+            let call = call_key(&("call", &closure, &anywhere, &self.mode));
             let memo = self.exact(key, depth, |depth| lookup(&anywhere, depth));
             // Only errors can show the spans the key left out: those of the
             // call, and those that files it imported recovered from.
             let detached = matches!(&memo.outcome, Err(Stop::Error(error)) if error.has_detached_span())
                 || memo.recovered.iter().any(EvalError::has_detached_span);
-            if detached {
+            let memo = if detached {
                 self.exact(key, depth, |depth| lookup(&args, depth))
             } else {
                 memo
-            }
+            };
+            (memo, call)
         };
         self.take_on(&memo.recovered);
-        self.charge(memo.cost, span)?;
+        self.count_calls(call, memo, span)?;
         match &memo.outcome {
             // The memo is shared between call sites: what the call made
             // is anchored at this one (SPEC §2.3).
@@ -2386,7 +2436,8 @@ impl<'a> Vm<'a> {
             eval_file_for(db, project, file, &mode, depth)
         });
         self.take_on(&memo.recovered);
-        self.charge(memo.cost, span)?;
+        let import = call_key(&("import", &path, &self.mode));
+        self.count_calls(import, memo, span)?;
         match &memo.outcome {
             Ok(module) => Ok(module.clone()),
             Err(Stop::Error(error)) => {
@@ -2397,6 +2448,19 @@ impl<'a> Vm<'a> {
             Err(stop) => Err(stop.clone()),
         }
     }
+}
+
+/// The key of a call or an import in [`Calls`]: a 128-bit hash of what
+/// makes it, so that two calls collide with a vanishing chance.
+fn call_key(parts: &impl std::hash::Hash) -> u128 {
+    use std::hash::{DefaultHasher, Hasher};
+    let half = |salt: u8| {
+        let mut hasher = DefaultHasher::new();
+        hasher.write_u8(salt);
+        parts.hash(&mut hasher);
+        hasher.finish()
+    };
+    (u128::from(half(0)) << 64) | u128::from(half(1))
 }
 
 /// The variable and the sum of an assignment `x = x + y`, where both `x`

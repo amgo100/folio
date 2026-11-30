@@ -1410,11 +1410,13 @@ error: evaluation exceeded the limit of 10000 steps
 
 #[test]
 fn step_counts_do_not_depend_on_memoisation() {
-    // One call of `work` takes about 3,000 steps: it fits in the limit,
-    // two do not, though the second is reused from the first.
-    let work = "#let work() = { let n = 0; for i in range(1000) { n += i }; n }\n";
-    let once = format!("{work}#work()\n");
-    let twice = format!("{work}#work() #work()\n");
+    // One call of `work` takes about 3,000 steps: it fits in the limit, two
+    // with different arguments do not. A call made again with the same
+    // arguments is reused and costs nothing more (D-595-1).
+    let work = "#let work(k) = { let n = 0; for i in range(1000) { n += i }; n + k }\n";
+    let once = format!("{work}#work(0)\n");
+    let twice = format!("{work}#work(0) #work(1)\n");
+    let again = format!("{work}#work(0) #work(0)\n");
     let limits = Limits {
         steps: 5_000,
         ..SMALL
@@ -1422,11 +1424,47 @@ fn step_counts_do_not_depend_on_memoisation() {
 
     let cold = limited(limits, &[("main.fol", &twice)]).errors();
     assert!(cold.contains("exceeded the limit of 5000 steps"), "{cold}");
+    assert_eq!(
+        limited(limits, &[("main.fol", &again)]).text(None),
+        "499 500 499 500"
+    );
 
+    // The counts are the same whatever the memo tables hold.
     let mut warm = limited(limits, &[("main.fol", &once)]);
     assert_eq!(warm.text(None), "499 500");
     warm.world.set_source("main.fol", &twice).unwrap();
     assert_eq!(warm.errors(), cold);
+    let mut warm = limited(
+        limits,
+        &[("main.fol", &twice.replace("work(1)", "work(2)"))],
+    );
+    assert!(warm.errors().contains("steps"));
+    warm.world.set_source("main.fol", &again).unwrap();
+    assert_eq!(warm.text(None), "499 500 499 500");
+}
+
+#[test]
+fn reused_calls_cost_nothing_more_and_calls_have_their_own_limit() {
+    // Only 31 calls of `fib` differ; the rest are reused (#595).
+    let main = "#let fib(n) = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }\n\
+                #str(fib(30))\n";
+    assert_eq!(quick_text(main, 60), "832040");
+    // A function of a large array called many times with the same
+    // arguments counts its calls once.
+    let main = "#let data = range(5000).map(i => (i, 2 * i))\n\
+                #let col(j) = data.map(r => r.at(j))\n\
+                #let total = 0\n\
+                #for k in range(100) { total += col(1).len() }\n#str(total)\n";
+    assert_eq!(quick_text(main, 60), "500000");
+    // Distinct calls are limited, one per KiB of the memory limit, with a
+    // message of their own.
+    let main = "#let f(x) = x\n#for i in range(2000) { let _ = f(i) }\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(
+        errors.starts_with("error: evaluation made more than 1024 different calls"),
+        "{errors}"
+    );
+    assert!(!errors.contains("memory"), "{errors}");
 }
 
 #[test]
