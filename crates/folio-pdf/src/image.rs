@@ -67,7 +67,11 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
         ImageFormat::Jpeg => Some(KImage::from_jpeg(data(image), false)),
         ImageFormat::Png => Some(KImage::from_png(data(image), false)),
         ImageFormat::Webp => Some(KImage::from_webp(data(image), false)),
-        ImageFormat::Gif => Some(KImage::from_gif(data(image), false)),
+        // A GIF's first frame on its screen, as page images and the preview
+        // show it (#775); krilla would draw the frame alone over the screen.
+        ImageFormat::Gif => {
+            Some(gif_canvas(image.bytes()).and_then(|c| KImage::from_custom(c, false)))
+        }
         ImageFormat::Svg | ImageFormat::Pdf => None,
     };
     if let Some(raster) = raster {
@@ -246,9 +250,163 @@ pub(crate) fn draw(surface: &mut Surface<'_>, drawable: &Drawable, x: f32, y: f3
     surface.pop();
 }
 
+/// The most pixels a GIF is decoded with, as `folio_render` and the core
+/// decode it (`folio_core::image::MAX_PIXELS`).
+const MAX_GIF_PIXELS: u64 = 8_192 * 8_192;
+
+/// A GIF's first frame on a canvas the size of the GIF's screen, for
+/// krilla: its colours and, unless every pixel is opaque, its alpha, as
+/// krilla splits a GIF itself. It hashes its size with its pixels, as
+/// krilla tells images apart by their hashes alone and two canvases of
+/// other sizes can have the same pixels.
+#[derive(Clone, Hash)]
+pub(crate) struct GifCanvas {
+    width: u32,
+    height: u32,
+    rgb: Arc<[u8]>,
+    alpha: Option<Arc<[u8]>>,
+}
+
+impl krilla::image::CustomImage for GifCanvas {
+    fn color_channel(&self) -> &[u8] {
+        &self.rgb
+    }
+
+    fn alpha_channel(&self) -> Option<&[u8]> {
+        self.alpha.as_deref()
+    }
+
+    fn bits_per_component(&self) -> krilla::image::BitsPerComponent {
+        krilla::image::BitsPerComponent::Eight
+    }
+
+    fn size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    fn icc_profile(&self) -> Option<&[u8]> {
+        None
+    }
+
+    fn color_space(&self) -> krilla::image::ImageColorspace {
+        krilla::image::ImageColorspace::Rgb
+    }
+}
+
+/// A GIF's first frame placed at its offset on a transparent canvas the
+/// size of the GIF's screen, as `folio_render` draws it (#775), or why it
+/// cannot be decoded within [`MAX_GIF_PIXELS`].
+pub(crate) fn gif_canvas(bytes: &[u8]) -> Result<GifCanvas, String> {
+    let mut options = gif::DecodeOptions::new();
+    options.set_color_output(gif::ColorOutput::RGBA);
+    options.set_memory_limit(gif::MemoryLimit::Bytes(
+        std::num::NonZeroU64::new(MAX_GIF_PIXELS * 4).expect("not zero"),
+    ));
+    let mut decoder = options
+        .read_info(std::io::Cursor::new(bytes))
+        .map_err(|e| e.to_string())?;
+    let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
+    if width == 0 || height == 0 {
+        return Err("its screen has no pixels".into());
+    }
+    if u64::from(width) * u64::from(height) > MAX_GIF_PIXELS {
+        return Err(format!(
+            "its screen of {width} × {height} pixels is larger than Folio draws"
+        ));
+    }
+    let frame = decoder
+        .read_next_frame()
+        .map_err(|e| e.to_string())?
+        .ok_or("it has no frames")?;
+    let (w, h) = (width as usize, height as usize);
+    let mut canvas = vec![0; w * h * 4];
+    let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
+    let (left, top) = (usize::from(frame.left), usize::from(frame.top));
+    for row in 0..fh {
+        let y = top + row;
+        if y >= h {
+            break;
+        }
+        for col in 0..fw {
+            let x = left + col;
+            if x >= w {
+                break;
+            }
+            let from = (row * fw + col) * 4;
+            let to = (y * w + x) * 4;
+            if let (Some(src), Some(dst)) =
+                (frame.buffer.get(from..from + 4), canvas.get_mut(to..to + 4))
+            {
+                dst.copy_from_slice(src);
+            }
+        }
+    }
+    let rgb: Vec<u8> = canvas
+        .chunks_exact(4)
+        .flat_map(|p| [p[0], p[1], p[2]])
+        .collect();
+    let alpha: Vec<u8> = canvas.chunks_exact(4).map(|p| p[3]).collect();
+    let opaque = alpha.iter().all(|&a| a == 255);
+    Ok(GifCanvas {
+        width,
+        height,
+        rgb: rgb.into(),
+        alpha: (!opaque).then(|| alpha.into()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A GIF's first frame is placed at its offset on a canvas the size of
+    /// its screen, as page images show it (#775): a 2 × 2 red frame at
+    /// (2, 2) on a 4 × 4 screen fills the bottom right quarter alone.
+    #[test]
+    fn a_gif_frame_sits_on_its_screen() {
+        let mut bytes = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut bytes, 4, 4, &[255, 0, 0, 0, 0, 0]).unwrap();
+            let frame = gif::Frame {
+                left: 2,
+                top: 2,
+                width: 2,
+                height: 2,
+                buffer: std::borrow::Cow::Borrowed(&[0, 0, 0, 0]),
+                ..gif::Frame::default()
+            };
+            encoder.write_frame(&frame).unwrap();
+        }
+        let canvas = gif_canvas(&bytes).unwrap();
+        assert_eq!((canvas.width, canvas.height), (4, 4));
+        let alpha = canvas.alpha.as_deref().expect("transparent pixels");
+        for y in 0..4 {
+            for x in 0..4 {
+                let at = y * 4 + x;
+                let inside = x >= 2 && y >= 2;
+                let rgb: &[u8] = if inside { &[255, 0, 0] } else { &[0, 0, 0] };
+                assert_eq!(&canvas.rgb[at * 3..at * 3 + 3], rgb, "({x}, {y})");
+                assert_eq!(alpha[at], if inside { 255 } else { 0 }, "({x}, {y})");
+            }
+        }
+        // Canvases of other sizes with the same pixels are other images.
+        let shaped = |w: u32, h: u32| GifCanvas {
+            width: w,
+            height: h,
+            rgb: vec![255; 24].into(),
+            alpha: None,
+        };
+        assert_ne!(
+            KImage::from_custom(shaped(4, 2), false).unwrap(),
+            KImage::from_custom(shaped(2, 4), false).unwrap()
+        );
+        let image = Image::new(bytes.into(), ImageFormat::Gif);
+        let (drawable, _) = prepare(&image, false, &SvgFonts::none()).unwrap();
+        let Drawable::Raster(raster, _) = drawable else {
+            panic!("a raster");
+        };
+        assert_eq!(raster.size(), (4, 4));
+    }
 
     /// A PDF figure whose form XObject draws itself, twice, is converted
     /// without it, in bounded time (#333): the PDF reader does not draw a

@@ -245,7 +245,21 @@ pub(super) fn check(
             "expected {ty}, found {text:?}, which is not one of its keywords"
         ))
     } else {
-        Err(eco_format!("expected {ty}, found {}", describe(&computed)))
+        let found = describe(&computed);
+        // The slips of a first stylesheet, each with what to write (#600):
+        // a colour by its name, and a length without its unit.
+        let color = Value::Color(folio_component::Color::BLACK);
+        let length = Value::Length(Abs::pt(1.0));
+        let hint = match &computed {
+            Value::Keyword(_) if ty.accepts(&color) => {
+                "; write a colour as `#hex`, such as `#1f5fa8`, or `rgb(..)`"
+            }
+            Value::Int(_) | Value::Number(_) if ty.accepts(&length) => {
+                "; add a unit, such as `12pt`, `1em` or `5mm`"
+            }
+            _ => "",
+        };
+        Err(eco_format!("expected {ty}, found {found}{hint}"))
     }
 }
 
@@ -841,16 +855,20 @@ impl Tokens {
         // A token's definition is the build's whichever rule uses it, and
         // its value is kept for every rule: its errors are reported.
         let inner = Values {
+            db: cx.db,
+            project: cx.project,
+            tokens: cx.tokens,
             file: def.file.clone(),
             applies: true,
-            ..*cx
+            // The definition's errors name the sheet it is in.
+            sheet: cx.sheet_of(&def.file),
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
         self.active.borrow_mut().pop();
         let value = match result {
             Ok(value) => Some(value),
             Err(Fail::Error(error)) => {
-                diag::report(cx.db, error.into());
+                inner.report_diagnostic(error.into());
                 None
             }
             Err(Fail::Reported) => None,
@@ -949,6 +967,10 @@ pub(super) struct Values<'a> {
     /// stylesheets define, so an unknown token there is not reported
     /// (SPEC §5.1, #389); its other errors are.
     pub(super) applies: bool,
+    /// The component's text whose values are evaluated: its default
+    /// stylesheet or one of its render templates, which what is reported
+    /// about them names (#386, #777).
+    pub(super) sheet: Option<crate::component::ComponentText>,
 }
 
 impl<'a> Values<'a> {
@@ -959,7 +981,44 @@ impl<'a> Values<'a> {
             tokens: cx.tokens,
             file,
             applies: true,
+            sheet: None,
         }
+    }
+
+    /// The same, for the values of a component's default stylesheet or
+    /// one of its render templates.
+    pub(super) fn in_sheet(mut self, sheet: Option<crate::component::ComponentText>) -> Self {
+        self.sheet = sheet;
+        self
+    }
+
+    /// Reports a diagnostic, naming the component and the place in its
+    /// default stylesheet or template when it is about one (#386, #777).
+    fn report_diagnostic(&self, diagnostic: diag::Diagnostic) {
+        let diagnostic = match &self.sheet {
+            Some(text) => text.locate(diagnostic),
+            None => diagnostic,
+        };
+        diag::report(self.db, diagnostic);
+    }
+
+    /// The default stylesheet at `file`: this one, or that of the component
+    /// whose sheet the cascade gives the path `folio-component-<namespace>.fsty`.
+    /// A template has the same path as its component's sheet, so a token
+    /// that a template uses is the sheet's, not the template's.
+    fn sheet_of(&self, file: &ProjectPath) -> Option<crate::component::ComponentText> {
+        if *file == self.file
+            && let Some(sheet) = self.sheet.as_ref().filter(|s| s.is_sheet())
+        {
+            return Some(sheet.clone());
+        }
+        let namespace = file
+            .as_str()
+            .strip_prefix("folio-component-")?
+            .strip_suffix(".fsty")
+            .and_then(Name::new)?;
+        let host = crate::db::component_host(self.db, self.project).as_ref()?;
+        crate::component::ComponentText::sheet(host, &namespace)
     }
 
     /// The same, for a rule that applies to the build or not.
@@ -1000,7 +1059,7 @@ impl<'a> Values<'a> {
         match result {
             Ok(value) => Some(value),
             Err(Fail::Error(error)) => {
-                diag::report(self.db, error.into());
+                self.report_diagnostic(error.into());
                 None
             }
             Err(Fail::Reported) => None,

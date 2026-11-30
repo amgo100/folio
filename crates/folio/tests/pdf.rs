@@ -1921,6 +1921,29 @@ fn a_number_beside_a_display_is_the_items_label() {
     );
 }
 
+/// A display that starts nested list items at once has the markers of all
+/// of them beside it, in one lead (SPEC §4.5, D-326-1): each marker is its
+/// own item's `Lbl`, before the item's `LBody`, not all of them the inner
+/// item's (#657): the outer `Lbl` reads "1." and the inner one "(a)".
+#[test]
+fn nested_markers_beside_a_display_are_each_items_label() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("main.fol", "#doc(title: [Squares])\n\n+ + $ x^2 $\n")
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert!(
+        tree.contains(
+            "    LI\n      Lbl\n      LBody\n        L\n          LI\n            Lbl\n            LBody\n              Formula"
+        ),
+        "{tree}"
+    );
+}
+
 /// An equation's number, set at the end of its line, is read after the
 /// `Formula`, in a `P` of its own, not inside it: the formula's alternate
 /// description is a reading of its math tree, which would hide the number

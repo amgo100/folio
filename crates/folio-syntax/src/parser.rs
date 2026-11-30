@@ -193,10 +193,23 @@ fn strong(p: &mut Parser<'_>) {
         let had_closing = p.expect_closing_delimiter(m, SyntaxKind::Star);
         p.wrap(m, SyntaxKind::Strong);
         if had_closing && p[m].len() == 2 {
-            p[m].warn("no text within stars");
-            let hint = "using multiple consecutive stars (e.g. **) has no \
-                        additional effect";
-            p[m].hint(hint);
+            // `**bold**`, written as in Markdown: the `**` before the word
+            // is reported once, with the Markdown hint, and the one after
+            // it is left alone (#600).
+            let after_text = m.0 > 0 && p.nodes[m.0 - 1].kind() == SyntaxKind::Text;
+            if p.markdown_strong && after_text {
+                // The `**` that closes `**bold**`.
+                p.markdown_strong = false;
+            } else if p.at(SyntaxKind::Text) {
+                p.markdown_strong = true;
+                p[m].warn("`**` is strong text with nothing in it");
+                p[m].hint("strong text is written with one star on each side: `*bold*`");
+            } else {
+                p[m].warn("no text within stars");
+                let hint = "using multiple consecutive stars (e.g. **) has no \
+                            additional effect";
+                p[m].hint(hint);
+            }
         }
     });
 }
@@ -923,6 +936,11 @@ fn embedded_code_expr(p: &mut Parser<'_>, markup: bool) {
         p.assert(SyntaxKind::Hash);
         if p.had_trivia() || p.end() {
             p.expected("expression");
+            // `# Heading`, written as in Markdown (#600).
+            if markup && p.had_trivia() {
+                p.hint("headings are written with `=`: `= Heading`, `== Section`");
+                p.hint("a hash sign is written `\\#`");
+            }
             return;
         }
 
@@ -1395,7 +1413,16 @@ fn schema_field<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>) {
         p[m].convert_to_error(eco_format!("duplicate field: {name}"));
     }
 
-    if p.expect(SyntaxKind::Colon) {
+    if p.at(SyntaxKind::Ident) {
+        // `name str`: the colon is missing, and the type is read as if it
+        // were there, so that the one slip gives one error (#600).
+        let after_error = p.after_error();
+        p.expected("colon");
+        if !after_error {
+            p.hint(&eco_format!("a field is written `{name}: type`"));
+        }
+        code_expr_prec(p, false, ast::BinOp::Assign.precedence() + 1);
+    } else if p.expect(SyntaxKind::Colon) {
         code_expr_prec(p, false, ast::BinOp::Assign.precedence() + 1);
     }
     if p.eat_if(SyntaxKind::Eq) {
@@ -2189,6 +2216,10 @@ struct Parser<'s> {
     /// Whether the parser is in a cell of a table row, where strong and
     /// emphasized text end at a pipe, as the cell does.
     in_cell: bool,
+    /// Whether an empty `**` that opens a word was reported as Markdown's
+    /// bold, so that the `**` that closes the word is not reported again
+    /// (#600).
+    markdown_strong: bool,
     /// Where the markup of the innermost content block being parsed starts,
     /// just after its `[`; `None` at the top level. A list marker on the
     /// line of the `[` takes its column from there (`current_column`).
@@ -2314,6 +2345,7 @@ impl<'s> Parser<'s> {
             style_values: false,
             split_signs: false,
             in_cell: false,
+            markdown_strong: false,
             block_start: None,
         }
     }
@@ -2793,9 +2825,79 @@ impl Parser<'_> {
     fn expect_closing_delimiter(&mut self, open: Marker, kind: SyntaxKind) -> bool {
         let at = self.eat_if(kind);
         if !at {
+            let hint = (kind == SyntaxKind::RightBracket)
+                .then(|| self.misplaced_bracket(open))
+                .flatten();
             self.nodes[open.0].convert_to_error("unclosed delimiter");
+            if let Some(hint) = hint {
+                self.nodes[open.0].hint(&hint);
+            }
         }
         at
+    }
+
+    /// Where a content block opened at `open` is unclosed, a block inside it
+    /// whose `]` is indented less than the line that opened it: that `]` was
+    /// likely written for the outer block, and the inner `[` is the one left
+    /// open, as in `#question[` … `#answer[` … `]` (#600). A hint that says
+    /// so, naming the lines.
+    fn misplaced_bracket(&self, open: Marker) -> Option<EcoString> {
+        // Trivia the lexer read past the block is not part of it.
+        let end = self.before_trivia().0;
+        let total: usize = self.nodes[open.0..end].iter().map(SyntaxNode::len).sum();
+        let start = self.prev_end().checked_sub(total)?;
+        let text = self.text;
+        let line_of = |offset: usize| text[..offset].matches('\n').count() + 1;
+        let indent = |offset: usize| {
+            let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+            let line = &text[line_start..];
+            (
+                line_start,
+                line.len() - line.trim_start_matches([' ', '\t']).len(),
+            )
+        };
+        // The last block inside whose `]` stands first on its line, less
+        // indented than the line of its `[`.
+        fn walk(
+            node: &SyntaxNode,
+            offset: usize,
+            found: &mut Option<(usize, usize)>,
+            check: &dyn Fn(usize, usize) -> bool,
+        ) {
+            let mut at = offset;
+            for child in node.children() {
+                if child.kind() == SyntaxKind::ContentBlock && check(at, at + child.len()) {
+                    *found = Some((at, at + child.len()));
+                }
+                walk(child, at, found, check);
+                at += child.len();
+            }
+        }
+        let check = |from: usize, to: usize| {
+            if to == 0 || text.as_bytes().get(to - 1) != Some(&b']') {
+                return false;
+            }
+            let (close_line, close_indent) = indent(to - 1);
+            let (_, open_indent) = indent(from);
+            to - 1 == close_line + close_indent && close_indent < open_indent
+        };
+        let mut found = None;
+        let mut at = start;
+        for (i, node) in self.nodes[open.0..end].iter().enumerate() {
+            if i > 0 && node.kind() == SyntaxKind::ContentBlock && check(at, at + node.len()) {
+                found = Some((at, at + node.len()));
+            }
+            walk(node, at, &mut found, &check);
+            at += node.len();
+        }
+        let (inner_open, inner_close) = found?;
+        Some(eco_format!(
+            "the `]` on line {} closes the `[` of line {}, though it is indented less than that \
+             line: the `[` of line {} is likely the one left open",
+            line_of(inner_close - 1),
+            line_of(inner_open),
+            line_of(inner_open)
+        ))
     }
 
     /// Produce an error that the given `thing` was expected. If the parser is

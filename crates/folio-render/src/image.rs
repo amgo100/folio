@@ -53,7 +53,9 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
 /// decoded to RGBA, four bytes. The rasters in SVG and PDF figures are
 /// limited by the core, which refuses a figure whose rasters take more
 /// than `folio_core::image::MAX_IMAGE_BYTES`, and by the PDF reader, which
-/// decodes no more than that for one page.
+/// decodes no more than that for one page. The patched resvg decodes the
+/// rasters SVG figures embed within the same limit (its own `MAX_PIXELS`,
+/// #766); keep the two in step.
 const MAX_PIXELS: u64 = 8_192 * 8_192;
 
 /// Whether an image of a size may be decoded.
@@ -477,6 +479,84 @@ mod tests {
                 "the stored pixel ({x}, {y})"
             );
         }
+    }
+
+    /// A JPEG an SVG drawing embeds is drawn in page images (#766), turned
+    /// by its Exif orientation as the PDF writer and the preview show it
+    /// (D-708-1): at its natural size the drawing is 120 × 160 and its
+    /// pixels are those of the JPEG decoded turned.
+    #[test]
+    fn a_jpeg_in_svg_is_drawn_turned() {
+        let jpeg = include_bytes!("../../../tests/corpus/figures/assets/photo-turned.jpg");
+        let mut href = String::from("data:image/jpeg;base64,");
+        base64(jpeg, &mut href);
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="120" height="160"><image xlink:href="{href}"/></svg>"#
+        );
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let Some(Decoded::Vector(tree)) = decode(&image, None) else {
+            panic!("an SVG drawing");
+        };
+        let mut drawn = tiny_skia::Pixmap::new(120, 160).unwrap();
+        resvg::render(&tree, tiny_skia::Transform::default(), &mut drawn.as_mut());
+        let jpeg = Image::new(Arc::from(jpeg.as_slice()), ImageFormat::Jpeg);
+        let Some(Decoded::Pixels(turned)) = decode(&jpeg, None) else {
+            panic!("a JPEG");
+        };
+        for (x, y) in [(0, 0), (119, 0), (0, 159), (81, 37), (60, 80), (119, 159)] {
+            let (a, b) = (drawn.pixel(x, y).unwrap(), turned.pixel(x, y).unwrap());
+            let close = |p: u8, q: u8| p.abs_diff(q) <= 2;
+            assert!(
+                a.alpha() == 255
+                    && close(a.red(), b.red())
+                    && close(a.green(), b.green())
+                    && close(a.blue(), b.blue()),
+                "({x}, {y}): drawn {a:?}, the JPEG turned {b:?}"
+            );
+        }
+    }
+
+    /// A GIF an SVG drawing embeds is drawn as a plain GIF figure is: its
+    /// first frame at its offset on a canvas the size of its screen, not
+    /// stretched over it (#766).
+    #[test]
+    fn a_gif_in_svg_is_drawn_as_a_plain_one() {
+        // A 4 × 4 screen whose first frame is 2 × 2 red at (2, 2).
+        let mut gif = Vec::new();
+        {
+            let mut encoder = gif::Encoder::new(&mut gif, 4, 4, &[255, 0, 0, 0, 0, 0]).unwrap();
+            let frame = gif::Frame {
+                left: 2,
+                top: 2,
+                width: 2,
+                height: 2,
+                buffer: std::borrow::Cow::Borrowed(&[0, 0, 0, 0]),
+                ..gif::Frame::default()
+            };
+            encoder.write_frame(&frame).unwrap();
+        }
+        let mut href = String::from("data:image/gif;base64,");
+        base64(&gif, &mut href);
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="4" height="4"><image xlink:href="{href}" image-rendering="optimizeSpeed"/></svg>"#
+        );
+        let image = Image::new(Arc::from(svg.as_bytes()), ImageFormat::Svg);
+        let Some(Decoded::Vector(tree)) = decode(&image, None) else {
+            panic!("an SVG drawing");
+        };
+        let mut drawn = tiny_skia::Pixmap::new(4, 4).unwrap();
+        resvg::render(&tree, tiny_skia::Transform::default(), &mut drawn.as_mut());
+        let plain = Image::new(Arc::from(gif.as_slice()), ImageFormat::Gif);
+        let Some(Decoded::Pixels(plain)) = decode(&plain, None) else {
+            panic!("a GIF");
+        };
+        for y in 0..4 {
+            for x in 0..4 {
+                assert_eq!(drawn.pixel(x, y), plain.pixel(x, y), "({x}, {y})");
+            }
+        }
+        assert_eq!(drawn.pixel(0, 0).unwrap().alpha(), 0);
+        assert_eq!(drawn.pixel(3, 3).unwrap().red(), 255);
     }
 
     /// A GIF whose screen is 65535 × 65535 is not decoded, rather than

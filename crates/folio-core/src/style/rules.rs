@@ -21,7 +21,7 @@ use super::selector::{
 };
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
-use crate::component::{ComponentHost, Reason};
+use crate::component::{ComponentHost, ComponentText, Reason};
 use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval;
@@ -299,6 +299,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
@@ -318,14 +319,20 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         ));
     }
     let mut step_rules = Vec::new();
+    // The default stylesheet of a component, by its namespace (#386).
+    let sheet_of = |namespace: &Option<Name>| ComponentText::sheet(host?, namespace.as_ref()?);
     for pending in &gather.rules {
         let rule = pending
             .node
             .cast::<ast::StyleRule<'_>>()
             .expect("a style rule");
-        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
+        let sheet = sheet_of(&pending.component);
+        let values = Values::new(cx.values, pending.file.clone())
+            .applying(pending.applies)
+            .in_sheet(sheet.clone());
         cx.applies.set(pending.applies);
         *cx.own.borrow_mut() = pending.component.clone();
+        *cx.sheet.borrow_mut() = sheet;
         let compiled = cx.compile_rule(
             &values,
             rule.selectors(),
@@ -348,9 +355,13 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             .node
             .cast::<ast::RenderBlock<'_>>()
             .expect("a render block");
-        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
+        let sheet = sheet_of(&pending.component);
+        let values = Values::new(cx.values, pending.file.clone())
+            .applying(pending.applies)
+            .in_sheet(sheet.clone());
         cx.applies.set(pending.applies);
         *cx.own.borrow_mut() = pending.component.clone();
+        *cx.sheet.borrow_mut() = sheet;
         let compiled = cx.compile_template(
             &values,
             render,
@@ -376,10 +387,13 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         let values = Values::new(cx.values, path);
         cx.applies.set(true);
         *cx.own.borrow_mut() = namespace;
+        *cx.sheet.borrow_mut() = Some(ComponentText::Template(component_template.clone()));
+        let values = values.in_sheet(cx.sheet.borrow().clone());
         let compiled = cx.compile_template(&values, render, (Origin::ComponentDefault, 0), true);
         templates.extend(compiled.map(Arc::new));
     }
     *cx.own.borrow_mut() = None;
+    *cx.sheet.borrow_mut() = None;
     cx.applies.set(true);
 
     let mut needs = Needs::default();
@@ -430,6 +444,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
@@ -521,6 +536,7 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         },
         applies: Cell::new(true),
         own: RefCell::new(None),
+        sheet: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
@@ -1011,6 +1027,10 @@ pub(super) struct Compiler<'a> {
     /// rule being compiled: its unqualified names resolve there first, then
     /// to the built-in ones, never through the lockfile (SPEC §3.2).
     pub(super) own: RefCell<Option<Name>>,
+    /// The component's text whose rules or template are being compiled:
+    /// its default stylesheet or one of its render templates, which what
+    /// is reported about them names (#386, #777).
+    pub(super) sheet: RefCell<Option<ComponentText>>,
     /// The properties of groups no target reads that have been reported:
     /// each is reported once ([`by_group`]).
     pub(super) reported: RefCell<BTreeSet<QualifiedName>>,
@@ -1044,6 +1064,7 @@ impl<'a> Compiler<'a> {
             },
             applies: Cell::new(true),
             own: RefCell::new(None),
+            sheet: RefCell::new(None),
             reported: RefCell::new(cascade.reported.clone()),
             width_reported: RefCell::new(cascade.width_reported.clone()),
             overrides_reported: RefCell::new(BTreeSet::new()),
@@ -1181,7 +1202,7 @@ impl<'a> Compiler<'a> {
                     }
                 }
             }
-            diag::report(self.db, why.diagnostic(property, all, span));
+            self.report(why.diagnostic(property, all, span));
         }
         all
     }
@@ -1219,7 +1240,7 @@ impl<'a> Compiler<'a> {
             .borrow_mut()
             .insert((property.name.clone(), name.clone()))
         {
-            diag::report(self.db, why.diagnostic(property, true, span()));
+            self.report(why.diagnostic(property, true, span()));
         }
         true
     }
@@ -1342,12 +1363,12 @@ impl<'a> Compiler<'a> {
                                 "`numbering` takes a pattern string, such as \"1.\", \"(a)\" or \"i\"",
                             );
                         }
-                        diag::report(self.db, diagnostic);
+                        self.report(diagnostic);
                         continue;
                     }
                     Ok(computed) => {
                         if let Some(message) = super::value::warning(property, &computed) {
-                            diag::report(self.db, Diagnostic::warning(span, message));
+                            self.report(Diagnostic::warning(span, message));
                         }
                     }
                 }
@@ -1362,12 +1383,11 @@ impl<'a> Compiler<'a> {
                     if let Some(hint) = hint {
                         diagnostic = diagnostic.with_hint(hint);
                     }
-                    diag::report(self.db, diagnostic);
+                    self.report(diagnostic);
                     continue;
                 }
                 if let Some(message) = check_placeholder(property, &value) {
-                    diag::report(
-                        self.db,
+                    self.report(
                         Diagnostic::error(
                             span,
                             eco_format!("wrong value for `{}`: {message}", property.name),
@@ -1414,8 +1434,7 @@ impl<'a> Compiler<'a> {
             {
                 return;
             }
-            diag::report(
-                self.db,
+            self.report(
                 Diagnostic::warning(
                     span(),
                     eco_format!(
@@ -1464,7 +1483,7 @@ impl<'a> Compiler<'a> {
             if let Some(hint) = hint {
                 diagnostic = diagnostic.with_hint(hint);
             }
-            diag::report(self.db, diagnostic);
+            self.report(diagnostic);
             None
         };
         let (Some(plain), namespace) = (Name::new(name), namespace.map(Name::new)) else {
@@ -1509,7 +1528,7 @@ impl<'a> Compiler<'a> {
                 self.properties.find(&full)
             }
             Some(Err(error)) if error.reason != Reason::Unknown => {
-                diag::report(self.db, Diagnostic::error(span(), error.to_string()));
+                self.report(Diagnostic::error(span(), error.to_string()));
                 None
             }
             _ => unknown(confusable(name)),
@@ -1545,13 +1564,10 @@ impl<'a> Compiler<'a> {
             let message = "a page is not inside the document or around its elements, \
                            so this selector cannot match and the rule is ignored";
             if self.applies.get() {
-                diag::report(
-                    self.db,
-                    Diagnostic::warning(selector.span(), message).with_hint(
-                        "write page rules as `page { .. }`, and its header and footer as \
+                self.report(Diagnostic::warning(selector.span(), message).with_hint(
+                    "write page rules as `page { .. }`, and its header and footer as \
                          `page header { .. }` and `page footer { .. }`",
-                    ),
-                );
+                ));
             }
             return None;
         }
@@ -1635,8 +1651,7 @@ impl<'a> Compiler<'a> {
                     if matches!(name.get().as_str(), "left" | "right")
                         && out.name != Some(NodeName::Page)
                     {
-                        diag::report(
-                            self.db,
+                        self.report(
                             Diagnostic::warning(
                                 span,
                                 eco_format!(
@@ -1703,9 +1718,7 @@ impl<'a> Compiler<'a> {
                             steps = Some(spec.ranges().map(|r| r.bounds()).collect());
                         }
                         other => {
-                            diag::report(
-                                self.db,
-                                Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
+                            self.report(Diagnostic::warning(span, eco_format!("unknown pseudo-class `:{other}`; the rule is ignored"))
                                     .with_hint("the pseudo-classes are `:first`, `:last`, `:nth(n)`, `:nth-col(n)`, `:has(..)` and `:step(..)`, and `:left` and `:right` for pages"),
                             );
                             return None;
@@ -1756,9 +1769,7 @@ impl<'a> Compiler<'a> {
                     .is_some_and(|h| h.element(&QualifiedName::unqualified(n)).is_ok())
             });
         if is_element {
-            diag::report(
-                self.db,
-                Diagnostic::warning(
+            self.report(Diagnostic::warning(
                     span,
                     eco_format!("`{name}` is a component namespace and an element, so `{name}.` reads as the namespace"),
                 )
@@ -2000,7 +2011,7 @@ impl<'a> Compiler<'a> {
         } else if let Some(close) = super::value::closest(field, known.iter()) {
             diagnostic = diagnostic.with_hint(eco_format!("did you mean `{close}`?"));
         }
-        diag::report(self.db, diagnostic);
+        self.report(diagnostic);
     }
 
     fn attr(&self, values: &Values<'_>, attr: ast::AttrSelector<'_>) -> Option<AttrTest> {
@@ -2023,8 +2034,18 @@ impl<'a> Compiler<'a> {
         Some(AttrTest { field, test })
     }
 
+    /// Reports a diagnostic, naming the component and the place in its
+    /// default stylesheet or template when it is about one (#386, #777).
+    fn report(&self, diagnostic: Diagnostic) {
+        let diagnostic = match &*self.sheet.borrow() {
+            Some(text) => text.locate(diagnostic),
+            None => diagnostic,
+        };
+        diag::report(self.db, diagnostic);
+    }
+
     fn error(&self, span: Span, message: impl Into<EcoString>) {
-        diag::report(self.db, Diagnostic::error(span, message));
+        self.report(Diagnostic::error(span, message));
     }
 
     /// Warns that something cannot work yet, when the rule applies.
@@ -2035,7 +2056,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn warn(&self, span: Span, message: impl Into<EcoString>) {
-        diag::report(self.db, Diagnostic::warning(span, message));
+        self.report(Diagnostic::warning(span, message));
     }
 }
 

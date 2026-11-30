@@ -59,6 +59,27 @@ mod raster_images {
     use std::io::Cursor;
     use usvg::ImageRendering;
 
+    // Folio: the most pixels a raster is decoded with, as Folio's own
+    // decoders for plain images (`folio_render`'s `MAX_PIXELS`): a larger
+    // one is not drawn (Folio's SPEC §14.3, #766).
+    const MAX_PIXELS: u64 = 8_192 * 8_192;
+
+    // Folio: whether a raster of a size may be decoded.
+    fn fits(width: u32, height: u32) -> bool {
+        u64::from(width) * u64::from(height) <= MAX_PIXELS
+    }
+
+    // Folio: the size a PNG file's header gives.
+    fn png_size(data: &[u8]) -> Option<(u32, u32)> {
+        if data.get(..8)? != b"\x89PNG\r\n\x1a\n" || data.get(12..16)? != b"IHDR" {
+            return None;
+        }
+        let word = |at: usize| -> Option<u32> {
+            Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
+        };
+        Some((word(16)?, word(20)?))
+    }
+
     fn decode_raster(image: &usvg::ImageKind) -> Option<tiny_skia::Pixmap> {
         match image {
             usvg::ImageKind::SVG(_) => None,
@@ -78,6 +99,11 @@ mod raster_images {
     }
 
     fn decode_png(data: &[u8]) -> Option<tiny_skia::Pixmap> {
+        // Folio: within `MAX_PIXELS`.
+        let (width, height) = png_size(data)?;
+        if !fits(width, height) {
+            return None;
+        }
         tiny_skia::Pixmap::decode_png(data).ok()
     }
 
@@ -89,6 +115,11 @@ mod raster_images {
         let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
         let mut decoder = zune_jpeg::JpegDecoder::new_with_options(cursor, options);
         decoder.decode_headers().ok()?;
+        // Folio: within `MAX_PIXELS`.
+        let (width, height) = decoder.dimensions()?;
+        if !fits(width as u32, height as u32) {
+            return None;
+        }
         let output_cs = decoder.output_colorspace()?;
 
         let img_data = {
@@ -105,25 +136,59 @@ mod raster_images {
         tiny_skia::Pixmap::from_vec(img_data, size)
     }
 
+    // Folio: as Folio decodes a plain GIF: within `MAX_PIXELS` (its memory
+    // limit too, not gif's default of 50 MB), and the first frame placed at
+    // its offset on a transparent canvas the size of the image's screen,
+    // which is the size usvg gives the image, not stretched over it (#766).
     fn decode_gif(data: &[u8]) -> Option<tiny_skia::Pixmap> {
         let mut decoder = gif::DecodeOptions::new();
         decoder.set_color_output(gif::ColorOutput::RGBA);
+        decoder.set_memory_limit(gif::MemoryLimit::Bytes(std::num::NonZeroU64::new(
+            MAX_PIXELS * 4,
+        )?));
         let mut decoder = decoder.read_info(data).ok()?;
-        let first_frame = decoder.read_next_frame().ok()??;
+        let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
+        if !fits(width, height) {
+            return None;
+        }
+        let frame = decoder.read_next_frame().ok()??;
 
-        let size = tiny_skia::IntSize::from_wh(
-            u32::from(first_frame.width),
-            u32::from(first_frame.height),
-        )?;
+        let (w, h) = (width as usize, height as usize);
+        let mut canvas = vec![0; w * h * 4];
+        let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
+        let (left, top) = (usize::from(frame.left), usize::from(frame.top));
+        for row in 0..fh {
+            let y = top + row;
+            if y >= h {
+                break;
+            }
+            for col in 0..fw {
+                let x = left + col;
+                if x >= w {
+                    break;
+                }
+                let from = (row * fw + col) * 4;
+                let to = (y * w + x) * 4;
+                if let (Some(src), Some(dst)) =
+                    (frame.buffer.get(from..from + 4), canvas.get_mut(to..to + 4))
+                {
+                    dst.copy_from_slice(src);
+                }
+            }
+        }
 
-        let (w, h) = size.dimensions();
-        let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
-        rgba_to_pixmap(&first_frame.buffer, &mut pixmap);
+        let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
+        rgba_to_pixmap(&canvas, &mut pixmap);
         Some(pixmap)
     }
 
     fn decode_webp(data: &[u8]) -> Option<tiny_skia::Pixmap> {
         let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(data)).ok()?;
+        // Folio: within `MAX_PIXELS`.
+        let (width, height) = decoder.dimensions();
+        if !fits(width, height) {
+            return None;
+        }
         let mut first_frame = vec![0; decoder.output_buffer_size()?];
         decoder.read_image(&mut first_frame).ok()?;
 

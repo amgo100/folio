@@ -260,6 +260,90 @@ fn a_component_sheet_cannot_import() {
     );
 }
 
+/// The conformance check of a component's default stylesheet (SPEC §3.2,
+/// §3.5, #386): the errors a build reports about it, in a project that
+/// uses the component and has no stylesheet of its own. It lives here, not
+/// in `folio-component`'s suite, because only the compiler's cascade
+/// compiles a sheet's rules, and `folio-component` may not depend on it.
+fn sheet_errors(exam: &'static str) -> Vec<folio::Diagnostic> {
+    let world = project(exam, "", "");
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    compiled
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .collect()
+}
+
+/// Errors in the rules of a component's default stylesheet name the
+/// component and the place in the sheet, as the host's own do, since the
+/// sheet is in no file of the project; the conformance check fails a
+/// component with such an error (#386).
+#[test]
+fn errors_in_a_component_sheet_name_the_component() {
+    assert!(sheet_errors("item { space-before: 2pt; }\n").is_empty());
+    let sheet = "item { colr: red; }\nitem { space-before: red; }\n";
+    let errors = sheet_errors(sheet);
+    let messages: Vec<&str> = errors.iter().map(|d| d.message.as_str()).collect();
+    let at = |text: &str| {
+        let start = sheet.find(text).unwrap();
+        format!("bytes {start}..{}", start + text.len())
+    };
+    // An unknown property, at its name.
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("component `exam`: default stylesheet, ")
+                && m.contains(&at("colr"))
+                && m.contains("unknown property `colr`")),
+        "{messages:?}"
+    );
+    // A value of the wrong type, at its declaration.
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("component `exam`: default stylesheet, ")
+                && m.contains("wrong value for `space-before`")),
+        "{messages:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .all(|d| d.hints.iter().any(|h| h.contains("the component `exam`"))),
+        "{errors:?}"
+    );
+}
+
+/// The first-party components pass the conformance check of their
+/// default stylesheets: a project that uses them, with no stylesheet of
+/// its own, builds without errors (#386).
+#[test]
+fn first_party_component_sheets_conform() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+}
+
+/// Errors in a token a component's sheet defines name the component too.
+#[test]
+fn errors_in_a_component_token_name_the_component() {
+    let sheet = "$gap: 2pt + red;\nitem { space-before: $gap; }\n";
+    let errors = sheet_errors(sheet);
+    assert!(
+        errors.iter().any(|d| d
+            .message
+            .starts_with("component `exam`: default stylesheet, bytes ")),
+        "{errors:?}"
+    );
+}
+
 /// A component with questions and parts, and the lint that a question's
 /// marks are the sum of its parts' (SPEC §13.1).
 struct Marks;
@@ -465,4 +549,111 @@ fn first_party_sheets_are_precompiled() {
             );
         }
     }
+}
+
+/// A component with an element `item` and one render template for it,
+/// named if `name` is.
+struct Templated {
+    name: Option<&'static str>,
+    parts: &'static str,
+}
+
+impl Component for Templated {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("exam").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut item = ElementSchema::new(name("item"), ElementKind::Block);
+        item.body = Body::Content(ContentKind::Blocks);
+        let mut declarations = Declarations::new();
+        declarations.elements = EcoVec::from([item]);
+        let decl = match self.name {
+            Some(n) => folio_component::TemplateDecl::named(name("item"), name(n), self.parts),
+            None => folio_component::TemplateDecl::new(name("item"), self.parts),
+        };
+        declarations.templates = EcoVec::from([decl]);
+        declarations
+    }
+}
+
+/// Errors in a `render` block of a component's default stylesheet, and
+/// in a component's own render templates, name the component and the
+/// place, as other errors in a component's text do (#777).
+#[test]
+fn errors_in_component_templates_name_the_component() {
+    // A `render` block in the default stylesheet: bytes in the sheet.
+    let sheet = "render item { body: slot(nope); }\n";
+    let errors = sheet_errors(sheet);
+    assert!(
+        errors.iter().any(|d| d
+            .message
+            .starts_with("component `exam`: default stylesheet, bytes ")
+            && d.message.contains("nope")),
+        "{errors:?}"
+    );
+
+    // A template the component declares: bytes in its declared parts.
+    // A named template names itself.
+    let mut registry = Registry::new();
+    registry
+        .register(Templated {
+            name: Some("short"),
+            parts: "body: slot(nope);",
+        })
+        .unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", "#exam.item[A]\n").unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    let named = folio::compile(&world, Target::Pdf, Some(&name("exam")))
+        .unwrap()
+        .diagnostics;
+    assert!(
+        named.iter().any(|d| d
+            .message
+            .starts_with("component `exam`: template for `item` as `short`, bytes ")),
+        "{named:?}"
+    );
+
+    let parts = "body: slot(nope);";
+    let mut registry = Registry::new();
+    registry.register(Templated { name: None, parts }).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", "#exam.item[A]\n").unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    let error = compiled
+        .diagnostics
+        .iter()
+        .find(|d| {
+            d.message
+                .starts_with("component `exam`: template for `item`")
+        })
+        .unwrap_or_else(|| panic!("{:?}", compiled.diagnostics));
+    let bytes = error
+        .message
+        .split_once(", bytes ")
+        .and_then(|(_, rest)| rest.split_once(" of its parts"))
+        .map(|(range, _)| range.to_string())
+        .unwrap_or_else(|| panic!("{}", error.message));
+    let (start, end) = bytes.split_once("..").unwrap();
+    let text = &parts[start.parse::<usize>().unwrap()..end.parse::<usize>().unwrap()];
+    assert!(text.contains("nope"), "{bytes} is `{text}` in `{parts}`");
+    assert!(
+        error
+            .hints
+            .iter()
+            .any(|h| h.contains("templates of the component `exam`")),
+        "{error:?}"
+    );
 }
