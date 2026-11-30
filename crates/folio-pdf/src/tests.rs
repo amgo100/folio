@@ -956,7 +956,7 @@ fn navigation(links: Vec<Option<&str>>) -> Navigation {
             .into_iter()
             .map(|destination| Link {
                 source: SourceRef(30),
-                destination: destination.map(Into::into),
+                target: destination.map(|d| LinkTarget::Destination(d.into())),
                 text: "Section\u{a0}1".into(),
             })
             .collect(),
@@ -1394,7 +1394,7 @@ fn links_in_footnotes_keep_their_destinations() {
             .into_iter()
             .map(|name| Link {
                 source: SourceRef(30),
-                destination: Some(name.into()),
+                target: Some(LinkTarget::Destination(name.into())),
                 text: "see".into(),
             })
             .collect(),
@@ -1530,7 +1530,7 @@ fn two_links(texts: [&str; 2]) -> Navigation {
             .zip(texts)
             .map(|(name, text)| Link {
                 source: SourceRef(30),
-                destination: Some(name.into()),
+                target: Some(LinkTarget::Destination(name.into())),
                 text: text.into(),
             })
             .collect(),

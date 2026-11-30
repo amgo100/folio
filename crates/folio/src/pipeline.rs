@@ -36,7 +36,9 @@ use folio_core::project::ProjectPath;
 use folio_core::resolve::Resolution;
 use folio_core::span_map::{source_ref, span};
 use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, text};
-use folio_pdf::{Destination, Link, ListKind, Navigation, Preflight, Provenance, Role, Span2, Tag};
+use folio_pdf::{
+    Destination, Link, LinkTarget, ListKind, Navigation, Preflight, Provenance, Role, Span2, Tag,
+};
 use folio_syntax::{DiagSpan, Span, SubRange};
 
 /// What compiling a build produces, without its diagnostics, which
@@ -224,7 +226,9 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         lang: Some(lang.into()),
         provenance,
     };
-    let navigation = resolution(db, build).map(navigation).unwrap_or_default();
+    let navigation = resolution(db, build)
+        .map(|resolution| navigation(resolution, &root))
+        .unwrap_or_default();
     // Problems without a source of their own concern the document.
     let whole = document_span(db, build, root.span);
     let svg_fonts = build_svg_fonts(db, build).clone();
@@ -729,11 +733,13 @@ fn document_span(db: &dyn Db, build: Build<'_>, root: Span) -> DiagSpan {
 /// text Resolve gave it, to its label's destination. A reference that does
 /// not resolve goes nowhere, and so does one to an element whose content
 /// the variant replaces, whose label has no destination, as its name
-/// reaches no output (SPEC §6.4, D-606-1).
+/// reaches no output (SPEC §6.4, D-606-1). Each `link` element the build
+/// shows (`https://…` in text, `#link(..)[..]`) opens its address, over the
+/// text it shows (SPEC §4.2, §11.1).
 ///
 /// Every page is labelled with its plain number, for which the writer
 /// writes no labels.
-fn navigation(resolution: &Resolution) -> Navigation {
+fn navigation(resolution: &Resolution, root: &Element) -> Navigation {
     let mut destinations: Vec<Destination> = resolution
         .labels
         .iter()
@@ -748,23 +754,65 @@ fn navigation(resolution: &Resolution) -> Navigation {
         .iter()
         .map(|reference| Link {
             source: reference.location.source,
-            destination: reference
+            target: reference
                 .target
                 .filter(|_| {
                     resolution
                         .label(&reference.label)
                         .is_some_and(|labelled| !labelled.replaced)
                 })
-                .map(|_| reference.label.clone()),
+                .map(|_| LinkTarget::Destination(reference.label.clone())),
             text: reference.text.clone(),
         })
         .collect();
     entry_links(resolution, &mut destinations, &mut links);
+    address_links(root, &mut links);
     Navigation {
         destinations,
         links,
         page_labels: Vec::new(),
     }
+}
+
+/// The links of the `link` elements of a document tree, in document order:
+/// each over the text it shows, its body's or else its address, to its
+/// address.
+fn address_links(root: &Element, links: &mut Vec<Link>) {
+    fn in_value(value: &Value, links: &mut Vec<Link>) {
+        match value {
+            Value::Content(content) => {
+                for node in content.nodes() {
+                    if let Node::Element(element) = node {
+                        in_element(element, links);
+                    }
+                }
+            }
+            Value::Array(items) => items.iter().for_each(|item| in_value(item, links)),
+            Value::Dict(dict) => dict.iter().for_each(|(_, item)| in_value(item, links)),
+            _ => {}
+        }
+    }
+    fn in_element(element: &Element, links: &mut Vec<Link>) {
+        if element.name.namespace.is_none()
+            && element.name.name.as_str() == "link"
+            && let Some(Value::Str(address)) = element.field("dest")
+        {
+            let text = match element.field("body") {
+                Some(Value::Content(body)) => body.plain_text(),
+                _ => address.clone(),
+            };
+            links.push(Link {
+                source: source_ref(element.span),
+                target: Some(LinkTarget::Uri(address.clone())),
+                text,
+            });
+            return;
+        }
+        for (_, field) in element.fields.iter() {
+            in_value(field, links);
+        }
+    }
+    in_element(root, links);
 }
 
 /// The links of the entries of outlines and figure lists (SPEC §4.5): each
@@ -801,7 +849,7 @@ fn entry_links(
                 .clone();
             links.push(Link {
                 source: query.location.source,
-                destination: Some(name),
+                target: Some(LinkTarget::Destination(name)),
                 text: entry.text(),
             });
         }
