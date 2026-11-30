@@ -256,6 +256,34 @@ fn a_zero_and_stylesheet_keyword_calls() {
 }
 
 #[test]
+fn a_zero_in_stylesheet_track_functions() {
+    // A zero without a unit is a length in a stylesheet too (#484): each
+    // sheet lays out as the same sheet with `0pt`, warnings included.
+    let tracks = |sheet: &str| {
+        let world = world(
+            sheet,
+            "#grid(class: \"t\")[\n  #cell[a] #cell[b] #cell[c]\n]\n",
+        );
+        (columns_of(&world), messages(&world))
+    };
+    for sheet in [
+        "grid.t { column-tracks: minmax(0, 1fr) 1fr 2cm; }\n",
+        "grid.t { column-tracks: minmax(0.0, 1fr) 1fr 2cm; }\n",
+        "grid.t { column-tracks: repeat(2, 0) 1fr; }\n",
+    ] {
+        let zero = tracks(sheet);
+        assert_eq!(zero.0.len(), 3, "{sheet}: {zero:?}");
+        let with_unit = sheet
+            .replace("(0,", "(0pt,")
+            .replace("(0.0,", "(0pt,")
+            .replace(", 0)", ", 0pt)");
+        assert_eq!(zero, tracks(&with_unit), "{sheet}");
+    }
+    let (_, warnings) = tracks("grid.t { column-tracks: minmax(0, 1fr) 1fr 2cm; }\n");
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
 fn spans_and_explicit_places() {
     let world = world(
         "",

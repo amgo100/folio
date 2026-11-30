@@ -147,13 +147,16 @@ fn track(value: &Value, font_size: Abs, width: Abs) -> Option<Track> {
     })
 }
 
-/// A fixed size: a length, an em length at `font_size`, or a ratio of
-/// `width`; at least zero.
+/// A fixed size: a length, an em length at `font_size`, a ratio of
+/// `width`, or a zero without a unit, which a stylesheet's `column-tracks`
+/// keeps as a number (SPEC §5.2); at least zero.
 fn fixed(value: &Value, font_size: Abs, width: Abs) -> Option<Abs> {
     let abs = match value {
         Value::Length(abs) => *abs,
         Value::Em(em) => font_size * em.get(),
         Value::Ratio(ratio) => width * ratio.get(),
+        Value::Int(0) => Abs::zero(),
+        Value::Number(n) if n.get() == 0.0 => Abs::zero(),
         _ => return None,
     };
     abs.is_finite().then(|| abs.max(Abs::zero()))
