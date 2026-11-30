@@ -48,6 +48,9 @@ const DISPLAYS: &[&str] = &[
     // Binomials at the stack gaps, a box, cancel strokes, a phantom, limits
     // over any body and an arrow grown to its annotations (#456).
     r"\binom{n}{k} + \tbinom{n}{2} = \boxed{E = m c^2} + \frac{\cancel{a} b}{\bcancel{a} \xcancel{c}} + x\phantom{yy}z + \overset{!}{x} \quad A \xrightarrow[\Delta]{\text{heat}} B",
+    // A middle delimiter grown with its outer ones, and limits of several
+    // lines (#700).
+    r"\left\{ x \middle| \frac{x}{2} > 0 \right\} \quad \sum_{\substack{i < n \\ i \neq j}} a_i",
     // Relations and binary operators spaced, and a unary minus.
     r"-a \le b \ne c \cdot d \times e \pm f \to g \Rightarrow h",
 ];
