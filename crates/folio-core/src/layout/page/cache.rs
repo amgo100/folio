@@ -40,6 +40,8 @@ pub struct PageCache {
     pub(super) shared: Shared,
     /// Counts the calls of `pages`.
     clock: AtomicU64,
+    /// The clock when the cache last forgot pages.
+    swept: AtomicU64,
     hits: AtomicU64,
     misses: AtomicU64,
 }
@@ -104,9 +106,17 @@ impl PageCache {
         self.clock.load(Ordering::Relaxed)
     }
 
-    /// Forgets the pages that no call has asked for in a while.
+    /// Forgets the pages that no call has asked for in a while: every
+    /// fourth call, counted from the last that forgot, so that a call that
+    /// a cancellation cut short does not skip it.
     pub(super) fn sweep(&self, now: u64) {
-        if now.is_multiple_of(4) {
+        let last = self.swept.load(Ordering::Relaxed);
+        if now >= last + 4
+            && self
+                .swept
+                .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
+                .is_ok()
+        {
             let mut entries = lock(&self.entries);
             for bucket in entries.values_mut() {
                 bucket.retain(|e| e.used + MAX_AGE >= now);
@@ -313,4 +323,25 @@ impl Debug for PageCache {
 /// whole: each insertion or removal is one call.
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sweeps_count_from_the_last_sweep() {
+        let cache = PageCache::new();
+        let swept = |cache: &PageCache| cache.swept.load(Ordering::Relaxed);
+        cache.sweep(3);
+        assert_eq!(swept(&cache), 0);
+        cache.sweep(5);
+        assert_eq!(swept(&cache), 5);
+        // A call that a cancellation cut short at 8 does not make the next
+        // wait for a multiple of four.
+        cache.sweep(7);
+        assert_eq!(swept(&cache), 5);
+        cache.sweep(9);
+        assert_eq!(swept(&cache), 9);
+    }
 }
