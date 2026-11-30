@@ -936,13 +936,15 @@ fn report_unknown(
     span: Span,
     location: Location,
 ) {
-    // At the declaration that set the text's `font`, with the text beside
-    // it (#600, #788): the family in it, where it names the family as a
-    // string; else the first declaration of the build's stylesheets that
-    // does.
+    // At the family in the declaration that set the text's `font`, with
+    // the text beside it (#600, #788). Where that declaration does not name
+    // the family, the text's font came another way the record does not
+    // follow (a part's or a note's style, a value the style left out, a
+    // sheet compiled ahead of time), and the first declaration of the
+    // build's stylesheets that names it stands in.
     let declared = styled
         .font_declaration(location)
-        .map(|declaration| family_in(db, build, declaration, family).unwrap_or(declaration))
+        .and_then(|declaration| family_in(db, build, declaration, family))
         .or_else(|| family_declaration(db, build, family));
     let mut diagnostic = match declared {
         Some(declared) => Diagnostic::warning(
@@ -1002,24 +1004,22 @@ fn family_declaration(db: &dyn Db, build: Build<'_>, family: &str) -> Option<Spa
 /// The string naming `family` in a `font` declaration under `node`, or in
 /// `node` where `in_font`.
 fn find(node: &folio_syntax::SyntaxNode, family: &str, in_font: bool) -> Option<Span> {
-    {
-        use folio_syntax::SyntaxKind;
-        let in_font = in_font
-            || (node.kind() == SyntaxKind::Declaration
-                && node
-                    .children()
-                    .find(|child| !child.kind().is_trivia())
-                    .is_some_and(|name| name.full_text().as_str() == "font"));
-        if in_font && node.kind() == SyntaxKind::Str {
-            let text = node.full_text();
-            let value = text.trim_matches('"');
-            if value.eq_ignore_ascii_case(family) {
-                return Some(node.span());
-            }
+    use folio_syntax::SyntaxKind;
+    let in_font = in_font
+        || (node.kind() == SyntaxKind::Declaration
+            && node
+                .children()
+                .find(|child| !child.kind().is_trivia())
+                .is_some_and(|name| name.full_text().as_str() == "font"));
+    if in_font && node.kind() == SyntaxKind::Str {
+        let text = node.full_text();
+        let value = text.trim_matches('"');
+        if value.eq_ignore_ascii_case(family) {
+            return Some(node.span());
         }
-        node.children()
-            .find_map(|child| find(child, family, in_font))
     }
+    node.children()
+        .find_map(|child| find(child, family, in_font))
 }
 
 fn report_missing(db: &dyn Db, fonts: &Fonts, chain: &[usize], missing: &[char], span: Span) {

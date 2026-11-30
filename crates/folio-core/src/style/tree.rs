@@ -61,7 +61,8 @@ pub struct Styled {
     /// with the element's location, in document order: the declaration the
     /// cascade chose among its rules, scoped rules and local overrides.
     /// An element without one inherits its parent's `font`
-    /// ([`Styled::font_declaration`]).
+    /// ([`Styled::font_declaration`]). Step styling does not add to them
+    /// yet: a `:step` rule's `font` is not recorded.
     pub font_declarations: EcoVec<(Location, Span)>,
 }
 
@@ -209,12 +210,18 @@ impl Styled {
         if !path(&self.root, location, &mut chain) {
             return None;
         }
-        chain.iter().rev().find_map(|at| {
-            self.font_declarations
-                .iter()
-                .find(|(declared, _)| declared == at)
-                .map(|&(_, span)| span)
-        })
+        // The depth of each element on the path; the deepest declaration
+        // wins.
+        let depths: HashMap<Location, usize> = chain
+            .iter()
+            .enumerate()
+            .map(|(depth, at)| (*at, depth))
+            .collect();
+        self.font_declarations
+            .iter()
+            .filter_map(|(at, span)| depths.get(at).map(|depth| (*depth, *span)))
+            .max_by_key(|(depth, _)| *depth)
+            .map(|(_, span)| span)
     }
 
     /// The computed value of a property of a node, by the property's name,

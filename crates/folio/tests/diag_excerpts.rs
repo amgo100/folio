@@ -121,6 +121,22 @@ fn an_unknown_family_points_at_the_declaration_that_set_it() {
     assert!(!text.contains("a.fsty"), "{text}");
 }
 
+/// A declaration whose value the style leaves out did not set the font:
+/// the warning goes to one that names the family.
+#[test]
+fn an_unknown_family_skips_a_declaration_left_out() {
+    let text = rendered_styles(
+        "doc { font: \"Foo\"; }\n",
+        "strong { font: 12pt; }\n",
+        "Some *bold* text.\n",
+    );
+    assert!(
+        text.contains("the font family `Foo` is not available"),
+        "{text}"
+    );
+    assert!(text.contains("a.fsty:1:13"), "{text}");
+}
+
 /// A scoped rule in content and a local override name the family where
 /// they set it (#788).
 #[test]
