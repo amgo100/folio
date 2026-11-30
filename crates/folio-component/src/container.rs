@@ -1,0 +1,264 @@
+//! Layout containers (SPEC §3.3): the extension point through which a
+//! component lays out a child flow into regions, breaking it across pages,
+//! as a column set does.
+//!
+//! A component declares each container with the property that opens it
+//! ([`ContainerDecl`]) and gives the container itself through
+//! [`Component::layout_container`](crate::Component::layout_container).
+//! Where an element's computed value of that property is not the
+//! property's initial value, the core lays the element's content out as a
+//! [`ChildFlow`] and hands it to the container with the regions it may
+//! fill. The container lays the flow out by calling back into the core
+//! through [`LayoutCx`], and returns the fragment for the region with,
+//! when the flow continues, a [`ContainerState`] to resume from in the
+//! next. The state is part of the layout part of the flow state (§2.3),
+//! so it holds positions and small data only.
+
+use ecow::EcoVec;
+
+use crate::fragment::Fragment;
+use crate::geom::{Abs, Size};
+use crate::names::Name;
+use crate::text::Location;
+use crate::value::Value;
+
+/// A layout container: the layout of a child flow into regions (SPEC §3.3).
+///
+/// A container is pure: what it returns depends only on what it is given
+/// and on what [`LayoutCx`] answers, so that the core can memoise its
+/// pages (SPEC §3.5).
+pub trait LayoutContainer: Send + Sync {
+    /// The minimum and maximum widths of the container's content, for its
+    /// use inside `auto` table tracks (SPEC §7.4). A container that keeps
+    /// the default takes the widths of its child flow laid out as one
+    /// column.
+    fn measure(&self, flow: &ChildFlow, cx: &mut dyn LayoutCx) -> IntrinsicSizes {
+        cx.measure(flow)
+    }
+
+    /// Lays out `flow` into `regions`, from the start of the flow or from
+    /// where the container broke it in the region before (`resume`).
+    fn layout(
+        &self,
+        flow: &ChildFlow,
+        regions: &Regions,
+        resume: Option<&ContainerState>,
+        cx: &mut dyn LayoutCx,
+    ) -> ContainerResult;
+}
+
+/// A declaration of a layout container (SPEC §3.2): its name, and the
+/// component's property whose value opens it on an element. The container
+/// opens where an element's computed value of the property is not the
+/// property's initial value, as `columns: 2` opens a column set.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct ContainerDecl {
+    /// The container's name, unique within the component.
+    pub name: Name,
+    /// The name of the component's property that opens it.
+    pub trigger: Name,
+}
+
+impl ContainerDecl {
+    /// A container named `name`, opened by the component's property
+    /// `trigger`.
+    pub fn new(name: Name, trigger: Name) -> Self {
+        Self { name, trigger }
+    }
+}
+
+/// The flow a container lays out: the content of the element instance it
+/// was opened on, which the core holds and lays out on the container's
+/// behalf through [`LayoutCx`].
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct ChildFlow {
+    /// The element instance the container lays out (SPEC §2.3). The
+    /// container names it on every box it returns for the instance, with
+    /// [`Fragment::with_location`].
+    pub location: Location,
+    /// The computed value of the property that opened the container.
+    pub trigger: Value,
+    /// Which flow of the build this is, for the core: a container passes
+    /// it back unchanged.
+    pub id: u64,
+}
+
+impl ChildFlow {
+    /// The child flow `id` of the instance at `location`, opened by the
+    /// trigger value `trigger`. The core makes child flows; a container
+    /// makes one only in its tests.
+    pub fn new(location: Location, trigger: Value, id: u64) -> Self {
+        Self {
+            location,
+            trigger,
+            id,
+        }
+    }
+}
+
+/// The regions a container may fill (SPEC §3.3): the first, where the
+/// container starts, and the height of a fresh region after it, which the
+/// core gives when the container breaks.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct Regions {
+    /// The size of the region the container starts in: its width, and the
+    /// height left in it below the content before the container.
+    pub size: Size,
+    /// The height of a fresh region of the same width, such as the body of
+    /// the next page.
+    pub full: Abs,
+    /// The parts of the region that content must keep out of, from its
+    /// top-left corner: none until floats and wrap (SPEC §7.5, §7.7).
+    pub exclusions: EcoVec<crate::geom::Rect>,
+    /// The distance between the lines of the baseline grid, when the region
+    /// has one (SPEC §7.3).
+    pub baseline_grid: Option<Abs>,
+    /// Whether the region is fresh and empty, so that the container must
+    /// place at least a line or a block in it, overflowing it if need be,
+    /// rather than return [`ContainerResult::NoFit`].
+    pub must_progress: bool,
+}
+
+impl Regions {
+    /// A first region of `size`, and fresh regions `full` high after it,
+    /// without exclusions or a baseline grid.
+    pub fn new(size: Size, full: Abs, must_progress: bool) -> Self {
+        Self {
+            size,
+            full,
+            exclusions: EcoVec::new(),
+            baseline_grid: None,
+            must_progress,
+        }
+    }
+}
+
+/// The minimum and maximum widths of content.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct IntrinsicSizes {
+    /// The narrowest width the content can take without overflowing: its
+    /// widest unbreakable part.
+    pub min: Abs,
+    /// The width the content takes when nothing breaks it.
+    pub max: Abs,
+}
+
+impl IntrinsicSizes {
+    /// Widths from `min` to `max`.
+    pub fn new(min: Abs, max: Abs) -> Self {
+        Self { min, max }
+    }
+}
+
+/// What a container's layout of a region gives.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ContainerResult {
+    /// The flow ends in the region: the fragment holds the rest of it.
+    Done(Fragment),
+    /// The flow continues in the next region, from `resume`.
+    Break {
+        /// What the container places in this region.
+        fragment: Fragment,
+        /// Where it continues.
+        resume: ContainerState,
+    },
+    /// Nothing fits in the region: the core moves the container to the
+    /// next one, as it does an unbreakable block. On a region with
+    /// [`Regions::must_progress`] this is a conformance failure, which the
+    /// core recovers from with a diagnostic (SPEC §3.3).
+    NoFit,
+}
+
+/// Where a container continues in the next region (SPEC §3.3). It is
+/// `Eq`, hashes stably and holds positions and small data only, never
+/// fragments: it is part of the layout part of the flow state (§2.3), so
+/// two layouts that reach equal states break the rest alike.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct ContainerState {
+    /// Positions in the child flow, such as where each column continues.
+    pub positions: EcoVec<FlowPosition>,
+    /// Small data of the container's own.
+    pub data: EcoVec<i64>,
+}
+
+impl ContainerState {
+    /// A state of positions and data.
+    pub fn new(positions: EcoVec<FlowPosition>, data: EcoVec<i64>) -> Self {
+        Self { positions, data }
+    }
+}
+
+/// A position in a child flow, as the core gives it ([`FlowPiece::next`]):
+/// opaque to a container, which keeps it in its state and passes it back.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+#[non_exhaustive]
+pub struct FlowPosition {
+    /// The core's encoding of the position.
+    pub code: EcoVec<u64>,
+}
+
+impl FlowPosition {
+    /// A position of the core's encoding.
+    pub fn new(code: EcoVec<u64>) -> Self {
+        Self { code }
+    }
+}
+
+/// A part of a child flow laid out into a region ([`LayoutCx::flow_into`]).
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct FlowPiece {
+    /// The part, as a box as wide as the region and as tall as its
+    /// content, with its baselines. The notes anchored in it, where the
+    /// region has a footnote area, are set at its foot.
+    pub fragment: Fragment,
+    /// Where the flow continues, or `None` where it ends in the region.
+    pub next: Option<FlowPosition>,
+    /// Whether the part placed nothing: the region could take not even the
+    /// flow's first line or block.
+    pub empty: bool,
+}
+
+impl FlowPiece {
+    /// A part of `fragment` that continues at `next`.
+    pub fn new(fragment: Fragment, next: Option<FlowPosition>, empty: bool) -> Self {
+        Self {
+            fragment,
+            next,
+            empty,
+        }
+    }
+}
+
+/// The core's services to a layout container (SPEC §3.3): it lays out the
+/// container's child flow with its own paragraph and block builders, so a
+/// container arranges what the core breaks.
+pub trait LayoutCx {
+    /// Lays out `flow` from `from` (its start when `None`) into a region of
+    /// `size`, breaking it where the core breaks a page: its lines, keeps,
+    /// widows and orphans, and the footnotes anchored in it in a footnote
+    /// area at the region's foot (per-column notes are a core service).
+    /// With `force`, the region takes at least the flow's first line or
+    /// block, overflowing it if need be.
+    fn flow_into(
+        &mut self,
+        flow: &ChildFlow,
+        from: Option<&FlowPosition>,
+        size: Size,
+        force: bool,
+    ) -> FlowPiece;
+
+    /// The minimum and maximum widths of `flow`'s content.
+    fn measure(&mut self, flow: &ChildFlow) -> IntrinsicSizes;
+
+    /// The computed value of a property of the container's element, by its
+    /// name: a property of the container's component unqualified
+    /// (`column-gap`), or a built-in one (`font-size`).
+    fn value(&self, flow: &ChildFlow, property: &str) -> Option<Value>;
+}
