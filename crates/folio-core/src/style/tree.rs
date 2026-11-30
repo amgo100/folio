@@ -15,7 +15,7 @@ use std::sync::Arc;
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, LAYOUT_HINTS, Location, Name, QualifiedName, Target};
 use folio_syntax::ast::{self, AstNode};
-use folio_syntax::{Span, SyntaxNode};
+use folio_syntax::{FileId, Span, SyntaxNode};
 use folio_text::Lang;
 
 use super::computed::{ComputedStyle, Styler};
@@ -26,7 +26,7 @@ use super::rules::{Cascade, Compiler, Decl, DeclValue, Origin, Rule, StepRule, c
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
 use super::value::{Declared, Values, check_property};
-use crate::db::{Build, Db};
+use crate::db::{Build, Db, SourceFile};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
@@ -1030,68 +1030,16 @@ impl<'a> Walker<'a> {
     }
 
     /// Where the call that made `element` wrote its named fields, and the
-    /// entries of a dictionary literal given as one, read from its syntax:
-    /// instances do not keep the spans of their arguments. Empty for an
-    /// element that markup made; a field that the call does not name
-    /// itself, as one a spread gives, is not listed, nor is an entry that
-    /// a spread after it may replace.
-    fn written(&self, element: &Element) -> Vec<Written> {
-        let mut out = Vec::new();
-        let span = element.span;
-        let Some(id) = span.id() else {
-            return out;
+    /// entries of a dictionary literal given as one ([`written`]).
+    fn written(&self, element: &Element) -> EcoVec<Written> {
+        let Some(id) = element.span.id() else {
+            return EcoVec::new();
         };
         let project = self.build.project(self.db);
-        let Some(source) = project
-            .sources(self.db)
-            .values()
-            .map(|file| file.source(self.db))
-            .find(|source| source.id() == id)
-        else {
-            return out;
-        };
-        let Some(call) = source
-            .find(span)
-            .and_then(|node| node.get().cast::<ast::FuncCall<'_>>())
-        else {
-            return out;
-        };
-        for arg in call.args().items() {
-            let ast::Arg::Named(named) = arg else {
-                continue;
-            };
-            let key: EcoString = match named.scope() {
-                Some(scope) => eco_format!("{}@{}", named.name().get(), scope.get()),
-                None => named.name().get().clone(),
-            };
-            if let ast::Expr::Dict(dict) = named.expr() {
-                let start = out.len();
-                for item in dict.items() {
-                    let (entry, entry_span) = match item {
-                        ast::DictItem::Named(pair) => (pair.name().get().clone(), pair.span()),
-                        ast::DictItem::Keyed(pair) => match pair.key() {
-                            ast::Expr::Str(text) => (text.get(), pair.span()),
-                            _ => continue,
-                        },
-                        ast::DictItem::Spread(_) => {
-                            out.truncate(start);
-                            continue;
-                        }
-                    };
-                    out.push(Written {
-                        key: key.clone(),
-                        entry: Some(entry),
-                        span: entry_span,
-                    });
-                }
-            }
-            out.push(Written {
-                key,
-                entry: None,
-                span: named.span(),
-            });
+        match source_with_id(self.db, project, id) {
+            Some(file) => written(self.db, file, element.span, element.name.name.clone()).clone(),
+            None => EcoVec::new(),
         }
-        out
     }
 
     /// A declaration of the field `key`: `override` or a hint, with the
@@ -1561,8 +1509,92 @@ fn is_grid(element: &Element) -> bool {
     is_builtin(element, "grid")
 }
 
+/// The content file whose syntax tree has the id `id`. Its result stays
+/// the same while the file does, so the queries that read it are cut off
+/// when only text changes.
+#[salsa::tracked(returns(copy))]
+fn source_with_id(db: &dyn Db, project: crate::db::Project, id: FileId) -> Option<SourceFile> {
+    project
+        .sources(db)
+        .values()
+        .copied()
+        .find(|file| file.source(db).id() == id)
+}
+
+/// Where the call at `span` in `file`, a call of the element `name`, wrote
+/// its named fields, and the entries of a dictionary literal given as one,
+/// read from its syntax: instances do not keep the spans of their
+/// arguments. Spans are numbers in the syntax tree, so an edit elsewhere
+/// gives an equal result and styling is not re-run for it.
+///
+/// Empty where `span` is not such a call: an element markup made, or one
+/// a function made under another name. A field the call does not name
+/// itself, as one a spread gives, is not listed, nor is an entry that a
+/// later spread or computed key may replace.
+#[salsa::tracked(returns(ref))]
+fn written(db: &dyn Db, file: SourceFile, span: Span, name: Name) -> EcoVec<Written> {
+    let mut out = EcoVec::new();
+    let source = file.source(db);
+    let Some(call) = source
+        .find(span)
+        .and_then(|node| node.get().cast::<ast::FuncCall<'_>>())
+    else {
+        return out;
+    };
+    let callee = match call.callee() {
+        ast::Expr::Ident(ident) => ident.get().clone(),
+        ast::Expr::FieldAccess(access) => access.field().get().clone(),
+        _ => return out,
+    };
+    if callee != name.as_str() {
+        return out;
+    }
+    for arg in call.args().items() {
+        let ast::Arg::Named(named) = arg else {
+            continue;
+        };
+        let key: EcoString = match named.scope() {
+            Some(scope) => eco_format!("{}@{}", named.name().get(), scope.get()),
+            None => named.name().get().clone(),
+        };
+        if let ast::Expr::Dict(dict) = named.expr() {
+            let start = out.len();
+            for item in dict.items() {
+                let (entry, entry_span) = match item {
+                    ast::DictItem::Named(pair) => (pair.name().get().clone(), pair.span()),
+                    ast::DictItem::Keyed(pair) => match pair.key() {
+                        ast::Expr::Str(text) => (text.get(), pair.span()),
+                        // Its key is not known here, as a spread's are not:
+                        // it may replace the entries before it.
+                        _ => {
+                            out.truncate(start);
+                            continue;
+                        }
+                    },
+                    ast::DictItem::Spread(_) => {
+                        out.truncate(start);
+                        continue;
+                    }
+                };
+                out.push(Written {
+                    key: key.clone(),
+                    entry: Some(entry),
+                    span: entry_span,
+                });
+            }
+        }
+        out.push(Written {
+            key,
+            entry: None,
+            span: named.span(),
+        });
+    }
+    out
+}
+
 /// A field, or an entry of a dictionary literal given as one, and where a
-/// call wrote it ([`Walker::written`]).
+/// call wrote it ([`written`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct Written {
     /// The field, with its scope: `override@markscheme`.
     key: EcoString,

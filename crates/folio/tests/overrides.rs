@@ -678,6 +678,16 @@ fn styled_field_errors_point_at_the_field() {
         "wrong value for `font-size`",
     );
     assert!(text.starts_with("override: ("), "{text:?}");
+    // So is one a computed key after it may replace.
+    let main = "#let k = \"space-after\"\n\
+                Read #figure(width: 50%, override: (font-size: \"big\", (k): 1pt))[].\n";
+    let text = diagnostic_text(
+        &world(main, &[]),
+        main,
+        "error",
+        "wrong value for `font-size`",
+    );
+    assert!(text.starts_with("override: ("), "{text:?}");
     // So are the warnings for a property that cannot apply to the
     // instance, and for a raw colour.
     for (main, prefix, at) in [
