@@ -542,6 +542,7 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
 
     let mut collector = Collector {
         db,
+        width_reported: &styled.width_reported,
         project,
         props: &styled.properties,
         fonts,
@@ -595,6 +596,9 @@ struct Settings {
 
 struct Collector<'a> {
     db: &'a dyn Db,
+    /// The elements whose `width` the style stage warned of
+    /// ([`crate::style::Styled::width_reported`]).
+    width_reported: &'a std::collections::BTreeSet<QualifiedName>,
     project: Project,
     props: &'a Properties,
     fonts: &'a Fonts,
@@ -1914,8 +1918,11 @@ impl Collector<'_> {
     /// Warns, once per build and element, that an element other than an
     /// image has a `width`, which only images read so far (SPEC §7.2,
     /// §7.9): the widths of blocks come with the work on page layout. The
-    /// style stage cannot tell, as it reports a declaration without knowing
-    /// which elements it applies to.
+    /// style stage warns at a declaration in a rule whose subject names the
+    /// element; this warns of the widths of elements it did not name, such
+    /// as an element's own hint or a class rule's, which the style stage
+    /// cannot judge. An element it named is not reported here again, even
+    /// where its width comes from another rule.
     fn check_width(&mut self, element: &Element, style: &ComputedStyle) {
         let width = style.value(self.props, crate::style::builtin(self.props, "width"));
         if width.is_none_or(|w| *w == Value::Auto) {
@@ -1923,7 +1930,9 @@ impl Collector<'_> {
         }
         // Every target: no writer reads it either.
         let name = &element.name;
-        if self.reported.insert(eco_format!("width:{name}")) {
+        if self.reported.insert(eco_format!("width:{name}"))
+            && !self.width_reported.contains(&element.name)
+        {
             diag::report(
                 self.db,
                 Diagnostic::warning(

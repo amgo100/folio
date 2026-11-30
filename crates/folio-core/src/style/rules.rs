@@ -12,8 +12,12 @@ use folio_syntax::ast::{self, AstNode, SimpleSelector, StyleItem};
 use folio_syntax::{Source, Span, SyntaxNode};
 
 use super::base::Precompiled;
-use super::props::{PropId, Properties, Property, by_group, confusable, not_implemented};
-use super::selector::{AttrTest, Compound, Needs, NodeName, Pseudo, Selector, Specificity};
+use super::props::{
+    Applies, PropId, Properties, Property, applies_to, by_group, confusable, not_implemented,
+};
+use super::selector::{
+    AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity, Subject,
+};
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
 use crate::component::{ComponentHost, Reason};
@@ -139,6 +143,10 @@ pub struct Cascade {
     /// have reported: the styles stage reports each of the others once
     /// more at most, so each is reported once per build ([`by_group`]).
     pub(super) reported: BTreeSet<QualifiedName>,
+    /// The elements at whose `width` the stylesheets' declarations have
+    /// warned that it has no effect: the text stage does not warn of them
+    /// again.
+    pub(super) width_reported: BTreeSet<QualifiedName>,
 }
 
 /// What a subject compound requires most selectively.
@@ -290,6 +298,8 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         applies: Cell::new(true),
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
+        width_reported: RefCell::new(BTreeSet::new()),
+        overrides_reported: RefCell::new(BTreeSet::new()),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -381,6 +391,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     }
 
     let reported = cx.reported.take();
+    let width_reported = cx.width_reported.take();
     Cascade {
         properties,
         rules: rules.into_iter().collect(),
@@ -391,6 +402,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         parts,
         templates,
         reported,
+        width_reported,
     }
 }
 
@@ -417,6 +429,8 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         applies: Cell::new(true),
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
+        width_reported: RefCell::new(BTreeSet::new()),
+        overrides_reported: RefCell::new(BTreeSet::new()),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -506,6 +520,8 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         applies: Cell::new(true),
         own: RefCell::new(None),
         reported: RefCell::new(BTreeSet::new()),
+        width_reported: RefCell::new(BTreeSet::new()),
+        overrides_reported: RefCell::new(BTreeSet::new()),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -994,6 +1010,13 @@ pub(super) struct Compiler<'a> {
     /// The properties of groups no target reads that have been reported:
     /// each is reported once ([`by_group`]).
     pub(super) reported: RefCell<BTreeSet<QualifiedName>>,
+    /// The elements whose `width` a declaration was reported at
+    /// ([`Cascade::width_reported`]).
+    pub(super) width_reported: RefCell<BTreeSet<QualifiedName>>,
+    /// The properties and elements whose own declarations were reported
+    /// as inapplicable ([`Self::lint_inapplicable_to`]): each pair once per
+    /// build, however many instances repeat it.
+    pub(super) overrides_reported: RefCell<BTreeSet<(QualifiedName, QualifiedName)>>,
 }
 
 impl<'a> Compiler<'a> {
@@ -1018,6 +1041,8 @@ impl<'a> Compiler<'a> {
             applies: Cell::new(true),
             own: RefCell::new(None),
             reported: RefCell::new(cascade.reported.clone()),
+            width_reported: RefCell::new(cascade.width_reported.clone()),
+            overrides_reported: RefCell::new(BTreeSet::new()),
         }
     }
 
@@ -1077,13 +1102,188 @@ impl<'a> Compiler<'a> {
         let Some(rule) = first else {
             return;
         };
+        let selectors: Vec<&Selector> = compiled
+            .rules
+            .iter()
+            .chain(compiled.steps.iter().map(|s| &s.rule))
+            .map(|r| &r.selector)
+            .collect();
         for decl in &rule.declarations {
             let property = self.properties.get(decl.prop);
             let value = match &decl.value {
                 DeclValue::Value(value) => Some(value),
                 DeclValue::Template(_) => None,
             };
-            self.lint_not_implemented(property, value, false, decl.span);
+            // A declaration that cannot apply has no effect whether or not
+            // a stage reads its property: one warning says so.
+            if !self.lint_inapplicable(property, value, &selectors, decl.span) {
+                self.lint_not_implemented(property, value, false, decl.span);
+            }
+        }
+    }
+
+    /// Warns that a declaration of a rule cannot apply to what the rule's
+    /// selectors match (SPEC §5.2, §7.9): a page property outside a `page`
+    /// rule, another property in one, a block property on an element that
+    /// is always inline, and `width` on an element other than an image.
+    /// Only a selector whose subject says enough is judged: `.note {
+    /// page-size: A5; }` cannot match a page, but `.note { background: ..
+    /// }` may match a block. A declaration of the initial value is not
+    /// reported. Each kind of reason is one warning, naming every subject
+    /// of the rule's selector list it holds for. Whether the declaration
+    /// applies to none of the selectors, so has no effect at all.
+    fn lint_inapplicable(
+        &self,
+        property: &Property,
+        value: Option<&Declared>,
+        selectors: &[&Selector],
+        span: Span,
+    ) -> bool {
+        let applies = applies_to(property);
+        if applies == Applies::Unjudged {
+            return false;
+        }
+        let reasons: Vec<Option<Inapplicable>> = selectors
+            .iter()
+            .map(|selector| self.inapplicable(applies, selector))
+            .collect();
+        if reasons.iter().all(Option::is_none) || self.is_initial(property, value, false) {
+            return false;
+        }
+        let all = reasons.iter().all(Option::is_some);
+        // Merged by kind, the names in the order the selectors give them.
+        let mut merged: Vec<Inapplicable> = Vec::new();
+        for reason in reasons.into_iter().flatten() {
+            match merged.iter_mut().find(|m| m.same_kind(&reason)) {
+                Some(m) => m.merge(reason),
+                None => merged.push(reason),
+            }
+        }
+        for why in merged {
+            // A subject that is the element's name alone covers every
+            // instance: the text stage does not warn of them again. A
+            // narrower one (`figure.wide`) leaves it to warn of the rest.
+            if let Inapplicable::Width(_) = &why {
+                let mut reported = self.width_reported.borrow_mut();
+                for selector in selectors {
+                    if let Some((_, subject)) = selector.steps.last()
+                        && let Some(NodeName::Element(name)) = &subject.name
+                        && subject.classes.is_empty()
+                        && subject.label.is_none()
+                        && subject.attrs.is_empty()
+                        && subject.pseudos.is_empty()
+                    {
+                        reported.insert(name.clone());
+                    }
+                }
+            }
+            diag::report(self.db, why.diagnostic(property, all, span));
+        }
+        all
+    }
+
+    /// [`Self::lint_inapplicable`] for a declaration an element makes for
+    /// itself, as an `override` field or a layout hint (SPEC §5.4): judged
+    /// by the instance, whose kind evaluation chose. A page property on an
+    /// element and a block property on an inline instance are reported,
+    /// once per build, property and element. Whether it cannot apply.
+    pub(super) fn lint_inapplicable_to(
+        &self,
+        property: &Property,
+        value: &Declared,
+        element: &eval::Element,
+        span: Span,
+    ) -> bool {
+        let name = &element.name;
+        let why = match applies_to(property) {
+            Applies::Pages => Inapplicable::OffPage(vec![eco_format!("`{name}`")]),
+            Applies::Blocks if element.kind == folio_component::ElementKind::Inline => {
+                Inapplicable::Inline(vec![name.clone()])
+            }
+            // `width` on an element is the text stage's to report, once
+            // per build and element (`crate::text`).
+            _ => return false,
+        };
+        if self.is_initial(property, Some(value), true) {
+            return false;
+        }
+        if self
+            .overrides_reported
+            .borrow_mut()
+            .insert((property.name.clone(), name.clone()))
+        {
+            diag::report(self.db, why.diagnostic(property, true, span));
+        }
+        true
+    }
+
+    /// Why a property cannot apply to what a selector matches, if it cannot.
+    fn inapplicable(&self, applies: Applies, selector: &Selector) -> Option<Inapplicable> {
+        let (_, subject) = selector.steps.last()?;
+        let page = subject.name == Some(NodeName::Page);
+        // A compound selector with `page` in it was left out (`selector`).
+        if page {
+            return match applies {
+                Applies::Pages | Applies::Anywhere => None,
+                _ => Some(Inapplicable::OnPage),
+            };
+        }
+        match applies {
+            // A selector that matches the page's view, as `[level!=1]`
+            // does, sets the page.
+            Applies::Pages => (!selector.matches(&[&page_view()]))
+                .then(|| Inapplicable::OffPage(vec![describe(subject)])),
+            Applies::Blocks => match &subject.name {
+                Some(NodeName::Element(element)) if self.always_inline(element) => {
+                    Some(Inapplicable::Inline(vec![element.clone()]))
+                }
+                _ => None,
+            },
+            Applies::Images => match &subject.name {
+                Some(NodeName::Element(element))
+                    if !(element.namespace.is_none() && element.name.as_str() == "image") =>
+                {
+                    Some(Inapplicable::Width(vec![element.clone()]))
+                }
+                _ => None,
+            },
+            Applies::Elements | Applies::Anywhere | Applies::Unjudged => None,
+        }
+    }
+
+    /// Whether every instance of an element is inline, by its schema:
+    /// `raw` and `math` are blocks as displays, and `styled`, `in-variant`
+    /// and `except-variant` where they hold blocks (SPEC §4.3, §5.4, §6.2).
+    fn always_inline(&self, element: &QualifiedName) -> bool {
+        let kind = match &element.namespace {
+            None => match builtin(element.name.as_str()) {
+                Some(builtin) => builtin.schema.kind,
+                None => return false,
+            },
+            Some(_) => match self.host.map(|h| h.element(element)) {
+                Some(Ok(resolved)) => resolved.item.kind,
+                _ => return false,
+            },
+        };
+        kind == folio_component::ElementKind::Inline
+            && !(element.namespace.is_none()
+                && matches!(
+                    element.name.as_str(),
+                    "raw" | "math" | "styled" | "in-variant" | "except-variant"
+                ))
+    }
+
+    /// Whether a declared value is not reported where it cannot apply: the
+    /// property's initial value, which changes nothing wherever it stands,
+    /// or a value that cannot be computed, which is not judged. `content`
+    /// says whether it comes from content (see [`coerce`]). A value in `em`
+    /// that is the initial value at one font size only is judged as set,
+    /// and so is a render template.
+    fn is_initial(&self, property: &Property, value: Option<&Declared>, content: bool) -> bool {
+        match plain_value(property, value, content) {
+            Plain::Value(value) => value == property.initial,
+            Plain::Unknown => true,
+            Plain::Set => false,
         }
     }
 
@@ -1158,25 +1358,13 @@ impl<'a> Compiler<'a> {
         if not_implemented(property, None).is_none() {
             return;
         }
-        // The value as plain data, compared with the initial one. It is
-        // computed at two font sizes: a value in ems that equals the
-        // initial value at one size is not initial at the other.
-        let at = |size: f64| {
-            value.map(|v| {
-                compute(v, folio_component::Abs::pt(size))
-                    .ok()
-                    .map(|v| coerce(v, &property.ty, content))
-            })
-        };
-        let (computed, other) = (at(10.0), at(13.0));
-        let value = match (&computed, &other) {
-            (Some(Some(a)), Some(Some(b))) if a == b => Some(a),
+        let plain = match plain_value(property, value, content) {
+            Plain::Value(value) => Some(value),
+            Plain::Set => None,
             // A value that cannot be computed at all is not judged.
-            (Some(None), Some(None)) => return,
-            // In ems, or computed at one size only: judged as set.
-            (Some(_), _) | (None, _) => None,
+            Plain::Unknown => return,
         };
-        if let Some(feature) = not_implemented(property, value) {
+        if let Some(feature) = not_implemented(property, plain.as_ref()) {
             // A drawing, animation or slide property: once per build.
             if by_group(property).is_some()
                 && !self.reported.borrow_mut().insert(property.name.clone())
@@ -1296,6 +1484,20 @@ impl<'a> Compiler<'a> {
                 step_spec = spec;
             }
             steps.push((combinator, compound));
+        }
+        // A page stands alone: no element is its parent or child, so a
+        // selector that relates it to another cannot match (SPEC §5.1).
+        if steps.len() > 1 && steps.iter().any(|(_, c)| c.name == Some(NodeName::Page)) {
+            let message = "a page is not inside the document or around its elements, \
+                           so this selector cannot match and the rule is ignored";
+            if self.applies.get() {
+                diag::report(
+                    self.db,
+                    Diagnostic::warning(selector.span(), message)
+                        .with_hint("write page rules as `page { .. }`"),
+                );
+            }
+            return None;
         }
         Some((Selector { steps }, step_spec))
     }
@@ -1636,6 +1838,182 @@ impl<'a> Compiler<'a> {
 
     fn warn(&self, span: Span, message: impl Into<EcoString>) {
         diag::report(self.db, Diagnostic::warning(span, message));
+    }
+}
+
+/// A declared value as plain data, for comparing with a property's initial
+/// value.
+enum Plain {
+    /// The same value at every font size.
+    Value(folio_component::Value),
+    /// A value in `em` that differs by font size, or a render template.
+    Set,
+    /// A value that cannot be computed.
+    Unknown,
+}
+
+/// A declared value as plain data. It is computed at two font sizes: a
+/// value in ems that equals the initial value at one size is not initial
+/// at the other. `content` says whether it comes from content, which
+/// writes keywords as strings (see [`coerce`]).
+fn plain_value(property: &Property, value: Option<&Declared>, content: bool) -> Plain {
+    let Some(value) = value else {
+        return Plain::Set;
+    };
+    let at = |size: f64| {
+        compute(value, folio_component::Abs::pt(size))
+            .ok()
+            .map(|v| coerce(v, &property.ty, content))
+    };
+    match (at(10.0), at(13.0)) {
+        (Some(a), Some(b)) if a == b => Plain::Value(a),
+        (None, None) => Plain::Unknown,
+        _ => Plain::Set,
+    }
+}
+
+/// The view of a page that rules are matched against (SPEC §7.1): no
+/// classes, label, fields, position, parent or children.
+pub(super) fn page_view() -> NodeView {
+    NodeView {
+        subject: Subject {
+            name: NodeName::Page,
+            classes: EcoVec::new(),
+            label: None,
+            fields: EcoVec::new(),
+        },
+        pos: Position::default(),
+        prev: EcoVec::new(),
+        children: EcoVec::new(),
+    }
+}
+
+/// A subject compound written out for a warning: its element's name, its
+/// first class or its label, in code.
+fn describe(subject: &Compound) -> EcoString {
+    match (&subject.name, subject.classes.first(), &subject.label) {
+        (Some(NodeName::Element(name)), ..) => eco_format!("`{name}`"),
+        (Some(NodeName::Part(name)), ..) => eco_format!("`{name}`"),
+        (_, Some(class), _) => eco_format!("`.{class}`"),
+        (_, None, Some(label)) => eco_format!("`#{{{label}}}`"),
+        _ => "this selector's subject".into(),
+    }
+}
+
+/// Why a declaration cannot apply where it stands (SPEC §5.2, §7.9).
+enum Inapplicable {
+    /// A page property on something other than a page: what the selectors
+    /// name, written out.
+    OffPage(Vec<EcoString>),
+    /// Another property on a page.
+    OnPage,
+    /// A block property on elements that are always inline.
+    Inline(Vec<QualifiedName>),
+    /// `width` on elements other than an image.
+    Width(Vec<QualifiedName>),
+}
+
+impl Inapplicable {
+    fn same_kind(&self, other: &Self) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+
+    /// Adds the names of another reason of the same kind.
+    fn merge(&mut self, other: Self) {
+        match (self, other) {
+            (Self::Inline(names), Self::Inline(more)) | (Self::Width(names), Self::Width(more)) => {
+                for name in more {
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+            }
+            (Self::OffPage(names), Self::OffPage(more)) => {
+                for name in more {
+                    if !names.contains(&name) {
+                        names.push(name);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The warning at the declaration. `all` says whether it applies to
+    /// none of its rule's selectors; otherwise the warning says what it has
+    /// no effect on.
+    fn diagnostic(&self, property: &Property, all: bool, span: Span) -> Diagnostic {
+        let name = &property.name;
+        let join = |names: &[EcoString]| {
+            let mut out = EcoString::new();
+            for (i, n) in names.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(if i + 1 == names.len() { " and " } else { ", " });
+                }
+                out.push_str(n);
+            }
+            out
+        };
+        let list = |names: &[QualifiedName]| {
+            join(
+                &names
+                    .iter()
+                    .map(|n| eco_format!("`{n}`"))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let effect = |on: &str| {
+            if all {
+                EcoString::from("so this declaration has no effect")
+            } else {
+                eco_format!("so it has no effect on {on}")
+            }
+        };
+        match self {
+            Self::OffPage(what) => Diagnostic::warning(
+                span,
+                eco_format!("`{name}` applies to pages only, {}", effect(&join(what))),
+            )
+            .with_hint("set it in the `page { .. }` rule"),
+            Self::OnPage => Diagnostic::warning(
+                span,
+                eco_format!("`{name}` does not apply to pages, {}", effect("pages")),
+            )
+            .with_hint(
+                "a `page` rule takes the page properties (`page-size`, `margin-top` …), \
+                 `counter-reset` and `font-size`; style the document as `doc { .. }`",
+            ),
+            Self::Inline(elements) => {
+                let which = if elements.len() == 1 {
+                    "which is"
+                } else {
+                    "which are"
+                };
+                let names = list(elements);
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "`{name}` does not apply to {names}, {which} inline, {}",
+                        effect(&names)
+                    ),
+                )
+                .with_hint(
+                    "the block properties apply to blocks; Folio does not draw boxes \
+                     around inline content yet",
+                )
+            }
+            Self::Width(elements) => {
+                let names = list(elements);
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "`width` is not implemented yet for {names}, {}",
+                        effect(&names)
+                    ),
+                )
+                .with_hint("only images are sized by `width` so far")
+            }
+        }
     }
 }
 

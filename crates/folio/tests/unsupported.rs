@@ -116,10 +116,11 @@ fn lists_the_warnings_for_what_is_not_supported() {
             "marker-position: hanging 8mm;",
         ),
         // The `header` of the ignored `page:first` rule is not reported.
-        // Only images read `width`: at the element, once per kind.
+        // Only images read `width`: at a rule that names the element, at
+        // the declaration (#580).
         warning(
-            "`width` is not implemented yet for `paragraph`, so it has no effect",
-            "See",
+            "`width` is not implemented yet for `paragraph`, so this declaration has no effect",
+            "width: 50%;",
         ),
         warning(&not_implemented("grid-snap"), "grid-snap: false;"),
         warning(&not_implemented("baseline-grid"), "baseline-grid: 12pt;"),
