@@ -145,9 +145,10 @@ pub(crate) struct Vm<'a> {
 /// What an error marker shows (SPEC §12.2).
 const MARKER: &str = "[error]";
 
-/// The bytes of the memory limit that stand for one distinct call or
-/// import, which the memo tables keep: the limit on distinct calls is the
-/// memory limit divided by this, 524,288 calls by default (D-595-1).
+/// The bytes a distinct call or import counts against the memory limit,
+/// once, for what the memo tables keep for it. Distinct calls may take at
+/// most half the memory limit, 262,144 calls by default, so that a script
+/// that makes many calls stops at a limit of their own (D-595-1).
 const CALL: u64 = 1024;
 
 /// The bytes an entry of a memo's set of calls ([`Calls`]) counts against
@@ -410,8 +411,14 @@ impl<'a> Vm<'a> {
         if self.calls.contains_key(&key) {
             return Ok(());
         }
-        self.calls.insert(key, memo.own);
-        let mut added = memo.own;
+        // A call counts what the memo tables keep for it too, once: the
+        // entries of the calls it made already include it.
+        let entry = memo.own.plus(Cost {
+            steps: 0,
+            bytes: CALL,
+        });
+        self.calls.insert(key, entry);
+        let mut added = entry;
         let mut new = 1u64;
         for (&call, &cost) in memo.calls.iter() {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.calls.entry(call) {
@@ -428,9 +435,11 @@ impl<'a> Vm<'a> {
             steps: memo.calls.len() as u64,
             bytes: new.saturating_mul(CALL_ENTRY),
         };
-        self.charge(added.plus(merging), span)?;
         let limit = self.call_limit();
         if self.calls.len() as u64 > limit {
+            // Counted without a check, so that what this evaluation reports
+            // stays whole; the limit on calls is the error to show.
+            self.cost = self.cost.plus(added.plus(merging));
             return Err(EvalError::new(
                 span,
                 eco_format!("evaluation made more than {limit} different calls"),
@@ -441,12 +450,12 @@ impl<'a> Vm<'a> {
             )
             .into());
         }
-        Ok(())
+        self.charge(added.plus(merging), span)
     }
 
     /// The most distinct calls and imports an evaluation may make.
     fn call_limit(&self) -> u64 {
-        (self.limits.memory / CALL).max(1)
+        (self.limits.memory / (2 * CALL)).max(1)
     }
 
     /// Counts what a call or import cost against the limits.

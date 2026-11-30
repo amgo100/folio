@@ -190,12 +190,12 @@ fn the_call_limit_ends_evaluation_like_the_other_limits() {
     // Once the limit on distinct calls is reached, the file's later
     // constructs do not evaluate on: the error is reported once.
     let main = "#let f(x) = x\n\
-                #for i in range(600000) { let _ = f(i) }\n\
+                #for i in range(300000) { let _ = f(i) }\n\
                 #f(-1) #f(-2) #f(-3)\n";
     let errors = errors(main, &[]);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        errors[0].starts_with("evaluation made more than 524288 different calls"),
+        errors[0].starts_with("evaluation made more than 262144 different calls"),
         "{errors:?}"
     );
 }

@@ -1474,12 +1474,12 @@ fn reused_calls_cost_nothing_more_and_calls_have_their_own_limit() {
                 #let total = 0\n\
                 #for k in range(100) { total += col(1).len() }\n#str(total)\n";
     assert_eq!(quick_text(main, 60), "500000");
-    // Distinct calls are limited, one per KiB of the memory limit, with a
+    // Distinct calls are limited, one per 2 KiB of the memory limit, with a
     // message of their own.
     let main = "#let f(x) = x\n#for i in range(2000) { let _ = f(i) }\n";
     let errors = limited(SMALL, &[("main.fol", main)]).errors();
     assert!(
-        errors.starts_with("error: evaluation made more than 1024 different calls"),
+        errors.starts_with("error: evaluation made more than 512 different calls"),
         "{errors}"
     );
     assert!(!errors.contains("memory"), "{errors}");
