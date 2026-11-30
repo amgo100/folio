@@ -39,7 +39,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target};
+use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target, Value as Constant};
 use folio_core::db::{Build, Db, Project};
 use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
@@ -48,6 +48,7 @@ use folio_core::layout::pages;
 use folio_core::model::document;
 use folio_core::pipeline::selected_root;
 use folio_core::span_map::{source_ref, span, text_range};
+use folio_core::style::{NodeName, PropId, Properties, Styled, StyledNode};
 use folio_pdf::{Document, Extracted, Provenance, Tag};
 use folio_syntax::{DiagSpan, Source, Span, SubRange, SyntaxKind};
 
@@ -151,6 +152,11 @@ pub(crate) struct Hidden {
     /// group's common tree, which other variants' content is in: `#total`
     /// and components' aggregates. What they draw is not counted as shown.
     common: HashSet<SourceRef>,
+    /// The instances the variant keeps but whose content it replaces,
+    /// shown as `hidden`, `answer-space` or a placeholder (SPEC §6.3):
+    /// their label's name, which may tell what they held, reaches no
+    /// output, so no named destination may stand at one (D-606-1).
+    replaced: HashSet<Location>,
     /// Whether the tree walked is the variant's own document tree, the
     /// only one whose fields Select left out of the variant's (another
     /// variant may give an element a field that this one never had).
@@ -381,12 +387,16 @@ impl Hidden {
             }),
         };
         common(shown, &aggregate, &mut hidden.common);
+        if let Some(selected) = folio_core::pipeline::select(db, build).as_ref() {
+            replaced(&selected.styled, &mut hidden.replaced);
+        }
         Some(hidden)
     }
 
     /// Whether the variant shows everything.
     fn is_empty(&self) -> bool {
         self.locations.is_empty()
+            && self.replaced.is_empty()
             && self.sources.is_empty()
             && self.emptied.is_empty()
             && self.passages.is_empty()
@@ -572,6 +582,27 @@ impl Hidden {
             }
         }
     }
+}
+
+/// Notes the element instances of a selected styled tree whose content the
+/// variant replaces ([`Hidden::replaced`]).
+fn replaced(styled: &Styled, out: &mut HashSet<Location>) {
+    fn walk(node: &StyledNode, props: &Properties, display: PropId, out: &mut HashSet<Location>) {
+        let replaces = match node.style.value(props, display) {
+            Some(Constant::Keyword(mode)) => matches!(mode.as_str(), "hidden" | "answer-space"),
+            Some(Constant::Call(name, _)) => name.as_str() == "placeholder",
+            _ => false,
+        };
+        if replaces && matches!(node.name, NodeName::Element(_)) {
+            out.insert(node.location);
+        }
+        for child in &node.children {
+            walk(child, props, display, out);
+        }
+    }
+    let props = &styled.properties;
+    walk(&styled.root, props, props.builtin("display"), out);
+    out.remove(&Location::DETACHED);
 }
 
 /// Notes what a variant's selected tree shows, and writes its text.
@@ -928,6 +959,11 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found<'_>) {
     for destination in &document.navigation.destinations {
         if let Some(at) = instance(destination.location) {
             found.provenance(at, "a named destination");
+        } else if hidden.replaced.contains(&destination.location) {
+            found.provenance(
+                span(destination.location.source),
+                "the name of a named destination",
+            );
         }
     }
     for link in &document.navigation.links {
@@ -1800,6 +1836,68 @@ mod tests {
             assert_eq!(found.len(), 1, "{found:?}");
             assert!(found[0].contains("a bookmark"), "{found:?}");
         });
+    }
+
+    #[test]
+    fn a_destination_at_an_answer_shown_as_answer_space_is_caught() {
+        // #606, D-606-1: the label of an element whose content the variant
+        // replaces reaches no output.
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "figure.answer { display: answer-space; }\n\
+                 @variant markscheme { figure.answer { display: block; } }\n",
+            )
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                &format!("A ball is dropped.\n\n#figure(class: \"answer\")[{ANSWER}.] <ans>\n"),
+            )
+            .unwrap();
+        let db = world.db();
+        let build = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, build).unwrap();
+        let answer = figure(selected_root(db, build).unwrap()).unwrap();
+        assert!(hidden.replaced.contains(&answer));
+        let input = pdf_input(db, build).clone().unwrap();
+        let pages = pages(db, build).as_ref().unwrap();
+        let fonts = FontTable(fonts(db, build.project(db)));
+        let check = |navigation: &folio_pdf::Navigation| {
+            let mut document = input.document(pages, &fonts);
+            document.navigation = navigation;
+            let mut found = Found::new(Some("exam"));
+            provenance(&hidden, &document, &mut found);
+            found
+                .diagnostics
+                .iter()
+                .map(|d| d.message.clone())
+                .collect::<Vec<_>>()
+        };
+        // The build itself writes none.
+        assert_eq!(
+            check(input.document(pages, &fonts).navigation),
+            Vec::<EcoString>::new()
+        );
+        let navigation = folio_pdf::Navigation {
+            destinations: vec![folio_pdf::Destination {
+                name: "ans".into(),
+                location: answer,
+            }],
+            ..folio_pdf::Navigation::default()
+        };
+        let found = check(&navigation);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("the name of a named destination"),
+            "{found:?}"
+        );
     }
 
     #[test]

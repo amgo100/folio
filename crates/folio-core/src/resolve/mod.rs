@@ -170,6 +170,12 @@ pub struct Labelled {
     pub element: QualifiedName,
     /// Where the label's element (or line) was made.
     pub span: Span,
+    /// Whether the variant replaces the element's content, showing it as
+    /// `hidden`, `answer-space` or a placeholder (SPEC §6.3): a reference
+    /// to it shows its text, but the label's name reaches no output, so
+    /// the element has no named destination and the reference no link
+    /// (§6.4, D-606-1).
+    pub replaced: bool,
 }
 
 /// A cross-reference, resolved.
@@ -714,6 +720,7 @@ struct Ids {
     lang: PropId,
     decimal_marker: PropId,
     title_stop: PropId,
+    display: PropId,
 }
 
 impl Ids {
@@ -726,6 +733,7 @@ impl Ids {
             lang: props.builtin("lang"),
             decimal_marker: props.builtin("decimal-marker"),
             title_stop: props.builtin("title-stop"),
+            display: props.builtin("display"),
         }
     }
 }
@@ -1237,7 +1245,12 @@ impl Walk<'_> {
         if let Some(label) = &element.label
             && self.seen.insert(label.clone())
         {
-            self.label(label.clone(), Target::element(element.location), element);
+            self.label(
+                label.clone(),
+                Target::element(element.location),
+                element,
+                style,
+            );
         }
         if numbered || element.label.is_some() {
             self.styles.insert(element.location, style.clone());
@@ -1537,12 +1550,26 @@ impl Walk<'_> {
         }
     }
 
-    fn label(&mut self, label: EcoString, target: Target, element: &Element) {
+    fn label(
+        &mut self,
+        label: EcoString,
+        target: Target,
+        element: &Element,
+        style: &ComputedStyle,
+    ) {
+        let replaced = match style.value(self.props, self.ids.display) {
+            Some(StyleValue::Keyword(mode)) => {
+                matches!(mode.as_str(), "hidden" | "answer-space")
+            }
+            Some(StyleValue::Call(name, _)) => name.as_str() == "placeholder",
+            _ => false,
+        };
         self.out.labels.push(Labelled {
             label,
             target,
             element: element.name.clone(),
             span: element.span,
+            replaced,
         });
     }
 
@@ -1590,7 +1617,7 @@ impl Walk<'_> {
                 number,
             });
             if self.seen.insert(label.clone()) {
-                self.label(label, target, element);
+                self.label(label, target, element, style);
             }
         }
         true
