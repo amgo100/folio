@@ -657,3 +657,36 @@ fn errors_in_component_templates_name_the_component() {
         "{error:?}"
     );
 }
+
+/// A `trailer` a component's default sheet declares is that sheet's text:
+/// its errors name the component and the place, and its tokens are the
+/// component's own (#784, D-385-1).
+#[test]
+fn a_component_trailer_is_its_sheets() {
+    let sheet = "item { trailer: slot(nope); }\n";
+    let errors = sheet_errors(sheet);
+    assert!(
+        errors.iter().any(|d| d
+            .message
+            .starts_with("component `exam`: default stylesheet, bytes ")
+            && d.message.contains("nope")),
+        "{errors:?}"
+    );
+
+    // `plot`, registered later, defines `$mark` too: `exam`'s trailer
+    // reads its own.
+    let world = project(
+        "$mark: \"EXAM\";\nitem { trailer: text($mark); }\n",
+        "$mark: \"PLOT\";\n",
+        "",
+    );
+    let text: Vec<String> = folio::text(&world, Target::Pdf, Some(&name("exam")))
+        .unwrap()
+        .unwrap()
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect();
+    assert!(text.iter().any(|p| p.contains("EXAM")), "{text:?}");
+    assert!(!text.iter().any(|p| p.contains("PLOT")), "{text:?}");
+}
