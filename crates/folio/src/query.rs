@@ -733,7 +733,7 @@ impl Walk<'_> {
                     .map(|(k, v)| (k.to_string(), self.json(v)))
                     .collect(),
             ),
-            other => J::String(other.repr().to_string()),
+            other => J::String(source_form(other)),
         }
     }
 
@@ -799,9 +799,94 @@ impl Walk<'_> {
     }
 }
 
+/// A value that JSON has no type for, as source code writes it: a number
+/// with a unit as the shortest literal that evaluates to the value, so a
+/// whole number has no decimal point (`12pt`, `60%`, `2fr`, `30deg`, as
+/// `folio fmt` keeps them) and a ratio or angle no float noise (`29%`, not
+/// `28.999999999999996%`); a colour, a date or a label as
+/// [`eval::Value::repr`] writes it. Lengths are given in points (and em).
+fn source_form(value: &eval::Value) -> String {
+    use eval::Value as V;
+    let plain = |v: f64| shortest(v, v, |x| x);
+    match value {
+        V::Length(Length { abs, em }) => match (abs.is_zero(), em.is_zero()) {
+            (false, false) => {
+                let (sign, em) = match em.get() < 0.0 {
+                    true => ('-', -em.get()),
+                    false => ('+', em.get()),
+                };
+                format!("{}pt {sign} {}em", plain(abs.to_pt()), plain(em))
+            }
+            (true, false) => format!("{}em", plain(em.get())),
+            _ => format!("{}pt", plain(abs.to_pt())),
+        },
+        // As a literal evaluates them: `29%` is 29 / 100, `30deg` is 30
+        // turned to radians.
+        V::Ratio(v) => format!("{}%", shortest(v.get(), v.get() * 100.0, |x| x / 100.0)),
+        V::Fraction(v) => format!("{}fr", plain(v.get())),
+        V::Angle(v) => format!("{}deg", shortest(v.0.get(), v.to_deg(), f64::to_radians)),
+        V::Duration(v) => format!("{}s", plain(v.seconds())),
+        other => other.repr().to_string(),
+    }
+}
+
+/// The number before a unit: the decimal with the fewest digits after the
+/// point that `back` turns into `stored`, where `shown` is `stored` in the
+/// unit written (`12`, not `12.0`; `29` for a ratio of 0.29). A value no
+/// decimal gives back is written as `shown` is, in full.
+fn shortest(stored: f64, shown: f64, back: impl Fn(f64) -> f64) -> String {
+    if shown.is_infinite() {
+        return if shown > 0.0 {
+            "inf".into()
+        } else {
+            "-inf".into()
+        };
+    }
+    if !shown.is_finite() {
+        return format!("{shown:?}");
+    }
+    for digits in 0..=17 {
+        let text = format!("{shown:.digits$}");
+        if text.parse::<f64>().is_ok_and(|x| back(x) == stored) {
+            // `-0` is written `0`.
+            return match text.as_str() {
+                "-0" => "0".into(),
+                _ => text,
+            };
+        }
+    }
+    format!("{shown:?}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn values_are_written_in_source_form() {
+        use eval::Value as V;
+        use folio_core::eval::{Angle, Duration, Fraction};
+        // Every whole percentage and angle a literal gives is written back
+        // as it was, without float noise (#601).
+        for n in 0..=400 {
+            let ratio = V::Ratio(Ratio::new(f64::from(n) / 100.0));
+            assert_eq!(source_form(&ratio), format!("{n}%"));
+            let angle = V::Angle(Angle(Scalar::new(f64::from(n).to_radians())));
+            assert_eq!(source_form(&angle), format!("{n}deg"));
+        }
+        let ratio = V::Ratio(Ratio::new(12.5 / 100.0));
+        assert_eq!(source_form(&ratio), "12.5%");
+        let fraction = V::Fraction(Fraction(Scalar::new(1.5)));
+        assert_eq!(source_form(&fraction), "1.5fr");
+        let length = V::Length(Length {
+            abs: Abs::pt(12.0),
+            em: Em::new(-0.5),
+        });
+        assert_eq!(source_form(&length), "12pt - 0.5em");
+        assert_eq!(source_form(&V::Length(Length::abs(Abs::pt(0.0)))), "0pt");
+        let duration = V::Duration(Duration(Scalar::new(250.0 / 1000.0)));
+        assert_eq!(source_form(&duration), "0.25s");
+    }
 
     fn world() -> World {
         World::new("[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n")

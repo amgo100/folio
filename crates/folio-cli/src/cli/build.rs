@@ -8,7 +8,7 @@
 //! checking do so without asking ([`folio::checks_leaks_by_default`]). A
 //! leak is an error, so a build that leaks writes no output.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -223,8 +223,15 @@ fn run(
         check_for_leaks(&world, &mut outputs);
     }
 
-    // A diagnostic of a file that several builds read is shown once.
-    let mut seen: HashSet<Diagnostic> = diagnostics.iter().cloned().collect();
+    // A diagnostic of a file that several builds read is shown once, with
+    // every build that reports it (D-601-1): `owners` holds them for each
+    // diagnostic, in the same order; those before compiling have none.
+    let mut owners: Vec<Vec<BuildKey>> = vec![Vec::new(); diagnostics.len()];
+    let mut seen: HashMap<Diagnostic, usize> = diagnostics
+        .iter()
+        .enumerate()
+        .map(|(n, d)| (d.clone(), n))
+        .collect();
     // Each build, in the manifest's order, with what it compiled to, or
     // `None` when it failed.
     let mut written = Vec::new();
@@ -243,13 +250,23 @@ fn run(
                     Mode::Check => "check",
                 };
                 diagnostics.push(error(format!("the {what} of {name} failed: {cancelled}")));
+                owners.push(vec![key.clone()]);
                 written.push((key, path, None));
                 continue;
             }
         };
         for diagnostic in &found {
-            if seen.insert(diagnostic.clone()) {
-                diagnostics.push(diagnostic.clone());
+            match seen.get(diagnostic) {
+                Some(&n) => {
+                    if !owners[n].contains(&key) {
+                        owners[n].push(key.clone());
+                    }
+                }
+                None => {
+                    seen.insert(diagnostic.clone(), diagnostics.len());
+                    diagnostics.push(diagnostic.clone());
+                    owners.push(vec![key.clone()]);
+                }
             }
         }
         written.push((key, path, Some(compiled)));
@@ -257,7 +274,7 @@ fn run(
     // Strict mode's errors at overrides in content come with the quick fix
     // that `folio promote` makes (SPEC §5.5).
     folio::promote::add_fixes(&mut world, &mut diagnostics);
-    report.diagnostics(&world, &diagnostics);
+    report.diagnostics_of(&world, &diagnostics, &owners);
 
     // No output replaces a file that any build of the run reads.
     let read: Vec<FileRead> = written
@@ -284,7 +301,7 @@ fn run(
                 let status = match check_write(&root, path, errors, &read) {
                     Ok(()) => Status::Checked,
                     Err(message) => {
-                        report.diagnostics(&world, &[error(message)]);
+                        report.diagnostics_of(&world, &[error(message)], &[vec![key.clone()]]);
                         failed = true;
                         Status::Failed
                     }
@@ -299,7 +316,7 @@ fn run(
             Ok(Written::Nothing) => report.build(build(path.as_deref(), Status::None)),
             Ok(Written::Skipped(path)) => report.build(build(Some(&path), Status::Skipped)),
             Err(message) => {
-                report.diagnostics(&world, &[error(message)]);
+                report.diagnostics_of(&world, &[error(message)], &[vec![key.clone()]]);
                 report.build(build(path.as_deref(), Status::Failed));
                 failed = true;
             }
@@ -361,40 +378,7 @@ pub(super) fn select(
     declared: &[BuildKey],
     args: &ProjectArgs,
 ) -> Result<Vec<BuildKey>, Diagnostic> {
-    let names = || -> String {
-        let names: Vec<_> = manifest
-            .variants
-            .iter()
-            .map(|v| format!("`{}`", v.name.v))
-            .collect();
-        names.join(", ")
-    };
-    for variant in &args.variants {
-        if !manifest
-            .variants
-            .iter()
-            .any(|v| v.name.v.as_str() == variant)
-        {
-            let error = error(format!("the manifest declares no variant `{variant}`"));
-            return Err(if manifest.variants.is_empty() {
-                error.with_hint("a project without variants is built once, for PDF")
-            } else {
-                error.with_hint(format!("it declares {}", names()))
-            });
-        }
-    }
-    let versions = &manifest.project.versions;
-    for version in &args.versions {
-        if !versions.iter().any(|v| v.v.as_str() == version) {
-            let error = error(format!("the manifest declares no version `{version}`"));
-            let names: Vec<_> = versions.iter().map(|v| format!("`{}`", v.v)).collect();
-            return Err(if versions.is_empty() {
-                error.with_hint("declare versions in `[project]`, as `versions = [\"A\", \"B\"]`")
-            } else {
-                error.with_hint(format!("it declares {}", names.join(", ")))
-            });
-        }
-    }
+    declares(manifest, &args.variants, &args.versions)?;
     let builds: Vec<_> = declared
         .iter()
         .filter(|build| {
@@ -419,6 +403,51 @@ pub(super) fn select(
         });
     }
     Ok(builds)
+}
+
+/// Checks that the manifest declares the variants and versions named on
+/// the command line; a name it does not declare is an error that lists
+/// those it does (SPEC §12.1).
+pub(super) fn declares(
+    manifest: &Manifest,
+    variants: &[String],
+    versions: &[String],
+) -> Result<(), Diagnostic> {
+    let names = || -> String {
+        let names: Vec<_> = manifest
+            .variants
+            .iter()
+            .map(|v| format!("`{}`", v.name.v))
+            .collect();
+        names.join(", ")
+    };
+    for variant in variants {
+        if !manifest
+            .variants
+            .iter()
+            .any(|v| v.name.v.as_str() == variant)
+        {
+            let error = error(format!("the manifest declares no variant `{variant}`"));
+            return Err(if manifest.variants.is_empty() {
+                error.with_hint("a project without variants is built once, for PDF")
+            } else {
+                error.with_hint(format!("it declares {}", names()))
+            });
+        }
+    }
+    let declared = &manifest.project.versions;
+    for version in versions {
+        if !declared.iter().any(|v| v.v.as_str() == version) {
+            let error = error(format!("the manifest declares no version `{version}`"));
+            let names: Vec<_> = declared.iter().map(|v| format!("`{}`", v.v)).collect();
+            return Err(if declared.is_empty() {
+                error.with_hint("declare versions in `[project]`, as `versions = [\"A\", \"B\"]`")
+            } else {
+                error.with_hint(format!("it declares {}", names.join(", ")))
+            });
+        }
+    }
+    Ok(())
 }
 
 /// A build as the messages of `folio build` name it: `exam (pdf)`, or
@@ -471,24 +500,52 @@ pub(super) fn write(
     compiled: &Compiled,
     read: &[FileRead],
 ) -> Result<Written, String> {
+    try_write(root, path, compiled, read).map_err(|e| e.message)
+}
+
+/// Why [`try_write`] did not write an output.
+pub(super) struct WriteError {
+    /// What went wrong, as [`write`] says it.
+    pub(super) message: String,
+    /// Whether writing again may succeed without an edit of the project:
+    /// the file system refused it (a full disk, a file another program
+    /// holds, a folder where a file goes). An output path that is not in
+    /// the project, or that names a file a build reads, waits for an edit.
+    pub(super) may_pass: bool,
+}
+
+/// [`write`], saying whether an error may pass without an edit.
+pub(super) fn try_write(
+    root: &Path,
+    path: Option<&str>,
+    compiled: &Compiled,
+    read: &[FileRead],
+) -> Result<Written, WriteError> {
     let (Some(path), Some(bytes)) = (path, &compiled.output) else {
         return Ok(Written::Nothing);
     };
     let Some(path) = ProjectPath::new(path) else {
-        return Err(format!(
-            "the output path `{path}` is not a path in the project"
-        ));
+        return Err(WriteError {
+            message: format!("the output path `{path}` is not a path in the project"),
+            may_pass: false,
+        });
     };
-    let message = |e: io::Error| format!("cannot write `{path}`: {e}");
-    refuse_read(root, &path, read).map_err(message)?;
-    let path = path.as_str().to_owned();
+    let shown = path.as_str().to_owned();
+    let message = |may_pass: bool| {
+        let path = &shown;
+        move |e: io::Error| WriteError {
+            message: format!("cannot write `{path}`: {e}"),
+            may_pass,
+        }
+    };
+    refuse_read(root, &path, read).map_err(message(false))?;
     if compiled.has_errors() {
-        return Ok(Written::Skipped(path));
+        return Ok(Written::Skipped(path.as_str().to_owned()));
     }
-    let (root, file) = resolve(root, &path, true).map_err(message)?;
+    let (root, file) = resolve(root, path.as_str(), true).map_err(message(true))?;
     // Directories created on the way hold no file a build read.
-    replace(&root, &file, bytes, None).map_err(message)?;
-    Ok(Written::File(path))
+    replace(&root, &file, bytes, None).map_err(message(true))?;
+    Ok(Written::File(path.as_str().to_owned()))
 }
 
 /// Finds what would stop [`write`] from placing a build's output at `path`
@@ -749,7 +806,7 @@ struct Document {
     /// The version of the document's shape.
     version: u32,
     /// The diagnostics, in the order the terminal shows them.
-    diagnostics: Vec<Resolved>,
+    diagnostics: Vec<Entry>,
     /// The builds that were compiled, and what became of their outputs.
     builds: Vec<Build>,
     /// The files that `folio fmt` rewrote, in path order; only in its
@@ -760,6 +817,38 @@ struct Document {
     /// --report overrides` (D-69-1).
     #[serde(skip_serializing_if = "Option::is_none")]
     overrides: Option<Vec<OverrideEntry>>,
+}
+
+/// A diagnostic in the JSON document, with the builds that report it.
+#[derive(Debug, Clone, Serialize)]
+struct Entry {
+    /// The diagnostic.
+    #[serde(flatten)]
+    diagnostic: Resolved,
+    /// The builds that report it, in the order they were compiled; none
+    /// for a diagnostic of the command itself (D-601-1).
+    builds: Vec<BuildName>,
+}
+
+/// A build as a diagnostic names it: its variant, version and target.
+#[derive(Debug, Clone, Eq, PartialEq, Serialize)]
+struct BuildName {
+    /// The variant, or `None` for a project without variants.
+    variant: Option<String>,
+    /// The version, or `None` for a project without versions.
+    version: Option<String>,
+    /// The target, as the manifest names it.
+    target: &'static str,
+}
+
+impl From<&BuildKey> for BuildName {
+    fn from(build: &BuildKey) -> Self {
+        Self {
+            variant: build.variant.as_ref().map(|v| v.as_str().to_owned()),
+            version: build.version.as_ref().map(|v| v.as_str().to_owned()),
+            target: build.target.as_str(),
+        }
+    }
 }
 
 /// A local override in the JSON document (SPEC §5.4).
@@ -851,12 +940,35 @@ impl Report {
         }
     }
 
-    /// Reports diagnostics, with their spans resolved against `files`.
+    /// Reports diagnostics of the command itself, which no build reports,
+    /// with their spans resolved against `files`.
     pub(super) fn diagnostics(&mut self, files: &dyn Files, diagnostics: &[Diagnostic]) {
+        self.diagnostics_of(files, diagnostics, &[]);
+    }
+
+    /// Reports diagnostics, each with the builds that report it: `owners`
+    /// holds them in the order of `diagnostics`, and a diagnostic past its
+    /// end has none.
+    fn diagnostics_of(
+        &mut self,
+        files: &dyn Files,
+        diagnostics: &[Diagnostic],
+        owners: &[Vec<BuildKey>],
+    ) {
         match &mut self.json {
-            Some(document) => document
-                .diagnostics
-                .extend(diagnostics.iter().map(|d| diag::resolve_in_file(files, d))),
+            Some(document) => {
+                document
+                    .diagnostics
+                    .extend(diagnostics.iter().enumerate().map(|(n, d)| {
+                        Entry {
+                            diagnostic: diag::resolve_in_file(files, d),
+                            builds: owners
+                                .get(n)
+                                .map(|keys| keys.iter().map(BuildName::from).collect())
+                                .unwrap_or_default(),
+                        }
+                    }));
+            }
             None => print(files, diagnostics, self.color),
         }
     }

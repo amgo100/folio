@@ -242,3 +242,80 @@ fn shows_the_leaks_of_the_previewed_variant_in_strict_mode() {
         "{lines:#?}"
     );
 }
+
+#[test]
+fn an_undeclared_variant_or_version_is_an_error() {
+    // As for `folio build`: nothing is previewed or written (#601).
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/exam");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    for (flag, message) in [
+        ("--variant", "the manifest declares no variant `nope`"),
+        ("--versions", "the manifest declares no version `nope`"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_folio"))
+            .args(["watch", "--color", "never", flag, "nope", "--root"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(message), "{stderr}");
+        assert!(output.stdout.is_empty(), "nothing is served");
+        assert!(!dir.path().join("out").exists(), "nothing is written");
+    }
+}
+
+#[test]
+fn a_failed_write_is_tried_again_once_the_project_is_quiet() {
+    // #601: an output that cannot be written is written again after the
+    // quiet period while writing fails, with no edit, and its error is
+    // printed once. A file where the output folder should be stands for a
+    // full disk or a file another program holds.
+    let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/exam");
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus, dir.path());
+    std::fs::write(dir.path().join("out"), "not a folder").unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_folio"))
+        .args(["watch", "--color", "never", "--root"])
+        .arg(dir.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let _running = Running(child);
+    let (tx, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines() {
+            let Ok(line) = line else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut seen = Vec::new();
+    let wait_for = |want: &str, seen: &mut Vec<String>| loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let line = lines
+            .recv_timeout(left)
+            .unwrap_or_else(|_| panic!("no line with {want:?}: {seen:#?}"));
+        seen.push(line.clone());
+        if line.contains(want) {
+            return;
+        }
+    };
+    wait_for("cannot write", &mut seen);
+    // Two more quiet periods without an edit: still failing, said once.
+    std::thread::sleep(Duration::from_millis(2500));
+    std::fs::remove_file(dir.path().join("out")).unwrap();
+    wait_for("wrote out/main-exam.pdf", &mut seen);
+    let pdf = dir.path().join("out/main-exam.pdf");
+    assert!(std::fs::read(&pdf).unwrap().starts_with(b"%PDF-"));
+    let errors = seen
+        .iter()
+        .filter(|l| l.contains("cannot write `out/main-exam.pdf`"))
+        .count();
+    assert_eq!(errors, 1, "{seen:#?}");
+}

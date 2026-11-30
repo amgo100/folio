@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -47,6 +47,11 @@ use crate::{Error, Event, Hook, Options, Outputs, OutputsHook, Update};
 
 /// The longest a stream of file-system events postpones reading them.
 const MAX_DEBOUNCE: Duration = Duration::from_millis(100);
+
+/// The longest wait between two hand-overs of a revision's outputs whose
+/// writing keeps failing, in idle periods: 32 seconds with the default
+/// idle period of one.
+const MAX_RETRY: u32 = 32;
 
 /// The longest a file held as perhaps read in the middle of a save in
 /// place ([`torn`]) waits for its writer to close it, from its hold or
@@ -400,6 +405,8 @@ struct Written {
     unshown: Vec<Diagnostic>,
     /// The files they point into.
     files: Arc<dyn Files + Send + Sync>,
+    /// Whether the hook asked for the outputs again ([`Outputs::retry`]).
+    retry: bool,
 }
 
 /// The index of a checked revision's pages ([`Layout::index`]), with the
@@ -472,6 +479,7 @@ pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> 
         publish,
         idle_at: None,
         written: 0,
+        retry_in: None,
         checked: (0, Arc::default()),
         ids: 0,
         current: Arc::new(AtomicU64::new(0)),
@@ -557,6 +565,11 @@ struct Engine {
     idle_at: Option<Instant>,
     /// The last revision whose outputs were written.
     written: u64,
+    /// How long to wait before the outputs of the revision are handed over
+    /// again, after the hook asked for them ([`Outputs::retry`]): the idle
+    /// period at first, doubling with each attempt up to [`MAX_RETRY`]
+    /// times it. A new revision starts again from the idle period.
+    retry_in: Option<Duration>,
     /// The last revision checked to the end, with its diagnostics as they
     /// were sent, unresolved.
     checked: (u64, Arc<Vec<Diagnostic>>),
@@ -666,6 +679,20 @@ impl Engine {
             Input::Indexed(indexed) => self.indexed(*indexed),
             Input::Written(written) => {
                 let revision = written.revision;
+                // A write that failed is tried again after another quiet
+                // period, unless an edit has made a new revision since,
+                // whose outputs are written in its place.
+                if written.retry
+                    && revision == self.revision
+                    && self.written == revision
+                    && self.writable()
+                {
+                    let idle = self.settings.idle;
+                    let wait = self.retry_in.unwrap_or(idle);
+                    self.idle_at = Instant::now().checked_add(wait);
+                    let longest = idle.saturating_mul(MAX_RETRY);
+                    self.retry_in = Some(wait.saturating_mul(2).min(longest));
+                }
                 self.unshown(*written);
                 self.settings.emit(Event::Written { revision });
             }
@@ -1149,6 +1176,7 @@ impl Engine {
         self.current.store(self.revision, Ordering::Relaxed);
         self.dirty = true;
         self.idle_at = None;
+        self.retry_in = None;
         self.settings.emit(Event::Edited {
             revision: self.revision,
         });
@@ -1483,6 +1511,7 @@ impl Engine {
             revision,
             unshown,
             files,
+            ..
         } = written;
         let old = self.publish.borrow().clone();
         if unshown.is_empty()
@@ -1533,6 +1562,9 @@ impl Engine {
             return;
         }
         let revision = self.revision;
+        // Handed over again, after a write that failed: the clients have
+        // its diagnostics of the builds not written already.
+        let again = self.written == revision;
         self.written = revision;
         let handle = world.clone();
         let files: Arc<dyn Files + Send + Sync> = Arc::new(world.snapshot());
@@ -1571,16 +1603,19 @@ impl Engine {
                     })
                     .collect();
                 let unshown = unshown(&outputs, &shown);
-                hook(&Outputs {
+                let handed = Outputs {
                     revision,
                     outputs,
                     unshown: unshown.clone(),
                     files: files.clone(),
-                });
+                    retry: AtomicBool::new(false),
+                };
+                hook(&handed);
                 let _ = tx.send(Input::Written(Box::new(Written {
                     revision,
-                    unshown,
+                    unshown: if again { Vec::new() } else { unshown },
                     files,
+                    retry: handed.retry.load(Ordering::Relaxed),
                 })));
             });
     }
