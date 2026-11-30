@@ -185,9 +185,6 @@ question's own text, so a row holds the number, the answer and the marks.
 - The mark-scheme table has three columns: number, answer and marks. It
   cannot yet split the answer into separate columns for the answer, the
   marks awarded and guidance.
-- The words of the total line, *Total for* and *mark* or *marks*, are in
-  English whatever the document's language. In a Polish paper the line
-  reads *(Total for zad. 1: 3 marks)*.
 - *Turn over* at the foot of a page and *Question N continues on the next
   page* are not set yet.
 - The exam component builds PDF only.

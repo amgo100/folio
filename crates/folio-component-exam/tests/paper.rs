@@ -392,3 +392,37 @@ fn the_trailer_shows_the_total_of_the_parts() {
         );
     }
 }
+
+/// The question's trailer is in the words of the paper's language
+/// (`word`, D-479-1): Polish writes *pkt* for any number of marks.
+#[test]
+fn the_trailer_is_in_the_papers_language() {
+    let text = "#question(marks: 1)[One.]\n\n#question(marks: 4)[Two.]\n\n\
+                #question(marks: 5)[Three.]\n";
+    let en = world(MANIFEST, "", text);
+    let paragraphs_en = paragraphs(&en, "exam");
+    assert!(
+        paragraphs_en
+            .iter()
+            .any(|p| p == "(Total for Question 1: 1 mark)"),
+        "{paragraphs_en:?}"
+    );
+    assert!(
+        paragraphs_en
+            .iter()
+            .any(|p| p == "(Total for Question 2: 4 marks)"),
+        "{paragraphs_en:?}"
+    );
+    let pl = world(&MANIFEST.replace("en-GB", "pl"), "", text);
+    let paragraphs_pl = paragraphs(&pl, "exam");
+    for expected in [
+        "(Razem za zad. 1: 1 pkt)",
+        "(Razem za zad. 2: 4 pkt)",
+        "(Razem za zad. 3: 5 pkt)",
+    ] {
+        assert!(
+            paragraphs_pl.iter().any(|p| p == expected),
+            "{expected}: {paragraphs_pl:?}"
+        );
+    }
+}

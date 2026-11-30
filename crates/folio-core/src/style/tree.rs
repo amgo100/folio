@@ -1630,6 +1630,28 @@ impl<'a> Restyle for Walker<'a> {
         Some(word.text.into())
     }
 
+    fn word(
+        &mut self,
+        element: &QualifiedName,
+        key: &Name,
+        style: &ComputedStyle,
+    ) -> Option<EcoString> {
+        let lang = self.language(style);
+        let project = self.build.project(self.db);
+        // The word of the element's component in the language, else the
+        // core's (SPEC §4.5, D-479-1).
+        let word = match &element.namespace {
+            Some(_) => {
+                let host = crate::db::component_host(self.db, project).as_ref()?;
+                let component = host.element(element).ok()?.component;
+                crate::locale::component_word(component, &lang, key.as_str())
+                    .or_else(|| crate::locale::word(&lang, key.as_str()))?
+            }
+            None => crate::locale::word(&lang, key.as_str())?,
+        };
+        Some(word.text.into())
+    }
+
     fn props(&self) -> &Properties {
         &self.cascade.properties
     }
