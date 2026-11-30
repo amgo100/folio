@@ -136,6 +136,11 @@ a click on it opens the page. To show other words, give the address to
 *the PhET simulations*, which open the address. The PDF tags each link for
 screen readers, which read its text.
 
+A link opens a web page (`https://…` or `http://…`) or writes an email
+(`mailto:office@example.org`). Any other address, such as a file on your
+computer (`file:…`), or one without its `https://`, is an error: a PDF
+handed to students should open nothing else.
+
 The text of a link is set plain, in the link's style: emphasis or strong
 text inside it is not kept yet, and Folio warns where it is left out.
 Style a link as a whole in a stylesheet: `link { color: $accent; }`.

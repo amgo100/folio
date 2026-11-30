@@ -108,6 +108,7 @@ const GLOBALS: &[(&str, NativeFn)] = &[
     ("csv", csv),
     ("float", float),
     ("int", int),
+    ("link", link),
     ("json", json),
     ("num", num_func),
     ("panic", panic),
@@ -390,6 +391,73 @@ fn int(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             a_type(v.type_name())
         ),
     }))
+}
+
+/// `link(dest)[text]`: the `link` element, whose address must be one a
+/// link opens, a web page or an email address (SPEC §4.2, D-604-1). An
+/// address in markup is a link without this check, as markup makes one
+/// only of `http://` and `https://`.
+fn link(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    let span = args.span;
+    // The address: the field `dest`, or else the first positional argument.
+    let given = args
+        .items()
+        .iter()
+        .find(|a| a.name.as_deref() == Some("dest"))
+        .or_else(|| args.items().iter().find(|a| a.name.is_none()));
+    if let Some(arg) = given
+        && let Value::Str(address) = &arg.value
+        && let Err((message, hint)) = link_address(address)
+    {
+        return Err(EvalError::new(arg.span, message).with_hint(hint).into());
+    }
+    let args = std::mem::replace(args, Args::new(span, ecow::EcoVec::new()));
+    let name = QualifiedName::unqualified(folio_component::Name::new("link").expect("a name"));
+    Ok(Value::Content(vm.instantiate(&name, args, span)?))
+}
+
+/// Whether a link may open an address: an `http` or `https` address with
+/// a host, or a `mailto` address (D-604-1); otherwise the error and its
+/// hint.
+fn link_address(address: &str) -> Result<(), (EcoString, EcoString)> {
+    let scheme = address
+        .split_once(':')
+        .map(|(scheme, _)| scheme)
+        .filter(|scheme| {
+            scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        });
+    let Some(scheme) = scheme else {
+        return Err((
+            eco_format!("`{address}` is not an address a link can open: it names no scheme"),
+            "write the whole address, such as `https://example.org/page`".into(),
+        ));
+    };
+    let rest = &address[scheme.len() + 1..];
+    let ok = match scheme.to_ascii_lowercase().as_str() {
+        "http" | "https" => rest.strip_prefix("//").is_some_and(|r| !r.is_empty()),
+        "mailto" => !rest.is_empty(),
+        _ => {
+            return Err((
+                eco_format!(
+                    "a link opens only `http`, `https` and `mailto` addresses, not `{scheme}:`"
+                ),
+                "link a web page that offers it, or write the address as text".into(),
+            ));
+        }
+    };
+    if ok {
+        Ok(())
+    } else {
+        Err((
+            eco_format!("`{address}` is not an address a link can open"),
+            "write the whole address, such as `https://example.org/page` or \
+             `mailto:office@example.org`"
+                .into(),
+        ))
+    }
 }
 
 /// `float(value)`: an integer, ratio or string as a float.
