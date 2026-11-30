@@ -28,7 +28,10 @@ A reader that closes standard error before the document ends, as `head` does, ge
       },
       "related": [],
       "hints": [],
-      "fixes": []
+      "fixes": [],
+      "builds": [
+        { "variant": null, "version": null, "target": "pdf" }
+      ]
     }
   ],
   "builds": [
@@ -69,6 +72,7 @@ A reader that closes standard error before the document ends, as `head` does, ge
 | `related` | array of `{ "location", "message" }` | Other source that explains it, each with what it has to do with the diagnostic. |
 | `hints` | array of strings | How to fix it. |
 | `fixes` | array of `{ "title", "edits" }` | Quick fixes. Each edit is `{ "location", "replacement" }`: replace the source at `location` with `replacement`. The edits of a fix do not overlap. |
+| `builds` | array of `{ "variant", "version", "target" }` | The builds that report it, in the order of the document's `builds`, each with the fields of a build that name it. A diagnostic in a file that several builds read lists each of them; one that only the mark scheme reports lists only the mark scheme's builds. Empty for a diagnostic of the command itself, which no build reports: the manifest's and the lockfile's errors, the compiler pin, a variant the manifest does not declare, and every diagnostic of `folio fmt`. Decision recorded: D-601-1 = A. Compilers before the field was added leave it out. |
 
 A related location or a fix whose span no longer resolves is left out, and so is a fix with any such edit.
 
@@ -94,7 +98,7 @@ Most diagnostics have no code yet. These have one:
 | `broken-unbreakable` | warning | A page break falls inside a block despite `breakable: false`. At the block. |
 | `page-overflow` | warning | Something is taller than the space a page has for it. At what does not fit. |
 | `leak` | error | Something written to a variant's output comes from content the variant does not show, by its provenance (SPEC §6.4): a box, glyph, image, structure element, bookmark, alternate description, destination, link or metadata entry. At the hidden content. Reported by `folio check --leaks`, and by `folio build`, `folio check` and the outputs of `folio watch` in strict mode. |
-| `leak-text` | error | The text of an output, as a reader extracts it, holds six whole words in a row, or 30 letters and digits, of content the variant does not show (SPEC §6.4), unless it lies within a phrase of `[leaks] allow` in `folio.toml`. At the hidden content. Reported as `leak` is. |
+| `leak-text` | error | The text of an output, as a reader extracts it, holds six whole words in a row, or 30 letters and digits, of content the variant does not show (SPEC §6.4), unless it lies within a phrase of `[leaks] allow` in `folio.toml`. At the quoted words in the hidden text node, with the hidden instance as a related span where that is elsewhere; at the innermost element with a span for text with no node. Reported as `leak` is. |
 | `math-unknown-name` | error | A name in an equation that neither the script's bindings nor math define, or a dotted name that is no symbol (SPEC §8.1). At the name. |
 | `math-not-called` | error | A function of math, such as `frac`, named in an equation without its arguments. At the name. |
 | `math-arguments` | error | A function of math called with arguments it does not take: too many or too few, a named argument it does not have, a semicolon outside `mat(..)`, or a value it cannot take (`cancel(x, cross: 1)`). At the call or the argument. |

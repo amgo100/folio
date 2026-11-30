@@ -632,6 +632,61 @@ fn checks_write_diagnostics_as_json() {
     assert_eq!(json(&build)["diagnostics"], checked["diagnostics"]);
 }
 
+#[test]
+fn json_diagnostics_name_the_builds_that_report_them() {
+    // D-601-1: an error only the mark scheme has names the mark scheme's
+    // builds alone; one in a file every build reads names them all; one of
+    // the command itself names none.
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus().join("exam"), dir.path());
+    let main = dir.path().join("main.fol");
+    let text = fs::read_to_string(&main).unwrap();
+    fs::write(
+        &main,
+        format!("{text}\n#if variant == \"markscheme\" [#nowhere]\n#everywhere\n"),
+    )
+    .unwrap();
+    for command in ["check", "build"] {
+        let output = folio(
+            dir.path(),
+            &[command, "--target", "pdf", "--diagnostics", "json"],
+        );
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        let document = json(&output);
+        let builds = |name: &str| {
+            let found: Vec<_> = document["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["message"].as_str().unwrap().contains(name))
+                .collect();
+            assert_eq!(found.len(), 1, "{document:#}");
+            found[0]["builds"].clone()
+        };
+        assert_eq!(
+            builds("nowhere"),
+            serde_json::json!([
+                {"variant": "markscheme", "version": null, "target": "pdf"}
+            ]),
+            "{command}"
+        );
+        assert_eq!(
+            builds("everywhere"),
+            serde_json::json!([
+                {"variant": "exam", "version": null, "target": "pdf"},
+                {"variant": "markscheme", "version": null, "target": "pdf"}
+            ]),
+            "{command}"
+        );
+    }
+    let output = folio(
+        dir.path(),
+        &["check", "--variant", "nope", "--diagnostics", "json"],
+    );
+    let document = json(&output);
+    assert_eq!(document["diagnostics"][0]["builds"], serde_json::json!([]));
+}
+
 /// What would stop a build from writing its output stops a check too,
 /// though the check writes nothing.
 #[test]
