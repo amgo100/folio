@@ -427,6 +427,21 @@ fn page_rules_style_masters_by_name_first_page_and_side() {
 }
 
 #[test]
+fn a_rule_for_template_headers_does_not_style_page_headers() {
+    let style = format!("{BOOKLET}header {{ font-size: 16pt; }}\n");
+    let world = world(&style, "Text.\n");
+    let styled = folio::styles(&world, Target::Pdf, exam().as_ref())
+        .unwrap()
+        .unwrap();
+    let props = &styled.properties;
+    let header = &styled.master(None, false, false).header;
+    assert_eq!(
+        header.value(props, props.builtin("font-size")).cloned(),
+        Some(Value::Length(Abs::pt(11.0)))
+    );
+}
+
+#[test]
 fn page_selectors_and_values_that_cannot_apply_are_reported() {
     for (style, expected) in [
         (
@@ -455,6 +470,14 @@ fn page_selectors_and_values_that_cannot_apply_are_reported() {
         (
             "page footer { content: page-number(1); }\n",
             "takes no arguments",
+        ),
+        (
+            "page.landscape { sides: two; }\n",
+            "all of a document's pages",
+        ),
+        (
+            "page:first { page-count-multiple: 4; }\n",
+            "all of a document's pages",
         ),
         (
             "page footer { border: 1pt solid #000000; }\n",

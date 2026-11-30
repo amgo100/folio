@@ -1198,7 +1198,10 @@ impl<'a> Compiler<'a> {
     ) -> bool {
         let name = &element.name;
         let why = match applies_to(property) {
-            Applies::Pages => Inapplicable::OffPage(vec![eco_format!("`{name}`")]),
+            Applies::Pages | Applies::DocumentPages => {
+                Inapplicable::OffPage(vec![eco_format!("`{name}`")])
+            }
+            Applies::Furniture => Inapplicable::OffFurniture(vec![eco_format!("`{name}`")]),
             Applies::Blocks if element.kind == folio_component::ElementKind::Inline => {
                 Inapplicable::Inline(vec![name.clone()])
             }
@@ -1227,6 +1230,13 @@ impl<'a> Compiler<'a> {
         if page {
             return match applies {
                 Applies::Pages | Applies::Anywhere | Applies::Furniture => None,
+                // Read from the `page` rule of every page (SPEC §7.1).
+                Applies::DocumentPages
+                    if !subject.pseudos.is_empty() || !subject.classes.is_empty() =>
+                {
+                    Some(Inapplicable::SomePages)
+                }
+                Applies::DocumentPages => None,
                 _ => Some(Inapplicable::OnPage),
             };
         }
@@ -1240,7 +1250,7 @@ impl<'a> Compiler<'a> {
             Applies::Furniture => Some(Inapplicable::OffFurniture(vec![describe(subject)])),
             // A selector that matches the page's view, as `[level!=1]`
             // does, sets the page.
-            Applies::Pages => (!selector.matches(&[&page_view()]))
+            Applies::Pages | Applies::DocumentPages => (!selector.matches(&[&page_view()]))
                 .then(|| Inapplicable::OffPage(vec![describe(subject)])),
             Applies::Blocks => match &subject.name {
                 Some(NodeName::Element(element)) if self.always_inline(element) => {
@@ -1970,6 +1980,9 @@ enum Inapplicable {
     OffFurniture(Vec<EcoString>),
     /// A block property on a page's header or footer.
     Furniture,
+    /// A property of the document's pages as a whole in a rule for some
+    /// pages.
+    SomePages,
     /// A block property on elements that are always inline.
     Inline(Vec<QualifiedName>),
     /// `width` on elements other than an image.
@@ -2050,6 +2063,14 @@ impl Inapplicable {
                 "set what a header or footer prints in `page header { .. }` or \
                  `page footer { .. }`, and what a blank page prints in `page.blank { .. }`",
             ),
+            Self::SomePages => Diagnostic::warning(
+                span,
+                eco_format!(
+                    "`{name}` is set for all of a document's pages at once, {}",
+                    effect("these pages")
+                ),
+            )
+            .with_hint("set it in the `page { .. }` rule"),
             Self::Furniture => Diagnostic::warning(
                 span,
                 eco_format!(

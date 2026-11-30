@@ -323,6 +323,9 @@ pub(super) enum Applies {
     Images,
     /// Pages and their headers and footers: `content` (SPEC §7.1).
     Furniture,
+    /// The document's pages as a whole, set in the `page` rule that has no
+    /// position or name: `sides` and `page-count-multiple`.
+    DocumentPages,
     /// Elements and pages: `counter-reset` (`page { counter-reset:
     /// footnote; }`) and `font-size`, the size a page's margins in `em`
     /// are computed at.
@@ -340,6 +343,9 @@ pub(super) fn applies_to(property: &Property) -> Applies {
     }
     match property.group {
         GroupId::PAGE if property.name.name.as_str() == "content" => Applies::Furniture,
+        GroupId::PAGE if matches!(property.name.name.as_str(), "sides" | "page-count-multiple") => {
+            Applies::DocumentPages
+        }
         GroupId::PAGE => Applies::Pages,
         GroupId::GRAPHICS | GroupId::ANIMATION | GroupId::SLIDES | GroupId::EXPORT => {
             Applies::Unjudged

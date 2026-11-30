@@ -331,7 +331,16 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
                     let mut view = super::rules::page_view();
                     view.subject.name = NodeName::Part(Name::new(part).expect("a name"));
                     let key = MatchKey::new(db, build, view, context);
-                    let matched = match_node(db, key).clone();
+                    // Only rules that name the page reach its header and
+                    // footer: a bare `header` rule styles the headers that
+                    // render templates make (SPEC §5.3, §7.1).
+                    let matched: EcoVec<u32> = match_node(db, key)
+                        .iter()
+                        .copied()
+                        .filter(|&r| {
+                            super::rules::is_furniture(&cascade.rules[r as usize].selector.steps)
+                        })
+                        .collect();
                     walker.compute(Some(&root.style), &matched, &EcoVec::new())
                 };
                 let header = part("header");

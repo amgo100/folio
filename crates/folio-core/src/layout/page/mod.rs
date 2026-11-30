@@ -114,6 +114,9 @@ pub struct Pages {
     /// measure with Folio's layout (§2.1). Each is found by its location
     /// and part; they are in the order layout built them, a space inside
     /// a cell or note with its cell's or note's flow, not document order.
+    /// They are measured in the body of the document's master, as the
+    /// Office writers lay pages out, whatever master the page that shows
+    /// one has in PDF (SPEC §7.1).
     pub spaces: EcoVec<SpaceHeight>,
 }
 
@@ -433,11 +436,12 @@ impl Debug for Regions<'_> {
 
 /// The pages of a build, or `None` when the document could not be styled.
 /// Reports constraints that a page break had to relax, and content that
-/// does not fit on a page. Every page has the document's master, so every
-/// paragraph is broken as [`lines`] broke it, which reports its lines;
-/// the page builder reports the lines of paragraphs that a region breaks
-/// at another width, which only the test hooks of [`paginate`] make, and
-/// [`lines`] is to leave them to it once masters vary.
+/// does not fit on a page. [`lines`] reports the lines of every paragraph
+/// as it broke them, at the default master's width, and the page builder
+/// reports the lines of paragraphs that a region breaks again at another
+/// width, such as one that continues onto a page of another width. The
+/// lines of paragraphs laid out in the body of a master of another width
+/// are not reported at that width yet (#690).
 ///
 /// The pages carry the page numbers their page-number references were set
 /// with ([`Pages::page_refs`]); the fixpoint finds where they put each
@@ -762,7 +766,16 @@ fn build_pages(
                 lines.maths.clone(),
                 layout_cache,
                 size.width,
-                check,
+                // The cache still forgets what it would have when `check`
+                // unwinds, as between pages.
+                &mut || {
+                    let checked =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(&mut *check));
+                    if let Err(cancelled) = checked {
+                        sweep(now);
+                        std::panic::resume_unwind(cancelled);
+                    }
+                },
             )
             .lines;
             &other

@@ -66,8 +66,11 @@ impl Furnisher<'_, '_> {
             if items.is_empty() {
                 continue;
             }
-            // Centred in the region's height (D-77-4).
-            let y = rect.origin.y + (rect.size.height - height) / 2.0;
+            // Centred in the region's height (D-77-4), and kept on the page
+            // where it is taller than its region.
+            let y = (rect.origin.y + (rect.size.height - height) / 2.0)
+                .min(master.size.height - height)
+                .max(Abs::zero());
             let mut fragment = Fragment::new(Size::new(rect.size.width, height));
             for (pos, item) in items {
                 fragment.push(pos, item);
