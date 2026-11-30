@@ -90,3 +90,89 @@ fn formatting_is_idempotent_and_keeps_meaning() {
         );
     }
 }
+
+/// The edits of `text` that make each `(at, replaced, with)` change.
+fn edits(text: &str, changes: &[(&str, usize, &str)]) -> fmt::Edits {
+    let mut edits = fmt::Edits::new();
+    for &(after, len, with) in changes {
+        let at = text.find(after).unwrap() + after.len();
+        edits.replace(at..at + len, with);
+    }
+    edits
+}
+
+#[test]
+fn the_unsound_edit_is_named() {
+    // Whitespace edits that keep the meaning, and one among them that
+    // joins two words of a paragraph (#432).
+    let text = "#let  a = 1\n#let b  =  2\nWord one.\n#f( 1 ,2 )\n";
+    let root = parse(text);
+    let sound = [("#let", 2, " "), ("let b", 2, " "), ("b  =", 2, " ")];
+    let joined = ("Word", 1, "");
+    let later = [("#f(", 1, ""), ("#f( 1", 1, ""), (",2", 1, "")];
+    let mut all: Vec<_> = sound.to_vec();
+    all.push(joined);
+    all.extend(later);
+    let at = text.find("Word").unwrap() + 4;
+    assert_eq!(
+        fmt::unsound_edit(&root, &edits(text, &all)),
+        Some(at..at + 1)
+    );
+    // The same edit alone, and first.
+    assert_eq!(
+        fmt::unsound_edit(&root, &edits(text, &[joined])),
+        Some(at..at + 1)
+    );
+    // Edits that keep the meaning name nothing.
+    let mut kept: Vec<_> = sound.to_vec();
+    kept.extend(later);
+    assert_eq!(fmt::unsound_edit(&root, &edits(text, &kept)), None);
+    assert_eq!(fmt::unsound_edit(&root, &fmt::Edits::new()), None);
+}
+
+#[test]
+fn an_edit_that_breaks_the_syntax_is_named() {
+    // The edit that leaves the stylesheet with a syntax error is named,
+    // not the sound ones around it.
+    let text = "doc {  font-size:  11pt; }\nheading  {}\n";
+    let root = parse_stylesheet(text);
+    let changes = [
+        ("doc {", 2, " "),
+        ("font-size:", 2, " "),
+        ("heading", 2, " {} {"),
+    ];
+    let at = text.find("heading").unwrap() + 7;
+    assert_eq!(
+        fmt::unsound_edit(&root, &edits(text, &changes)),
+        Some(at..at + 2)
+    );
+}
+
+#[test]
+fn an_edit_unsound_only_after_another_is_named() {
+    // Each edit alone keeps the meaning: deleting either space between
+    // the words leaves one. Together they join the words, and the second
+    // is the one named.
+    let text = "Word  one.\n";
+    let root = parse(text);
+    let changes = [("Word", 1, ""), ("Word ", 1, "")];
+    let at = text.find("Word ").unwrap() + 5;
+    assert_eq!(
+        fmt::unsound_edit(&root, &edits(text, &changes)),
+        Some(at..at + 1)
+    );
+}
+
+#[test]
+fn files_that_format_soundly_name_no_edit() {
+    for path in corpus() {
+        let text = fs::read_to_string(&path).unwrap();
+        let root = parse_file(&path, &text);
+        assert_eq!(fmt::unsound_at(&root), None, "{}", path.display());
+    }
+    // Nor does a file with syntax errors, which is not formatted at all.
+    let root = parse("#let = \n");
+    assert_eq!(fmt::unsound_at(&root), None);
+    let edits = edits("#let = \n", &[("#let", 1, "")]);
+    assert_eq!(fmt::unsound_edit(&root, &edits), None);
+}

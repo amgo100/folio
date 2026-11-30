@@ -23,8 +23,8 @@ use std::process::ExitCode;
 
 use folio::loader::{LoadError, Loader};
 use folio::{Diagnostic, Fix, World};
-use folio_syntax::DiagSpan;
 use folio_syntax::fmt::{self, FormatError};
+use folio_syntax::{DiagSpan, FileId, SyntaxNode};
 
 use super::FmtArgs;
 use super::build::{Report, error, replace};
@@ -148,13 +148,7 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
                 continue;
             }
             Err(FormatError::Unsound) => {
-                diagnostics.push(Diagnostic::error(
-                    DiagSpan::from_range(id, 0..0),
-                    format!(
-                        "formatting {path} would change what it means, so it is left as it \
-                         is; this is a bug in Folio"
-                    ),
-                ));
+                diagnostics.push(unsound(id, &path, source.root()));
                 continue;
             }
         };
@@ -194,6 +188,22 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         report.formatted(path);
     }
     diagnostics.iter().any(Diagnostic::is_error)
+}
+
+/// The error for a file that formatting would change the meaning of
+/// ([`FormatError::Unsound`]), at the first of the formatter's edits that
+/// does, so the reader sees where (#432). Byte ranges count in the file past
+/// a byte order mark, as for `unformatted`.
+fn unsound(id: FileId, path: &str, root: &SyntaxNode) -> Diagnostic {
+    let at = fmt::unsound_at(root).unwrap_or(0..0);
+    Diagnostic::error(
+        DiagSpan::from_range(id, at),
+        format!(
+            "formatting {path} would change what it means, so it is left as it is; this is a \
+             bug in Folio"
+        ),
+    )
+    .with_hint("formatting the whitespace here is what changes it")
 }
 
 /// The byte order mark, which the loader leaves out of a source's text.
