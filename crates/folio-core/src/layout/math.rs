@@ -528,9 +528,10 @@ pub(super) struct Lead {
 /// centred, and its numbers at the end of the lines they number, or below
 /// it, one after another, where they do not fit beside it. A `lead` starts
 /// the first line, where a text item's marker would, in a box without a
-/// source, and the formula keeps clear of it. Its items are positioned from the block's content box, and
-/// its height is that of the formula with its numbers. The baselines are
-/// those of its first and last lines, from its top.
+/// source, and the formula keeps clear of it. Its items are positioned
+/// from the block's content box, and its height is that of the formula
+/// with its numbers. The baselines are those of its first and last lines,
+/// from its top.
 pub(super) fn display_content(
     display: &Display,
     width: Abs,

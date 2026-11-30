@@ -21,8 +21,8 @@
 //! is on) first, as PDF/UA-1 asks (§7.18.5). Such markers are drawn in a
 //! box without a source inside the display's: the tagger takes that box for
 //! the item's `Lbl`, before its `LBody`, so that the number is not part of
-//! the `Formula` (#407), or, outside a list item, for text of the node
-//! around the display. A heading is `H1` to `H6` by the sections around
+//! the `Formula` (#407), or, outside a list item, for a `P` before the
+//! display. A heading is `H1` to `H6` by the sections around
 //! it, so levels never skip, as PDF/UA-1 asks (§7.4.2), whatever levels
 //! the source wrote.
 
@@ -103,7 +103,8 @@ struct Out<'a> {
     text: Option<usize>,
     /// The `LBody` of a list item.
     body: Option<usize>,
-    /// The `Lbl` of a list item whose markers are set beside a display.
+    /// The `Lbl` of a list item whose markers are set beside a display, or
+    /// for a display outside a list item, the `P` of its lead.
     label: Option<usize>,
     /// How many sections it is in, itself included.
     sections: u16,
@@ -209,7 +210,8 @@ impl<'a> Tagger<'a> {
     /// box of `node` is a box of, with its top at `y` on the page.
     pub(crate) fn enter(&mut self, node: usize, location: Location, y: Abs) -> usize {
         // A box without a source in a display's is its lead: the markers of
-        // the element it starts (SPEC §4.5, D-326-1).
+        // the element it starts (SPEC §4.5, D-326-1). Math layout draws only
+        // glyphs and shapes, so it is the only such box there.
         if location == Location::DETACHED
             && let Kind::Input(tag) = self.nodes[node].kind
             && tag.role == Role::Formula
@@ -291,19 +293,37 @@ impl<'a> Tagger<'a> {
         self.open(node, index, moves, y)
     }
 
-    /// The node the lead of the display `formula` is content of: the `Lbl`
-    /// of the list item around it, before the item's `LBody`, or the node
-    /// around the display.
+    /// The node the lead of the display `formula` is content of, read
+    /// before the formula: the `Lbl` of the list item around it, before
+    /// the item's `LBody`, or a `P` before the display in the node around
+    /// it, such as an exam part's.
     fn lead(&mut self, formula: usize) -> usize {
-        let mut at = self.nodes[formula].parent;
-        while let Some(node) = at {
-            match self.nodes[node].kind {
-                Kind::ListBody => at = self.nodes[node].parent,
-                Kind::Input(tag) if tag.role == Role::ListItem => return self.list_label(node),
-                _ => return node,
-            }
+        let Some(parent) = self.nodes[formula].parent else {
+            return formula;
+        };
+        let item = match self.nodes[parent].kind {
+            Kind::ListBody => self.nodes[parent].parent,
+            _ => Some(parent),
+        };
+        if let Some(item) = item
+            && matches!(self.nodes[item].kind, Kind::Input(tag) if tag.role == Role::ListItem)
+        {
+            return self.list_label(item);
         }
-        formula
+        // The `P` of a display's lead, kept as the formula's own label.
+        if let Some(text) = self.nodes[formula].label {
+            return text;
+        }
+        let sections = self.nodes[parent].sections;
+        let text = self.push(Kind::Text, &[], sections, Some(parent));
+        let kids = &mut self.nodes[parent].kids;
+        let at = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if *n == formula))
+            .unwrap_or(kids.len());
+        kids.insert(at, Kid::Node(text));
+        self.nodes[formula].label = Some(text);
+        text
     }
 
     /// The `Lbl` of the list item `item`, opened before its `LBody`.

@@ -1417,3 +1417,30 @@ fn a_number_beside_a_display_is_the_items_label() {
         "{tree}"
     );
 }
+
+/// The markers of an element that is not a list item, set beside a display
+/// that starts it, are read before the formula, in a `P` of their own
+/// outside the `Formula` (#407).
+#[test]
+fn a_marker_beside_a_display_is_read_before_it() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", "law { marker: \"Law:\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#element law() {\n  kind: block\n  body: blocks\n}\n\n\
+             #doc(title: [Forces])\n\n#law[\n  $ F = m a $\n]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let tree = structure_tree(&pdf);
+    assert_eq!(
+        tree, "Document\n  Title\n  Div\n    P\n    Formula alt=\"F = m a\"\n",
+        "{tree}"
+    );
+}
