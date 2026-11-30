@@ -30,14 +30,14 @@ use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 use crate::db::{Build, Db, Project, SourceFile, build_files, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
-use crate::model::document;
 use crate::project::{FormattingMode, PathPattern, Spanned};
 
-/// Runs the lints of the components a build uses, over its variant's
-/// document tree, and reports what they find. The document tree is the same
-/// for every target of a variant, so the lints run once per variant. A
-/// build whose components declare no elements has nothing to lint, and
-/// does not read the document tree here.
+/// Runs the lints of the components a build uses, over what its variant
+/// shows: the document tree after Select, so a lint sees no part that the
+/// variant hides (#606). A lint whose view is the same in every target of
+/// a variant reuses its result ([`run_lint`]). A build whose components
+/// declare no elements has nothing to lint, and does not read the tree
+/// here.
 pub fn check_lints(db: &dyn Db, build: Build<'_>) {
     for &file in build_files(db, build) {
         if file.path(db).extension() == Some("fol") {
@@ -52,12 +52,7 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
         .as_ref()
         .is_some_and(|host| host.components().any(has_elements));
     if linted {
-        lint_variant(
-            db,
-            project,
-            build.variant(db).clone(),
-            build.version(db).clone(),
-        );
+        lint_build(db, build.base(db));
     }
 }
 
@@ -333,11 +328,12 @@ fn has_elements(component: &Registered) -> bool {
 }
 
 #[salsa::tracked]
-fn lint_variant(db: &dyn Db, project: Project, variant: Option<Name>, version: Option<Name>) {
+fn lint_build<'db>(db: &'db dyn Db, build: Build<'db>) {
+    let project = build.project(db);
     let Some(host) = component_host(db, project).as_ref() else {
         return;
     };
-    let Some(document) = document(db, project, variant, version) else {
+    let Some(root) = crate::pipeline::selected_root(db, build) else {
         return;
     };
     for component in host.components().filter(|c| has_elements(c)) {
@@ -346,7 +342,7 @@ fn lint_variant(db: &dyn Db, project: Project, variant: Option<Name>, version: O
         let lint_reads = &component.declarations.lint_reads;
         let view = view(
             component,
-            &document.root,
+            root,
             &|field| lint_reads.reads(field),
             &mut spans,
         );

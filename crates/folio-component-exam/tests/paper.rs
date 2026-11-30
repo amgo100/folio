@@ -230,6 +230,28 @@ fn marks_that_do_not_add_up_are_a_warning() {
     assert_eq!(total, Some(Value::Int(12)));
 }
 
+/// #606: the lint reads what the variant shows, so a part the exam hides
+/// does not count toward the exam's sum, while the mark scheme's does.
+#[test]
+fn marks_sum_counts_only_the_parts_a_variant_shows() {
+    let text = "#question(marks: 4)[\n  #part(marks: 2)[A.]\n  #part(marks: 2, class: \"scheme-only\")[B.]\n]\n";
+    let styles = "part.scheme-only { display: none; }\n\
+                  @variant markscheme { part.scheme-only { display: block; } }\n";
+    let world = world(MANIFEST, styles, text);
+    let sums = |variant: &str| -> Vec<String> {
+        diagnostics(&world, variant)
+            .into_iter()
+            .filter(|d| d.code.as_deref() == Some("exam.marks-sum"))
+            .map(|d| d.message.to_string())
+            .collect()
+    };
+    assert_eq!(
+        sums("exam"),
+        ["the question has 4 marks, but its parts have 2 marks (field `marks`)"]
+    );
+    assert_eq!(sums("markscheme"), Vec::<String>::new());
+}
+
 #[test]
 fn half_marks_add_up() {
     let text = "Total: #exam.total-marks().\n\n\
