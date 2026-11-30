@@ -2,14 +2,16 @@
 // Copyright The Typst Project Developers. Licensed under Apache-2.0
 // (third_party/typst/LICENSE). Modified for Folio.
 
-//! Fractions: a numerator over a denominator, with a rule between them.
+//! Fractions: a numerator over a denominator, with a rule between them;
+//! and binomial coefficients, two rows stacked without one.
 
 use unicode_math_class::MathClass;
 
+use super::fenced::push_delimiter;
 use super::font::Constant;
 use super::fragment::{Frame, FrameFragment, MathFragment};
 use super::{Ctx, MathSize, Style};
-use crate::Frac;
+use crate::{Binom, Frac};
 
 /// The space on each side of a fraction's rule, in ems.
 const FRAC_PADDING: f64 = 0.1;
@@ -72,4 +74,80 @@ pub(crate) fn layout_frac(ctx: &mut Ctx, frac: &Frac, style: Style, out: &mut Ve
         frac.span,
     );
     out.push(FrameFragment::new(frame, size, MathClass::Normal, style.size).into());
+}
+
+/// Lays out a binomial coefficient: its rows stacked without a rule, at
+/// the gaps of a stack (TeXbook, appendix G, rule 15 for a fraction whose
+/// rule is zero thick), between parentheses that grow with them.
+pub(crate) fn layout_binom(
+    ctx: &mut Ctx,
+    binom: &Binom,
+    style: Style,
+    out: &mut Vec<MathFragment>,
+) {
+    let upper = ctx
+        .layout_row(&binom.upper, style.num(), MathClass::Normal)
+        .into_frame();
+    let lower = ctx
+        .layout_row(&binom.lower, style.den(), MathClass::Normal)
+        .into_frame();
+
+    let display = style.size == MathSize::Display;
+    let c = |constant| ctx.constant(constant, style);
+    let mut shift_up = c(if display {
+        Constant::StackTopDisplayStyleShiftUp
+    } else {
+        Constant::StackTopShiftUp
+    });
+    let mut shift_down = c(if display {
+        Constant::StackBottomDisplayStyleShiftDown
+    } else {
+        Constant::StackBottomShiftDown
+    });
+    let gap_min = c(if display {
+        Constant::StackDisplayStyleGapMin
+    } else {
+        Constant::StackGapMin
+    });
+    let axis = c(Constant::AxisHeight);
+    let size = ctx.font_size(style);
+
+    // Both rows move apart by half of what the gap between them lacks.
+    let gap = (shift_up - upper.descent()) - (lower.ascent() - shift_down);
+    if gap < gap_min {
+        let half = (gap_min - gap) / 2.0;
+        shift_up += half;
+        shift_down += half;
+    }
+    let width = upper.width.max(lower.width);
+    let ascent = shift_up + upper.ascent();
+    let descent = shift_down + lower.descent();
+    let mut frame = Frame::new(width, ascent + descent);
+    frame.baseline = ascent;
+    let lower_y = ascent + shift_down - lower.ascent();
+    frame.push_frame((width - upper.width) / 2.0, 0.0, upper);
+    frame.push_frame((width - lower.width) / 2.0, lower_y, lower);
+
+    let target = 2.0 * (ascent - axis).max(descent + axis);
+    let mut parts = Vec::with_capacity(3);
+    push_delimiter(
+        ctx,
+        Some('('),
+        MathClass::Opening,
+        target,
+        style,
+        binom.span,
+        &mut parts,
+    );
+    parts.push(FrameFragment::new(frame, size, MathClass::Normal, style.size).into());
+    push_delimiter(
+        ctx,
+        Some(')'),
+        MathClass::Closing,
+        target,
+        style,
+        binom.span,
+        &mut parts,
+    );
+    out.extend(parts);
 }

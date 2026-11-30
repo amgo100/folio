@@ -35,7 +35,12 @@
 //! whether the bytes were left out (`1`) because the receiver already has
 //! the image, by that hash and the format byte ([`Images`]). A sender leaves them out only for an image it
 //! sent whole on the same channel before ([`encode_with`]); a decoder of a
-//! version before them reads such an item as an empty image.
+//! version before them reads such an item as an empty image. A last byte
+//! came after them the same way: the image's orientation as its Exif value,
+//! 1 to 8 (`Image::orientation`), so that a client that decodes the file
+//! itself, such as a browser, need not read Exif data to turn the image as
+//! the PDF writer does; a decoder takes it from the bytes itself and checks
+//! that the two agree.
 //! Every other change raises [`VERSION`], and a decoder rejects a version
 //! it does not know. Version 2 widened a span's instance from 32 to 64
 //! bits, a key of the instance's origin (SPEC §2.3).
@@ -152,6 +157,7 @@ pub fn encode_with(list: &DisplayList, known: impl Fn(&Image) -> bool) -> Vec<u8
                 body.buf
                     .extend_from_slice(&image.image.content_hash().to_le_bytes());
                 body.buf.push(u8::from(left_out));
+                body.buf.push(image.image.orientation().exif() as u8);
                 TAG_IMAGE
             }
             Command::Unknown(unknown) => unknown.tag,
@@ -597,6 +603,11 @@ impl<'a> Reader<'a> {
         } else {
             None
         };
+        // Its orientation, unless an encoder before it wrote the item.
+        let orientation = match named {
+            Some(_) if self.remaining() >= 1 => Some(u16::from(self.u8()?)),
+            _ => None,
+        };
         let image = match named {
             Some((hash, true)) => {
                 if !bytes.is_empty() {
@@ -609,7 +620,11 @@ impl<'a> Reader<'a> {
             }
             Some((hash, false)) => {
                 let image = Image::new(Arc::from(bytes), format);
-                if image.content_hash() != hash {
+                // The orientation must be the one the image's bytes give,
+                // checked before the image is kept.
+                if image.content_hash() != hash
+                    || orientation.is_some_and(|o| o != image.orientation().exif())
+                {
                     return Err(DecodeError::Invalid);
                 }
                 images.0.insert((hash, format), image.clone());
@@ -617,6 +632,12 @@ impl<'a> Reader<'a> {
             }
             None => Image::new(Arc::from(bytes), format),
         };
+        // An image named alone was checked when it was kept.
+        if matches!(named, Some((_, true)))
+            && orientation.is_some_and(|o| o != image.orientation().exif())
+        {
+            return Err(DecodeError::Invalid);
+        }
         Ok(ImageItem { rect, image })
     }
 

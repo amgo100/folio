@@ -1,4 +1,5 @@
-//! Images in PDF (SPEC §11.1): JPEG passed through, PNG, WebP and GIF
+//! Images in PDF (SPEC §11.1): JPEG passed through, turned as its Exif
+//! orientation says by the matrix it is drawn with; PNG, WebP and GIF
 //! decoded and compressed by krilla, SVG drawn as vector paths through
 //! `usvg`, and PDF figures placed as form XObjects; where a PDF/UA level
 //! forbids embedded pages, a PDF figure is converted to SVG first (through
@@ -7,7 +8,7 @@
 use std::sync::Arc;
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Image, ImageFormat};
+use folio_component::{Image, ImageFormat, Orientation};
 use krilla::Data;
 use krilla::geom::{Size, Transform};
 use krilla::image::Image as KImage;
@@ -20,8 +21,9 @@ use crate::svg_fonts::SvgFonts;
 /// An image as krilla draws it.
 #[derive(Clone)]
 pub(crate) enum Drawable {
-    /// Pixels, encoded once per image.
-    Raster(KImage),
+    /// Pixels, encoded once per image, and how they are turned to show
+    /// them.
+    Raster(KImage, Orientation),
     /// A drawing, as vector paths.
     Svg(Arc<usvg::Tree>),
     /// The first page of a PDF document, as a form XObject.
@@ -70,7 +72,7 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     };
     if let Some(raster) = raster {
         return raster
-            .map(|r| (Drawable::Raster(r), None))
+            .map(|r| (Drawable::Raster(r, image.orientation()), None))
             .map_err(|e| broken(&e));
     }
     if image.format() == ImageFormat::Svg {
@@ -118,7 +120,21 @@ fn svg(bytes: &[u8], fonts: &SvgFonts) -> Result<Drawable, usvg::Error> {
 pub(crate) fn draw(surface: &mut Surface<'_>, drawable: &Drawable, x: f32, y: f32, size: Size) {
     surface.push_transform(&Transform::from_translate(x, y));
     match drawable {
-        Drawable::Raster(image) => surface.draw_image(image.clone(), size),
+        Drawable::Raster(image, Orientation::Normal) => surface.draw_image(image.clone(), size),
+        Drawable::Raster(image, orientation) => {
+            // The stored pixels, drawn at their size, are turned into the
+            // box shown.
+            let [a, b, c, d, e, f] =
+                orientation.transform(f64::from(size.width()), f64::from(size.height()));
+            let (w, h) = orientation.stored_size(f64::from(size.width()), f64::from(size.height()));
+            surface.push_transform(&Transform::from_row(
+                a as f32, b as f32, c as f32, d as f32, e as f32, f as f32,
+            ));
+            if let Some(stored) = Size::from_wh(w as f32, h as f32) {
+                surface.draw_image(image.clone(), stored);
+            }
+            surface.pop();
+        }
         Drawable::Svg(tree) => {
             let settings = SvgSettings {
                 embed_text: false,

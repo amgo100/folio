@@ -183,7 +183,7 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .as_ref()
         .map(|l| l.grids.iter().cloned().collect())
         .unwrap_or_default();
-    let structure = structure(&text.root, text, &grids);
+    let structure = structure(&text.root, text, &grids, resolution(db, build));
     // A field that is not shown reads as a shown one would (#414).
     let plain = |field: &str| match root.field(field) {
         Some(Value::Content(content)) => Some(field_reading(db, build, content)),
@@ -722,7 +722,9 @@ fn document_span(db: &dyn Db, build: Build<'_>, root: Span) -> DiagSpan {
 /// for each label the build shows, at the element it names (an equation's
 /// line goes to its equation), and a link for each reference, over the
 /// text Resolve gave it, to its label's destination. A reference that does
-/// not resolve goes nowhere.
+/// not resolve goes nowhere, and so does one to an element whose content
+/// the variant replaces, whose label has no destination, as its name
+/// reaches no output (SPEC §6.4, D-606-1).
 ///
 /// Every page is labelled with its plain number, for which the writer
 /// writes no labels.
@@ -730,6 +732,7 @@ fn navigation(resolution: &Resolution) -> Navigation {
     let mut destinations: Vec<Destination> = resolution
         .labels
         .iter()
+        .filter(|labelled| !labelled.replaced)
         .map(|labelled| Destination {
             name: labelled.label.clone(),
             location: labelled.target.location,
@@ -740,7 +743,14 @@ fn navigation(resolution: &Resolution) -> Navigation {
         .iter()
         .map(|reference| Link {
             source: reference.location.source,
-            destination: reference.target.map(|_| reference.label.clone()),
+            destination: reference
+                .target
+                .filter(|_| {
+                    resolution
+                        .label(&reference.label)
+                        .is_some_and(|labelled| !labelled.replaced)
+                })
+                .map(|_| reference.label.clone()),
             text: reference.text.clone(),
         })
         .collect();
@@ -765,7 +775,7 @@ fn entry_links(
     let mut named: std::collections::HashMap<Location, EcoString> = resolution
         .labels
         .iter()
-        .filter(|l| l.target.line.is_none())
+        .filter(|l| l.target.line.is_none() && !l.replaced)
         .map(|l| (l.target.location, l.label.clone()))
         .collect();
     for query in &resolution.queries {
@@ -806,8 +816,24 @@ fn entry_links(
 /// `grids` place its cells, holding the cells that start in it, `TH` in
 /// its header rows and `TD` in the others. A render template's header is
 /// a group, and so are its rows and their cells (SPEC §5.3).
-pub(crate) fn structure(block: &TextBlock, text: &Text, grids: &[GridLayout]) -> Tag {
-    let s = Structure { text, grids };
+///
+/// A list item's text is its marker as Resolve gives it (`1. `), which the
+/// text stage sets at the start of its first paragraph: the PDF writer
+/// tags the first glyphs of the item that show it as its `Lbl` (SPEC
+/// §11.1). Where a render template places the item's number instead, the
+/// marker is not set and the item has no `Lbl`, unless the template's own
+/// text starts with the marker's.
+pub(crate) fn structure(
+    block: &TextBlock,
+    text: &Text,
+    grids: &[GridLayout],
+    resolution: Option<&Resolution>,
+) -> Tag {
+    let s = Structure {
+        text,
+        grids,
+        resolution,
+    };
     s.of(block, false)
 }
 
@@ -815,6 +841,8 @@ pub(crate) fn structure(block: &TextBlock, text: &Text, grids: &[GridLayout]) ->
 struct Structure<'a> {
     text: &'a Text,
     grids: &'a [GridLayout],
+    /// What Resolve gave the build: the markers of list items.
+    resolution: Option<&'a Resolution>,
 }
 
 impl Structure<'_> {
@@ -901,6 +929,14 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
             // never takes another instance's reading (#618).
             None => tag.role = Role::Group,
         },
+        // Its marker, set at the start of its first paragraph.
+        Role::ListItem => {
+            tag.text = s
+                .resolution
+                .and_then(|r| r.marker(block.location))
+                .filter(|m| m.part.is_none())
+                .map(|m| m.text.clone());
+        }
         _ => {}
     }
     // A render template's row sets its cells side by side: it is layout,

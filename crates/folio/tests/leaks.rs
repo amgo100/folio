@@ -658,3 +658,63 @@ fn an_answer_a_helper_makes_is_not_named() {
     assert_eq!(at, ANSWER);
     assert!(related.is_empty(), "{related:?}");
 }
+
+/// Whether `haystack` holds `needle`.
+fn holds(haystack: &[u8], needle: &str) -> bool {
+    haystack
+        .windows(needle.len())
+        .any(|w| w == needle.as_bytes())
+}
+
+#[test]
+fn the_label_of_an_answer_shown_as_answer_space_is_not_written() {
+    // #606, D-606-1: the exam shows the answer as answer space; its
+    // label's name reaches no output, and a reference to it keeps its text
+    // but links nowhere. The mark scheme shows it, with its destination.
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source(
+            "paper.fsty",
+            "figure { numbering: \"1\"; }\n\
+             figure.answer { display: answer-space; }\n\
+             @variant markscheme { figure.answer { display: block; } }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "Write your answer in the space of @ans:zlabelsecret.\n\n\
+             #figure(class: \"answer\", caption: [Answer])[Forty-two.] <ans:zlabelsecret>\n",
+        )
+        .unwrap();
+    let compile = |variant: &str| {
+        folio::compile(&world, Target::Pdf, Some(&Name::new(variant).unwrap())).unwrap()
+    };
+    let exam = compile("exam");
+    assert!(!exam.has_errors(), "{:?}", exam.diagnostics);
+    assert!(!holds(exam.output.as_ref().unwrap(), "zlabelsecret"));
+    assert_eq!(leaks(&world, "exam"), []);
+    let reference = folio::resolve(&world, Target::Pdf, Some(&Name::new("exam").unwrap()))
+        .unwrap()
+        .unwrap()
+        .references[0]
+        .text
+        .clone();
+    assert_eq!(reference, "Figure\u{a0}1");
+    let scheme = compile("markscheme");
+    assert!(holds(scheme.output.as_ref().unwrap(), "zlabelsecret"));
+
+    // A part shown as answer space hides its element's label too.
+    world
+        .set_source(
+            "paper.fsty",
+            "figure { numbering: \"1\"; }\n\
+             figure.answer > caption { display: answer-space; }\n\
+             @variant markscheme { figure.answer > caption { display: block; } }\n",
+        )
+        .unwrap();
+    let exam = folio::compile(&world, Target::Pdf, Some(&Name::new("exam").unwrap())).unwrap();
+    assert!(!exam.has_errors(), "{:?}", exam.diagnostics);
+    assert!(!holds(exam.output.as_ref().unwrap(), "zlabelsecret"));
+    assert_eq!(leaks(&world, "exam"), []);
+}
