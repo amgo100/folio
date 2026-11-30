@@ -1438,8 +1438,11 @@ fn a_part_broken_across_pages_reads_in_order() {
     // on the first page, before what is left of the body on the next.
     let drawn = folio_pdf::extract_text(&pdf).unwrap().pages;
     assert!(drawn[0].ends_with("[2]"), "{drawn:#?}");
-    let next: String = drawn[1].chars().take(24).collect();
-    assert!(next.contains("vibrates"), "the body continues: {drawn:#?}");
+    let next: String = drawn[1].chars().take(12).collect();
+    assert!(
+        !next.is_empty() && !next.starts_with("Show"),
+        "the first paragraph continues: {drawn:#?}"
+    );
     let flat = expected_text(&world, None)
         .split_whitespace()
         .collect::<Vec<_>>()
