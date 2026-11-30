@@ -481,6 +481,11 @@ fn lr_and_custom_operators() {
         tree("$lr([0, 1)) lr(|x|)$"),
         "[delim('[', [num(0), punct(,), num(1)], ')'), delim('|', [x], '|')]"
     );
+    // Brackets already paired at the ends give the outer delimiters.
+    assert_eq!(
+        tree("$lr((a)(b))$"),
+        "[delim('(', [a, close()), open((), b], ')')]"
+    );
     assert_eq!(
         tree("$op(\"argmax\")_x f op(\"Res\", limits: #true)$"),
         "[attach([op(argmax)], sub: [x]), f, op(Res, limits)]"
@@ -494,6 +499,10 @@ fn lr_and_custom_operators() {
             error("`lr` takes a body between delimiters", "lr(a b)"),
             error("`binom` takes an upper and a lower row", "binom(n)"),
         ]
+    );
+    assert_eq!(
+        errors("$cancel(x, cross: #true, cross: #false)$"),
+        [error("duplicate argument: cross", "cross")]
     );
 }
 

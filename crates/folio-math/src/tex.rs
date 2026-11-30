@@ -597,29 +597,20 @@ impl<'s> Parser<'s> {
                     span: self.span,
                 })))
             }
-            // An alignment inside a line, beside other math: a matrix
-            // without delimiters, whose columns alternately end and start
-            // at the alignment points; `gathered` centres its lines.
+            // An alignment inside a line, beside other math: a matrix of one
+            // column without delimiters, whose cells hold its lines with
+            // their alignment points, which alternately end and start the
+            // parts around them; `gathered` centres its lines.
             "aligned" | "alignedat" | "gathered" | "split" => {
                 self.skip_env_args(&name)?;
-                let node = self.matrix(&name, None, None, Vec::new(), whole)?;
-                let Node::Matrix(matrix) = node else {
-                    unreachable!("a matrix")
-                };
-                let mut matrix = Arc::unwrap_or_clone(matrix);
-                if name != "gathered" {
-                    let width = matrix.rows.first().map_or(0, Vec::len);
-                    matrix.align = (0..width)
-                        .map(|i| {
-                            if i % 2 == 0 {
-                                ColumnAlign::Right
-                            } else {
-                                ColumnAlign::Left
-                            }
-                        })
-                        .collect();
-                }
-                Ok(Node::Matrix(Arc::new(matrix)))
+                let lines = self.case_rows(&name, whole)?;
+                Ok(Node::Matrix(Arc::new(Matrix {
+                    rows: lines.into_iter().map(|line| vec![line]).collect(),
+                    open: None,
+                    close: None,
+                    align: Vec::new(),
+                    span: self.span,
+                })))
             }
             name if is_lines_env(name) => Err(TexError::new(
                 whole,
@@ -727,6 +718,17 @@ impl<'s> Parser<'s> {
 
     /// The cases of `cases`, up to `\end{name}`.
     fn cases(&mut self, name: &str, begin: Range<usize>) -> TexResult<Node> {
+        let cases = self.case_rows(name, begin)?;
+        Ok(Node::Cases(Arc::new(Cases {
+            cases,
+            span: self.span,
+        })))
+    }
+
+    /// Rows separated by `\\`, each of which may hold alignment points, up
+    /// to `\end{name}`: the cases of `cases`, the lines of an `aligned`
+    /// inside a line.
+    fn case_rows(&mut self, name: &str, begin: Range<usize>) -> TexResult<Vec<Row>> {
         let mut cases = Vec::new();
         loop {
             let case = self.row_items(Ctx::new(Level::Case))?.into_nodes();
@@ -754,12 +756,14 @@ impl<'s> Parser<'s> {
             }
         }
         if cases.is_empty() {
-            return Err(TexError::new(begin, eco_format!("`{name}` has no cases")));
+            let what = if name.contains("cases") {
+                "cases"
+            } else {
+                "lines"
+            };
+            return Err(TexError::new(begin, eco_format!("`{name}` has no {what}")));
         }
-        Ok(Node::Cases(Arc::new(Cases {
-            cases,
-            span: self.span,
-        })))
+        Ok(cases)
     }
 
     /// The error of a token where it cannot stand.
@@ -1087,7 +1091,7 @@ impl<'s> Parser<'s> {
             Tok::Cmd(name)
                 if !matches!(
                     name,
-                    "\\" | "begin" | "end" | "left" | "right" | "label" | "middle"
+                    "\\" | "begin" | "end" | "left" | "right" | "label" | "middle" | "choose"
                 ) && command(name).is_some() =>
             {
                 self.enter(&range)?;
@@ -1256,19 +1260,25 @@ impl<'s> Parser<'s> {
             Cmd::ExtArrow(arrow) => {
                 let sub = self.optional_arg()?;
                 let sup = self.arg(range, "annotation")?;
-                let base = Row::new([Node::Limits(Arc::new(Limits {
+                let limits = Node::Limits(Arc::new(Limits {
                     body: Row::new([Node::symbol(arrow, span)]),
                     span,
-                }))]);
-                items.push(Node::Attach(Arc::new(Attach {
-                    base,
-                    sub: sub.filter(|row| !row.is_empty()),
-                    sup: Some(sup).filter(|row| !row.is_empty()),
-                    primes: 0,
-                    pre_sub: None,
-                    pre_sup: None,
-                    span,
-                })));
+                }));
+                let sub = sub.filter(|row| !row.is_empty());
+                let sup = Some(sup).filter(|row| !row.is_empty());
+                if sub.is_none() && sup.is_none() {
+                    items.push(limits);
+                } else {
+                    items.push(Node::Attach(Arc::new(Attach {
+                        base: Row::new([limits]),
+                        sub,
+                        sup,
+                        primes: 0,
+                        pre_sub: None,
+                        pre_sup: None,
+                        span,
+                    })));
+                }
             }
             Cmd::Binom => {
                 let upper = self.arg(range.clone(), "upper row")?;
@@ -1284,7 +1294,9 @@ impl<'s> Parser<'s> {
                     .with_hint("write the binomial as `\\binom{n}{k}`"));
                 }
                 let upper = Row::new(std::mem::take(items).into_nodes());
+                self.enter(&range)?;
                 let lower = Row::new(self.row_items(ctx)?.into_nodes());
+                self.leave();
                 items.push(Node::Binom(Arc::new(Binom { upper, lower, span })));
             }
             Cmd::Boxed => {
@@ -2310,7 +2322,7 @@ mod tests {
         );
         assert_eq!(
             repr("x = \\begin{aligned} a &= b \\\\ c &= d \\end{aligned}"),
-            "[x, rel(=), mat(none, [[a], [rel(=), b]], [[c], [rel(=), d]], none, align: rl)]"
+            "[x, rel(=), mat(none, [[a, &, rel(=), b]], [[c, &, rel(=), d]], none)]"
         );
     }
 
@@ -2333,7 +2345,7 @@ mod tests {
         assert_eq!(
             repr("A \\xrightarrow[\\Delta]{\\text{heat}} B \\xleftarrow{} C"),
             "[A, attach([limits([rel(→)])], sub: [Δ], sup: [text(\"heat\")]), B, \
-             attach([limits([rel(←)])]), C]"
+             limits([rel(←)]), C]"
         );
         assert_eq!(
             repr("\\imath + \\jmath + \\hbar"),

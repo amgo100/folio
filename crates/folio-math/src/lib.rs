@@ -16,7 +16,7 @@
 //! | [`Node::Nary`] | `m:nary`, whose `m:e` is the operand that follows it |
 //! | [`Node::Root`] | `m:rad` |
 //! | [`Node::Delimited`] | `m:d` |
-//! | [`Node::Matrix`] | `m:m`, in an `m:d` for its delimiters, with `m:mcJc` for the alignment of each column |
+//! | [`Node::Matrix`] | `m:m`, in an `m:d` for its delimiters, with `m:mcJc` for the alignment of each column; `m:eqArr` for one of one column whose cells hold alignment points (an `aligned` inside a line) |
 //! | [`Node::Cases`] | `m:eqArr` in an `m:d` with an opening brace |
 //! | [`Node::Accent`], [`Node::Vector`] | `m:acc` (or bold `m:r`, as the stylesheet chooses for vectors) |
 //! | [`Node::Decoration`] | `m:bar` (lines), `m:groupChr` with an `m:limLow` or `m:limUpp` (braces) |
@@ -406,8 +406,9 @@ pub enum Node {
     /// A body whose attachments are limits, set below and above it in
     /// every style: `limits(arrow.r)^"heat"`, `\overset{a}{x}`.
     Limits(Arc<Limits>),
-    /// An alignment point: `&`. Only the top level of a line or a case
-    /// holds them.
+    /// An alignment point: `&`. Only the top level of a line, a case, or a
+    /// cell of a matrix that LaTeX's `aligned` makes inside a line holds
+    /// them.
     AlignPoint(Span),
     /// A quantity, a unit or a number: `qty(9.81, "m s^-2")`,
     /// `unit("kg")`, `num(6.02e23)`. Semantic, and a leaf: how its number

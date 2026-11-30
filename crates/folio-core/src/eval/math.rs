@@ -601,6 +601,10 @@ impl Vm<'_> {
                 {
                     flags.push((flag, named.expr()));
                 }
+                // A duplicate argument, which the parser has reported.
+                ast::Arg::Named(named) if named.name().get().is_empty() => {
+                    return Err(Stop::Reported);
+                }
                 ast::Arg::Named(named) => {
                     return Err(arguments(
                         named.span(),
@@ -1564,7 +1568,6 @@ fn cells(n: usize) -> EcoString {
     }
 }
 
-/// The error of an alignment point where none can stand.
 /// The node of `lr(..)`: its body between the delimiters it starts and
 /// ends with, which grow with it, or the body itself where it is one body
 /// between delimiters already.
@@ -1584,10 +1587,26 @@ fn lr(body: Row, span: Span) -> EvalResult<math::Node> {
         }
         _ => None,
     };
-    let nodes = body.nodes();
-    if let [node @ math::Node::Delimited(_)] = nodes {
+    if let [node @ math::Node::Delimited(_)] = body.nodes() {
         return Ok(node.clone());
     }
+    // A pair of brackets at either end, which the body has already paired,
+    // gives its outer delimiter: `lr((a)(b))` grows the first `(` and the
+    // last `)`.
+    let mut nodes: Vec<math::Node> = Vec::with_capacity(body.nodes().len() + 4);
+    let count = body.nodes().len();
+    for (i, node) in body.nodes().iter().enumerate() {
+        match node {
+            math::Node::Delimited(delimited) if i == 0 || i + 1 == count => {
+                let symbol = |c: Option<char>| c.map(|c| math::Node::symbol(c, delimited.span));
+                nodes.extend(symbol(delimited.open));
+                nodes.extend(delimited.body.nodes().iter().cloned());
+                nodes.extend(symbol(delimited.close));
+            }
+            node => nodes.push(node.clone()),
+        }
+    }
+    let nodes = nodes.as_slice();
     let open = nodes.first().and_then(delimiter);
     let close = match nodes {
         [_, .., last] => delimiter(last),
@@ -1608,6 +1627,7 @@ fn lr(body: Row, span: Span) -> EvalResult<math::Node> {
     })))
 }
 
+/// The error of an alignment point where none can stand.
 fn misplaced_align_point(span: Span) -> EvalError {
     misplaced(
         span,
