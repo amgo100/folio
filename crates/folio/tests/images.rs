@@ -388,15 +388,24 @@ fn svg_text_without_a_fallback_is_reported() {
     );
 }
 
-/// A colour font is left out of SVG text, with a warning at each SVG image
-/// whose text names it (#293).
+/// A colour font with bitmap or SVG glyphs is left out of SVG text, with a
+/// warning at each SVG image whose text names it (#293, #531).
 #[test]
-fn colour_fonts_are_left_out_of_svg_text() {
-    // Fira Math with a `COLR` entry in its table directory, in the place
-    // of its `FFTM` table, so that the directory stays in order.
+fn bitmap_colour_fonts_are_left_out_of_svg_text() {
+    // Fira Math with a `CBDT` entry in its table directory in the place of
+    // its `FFTM` table, the records sorted again, as font readers search
+    // them by tag.
     let mut font = include_bytes!("../../folio-math/tests/fonts/FiraMath-Regular.otf").to_vec();
-    let at = font.windows(4).position(|w| w == b"FFTM").unwrap();
-    font[at..at + 4].copy_from_slice(b"COLR");
+    let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+    let directory = 12..12 + 16 * tables;
+    let mut records: Vec<[u8; 16]> = font[directory.clone()]
+        .chunks(16)
+        .map(|r| r.try_into().unwrap())
+        .collect();
+    let fftm = records.iter_mut().find(|r| &r[..4] == b"FFTM").unwrap();
+    fftm[..4].copy_from_slice(b"CBDT");
+    records.sort_by_key(|r| [r[0], r[1], r[2], r[3]]);
+    font[directory].copy_from_slice(&records.concat());
     let svg = |family: &str| -> Vec<u8> {
         format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="{family}">Hi</text></svg>"#
@@ -420,14 +429,49 @@ fn colour_fonts_are_left_out_of_svg_text() {
     };
     assert_eq!(
         warnings("Fira Math"),
-        ["the text of this SVG image is not set in `Fira Math`, a colour font"]
+        [
+            "the text of this SVG image is not set in `Fira Math`, a colour font with bitmap or SVG glyphs"
+        ]
     );
     // The warning names the family as the drawing writes it (#626).
     assert_eq!(
         warnings("fira math, FIRA MATH"),
-        ["the text of this SVG image is not set in `fira math`, a colour font"]
+        [
+            "the text of this SVG image is not set in `fira math`, a colour font with bitmap or SVG glyphs"
+        ]
     );
     assert!(warnings("Source Sans 3").is_empty());
+}
+
+/// A `COLR` font sets SVG text as other fonts do, without a warning: its
+/// glyphs are drawn in colour, turned by `libm`'s trigonometry (#531).
+#[test]
+fn colr_fonts_set_svg_text() {
+    let colr = include_bytes!("../../../tests/corpus/figures/fonts/FolioColour.ttf").to_vec();
+    // The same font with its `COLR` table renamed, so that only its plain
+    // outlines are drawn; the tag keeps the directory in order.
+    let mut plain = colr.clone();
+    let at = plain.windows(4).position(|w| w == b"COLR").unwrap();
+    plain[at..at + 4].copy_from_slice(b"COLQ");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="Folio Colour">COLR</text></svg>"#;
+    let compiled = |font: &[u8]| {
+        let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+        world.set_fonts([folio::FontFile::new(
+            folio::FontOrigin::Project("fonts/FolioColour.ttf".into()),
+            font.to_vec(),
+        )]);
+        world.set_file("t.svg", svg.as_bytes().to_vec()).unwrap();
+        let (pdf, diagnostics) = compile(&world);
+        let warnings: Vec<String> = diagnostics
+            .into_iter()
+            .filter(|d| d.message.contains("SVG") || d.message.contains("colour"))
+            .map(|d| d.message.to_string())
+            .collect();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        pdf
+    };
+    // The colour layers are drawn, not the plain outlines.
+    assert_ne!(compiled(&colr), compiled(&plain));
 }
 
 /// Changing an image's bytes at the same size changes its page's hash, so

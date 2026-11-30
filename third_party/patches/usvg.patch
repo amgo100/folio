@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-27 06:27:21.283163609 +0000
++++ b/Cargo.toml	2026-11-30 17:19:30.833276368 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-27 06:27:21.283015333 +0000
-@@ -0,0 +1,23 @@
++++ b/FOLIO.md	2026-11-30 17:19:30.833313458 +0000
+@@ -0,0 +1,40 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -35,14 +35,99 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  arrowheads other rotations on aarch64 than on x86-64 (#300).
 +- `src/parser/units.rs`: the diagonal for percentages and the named font
 +  sizes multiply out instead of calling `powi`.
++- `src/text/colr.rs`: the two warnings of COLR glyph drawing (sweep
++  gradients and blend modes it does not draw) go to the `log` crate, as
++  usvg's other warnings do, instead of standard output, where Folio's
++  command line writes its JSON diagnostics (#531).
++- `src/text/colr.rs`, `src/text/flatten.rs`, `src/parser/converter.rs`:
++  limits on COLR glyphs, as fonts are files Folio does not trust (Folio's
++  SPEC §14.3, #531). A glyph may spend 1 MiB (`GLYPH_BUDGET`: the bytes
++  of the outlines it builds and of the path data it writes, and 64 for each
++  element), and the COLR glyphs of one drawing may add 200,000 nodes
++  (`MAX_COLR_NODES`), after which no more are painted; a glyph past either
++  is drawn with its plain outline. An SVG image nested in a drawing
++  draws its COLR glyphs with their outlines (`Options::folio_no_colr`), so
++  that it cannot add nodes past the limit of the drawing that holds it.
++- `src/text/flatten.rs`: no bitmap glyphs (`CBDT`, `sbix`, `EBDT`,
++  `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
++  figures' rasters, and SVG glyphs were parsed with options that load the
++  files they name. Such glyphs are drawn with their outlines.
 +- `Cargo.toml`: depends on `libm`.
 +
 +The whole change is `third_party/patches/usvg.patch` in Folio's repository;
 +`scripts/patch-third-party.sh` rebuilds this directory from the release and
 +the patch, and `third_party/README.md` says how to move to a new release.
+diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
+--- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/converter.rs	2026-11-30 17:19:30.834088264 +0000
+@@ -59,6 +59,9 @@
+     cache_raster: HashMap<(ID, GlyphId), Option<BitmapImage>>,
+     #[cfg(feature = "text")]
+     cache_has_opsz: HashMap<ID, bool>,
++    // Folio: the nodes of the COLR glyphs drawn so far (`charge_colr_nodes`).
++    #[cfg(feature = "text")]
++    colr_nodes: usize,
+ 
+     pub clip_paths: HashMap<String, Arc<ClipPath>>,
+     pub masks: HashMap<String, Arc<Mask>>,
+@@ -93,7 +96,33 @@
+     };
+ }
+ 
++// Folio: the most nodes the COLR glyphs of one drawing may add, so that a
++// long text in a colour font cannot use up a build's memory (Folio's SPEC
++// §14.3, #531).
++#[cfg(feature = "text")]
++const MAX_COLR_NODES: usize = 200_000;
++
+ impl Cache {
++    // Folio: whether the drawing's COLR glyphs have not yet reached
++    // `MAX_COLR_NODES`, so that no glyph is painted once they have.
++    #[cfg(feature = "text")]
++    pub(crate) fn colr_nodes_left(&self) -> bool {
++        self.colr_nodes < MAX_COLR_NODES
++    }
++
++    // Folio: counts a COLR glyph's nodes against `MAX_COLR_NODES`; false,
++    // counting nothing, when they would pass it.
++    #[cfg(feature = "text")]
++    pub(crate) fn charge_colr_nodes(&mut self, nodes: usize) -> bool {
++        match self.colr_nodes.checked_add(nodes) {
++            Some(total) if total <= MAX_COLR_NODES => {
++                self.colr_nodes = total;
++                true
++            }
++            _ => false,
++        }
++    }
++
+     pub(crate) fn new(#[cfg(feature = "text")] fontdb: Arc<Database>) -> Self {
+         Self {
+             #[cfg(feature = "text")]
+@@ -109,6 +138,8 @@
+             cache_raster: HashMap::new(),
+             #[cfg(feature = "text")]
+             cache_has_opsz: HashMap::new(),
++            #[cfg(feature = "text")]
++            colr_nodes: 0,
+ 
+             clip_paths: HashMap::new(),
+             masks: HashMap::new(),
+@@ -395,6 +426,11 @@
+         #[cfg(feature = "text")]
+         opt.fontdb.clone(),
+     );
++    // Folio: no COLR glyphs at all when the options say so.
++    #[cfg(feature = "text")]
++    if opt.folio_no_colr {
++        cache.colr_nodes = MAX_COLR_NODES;
++    }
+ 
+     for node in svg_doc.descendants() {
+         if let Some(tag) = node.tag_name() {
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-11-27 06:27:21.283775348 +0000
++++ b/src/parser/marker.rs	2026-11-30 17:19:30.833638120 +0000
 @@ -419,7 +419,8 @@
      }
  
@@ -53,9 +138,45 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
          if rad.is_nan() { 0.0 } else { normalize(rad) }
      }
  
+diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
+--- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/mod.rs	2026-11-30 17:19:30.833684144 +0000
+@@ -136,6 +136,9 @@
+                     (opt.font_resolver.select_fallback)(c, used_fonts, db)
+                 }),
+             },
++            // Folio: a nested drawing draws no COLR glyphs, which would add
++            // nodes beyond the limit of the drawing that holds it.
++            folio_no_colr: true,
+             ..Options::default()
+         };
+ 
+diff -ruN a/src/parser/options.rs b/src/parser/options.rs
+--- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/parser/options.rs	2026-11-30 17:19:30.833705804 +0000
+@@ -98,6 +98,11 @@
+     /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
+     /// certain attributes.
+     pub style_sheet: Option<String>,
++    /// Folio: draws COLR glyphs with their outlines, as an SVG image nested in
++    /// another does, so that the nodes COLR glyphs add stay within one
++    /// drawing's limit (Folio's SPEC §14.3, #531).
++    #[doc(hidden)]
++    pub folio_no_colr: bool,
+ }
+ 
+ impl Default for Options<'_> {
+@@ -119,6 +124,7 @@
+             #[cfg(feature = "text")]
+             fontdb: Arc::new(fontdb::Database::new()),
+             style_sheet: None,
++            folio_no_colr: false,
+         }
+     }
+ }
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-11-27 06:27:21.283733916 +0000
++++ b/src/parser/units.rs	2026-11-30 17:19:30.834041989 +0000
 @@ -54,7 +54,9 @@
                      | AId::Y1
                      | AId::Y2 => convert_percent(length, view_box.height()),
@@ -92,3 +213,223 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 +    }
 +    parent_font_size * scale
  }
+diff -ruN a/src/text/colr.rs b/src/text/colr.rs
+--- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/colr.rs	2026-11-30 17:19:30.834164231 +0000
+@@ -80,6 +80,12 @@
+     }
+ }
+ 
++// Folio: the most a COLR glyph may write: the bytes of its outlines' path
++// data, and 64 for each element besides. A glyph that needs more is drawn
++// with its plain outline, so that a bad font cannot hang a build or use up
++// its memory (Folio's SPEC §14.3, #531).
++pub(crate) const GLYPH_BUDGET: usize = 1 << 20;
++
+ // NOTE: This is only a best-effort translation of COLR into SVG.
+ pub(crate) struct GlyphPainter<'a> {
+     pub(crate) face: &'a ttf_parser::Face<'a>,
+@@ -91,11 +97,23 @@
+     pub(crate) transform: ttf_parser::Transform,
+     pub(crate) outline_transform: ttf_parser::Transform,
+     pub(crate) transforms_stack: Vec<ttf_parser::Transform>,
++    // Folio: what the glyph has written so far, against `GLYPH_BUDGET`.
++    pub(crate) spent: usize,
+ }
+ 
+ impl<'a> GlyphPainter<'a> {
++    // Folio: counts `bytes` against `GLYPH_BUDGET`; false once it is spent.
++    fn charge(&mut self, bytes: usize) -> bool {
++        self.spent = self.spent.saturating_add(bytes);
++        self.spent <= GLYPH_BUDGET
++    }
++
+     fn write_gradient_stops(&mut self, stops: ttf_parser::colr::GradientStopsIter) {
+         for stop in stops {
++            // Folio: a colour line may have 65,535 stops.
++            if !self.charge(64) {
++                break;
++            }
+             self.svg.start_element("stop");
+             self.svg.write_attribute("offset", &stop.stop_offset);
+             self.svg.write_color_attribute("stop-color", stop.color);
+@@ -185,7 +203,9 @@
+     }
+ 
+     fn paint_sweep_gradient(&mut self, _: ttf_parser::colr::SweepGradient<'a>) {
+-        println!("Warning: sweep gradients are not supported.");
++        // Folio: a log message, not a line on standard output, which Folio's
++        // command line writes its JSON diagnostics to.
++        log::warn!("sweep gradients are not supported");
+     }
+ }
+ 
+@@ -250,18 +270,28 @@
+ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
+     fn outline_glyph(&mut self, glyph_id: ttf_parser::GlyphId) {
+         self.path_buf.clear();
++        // Folio: no more outlines once the glyph's budget is spent; each
++        // one built counts against it.
++        if self.spent > GLYPH_BUDGET {
++            return;
++        }
+         let mut builder = Builder(self.path_buf);
+         match self.face.outline_glyph(glyph_id, &mut builder) {
+             Some(v) => v,
+             None => return,
+         };
+         builder.finish();
++        if !self.charge(self.path_buf.len()) {
++            self.path_buf.clear();
++        }
+ 
+         // We have to write outline using the current transform.
+         self.outline_transform = self.transform;
+     }
+ 
+     fn push_layer(&mut self, mode: ttf_parser::colr::CompositeMode) {
++        // Folio: the group counts against the glyph's budget.
++        self.charge(64);
+         self.svg.start_element("g");
+ 
+         use ttf_parser::colr::CompositeMode;
+@@ -285,7 +315,8 @@
+             CompositeMode::Color => "color",
+             CompositeMode::Luminosity => "luminosity",
+             _ => {
+-                println!("Warning: unsupported blend mode: {:?}", mode);
++                // Folio: a log message, not a line on standard output.
++                log::warn!("unsupported blend mode: {:?}", mode);
+                 "normal"
+             }
+         };
+@@ -305,6 +336,10 @@
+     }
+ 
+     fn paint(&mut self, paint: ttf_parser::colr::Paint<'a>) {
++        // Folio: nothing more once the glyph's budget is spent.
++        if !self.charge(self.path_buf.len() + 64) {
++            return;
++        }
+         match paint {
+             ttf_parser::colr::Paint::Solid(color) => self.paint_solid(color),
+             ttf_parser::colr::Paint::LinearGradient(lg) => self.paint_linear_gradient(lg),
+@@ -320,7 +355,13 @@
+     }
+ 
+     fn push_clip(&mut self) {
+-        self.clip_with_path(&self.path_buf.clone());
++        // Folio: an empty clip once the glyph's budget is spent, which keeps
++        // the groups that `pop_clip` closes.
++        if self.charge(self.path_buf.len() + 64) {
++            self.clip_with_path(&self.path_buf.clone());
++        } else {
++            self.clip_with_path("");
++        }
+     }
+ 
+     fn pop_clip(&mut self) {
+@@ -338,6 +379,8 @@
+             x_min, y_min, x_max, y_min, x_max, y_max, x_min, y_max
+         );
+ 
++        // Folio: counts against the glyph's budget, as `push_clip` does.
++        self.charge(clip_path.len() + 64);
+         self.clip_with_path(&clip_path);
+     }
+ }
+diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
+--- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/flatten.rs	2026-11-30 17:19:30.834195068 +0000
+@@ -45,6 +45,31 @@
+     }
+ }
+ 
++// Folio: Folio draws neither bitmap nor SVG colour glyphs (see `raster` and
++// `svg` below).
++const FOLIO_NO_BITMAP_OR_SVG_GLYPHS: bool = true;
++
++// Folio: the nodes of a group and everything in it, its clip path and mask
++// included.
++fn count_nodes(group: &Group) -> usize {
++    fn clip(path: Option<&crate::ClipPath>) -> usize {
++        path.map_or(0, |c| count_nodes(c.root()) + clip(c.clip_path()))
++    }
++    fn mask(by: Option<&crate::Mask>) -> usize {
++        by.map_or(0, |m| count_nodes(m.root()) + mask(m.mask()))
++    }
++    1 + clip(group.clip_path())
++        + mask(group.mask())
++        + group
++        .children()
++        .iter()
++        .map(|node| match node {
++            Node::Group(inner) => count_nodes(inner),
++            _ => 1,
++        })
++        .sum::<usize>()
++}
++
+ pub(crate) fn flatten(text: &mut Text, cache: &mut Cache) -> Option<(Group, NonZeroRect)> {
+     let mut new_children = vec![];
+ 
+@@ -77,7 +102,14 @@
+ 
+         for glyph in &span.positioned_glyphs {
+             // A (best-effort conversion of a) COLR glyph.
+-            if let Some(tree) = cache.fontdb_colr(glyph.font, glyph.id) {
++            // Folio: only while the drawing's COLR glyphs stay within
++            // `MAX_COLR_NODES`; past it, glyphs are drawn with their outlines.
++            if let Some(tree) = cache
++                .colr_nodes_left()
++                .then(|| cache.fontdb_colr(glyph.font, glyph.id))
++                .flatten()
++                .filter(|tree| cache.charge_colr_nodes(count_nodes(tree.root())))
++            {
+                 let mut group = Group {
+                     transform: glyph.colr_transform(),
+                     ..Group::empty()
+@@ -311,6 +343,11 @@
+     }
+ 
+     fn raster(&self, id: ID, glyph_id: GlyphId) -> Option<BitmapImage> {
++        // Folio: no bitmap glyphs, which would escape the limits on figures'
++        // rasters (Folio's SPEC §14.3, #531); their outlines are drawn.
++        if FOLIO_NO_BITMAP_OR_SVG_GLYPHS {
++            return None;
++        }
+         self.with_face_data(id, |data, face_index| -> Option<BitmapImage> {
+             let font = ttf_parser::Face::parse(data, face_index).ok()?;
+             let image = font.glyph_raster_image(glyph_id, u16::MAX)?;
+@@ -347,6 +384,12 @@
+     }
+ 
+     fn svg(&self, id: ID, glyph_id: GlyphId) -> Option<Node> {
++        // Folio: no SVG glyphs, which are read with options that load the
++        // files they name (Folio's SPEC §14.3, #531); their outlines are
++        // drawn.
++        if FOLIO_NO_BITMAP_OR_SVG_GLYPHS {
++            return None;
++        }
+         // TODO: Technically not 100% accurate because the SVG format in a OTF font
+         // is actually a subset/superset of a normal SVG, but it seems to work fine
+         // for Twitter Color Emoji, so might as well use what we already have.
+@@ -401,6 +444,7 @@
+                 transform: ttf_parser::Transform::default(),
+                 outline_transform: ttf_parser::Transform::default(),
+                 transforms_stack: vec![ttf_parser::Transform::default()],
++                spent: 0,
+             };
+ 
+             face.paint_color_glyph(
+@@ -409,6 +453,10 @@
+                 RgbaColor::new(0, 0, 0, 255),
+                 &mut glyph_painter,
+             )?;
++            // Folio: a glyph past its budget is drawn with its outline.
++            if glyph_painter.spent > crate::text::colr::GLYPH_BUDGET {
++                return None;
++            }
+             svg.end_element();
+ 
+             Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()

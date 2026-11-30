@@ -1,7 +1,8 @@
 //! The patched upstream crates in `third_party/` (SPEC §2.4, D-300-1).
 //!
 //! SVG figures reach PDF through `usvg`, `svgtypes`, `kurbo`,
-//! `tiny-skia-path`, `resvg` and `tiny-skia`, and PDF figures converted to
+//! `tiny-skia-path`, `resvg` and `tiny-skia`, their text in colour fonts
+//! through `ttf-parser` (#531), and PDF figures converted to
 //! SVG through `hayro-interpret` and `hayro-syntax` (with `moxcms` for
 //! colour and `hayro-jpeg2000` for JPEG 2000 images), whose floating-point
 //! code called std's transcendental functions (`sin`, `atan2`, `powf`, …).
@@ -457,4 +458,82 @@ fn spot_fill(t: f32) -> String {
     );
     let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
     format!("fill=\"#{:02x}{:02x}{:02x}\"", byte(r), byte(g), byte(b))
+}
+
+/// A COLR glyph that would paint 255 to the fifth power times, through
+/// five levels of 255 layers (`B` of `data/colr-nested.py`), stops after
+/// the paints ttf-parser's copy allows and is drawn as its outline; a long
+/// text in a glyph within that limit (`D`) stops adding colour glyphs at
+/// usvg's copy's limit for a drawing. So a bad font cannot hang a build or
+/// use up its memory (SPEC §14.3, #531).
+#[test]
+fn nested_colr_layers_stop() {
+    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(font);
+    let nodes = |text: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">{text}</text></svg>"#
+        );
+        count(usvg::Tree::from_str(&svg, &options).unwrap().root())
+    };
+    // `B` is drawn as its outline, not in colour.
+    let b = nodes("B");
+    assert!(b < 10, "{b} nodes");
+    // Some `D`s are drawn in colour, and the rest as outlines, within the
+    // drawing's 200,000 nodes and the outlines' few.
+    let d = nodes(&"D".repeat(400));
+    assert!(d > 10_000, "{d} nodes");
+    assert!(d < 210_000, "{d} nodes");
+}
+
+/// An SVG image nested in a drawing draws its COLR glyphs with their
+/// outlines, so that it cannot add nodes past the limit of the drawing that
+/// holds it (SPEC §14.3, #531).
+#[test]
+fn nested_drawings_draw_no_colr() {
+    let font = include_bytes!("data/colr-nested.ttf").to_vec();
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(font);
+    let inner = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">D</text></svg>"#;
+    let escaped: String = inner
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | '"' | '#' | ' ' | '%' => format!("%{:02X}", c as u32),
+            c => c.to_string(),
+        })
+        .collect();
+    let nodes = |svg: &str| count(usvg::Tree::from_str(svg, &options).unwrap().root());
+    let direct = nodes(inner);
+    let nested = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><image width="100" height="50" href="data:image/svg+xml,{escaped}"/></svg>"#
+    );
+    let nested = nodes(&nested);
+    // In colour on its own, as its outline when nested.
+    assert!(direct > 1_000, "{direct} nodes");
+    assert!(nested < 20, "{nested} nodes");
+}
+
+/// The nodes of a group and everything in it, its clip paths and masks and
+/// text drawn as paths included.
+fn count(group: &usvg::Group) -> usize {
+    let clip = group.clip_path().map_or(0, |c| {
+        count(c.root()) + c.clip_path().map_or(0, |c| count(c.root()))
+    });
+    let mask = group.mask().map_or(0, |m| count(m.root()));
+    1 + clip
+        + mask
+        + group
+            .children()
+            .iter()
+            .map(|node| match node {
+                usvg::Node::Group(inner) => count(inner),
+                usvg::Node::Text(text) => count(text.flattened()),
+                usvg::Node::Image(image) => match image.kind() {
+                    usvg::ImageKind::SVG(tree) => 1 + count(tree.root()),
+                    _ => 1,
+                },
+                _ => 1,
+            })
+            .sum::<usize>()
 }

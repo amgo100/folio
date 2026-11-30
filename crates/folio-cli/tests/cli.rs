@@ -993,11 +993,9 @@ fn formatting_leaves_files_no_build_reads() {
 }
 
 #[test]
-fn formatting_with_errors_leaves_drafts_with_a_warning() {
-    // D-601-2 holds while a build has errors: drafts stay alone, and a
-    // warning says that a build with errors may not have read every file.
-    // Files that code names after an error are still read: the element
-    // declarations are collected from every file the entry file reaches.
+fn formatting_with_errors_still_finds_every_included_file() {
+    // D-601-2 holds while a build has errors: drafts stay alone, and a file
+    // that code names after an error is still found and formatted (#731).
     let draft = "text #nosuch(\n";
     let dir = project(&[
         ("folio.toml", MANIFEST),
@@ -1016,11 +1014,23 @@ fn formatting_with_errors_leaves_drafts_with_a_warning() {
     assert_eq!(read("a.fol"), "#f(x: 1)\n", "{text}");
     assert_eq!(read("b.fol"), "#f(x: 1)\n", "{text}");
     assert_eq!(read("orphan.fol"), draft);
-    assert!(
-        text.contains("a build has errors, so it may not have read every file"),
-        "{text}"
-    );
-    assert!(text.contains("1 file(s)"), "{text}");
+    assert!(!text.contains("warning"), "{text}");
+}
+
+#[test]
+fn formatting_warns_when_a_syntax_error_may_hide_an_include() {
+    // An unclosed raw block turns the include after it into raw text, so
+    // b.fol is not found: a warning says a file was left as it is.
+    let dir = project(&[
+        ("folio.toml", MANIFEST),
+        ("main.fol", "```\nunclosed raw\n#include \"b.fol\"\n"),
+        ("b.fol", "#f(x:1)\n"),
+    ]);
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    let text = stderr(&output);
+    assert!(text.contains("1 file(s) that no build read"), "{text}");
+    let read = fs::read_to_string(dir.path().join("b.fol")).unwrap();
+    assert_eq!(read, "#f(x:1)\n", "{text}");
 }
 
 #[test]

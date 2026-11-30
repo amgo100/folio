@@ -132,4 +132,5 @@ resvg = { path = "../third_party/resvg" }
 svgtypes = { path = "../third_party/svgtypes" }
 tiny-skia = { path = "../third_party/tiny-skia" }
 tiny-skia-path = { path = "../third_party/tiny-skia-path" }
+ttf-parser = { path = "../third_party/ttf-parser" }
 usvg = { path = "../third_party/usvg" }

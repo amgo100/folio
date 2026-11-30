@@ -518,6 +518,53 @@ pub fn evaluate(world: &World, variant: Option<&Name>) -> Result<Option<eval::Co
     })
 }
 
+/// The files a build reads to evaluate its document, without styling,
+/// laying out or writing it, for a front end that needs only them, as
+/// `folio fmt` does (#731): the entry file, the stylesheets of the project
+/// and of the variant, every file they name literally, and every file
+/// evaluation reads, each once, with how it is read. Its second part is
+/// the diagnostics of finding and evaluating them, which [`compile`]
+/// reports too. Sources are named literally, so every one a build reaches
+/// is found from the sources' text, past errors of evaluation, though a
+/// syntax error can hide an include, as an unclosed raw block does; a data
+/// file that a script names may not be read when an error stops the
+/// script first.
+///
+/// The stylesheet that `[formatting] overrides-sheet` names is read by
+/// the cascade, so it is not among them. Fails when an edit to the world
+/// cancels it, or a query panics in a long-lived world ([`Failed`]).
+pub fn sources_read(
+    world: &World,
+    build: &BuildKey,
+) -> Result<(EcoVec<FileRead>, EcoVec<Diagnostic>), Failed> {
+    stage(world, || {
+        let db = world.db();
+        let project = world.project();
+        let (variant, version) = (build.variant.clone(), build.version.clone());
+        let key = folio_core::db::Build::versioned(
+            db,
+            project,
+            build.target,
+            variant.clone(),
+            version.clone(),
+        );
+        folio_core::db::build_files(db, key);
+        eval::evaluate(db, project, variant.clone(), version.clone());
+        let mut read = folio_core::db::build_files::accumulated::<Read>(db, key);
+        read.extend(eval::evaluate::accumulated::<Read>(
+            db,
+            project,
+            variant.clone(),
+            version.clone(),
+        ));
+        let mut reported = folio_core::db::build_files::accumulated::<Reported>(db, key);
+        reported.extend(eval::evaluate::accumulated::<Reported>(
+            db, project, variant, version,
+        ));
+        (files(read), collect(reported))
+    })
+}
+
 /// Builds the document tree of a variant of the world's document (SPEC
 /// §4.2), or `None` when it could not be evaluated. The variant is `None`
 /// only for a project that declares no variants.
