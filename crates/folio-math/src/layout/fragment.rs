@@ -38,6 +38,13 @@ pub(crate) enum FrameItem {
     Run(Run),
     /// A filled rectangle, by its top-left corner.
     Rule { width: f64, height: f64, span: Span },
+    /// A straight stroke from its point to the point `(dx, dy)` from it.
+    Line {
+        dx: f64,
+        dy: f64,
+        thickness: f64,
+        span: Span,
+    },
 }
 
 /// Glyphs in the math font at one size, on one baseline.
@@ -87,6 +94,26 @@ impl Frame {
         if !frame.items.is_empty() {
             self.items.push((x, y, FrameItem::Frame(frame)));
         }
+    }
+
+    /// Places a straight stroke from `(x, y)` to `(x + dx, y + dy)`.
+    pub(crate) fn push_line(
+        &mut self,
+        (x, y): (f64, f64),
+        (dx, dy): (f64, f64),
+        thickness: f64,
+        span: Span,
+    ) {
+        self.items.push((
+            x,
+            y,
+            FrameItem::Line {
+                dx,
+                dy,
+                thickness,
+                span,
+            },
+        ));
     }
 
     /// Places a rule.

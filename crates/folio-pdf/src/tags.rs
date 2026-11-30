@@ -15,8 +15,10 @@
 //! The tree written follows the input with five kinds of elements added: a
 //! `P` around text that a node holds directly where PDF expects no text
 //! (in a `Sect` or `Div`), the `LBody` of a list item, around all it
-//! holds but its label, the `Lbl` of a list item whose markers layout sets
-//! beside a display that starts it (SPEC §4.5, D-326-1), and a `Link`
+//! holds but its label, the `Lbl` of a list item, around its markers:
+//! the glyphs at the start of its first paragraph that name the item's
+//! source, or the box layout sets them in beside a display that starts it
+//! (SPEC §4.5, D-326-1), and a `Link`
 //! around the text of each link, with its annotations (one for each page it
 //! is on) first, as PDF/UA-1 asks (§7.18.5), and a `Reference` around the
 //! marker of each footnote's anchor, in the text around it, with the
@@ -125,13 +127,18 @@ struct Out<'a> {
     text: Option<usize>,
     /// The `LBody` of a list item.
     body: Option<usize>,
-    /// The `Lbl` of a list item whose markers are set beside a display, or
-    /// for a display outside a list item, the `P` of its lead.
+    /// The `Lbl` of a list item, around its markers, or for a display
+    /// outside a list item, the `P` of its lead.
     label: Option<usize>,
     /// For a display, whether its lead has been entered.
     led: bool,
     /// For a display, the `P` of its equation numbers.
     number: Option<usize>,
+    /// For a list item whose marker ([`Tag::text`]) its `Lbl` is still
+    /// taking, how many of its bytes it has taken; `None` for any other
+    /// node, and once the marker is whole or the text drawn departs from
+    /// it.
+    marker: Option<usize>,
     /// How many sections it is in, itself included.
     sections: u16,
     /// For a heading with text, where its first box is: its page and top.
@@ -155,7 +162,7 @@ enum Kind<'a> {
     Text,
     /// The body of a list item.
     ListBody,
-    /// The label of a list item, its markers set beside a display.
+    /// The label of a list item, around its markers.
     ListLabel,
     /// A link: its annotations and the content they cover.
     Link,
@@ -220,6 +227,10 @@ impl<'a> Tagger<'a> {
             label: None,
             led: false,
             number: None,
+            marker: match kind {
+                Kind::Input(tag) if is_marked(tag) => Some(0),
+                _ => None,
+            },
             sections,
             top: None,
             parent,
@@ -418,6 +429,58 @@ impl<'a> Tagger<'a> {
         kids.insert(at, Kid::Node(text));
         self.nodes[formula].number = Some(text);
         text
+    }
+
+    /// The list items around `node` whose markers its text may start
+    /// with, by their sources: those whose marker is not yet whole
+    /// ([`Self::take_marker`]). The text stage sets an item's marker at the start of its
+    /// first paragraph, with the item's source (SPEC §4.5). Most runs are
+    /// in no such item, and the walk allocates nothing for them.
+    pub(crate) fn marked_items(&self, node: usize) -> Vec<(SourceRef, usize)> {
+        let mut items = Vec::new();
+        let mut at = Some(node);
+        while let Some(n) = at {
+            let out = &self.nodes[n];
+            if out.marker.is_some()
+                && let Kind::Input(tag) = out.kind
+            {
+                items.push((tag.source, n));
+            }
+            at = out.parent;
+        }
+        items
+    }
+
+    /// Whether a glyph of the list item `item`'s source showing `text` is
+    /// part of its marker: the glyphs that continue the marker's text, from
+    /// its start, are, until it is whole. The first that does not ends the
+    /// marker, so that text the item's template sets, or text without a
+    /// node of its own, after a marker or in place of one, stays out of the
+    /// `Lbl`.
+    pub(crate) fn take_marker(&mut self, item: usize, text: &str) -> bool {
+        let Kind::Input(tag) = self.nodes[item].kind else {
+            return false;
+        };
+        let out = &mut self.nodes[item];
+        let Some(taken) = out.marker else {
+            return false;
+        };
+        let marker = tag.text.as_deref().unwrap_or_default();
+        let rest = marker.get(taken..).unwrap_or_default();
+        if text.is_empty() || !rest.starts_with(text) {
+            out.marker = None;
+            return false;
+        }
+        let taken = taken + text.len();
+        out.marker = (taken < marker.len()).then_some(taken);
+        true
+    }
+
+    /// Adds content of the marker of the list item `item`, from
+    /// [`Self::marked_items`], to the item's `Lbl` (SPEC §11.1).
+    pub(crate) fn marker(&mut self, item: usize, id: Identifier) {
+        let label = self.list_label(item);
+        self.content(label, id, None, None);
     }
 
     /// The `Lbl` of the list item `item`, opened before its `LBody`.
@@ -799,6 +862,14 @@ fn holds_text(kind: Kind<'_>) -> bool {
         ),
         Kind::Top | Kind::ListBody | Kind::Link | Kind::Reference => false,
     }
+}
+
+/// Whether a node is a list item whose marker is its `Lbl`: any but a
+/// term list's, whose term is its label.
+fn is_marked(tag: &Tag) -> bool {
+    tag.role == Role::ListItem
+        && tag.text.as_ref().is_some_and(|t| !t.is_empty())
+        && !tag.children.iter().any(|c| c.role == Role::Label)
 }
 
 /// Whether a group of the element instance at `location` is a box of

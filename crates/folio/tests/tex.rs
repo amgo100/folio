@@ -417,7 +417,7 @@ fn errors_point_at_their_source() {
     assert_eq!(
         errors(
             "$:tex \\frac{1}{2$ $:tex x^2^3$ $:tex \\left( x$ $:tex (a & b)$ \
-             $:tex \\begin{foo} x \\end{foo}$ $:tex \\binom{n}{k}$ $:tex \\sqrt$ \
+             $:tex \\begin{foo} x \\end{foo}$ $:tex a \\middle| b$ $:tex \\sqrt$ \
              $:tex \\nonumber$ $:tex \\frac{a \\\\ b}{c}$ $:tex x \\label{a.b}$ \
              $:tex \\begin{pmatrix} a $ $:tex x = \\begin{align} a \\end{align}$ \
              $:tex \\begin{align} a $ $:tex x \\label{a} y \\label{b}$ \
@@ -433,7 +433,7 @@ fn errors_point_at_their_source() {
                 "&"
             ),
             error("unknown LaTeX environment `foo`", "\\begin{foo}"),
-            error("`\\binom` is not supported in LaTeX math", "\\binom"),
+            error("`\\middle` is not supported in LaTeX math", "\\middle"),
             error("missing radicand", "\\sqrt"),
             error("`\\nonumber` is not supported in LaTeX math", "\\nonumber"),
             error(

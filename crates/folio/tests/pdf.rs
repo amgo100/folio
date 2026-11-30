@@ -1426,9 +1426,11 @@ Document
                   Formula alt=\"v = f λ\"
                 L
                   LI
+                    Lbl
                     LBody
                       P
                   LI
+                    Lbl
                     LBody
                       P
                 Table
@@ -1502,7 +1504,7 @@ Document
                 P
 ",
         "              L\n".to_string()
-            + &"                LI\n                  LBody\n                    P\n".repeat(8)
+            + &"                LI\n                  Lbl\n                  LBody\n                    P\n".repeat(8)
     );
     assert!(tree.starts_with(&question), "{tree}");
     let pair = "\
@@ -1770,8 +1772,8 @@ fn a_placeholder_display_alone_keeps_pdf_ua_1() {
 /// The number of a list item that holds only a display, which layout sets
 /// beside the display (SPEC §4.5, D-326-1), is the item's `Lbl`, before
 /// its `LBody` and outside the `Formula`, whose alternate description
-/// would hide it from assistive technology (#407). An item with text keeps
-/// its number in its text.
+/// would hide it from assistive technology (#407). An item with text has
+/// its number, at the start of its text, as its `Lbl` too (#603).
 #[test]
 fn a_number_beside_a_display_is_the_items_label() {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
@@ -1788,6 +1790,10 @@ fn a_number_beside_a_display_is_the_items_label() {
     let tree = structure_tree(&pdf);
     assert!(
         tree.contains("    LI\n      Lbl\n      LBody\n        Formula alt=\"F = m a\"\n"),
+        "{tree}"
+    );
+    assert!(
+        tree.contains("    LI\n      Lbl\n      LBody\n        P\n"),
         "{tree}"
     );
 }
