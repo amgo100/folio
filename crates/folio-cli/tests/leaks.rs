@@ -1,6 +1,8 @@
 //! `folio check --leaks` (SPEC §6.4, §12.1): a leak is an error with its
-//! code, and a project in strict mode is checked by `folio build` and
-//! `folio check` without asking, so a build that leaks writes nothing.
+//! code, and a project in strict mode, one with two or more variants in a
+//! numbering group and every build with `--ci` are checked by `folio
+//! build` and `folio check` without asking, so a build that leaks writes
+//! nothing (D-602-1).
 
 use std::fs;
 use std::path::Path;
@@ -93,6 +95,45 @@ fn strict_mode_checks_every_build_for_leaks() {
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(stderr(&output).contains("error[leak-text]"));
     // The exam leaks and is not written; the mark scheme is.
+    assert!(!dir.path().join("out/main-exam.pdf").exists());
+    assert!(dir.path().join("out/main-markscheme.pdf").exists());
+}
+
+/// A numbering group of the paper and its mark scheme.
+const GROUP: &str = "\n[numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                     shared-counters = [\"figure\"]\n";
+
+#[test]
+fn a_numbering_group_is_checked_for_leaks_unless_turned_off() {
+    let dir = leaking(GROUP);
+    let output = folio(dir.path(), &["check"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stderr(&output).contains("error[leak-text]"));
+    let output = folio(dir.path(), &["build"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(!dir.path().join("out/main-exam.pdf").exists());
+    assert!(dir.path().join("out/main-markscheme.pdf").exists());
+
+    let dir = leaking(&format!("{GROUP}\n[leaks]\ncheck = false\n"));
+    let output = folio(dir.path(), &["build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(dir.path().join("out/main-exam.pdf").exists());
+    // A CI build checks it all the same.
+    let output = folio(dir.path(), &["check", "--ci"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stderr(&output).contains("error[leak-text]"));
+}
+
+#[test]
+fn ci_builds_are_checked_for_leaks() {
+    let dir = leaking("");
+    let output = folio(dir.path(), &["build"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    fs::remove_dir_all(dir.path().join("out")).unwrap();
+
+    let output = folio(dir.path(), &["build", "--ci"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stderr(&output).contains("error[leak-text]"));
     assert!(!dir.path().join("out/main-exam.pdf").exists());
     assert!(dir.path().join("out/main-markscheme.pdf").exists());
 }
