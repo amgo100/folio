@@ -296,19 +296,22 @@ pub fn to_json(files: &dyn Files, diagnostics: &[Diagnostic]) -> String {
 /// Hints and the titles of fixes follow the excerpts. A span that does not
 /// resolve is left out; a diagnostic with none still shows its message.
 pub fn render(files: &dyn Files, diagnostics: &[Diagnostic], color: bool) -> String {
-    let resolved = ResolvedFiles::new(files);
     let config = term::Config::default();
     let mut ansi = term::termcolor::Buffer::ansi();
     let mut plain = String::new();
-    let mut emit = |diagnostic: &cs::Diagnostic<FileId>| {
-        if color {
-            term::emit_to_write_style(&mut ansi, &config, &resolved, diagnostic)
-        } else {
-            term::emit_to_string(&mut plain, &config, &resolved, diagnostic)
-        }
-    };
     for diagnostic in diagnostics {
-        let diagnostic = to_codespan(&resolved, files, diagnostic);
+        // Each diagnostic has its own view of its files, since a long line
+        // is shown as a window around the places it points at (#600).
+        let resolved = ResolvedFiles::new(files);
+        let mut emit = |diagnostic: &cs::Diagnostic<FileId>| {
+            if color {
+                term::emit_to_write_style(&mut ansi, &config, &resolved, diagnostic)
+            } else {
+                term::emit_to_string(&mut plain, &config, &resolved, diagnostic)
+            }
+        };
+        let mut diagnostic = to_codespan(&resolved, files, diagnostic);
+        resolved.window(&mut diagnostic.labels);
         // Every label's range was checked against its file's lines, so this
         // should not fail; if it does, the message and notes still show.
         if emit(&diagnostic).is_err() {
@@ -375,10 +378,61 @@ impl AsRef<str> for Text {
     }
 }
 
-/// The files of the labels being rendered, for codespan.
+/// The files of the labels being rendered, for codespan: each its path, the
+/// text shown, and where the text shown has windows of long lines, the
+/// file's own lines and the [`Window`] that maps the two.
 struct ResolvedFiles<'a> {
     files: &'a dyn Files,
-    cache: std::cell::RefCell<HashMap<FileId, (EcoString, Lines<String>)>>,
+    cache: std::cell::RefCell<HashMap<FileId, ResolvedFile>>,
+}
+
+/// A file as [`ResolvedFiles`] holds it.
+struct ResolvedFile {
+    path: EcoString,
+    lines: Lines<String>,
+    window: Option<Window>,
+}
+
+/// A line longer than this many bytes is shown as a window around the
+/// places a diagnostic points at on it, so that a one-line paragraph of
+/// thousands of characters does not fill the terminal (#600).
+const LONG_LINE: usize = 120;
+
+/// The bytes of a long line kept on either side of what is pointed at.
+const CONTEXT: usize = 40;
+
+/// How a file's text shown maps to its own text: runs of bytes kept, each
+/// `(start shown, start in the file, length)`, in order; bytes outside them
+/// were added (the `…` marks).
+struct Window {
+    original: Lines<String>,
+    kept: Vec<(usize, usize, usize)>,
+}
+
+impl Window {
+    /// The byte of the file that a byte shown stands for.
+    fn original(&self, shown: usize) -> usize {
+        let mut out = shown;
+        for &(start, orig, len) in &self.kept {
+            if shown < start {
+                break;
+            }
+            out = orig + (shown - start).min(len);
+        }
+        out
+    }
+
+    /// The byte shown for a byte of the file.
+    fn shown(&self, byte: usize) -> usize {
+        let mut out = byte;
+        for &(start, orig, len) in &self.kept {
+            if byte < orig {
+                break;
+            }
+            out = start + (byte - orig).min(len);
+        }
+        out
+    }
 }
 
 impl<'a> ResolvedFiles<'a> {
@@ -396,7 +450,118 @@ impl<'a> ResolvedFiles<'a> {
             return;
         }
         if let (Some(path), Some(lines)) = (self.files.path(id), self.files.lines(id)) {
-            cache.insert(id, (path, lines));
+            cache.insert(
+                id,
+                ResolvedFile {
+                    path,
+                    lines,
+                    window: None,
+                },
+            );
+        }
+    }
+
+    /// Shows each long line that labels point into on that line alone as a
+    /// window around them, `…` marking what is left out, and moves the
+    /// labels to the text shown. A label that runs over several lines
+    /// keeps its lines whole.
+    fn window(&self, labels: &mut [cs::Label<FileId>]) {
+        let mut cache = self.cache.borrow_mut();
+        for (&id, file) in cache.iter_mut() {
+            let lines = &file.lines;
+            let text = lines.text();
+            // The ranges of the labels in this file, by line.
+            let mut by_line: HashMap<usize, (usize, usize)> = HashMap::new();
+            let mut whole: Vec<usize> = Vec::new();
+            for label in labels.iter().filter(|l| l.file_id == id) {
+                let (Some(first), Some(last)) = (
+                    lines.byte_to_line(label.range.start),
+                    lines.byte_to_line(label.range.end.saturating_sub(1).max(label.range.start)),
+                ) else {
+                    continue;
+                };
+                if first != last {
+                    whole.extend(first..=last);
+                    continue;
+                }
+                let entry = by_line
+                    .entry(first)
+                    .or_insert((label.range.start, label.range.end));
+                entry.0 = entry.0.min(label.range.start);
+                entry.1 = entry.1.max(label.range.end);
+            }
+            let mut cuts: Vec<(usize, usize, usize, usize)> = by_line
+                .into_iter()
+                .filter(|(line, _)| !whole.contains(line))
+                .filter_map(|(line, (start, end))| {
+                    let range = lines.line_to_range(line)?;
+                    let body_end =
+                        text[range.clone()].trim_end_matches(['\n', '\r']).len() + range.start;
+                    if body_end - range.start <= LONG_LINE {
+                        return None;
+                    }
+                    let floor = |mut i: usize| {
+                        while !text.is_char_boundary(i) {
+                            i -= 1;
+                        }
+                        i
+                    };
+                    let ceil = |mut i: usize| {
+                        while !text.is_char_boundary(i) {
+                            i += 1;
+                        }
+                        i
+                    };
+                    let mut from = floor(start.saturating_sub(CONTEXT).max(range.start));
+                    let mut to = ceil((end + CONTEXT).min(body_end));
+                    // Cut between words where one is near: after a space
+                    // at the start, before one at the end.
+                    if let Some(space) = text[from..start].find(char::is_whitespace)
+                        && space < CONTEXT / 2
+                    {
+                        from += space + 1;
+                    }
+                    if let Some(space) = text[end..to].rfind(char::is_whitespace)
+                        && to - (end + space) < CONTEXT / 2
+                    {
+                        to = end + space;
+                    }
+                    Some((range.start, from, to, body_end))
+                })
+                .collect();
+            if cuts.is_empty() {
+                continue;
+            }
+            cuts.sort();
+            let mut shown = String::with_capacity(text.len());
+            let mut kept = Vec::new();
+            let mut at = 0;
+            for (line_start, from, to, body_end) in cuts {
+                // What comes before the line, and the line's start, are as
+                // they were.
+                kept.push((shown.len(), at, line_start - at));
+                shown.push_str(&text[at..line_start]);
+                if from > line_start {
+                    shown.push_str("… ");
+                }
+                kept.push((shown.len(), from, to - from));
+                shown.push_str(&text[from..to]);
+                if to < body_end {
+                    shown.push_str(" …");
+                }
+                at = body_end;
+            }
+            kept.push((shown.len(), at, text.len() - at));
+            shown.push_str(&text[at..]);
+            let window = Window {
+                original: lines.clone(),
+                kept,
+            };
+            for label in labels.iter_mut().filter(|l| l.file_id == id) {
+                label.range = window.shown(label.range.start)..window.shown(label.range.end);
+            }
+            file.lines = Lines::new(shown);
+            file.window = Some(window);
         }
     }
 
@@ -406,8 +571,8 @@ impl<'a> ResolvedFiles<'a> {
         f: impl FnOnce(&EcoString, &Lines<String>) -> Option<T>,
     ) -> Result<T, FilesError> {
         let cache = self.cache.borrow();
-        let (path, lines) = cache.get(&id).ok_or(FilesError::FileMissing)?;
-        f(path, lines).ok_or(FilesError::FileMissing)
+        let file = cache.get(&id).ok_or(FilesError::FileMissing)?;
+        f(&file.path, &file.lines).ok_or(FilesError::FileMissing)
     }
 }
 
@@ -430,5 +595,27 @@ impl<'a> codespan_reporting::files::Files<'a> for ResolvedFiles<'_> {
 
     fn line_range(&'a self, id: FileId, line_index: usize) -> Result<Range<usize>, FilesError> {
         self.get(id, |_, lines| lines.line_to_range(line_index))
+    }
+
+    /// The line and column in the file itself, also where a window shows
+    /// part of a long line.
+    fn location(
+        &'a self,
+        id: FileId,
+        byte_index: usize,
+    ) -> Result<codespan_reporting::files::Location, FilesError> {
+        let cache = self.cache.borrow();
+        let file = cache.get(&id).ok_or(FilesError::FileMissing)?;
+        let (lines, byte) = match &file.window {
+            Some(window) => (&window.original, window.original(byte_index)),
+            None => (&file.lines, byte_index),
+        };
+        let (line, column) = lines
+            .byte_to_line_column(byte)
+            .ok_or(FilesError::FileMissing)?;
+        Ok(codespan_reporting::files::Location {
+            line_number: line + 1,
+            column_number: column + 1,
+        })
     }
 }
