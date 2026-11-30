@@ -145,7 +145,7 @@ Rewrites the project's `.fol` and `.fsty` files in the canonical layout. It chan
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 
-- It formats the files a build reads, and prints `formatted <file>` for each one it changes. A file that no build reads, such as a draft that nothing includes, is left alone, as `folio check` leaves it. A build with errors may not have read every file it names; then a warning says how many files no build read were left as they are. Once `folio check` reports no errors, `folio fmt` formats every file the builds read.
+- It formats the files a build reads, and prints `formatted <file>` for each one it changes. A file that no build reads, such as a draft that nothing includes, is left alone, as `folio check` leaves it. A file is found from the include or import that names it, even when the build has errors elsewhere.
 - A file with syntax errors is left alone, and its errors are reported.
 
 ## `folio new`

@@ -993,11 +993,9 @@ fn formatting_leaves_files_no_build_reads() {
 }
 
 #[test]
-fn formatting_with_errors_leaves_drafts_with_a_warning() {
-    // D-601-2 holds while a build has errors: drafts stay alone, and a
-    // warning says that a build with errors may not have read every file.
-    // Files that code names after an error are still read: the element
-    // declarations are collected from every file the entry file reaches.
+fn formatting_with_errors_still_finds_every_included_file() {
+    // D-601-2 holds while a build has errors: drafts stay alone, and a file
+    // that code names after an error is still found and formatted (#731).
     let draft = "text #nosuch(\n";
     let dir = project(&[
         ("folio.toml", MANIFEST),
@@ -1016,11 +1014,7 @@ fn formatting_with_errors_leaves_drafts_with_a_warning() {
     assert_eq!(read("a.fol"), "#f(x: 1)\n", "{text}");
     assert_eq!(read("b.fol"), "#f(x: 1)\n", "{text}");
     assert_eq!(read("orphan.fol"), draft);
-    assert!(
-        text.contains("a build has errors, so it may not have read every file"),
-        "{text}"
-    );
-    assert!(text.contains("1 file(s)"), "{text}");
+    assert!(!text.contains("warning"), "{text}");
 }
 
 #[test]

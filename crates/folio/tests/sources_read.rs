@@ -98,4 +98,18 @@ fn files_named_after_an_error_are_read_too() {
         diagnostics.iter().any(|d| d.message.contains("nosuch")),
         "{diagnostics:?}"
     );
+    // A missing include is the file search's error, and the check's too.
+    world
+        .set_source("main.fol", "#include \"gone.fol\"\n")
+        .unwrap();
+    let (_, diagnostics) = folio::sources_read(&world, &build).unwrap();
+    let checked = folio::check(&world, folio::Target::Pdf, None).unwrap();
+    let missing: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.is_error() && d.message.contains("gone.fol"))
+        .collect();
+    assert!(!missing.is_empty(), "{diagnostics:?}");
+    for diagnostic in missing {
+        assert!(checked.diagnostics.contains(diagnostic), "{diagnostic:?}");
+    }
 }

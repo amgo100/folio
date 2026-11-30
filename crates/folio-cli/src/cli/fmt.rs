@@ -5,9 +5,9 @@
 //! variant, in every version, to find the sources the builds read
 //! (`folio::sources_read`), without styling or laying them out: it formats
 //! those, as `folio check` reports on them, and leaves alone a `.fol` or
-//! `.fsty` file that no build reads, such as a draft (D-601-2). A build
-//! with errors may not have read every file it names; when such a build
-//! leaves a source unread, a warning says so. It rewrites each source
+//! `.fsty` file that no build reads, such as a draft (D-601-2). Sources
+//! are found from the text, past any error; when the compiler fails on a
+//! build and so leaves a source unread, a warning says so. It rewrites each source
 //! that formatting changes, through a temporary file that takes the file's permissions and
 //! keeps its byte order mark; a read-only file is an error. Like `folio
 //! build`, it runs the compiler version that `folio.toml` pins (SPEC §2.4).
@@ -92,9 +92,10 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     }
     // The sources the builds read, under every path they name them by: a
     // file no build reads is left alone, as `folio check` leaves it
-    // (D-601-2). A build with errors may not have read every file it
-    // names, as an error inside code skips the rest of it: that is said
-    // below, once, when it leaves a source unformatted.
+    // (D-601-2). Sources are named literally and found from the sources'
+    // text, past any error, so only a failure of the compiler can leave
+    // the list unknown: that is said below, once, when it leaves a source
+    // unformatted.
     let mut read: HashSet<String> = HashSet::new();
     let mut incomplete = false;
     // Evaluation does not depend on the target: each variant and version
@@ -105,8 +106,7 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
             continue;
         }
         match folio::sources_read(&world, &build) {
-            Ok((files, diagnostics)) => {
-                incomplete |= diagnostics.iter().any(Diagnostic::is_error);
+            Ok((files, _)) => {
                 read.extend(
                     files
                         .iter()
@@ -114,8 +114,13 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
                         .map(|f| f.path.as_str().to_owned()),
                 );
             }
-            // A query that panicked read files it does not say.
-            Err(_) => incomplete = true,
+            // A query that panicked read files it does not say; the error
+            // says the compiler failed.
+            Err(folio::Failed::Internal(error)) => {
+                incomplete = true;
+                diagnostics.push(error);
+            }
+            Err(folio::Failed::Cancelled) => incomplete = true,
         }
     }
     // The overrides sheet, which the cascade reads without listing it
@@ -138,15 +143,12 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
             Diagnostic::warning(
                 DiagSpan::detached(),
                 format!(
-                    "a build has errors, so it may not have read every file it names: {} \
-                     file(s) that no build read are left as they are",
+                    "the compiler failed on a build, so the files it reads are not known: {} \
+                     file(s) that no other build read are left as they are",
                     unread.len()
                 ),
             )
-            .with_hint(
-                "once `folio check` reports no errors, `folio fmt` formats every file the builds \
-                 read; a draft that nothing includes stays as it is",
-            ),
+            .with_hint("a draft that nothing includes stays as it is in any case"),
         );
     }
     let read_by_builds = |path: &str| read.contains(path);
