@@ -1892,6 +1892,9 @@ impl<'a> Compiler<'a> {
         &self,
         value: &Declared,
     ) -> Option<(EcoString, Option<EcoString>)> {
+        // Without the components, which are reported, their names are not
+        // known: nothing is judged.
+        self.host?;
         let items: Vec<Declared> = match value {
             Declared::List(items) => items.iter().cloned().collect(),
             // Content writes a list as an array.
@@ -1975,6 +1978,15 @@ impl<'a> Compiler<'a> {
                 .chain(folio_component::LAYOUT_HINTS)
                 .map(|&f| EcoString::from(f)),
         );
+        // Fields evaluation gives built-in elements beyond their schemas.
+        if element.namespace.is_none() {
+            known.extend(
+                EVALUATED_FIELDS
+                    .iter()
+                    .filter(|(e, _)| *e == element.name.as_str())
+                    .map(|&(_, f)| EcoString::from(f)),
+            );
+        }
         if known.contains(field) {
             return;
         }
@@ -2025,6 +2037,10 @@ impl<'a> Compiler<'a> {
         diag::report(self.db, Diagnostic::warning(span, message));
     }
 }
+
+/// The fields evaluation gives built-in elements beyond their schemas:
+/// a formula's math tree and a cell's column (`eval::math`, `eval::grid`).
+const EVALUATED_FIELDS: [(&str, &str); 2] = [("math", "tree"), ("cell", "column")];
 
 /// A declared value as plain data, for comparing with a property's initial
 /// value.

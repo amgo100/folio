@@ -1488,12 +1488,16 @@ fn hidden_parts(
 /// Whether a part is named in `kept`, or holds a node that is.
 fn holds_kept(name: &Name, part: &StyledNode, kept: &[EcoString]) -> bool {
     fn named(node: &StyledNode, kept: &[EcoString]) -> bool {
-        let name = match &node.name {
-            NodeName::Element(e) => e.name.as_str(),
-            NodeName::Part(p) => p.as_str(),
+        let found = match &node.name {
+            // By its name, or qualified with its component's namespace
+            // (`exam.answer`), as Select matches it.
+            NodeName::Element(e) => kept
+                .iter()
+                .any(|k| k == e.name.as_str() || *k == e.to_string()),
+            NodeName::Part(p) => kept.iter().any(|k| k == p.as_str()),
             NodeName::Page => return false,
         };
-        kept.iter().any(|k| k == name) || node.children.iter().any(|c| named(c, kept))
+        found || node.children.iter().any(|c| named(c, kept))
     }
     kept.iter().any(|k| k == name.as_str()) || part.children.iter().any(|c| named(c, kept))
 }

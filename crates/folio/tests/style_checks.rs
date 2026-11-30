@@ -187,3 +187,34 @@ fn an_unknown_language_code_warns() {
         compiled.diagnostics
     );
 }
+
+/// A `show-only` name qualified with its component's namespace keeps what
+/// the plain name keeps, in Select and in the parts a template reads alike.
+#[test]
+fn a_qualified_show_only_name_keeps_the_element() {
+    let shown = |style: &str| {
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("styles/main.fsty", style).unwrap();
+        world.set_source("main.fol", PAPER).unwrap();
+        let selected = folio::select(&world, Target::Pdf, None).unwrap().unwrap();
+        format!("{:?}", selected.root)
+    };
+    let show = "exam.answer { display: block; }\n";
+    let plain = shown(&format!("{show}exam.question {{ show-only: answer; }}\n"));
+    let qualified = shown(&format!(
+        "{show}exam.question {{ show-only: \"exam.answer\"; }}\n"
+    ));
+    assert!(plain.contains("9.8"), "{plain}");
+    assert!(qualified.contains("9.8"), "{qualified}");
+    assert!(!qualified.contains("What is"), "{qualified}");
+}
+
+/// Fields evaluation gives built-in elements are fields to attribute tests.
+#[test]
+fn fields_evaluation_adds_are_known() {
+    let found = diagnostics("math[tree] { color: red; }\n", "Text $x$.\n");
+    assert!(
+        !found.iter().any(|(_, m, _)| m.contains("matches nothing")),
+        "{found:?}"
+    );
+}
