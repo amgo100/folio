@@ -411,9 +411,9 @@ pub enum Node {
     /// A body whose attachments are limits, set below and above it in
     /// every style: `limits(arrow.r)^"heat"`, `\overset{a}{x}`.
     Limits(Arc<Limits>),
-    /// A delimiter between the delimiters of a [`Node::Delimited`], which
-    /// grows with them: the bar of `{x mid(|) x > 0}`, `\middle|`. Outside
-    /// a delimited body it is its symbol, as it is.
+    /// A delimiter at the top level of the body of a [`Node::Delimited`],
+    /// which grows with its delimiters: the bar of `{x mid(|) x > 0}`,
+    /// `\middle|`. Elsewhere it is its symbol at its size.
     Middle(Atom),
     /// An alignment point: `&`. Only the top level of a line, a case, or a
     /// cell of a matrix that LaTeX's `aligned` makes inside a line holds
@@ -908,6 +908,35 @@ fn class_name(class: MathClass) -> &'static str {
         MathClass::Vary => "vary",
         MathClass::Special => "special",
     }
+}
+
+/// Whether a character can delimit, as `\left`, `\middle` and `mid` take
+/// it: a bracket, a fence such as `|`, a slash or a vertical arrow.
+pub fn is_delimiter(c: char) -> bool {
+    matches!(
+        c,
+        '(' | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '⟨'
+            | '⟩'
+            | '⌊'
+            | '⌋'
+            | '⌈'
+            | '⌉'
+            | '⟦'
+            | '⟧'
+            | '/'
+            | '\\'
+            | '↑'
+            | '↓'
+            | '↕'
+    ) || matches!(
+        class(c),
+        MathClass::Opening | MathClass::Closing | MathClass::Fence
+    )
 }
 
 /// The Unicode math class of a character (SPEC §8.2), `Normal` for a

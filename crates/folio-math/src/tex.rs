@@ -492,7 +492,8 @@ impl<'s> Parser<'s> {
                 return Err(TexError::new(
                     range.clone(),
                     "a label names the line it ends, and this line holds nothing else",
-                ));
+                )
+                .with_hint("write `\\label{..}` after the content of the line it names"));
             }
             let label = taken.map(|(name, _)| Label {
                 name,
@@ -1378,14 +1379,23 @@ impl<'s> Parser<'s> {
             Cmd::Class(class) => {
                 let body = self.arg(range.clone(), "symbol")?;
                 match body.nodes() {
-                    [Node::Symbol(atom) | Node::Ident(atom) | Node::Number(atom)]
+                    [node @ (Node::Symbol(atom) | Node::Ident(atom) | Node::Number(atom))]
                         if atom.text.chars().count() == 1 =>
                     {
-                        items.push(Node::Symbol(crate::Atom {
+                        let symbol = Node::Symbol(crate::Atom {
                             text: atom.text.clone(),
                             class,
                             span,
-                        }));
+                        });
+                        // A letter stays italic, as TeX keeps it.
+                        items.push(match node {
+                            Node::Ident(_) => Node::Styled(Arc::new(Styled {
+                                variant: MathVariant::Italic,
+                                body: Row::new([symbol]),
+                                span,
+                            })),
+                            _ => symbol,
+                        });
                     }
                     _ => {
                         return Err(TexError::new(
@@ -2441,7 +2451,7 @@ mod tests {
         );
         assert_eq!(
             repr("a \\mathrel{x} b \\mathbin{\\star} c \\mathop{\\mathrm{argmax}}_x"),
-            "[a, rel(x), b, bin(⋆), c, attach([op(argmax, limits)], sub: [x])]"
+            "[a, italic([rel(x)]), b, bin(⋆), c, attach([op(argmax, limits)], sub: [x])]"
         );
         assert_eq!(
             error("\\mathrel{a b}"),

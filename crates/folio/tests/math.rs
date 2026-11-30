@@ -621,9 +621,10 @@ fn middles_and_labels_alone() {
         "[delim('{', [x, mid(|), x, rel(>), num(0)], '}')]"
     );
     assert_eq!(
-        errors("$mid(a b)$ $<x>$ $a \\ <y>$"),
+        errors("$mid(a b)$ ${x mid(=) y}$ $<x>$ $a \\ <y>$"),
         [
             error("`mid` takes one delimiter", "mid(a b)"),
+            error("`mid` takes one delimiter", "mid(=)"),
             error(
                 "a label names the line it ends, and this line holds nothing else",
                 "<x>"

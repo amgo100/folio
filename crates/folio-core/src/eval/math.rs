@@ -752,7 +752,10 @@ impl Vm<'_> {
             MathFunc::Mid => {
                 let [body] = self.math_args::<1>(name, &exprs, span, "a delimiter")?;
                 match body.nodes() {
-                    [math::Node::Symbol(atom)] if atom.text.chars().count() == 1 => {
+                    [math::Node::Symbol(atom)]
+                        if atom.text.chars().count() == 1
+                            && atom.text.chars().all(math::is_delimiter) =>
+                    {
                         math::Node::Middle(Atom {
                             text: atom.text.clone(),
                             class: MathClass::Fence,
