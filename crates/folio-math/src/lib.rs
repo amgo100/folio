@@ -821,9 +821,13 @@ fn class_name(class: MathClass) -> &'static str {
 }
 
 /// The Unicode math class of a character (SPEC §8.2), `Normal` for a
-/// character without one.
+/// character without one. The triangle `△` is a shape, ordinary as TeX's
+/// `\triangle`, not the binary operator Unicode classes it as.
 pub fn class(c: char) -> MathClass {
-    unicode_math_class::class(c).unwrap_or(MathClass::Normal)
+    match c {
+        '△' => MathClass::Normal,
+        c => unicode_math_class::class(c).unwrap_or(MathClass::Normal),
+    }
 }
 
 /// A leaf of the tree: a letter, a number, a symbol or quoted text.

@@ -571,6 +571,12 @@ impl Vm<'_> {
         let mut delim: Option<(ast::Expr<'_>, Span)> = None;
         let mut pm: Option<ast::Expr<'_>> = None;
         let mut digits: Option<ast::Expr<'_>> = None;
+        let mut flags: Vec<(&'static str, ast::Expr<'_>)> = Vec::new();
+        let flag_names: &[&'static str] = match func {
+            MathFunc::Cancel => &["inverted", "cross"],
+            MathFunc::Op => &["limits"],
+            _ => &[],
+        };
         let numeric = matches!(func, MathFunc::Quantity | MathFunc::Num);
         for item in args.arg_items() {
             match item.arg {
@@ -585,6 +591,11 @@ impl Vm<'_> {
                 }
                 ast::Arg::Named(named) if numeric && named.name().get() == "digits" => {
                     digits = Some(named.expr());
+                }
+                ast::Arg::Named(named)
+                    if let Some(&flag) = flag_names.iter().find(|&&n| n == named.name().get()) =>
+                {
+                    flags.push((flag, named.expr()));
                 }
                 ast::Arg::Named(named) => bail!(
                     named.span(),
@@ -649,6 +660,63 @@ impl Vm<'_> {
                 let [num, den] =
                     self.math_args::<2>(name, &exprs, span, "a numerator and a denominator")?;
                 math::Node::Frac(Arc::new(math::Frac { num, den, span }))
+            }
+            MathFunc::Binom => {
+                let [upper, lower] =
+                    self.math_args::<2>(name, &exprs, span, "an upper and a lower row")?;
+                math::Node::Binom(Arc::new(math::Binom { upper, lower, span }))
+            }
+            MathFunc::Cancel => {
+                let [body] = self.math_args::<1>(name, &exprs, span, "a body")?;
+                let (mut inverted, mut cross) = (false, false);
+                for (flag, expr) in flags {
+                    let value = self.math_flag(expr)?;
+                    match flag {
+                        "inverted" => inverted = value,
+                        _ => cross = value,
+                    }
+                }
+                let stroke = match (cross, inverted) {
+                    (true, _) => math::CancelStroke::Cross,
+                    (false, true) => math::CancelStroke::Down,
+                    (false, false) => math::CancelStroke::Up,
+                };
+                math::Node::Cancel(Arc::new(math::Cancel { body, stroke, span }))
+            }
+            MathFunc::Limits => {
+                let [body] = self.math_args::<1>(name, &exprs, span, "a body")?;
+                math::Node::Limits(Arc::new(math::Limits { body, span }))
+            }
+            MathFunc::Lr => {
+                let [body] =
+                    self.math_args::<1>(name, &exprs, span, "a body between delimiters")?;
+                lr(body, span)?
+            }
+            MathFunc::Op => {
+                let &[expr] = exprs.as_slice() else {
+                    return Err(arity(name, span, "the operator's name").into());
+                };
+                let value = self.math_arg_value(expr)?;
+                let Value::Str(text) = value else {
+                    return Err(EvalError::new(
+                        expr.span(),
+                        "expected the operator's name in quotes",
+                    )
+                    .with_hint("as in `op(\"argmax\")`")
+                    .into());
+                };
+                if text.is_empty() || !text.chars().all(char::is_alphabetic) {
+                    bail!(expr.span(), "an operator's name is made of letters");
+                }
+                let mut limits = false;
+                for (_, expr) in flags {
+                    limits = self.math_flag(expr)?;
+                }
+                math::Node::Operator(math::Operator {
+                    name: text,
+                    limits,
+                    span,
+                })
             }
             MathFunc::Sqrt => {
                 let [radicand] = self.math_args::<1>(name, &exprs, span, "a radicand")?;
@@ -787,6 +855,16 @@ impl Vm<'_> {
                 }))
             }
         })
+    }
+
+    /// The value of a named argument that is `#true` or `#false`.
+    fn math_flag(&mut self, expr: ast::Expr<'_>) -> EvalResult<bool> {
+        match self.math_arg_value(expr)? {
+            Value::Bool(value) => Ok(value),
+            _ => Err(EvalError::new(expr.span(), "expected `#true` or `#false`")
+                .with_hint("in an equation, a boolean is code: `cancel(x, cross: #true)`")
+                .into()),
+        }
     }
 
     /// The number an argument of `qty` or `num` gives: a decimal literal as
@@ -1467,6 +1545,49 @@ fn cells(n: usize) -> EcoString {
 }
 
 /// The error of an alignment point where none can stand.
+/// The node of `lr(..)`: its body between the delimiters it starts and
+/// ends with, which grow with it, or the body itself where it is one body
+/// between delimiters already.
+fn lr(body: Row, span: Span) -> EvalResult<math::Node> {
+    let delimiter = |node: &math::Node| match node {
+        math::Node::Symbol(atom)
+            if matches!(
+                atom.class,
+                MathClass::Opening | MathClass::Closing | MathClass::Fence
+            ) =>
+        {
+            let mut chars = atom.text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => Some(c),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let nodes = body.nodes();
+    if let [node @ math::Node::Delimited(_)] = nodes {
+        return Ok(node.clone());
+    }
+    let open = nodes.first().and_then(delimiter);
+    let close = match nodes {
+        [_, .., last] => delimiter(last),
+        _ => None,
+    };
+    if open.is_none() && close.is_none() {
+        return Err(EvalError::new(span, "`lr` takes a body between delimiters")
+            .with_hint("as in `lr([0, 1))` or `lr(\\{ x)`")
+            .into());
+    }
+    let start = usize::from(open.is_some());
+    let end = nodes.len() - usize::from(close.is_some());
+    Ok(math::Node::Delimited(Arc::new(math::Delimited {
+        open,
+        body: Row::new(nodes[start..end].iter().cloned()),
+        close,
+        span,
+    })))
+}
+
 fn misplaced_align_point(span: Span) -> EvalError {
     EvalError::new(
         span,

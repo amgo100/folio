@@ -2606,6 +2606,17 @@ pub(crate) enum MathItem {
 pub(crate) enum MathFunc {
     /// `frac(num, den)`.
     Frac,
+    /// `binom(n, k)`, a binomial coefficient.
+    Binom,
+    /// `cancel(x, inverted: .., cross: ..)`, a body struck through.
+    Cancel,
+    /// `lr([0, 1))`: a body between delimiters that grow with it, whichever
+    /// they are.
+    Lr,
+    /// `limits(x)`: a body whose attachments are limits.
+    Limits,
+    /// `op("argmax", limits: ..)`: a named operator of the document's own.
+    Op,
     /// `sqrt(x)`.
     Sqrt,
     /// `root(index, x)`.
@@ -2644,6 +2655,11 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
     use folio_math::MathVariant as V;
     &[
         ("frac", MathFunc::Frac),
+        ("binom", MathFunc::Binom),
+        ("cancel", MathFunc::Cancel),
+        ("lr", MathFunc::Lr),
+        ("limits", MathFunc::Limits),
+        ("op", MathFunc::Op),
         ("sqrt", MathFunc::Sqrt),
         ("root", MathFunc::Root),
         ("vec", MathFunc::Vector),

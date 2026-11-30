@@ -458,3 +458,41 @@ fn deep_formulas_stop_at_the_nesting_limit() {
         "{errors:?}"
     );
 }
+
+// ---- Binomials, cancel strokes, limits, `lr` and `op` (#456) ----
+
+#[test]
+fn binomials_cancel_strokes_and_limits() {
+    assert_eq!(tree("$binom(n, k)$"), "[binom([n], [k])]");
+    assert_eq!(
+        tree("$cancel(x) cancel(y, inverted: #true) cancel(z, cross: #true)$"),
+        "[cancel([x]), cancel([y], inverted), cancel([z], cross)]"
+    );
+    assert_eq!(
+        tree("$limits(x)^a limits(arrow.r)_\"heat\"$"),
+        "[attach([limits([x])], sup: [a]), attach([limits([rel(→)])], sub: [text(\"heat\")])]"
+    );
+    assert_eq!(tree("$ohm triangle arrow.t.r$"), "[Ω, sym(△), rel(↗)]");
+}
+
+#[test]
+fn lr_and_custom_operators() {
+    assert_eq!(
+        tree("$lr([0, 1)) lr(|x|)$"),
+        "[delim('[', [num(0), punct(,), num(1)], ')'), delim('|', [x], '|')]"
+    );
+    assert_eq!(
+        tree("$op(\"argmax\")_x f op(\"Res\", limits: #true)$"),
+        "[attach([op(argmax)], sub: [x]), f, op(Res, limits)]"
+    );
+    assert_eq!(
+        errors("$op(x)$ $op(\"a b\")$ $cancel(x, cross: 1)$ $lr(a b)$ $binom(n)$"),
+        [
+            error("expected the operator's name in quotes", "x"),
+            error("an operator's name is made of letters", "\"a b\""),
+            error("expected `#true` or `#false`", "1"),
+            error("`lr` takes a body between delimiters", "lr(a b)"),
+            error("`binom` takes an upper and a lower row", "binom(n)"),
+        ]
+    );
+}
