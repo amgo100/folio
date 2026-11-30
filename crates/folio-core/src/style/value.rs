@@ -665,6 +665,9 @@ pub(super) struct Tokens {
     own: HashMap<(ProjectPath, EcoString), TokenDef>,
     /// The values of the definitions used, by their stylesheet and name.
     values: RefCell<HashMap<(ProjectPath, EcoString), Option<Declared>>>,
+    /// The namespaces of the components in use, read when a token is
+    /// first used: which stylesheets are components' sheets.
+    components: std::cell::OnceCell<std::collections::HashSet<Name>>,
     /// The definitions being evaluated, by stylesheet and name, to find
     /// cycles.
     active: RefCell<Vec<(ProjectPath, EcoString)>>,
@@ -690,6 +693,7 @@ impl Tokens {
         let mut this = Self {
             defs: defs.into_iter().collect(),
             own,
+            components: std::cell::OnceCell::new(),
             values: RefCell::default(),
             active: RefCell::default(),
             cyclic: Vec::new(),
@@ -801,7 +805,7 @@ impl Tokens {
     /// [`Self::get`], with an unknown token named as `prefix` writes it:
     /// `$` in a stylesheet, `tok.` in content (SPEC §5.4).
     fn get_as(&self, cx: &Values<'_>, name: &str, span: Span, prefix: &str) -> VResult<Declared> {
-        let scope = is_component_sheet(cx, &cx.file).then_some(&cx.file);
+        let scope = self.is_component_sheet(cx, &cx.file).then_some(&cx.file);
         let Some(def) = self.resolve(scope, name) else {
             // A rule that does not apply leaves the value out quietly: the
             // token may be defined where the rule applies.
@@ -855,6 +859,30 @@ impl Tokens {
         value.ok_or(Fail::Reported)
     }
 
+    /// Whether a stylesheet is the default sheet, or holds the templates,
+    /// of a component in use: the cascade gives each the path
+    /// `folio-component-<namespace>.fsty`, which no other stylesheet the
+    /// build reads has unless a project names one so for a namespace in
+    /// use.
+    fn is_component_sheet(&self, cx: &Values<'_>, file: &ProjectPath) -> bool {
+        let Some(namespace) = file
+            .as_str()
+            .strip_prefix("folio-component-")
+            .and_then(|rest| rest.strip_suffix(".fsty"))
+            .and_then(Name::new)
+        else {
+            return false;
+        };
+        self.components
+            .get_or_init(|| {
+                crate::db::component_host(cx.db, cx.project)
+                    .as_ref()
+                    .map(|host| host.components().map(|c| c.manifest.namespace()).collect())
+                    .unwrap_or_default()
+            })
+            .contains(&namespace)
+    }
+
     /// The definition that `$name` means in a stylesheet: in the default
     /// sheet `component` of a component, the project's definition if it
     /// has one (a project re-themes a component), else the component's
@@ -863,32 +891,12 @@ impl Tokens {
     fn resolve(&self, component: Option<&ProjectPath>, name: &str) -> Option<&TokenDef> {
         let def = self.defs.get(name)?;
         match component {
-            Some(file) if def.origin <= Origin::ComponentDefault => {
+            Some(file) if def.origin == Origin::ComponentDefault => {
                 self.own.get(&(file.clone(), EcoString::from(name)))
             }
             _ => Some(def),
         }
     }
-}
-
-/// Whether a stylesheet is the default sheet, or holds the templates, of
-/// a component in use: the cascade gives each the path
-/// `folio-component-<namespace>.fsty`, which no other stylesheet the
-/// build reads has unless a project names one so for a namespace in use.
-fn is_component_sheet(cx: &Values<'_>, file: &ProjectPath) -> bool {
-    let Some(namespace) = file
-        .as_str()
-        .strip_prefix("folio-component-")
-        .and_then(|rest| rest.strip_suffix(".fsty"))
-    else {
-        return false;
-    };
-    crate::db::component_host(cx.db, cx.project)
-        .as_ref()
-        .is_some_and(|host| {
-            host.components()
-                .any(|c| c.manifest.namespace().as_str() == namespace)
-        })
 }
 
 /// The name among `names` closest to `name`, if one is close.
