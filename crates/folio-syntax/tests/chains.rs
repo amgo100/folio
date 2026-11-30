@@ -545,3 +545,45 @@ fn unary_chains_in_their_own_operands_stay_bounded() {
         );
     });
 }
+
+#[test]
+fn a_unary_chain_starting_at_the_limit_gives_one_error() {
+    small_stack(|| {
+        // Brackets around the chain put its first prefix at, just before
+        // and just past the depth limit.
+        for depth in 250..260 {
+            for prefix in ["-", "not "] {
+                let text = format!(
+                    "#{}{}x{}\n#b\n",
+                    "(".repeat(depth),
+                    prefix.repeat(300),
+                    ")".repeat(depth)
+                );
+                let errors = check(text);
+                assert!(
+                    errors.len() <= 1 && errors.iter().all(|e| e == DEEP),
+                    "{prefix:?} in {depth} brackets: {} errors",
+                    errors.len()
+                );
+            }
+        }
+    });
+}
+
+#[test]
+fn the_operand_of_a_cut_chain_takes_what_its_loosest_prefix_takes() {
+    small_stack(|| {
+        // `not -x == y` reads as `not (-x == y)`: the comparison is part
+        // of the error, and nothing is left to the brackets around it.
+        let text = format!("#({}not -x == y)\n", "-".repeat(300));
+        let source = Source::detached(text);
+        assert_eq!(errors(&source), [DEEP]);
+        let mut stack = vec![source.root()];
+        while let Some(node) = stack.pop() {
+            if node.kind() == folio_syntax::SyntaxKind::Error {
+                assert!(node.leaf_text().ends_with("not -x == y"));
+            }
+            stack.extend(node.children());
+        }
+    });
+}
