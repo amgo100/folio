@@ -586,12 +586,23 @@ impl<'a> Child<'a> {
     }
 }
 
+/// The elements of content as selectors see them: a number a script
+/// shows (`script-number`) is seen as the text it shows, so it is no
+/// element's sibling or child, and a query does not list it (D-648-1).
 fn elements(content: &Content) -> impl Iterator<Item = &Element> {
     content.nodes().iter().filter_map(|node| match node {
-        eval::Node::Element(element) => Some(element),
+        eval::Node::Element(element)
+            if !(element.name.namespace.is_none()
+                && element.name.name.as_str() == SCRIPT_NUMBER) =>
+        {
+            Some(element)
+        }
         _ => None,
     })
 }
+
+/// The name of the element a number a script shows becomes (SPEC §4.4).
+const SCRIPT_NUMBER: &str = "script-number";
 
 /// A walk of a build's tree that collects the elements a query matches.
 struct Walk<'a> {
@@ -666,6 +677,7 @@ impl Walk<'_> {
 
     /// The view of child `i` of `siblings`: its position and previous
     /// siblings among the body's elements (SPEC §5.1), and its children.
+    /// Script numbers are not among them ([`elements`], D-648-1).
     fn view(&self, siblings: &[Child<'_>], i: usize) -> NodeView {
         self.view_with(siblings, i, true)
     }
