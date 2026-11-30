@@ -375,7 +375,7 @@ fn messages(world: &World) -> Vec<String> {
         .unwrap()
         .diagnostics
         .iter()
-        .map(|d| d.message.to_string())
+        .map(|d| format!("{} ({})", d.message, d.hints.join("; ")))
         .collect()
 }
 
@@ -459,6 +459,10 @@ fn page_selectors_and_values_that_cannot_apply_are_reported() {
         (
             "page footer { border: 1pt solid #000000; }\n",
             "header or footer",
+        ),
+        (
+            "page { footer: \"Exam\"; }\n",
+            "styled as `page footer { content: ..; }`",
         ),
     ] {
         let world = world(style, "Text.\n\n#figure[F.]\n");

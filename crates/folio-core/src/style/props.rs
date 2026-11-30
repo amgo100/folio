@@ -366,6 +366,10 @@ pub(super) fn confusable(name: &str) -> Option<EcoString> {
         "colour" => "the property is spelt `color`".into(),
         "margin" => "set `margin-top`, `margin-bottom`, `margin-inner` and `margin-outer`".into(),
         "line-height" => "the distance between lines is `leading`".into(),
+        "header" | "footer" => eco_format!(
+            "a page's {name} is styled as `page {name} {{ content: ..; }}`, which says what \
+             it prints"
+        ),
         "text-align" => "use `align`".into(),
         "text-indent" => "use `indent`".into(),
         _ if name.starts_with("font") => eco_format!(
