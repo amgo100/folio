@@ -1332,3 +1332,21 @@ fn page_breaks_in_nested_cells() {
     assert_eq!(page_of(&pages_e, "First."), Some(0));
     assert_eq!(page_of(&pages_e, "Second."), Some(1));
 }
+
+/// A block that `display: none` hides by the rules that do not test
+/// columns takes no column and stays hidden, though a rule that sees the
+/// column of the block before it would show it again: it has no column to
+/// be shown in (SPEC §7.4, #753).
+#[test]
+fn a_block_hidden_without_columns_stays_hidden() {
+    let world = world(
+        "cell + cell { display: none; }\n\
+         cell:nth-col(1) + cell { display: block; }\n",
+        "#grid(column-tracks: 2)[\n  #cell[Alpha] #cell[Beta] #cell[Gamma]\n]\n",
+    );
+    let pages = pages(&world);
+    let page = &pages.pages[0];
+    assert!(find(page, "Alpha").is_some());
+    assert!(find(page, "Beta").is_none(), "{:?}", page_runs(page));
+    assert!(find(page, "Gamma").is_none(), "{:?}", page_runs(page));
+}
