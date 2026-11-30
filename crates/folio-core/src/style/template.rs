@@ -1101,13 +1101,15 @@ pub(super) trait Restyle {
     ) -> (ComputedStyle, Self::Cx);
 
     /// The style of a cell of a template's grid, in column `column`
-    /// (counted from 1, for `:nth-col(n)`), under `parent` in context `cx`;
-    /// and the context of its own children.
+    /// (counted from 1, for `:nth-col(n)`; 0 for none), after the cells
+    /// in the columns `prev` (in order, the nearest last, for `+`), under
+    /// `parent` in context `cx`; and the context of its own children.
     fn restyle_cell(
         &mut self,
         cx: Self::Cx,
         parent: &ComputedStyle,
         column: u32,
+        prev: &[u32],
     ) -> (ComputedStyle, Self::Cx);
 
     /// The style of a node no rule matches, such as a cell of a row, under
@@ -1442,10 +1444,13 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Layout::Grid => {
                 let count = super::tree::column_count(&style, self.restyle.props())
                     .clamp(1, crate::text::MAX_TRACKS);
+                // The cells are probed as the cells before them make them,
+                // with no columns, as a grid of the document is.
+                let none = vec![0; shown.len()];
                 let mut placed = 0;
                 (0..shown.len())
-                    .map(|_| {
-                        let (probe, _) = self.restyle.restyle_cell(cx, &style, 0);
+                    .map(|i| {
+                        let (probe, _) = self.restyle.restyle_cell(cx, &style, 0, &none[..i]);
                         if displays_none(&probe, self.restyle.props()) {
                             return 0;
                         }
@@ -1463,7 +1468,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
             .filter_map(|(i, cell)| match layout {
                 Layout::Row => Some(self.row_cell(cell, cx, &style)),
                 Layout::Grid => {
-                    let (cell_style, cell_cx) = self.restyle.restyle_cell(cx, &style, columns[i]);
+                    let (cell_style, cell_cx) =
+                        self.restyle
+                            .restyle_cell(cx, &style, columns[i], &columns[..i]);
                     if displays_none(&cell_style, self.restyle.props()) {
                         return None;
                     }
