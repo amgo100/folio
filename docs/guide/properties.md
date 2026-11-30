@@ -39,8 +39,8 @@ Applies to every element, inline or block. `font-size` applies to pages too: a p
 | `font-style` | `normal`, `italic`, `oblique` | `normal` | yes | yes |
 | `tracking` | A length added between letters | `0pt` | yes | yes |
 | `baseline-shift` | A length: positive raises text, negative lowers it, and the line grows to fit | `0pt` | yes | yes |
-| `features` | `none`, or a list of OpenType feature tags such as `"smcp"` | `none` | yes | yes |
-| `lang` | `auto`, or a language tag such as `"pl"`, for hyphenation and quotation marks | `auto` (the project's `lang`) | yes | yes |
+| `features` | `none`, or a list of OpenType feature settings: a tag of up to four characters such as `"smcp"`, a tag turned off (`"-liga"`) or with a value (`"ss01=2"`) | `none` | yes | yes |
+| `lang` | `auto`, or a BCP 47 language tag such as `"pl"` or `"en-GB"`, for hyphenation and quotation marks; a two-letter language that is not an ISO 639 code is a warning | `auto` (the project's `lang`) | yes | yes |
 | `citation-style` | The name of a bundled citation style: `"ieee"`, `"apa"`, `"chicago-author-date"` … Read on `doc` | `"ieee"` | yes | yes |
 | `color` | A colour | black | yes | yes |
 
@@ -68,7 +68,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | --- | --- | --- | --- | --- |
 | `space-before` | A length | `0pt` | no | yes |
 | `space-after` | A length | `0pt` | no | yes |
-| `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm` | `0pt` | no | yes |
+| `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm`; none negative | `0pt` | no | yes |
 | `border` | `none`, or at most one width, one style and one colour, in any order: `0.5pt solid $accent`, `1pt dashed`. The styles are `solid`, `dashed`, `dotted`, `none` and `hidden`; a width must not be negative | `none` | no | yes |
 | `border-top` | As `border`; `auto` takes `border`'s value | `auto` | no | yes |
 | `border-right` | As `border-top` | `auto` | no | yes |
@@ -80,14 +80,14 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` falls where `auto` would, with a warning |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `trailer` | A render template set after the block | `none` | no | warns |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
-| `min-height` | A length: the least height of the content box | `0pt` | no | yes |
-| `rule-lines` | `none`, or a number of ruled lines after the content | `none` | no | yes |
-| `rule-spacing` | A length: the distance between ruled lines | `8mm` | no | yes |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0 | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
+| `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
+| `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
+| `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
 | `rule-stroke` | `auto` (0.5pt solid black), `none`, or a border such as `0.4pt dashed` | `auto` | no | yes |
 | `rule-breakable` | `true`, `false`: a page break may fall between ruled lines | `false` | no | yes |
 | `answer-height` | `auto` (the height of the answer it replaces), or a length | `auto` | no | yes |
-| `answer-scale` | A number that multiplies the answer space's height | `1` | no | yes |
+| `answer-scale` | A number above 0 and at most 100 that multiplies the answer space's height | `1` | no | yes |
 | `answer-breakable` | `true`, `false`: a page break may divide an answer space | `false` | no | yes |
 
 `rule-*` and `answer-*` belong to answer space in exams: see the [exam guide](exam.md).

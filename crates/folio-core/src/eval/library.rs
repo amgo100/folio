@@ -743,37 +743,66 @@ fn parse_hex(hex: &str) -> StrResult<Color> {
 /// which is not part of the data (SPEC §4.4), the span of the path, and
 /// where errors in the file point.
 fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile)> {
-    let (bytes, span, id, _) = load_named(vm, args)?;
-    let bytes = match bytes.strip_prefix(BOM) {
+    let (bytes, span, file, _) = load_named(vm, args)?;
+    let (bytes, file) = match bytes.strip_prefix(BOM) {
         Some(rest) => {
             // The text after the mark is a copy, which counts too.
             vm.alloc(rest.len() as u64, span)?;
-            Bytes::from(rest)
+            (Bytes::from(rest), file.past_mark())
         }
-        None => bytes,
+        None => (bytes, file),
     };
-    Ok((bytes, span, DataFile { id }))
+    Ok((bytes, span, file))
 }
 
 /// The UTF-8 byte order mark, which some editors and Excel's "CSV UTF-8"
 /// put before a file's text.
 const BOM: &[u8] = b"\xEF\xBB\xBF";
 
-/// The file a data reader's errors point into: its id, if it has one. The
-/// byte ranges of its errors count in the text the reader read, after any
-/// byte order mark, as those of sources do; the mark is the file's
-/// `Files::text_start` (#623).
+/// The file a data reader's errors point into: its id, if it has one, and
+/// where the text the reader read starts in the file's text.
+///
+/// A data file's text starts after its byte order mark, which is the
+/// file's `Files::text_start` (#623), so the ranges of a reader's errors
+/// count from there. A source's text may keep a mark: a second one after
+/// the mark the loader left out, or its only one when the world was given
+/// the text. A reader leaves that mark out too, so its ranges start past
+/// it, and the column of its message counts it (#673).
 #[derive(Debug, Copy, Clone)]
 struct DataFile {
     id: Option<FileId>,
+    /// Whether the file is a source, whose text keeps a second mark.
+    source: bool,
+    /// The bytes of the file's text before the text the reader read.
+    skip: usize,
 }
 
-/// Reads the file the first argument names, as [`load`] does, and gives
-/// its path in the project too.
-fn load_named(
-    vm: &mut Vm<'_>,
-    args: &mut Args,
-) -> EvalResult<(Bytes, Span, Option<FileId>, EcoString)> {
+impl DataFile {
+    /// The file once a reader has left out the byte order mark that starts
+    /// the bytes it was given: a mark that the file's text keeps, as a
+    /// source's does, moves its ranges past it.
+    fn past_mark(self) -> Self {
+        Self {
+            skip: self.skip + if self.source { BOM.len() } else { 0 },
+            ..self
+        }
+    }
+
+    /// Whether the reader left out a mark that the file's text keeps.
+    fn kept_mark(self) -> bool {
+        self.source && self.skip > 0
+    }
+
+    /// Where a range of the text the reader read lies in the file's text.
+    fn place(self, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+        range.start + self.skip..range.end + self.skip
+    }
+}
+
+/// Reads the file the first argument names, as [`load`] does, but with any
+/// byte order mark the file's text has, and gives its path in the project
+/// too.
+fn load_named(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile, EcoString)> {
     let arg = args
         .eat()
         .ok_or_else(|| EvalError::new(args.span, "missing argument: path"))?;
@@ -787,11 +816,21 @@ fn load_named(
         );
     };
     report_read(vm.db, path.clone(), FileKind::Data);
-    let (bytes, id) = if let Some(file) = data_file(vm.db, vm.project, path.clone()) {
-        (file.bytes(vm.db).clone(), file.id(vm.db))
+    let (bytes, file) = if let Some(data) = data_file(vm.db, vm.project, path.clone()) {
+        let file = DataFile {
+            id: data.id(vm.db),
+            source: false,
+            skip: 0,
+        };
+        (data.bytes(vm.db).clone(), file)
     } else if let Some(file) = source_file(vm.db, vm.project, path.clone()) {
         let source = file.source(vm.db);
-        (Bytes::from(source.text().as_bytes()), Some(source.id()))
+        let file = DataFile {
+            id: Some(source.id()),
+            source: true,
+            skip: 0,
+        };
+        (Bytes::from(source.text().as_bytes()), file)
     } else if vm.project.unreadable(vm.db).contains_key(&path) {
         // A source the host found but could not take: say why.
         let (message, hint) = missing_source(vm.db, vm.project, &path);
@@ -804,7 +843,7 @@ fn load_named(
         bail!(span, "file `{}` not found", path.as_str());
     };
     vm.alloc(bytes.len() as u64, span)?;
-    Ok((bytes, span, id, path.as_str().into()))
+    Ok((bytes, span, file, path.as_str().into()))
 }
 
 fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, DataFile)> {
@@ -821,6 +860,7 @@ fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, D
             Err(DataError {
                 message,
                 range: None,
+                place: None,
             }
             .at(span, id))
         }
@@ -834,6 +874,8 @@ struct DataError {
     message: EcoString,
     /// The bytes it is about, if it knows.
     range: Option<std::ops::Range<usize>>,
+    /// The line and column the message ends with, if it does.
+    place: Option<(usize, usize)>,
 }
 
 impl DataError {
@@ -844,6 +886,7 @@ impl DataError {
         Self {
             message: eco_format!("{} (line {line}, column {column})", message.into()),
             range: Some(range),
+            place: Some((line, column)),
         }
     }
 
@@ -851,8 +894,18 @@ impl DataError {
     /// place in the file too when it has an id. The range counts in the
     /// text the reader read, after any byte order mark.
     fn at(self, span: Span, file: DataFile) -> Stop {
-        let mut error = EvalError::new(span, self.message);
+        let mut message = self.message;
+        // A mark the file's text keeps is a character of its first line,
+        // as an editor shows it, so the message counts it too.
+        if file.kept_mark()
+            && let Some((1, column)) = self.place
+            && let Some(rest) = message.strip_suffix(&format!(" (line 1, column {column})"))
+        {
+            message = eco_format!("{rest} (line 1, column {})", column + 1);
+        }
+        let mut error = EvalError::new(span, message);
         if let (Some(id), Some(range)) = (file.id, self.range) {
+            let range = file.place(range);
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         error.into()
@@ -864,10 +917,12 @@ impl DataError {
 /// `type`, `title`, `authors` (given name first) and `year`, with `none`
 /// for what the entry does not give.
 fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    let (bytes, span, id, path) = load_named(vm, args)?;
+    // `bib` reads `.bib` and `.json` files, which are never sources, so a
+    // mark the parser leaves out is the file's `text_start`.
+    let (bytes, span, file, path) = load_named(vm, args)?;
     let library = crate::resolve::cite::Library::parse(&path, &bytes).map_err(|err| {
         let mut error = EvalError::new(span, eco_format!("cannot read `{path}`: {}", err.message));
-        if let (Some(id), Some(range)) = (id, err.range) {
+        if let (Some(id), Some(range)) = (file.id, err.range) {
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         Stop::from(error)
@@ -911,6 +966,7 @@ fn json(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
                 return DataError {
                     message: eco_format!("the file is not valid JSON: {err}"),
                     range: None,
+                    place: None,
                 }
                 .at(span, id);
             }
@@ -1026,6 +1082,7 @@ fn toml(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             None => DataError {
                 message,
                 range: None,
+                place: None,
             },
         }
         .at(span, id)
@@ -1369,6 +1426,7 @@ fn parse_yaml(text: &str) -> Result<(Value, u64), DataError> {
                 None => DataError {
                     message,
                     range: None,
+                    place: None,
                 },
             })
         }
@@ -2625,6 +2683,8 @@ pub(crate) enum MathFunc {
     Lr,
     /// `limits(x)`: a body whose attachments are limits.
     Limits,
+    /// `mid(|)`: a delimiter that grows with those of the body it stands in.
+    Mid,
     /// `op("argmax", limits: ..)`: a named operator of the document's own.
     Op,
     /// `nuclide("U", 235, 92)`: a nuclide or a particle in isotope
@@ -2672,6 +2732,7 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
         ("cancel", MathFunc::Cancel),
         ("lr", MathFunc::Lr),
         ("limits", MathFunc::Limits),
+        ("mid", MathFunc::Mid),
         ("op", MathFunc::Op),
         ("nuclide", MathFunc::Nuclide),
         ("sqrt", MathFunc::Sqrt),
