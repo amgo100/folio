@@ -1429,8 +1429,7 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
             let last = quoted_words[quoted_words.len() - 1];
             let end = last
                 .char_indices()
-                .filter(|(_, c)| c.is_alphanumeric())
-                .last()
+                .rfind(|(_, c)| c.is_alphanumeric())
                 .map_or(last.len(), |(i, c)| i + c.len_utf8());
             let quote = p.offsets[a] + first..p.offsets[a + quoted_words.len() - 1] + end;
             found.text(p.of, quote, &quoted(words), words.len() > QUOTED);
