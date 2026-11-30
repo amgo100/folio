@@ -28,9 +28,10 @@
 //! the `Formula` (#407), or, outside a list item, for a `P` before the
 //! display. Its equation numbers are drawn in boxes without a source after
 //! the formula: the tagger reads them after the `Formula`, in a `P` of
-//! their own or the paragraph around it (#658). A heading is `H1` to `H6` by the sections around
-//! it, so levels never skip, as PDF/UA-1 asks (§7.4.2), whatever levels
-//! the source wrote.
+//! their own or the paragraph around it (#658).
+//!
+//! A heading is `H1` to `H6` by the sections around it, so levels never
+//! skip, as PDF/UA-1 asks (§7.4.2), whatever levels the source wrote.
 
 use std::collections::HashMap;
 use std::num::NonZeroU16;
@@ -260,9 +261,10 @@ impl<'a> Tagger<'a> {
             && let Kind::Input(tag) = self.nodes[node].kind
             && tag.role == Role::Formula
         {
+            // What the formula draws, its content or the links in it, comes
+            // between them.
             let out = &mut self.nodes[node];
-            let drawn = out.kids.iter().any(|kid| matches!(kid, Kid::Content(_)));
-            if out.led || drawn {
+            if out.led || !out.kids.is_empty() {
                 return self.number(node);
             }
             out.led = true;
@@ -389,15 +391,24 @@ impl<'a> Tagger<'a> {
     }
 
     /// The node the equation numbers of the display `formula` are content
-    /// of, read after the formula: the node around it where it holds text,
+    /// of, read after the formula: the paragraph or table cell around it,
     /// else a `P` right after the formula, so that they are not part of
-    /// the `Formula`, whose alternate description does not read them (SPEC
-    /// §11.1, #658).
+    /// the `Formula`, whose alternate description does not read them, nor
+    /// of another element's that would hide them, such as a `Figure`'s
+    /// (SPEC §11.1, #658).
     fn number(&mut self, formula: usize) -> usize {
         let Some(parent) = self.nodes[formula].parent else {
             return formula;
         };
-        if holds_text(self.nodes[parent].kind) {
+        let paragraph = match self.nodes[parent].kind {
+            Kind::Text => true,
+            Kind::Input(tag) => matches!(
+                tag.role,
+                Role::Paragraph | Role::TableHeader(_) | Role::TableCell(_)
+            ),
+            _ => false,
+        };
+        if paragraph {
             return parent;
         }
         if let Some(number) = self.nodes[formula].number {

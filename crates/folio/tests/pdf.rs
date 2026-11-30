@@ -1808,7 +1808,9 @@ fn an_equation_number_is_read_after_its_formula() {
     world
         .set_source(
             "main.fol",
-            "#doc(title: [Forces])\n\n= Newton\n\nThe second law:\n\n$ F = m a $\n\n+ $ p = m v $\n",
+            "#doc(title: [Forces])\n\n= Newton\n\nThe second law:\n\n$ F = m a $\n\n\
+             + $ p = m v $\n\n$ v &= u + a t <eq:v> \\\n  s &= u t <eq:s> $\n\n\
+             #grid(column-tracks: (1fr, 1fr))[\n  | Law | $ W = F s $ |\n]\n",
         )
         .unwrap();
     let (pdf, diagnostics) = build(&world);
@@ -1819,10 +1821,18 @@ fn an_equation_number_is_read_after_its_formula() {
         tree.contains("    P\n    Formula alt=\"F = m a\"\n    P\n    L\n"),
         "{tree}"
     );
+    // In a list item, after the item's `Lbl` and the formula; for a
+    // display numbered by line, every number after the formula, in one
+    // `P`; in a table's cell, in the cell after the formula.
     assert!(
         tree.contains(
-            "      LI\n        Lbl\n        LBody\n          Formula alt=\"p = m v\"\n          P\n"
+            "      LI\n        Lbl\n        LBody\n          Formula alt=\"p = m v\"\n          P\n\
+             \x20   Formula alt=\"v = u + a t; s = u t\"\n    P\n    Table\n"
         ),
+        "{tree}"
+    );
+    assert!(
+        tree.ends_with("        TD\n          Formula alt=\"W = F s\"\n"),
         "{tree}"
     );
 }
