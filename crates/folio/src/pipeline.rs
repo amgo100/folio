@@ -24,7 +24,7 @@
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{FontId, Location, QualifiedName, SourceRef, Target};
+use folio_component::{ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
 use folio_core::db::{Build, Bytes, Db, build_output, source_file};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
@@ -184,8 +184,9 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .map(|l| l.grids.iter().cloned().collect())
         .unwrap_or_default();
     let structure = structure(&text.root, text, &grids);
+    // A field that is not shown reads as a shown one would (#414).
     let plain = |field: &str| match root.field(field) {
-        Some(Value::Content(content)) => Some(content.plain_text()),
+        Some(Value::Content(content)) => Some(field_reading(db, build, content)),
         Some(Value::Str(text)) => Some(text.clone()),
         _ => None,
     };
@@ -236,6 +237,70 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     })
 }
 
+/// The text of a field of the document's root that the text stage has
+/// not set, as a shown block of it would read ([`Content::reading`]): its
+/// formulas by their readings, its images by their `alt` text, its
+/// references, citations and totals by the text Resolve gave them, and its
+/// numbers and quotation marks as the document's language writes them,
+/// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
+fn field_reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
+    let default = folio_text::Lang::new(build.project(db).manifest(db).project.lang.v.as_str())
+        .unwrap_or_else(folio_text::Lang::english);
+    let (lang, number) = match step_styled(db, build) {
+        Some(styled) => {
+            let props = &styled.properties;
+            let style = &styled.root.style;
+            let lang = match style.value(props, props.builtin("lang")) {
+                Some(folio_component::Value::Str(tag)) => {
+                    folio_text::Lang::new(tag).unwrap_or(default)
+                }
+                _ => default,
+            };
+            let marker = style.value(props, props.builtin("decimal-marker"));
+            let number = folio_core::locale::number_format(&lang, marker);
+            (lang, number)
+        }
+        None => {
+            let number = folio_core::locale::number_format(&default, None);
+            (default, number)
+        }
+    };
+    let resolution = resolution(db, build);
+    // As the text stage shows them: what Resolve gave them, or `??`.
+    let shown = |element: &Element| {
+        let builtin =
+            |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+        let unresolved = || EcoString::from(folio_core::resolve::UNRESOLVED);
+        if builtin("cite") {
+            return Some(
+                resolution
+                    .and_then(|r| r.citation(element.location))
+                    .map_or_else(unresolved, |c| c.text.clone()),
+            );
+        }
+        if builtin("ref") {
+            return Some(
+                resolution
+                    .and_then(|r| r.reference(element.location))
+                    .map_or_else(unresolved, |r| r.text.clone()),
+            );
+        }
+        match resolution
+            .and_then(|r| r.query(element.location))
+            .map(|q| &q.result)
+        {
+            Some(folio_core::resolve::QueryResult::Total(text)) => Some(text.clone()),
+            _ => builtin("total").then(unresolved),
+        }
+    };
+    let reader = folio_core::eval::Reader {
+        number,
+        quotes: lang.quotes(),
+        shown: &shown,
+    };
+    content.reading(&reader)
+}
+
 /// Notes where the text of a block's paragraphs came from: each source
 /// node with the innermost element instance it is in.
 fn block_provenance(block: &TextBlock, text: &Text, out: &mut Vec<Provenance>) {
@@ -276,6 +341,10 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
                     source: source_ref(*span),
                     location,
                 }),
+                // What the reading leaves out (#414): an element that is
+                // not inline, such as a note, which shows only its anchor,
+                // or a display.
+                Node::Element(element) if element.kind != ElementKind::Inline => {}
                 Node::Element(element) => {
                     out.push(Provenance {
                         source: source_ref(element.span),
@@ -287,7 +356,7 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
                         }
                     }
                 }
-                Node::Slot(slot) => walk(&slot.body, location, out),
+                // The reading leaves slots out, as the text stage does.
                 _ => {}
             }
         }

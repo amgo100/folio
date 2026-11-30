@@ -238,6 +238,39 @@ impl Content {
         }
     }
 
+    /// The text of the content as a reader takes it in, for the metadata of
+    /// a document when the text stage has not set it (SPEC §11.1): as
+    /// [`Content::plain_text`] gives it, but with quotation marks in the
+    /// language's form, an element that shows text Resolve gave it (a
+    /// reference, a citation, a total) as that text, a formula as its math
+    /// tree's reading ([`folio_math::Formula::reading`]), an image as its
+    /// `alt` text, code as its text and a number a script shows as the text
+    /// stage writes it, each as [`Reader`] says; an element that is not
+    /// inline, such as a note, which shows only its anchor, or a float, is
+    /// left out, and an inline element shows its body. It is what the text
+    /// of a shown block reads as, so that one field reads the same whether
+    /// it is shown or not, as far as content without its styles can: it
+    /// reads in one language and number format, and without what render
+    /// templates add.
+    pub fn reading(&self, reader: &Reader<'_>) -> EcoString {
+        let mut out = Reading::new(reader.quotes);
+        self.write_reading(reader, &mut out);
+        out.finish()
+    }
+
+    fn write_reading(&self, reader: &Reader<'_>, out: &mut Reading) {
+        for node in &self.nodes {
+            match node {
+                Node::Text { text, .. } => out.push(text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
+                Node::Quote { double, .. } => out.quote(*double),
+                Node::Element(element) => element_reading(element, reader, out),
+                // The text stage sets no slot in a line.
+                Node::Slot(_) | Node::Rule(_) => {}
+            }
+        }
+    }
+
     /// A compact description of the tree, for snapshot tests and debugging:
     /// `[heading(level: 2, body: [Forces]) <sec>, parbreak, "A ball"]`.
     pub fn repr(&self) -> EcoString {
@@ -506,6 +539,147 @@ pub(crate) const SCRIPT_NUMBER: &str = "script-number";
 /// Whether an element is a number a script shows ([`SCRIPT_NUMBER`]).
 pub(crate) fn is_script_number(element: &Element) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == SCRIPT_NUMBER
+}
+
+/// How [`Content::reading`] reads what the text stage would set.
+pub struct Reader<'a> {
+    /// How numbers read: in formulas and those a script shows.
+    pub number: folio_math::NumberFormat,
+    /// The language's quotation marks.
+    pub quotes: folio_text::Quotes,
+    /// The text of an element that shows text of its own, such as a
+    /// reference's, which Resolve gave it.
+    pub shown: &'a dyn Fn(&Element) -> Option<EcoString>,
+}
+
+impl Debug for Reader<'_> {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Reader")
+            .field("number", &self.number)
+            .field("quotes", &self.quotes)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The text a reading has written, with what the text stage would see at
+/// its end, so that a quotation mark opens or closes as it would there: a
+/// mark waits for the character after it, and a formula, an image and a
+/// note's anchor are each the object character.
+struct Reading {
+    text: EcoString,
+    quotes: folio_text::Quotes,
+    /// The character the text stage would see last.
+    last: Option<char>,
+    /// A quotation mark not yet written: whether it is double, and the
+    /// character before it.
+    pending: Option<(bool, Option<char>)>,
+}
+
+impl Reading {
+    fn new(quotes: folio_text::Quotes) -> Self {
+        Self {
+            text: EcoString::new(),
+            quotes,
+            last: None,
+            pending: None,
+        }
+    }
+
+    /// Writes the pending mark, with `after` the character after it.
+    fn resolve(&mut self, after: Option<char>) {
+        if let Some((double, before)) = self.pending.take() {
+            let mark = self.quotes.mark(double, before, after);
+            self.text.push(mark);
+            self.last = Some(mark);
+        }
+    }
+
+    fn quote(&mut self, double: bool) {
+        self.resolve(None);
+        self.pending = Some((double, self.last));
+    }
+
+    fn push(&mut self, text: &str) {
+        let Some(first) = text.chars().next() else {
+            return;
+        };
+        self.resolve(Some(first));
+        self.text.push_str(text);
+        self.last = text.chars().last();
+    }
+
+    /// Writes what an object reads as.
+    fn object(&mut self, text: &str) {
+        self.anchor();
+        self.text.push_str(text);
+    }
+
+    /// Notes an object character, which reads as nothing.
+    fn anchor(&mut self) {
+        self.resolve(Some('\u{FFFC}'));
+        self.last = Some('\u{FFFC}');
+    }
+
+    fn finish(mut self) -> EcoString {
+        self.resolve(None);
+        self.text
+    }
+}
+
+/// Writes the reading of an element ([`Content::reading`]), as the text
+/// stage sets it in a line: an element that is not inline, such as a note,
+/// a float or a block, has no text there, and a display is a block of its
+/// own; an inline element shows its body.
+fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
+    let builtin =
+        |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+    if element.kind == ElementKind::Note {
+        // Its anchor stands in the line.
+        out.anchor();
+        return;
+    }
+    // Evaluation makes a display, and a block of code, a block.
+    if element.kind != ElementKind::Inline {
+        return;
+    }
+    if let Some(text) = (reader.shown)(element) {
+        out.push(&text);
+        return;
+    }
+    // A number a script shows, which also has a body, for plain text.
+    if let Some(value) = script_number(element) {
+        out.push(&crate::locale::number_text(&value, &reader.number));
+        return;
+    }
+    if builtin("link")
+        && let Some(Value::Str(dest)) = element.field("dest")
+    {
+        out.push(dest);
+        return;
+    }
+    // Code without the line breaks at its end, as the text stage sets it.
+    if builtin("raw")
+        && let Some(Value::Str(text)) = element.field("text")
+    {
+        out.push(text.trim_end_matches('\n'));
+        return;
+    }
+    if let Some(Value::Content(body)) = element.field("body") {
+        body.write_reading(reader, out);
+        return;
+    }
+    // An element that Select replaced by a placeholder shows its body, as
+    // above; one without a body shows its formula or `alt` text.
+    if builtin("math")
+        && let Some(Value::Math(formula)) = element.field("tree")
+    {
+        out.object(formula.reading(&reader.number).trim());
+    } else if builtin("image") {
+        match element.field("alt") {
+            Some(Value::Str(alt)) => out.object(alt),
+            _ => out.object(""),
+        }
+    }
 }
 
 /// The number a script shows, if the element is one.
