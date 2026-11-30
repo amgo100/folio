@@ -488,14 +488,15 @@ fn nuclides_build_what_pre_scripts_build() {
     assert_eq!(tree("$nuclide(\"beta\")$"), tree("$\"\"_(-1)^0 \"β\"$"));
     // A script's value, and scripts after the symbol.
     assert_eq!(
-        tree("#let mass = 238\n$nuclide(\"U\", mass, 92)^(2+)$"),
+        tree("#let sym = \"U\"\n#let mass = 238\n$nuclide(sym, mass, 92)^(2+)$"),
         "[attach([attach([text(\"U\")], pre-sub: [num(92)], pre-sup: [num(238)])], \
          sup: [num(2), vary(+)])]"
     );
     assert_eq!(
         errors(
             "$nuclide(\"C\")$ $nuclide(U, 14)$ $nuclide(\"C\", -1)$ \
-             $nuclide(\"C\", 14, z: 6, a: 14)$ $nuclide(\"C-14\", 14)$"
+             $nuclide(\"C\", 14, z: 6, a: 14)$ $nuclide(\"C-14\", 14)$ \
+             $nuclide(\"C\", z: 6)$"
         ),
         [
             error("`nuclide` takes a mass number", "nuclide(\"C\")"),
@@ -503,6 +504,12 @@ fn nuclides_build_what_pre_scripts_build() {
             error("expected a mass number: an integer of 0 or more", "-1"),
             error("the mass number `a` is given twice", "a: 14"),
             error("a nuclide's symbol is made of letters", "\"C-14\""),
+            error("`nuclide` takes a mass number", "nuclide(\"C\", z: 6)"),
         ]
+    );
+    // A closure's parameters are bound in its equations.
+    assert_eq!(
+        tree("#let iso(sym, mass) = $nuclide(sym, mass)$\n#iso(\"C\", 14)"),
+        "[attach([text(\"C\")], pre-sup: [num(14)])]"
     );
 }

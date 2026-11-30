@@ -838,7 +838,11 @@ impl Vm<'_> {
         atomic: Option<ast::Expr<'_>>,
         span: Span,
     ) -> EvalResult<math::Node> {
-        let Value::Str(text) = self.math_arg_value(symbol)? else {
+        let value = match self.value_in_math(symbol)? {
+            Some(value) => value,
+            None => self.math_arg_value(symbol)?,
+        };
+        let Value::Str(text) = value else {
             return Err(
                 EvalError::new(symbol.span(), "expected the symbol in quotes")
                     .with_hint("as in `nuclide(\"U\", 235, 92)` or `nuclide(\"alpha\")`")
@@ -851,16 +855,18 @@ impl Vm<'_> {
             "n" => ("n".into(), Some((1, 0))),
             "p" => ("p".into(), Some((1, 1))),
             "e" => ("e".into(), Some((0, -1))),
-            _ if !text.is_empty() && text.chars().all(char::is_alphabetic) => (text, None),
+            _ if !text.is_empty() && text.chars().all(char::is_alphabetic) => (text.clone(), None),
             _ => bail!(symbol.span(), "a nuclide's symbol is made of letters"),
         };
+        // A number given as an argument keeps the argument's span; a
+        // particle's own number has the call's.
         let mut number =
             |expr: Option<ast::Expr<'_>>, default: Option<i64>, what: &str, min: i64| {
                 let Some(expr) = expr else {
-                    return Ok(default);
+                    return Ok(default.map(|n| (n, span)));
                 };
                 match self.value_in_math(expr)? {
-                    Some(Value::Int(n)) if n >= min => Ok(Some(n)),
+                    Some(Value::Int(n)) if n >= min => Ok(Some((n, expr.span()))),
                     _ => Err(Stop::from(EvalError::new(
                         expr.span(),
                         eco_format!("expected {what}"),
@@ -879,24 +885,23 @@ impl Vm<'_> {
             "an atomic number: an integer",
             i64::MIN,
         )?;
-        if mass.is_none() && atomic.is_none() {
+        if mass.is_none() {
             return Err(EvalError::new(span, "`nuclide` takes a mass number")
                 .with_hint("as in `nuclide(\"C\", 14)`; a particle's numbers are known: `nuclide(\"alpha\")`")
                 .into());
         }
-        let script = |n: i64| {
+        let script = |(n, at): (i64, Span)| {
             let mut nodes = Vec::with_capacity(2);
             if n < 0 {
-                nodes.push(math::Node::symbol('−', span));
+                nodes.push(math::Node::symbol('−', at));
             }
-            nodes.push(math::Node::number(
-                n.unsigned_abs().to_string().into(),
-                span,
-            ));
+            nodes.push(math::Node::number(n.unsigned_abs().to_string().into(), at));
             Row::new(nodes)
         };
+        // A symbol shown as written keeps the span of its argument.
+        let at = if shown == text { symbol.span() } else { span };
         Ok(math::Node::Attach(Arc::new(math::Attach {
-            base: Row::new([math::Node::text(shown, span)]),
+            base: Row::new([math::Node::text(shown, at)]),
             sub: None,
             sup: None,
             primes: 0,
