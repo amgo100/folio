@@ -1730,6 +1730,7 @@ impl<'a> Vm<'a> {
                         scope: None,
                         value: Value::Content(body),
                         spelling: None,
+                        entries: EcoVec::new(),
                     });
                 }
                 ast::Arg::Pos(expr) => items.push(Arg {
@@ -1738,6 +1739,7 @@ impl<'a> Vm<'a> {
                     scope: None,
                     value: self.expr(expr)?,
                     spelling: float_spelling(expr),
+                    entries: EcoVec::new(),
                 }),
                 ast::Arg::Named(named) => {
                     let name = named.name().get().clone();
@@ -1768,6 +1770,7 @@ impl<'a> Vm<'a> {
                         scope: named.scope().map(|s| s.get().clone()),
                         value,
                         spelling: float_spelling(named.expr()),
+                        entries: dict_entries(named.expr()),
                     });
                 }
                 ast::Arg::Spread(spread) => match self.expr(spread.expr())? {
@@ -1780,6 +1783,7 @@ impl<'a> Vm<'a> {
                             scope: None,
                             value,
                             spelling: None,
+                            entries: EcoVec::new(),
                         }));
                     }
                     Value::Dict(dict) => {
@@ -1790,6 +1794,7 @@ impl<'a> Vm<'a> {
                             scope: None,
                             value: value.clone(),
                             spelling: None,
+                            entries: EcoVec::new(),
                         }));
                     }
                     Value::Args(args) => {
@@ -2582,6 +2587,7 @@ impl Vm<'_> {
                 scope: None,
                 value,
                 spelling: None,
+                entries: EcoVec::new(),
             })
             .collect();
         self.instantiate(&name, Args::new(span, items), span)
@@ -2940,4 +2946,22 @@ impl Args {
             Some(arg) => bail!(arg.span, "unexpected argument"),
         }
     }
+}
+
+/// The entries of a dictionary literal, each key with the span of its
+/// entry; none for any other expression.
+fn dict_entries(expr: ast::Expr<'_>) -> EcoVec<(EcoString, Span)> {
+    let ast::Expr::Dict(dict) = expr else {
+        return EcoVec::new();
+    };
+    dict.items()
+        .filter_map(|item| match item {
+            ast::DictItem::Named(named) => Some((named.name().get().clone(), named.span())),
+            ast::DictItem::Keyed(keyed) => match keyed.key() {
+                ast::Expr::Str(key) => Some((key.get(), keyed.span())),
+                _ => None,
+            },
+            ast::DictItem::Spread(_) => None,
+        })
+        .collect()
 }

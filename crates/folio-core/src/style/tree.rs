@@ -988,10 +988,14 @@ impl<'a> Walker<'a> {
                 }
             }
             let scoped = usize::from(scope.is_some());
+            // Problems are reported where the field, or the entry of a
+            // dictionary literal, was written, else at the element.
+            let at = element.spans.field(key).unwrap_or(element.span);
             if field == "override" {
                 if let Value::Dict(dict) = value {
                     for (name, v) in dict.iter() {
-                        if let Some(decl) = self.inline_decl(key, name, v, element, applies) {
+                        let at = element.spans.entry(key, name).unwrap_or(at);
+                        if let Some(decl) = self.inline_decl(key, name, v, element, at, applies) {
                             ranked[2 + scoped].push(decl);
                         }
                     }
@@ -999,11 +1003,11 @@ impl<'a> Walker<'a> {
             } else if styled && is_style_field(field) {
                 // Every property of `styled`, a hint's included, is its
                 // own declaration, the strongest form.
-                if let Some(decl) = self.inline_decl(key, field, value, element, applies) {
+                if let Some(decl) = self.inline_decl(key, field, value, element, at, applies) {
                     ranked[4].push(decl);
                 }
             } else if LAYOUT_HINTS.contains(&field)
-                && let Some(decl) = self.inline_decl(key, field, value, element, applies)
+                && let Some(decl) = self.inline_decl(key, field, value, element, at, applies)
             {
                 ranked[scoped].push(decl);
             }
@@ -1013,17 +1017,17 @@ impl<'a> Walker<'a> {
 
     /// A declaration of the field `key`: `override` or a hint, with the
     /// warning a stylesheet's declaration would give if no stage reads its
-    /// property yet. The span is the element's, since instances do not keep
-    /// the spans of their arguments.
+    /// property yet, reported at `span`: where the field or the entry was
+    /// written.
     fn inline_decl(
         &self,
         key: &str,
         name: &str,
         value: &Value,
         element: &Element,
+        span: Span,
         applies: bool,
     ) -> Option<Decl> {
-        let span = element.span;
         let prop = self.compiler.property_named(name, span)?;
         let property = self.cascade.properties.get(prop);
         let declared = self.resolve_tokens(value, span, applies)?;

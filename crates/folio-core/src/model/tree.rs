@@ -109,6 +109,7 @@ impl Model<'_> {
             fields: Dict::new(),
             label: None,
             span,
+            spans: Default::default(),
             location: Location::DETACHED,
             origin: Origin::ROOT,
         });
@@ -410,6 +411,7 @@ fn made<'f>(name: &str, fields: impl IntoIterator<Item = (&'f str, Value)>, span
         fields: fields.into_iter().map(|(k, v)| (k.into(), v)).collect(),
         label: None,
         span,
+        spans: Default::default(),
         location: Location::DETACHED,
         origin: Origin::ROOT,
     }

@@ -1609,6 +1609,7 @@ impl Args {
             .map(|arg| Arg {
                 span: Span::detached(),
                 spelling: None,
+                entries: EcoVec::new(),
                 ..arg.clone()
             })
             .collect();
@@ -1670,6 +1671,11 @@ pub struct Arg {
     /// its arguments on (`let f(..a) = qty(..a)`) is not reused for another
     /// spelling of the same float.
     pub spelling: Option<EcoString>,
+    /// The entries of a dictionary literal written as the argument's
+    /// value, each key with the span of its entry: `colr: "red"` in
+    /// `override: (colr: "red")`, so that the style stage reports a
+    /// problem with an entry at the entry. Empty for any other value.
+    pub entries: EcoVec<(EcoString, Span)>,
 }
 
 #[cfg(test)]
@@ -1716,6 +1722,7 @@ mod tests {
                 scope: None,
                 value: nested(2),
                 spelling: None,
+                entries: EcoVec::new(),
             }]),
         );
         assert_eq!(args.depth(), 3);
@@ -1852,6 +1859,7 @@ mod tests {
             scope: None,
             value,
             spelling: None,
+            entries: EcoVec::new(),
         };
         let mut args = Args::new(
             Span::detached(),
@@ -1893,6 +1901,7 @@ mod tests {
                 scope: None,
                 value: value.clone(),
                 spelling: None,
+                entries: EcoVec::new(),
             };
             Args::new(Span::detached(), EcoVec::from([arg.clone(), arg]))
         };

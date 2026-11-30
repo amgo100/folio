@@ -621,17 +621,17 @@ fn a_variant_overlay_changes_the_token_a_styled_span_reads() {
     }
 }
 
-/// The source text the first error of the exam build whose message starts
-/// with `prefix` points at.
+/// The source text the first diagnostic of the exam build with
+/// `severity` whose message starts with `prefix` points at.
 #[track_caller]
-fn error_text(world: &World, main: &str, prefix: &str) -> String {
+fn diagnostic_text(world: &World, main: &str, severity: &str, prefix: &str) -> String {
     let compiled = folio::compile(world, Target::Pdf, Some(&name("exam"))).unwrap();
-    let error = compiled
+    let found = compiled
         .diagnostics
         .iter()
-        .find(|d| d.severity.name() == "error" && d.message.starts_with(prefix))
-        .unwrap_or_else(|| panic!("no `{prefix}` error: {:?}", compiled.diagnostics));
-    let location = locate(world, error.span).unwrap();
+        .find(|d| d.severity.name() == severity && d.message.starts_with(prefix))
+        .unwrap_or_else(|| panic!("no `{prefix}` {severity}: {:?}", compiled.diagnostics));
+    let location = locate(world, found.span).unwrap();
     assert_eq!(location.path, "main.fol");
     main[location.bytes].to_string()
 }
@@ -662,10 +662,32 @@ fn styled_field_errors_point_at_the_field() {
             "\"big\"",
         ),
     ] {
-        let text = error_text(&world(main, &[]), main, prefix);
+        let text = diagnostic_text(&world(main, &[]), main, "error", prefix);
         assert!(text.contains(at), "{main:?}: {text:?}");
         for other in ["font-weight", "space-after", "width", "[this]", "[]"] {
             assert!(!text.contains(other), "{main:?}: {text:?}");
         }
+    }
+    // So are the warnings for a property that cannot apply to the
+    // instance, and for a raw colour.
+    for (main, prefix, at) in [
+        (
+            "Read #styled(font-weight: 700, space-before: 1em)[this].\n",
+            "`space-before` does not apply",
+            "space-before: 1em",
+        ),
+        (
+            "Read #figure(width: 50%, override: (space-after: 1pt, page-size: \"A5\"))[].\n",
+            "`page-size` applies to pages only",
+            "page-size: \"A5\"",
+        ),
+        (
+            "Read #figure(width: 50%, override: (space-after: 1pt, fill: rgb(\"ffff00\")))[].\n",
+            "a raw colour for `fill`",
+            "fill: rgb(\"ffff00\")",
+        ),
+    ] {
+        let text = diagnostic_text(&world(main, &[]), main, "warning", prefix);
+        assert_eq!(text, at, "{main:?}");
     }
 }
