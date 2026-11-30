@@ -40,16 +40,16 @@ use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target};
-use folio_core::db::{Build, Db};
+use folio_core::db::{Build, Db, Project};
 use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::fonts;
 use folio_core::layout::pages;
 use folio_core::model::document;
 use folio_core::pipeline::selected_root;
-use folio_core::span_map::{source_ref, span};
+use folio_core::span_map::{source_ref, span, text_range};
 use folio_pdf::{Document, Extracted, Provenance, Tag};
-use folio_syntax::Span;
+use folio_syntax::{DiagSpan, Source, Span, SubRange, SyntaxKind};
 
 use crate::pipeline::{FontTable, emit, pdf_input};
 
@@ -102,6 +102,7 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
                 .iter()
                 .map(|phrase| normalise(&phrase.v))
                 .collect();
+            found.files = Some((db, build.project(db)));
             search(&hidden, &extracted, &allow, &mut found);
         }
         // The build reports why it cannot be written; say that its text
@@ -165,39 +166,96 @@ struct Passage {
     at: Span,
     /// The passage's text.
     text: EcoString,
-    /// Where the nodes its text comes from start in it, by byte, in order:
-    /// each text node, or for text with no node and the fields an element
-    /// shows other than as content, the innermost element with a span. A
-    /// leak is reported at the node of the first word it quotes (#548).
-    marks: Vec<(usize, Span)>,
+    /// Where the nodes its text comes from start in it, in order: each
+    /// text node, or for text with no node and the fields an element shows
+    /// other than as content, the innermost element with a span. A leak is
+    /// reported at the node of the first word it quotes (#548), narrowed to
+    /// the words where the node is a text node (#678).
+    marks: Vec<Mark>,
+}
+
+/// Where the text of a node starts in a passage ([`Passage::marks`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Mark {
+    /// The byte the node's text starts at in the passage.
+    start: usize,
+    /// For a text node, the byte its text ends at; `None` for an element,
+    /// whose text in the passage is not the text of its node.
+    end: Option<usize>,
+    /// The node.
+    node: Span,
+    /// The outermost element instance around the node that the variant
+    /// does not show, which hides it; detached for hidden text in content
+    /// the variant shows.
+    instance: Span,
 }
 
 impl Passage {
-    /// The node that the byte `offset` of the text comes from.
-    fn node_at(&self, offset: usize) -> Span {
-        let i = self.marks.partition_point(|&(start, _)| start <= offset);
+    /// The mark of the node that the byte `offset` of the text comes from.
+    fn mark_at(&self, offset: usize) -> Mark {
+        let i = self.marks.partition_point(|m| m.start <= offset);
         match i.checked_sub(1) {
-            Some(i) => self.marks[i].1,
-            None => self.at,
+            Some(i) => self.marks[i],
+            None => Mark {
+                start: 0,
+                end: None,
+                node: self.at,
+                instance: Span::detached(),
+            },
         }
     }
 }
 
 /// Hidden text as it is written, with the node each part comes from
 /// ([`Passage::marks`]).
-#[derive(Default)]
 struct Writing {
     text: String,
-    marks: Vec<(usize, Span)>,
+    marks: Vec<Mark>,
+    /// The hidden instance being written ([`Mark::instance`]).
+    instance: Span,
+}
+
+impl Default for Writing {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            marks: Vec::new(),
+            instance: Span::detached(),
+        }
+    }
 }
 
 impl Writing {
-    /// Notes that the text written next comes from `node`.
+    /// Notes that the text written next comes from the element `node`.
     fn mark(&mut self, node: Span) {
-        if node.is_detached() || self.marks.last().is_some_and(|&(_, last)| last == node) {
+        let mark = Mark {
+            start: self.text.len(),
+            end: None,
+            node,
+            instance: self.instance,
+        };
+        let same =
+            |last: &Mark| last.end.is_none() && (last.node, last.instance) == (node, mark.instance);
+        if node.is_detached() || self.marks.last().is_some_and(same) {
             return;
         }
-        self.marks.push((self.text.len(), node));
+        self.marks.push(mark);
+    }
+
+    /// Writes the text of the text node `node`, or of text with no node
+    /// within the element `within`.
+    fn text(&mut self, node: Span, within: Span, text: &str) {
+        if node.is_detached() {
+            self.mark(within);
+        } else {
+            self.marks.push(Mark {
+                start: self.text.len(),
+                end: Some(self.text.len() + text.len()),
+                node,
+                instance: self.instance,
+            });
+        }
+        self.text.push_str(text);
     }
 
     /// The passage of what was written, starting at `at`, if it holds
@@ -347,7 +405,12 @@ impl Hidden {
         if element.location != Location::DETACHED && !kept.locations.contains(&element.location) {
             if seen.insert((element.location, element.span, EcoString::new())) {
                 self.locations.insert(element.location);
-                let mut writing = Writing::default();
+                // An element with no span of its own names no instance:
+                // `within` is a shown element's.
+                let mut writing = Writing {
+                    instance: element.span,
+                    ..Writing::default()
+                };
                 self.all(element, within, kept, &mut writing);
                 self.passages.extend(writing.passage(within));
             }
@@ -376,7 +439,12 @@ impl Hidden {
                 self.passages.push(Passage {
                     at: within,
                     text: removed,
-                    marks: vec![(0, within)],
+                    marks: vec![Mark {
+                        start: 0,
+                        end: None,
+                        node: within,
+                        instance: Span::detached(),
+                    }],
                 });
             }
         }
@@ -416,8 +484,7 @@ impl Hidden {
                     }
                     let at = if span.is_detached() { within } else { *span };
                     let (_, writing) = run.get_or_insert_with(|| (at, Writing::default()));
-                    writing.mark(at);
-                    writing.text.push_str(text);
+                    writing.text(*span, within, text);
                 }
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => {
                     if let Some((_, writing)) = &mut run {
@@ -440,7 +507,9 @@ impl Hidden {
                         element.span
                     };
                     let (_, writing) = run.get_or_insert_with(|| (at, Writing::default()));
+                    writing.instance = element.span;
                     self.all(element, within, kept, writing);
+                    writing.instance = Span::detached();
                 }
                 Node::Element(element) => {
                     flush(&mut run, self, seen);
@@ -494,8 +563,7 @@ impl Hidden {
                     if !source.is_detached() && !kept.sources.contains(&source) {
                         self.sources.insert(source);
                     }
-                    writing.mark(if span.is_detached() { within } else { *span });
-                    writing.text.push_str(t);
+                    writing.text(*span, within, t);
                 }
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => writing.text.push(' '),
                 Node::Element(element) => self.all(element, within, kept, writing),
@@ -662,16 +730,20 @@ fn shown_field(value: Option<&Value>, text: &mut String) {
 }
 
 /// The leaks found, as diagnostics, one for each hidden node.
-struct Found {
+struct Found<'a> {
     variant: EcoString,
     reported: HashSet<(Span, &'static str, EcoString)>,
     diagnostics: EcoVec<Diagnostic>,
     /// The text of the pages that provenance traces to what the variant
     /// shows ([`shows`]), which the text search counts as shown.
     drawn: String,
+    /// The project whose sources a `leak-text` error is narrowed in to
+    /// the words it quotes; with none, it is not (#678). Its sources are
+    /// read only when an error is reported.
+    files: Option<(&'a dyn Db, Project)>,
 }
 
-impl Found {
+impl<'a> Found<'a> {
     fn new(variant: Option<&str>) -> Self {
         Self {
             variant: match variant {
@@ -681,6 +753,7 @@ impl Found {
             reported: HashSet::new(),
             diagnostics: EcoVec::new(),
             drawn: String::new(),
+            files: None,
         }
     }
 
@@ -700,31 +773,122 @@ impl Found {
         );
     }
 
-    /// Reports that the text `words` of the hidden node `at` is in the PDF;
-    /// `cut` says whether the quote leaves words out ([`quoted`]).
-    fn text(&mut self, at: Span, words: &str, cut: bool) {
-        if !self.reported.insert((at, LEAK_TEXT, words.into())) {
+    /// Reports that the bytes `quote` of a hidden passage, the words
+    /// `words`, are in the PDF; `cut` says whether the quote leaves words
+    /// out ([`quoted`]). The error is at the node of the first letter or
+    /// digit quoted (#548), narrowed to the quoted words in it where the
+    /// node's source is its text (#678), with the hidden instance that
+    /// hides it as a related span where that is elsewhere.
+    fn text(&mut self, passage: &Passage, quote: Range<usize>, words: &str, cut: bool) {
+        let mark = passage.mark_at(quote.start);
+        if !self.reported.insert((mark.node, LEAK_TEXT, words.into())) {
             return;
         }
+        let at = self.narrow(passage, mark, quote);
         let message = eco_format!(
             "text that {} does not show is in its PDF: \u{201c}{words}\u{201d}",
             self.variant
         );
-        self.diagnostics.push(
-            Diagnostic::error(at, message)
-                .with_code(LEAK_TEXT)
-                .with_hint(if cut {
-                    "if this text may appear, add the whole passage it quotes the start of to \
-                     `[leaks] allow` in folio.toml"
-                } else {
-                    "if this text may appear, add it to `[leaks] allow` in folio.toml"
-                }),
-        );
+        let mut diagnostic = Diagnostic::error(at, message)
+            .with_code(LEAK_TEXT)
+            .with_hint(if cut {
+                "if this text may appear, add the whole passage it quotes the start of to \
+                 `[leaks] allow` in folio.toml"
+            } else {
+                "if this text may appear, add it to `[leaks] allow` in folio.toml"
+            });
+        if self.elsewhere(mark.instance, mark.node) {
+            diagnostic = diagnostic.with_related(
+                mark.instance,
+                eco_format!("{} does not show this, which holds the text", self.variant),
+            );
+        }
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// The bytes `quote` of a passage as a span: those of the text node of
+    /// `mark` that the quote starts in, up to the node's end, where the
+    /// node's source is its text ([`folio_core::span_map::text_range`]);
+    /// else the node of `mark` whole.
+    fn narrow(&self, passage: &Passage, mark: Mark, quote: Range<usize>) -> DiagSpan {
+        let whole = DiagSpan::from(mark.node);
+        let Some(end) = mark.end else {
+            return whole;
+        };
+        let Some(source) = self.source(mark.node) else {
+            return whole;
+        };
+        let to = quote.end.min(end);
+        let Some(mut part) = passage.text.get(quote.start..to) else {
+            return whole;
+        };
+        // A quote that runs on past the node ends at its last letter or
+        // digit in it.
+        if to < quote.end {
+            part = part.trim_end_matches(|c: char| !c.is_alphanumeric());
+        }
+        let part = quote.start - mark.start..quote.start - mark.start + part.len();
+        let narrowed = (|| {
+            let node = source.find(mark.node)?.range();
+            let bytes = text_range(&source, mark.node, part)?;
+            if bytes == node {
+                return None;
+            }
+            let sub = SubRange::new(bytes.start - node.start, bytes.end - node.start)?;
+            Some(DiagSpan::from_span(mark.node, Some(sub)))
+        })();
+        narrowed.unwrap_or(whole)
+    }
+
+    /// Whether the hidden instance `instance` is elsewhere than `node`,
+    /// as where the node is in a `#let` that the instance uses: its source
+    /// does not hold the node's. An instance made in a closure, as by a
+    /// helper that wraps its argument in an answer, is not named: its span
+    /// is the helper's, the same for every answer it makes, and the text
+    /// is where the helper is called.
+    fn elsewhere(&self, instance: Span, node: Span) -> bool {
+        if instance.is_detached() || instance == node {
+            return false;
+        }
+        let Some(outer) = self.source(instance) else {
+            return false;
+        };
+        let Some(made) = outer.find(instance) else {
+            return false;
+        };
+        let mut up = made.parent();
+        while let Some(parent) = up {
+            if parent.kind() == SyntaxKind::Closure {
+                return false;
+            }
+            up = parent.parent();
+        }
+        if instance.id() != node.id() {
+            return true;
+        }
+        let Some(inner) = outer.find(node) else {
+            return false;
+        };
+        let (outer, inner) = (made.range(), inner.range());
+        !(outer.start <= inner.start && inner.end <= outer.end)
+    }
+
+    /// The source of the file that `span` points into, when the project is
+    /// known and has it.
+    fn source(&self, span: Span) -> Option<Source> {
+        let (db, project) = self.files?;
+        let id = span.id()?;
+        project
+            .sources(db)
+            .values()
+            .map(|file| file.source(db))
+            .find(|source| source.id() == id)
+            .cloned()
     }
 }
 
 /// Checks the provenance of everything the PDF writer is given.
-fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
+fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found<'_>) {
     let instance = |location: Location| -> Option<Span> {
         (location != Location::DETACHED && hidden.locations.contains(&location))
             .then(|| span(location.source))
@@ -797,7 +961,7 @@ fn fragment(
     check: &Check<'_>,
     inside: Option<Location>,
     in_hidden: bool,
-    found: &mut Found,
+    found: &mut Found<'_>,
 ) {
     let Check {
         shown,
@@ -900,7 +1064,7 @@ fn fragment(
     }
 }
 
-fn tag(tag: &Tag, check: &Check<'_>, found: &mut Found) {
+fn tag(tag: &Tag, check: &Check<'_>, found: &mut Found<'_>) {
     let location = Location {
         source: tag.source,
         instance: tag.instance,
@@ -1048,7 +1212,7 @@ fn fold(text: &str) -> String {
 
 /// Searches the text of a PDF for the text the variant does not show.
 /// `allow` holds text that may appear, normalised ([`normalise`]).
-fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut Found) {
+fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut Found<'_>) {
     // Each hidden passage: its words as written, and as compared (words
     // with no letter or digit left out), its compared characters, and
     // where each word starts in them.
@@ -1256,14 +1420,19 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
             (Some((a, b)), Some((c, d))) if a <= d && c <= b => (Some((a.min(c), b.max(d))), None),
             other => other,
         };
-        // Each at the node of the first word it quotes (#548).
+        // Each at the node of the first letter or digit it quotes (#548),
+        // narrowed to the words it quotes, up to the last quoted (#678).
         for (a, b) in hit.into_iter().chain(words_hit) {
             let words = &p.written[a..=b];
-            found.text(
-                p.of.node_at(p.offsets[a]),
-                &quoted(words),
-                words.len() > QUOTED,
-            );
+            let quoted_words = &words[..words.len().min(QUOTED)];
+            let first = quoted_words[0].find(char::is_alphanumeric).unwrap_or(0);
+            let last = quoted_words[quoted_words.len() - 1];
+            let end = last
+                .char_indices()
+                .rfind(|(_, c)| c.is_alphanumeric())
+                .map_or(last.len(), |(i, c)| i + c.len_utf8());
+            let quote = p.offsets[a] + first..p.offsets[a + quoted_words.len() - 1] + end;
+            found.text(p.of, quote, &quoted(words), words.len() > QUOTED);
         }
     }
 }

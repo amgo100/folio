@@ -1,6 +1,9 @@
 //! The test corpus in `tests/corpus`: one directory per project, each with
 //! its `folio.toml`, its content and its stylesheets.
 //!
+//! A project may have a lockfile (`folio.lock`) and fonts in its font
+//! directory (`fonts/`), which its worlds take as the loader does.
+//!
 //! Every build of every project is checked by the layout golden files
 //! (`tests/golden.rs` of this crate), krilla's PDF/UA-1 validator
 //! (`folio`'s `tests/pdf.rs`), the determinism check (`folio`'s
@@ -13,7 +16,14 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use folio::{BuildMode, Name, Target, World};
+use folio::{BuildMode, FontFile, FontOrigin, Name, Target, World};
+
+/// The path of a project's lockfile, which [`Project::files`] holds.
+pub const LOCKFILE: &str = "folio.lock";
+
+/// The project's font directory (SPEC §2.5), whose font files
+/// [`Project::files`] holds under their paths.
+pub const FONT_DIR: &str = "fonts/";
 
 /// The corpus directory.
 pub fn dir() -> PathBuf {
@@ -31,14 +41,16 @@ pub struct Project {
     /// The `.fol` and `.fsty` sources, by path relative to the project's
     /// directory, with `/` between components.
     pub sources: BTreeMap<String, String>,
-    /// The data files, such as images, by path as the sources are.
+    /// The project's other files, by path as the sources are: data files,
+    /// such as images, and its lockfile ([`LOCKFILE`]) and font directory
+    /// ([`FONT_DIR`]), if it has them.
     pub files: BTreeMap<String, Vec<u8>>,
 }
 
 impl Project {
     /// Reads a project directory: its manifest, every `.fol` and `.fsty`
-    /// file under it, and its other files, such as images, as data files.
-    /// The corpus has no fonts or lockfiles.
+    /// file under it, and its other files: data files, such as images, its
+    /// lockfile and its fonts.
     pub fn read(dir: &Path) -> io::Result<Self> {
         let name = dir
             .file_name()
@@ -82,26 +94,49 @@ impl Project {
         })
     }
 
-    /// A world with the project's sources, in a build mode.
+    /// A world with the project's sources, in a build mode: its manifest
+    /// and lockfile, its sources, its data files, and the font files of its
+    /// font directory, as the loader reads a project (`folio::loader`).
     ///
     /// # Panics
     ///
-    /// When the manifest or a source path is invalid: corpus projects are
-    /// meant to be valid.
+    /// When the manifest, the lockfile or a source path is invalid: corpus
+    /// projects are meant to be valid.
     pub fn world(&self, mode: BuildMode) -> World {
+        let lockfile = self.files.get(LOCKFILE).map(|bytes| {
+            std::str::from_utf8(bytes)
+                .unwrap_or_else(|e| panic!("{}: {LOCKFILE} is not UTF-8: {e}", self.name))
+        });
         let mut world = World::builder()
             .mode(mode)
-            .build(&self.manifest, None)
-            .unwrap_or_else(|errors| panic!("{}: invalid manifest: {errors:?}", self.name));
+            .build(&self.manifest, lockfile)
+            .unwrap_or_else(|errors| panic!("{}: invalid project: {errors:?}", self.name));
         for (path, text) in &self.sources {
             world
                 .set_source(path, text)
                 .unwrap_or_else(|e| panic!("{}: cannot set {path}: {e}", self.name));
         }
+        let mut fonts = Vec::new();
         for (path, bytes) in &self.files {
+            if path == LOCKFILE {
+                continue;
+            }
+            if path.starts_with(FONT_DIR) {
+                // The loader reads font files there, and nothing else.
+                if folio_fonts::is_font_path(path) {
+                    fonts.push(FontFile::new(
+                        FontOrigin::Project(path.as_str().into()),
+                        bytes.clone(),
+                    ));
+                }
+                continue;
+            }
             world
                 .set_file(path, bytes.clone())
                 .unwrap_or_else(|e| panic!("{}: cannot set {path}: {e}", self.name));
+        }
+        if !fonts.is_empty() {
+            world.set_fonts(fonts);
         }
         world
     }

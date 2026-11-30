@@ -4,13 +4,15 @@ Copyright The Folio authors.
 Licensed under the Apache License, Version 2.0: LICENSE
 
 Folio includes code derived from third-party projects, bundles fonts and
-carries citation style data, listed below with their licences. The full
-licence texts and the upstream notices are kept in `third_party/<project>/`
-and `crates/folio-fonts/bundled/licences/`. A release carries this file and
-LICENSE beside its binaries, with the licence texts of these works, of
-every crate the binaries are built from, of the Rust standard library and,
-for Windows, of the MinGW-w64 runtime (THIRD-PARTY-LICENCES-<target>.txt,
-made by `scripts/release/build.sh`).
+carries citation style data, listed below with their licences; the
+repository also carries fonts that only its tests use, which releases do
+not include (under "Test and corpus fonts"). The full licence texts and the
+upstream notices are kept in `third_party/<project>/`,
+`crates/folio-fonts/bundled/licences/` and beside the test fonts. A release
+carries this file and LICENSE beside its binaries, with the licence texts of
+the works it includes, of every crate the binaries are built from, of the
+Rust standard library and, for Windows, of the MinGW-w64 runtime
+(THIRD-PARTY-LICENCES-<target>.txt, made by `scripts/release/build.sh`).
 
 ================================================================================
 Typst
@@ -105,6 +107,31 @@ source.
   Copyright 2001-2021 The STIX Fonts Project Authors, with Reserved Font Name
   "TM Math". SIL Open Font License 1.1:
   crates/folio-fonts/bundled/licences/OFL-STIXTwo.txt
+
+================================================================================
+Test and corpus fonts
+
+The repository carries font files that its tests use. Folio does not bundle
+or ship them: they are not compiled into its binary or part of a release.
+They are not under Folio's licence: each copy keeps its own beside it, and
+the files are unmodified.
+
+* Fira Math 0.3.4: https://github.com/firamath/firamath
+  Copyright (C) 2018--2020 by Xiangdong Zeng. SIL Open Font License 1.1.
+  Two identical copies, whose release and SHA-256 are recorded in
+  crates/folio-math/tests/fonts/README.md:
+  - crates/folio-math/tests/fonts/FiraMath-Regular.otf, a test font of the
+    math layout (crates/folio-math/tests/fonts/README.md), with its licence
+    in crates/folio-math/tests/fonts/OFL-FiraMath.txt;
+  - tests/corpus/strict/fonts/FiraMath-Regular.otf, the project font of the
+    `strict` corpus project, with its licence in
+    tests/corpus/strict/fonts/OFL-FiraMath.txt.
+* Libertinus Math 7.051: https://github.com/alerque/libertinus
+  Copyright 2012-2024 The Libertinus Project Authors, with Reserved Font
+  Names "Linux Libertine", "Biolinum", "STIX Fonts". SIL Open Font License
+  1.1. crates/folio-math/tests/fonts/LibertinusMath-Regular.otf, a test font
+  of the math layout, with its licence in
+  crates/folio-math/tests/fonts/OFL-Libertinus.txt.
 
 ================================================================================
 Citation Style Language styles and locales

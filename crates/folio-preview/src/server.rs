@@ -51,10 +51,15 @@ struct Shared {
     /// Messages for every client, such as `reveal`.
     broadcast: broadcast::Sender<Arc<str>>,
     on_event: Option<Hook>,
-    /// The figures `/figure/` converted last, by content hash, oldest
+    /// The figures `/figure/` converted last, by content hash and the
+    /// figure generation of the fonts they were converted with, oldest
     /// first.
-    figures: std::sync::Mutex<Vec<(u64, Arc<str>)>>,
+    figures: std::sync::Mutex<Vec<(FigureKey, Arc<str>)>>,
 }
+
+/// A converted figure's content hash and, for an SVG figure, the figure
+/// generation of the fonts its text is set in.
+type FigureKey = (u64, Option<u64>);
 
 /// How many converted figures `/figure/` keeps.
 const FIGURES_KEPT: usize = 16;
@@ -293,9 +298,16 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
         return http::error("404 Not Found");
     };
     // A figure is converted once while it is among the last ones asked
-    // for: its content hash names its bytes. The one found moves to the end.
-    let kept = |figures: &mut Vec<(u64, Arc<str>)>| {
-        let i = figures.iter().position(|(h, _)| *h == hash)?;
+    // for: its content hash names its bytes, and the figure generation the
+    // fonts its text is set in (#532). The one found moves to the end.
+    // A PDF figure carries its own fonts: any generation shows it.
+    let generation = match image.image.format() {
+        folio_component::ImageFormat::Svg => Some(published.figure_generation),
+        _ => None,
+    };
+    let key = (hash, generation);
+    let kept = |figures: &mut Vec<(FigureKey, Arc<str>)>| {
+        let i = figures.iter().position(|(k, _)| *k == key)?;
         let entry = figures.remove(i);
         let svg = entry.1.clone();
         figures.push(entry);
@@ -332,13 +344,19 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
         return http::error("500 Internal Server Error");
     };
     let svg: Arc<str> = svg.into();
-    if let Ok(mut figures) = shared.figures.lock()
+    // Kept only while its fonts are the current ones; figures of older
+    // generations are not asked for again.
+    let now = shared.published.borrow().figure_generation;
+    let current = generation.is_none_or(|g| g == now);
+    if current
+        && let Ok(mut figures) = shared.figures.lock()
         && kept(&mut figures).is_none()
     {
+        figures.retain(|&((_, kept), _)| kept.is_none_or(|g| g == now));
         if figures.len() == FIGURES_KEPT {
             figures.remove(0);
         }
-        figures.push((hash, svg.clone()));
+        figures.push((key, svg.clone()));
     }
     answer(&svg)
 }
@@ -700,6 +718,7 @@ struct UpdateMessage<'a> {
     diagnostics: &'a [folio::diag::Resolved],
     overlays: &'a [Overlay],
     fonts: u64,
+    figures: u64,
     partial: bool,
 }
 
@@ -747,6 +766,7 @@ async fn send(
         diagnostics: &published.diagnostics,
         overlays: &published.overlays,
         fonts: published.font_generation,
+        figures: published.figure_generation,
         partial: published.partial,
     };
     let text = serde_json::to_string(&update).expect("the update serialises");

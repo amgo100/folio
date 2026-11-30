@@ -26,11 +26,19 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
 }
 
-/// A world with a corpus project: its manifest, every source file, and its
-/// other files, such as images, as data files.
+/// A world with a corpus project: its manifest and lockfile, every source
+/// file, its fonts, and its other files, such as images, as data files.
 fn project(dir: &Path) -> World {
     let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
-    let mut world = World::new(&manifest).unwrap();
+    let lockfile = match fs::read_to_string(dir.join("folio.lock")) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: cannot read folio.lock: {e}", dir.display()),
+    };
+    let mut world = World::builder()
+        .build(&manifest, lockfile.as_deref())
+        .unwrap();
+    world.load_fonts(dir, None).unwrap();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(next) = stack.pop() {
         for entry in fs::read_dir(&next).unwrap() {
@@ -45,7 +53,10 @@ fn project(dir: &Path) -> World {
                         let text = fs::read_to_string(&path).unwrap();
                         world.set_source(&relative, &text).unwrap();
                     }
-                    _ if relative == "folio.toml" || relative.starts_with("out/") => {}
+                    _ if relative == "folio.toml"
+                        || relative == "folio.lock"
+                        || relative.starts_with("fonts/")
+                        || relative.starts_with("out/") => {}
                     _ => world.set_file(&relative, fs::read(&path).unwrap()).unwrap(),
                 }
             }
@@ -159,7 +170,38 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         .iter()
         .map(|page| {
             let mut out = String::new();
-            collect_copies(&page.fragment, &maths, &mut out);
+            for (_, item) in page.fragment.items.iter() {
+                if let FragmentItem::Group(group) = item
+                    && !group.artifact
+                {
+                    collect_copies(group, &maths, &mut out);
+                }
+            }
+            out
+        })
+        .collect();
+    // A page's furniture, its header, footer and the text of a blank page:
+    // artifacts drawn after the body, which a reader copies after the
+    // page's notes (SPEC §7.1).
+    let furniture: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| {
+            let mut out = String::new();
+            for (_, item) in page.fragment.items.iter() {
+                if let FragmentItem::Group(group) = item
+                    && group.artifact
+                {
+                    // The header, the footer and a blank page's text,
+                    // each a line of its own.
+                    for (_, part) in group.items.iter() {
+                        if let FragmentItem::Group(part) = part {
+                            marked_runs(part, &maths, &mut out);
+                            out.push('\n');
+                        }
+                    }
+                }
+            }
             out
         })
         .collect();
@@ -177,6 +219,7 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         lines: &lines,
         notes: &on_page,
         copies: &copies,
+        furniture: &furniture,
         page: 0,
         out: String::new(),
     };
@@ -349,16 +392,20 @@ struct Expected<'a> {
     lines: &'a folio::Lines,
     notes: &'a [String],
     copies: &'a [String],
+    /// The furniture of each page, which follows its notes.
+    furniture: &'a [String],
     page: usize,
     out: String,
 }
 
 impl Expected<'_> {
-    /// Writes the notes of the pages before `page`, which the text has
-    /// reached, each followed by the copies the next page starts with.
+    /// Writes the notes and furniture of the pages before `page`, which
+    /// the text has reached, each followed by the copies the next page
+    /// starts with.
     fn reach(&mut self, page: usize) {
         while self.page < page {
             self.out.push_str(&self.notes[self.page]);
+            self.out.push_str(&self.furniture[self.page]);
             self.page += 1;
             if let Some(copies) = self.copies.get(self.page) {
                 self.out.push_str(copies);

@@ -8,7 +8,7 @@ from the scripts in `scripts/`.
 
 | Path | What it holds |
 | --- | --- |
-| `tests/corpus/<project>/` | The test corpus: whole projects (`folio.toml`, content, stylesheets), each covering features a real document uses. Every build of every project goes through the golden, PDF, determinism and command-line tests. |
+| `tests/corpus/<project>/` | The test corpus: whole projects (`folio.toml`, content, stylesheets, and where a project has them its data files, images, `folio.lock` and fonts in `fonts/`), each covering features a real document uses. Every build of every project goes through the golden, PDF, determinism and command-line tests. |
 | `tests/golden/layout/` | Layout golden files: `<project>-<variant>.<target>.txt` for each corpus build that goes through layout, a text dump of its pages and fragments, and `<project>-<variant>.<target>-<page>.png` for each of its pages, drawn by `folio-render`; `boxes.pdf.*` for a document with fixed-size object boxes; `footnotes.pdf.*` for a document with footnotes numbered per page, one of them continued. |
 | `crates/folio-testkit/` | The test infrastructure as a crate: corpus loading, golden-file checks and dumps, the fuzz harnesses, the reference document generator, the benchmarks. |
 | `crates/folio-testkit/benches/compile.rs` | The instruction-count benchmarks of the regression gate. |
@@ -178,13 +178,46 @@ by hand, and a change to them is reviewed as a change to what a teacher
 sees. The M1 exit check of `scripts/bench.sh --wall` (`watch-edit`)
 previews its `exam` variant.
 
+## The strict project
+
+`tests/corpus/strict` is a worksheet on circuits and its mark scheme
+(`exam` and `markscheme` in one numbering group) that brings what M2 added
+to projects into the corpus tests, which otherwise only unit tests reach
+(#605):
+
+- strict mode (SPEC §5.5) for `questions/**`, with the sizing hints strict
+  mode allows (an image's `width`, a grid's `column-tracks`), and an
+  overrides sheet (`styles/overrides.fsty`) whose id rules style two
+  labelled elements;
+- a `#styled` span with a token (SPEC §5.4) in `main.fol`, which is not
+  strict;
+- a `[leaks] allow` phrase (SPEC §6.4) that the build needs: the subject,
+  in the PDF's metadata, repeats the words of a marker's note that the
+  paper hides, and without the phrase the leak check, which strict mode
+  runs in every build, reports it;
+- a `folio.lock` (SPEC §4.1) with a binding of `question` to the exam
+  component and a `[[font]]` entry for its project font;
+- a project font, Fira Math (`fonts/FiraMath-Regular.otf`, a copy of the
+  math layout's test font, under the SIL Open Font License, its licence
+  beside it), in which the formulas are set (`math-font`); the project's
+  own `.gitattributes` keeps the font's bytes from line-ending conversion;
+- an SVG figure with text (SPEC §11.1, `assets/circuit.svg`), whose labels
+  name a bundled family, a generic family or none;
+- a table whose rows come from a CSV file (`data/readings.csv`).
+
+The corpus tests read a project's `folio.lock` and fonts as the loader
+does: `folio_testkit::corpus::Project` keeps them among its files and
+gives them to its worlds.
+
 Project names in the corpus have no hyphen: the command-line test reads
 the project from a digest's file name up to the first `-` or `.`.
 
 ## Adding a corpus document
 
 1. Add a project directory under `tests/corpus/` with `folio.toml`,
-   `main.fol` and its stylesheets, as the existing ones do.
+   `main.fol` and its stylesheets, as the existing ones do. A font in its
+   `fonts/` needs a `.gitattributes` beside it that marks it `-text`, as
+   `strict` has: the corpus is otherwise text with LF line endings.
 2. Run `scripts/bless.sh` to write its layout golden files and its
    determinism digests, and read the dumps to check the layout is right.
 3. Mention what it covers in `tests/pdf/README.md`, which lists the corpus.
@@ -203,13 +236,23 @@ with `cargo fuzz`, and runs each in turn. The targets' bodies are in
 | `reparse` | After each edit of a sequence to a file, an incremental reparse equals a full parse, and node identities follow the edit. Its seeds include, for each corpus file, delimiters typed and deleted again, and the file made dense with syntax errors with a binding typed into it a character at a time. |
 | `style` | Evaluating content and matching a stylesheet's selectors against it finishes without a panic, within small evaluation limits. |
 | `nesting` | A script that nests content, arrays, dictionaries, closures and arguments by applying wrappers in loops compiles to PDF on a 2 MiB stack, or stops at the nesting limit, without a panic or a stack overflow. |
-| `differential` | After each edit of a random sequence to a corpus project's content and stylesheets, applied in place through `World::edit_source`, every build has the outputs, the diagnostics and the span maps of its pages (spans resolved to byte ranges) of a world built afresh from the same texts. The edits insert markup, scripts, equations, labels and references, footnotes (one long enough to split across pages), page-number references and images into content, and rules with box properties, widows and orphans, page breaks, page sizes and per-page footnote numbering into stylesheets. It catches stale results in the memoised queries and in the shaping, line-break and page caches, which live outside salsa, among them the page cache's queue of carried notes and the layout passes that settle page references. |
+| `differential` | After each edit of a random sequence to a corpus project, applied in place (`World::edit_source`, `World::set_manifest`, `World::set_file`), every build, in every version, has the outputs, the diagnostics and the span maps of its pages (spans resolved to byte ranges) of a world built afresh from the same files. The edits insert markup, scripts, equations, labels and references, footnotes (one long enough to split across pages), page-number references and images into content, and rules with box properties, widows and orphans, page breaks, page sizes and per-page footnote numbering into stylesheets; they change the manifest's language, versions, variants, targets and numbering groups, edit the text of data files (CSV, bibliographies, SVG drawings) and replace images with others or with one that does not decode. It catches stale results in the memoised queries and in the shaping, line-break and page caches, which live outside salsa, among them the page cache's queue of carried notes and the layout passes that settle page references. |
 | `document` | Evaluating content markup and building its document tree, with no stylesheet, finishes without a panic. |
 | `compile` | A whole build of content with a stylesheet generated from the property registry (each three bytes a selector, a property and a value of its type, among them huge, zero, negative and non-finite lengths and numbers, and page sizes past PDF's limits) goes through pages and the PDF writer without a panic. |
 | `manifest` | Reading a `folio.toml` finishes without a panic, and every build of a valid one compiles a small document. |
 | `lockfile` | Reading a `folio.lock` beside a fixed manifest finishes without a panic, and a valid one compiles. |
 | `wire` | Decoding a display list message of `folio-render`'s wire format finishes without a panic, and what decodes encodes to a message that decodes to the same. |
 | `tex` | Reading the body of a LaTeX equation (`$:tex …$`) into the math tree finishes without a panic, within the nesting limit, and every error of the build points into the file. |
+
+An input of `differential` is a project (by index, or `@name\0`) and up
+to six edits of five bytes, `[file, lo, hi, len, snippet]`
+(`fuzz::Edits::decode`). `len` shifted right by four gives the kind: below
+12 a source edit, which removes `len`'s low four bits of characters; 12 and
+13 a manifest edit (`fuzz::MANIFEST_EDITS`); 14 a data file's text edit;
+15 an image replaced (`fuzz::IMAGE_EDITS`). A manifest the world refuses
+is skipped. Committed inputs are pinned to the changes they make
+(`differential_regressions_make_their_edits`), as
+`Change::describe` writes them.
 
 The `differential` harness also runs as a property test on stable:
 `cargo test -p folio-testkit --test differential` checks 12 random

@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use folio::loader::Loader;
 use folio::{Name, Target, World};
 
 const MANIFEST: &str =
@@ -16,28 +17,18 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
 }
 
-/// A world with a corpus project: its manifest and every source file.
+/// A world with a corpus project, read by the loader as `folio build`
+/// reads it: its manifest and lockfile, its sources, its other files, such
+/// as images, as data files, and the fonts of its font directory. Hidden
+/// files and the builds' outputs are left out, as the loader leaves them
+/// out; no font cache is read, so a test never sees the machine's.
 fn project(dir: &Path) -> World {
-    let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
-    let mut world = World::new(&manifest).unwrap();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(next) = stack.pop() {
-        for entry in fs::read_dir(&next).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if matches!(
-                path.extension().and_then(|e| e.to_str()),
-                Some("fol" | "fsty")
-            ) {
-                let relative = path.strip_prefix(dir).unwrap().to_str().unwrap();
-                let text = fs::read_to_string(&path).unwrap();
-                world
-                    .set_source(&relative.replace('\\', "/"), &text)
-                    .unwrap();
-            }
-        }
-    }
+    let mut loader = Loader::new(dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    assert!(warnings.is_empty(), "{}: {warnings:?}", dir.display());
+    world.load_fonts(dir, None).unwrap();
     world
 }
 
@@ -66,6 +57,18 @@ fn checks_report_what_builds_report() {
                 dir.display()
             );
             assert_eq!(checked.sources, compiled.sources);
+            // The world is complete: no file the build reads, no font the
+            // lockfile pins, is missing.
+            let errors: Vec<_> = checked
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == folio::Severity::Error)
+                .collect();
+            assert!(
+                errors.is_empty(),
+                "{} {variant:?} {target}: {errors:?}",
+                dir.display()
+            );
             // Compiling after checking emits what was checked.
             let after = folio::compile(&world, target, variant.as_ref()).unwrap();
             assert_eq!(after, compiled);

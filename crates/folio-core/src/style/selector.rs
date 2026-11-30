@@ -83,6 +83,10 @@ pub struct Position {
     pub index: u32,
     /// Its column in a table, from 1: `:nth-col(n)`.
     pub column: u32,
+    /// Whether it is a left-hand page: `page:left` (SPEC §7.1).
+    pub left: bool,
+    /// Whether it is a right-hand page: `page:right`.
+    pub right: bool,
 }
 
 /// What matching sees of a node (see the module documentation).
@@ -143,6 +147,9 @@ impl Need {
             last: self.last && full.last,
             index: if self.index { full.index } else { 0 },
             column: if self.column { full.column } else { 0 },
+            // Elements are on no side.
+            left: false,
+            right: false,
         }
     }
 }
@@ -469,6 +476,10 @@ pub enum Pseudo {
     /// `:has(child)`: a direct child matches the compound, which has no
     /// pseudo-classes.
     Has(Box<Compound>),
+    /// `:left`: a left-hand page (SPEC §7.1).
+    Left,
+    /// `:right`: a right-hand page.
+    Right,
 }
 
 impl Compound {
@@ -481,6 +492,8 @@ impl Compound {
                 Pseudo::Nth(_) => need.index = true,
                 Pseudo::NthCol(_) => need.column = true,
                 Pseudo::Has(_) => need.children = true,
+                // Only pages are on a side, and their views say which.
+                Pseudo::Left | Pseudo::Right => {}
             }
         }
         need
@@ -524,6 +537,8 @@ impl Compound {
                 Pseudo::Nth(n) => view.pos.index == *n,
                 Pseudo::NthCol(n) => view.pos.column == *n,
                 Pseudo::Has(inner) => view.children.iter().any(|c| inner.matches_subject(c)),
+                Pseudo::Left => view.pos.left,
+                Pseudo::Right => view.pos.right,
             })
     }
 
@@ -710,6 +725,7 @@ mod tests {
             last: false,
             index: 1,
             column: 0,
+            ..Position::default()
         };
         heading
             .subject

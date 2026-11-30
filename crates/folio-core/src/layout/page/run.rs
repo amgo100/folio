@@ -29,6 +29,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     pub(in crate::layout) queue: &'a [Carried],
     /// The width of its body.
     pub(super) width: Abs,
+    /// The width of the body `flow` was built for: the master's, but for
+    /// a band that continues from a page of another width, whose flow it
+    /// keeps.
+    pub(super) body: Abs,
     /// The space a line reserves at the page's foot, by its leaf and line.
     pub(super) reserve: Option<&'a dyn Fn(usize, usize) -> Abs>,
 }
@@ -176,8 +180,8 @@ impl<'a> Run<'a> {
         run
     }
 
-    /// The region cells are laid out in: the master's body, whatever the
-    /// page's width, as their tracks were sized in it.
+    /// The region cells are laid out in: the body their flow was built
+    /// for, whatever the page's width, as their tracks were sized in it.
     pub(super) fn cell_page(&self) -> PageRequest<'a> {
         let page = self.page;
         PageRequest {
@@ -186,7 +190,8 @@ impl<'a> Run<'a> {
             master: page.master,
             state: State::START,
             queue: &[],
-            width: page.master.body.size.width,
+            width: page.body,
+            body: page.body,
             reserve: None,
         }
     }
@@ -455,14 +460,14 @@ impl<'a> Run<'a> {
                 self.read_band(k, band, None, before, false);
             }
             Leaf::Box(object) => {
-                let body = page.master.body.size.width;
+                let body = page.body;
                 self.leaves.push(Placed {
                     object: Some(BlockObject::at_width(object, body, width)),
                     ..empty(&item.before)
                 });
             }
             Leaf::Paragraph(info) => {
-                let body = page.master.body.size.width;
+                let body = page.body;
                 let (paragraph, rebroken) = info.at_width(body, width, page.caches);
                 // A paragraph whose objects the test hook sized was broken
                 // again with them, so its lines are not those that `lines`
