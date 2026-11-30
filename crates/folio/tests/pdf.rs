@@ -26,11 +26,19 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
 }
 
-/// A world with a corpus project: its manifest, every source file, and its
-/// other files, such as images, as data files.
+/// A world with a corpus project: its manifest and lockfile, every source
+/// file, its fonts, and its other files, such as images, as data files.
 fn project(dir: &Path) -> World {
     let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
-    let mut world = World::new(&manifest).unwrap();
+    let lockfile = match fs::read_to_string(dir.join("folio.lock")) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: cannot read folio.lock: {e}", dir.display()),
+    };
+    let mut world = World::builder()
+        .build(&manifest, lockfile.as_deref())
+        .unwrap();
+    world.load_fonts(dir, None).unwrap();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(next) = stack.pop() {
         for entry in fs::read_dir(&next).unwrap() {
@@ -45,7 +53,10 @@ fn project(dir: &Path) -> World {
                         let text = fs::read_to_string(&path).unwrap();
                         world.set_source(&relative, &text).unwrap();
                     }
-                    _ if relative == "folio.toml" || relative.starts_with("out/") => {}
+                    _ if relative == "folio.toml"
+                        || relative == "folio.lock"
+                        || relative.starts_with("fonts/")
+                        || relative.starts_with("out/") => {}
                     _ => world.set_file(&relative, fs::read(&path).unwrap()).unwrap(),
                 }
             }

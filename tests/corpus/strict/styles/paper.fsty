@@ -1,0 +1,12 @@
+// The look of the worksheet: the page, the type and a house colour. The
+// formulas are set in Fira Math, a project font (`fonts/`), locked in
+// `folio.lock` (SPEC §2.5).
+$accent: rgb("1f5fa8");
+
+page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; margin-inner: 15mm; margin-outer: 15mm; }
+doc { font: "Source Serif 4", "STIX Two Math"; font-size: 10pt; math-font: "Fira Math"; }
+heading { font: "Source Sans 3"; font-size: 12pt; color: $accent; space-before: 10pt; space-after: 4pt; }
+
+figure { numbering: "1"; space-before: 8pt; space-after: 8pt; }
+figure > caption { font-style: italic; }
+figure.data { border-left: 1.5pt solid $accent; padding: 0pt 0pt 0pt 3mm; }
