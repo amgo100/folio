@@ -13,7 +13,8 @@ use folio_syntax::{Source, Span, SyntaxNode};
 
 use super::base::Precompiled;
 use super::props::{
-    Applies, PropId, Properties, Property, applies_to, by_group, confusable, not_implemented,
+    Applies, GroupId, PropId, Properties, Property, applies_to, by_group, confusable,
+    not_implemented,
 };
 use super::selector::{
     AttrTest, Compound, Needs, NodeName, NodeView, Position, Pseudo, Selector, Specificity, Subject,
@@ -1127,8 +1128,8 @@ impl<'a> Compiler<'a> {
 
     /// Warns that a declaration of a rule cannot apply to what the rule's
     /// selectors match (SPEC §5.2, §7.9): a page property outside a `page`
-    /// rule, another property in one, a block property on an element that
-    /// is always inline, and `width` on an element other than an image.
+    /// rule, another property in one, a block or extent property on an
+    /// element that is always inline, and `width` on an element other than an image.
     /// Only a selector whose subject says enough is judged: `.note {
     /// page-size: A5; }` cannot match a page, but `.note { background: ..
     /// }` may match a block. A declaration of the initial value is not
@@ -2254,10 +2255,13 @@ impl Inapplicable {
                         effect(&names)
                     ),
                 )
-                .with_hint(
+                .with_hint(if property.group == GroupId::EXTENT {
+                    "`extend` widens a block into a margin column; inline content has no \
+                     extent of its own"
+                } else {
                     "the block properties apply to blocks; Folio does not draw boxes \
-                     around inline content yet",
-                )
+                     around inline content yet"
+                })
             }
             Self::Width(elements) => {
                 let names = list(elements);
