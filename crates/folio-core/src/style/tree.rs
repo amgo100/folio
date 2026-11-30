@@ -1033,16 +1033,25 @@ impl<'a> Walker<'a> {
     }
 
     /// Where the call that made `element` wrote its named fields, and the
-    /// entries of a dictionary literal given as one ([`written`]).
+    /// entries of a dictionary literal given as one ([`calls_in`]).
     fn written(&self, element: &Element) -> EcoVec<Written> {
         let Some(id) = element.span.id() else {
             return EcoVec::new();
         };
         let project = self.build.project(self.db);
-        match source_with_id(self.db, project, id) {
-            Some(file) => written(self.db, file, element.span, element.name.name.clone()).clone(),
-            None => EcoVec::new(),
-        }
+        // The call that made it, if it is a call of the element itself:
+        // not an element markup made, nor one a function made under
+        // another name.
+        source_with_id(self.db, project, id)
+            .and_then(|file| {
+                calls_in(self.db, file)
+                    .iter()
+                    .find(|call| {
+                        call.span == element.span && call.callee == element.name.name.as_str()
+                    })
+                    .map(|call| call.fields.clone())
+            })
+            .unwrap_or_default()
     }
 
     /// A declaration of the field `key`: `override` or a hint, with the
@@ -1537,34 +1546,48 @@ fn source_with_id(db: &dyn Db, project: crate::db::Project, id: FileId) -> Optio
         .find(|file| file.source(db).id() == id)
 }
 
-/// Where the call at `span` in `file`, a call of the element `name`, wrote
-/// its named fields, and the entries of a dictionary literal given as one,
-/// read from its syntax: instances do not keep the spans of their
-/// arguments. Spans are numbers in the syntax tree, so an edit elsewhere
-/// gives an equal result and styling is not re-run for it.
+/// Where each call in `file` that names a field wrote its named fields,
+/// and the entries of a dictionary literal given as one, read from its
+/// syntax: instances do not keep the spans of their arguments. Each call
+/// is listed by its span, with the name it calls: `figure`, or `question`
+/// for `exam.question`. Spans are numbers in the syntax tree, so an edit
+/// elsewhere gives an equal result and styling is not re-run for it. Read
+/// only when a field has a problem to report.
 ///
-/// Empty where `span` is not such a call: an element markup made, or one
-/// a function made under another name. A field the call does not name
-/// itself, as one a spread gives, is not listed, nor is an entry that a
-/// later spread or computed key may replace.
+/// A field the call does not name itself, as one a spread gives, is not
+/// listed, nor is an entry that a later spread or computed key may
+/// replace.
 #[salsa::tracked(returns(ref))]
-fn written(db: &dyn Db, file: SourceFile, span: Span, name: Name) -> EcoVec<Written> {
-    let mut out = EcoVec::new();
-    let source = file.source(db);
-    let Some(call) = source
-        .find(span)
-        .and_then(|node| node.get().cast::<ast::FuncCall<'_>>())
-    else {
-        return out;
-    };
-    let callee = match call.callee() {
-        ast::Expr::Ident(ident) => ident.get().clone(),
-        ast::Expr::FieldAccess(access) => access.field().get().clone(),
-        _ => return out,
-    };
-    if callee != name.as_str() {
-        return out;
+fn calls_in(db: &dyn Db, file: SourceFile) -> EcoVec<Call> {
+    let mut calls = EcoVec::new();
+    // Every node, with an explicit stack: the tree may be deep.
+    let mut stack = vec![file.source(db).root()];
+    while let Some(node) = stack.pop() {
+        stack.extend(node.children().rev());
+        let Some(call) = node.cast::<ast::FuncCall<'_>>() else {
+            continue;
+        };
+        let callee = match call.callee() {
+            ast::Expr::Ident(ident) => ident.get().clone(),
+            ast::Expr::FieldAccess(access) => access.field().get().clone(),
+            _ => continue,
+        };
+        let fields = written(call);
+        if !fields.is_empty() {
+            calls.push(Call {
+                span: node.span(),
+                callee,
+                fields,
+            });
+        }
     }
+    calls
+}
+
+/// The named fields of a call, and the entries of a dictionary literal
+/// given as one, with where each was written ([`calls_in`]).
+fn written(call: ast::FuncCall<'_>) -> EcoVec<Written> {
+    let mut out = EcoVec::new();
     for arg in call.args().items() {
         let ast::Arg::Named(named) = arg else {
             continue;
@@ -1608,8 +1631,17 @@ fn written(db: &dyn Db, file: SourceFile, span: Span, name: Name) -> EcoVec<Writ
     out
 }
 
+/// A call that names fields, and where it wrote them ([`calls_in`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Call {
+    span: Span,
+    /// The name it calls.
+    callee: EcoString,
+    fields: EcoVec<Written>,
+}
+
 /// A field, or an entry of a dictionary literal given as one, and where a
-/// call wrote it ([`written`]).
+/// call wrote it ([`calls_in`]).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct Written {
     /// The field, with its scope: `override@markscheme`.
