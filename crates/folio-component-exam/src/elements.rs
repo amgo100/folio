@@ -67,8 +67,8 @@ pub fn schemas() -> EcoVec<ElementSchema> {
     EcoVec::from([question, part, answer, mark, note])
 }
 
-/// The words of the exam's reference keys (SPEC §4.5), in English and
-/// Polish. The Polish words are abbreviations that do not inflect, as the
+/// The words of the exam's reference keys (SPEC §4.5), and of its
+/// templates, in English and Polish. The Polish words are abbreviations that do not inflect, as the
 /// core's are, so a reference reads right in any case of its sentence.
 pub fn locale_strings() -> EcoVec<LocaleString> {
     EcoVec::from([
@@ -76,5 +76,21 @@ pub fn locale_strings() -> EcoVec<LocaleString> {
         LocaleString::new("pl", name(QUESTION), "zad."),
         LocaleString::new("en", name(PART), "Part"),
         LocaleString::new("pl", name(PART), "cz."),
+        // The words of the question's trailer (D-479-1): *(Total for
+        // Question 2: 4 marks)*, *(Razem za zad. 2: 4 pkt)*. Polish writes
+        // `pkt`, which does not inflect, for any number of marks.
+        LocaleString::new("en", name(TOTAL_FOR), "Total for"),
+        LocaleString::new("pl", name(TOTAL_FOR), "Razem za"),
+        LocaleString::new("en", name(MARK_WORD), "mark"),
+        LocaleString::new("pl", name(MARK_WORD), "pkt"),
+        LocaleString::new("en", name(MARKS_WORD), "marks"),
+        LocaleString::new("pl", name(MARKS_WORD), "pkt"),
     ])
 }
+
+/// The key of the words *Total for* in the question's trailer.
+pub const TOTAL_FOR: &str = "total-for";
+/// The key of the word for one mark.
+pub const MARK_WORD: &str = "mark";
+/// The key of the word for several marks.
+pub const MARKS_WORD: &str = "marks";

@@ -38,8 +38,8 @@ use crate::eval::{self, Element, ops};
 /// The names of the primitives of templates (SPEC §5.3), as messages list
 /// them.
 const PRIMITIVES: &str = "`row`, `stack`, `grid`, `box`, `rule`, `slot`, `field`, `counter`, \
-                          `term`, `text`, `strong`, `emph`, `badge`, `image`, `space` and \
-                          `align-start`, `align-center`, `align-end`";
+                          `term`, `word`, `text`, `strong`, `emph`, `badge`, `image`, `space` \
+                          and `align-start`, `align-center`, `align-end`";
 
 /// The graphic primitives of SPEC §9.1, which templates may use. They are
 /// drawn once graphics are (M4).
@@ -114,6 +114,9 @@ enum Item {
     Counter,
     /// The element's reference word.
     Term,
+    /// A word by its key (`word(total-for)`), in the language of the text:
+    /// the element's component's, else the core's (SPEC §4.5, §5.3).
+    Word(Name),
     /// The content of the body (`slot()`), a slot or a content field, as
     /// blocks.
     Slot(Name),
@@ -610,6 +613,23 @@ impl Compile<'_> {
                 }
                 Item::Field(field)
             }
+            "word" => {
+                let [expr] = positional[..] else {
+                    return self.arity(span, "`word` takes one key, such as `word(total-for)`");
+                };
+                let Some(key) = self.ident(expr, "word") else {
+                    return false;
+                };
+                if !self.known_word(&key) {
+                    self.error(
+                        expr.span(),
+                        eco_format!("no word `{key}` is given by the core or a component in use"),
+                        Some("a component gives its words in its locale strings (SPEC §4.5)"),
+                    );
+                    return false;
+                }
+                Item::Word(key)
+            }
             "counter" | "term" => {
                 if !positional.is_empty() {
                     return self.arity(span, &format!("`{name}` takes no arguments"));
@@ -789,6 +809,23 @@ impl Compile<'_> {
         found
     }
 
+    /// Whether the core or a component in use gives a word for `key`, in
+    /// some language.
+    fn known_word(&self, key: &Name) -> bool {
+        crate::locale::word(&folio_text::Lang::english(), key.as_str())
+            .is_some()
+            || crate::db::component_host(self.db, self.values.project)
+                .as_ref()
+                .is_some_and(|host| {
+                    host.components().any(|c| {
+                        c.declarations
+                            .locale_strings
+                            .iter()
+                            .any(|s| s.key == *key)
+                    })
+                })
+    }
+
     /// Checks that the element has a field of this name.
     fn check_field(&self, name: &Name, span: Span) -> bool {
         let Some(schema) = self.schema else {
@@ -892,6 +929,7 @@ fn is_primitive(name: &str) -> bool {
             | "field"
             | "counter"
             | "term"
+            | "word"
             | "text"
             | "strong"
             | "emph"
@@ -943,6 +981,7 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
             Item::Text(_)
             | Item::Counter
             | Item::Term
+            | Item::Word(_)
             | Item::Slot(_)
             | Item::Rule(..)
             | Item::Space(..)
@@ -1153,6 +1192,15 @@ pub(super) trait Restyle {
     /// The reference word of an element in the language of a style.
     fn term(&mut self, element: &QualifiedName, style: &ComputedStyle) -> Option<EcoString>;
 
+    /// The word for `key` in the language of a style: the one the
+    /// component of `element` gives, else the core's (SPEC §4.5).
+    fn word(
+        &mut self,
+        element: &QualifiedName,
+        key: &Name,
+        style: &ComputedStyle,
+    ) -> Option<EcoString>;
+
     /// The properties.
     fn props(&self) -> &Properties;
 }
@@ -1331,6 +1379,14 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }),
             Item::Term => {
                 if let Some(text) = self.restyle.term(self.name, &at.inline) {
+                    out.push(Piece::Text {
+                        text,
+                        style: at.inline.clone(),
+                    });
+                }
+            }
+            Item::Word(key) => {
+                if let Some(text) = self.restyle.word(self.name, key, &at.inline) {
                     out.push(Piece::Text {
                         text,
                         style: at.inline.clone(),

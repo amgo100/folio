@@ -17,11 +17,12 @@ pub const BADGE: &str = "badge";
 pub const MARKSCHEME_TABLE: &str = "markscheme-table";
 
 /// A question: its number beside its body, and after it the trailer with
-/// its marks, when it gives them.
+/// its marks, when it gives them, in the words of the paper's language
+/// (`word`, D-479-1).
 const QUESTION_DEFAULT: &str = "
     body: stack(grid(strong(counter()), slot(), columns: 8mm 1fr))
-          box(strong(\"(Total for \" term() \" \" counter() \": \" field(marks) \" \"
-              if field(marks) == 1 { \"mark\" } else { \"marks\" } \")\")) if field(marks);
+          box(strong(\"(\" word(total-for) \" \" term() \" \" counter() \": \" field(marks) \" \"
+              if field(marks) == 1 { word(mark) } else { word(marks) } \")\")) if field(marks);
 ";
 
 /// A part: its number beside its body. Its marks stand in brackets at the
