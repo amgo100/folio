@@ -326,12 +326,13 @@ pub fn font_declaration(db: &dyn Db, build: Build<'_>, location: Location) -> Op
     }
     // A footnote's note takes its font from the document, or from the
     // anchor in another language (SPEC §7.8), which the path does not
-    // follow: text below a footnote is credited to no declaration.
+    // follow: text in a footnote, its marker included, is credited to no
+    // declaration.
     let footnote = |node: &&StyledNode| {
         matches!(&node.name, NodeName::Element(name)
             if name.namespace.is_none() && name.name.as_str() == "footnote")
     };
-    if chain[..chain.len() - 1].iter().any(footnote) {
+    if chain.iter().any(footnote) {
         return None;
     }
     // The depth of each element on the path; the deepest declaration

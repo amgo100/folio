@@ -177,6 +177,22 @@ fn an_unknown_family_skips_another_variants_rule() {
     assert!(!text.contains("a.fsty:1:"), "{text}");
 }
 
+/// A declaration that names the family through a token is where the
+/// warning points when no rule names it as a string (#788).
+#[test]
+fn an_unknown_family_through_a_token() {
+    let text = rendered_styles(
+        "$mono: \"Foo\";\ndoc { font: $mono; }\n",
+        "\n",
+        "Some text.\n",
+    );
+    assert!(
+        text.contains("the font family `Foo` is not available"),
+        "{text}"
+    );
+    assert!(text.contains("a.fsty:2:7"), "{text}");
+}
+
 /// A scoped rule in content and a local override name the family where
 /// they set it (#788).
 #[test]

@@ -933,9 +933,13 @@ fn report_unknown(
     // sheet compiled ahead of time), and the first declaration of a rule
     // that applies to the build and names it stands in: never one of
     // another variant's or target's rules.
-    let declared = crate::style::font_declaration(db, build, location)
+    // A recorded declaration that names the family only through a token
+    // (`font: $mono`) is the place where no rule names it as a string.
+    let recorded = crate::style::font_declaration(db, build, location);
+    let declared = recorded
         .and_then(|declaration| family_in(db, build, declaration, family))
-        .or_else(|| family_declaration(db, build, family));
+        .or_else(|| family_declaration(db, build, family))
+        .or(recorded.filter(|span| !span.is_detached()));
     let mut diagnostic = match declared {
         Some(declared) => Diagnostic::warning(
             declared,
