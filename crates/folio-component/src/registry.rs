@@ -606,13 +606,10 @@ fn template_id(template: &TemplateDecl) -> EcoString {
     }
 }
 
-/// Checks the aggregates: each named once, and not like one of the
-/// component's elements, whose names share the namespace; each reading
-/// fields of the component's elements, each once. The fields lints read
-/// are checked the same way.
 /// Checks the computed fields: each is a field of one of the component's
-/// elements that the element does not declare itself, declared once, and
-/// reads fields its elements have.
+/// elements that the element does not declare itself, declared once, of a
+/// type a template can show (not content), reading fields its elements
+/// have, each once.
 fn check_computed_fields(cx: &mut Checker, decls: &Declarations) {
     let keys: Vec<(&Name, &Name)> = decls
         .computed_fields
@@ -649,6 +646,22 @@ fn check_computed_fields(cx: &mut Checker, decls: &Declarations) {
                 decl.element
             ));
         }
+        if decl.ty == FieldType::Content {
+            cx.error(eco_format!(
+                "computed field `{}` of `{}` has the type content, which a component cannot \
+                 compute",
+                decl.name,
+                decl.element
+            ));
+        }
+        let reads: Vec<&Name> = decl.reads.iter().collect();
+        check_unique(cx, &reads, |field| {
+            eco_format!(
+                "computed field `{}` of `{}` reads `{field}` twice",
+                decl.name,
+                decl.element
+            )
+        });
         for field in &decl.reads {
             if !fields(field) {
                 cx.error(eco_format!(
@@ -662,6 +675,10 @@ fn check_computed_fields(cx: &mut Checker, decls: &Declarations) {
     }
 }
 
+/// Checks the aggregates: each named once, and not like one of the
+/// component's elements, whose names share the namespace; each reading
+/// fields of the component's elements, each once. The fields lints read
+/// are checked the same way.
 fn check_aggregates(cx: &mut Checker, decls: &Declarations) {
     let names: Vec<&Name> = decls.aggregates.iter().map(|a| &a.name).collect();
     check_unique(cx, &names, |name| {

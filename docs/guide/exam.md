@@ -96,7 +96,8 @@ marks work: `marks: 1.5`.
 
 - A part with marks shows them in brackets at the end of its first line:
   *[2]*.
-- A question with marks shows *(Total for Question 2: 3 marks)* after it.
+- A question shows its total after it, *(Total for Question 2: 3 marks)*:
+  its own `marks:`, or else the sum of its parts' marks.
 - A question or part without `marks:` counts the marks of its parts.
 
 You can give a question's total and its parts' marks both. If they

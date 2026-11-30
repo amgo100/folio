@@ -69,9 +69,10 @@ pub fn run_aggregate(
 /// The computed fields of an element of a component in use (SPEC §3.2,
 /// D-477-1), with the values the component gives them: what templates
 /// read with `field(..)` beside the fields the element was written with.
-/// Each is computed from the element's view as the document has it, before
-/// a variant leaves anything out, holding only the fields its declaration
-/// reads.
+/// Each is computed from the element's view as the variant's document has
+/// it, before Select leaves anything out, holding only the fields its
+/// declaration reads. A value of another type than the declaration's is
+/// left unset.
 pub fn computed_fields(
     db: &dyn Db,
     project: Project,
@@ -106,7 +107,10 @@ pub fn computed_fields(
                 decl.name.clone(),
                 instance,
             );
-            Some((decl.name.clone(), script_value(value.as_ref()?)?))
+            // A value of another type than the declaration's is left
+            // unset, as a field that cannot hold it would be.
+            let value = value.as_ref().filter(|v| decl.ty.accepts(v))?;
+            Some((decl.name.clone(), script_value(value)?))
         })
         .collect()
 }

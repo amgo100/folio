@@ -50,8 +50,9 @@ impl AggregateDecl {
 /// The core calls [`crate::Component::compute`] with the element, the
 /// field and the instance's view: the instance with its parts, holding
 /// only the fields the declaration reads. The view is made from the
-/// document as written, before a variant leaves anything out, so the
-/// value is the same in every variant.
+/// variant's document as written, before Select leaves anything out, so
+/// content a stylesheet hides in a variant still counts. A value of
+/// another type than [`ComputedFieldDecl::ty`] leaves the field unset.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 #[non_exhaustive]
 pub struct ComputedFieldDecl {

@@ -365,6 +365,21 @@ fn computed_fields_are_checked_and_computed() {
         ]
     );
 
+    assert_eq!(
+        errors(vec![total().reading([name("marks"), name("marks")])]),
+        ["computed field `total` of `question` reads `marks` twice"]
+    );
+    assert_eq!(
+        errors(vec![ComputedFieldDecl::new(
+            name("question"),
+            name("total"),
+            FieldType::Content
+        )]),
+        [
+            "computed field `total` of `question` has the type content, which a component cannot compute"
+        ]
+    );
+
     let mut registry = Registry::new();
     registry
         .register(Computed(EcoVec::from([total()])))

@@ -32,18 +32,12 @@ const PART_DEFAULT: &str = "
     body: stack(grid(counter(), slot(), columns: 9mm 1fr));
 ";
 
-/// A part's row of the mark scheme's table: the number, what the variant
-/// shows of the body (its answers and notes, with `show-only`), and the
-/// marks.
+/// A row of the mark scheme's table: the number, what the variant shows
+/// of the body (its answers and notes, with `show-only`), and the marks it
+/// gives. A question that gives none leaves its marks to its parts' rows,
+/// so the column adds up to the paper's total.
 const TABLE_ROW: &str = "
     body: stack(stack(grid(strong(counter()), slot(), align-end(field(marks)) if field(marks),
-                           columns: 18mm 1fr 15mm)));
-";
-
-/// A question's row of the mark scheme's table: as a part's, with its
-/// total, its own marks or else its parts' (D-477-1).
-const QUESTION_TABLE_ROW: &str = "
-    body: stack(stack(grid(strong(counter()), slot(), align-end(field(total)) if field(total),
                            columns: 18mm 1fr 15mm)));
 ";
 
@@ -58,7 +52,7 @@ pub fn templates() -> EcoVec<TemplateDecl> {
     EcoVec::from([
         TemplateDecl::new(name(QUESTION), QUESTION_DEFAULT),
         TemplateDecl::new(name(PART), PART_DEFAULT),
-        TemplateDecl::named(name(QUESTION), name(MARKSCHEME_TABLE), QUESTION_TABLE_ROW),
+        TemplateDecl::named(name(QUESTION), name(MARKSCHEME_TABLE), TABLE_ROW),
         TemplateDecl::named(name(PART), name(MARKSCHEME_TABLE), TABLE_ROW),
         TemplateDecl::named(name(ANSWER), name(MARKSCHEME_BOX), "body: box(slot());"),
         TemplateDecl::named(name(MARK), name(BADGE), "body: badge(field(code));"),
