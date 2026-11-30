@@ -87,7 +87,7 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 | `question:has(figure)` | A question with a figure directly inside it |
 
 - Several selectors can share one block: `list, enum, terms { .. }`.
-- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`.
+- The parts of an element, such as a figure's caption, are named like elements and reached with `>` or a space: `figure > caption`. Parts never count as siblings for `:first`, `:last`, `:nth` or `+`, except the cells of a render template's grid: those are siblings for `+` and have columns for `:nth-col(n)`, but no `:first`, `:last` or `:nth`.
 - An element of a component can be named with its namespace: `exam.question`. A plain `question` works too while no other component uses that name.
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
