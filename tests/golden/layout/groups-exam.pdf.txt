@@ -44,7 +44,8 @@ page 1 419.53 × 595.28, 14 line(s)
           text (173.72, 14.10) NewCMMath-Regular 10.50 w 5.27 1 glyph(s) "𝑔"
           text (178.99, 14.10) NewCMMath-Regular 10.50 w 3.79 1 glyph(s) "𝑡"
           text (182.78, 10.29) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "2"
-          text (321.07, 14.10) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(1)"
+          box (321.07, 6.25) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(1)"
 page 2 419.53 × 595.28, 7 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 13.47..196.55
     box (0.00, 0.00) 334.49 × 200.07 main.fol:1:2 baselines 13.47..196.55
@@ -70,7 +71,8 @@ page 2 419.53 × 595.28, 7 line(s)
           text (191.81, 8.71) NewCMMath-Regular 10.50 w 5.07 1 glyph(s) "𝜃"
           text (175.72, 23.02) NewCMMath-Regular 10.50 w 5.27 1 glyph(s) "𝑔"
           shape (159.83, 12.98) M(0.00, 0.00) L(37.06, 0.00) L(37.06, 0.42) L(0.00, 0.42) Z fill #000000ff NonZero main.fol:35:7
-          text (321.07, 15.82) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(3)"
+          box (321.07, 7.96) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(3)"
         box (0.00, 161.04) 334.49 × 39.03 main.fol:37:1 baselines 14.29..35.51
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 50.49 10 glyph(s) "Equation\u{a0}3"
           text (50.49, 14.29) SourceSerif4-Regular 10.50 w 23.46 5 glyph(s) " and "

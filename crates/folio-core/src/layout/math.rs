@@ -628,14 +628,22 @@ pub(super) fn display_content(
     for (pos, item) in &math.items {
         items.push((Point::new(pos.x + x, pos.y + above), item.clone()));
     }
+    // Each number after the formula, as it is read after it, in a box of
+    // its own that no node makes, so that the PDF writer tags it after the
+    // `Formula`, whose alternate description does not read it (SPEC §8.2,
+    // §11.1, #658).
     for (number, baseline) in numbers {
         let nx = width - number.width;
+        let mut group = Fragment::new(Size::new(number.width, number.ascent + number.descent));
+        group.first_baseline = number.ascent;
+        group.last_baseline = number.ascent;
         for (pos, item) in &number.items {
-            items.push((
-                Point::new(pos.x + nx, pos.y + baseline + above),
-                item.clone(),
-            ));
+            group.push(Point::new(pos.x, pos.y + number.ascent), item.clone());
         }
+        items.push((
+            Point::new(nx, baseline + above - number.ascent),
+            FragmentItem::Group(group),
+        ));
     }
     let last = math.baselines.last().copied().unwrap_or(math.height);
     DisplayContent {

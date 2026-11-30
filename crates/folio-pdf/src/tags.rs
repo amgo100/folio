@@ -26,7 +26,9 @@
 //! without a source inside the display's: the tagger takes that box for
 //! the item's `Lbl`, before its `LBody`, so that the number is not part of
 //! the `Formula` (#407), or, outside a list item, for a `P` before the
-//! display. A heading is `H1` to `H6` by the sections around
+//! display. Its equation numbers are drawn in boxes without a source after
+//! the formula: the tagger reads them after the `Formula`, in a `P` of
+//! their own or the paragraph around it (#658). A heading is `H1` to `H6` by the sections around
 //! it, so levels never skip, as PDF/UA-1 asks (§7.4.2), whatever levels
 //! the source wrote.
 
@@ -123,6 +125,10 @@ struct Out<'a> {
     /// The `Lbl` of a list item whose markers are set beside a display, or
     /// for a display outside a list item, the `P` of its lead.
     label: Option<usize>,
+    /// For a display, whether its lead has been entered.
+    led: bool,
+    /// For a display, the `P` of its equation numbers.
+    number: Option<usize>,
     /// How many sections it is in, itself included.
     sections: u16,
     /// For a heading with text, where its first box is: its page and top.
@@ -209,6 +215,8 @@ impl<'a> Tagger<'a> {
             text: None,
             body: None,
             label: None,
+            led: false,
+            number: None,
             sections,
             top: None,
             parent,
@@ -243,13 +251,21 @@ impl<'a> Tagger<'a> {
     /// The node a group of the element instance at `location` within a
     /// box of `node` is a box of, with its top at `y` on the page.
     pub(crate) fn enter(&mut self, node: usize, location: Location, y: Abs) -> usize {
-        // A box without a source in a display's is its lead: the markers of
-        // the element it starts (SPEC §4.5, D-326-1). Math layout draws only
-        // glyphs and shapes, so it is the only such box there.
+        // A box without a source in a display's is its lead, the markers of
+        // the element it starts (SPEC §4.5, D-326-1), or an equation number
+        // (SPEC §8.2, #658). Math layout draws only glyphs and shapes, so
+        // these are the only such boxes there, and it draws the lead first,
+        // before the formula, and the numbers last.
         if location == Location::DETACHED
             && let Kind::Input(tag) = self.nodes[node].kind
             && tag.role == Role::Formula
         {
+            let out = &mut self.nodes[node];
+            let drawn = out.kids.iter().any(|kid| matches!(kid, Kid::Content(_)));
+            if out.led || drawn {
+                return self.number(node);
+            }
+            out.led = true;
             return self.lead(node);
         }
         // What is left of a note on a later page is drawn in the body, not
@@ -369,6 +385,33 @@ impl<'a> Tagger<'a> {
             .unwrap_or(kids.len());
         kids.insert(at, Kid::Node(text));
         self.nodes[formula].label = Some(text);
+        text
+    }
+
+    /// The node the equation numbers of the display `formula` are content
+    /// of, read after the formula: the node around it where it holds text,
+    /// else a `P` right after the formula, so that they are not part of
+    /// the `Formula`, whose alternate description does not read them (SPEC
+    /// §11.1, #658).
+    fn number(&mut self, formula: usize) -> usize {
+        let Some(parent) = self.nodes[formula].parent else {
+            return formula;
+        };
+        if holds_text(self.nodes[parent].kind) {
+            return parent;
+        }
+        if let Some(number) = self.nodes[formula].number {
+            return number;
+        }
+        let sections = self.nodes[parent].sections;
+        let text = self.push(Kind::Text, &[], sections, Some(parent));
+        let kids = &mut self.nodes[parent].kids;
+        let at = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if *n == formula))
+            .map_or(kids.len(), |i| i + 1);
+        kids.insert(at, Kid::Node(text));
+        self.nodes[formula].number = Some(text);
         text
     }
 
@@ -648,24 +691,7 @@ impl<'a> Tagger<'a> {
     /// Where text that `node` holds directly goes: into the node if PDF
     /// allows text there, else into a `P` of its own.
     fn text_target(&mut self, node: usize) -> usize {
-        let holds_text = match self.nodes[node].kind {
-            Kind::Text | Kind::ListLabel => true,
-            Kind::Input(tag) => matches!(
-                tag.role,
-                Role::Title
-                    | Role::Heading
-                    | Role::Paragraph
-                    | Role::Label
-                    | Role::Caption
-                    | Role::Code
-                    | Role::Formula
-                    | Role::Figure
-                    | Role::TableHeader(_)
-                    | Role::TableCell(_)
-            ),
-            Kind::Top | Kind::ListBody | Kind::Link | Kind::Reference => false,
-        };
-        if holds_text {
+        if holds_text(self.nodes[node].kind) {
             return node;
         }
         if let Some(text) = self.nodes[node].text {
@@ -747,6 +773,27 @@ fn span_of(n: u32) -> Option<std::num::NonZeroU32> {
 /// instance at `location`.
 fn holds(tag: &Tag, location: Location) -> bool {
     is_box_of(tag, location) || tag.children.iter().any(|c| holds(c, location))
+}
+
+/// Whether PDF allows text directly in a node of a kind.
+fn holds_text(kind: Kind<'_>) -> bool {
+    match kind {
+        Kind::Text | Kind::ListLabel => true,
+        Kind::Input(tag) => matches!(
+            tag.role,
+            Role::Title
+                | Role::Heading
+                | Role::Paragraph
+                | Role::Label
+                | Role::Caption
+                | Role::Code
+                | Role::Formula
+                | Role::Figure
+                | Role::TableHeader(_)
+                | Role::TableCell(_)
+        ),
+        Kind::Top | Kind::ListBody | Kind::Link | Kind::Reference => false,
+    }
 }
 
 /// Whether a group of the element instance at `location` is a box of

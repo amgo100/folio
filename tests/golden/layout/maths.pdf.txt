@@ -86,9 +86,12 @@ page 1 419.53 × 595.28, 15 line(s)
           text (177.46, 52.39) NewCMMath-Regular 10.50 w 5.25 1 glyph(s) "2"
           text (182.71, 52.39) NewCMMath-Regular 10.50 w 5.55 1 glyph(s) "𝑎"
           text (188.26, 52.39) NewCMMath-Regular 10.50 w 4.92 1 glyph(s) "𝑠"
-          text (315.40, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(1)"
-          text (315.40, 29.65) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(2)"
-          text (315.40, 52.39) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(3)"
+          box (315.40, 0.00) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(1)"
+          box (315.40, 21.80) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(2)"
+          box (315.40, 44.53) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(3)"
         box (0.00, 183.94) 328.82 × 42.44 main.fol:11:1 baselines 14.29..35.51
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 50.89 10 glyph(s) "Equation\u{a0}3"
           text (50.89, 14.29) SourceSerif4-Regular 10.50 w 66.96 14 glyph(s) " follows from "
@@ -113,7 +116,8 @@ page 1 419.53 × 595.28, 15 line(s)
           text (204.42, 7.29) NewCMMath-Regular 10.50 w 6.01 1 glyph(s) "𝑢"
           text (187.28, 21.60) NewCMMath-Regular 10.50 w 3.79 1 glyph(s) "𝑡"
           shape (167.94, 11.56) M(0.00, 0.00) L(42.49, 0.00) L(42.49, 0.42) L(0.00, 0.42) Z fill #000000ff NonZero main.fol:13:27
-          text (315.40, 14.40) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(4)"
+          box (315.40, 6.54) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(4)"
         box (0.00, 260.10) 328.82 × 67.37 main.fol:15:1 baselines 14.29..60.34
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 265.18 55 glyph(s) "and the work done by a varying force along a path from "
           box (265.18, 9.65) 10.27 × 7.23 main.fol:15:56
@@ -211,7 +215,8 @@ page 2 419.53 × 595.28, 14 line(s)
           text (202.97, 25.20) NewCMMath-Regular 7.35 w 2.54 1 glyph(s) "𝑖"
           text (206.09, 22.61) NewCMMath-Regular 10.50 w 2.92 1 glyph(s) "|"
           shape (177.26, 12.57) M(0.00, 0.00) L(31.75, 0.00) L(31.75, 0.42) L(0.00, 0.42) Z fill #000000ff NonZero main.fol:21:22
-          text (315.40, 15.40) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(5)"
+          box (315.40, 7.55) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(5)"
         box (0.00, 32.86) 328.82 × 68.66 main.fol:23:1 baselines 14.29..61.73
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 135.18 26 glyph(s) "The magnitude of a vector "
           box (135.18, 7.15) 7.94 × 7.14 main.fol:23:27
@@ -277,7 +282,8 @@ page 2 419.53 × 595.28, 14 line(s)
           text (184.77, 21.46) NewCMMath-Regular 10.50 w 14.05 3 glyph(s) "cos"
           text (200.57, 21.46) NewCMMath-Regular 10.50 w 5.07 1 glyph(s) "𝜃"
           text (210.06, 15.18) NewCMMath-Regular 10.50 w 7.73 1 glyph(s) ")"
-          text (315.40, 15.18) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(6)"
+          box (315.40, 7.33) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(6)"
         box (0.00, 138.64) 328.82 × 21.22 main.fol:27:1 baselines 14.29..14.29
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 219.73 48 glyph(s) "and the potential of a charged sphere of radius "
           box (219.73, 7.12) 8.22 × 7.40 main.fol:27:49
@@ -314,7 +320,8 @@ page 2 419.53 × 595.28, 14 line(s)
           text (189.74, 29.03) NewCMMath-Regular 10.50 w 4.87 1 glyph(s) "𝑟"
           text (197.52, 29.03) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "<"
           text (208.61, 29.03) NewCMMath-Regular 10.50 w 8.22 1 glyph(s) "𝑅"
-          text (315.40, 20.74) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(7)"
+          box (315.40, 12.88) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(7)"
         box (0.00, 208.09) 328.82 × 23.08 main.fol:31:1 baselines 14.73..14.73
           text (124.97, 14.73) NewCMMath-Regular 10.50 w 14.67 3 glyph(s) "lim"
           text (122.70, 21.03) NewCMMath-Regular 7.35 w 4.41 1 glyph(s) "𝑛"
@@ -330,7 +337,8 @@ page 2 419.53 × 595.28, 14 line(s)
           text (182.22, 3.25) NewCMMath-Regular 7.35 w 4.41 1 glyph(s) "𝑛"
           text (190.14, 14.73) NewCMMath-Regular 10.50 w 8.17 1 glyph(s) "="
           text (201.22, 14.73) NewCMMath-Regular 10.50 w 4.89 1 glyph(s) "𝑒"
-          text (315.40, 14.73) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(8)"
+          box (315.40, 6.87) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(8)"
       box (0.00, 241.17) 328.82 × 243.33 main.fol:33:1 baselines 18.41..239.81
         box (0.00, 0.00) 328.82 × 26.72 main.fol:33:1 baselines 18.41..18.41 keep penalty 10000
           text (0.00, 18.41) SourceSans3-Bold 15.00 w 160.98 23 glyph(s) "Standard form and signs"
@@ -413,7 +421,8 @@ page 2 419.53 × 595.28, 14 line(s)
           text (231.65, 8.87) NewCMMath-Regular 10.50 w 5.91 1 glyph(s) "n"
           text (227.98, 4.98) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "1"
           text (227.98, 11.55) NewCMMath-Regular 7.35 w 3.67 1 glyph(s) "0"
-          text (315.40, 8.87) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(9)"
+          box (315.40, 1.02) 13.42 × 10.46 baselines 7.85..7.85
+            text (0.00, 7.85) NewCMMath-Regular 10.50 w 13.42 3 glyph(s) "(9)"
         box (0.00, 204.30) 328.82 × 39.03 main.fol:39:1 baselines 14.29..35.51
           text (0.00, 14.29) SourceSerif4-Regular 10.50 w 328.82 66 glyph(s) "and a nucleus of uranium-238 decays by emitting an alpha particle:"
           box (0.00, 26.64) 35.82 × 11.79 main.fol:39:68
