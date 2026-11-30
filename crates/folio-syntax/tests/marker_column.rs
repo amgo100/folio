@@ -87,6 +87,11 @@ fn edits_before_a_marker_reparse_as_a_full_parse() {
         ("/* c */ - one\n     two", 4, "\n"),
         ("x\n  #f[- a\n  b]\n\ny", 2, ""),
         ("x\n /* */ - a\n  b\n\ny", 3, "\n"),
+        // The indentation of a line inside a block, past whose end a `[`
+        // opens a list on the same line.
+        ("#g[\n  x] #f[- a\n  b]", 4, ""),
+        ("#{\n  1} #f[- a\n  b]", 4, ""),
+        ("#g[\n x] #f[- a\n  b]", 4, " "),
     ] {
         let mut source = Source::detached(text);
         source.edit(at..at + usize::from(with.is_empty()), with);
