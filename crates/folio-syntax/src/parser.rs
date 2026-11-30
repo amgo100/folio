@@ -90,15 +90,18 @@ fn markup_exprs(p: &mut Parser<'_>, mut at_start: bool, stop_set: SyntaxSet) {
     }
 }
 
-/// Reparses a subsection of markup incrementally.
+/// Reparses a subsection of markup incrementally. `block_start` is where
+/// the markup of the content block it is in starts, `None` at the top level.
 pub(super) fn reparse_markup(
     text: &str,
     range: Range<usize>,
     at_start: &mut bool,
     nesting: &mut usize,
     top_level: bool,
+    block_start: Option<usize>,
 ) -> Option<Vec<SyntaxNode>> {
     let mut p = Parser::new(text, range.start, SyntaxMode::Markup);
+    p.block_start = block_start;
     *at_start |= p.had_newline();
     while !p.end() && p.current_start() < range.end {
         // If not top-level and at a new RightBracket, stop the reparse.
@@ -1205,11 +1208,14 @@ fn content_block(p: &mut Parser<'_>) {
     let m = p.marker();
     let values = mem::replace(&mut p.style_values, false);
     let in_cell = mem::replace(&mut p.in_cell, false);
+    let block_start = p.block_start;
     p.enter_lexer(SyntaxMode::Markup, false, AtNewline::Continue, |p| {
         p.assert(SyntaxKind::LeftBracket);
+        p.block_start = Some(p.prev_end());
         markup(p, true, true, syntax_set!(RightBracket, End));
         p.expect_closing_delimiter(m, SyntaxKind::RightBracket);
     });
+    p.block_start = block_start;
     p.in_cell = in_cell;
     p.style_values = values;
     p.wrap(m, SyntaxKind::ContentBlock);
@@ -2128,6 +2134,10 @@ struct Parser<'s> {
     /// Whether the parser is in a cell of a table row, where strong and
     /// emphasized text end at a pipe, as the cell does.
     in_cell: bool,
+    /// Where the markup of the innermost content block being parsed starts,
+    /// just after its `[`; `None` at the top level. A list marker on the
+    /// line of the `[` takes its column from there (`current_column`).
+    block_start: Option<usize>,
 }
 
 /// A single token returned from the lexer with a cached [`SyntaxKind`] and a
@@ -2249,6 +2259,7 @@ impl<'s> Parser<'s> {
             style_values: false,
             split_signs: false,
             in_cell: false,
+            block_start: None,
         }
     }
 
@@ -2312,13 +2323,42 @@ impl<'s> Parser<'s> {
         self.token.newline.is_some()
     }
 
-    /// The number of characters until the most recent newline from the start of
-    /// the current token. Uses a cached value from the newline mode if present.
+    /// The column of the current token, which a list, enum or term marker
+    /// measures its item's continuation lines against (SPEC §4.2): the
+    /// number of characters until the most recent newline. Uses a cached
+    /// value from the newline mode if present.
+    ///
+    /// On the line of the `[` that opens the content block being parsed, the
+    /// `[` stands for a line start at the indentation of its line: the column
+    /// is that indentation (its leading spaces and tabs) plus the characters
+    /// from the `[` to the token. So `#let q() = [+ A` puts `+` at column 0
+    /// and `  + B` on the next line is a sub-item, as at the top level
+    /// (#506), and no text before the `[` on its line other than the
+    /// indentation changes what an item holds (#597).
     fn current_column(&self) -> usize {
-        self.token
-            .newline
-            .and_then(|newline| newline.column)
-            .unwrap_or_else(|| self.lexer.column(self.token.start))
+        if let Some(column) = self.token.newline.and_then(|newline| newline.column) {
+            return column;
+        }
+        let start = self.token.start;
+        if let Some(block_start) = self.block_start
+            && block_start <= start
+        {
+            let between = &self.text[block_start..start];
+            if !between.chars().any(crate::is_newline) {
+                let line = &self.text[..block_start];
+                let line = match line
+                    .char_indices()
+                    .rev()
+                    .find(|&(_, c)| crate::is_newline(c))
+                {
+                    Some((i, c)) => &line[i + c.len_utf8()..],
+                    None => line,
+                };
+                let indent = line.chars().take_while(|&c| c == ' ' || c == '\t').count();
+                return indent + between.chars().count();
+            }
+        }
+        self.lexer.column(start)
     }
 
     /// The current token's text.
