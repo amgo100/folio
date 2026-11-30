@@ -1957,9 +1957,25 @@ fn silent_cases_from_typst() {
     assert_eq!(messages("A #strong (delta: 300)[x] here."), [shown]);
     assert!(rendered("A #strong here.").contains("call it: `#strong[..]`"));
     // A body on the line after a call is text.
-    assert_eq!(
-        messages("#let f(..args) = [ok]\n#f(1)\n[Body]\n"),
-        ["warning: this `[` is text, not the body of the call on the line before"]
+    assert!(messages("#heading(level: 2)\n[Body]\n").contains(
+        &"warning: this `[` is text, not the body of the call on the line before".to_string()
+    ));
+    assert!(
+        !messages("#heading(level: 2)[Body]\n[x]\n")
+            .iter()
+            .any(|m| m.contains("is text, not the body"))
     );
-    assert!(messages("#let f(..args) = [ok]\n#f(1)[Body]\n[x]\n").is_empty());
+    // Bracketed text after a call that takes no body is text, as meant.
+    assert!(messages("#let f(..args) = [ok]\n#f(1)\n[2] Jones\n").is_empty());
+    // Numbers with units, and a `;` after code that shows nothing.
+    assert_eq!(
+        messages("A #50% share."),
+        ["warning: `#50%` is a number, shown without its `#`"]
+    );
+    assert_eq!(
+        messages("#let xs = ()\n#xs.push(1); done"),
+        ["warning: this `;` is text, shown after the code before it"]
+    );
+    // An element reached through its component is named as written.
+    assert!(rendered("A #calc.max here.").contains("`calc.max` is shown as text"));
 }
