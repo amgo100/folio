@@ -187,6 +187,42 @@ fn a_project_token_rethemes_a_component_sheet() {
     );
 }
 
+/// Two components' sheets that define the same token keep their own
+/// values: inside a component's sheet, `$gap` is the project's definition
+/// if it has one, else the component's own; another component's never
+/// reaches it (SPEC §5.1, D-385-1, #385).
+#[test]
+fn component_tokens_of_the_same_name_do_not_clash() {
+    const EXAM: &str = "$gap: 4pt;\nitem { space-before: $gap; }\n";
+    const PLOT: &str = "$gap: 20pt;\nitem { space-before: $gap; }\n";
+    // `plot` is registered after `exam`: its `$gap` used to win in both.
+    let world = project(EXAM, PLOT, "");
+    let styled = styles(&world, "exam");
+    assert_eq!(get(&styled, "exam.item", "space-before"), pt(4.0));
+    assert_eq!(get(&styled, "plot.item", "space-before"), pt(20.0));
+    // The project re-themes both by the plain name.
+    let world = project(EXAM, PLOT, "$gap: 7pt;\n");
+    let styled = styles(&world, "exam");
+    assert_eq!(get(&styled, "exam.item", "space-before"), pt(7.0));
+    assert_eq!(get(&styled, "plot.item", "space-before"), pt(7.0));
+    // A component that does not define `$gap` does not see another's.
+    let world = project(EXAM, "item { space-before: $gap; }\n", "");
+    let variant = name("exam");
+    let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("unknown token `$gap`")),
+        "{:?}",
+        compiled.diagnostics
+    );
+    // The project's own stylesheets see a component's definition, as
+    // before: the build's definition of the name.
+    let world = project(EXAM, "", "paragraph { indent: $gap; }\n");
+    assert_eq!(get(&styles(&world, "exam"), "paragraph", "indent"), pt(4.0));
+}
+
 #[test]
 fn a_component_sheet_cannot_import() {
     let world = project("@import \"x.fsty\";\n", "", "");

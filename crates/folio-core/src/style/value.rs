@@ -656,8 +656,15 @@ pub(super) struct TokenDef {
 
 /// The tokens of a build, evaluated when first used.
 pub(super) struct Tokens {
+    /// The definition of each name that wins in the build's own
+    /// stylesheets: from the highest origin, and the last there.
     defs: HashMap<EcoString, TokenDef>,
-    values: RefCell<HashMap<EcoString, Option<Declared>>>,
+    /// The definitions in each component's default sheet, by the sheet's
+    /// path and the name, the last of each: what that sheet's `$name`
+    /// means unless the project defines the name (SPEC §5.1, D-385-1).
+    own: HashMap<(ProjectPath, EcoString), TokenDef>,
+    /// The values of the definitions used, by their stylesheet and name.
+    values: RefCell<HashMap<(ProjectPath, EcoString), Option<Declared>>>,
     /// The tokens being evaluated, to find cycles.
     active: RefCell<Vec<EcoString>>,
     /// The tokens defined in terms of themselves, sorted ([`Self::cycles`]).
@@ -673,8 +680,14 @@ impl Tokens {
         // A stable sort keeps source order within an origin, so a later
         // definition replaces an earlier one as the map is built.
         defs.sort_by_key(|(_, def)| def.origin);
+        let own = defs
+            .iter()
+            .filter(|(_, def)| def.origin == Origin::ComponentDefault)
+            .map(|(name, def)| ((def.file.clone(), name.clone()), def.clone()))
+            .collect();
         let mut this = Self {
             defs: defs.into_iter().collect(),
+            own,
             values: RefCell::default(),
             active: RefCell::default(),
             cyclic: Vec::new(),
@@ -684,7 +697,8 @@ impl Tokens {
         // tables have no token that names another, and are not searched.
         this.cyclic = this.cycles();
         for name in &this.cyclic {
-            this.values.borrow_mut().insert(name.clone(), None);
+            let file = this.defs[name].file.clone();
+            this.values.borrow_mut().insert((file, name.clone()), None);
         }
         this
     }
@@ -764,21 +778,23 @@ impl Tokens {
     /// [`Self::get`], with an unknown token named as `prefix` writes it:
     /// `$` in a stylesheet, `tok.` in content (SPEC §5.4).
     fn get_as(&self, cx: &Values<'_>, name: &str, span: Span, prefix: &str) -> VResult<Declared> {
-        if let Some(value) = self.values.borrow().get(name) {
-            return value.clone().ok_or(Fail::Reported);
-        }
-        let Some(def) = self.defs.get(name) else {
+        let Some(def) = self.def(&cx.file, name) else {
             // A rule that does not apply leaves the value out quietly: the
             // token may be defined where the rule applies.
             if !cx.applies {
                 return Err(Fail::Reported);
             }
             let mut error = EvalError::new(span, eco_format!("unknown token `{prefix}{name}`"));
-            if let Some(close) = closest(name, self.defs.keys()) {
+            // Another component's definition of the name is no suggestion.
+            if let Some(close) = closest(name, self.defs.keys().filter(|k| k.as_str() != name)) {
                 error = error.with_hint(eco_format!("did you mean `{prefix}{close}`?"));
             }
             return Err(error.into());
         };
+        let key = (def.file.clone(), EcoString::from(name));
+        if let Some(value) = self.values.borrow().get(&key) {
+            return value.clone().ok_or(Fail::Reported);
+        }
         if self.active.borrow().iter().any(|n| n == name) {
             return bail(
                 span,
@@ -807,9 +823,29 @@ impl Tokens {
             }
             Err(Fail::Reported) => None,
         };
-        self.values.borrow_mut().insert(name.into(), value.clone());
+        self.values.borrow_mut().insert(key, value.clone());
         value.ok_or(Fail::Reported)
     }
+
+    /// The definition that `$name` means in the stylesheet `file`. In a
+    /// component's default sheet, the project's definition if it has one
+    /// (a project re-themes a component), else the component's own:
+    /// another component's definition of the same name never reaches it
+    /// (SPEC §5.1, D-385-1). Elsewhere, the build's.
+    fn def(&self, file: &ProjectPath, name: &str) -> Option<&TokenDef> {
+        let def = self.defs.get(name)?;
+        if !is_component_sheet(file) || def.origin > Origin::ComponentDefault {
+            return Some(def);
+        }
+        self.own.get(&(file.clone(), EcoString::from(name)))
+    }
+}
+
+/// Whether a stylesheet is a component's default sheet, or holds its
+/// templates: the cascade gives each the path `folio-component-<namespace>.fsty`.
+fn is_component_sheet(file: &ProjectPath) -> bool {
+    let path = file.as_str();
+    !path.contains('/') && path.starts_with("folio-component-") && path.ends_with(".fsty")
 }
 
 /// The name among `names` closest to `name`, if one is close.
