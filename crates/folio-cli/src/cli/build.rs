@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ecow::EcoVec;
 use folio::diag::{self, Files, Resolved, TextFiles};
 use folio::{
-    BuildKey, BuildMode, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache, FormattingMode,
-    LayoutDiagnostics, Manifest, Name, ProjectPath, World, check_leaks_builds,
+    BuildKey, BuildMode, Cancelled, Compiled, Diagnostic, FileKind, FileRead, FontCache,
+    FormattingMode, LayoutDiagnostics, Manifest, Name, ProjectPath, World, check_leaks_builds,
     check_versioned_builds, checks_leaks_by_default, compile_versioned_builds,
 };
 use folio_syntax::DiagSpan;
