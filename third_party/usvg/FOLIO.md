@@ -33,6 +33,10 @@ carries a comment that starts with `Folio:`.
   `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
   figures' rasters, and SVG glyphs were parsed with options that load the
   files they name. Such glyphs are drawn with their outlines.
+- `src/text/flatten.rs`, `src/parser/converter.rs`: COLR glyphs are
+  painted with the colour of their text's fill as the foreground colour
+  (black for a gradient or pattern fill), not always black, and cached per
+  colour (#730).
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/usvg.patch` in Folio's repository;

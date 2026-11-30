@@ -553,3 +553,47 @@ fn count(group: &usvg::Group) -> usize {
             })
             .sum::<usize>()
 }
+
+/// COLR layers in the foreground colour take the colour of the text's fill,
+/// in COLR v1 (`F`) and v0 (`V`) glyphs, and each colour is cached apart
+/// (`data/colr-foreground.py`, #730).
+#[test]
+fn colr_foreground_is_the_fill() {
+    let font = include_bytes!("data/colr-foreground.ttf").to_vec();
+    let mut options = usvg::Options::default();
+    options.fontdb_mut().load_font_data(font);
+    let fills = |text: &str| {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Foreground" font-size="40">{text}</text></svg>"#
+        );
+        let tree = usvg::Tree::from_str(&svg, &options).unwrap();
+        let mut out = Vec::new();
+        path_fills(tree.root(), &mut out);
+        out
+    };
+    for glyph in ["F", "V"] {
+        let red = format!(r##"<tspan fill="#cc0000">{glyph}</tspan>"##);
+        let blue = format!(r##"<tspan fill="#0000cc">{glyph}</tspan>"##);
+        assert_eq!(fills(&red), [(204, 0, 0)], "{glyph}");
+        assert_eq!(fills(&blue), [(0, 0, 204)], "{glyph}");
+        // Two colours in one drawing, each cached apart.
+        assert_eq!(fills(&(red + &blue)), [(204, 0, 0), (0, 0, 204)], "{glyph}");
+    }
+}
+
+/// The colours of the solid fills of the paths of a group, text drawn as
+/// paths included, in order.
+fn path_fills(group: &usvg::Group, out: &mut Vec<(u8, u8, u8)>) {
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(inner) => path_fills(inner, out),
+            usvg::Node::Text(text) => path_fills(text.flattened(), out),
+            usvg::Node::Path(path) => {
+                if let Some(usvg::Paint::Color(c)) = path.fill().map(usvg::Fill::paint) {
+                    out.push((c.red, c.green, c.blue));
+                }
+            }
+            _ => {}
+        }
+    }
+}

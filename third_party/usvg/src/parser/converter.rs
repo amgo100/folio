@@ -52,7 +52,8 @@ pub struct Cache {
     #[cfg(feature = "text")]
     cache_outline: HashMap<(ID, GlyphId), Option<tiny_skia_path::Path>>,
     #[cfg(feature = "text")]
-    cache_colr: HashMap<(ID, GlyphId), Option<Tree>>,
+    // Folio: keyed by the foreground colour too (`fontdb_colr`).
+    cache_colr: HashMap<(ID, GlyphId, [u8; 4]), Option<Tree>>,
     #[cfg(feature = "text")]
     cache_svg: HashMap<(ID, GlyphId), Option<Node>>,
     #[cfg(feature = "text")]
@@ -236,7 +237,25 @@ impl Cache {
     }
 
     font_lookup!(fontdb_outline, cache_outline, outline, tiny_skia_path::Path);
-    font_lookup!(fontdb_colr, cache_colr, colr, Tree);
+    // Folio: a COLR glyph painted in the foreground colour of its text
+    // (`[r, g, b, a]`), which its layers may use, cached per colour.
+    #[cfg(feature = "text")]
+    pub(crate) fn fontdb_colr(
+        &mut self,
+        font: ID,
+        glyph: GlyphId,
+        foreground: [u8; 4],
+    ) -> Option<Tree> {
+        let key = (font, glyph, foreground);
+        match self.cache_colr.get(&key) {
+            Some(cache_hit) => cache_hit.clone(),
+            None => {
+                let lookup = self.fontdb.colr(font, glyph, foreground);
+                self.cache_colr.insert(key, lookup.clone());
+                lookup
+            }
+        }
+    }
     font_lookup!(fontdb_svg, cache_svg, svg, Node);
     font_lookup!(fontdb_raster, cache_raster, raster, BitmapImage);
 

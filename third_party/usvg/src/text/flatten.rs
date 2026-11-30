@@ -70,6 +70,21 @@ fn count_nodes(group: &Group) -> usize {
         .sum::<usize>()
 }
 
+// Folio: the colour a span's fill paints in, with its opacity as alpha;
+// black when the fill is a gradient or a pattern, or there is none.
+fn foreground(span: &crate::text::layout::Span) -> [u8; 4] {
+    match span.fill.as_ref() {
+        Some(fill) => match fill.paint() {
+            crate::Paint::Color(c) => {
+                let alpha = (fill.opacity().get() * 255.0).round() as u8;
+                [c.red, c.green, c.blue, alpha]
+            }
+            _ => [0, 0, 0, 255],
+        },
+        None => [0, 0, 0, 255],
+    }
+}
+
 pub(crate) fn flatten(text: &mut Text, cache: &mut Cache) -> Option<(Group, NonZeroRect)> {
     let mut new_children = vec![];
 
@@ -100,13 +115,17 @@ pub(crate) fn flatten(text: &mut Text, cache: &mut Cache) -> Option<(Group, NonZ
         // We can't use the cache here since the outline depends on variation values.
         let has_explicit_variations = !span.variations.is_empty();
 
+        // Folio: the foreground colour of COLR glyphs, which their layers may
+        // use: the span's fill when it is a colour, else black, as before.
+        let foreground = foreground(span);
+
         for glyph in &span.positioned_glyphs {
             // A (best-effort conversion of a) COLR glyph.
             // Folio: only while the drawing's COLR glyphs stay within
             // `MAX_COLR_NODES`; past it, glyphs are drawn with their outlines.
             if let Some(tree) = cache
                 .colr_nodes_left()
-                .then(|| cache.fontdb_colr(glyph.font, glyph.id))
+                .then(|| cache.fontdb_colr(glyph.font, glyph.id, foreground))
                 .flatten()
                 .filter(|tree| cache.charge_colr_nodes(count_nodes(tree.root())))
             {
@@ -251,7 +270,7 @@ pub(crate) trait DatabaseExt {
     fn has_opsz_axis(&self, id: ID) -> bool;
     fn raster(&self, id: ID, glyph_id: GlyphId) -> Option<BitmapImage>;
     fn svg(&self, id: ID, glyph_id: GlyphId) -> Option<Node>;
-    fn colr(&self, id: ID, glyph_id: GlyphId) -> Option<Tree>;
+    fn colr(&self, id: ID, glyph_id: GlyphId, foreground: [u8; 4]) -> Option<Tree>;
 }
 
 #[derive(Clone)]
@@ -418,7 +437,7 @@ impl DatabaseExt for Database {
         })?
     }
 
-    fn colr(&self, id: ID, glyph_id: GlyphId) -> Option<Tree> {
+    fn colr(&self, id: ID, glyph_id: GlyphId, foreground: [u8; 4]) -> Option<Tree> {
         self.with_face_data(id, |data, face_index| -> Option<Tree> {
             let face = ttf_parser::Face::parse(data, face_index).ok()?;
 
@@ -447,12 +466,9 @@ impl DatabaseExt for Database {
                 spent: 0,
             };
 
-            face.paint_color_glyph(
-                glyph_id,
-                0,
-                RgbaColor::new(0, 0, 0, 255),
-                &mut glyph_painter,
-            )?;
+            // Folio: the text's foreground colour, not always black.
+            let [r, g, b, a] = foreground;
+            face.paint_color_glyph(glyph_id, 0, RgbaColor::new(r, g, b, a), &mut glyph_painter)?;
             // Folio: a glyph past its budget is drawn with its outline.
             if glyph_painter.spent > crate::text::colr::GLYPH_BUDGET {
                 return None;
