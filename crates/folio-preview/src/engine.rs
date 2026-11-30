@@ -150,6 +150,10 @@ pub(crate) struct Published {
     /// A number that changes whenever the font ids may name other faces
     /// or other bytes, so that clients drop the glyphs they have.
     pub(crate) font_generation: u64,
+    /// A number that changes whenever the fonts of text in SVG images
+    /// change (SPEC §11.1), so that the server converts figures again and
+    /// clients drop the figures they have (#532).
+    pub(crate) figure_generation: u64,
     /// Where the pages' sources are, for source sync, when any pages are
     /// those of this revision.
     pub(crate) layout: Option<Arc<Layout>>,
@@ -275,6 +279,11 @@ impl FontTable {
     fn same_faces(&self, other: &Self) -> bool {
         self.faces.len() == other.faces.len()
             && self.faces.iter().zip(&other.faces).all(|(a, b)| a.0 == b.0)
+    }
+
+    /// Whether two tables set the text of SVG images in the same fonts.
+    fn same_svg_fonts(&self, other: &Self) -> bool {
+        self.svg == other.svg
     }
 
     /// The font with an id, read on first use.
@@ -1297,6 +1306,12 @@ impl Engine {
                 .filter(|layout| layout.revision == revision),
         };
         let font_generation = old.font_generation + u64::from(frame.fonts_changed);
+        let fonts = match frame.pages {
+            Some(_) => frame.fonts,
+            None => old.fonts.clone(),
+        };
+        let figure_generation =
+            old.figure_generation + u64::from(!fonts.same_svg_fonts(&old.fonts));
         // The marks stay, rather than blink, while the pages are indexed,
         // when neither the pages nor the diagnostics changed.
         let unchanged = frame.pages.is_some()
@@ -1317,12 +1332,9 @@ impl Engine {
             banner: frame.banner.clone(),
             checked: resolved.len(),
             diagnostics: Arc::new(resolved),
-            fonts: if frame.pages.is_some() {
-                frame.fonts
-            } else {
-                old.fonts.clone()
-            },
+            fonts,
             font_generation,
+            figure_generation,
             layout,
             overlays,
             // The first pages of this revision, sent before a check that
@@ -1414,6 +1426,8 @@ impl Engine {
             banner: first.banner,
             diagnostics: old.diagnostics.clone(),
             checked: old.checked,
+            figure_generation: old.figure_generation
+                + u64::from(!first.fonts.same_svg_fonts(&old.fonts)),
             fonts: first.fonts,
             font_generation: old.font_generation + u64::from(first.fonts_changed),
             layout: Some(Arc::new(Layout {

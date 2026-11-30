@@ -3,7 +3,7 @@
 //! elements of the project's components.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ecow::{EcoString, eco_format};
 use folio_component::{Color, ElementKind, QualifiedName, Scalar};
@@ -340,12 +340,10 @@ fn float_value(v: f64) -> Value {
 }
 
 /// A computed float, or an error for one that is not a number, which would
-/// otherwise become zero silently.
+/// otherwise become zero silently, or that is too large to be finite: a
+/// script holds only finite floats (D-595-1).
 fn real(v: f64, span: Span) -> EvalResult<Value> {
-    if v.is_nan() {
-        bail!(span, "the result is not a number");
-    }
-    Ok(float_value(v))
+    ops::finite(v).at(span)
 }
 
 // ---- Global functions ----
@@ -403,8 +401,11 @@ fn float(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             Value::Int(i) => i as f64,
             Value::Float(f) => f.get(),
             Value::Ratio(r) => r.get(),
-            Value::Str(s) => match s.trim().parse() {
-                Ok(f) => f,
+            Value::Str(s) => match s.trim().parse::<f64>() {
+                Ok(f) if f.is_finite() => f,
+                // `inf`, `nan` and `1e400` parse, but a script holds only
+                // finite floats, as the data readers read them (D-595-1).
+                Ok(_) => bail!(span, "`{}` is not a number Folio can hold", s.trim()),
                 Err(_) => bail!(span, "{s:?} is not a number"),
             },
             v => bail!(span, "cannot convert {} to a float", a_type(v.type_name())),
@@ -934,7 +935,67 @@ fn json(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
         )
         .at(span, id)
     })?;
+    // serde_json keeps the last of two values of a key without a word;
+    // YAML and TOML report it, and so does JSON (D-595-1). The file is
+    // valid JSON, so it is UTF-8 text.
+    if let Ok(text) = std::str::from_utf8(&bytes)
+        && let Some((key, range)) = json_duplicate_key(text)
+    {
+        return Err(
+            DataError::new(text, eco_format!("the key `{key}` is given twice"), range).at(span, id),
+        );
+    }
     Ok(from_json(value))
+}
+
+/// The first key that an object of a valid JSON text gives twice, and the
+/// bytes of its second string.
+fn json_duplicate_key(text: &str) -> Option<(String, std::ops::Range<usize>)> {
+    // The keys of each object that encloses the place, and `None` for an
+    // array; whether a string there would be a key.
+    let mut open: Vec<Option<BTreeSet<String>>> = Vec::new();
+    let mut key_next = false;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => {
+                open.push(Some(BTreeSet::new()));
+                key_next = true;
+            }
+            b'[' => {
+                open.push(None);
+                key_next = false;
+            }
+            b'}' | b']' => {
+                open.pop();
+                key_next = false;
+            }
+            b',' => key_next = matches!(open.last(), Some(Some(_))),
+            b':' => key_next = false,
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+                let range = start..(i + 1).min(bytes.len());
+                // The key as its escapes spell it; serde_json read it so
+                // already, so it reads again.
+                if key_next
+                    && let Some(Some(keys)) = open.last_mut()
+                    && let Ok(key) = serde_json::from_str::<String>(&text[range.clone()])
+                    && !keys.insert(key.clone())
+                {
+                    return Some((key, range));
+                }
+                key_next = false;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 fn from_json(value: serde_json::Value) -> Value {
@@ -969,7 +1030,7 @@ fn toml(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
         }
         .at(span, id)
     })?;
-    Ok(from_toml_table(table.into_inner()))
+    from_toml_table(&text, table.into_inner()).map_err(|err| err.at(span, id))
 }
 
 /// The line and column, both from 1, of a byte offset in a text; the
@@ -983,27 +1044,53 @@ fn line_column(text: &str, offset: usize) -> (usize, usize) {
     )
 }
 
-fn from_toml_table(table: ::toml::de::DeTable<'_>) -> Value {
-    Value::Dict(
-        table
-            .into_iter()
-            .map(|(k, v)| (EcoString::from(&*k.into_inner()), from_toml(v.into_inner())))
-            .collect(),
-    )
+fn from_toml_table(text: &str, table: ::toml::de::DeTable<'_>) -> Result<Value, DataError> {
+    let mut pairs = Vec::with_capacity(table.len());
+    for (key, value) in table {
+        let range = value.span();
+        let value = from_toml(text, range, value.into_inner())?;
+        pairs.push((EcoString::from(&*key.into_inner()), value));
+    }
+    Ok(Value::Dict(pairs.into_iter().collect()))
 }
 
-fn from_toml(value: ::toml::de::DeValue<'_>) -> Value {
+/// A TOML value, whose text is at `range` of `text`. A float that is not a
+/// number or not finite (`nan`, `inf`, `1e400`) is an error, as in every
+/// reader (D-595-1).
+fn from_toml(
+    text: &str,
+    range: std::ops::Range<usize>,
+    value: ::toml::de::DeValue<'_>,
+) -> Result<Value, DataError> {
     use ::toml::de::DeValue;
-    match value {
+    let finite = |written: &str, parsed: Option<f64>| match parsed {
+        Some(x) if x.is_finite() => Ok(float_value(x)),
+        _ => Err(DataError::new(
+            text,
+            eco_format!("`{written}` is not a number Folio can hold"),
+            range.clone(),
+        )),
+    };
+    Ok(match value {
         DeValue::String(s) => Value::Str((&*s).into()),
         DeValue::Integer(i) => {
             let digits = i.as_str().replace('_', "");
             match i64::from_str_radix(&digits, i.radix()) {
                 Ok(v) => Value::Int(v),
-                Err(_) => float_value(digits.parse().unwrap_or(0.0)),
+                // Too large for an integer: a float, as in JSON, if it is
+                // decimal. A hexadecimal, octal or binary one has no float
+                // that its digits spell.
+                Err(_) if i.radix() == 10 => finite(i.as_str(), digits.parse().ok())?,
+                Err(_) => {
+                    return Err(DataError::new(
+                        text,
+                        eco_format!("`{}` is too large for an integer", &text[range.clone()]),
+                        range,
+                    ));
+                }
             }
         }
-        DeValue::Float(f) => float_value(f.as_str().replace('_', "").parse().unwrap_or(0.0)),
+        DeValue::Float(f) => finite(f.as_str(), f.as_str().replace('_', "").parse().ok())?,
         DeValue::Boolean(b) => Value::Bool(b),
         DeValue::Datetime(dt) => match (dt.date, dt.time, dt.offset) {
             (Some(d), None, None) => Value::Date(crate::project::Date {
@@ -1013,14 +1100,16 @@ fn from_toml(value: ::toml::de::DeValue<'_>) -> Value {
             }),
             _ => Value::Str(dt.to_string().into()),
         },
-        DeValue::Array(items) => Value::Array(
-            items
-                .into_iter()
-                .map(|item| from_toml(item.into_inner()))
-                .collect(),
-        ),
-        DeValue::Table(table) => from_toml_table(table),
-    }
+        DeValue::Array(items) => {
+            let mut values = Vec::with_capacity(items.len());
+            for item in items {
+                let range = item.span();
+                values.push(from_toml(text, range, item.into_inner())?);
+            }
+            Value::Array(values.into_iter().collect())
+        }
+        DeValue::Table(table) => from_toml_table(text, table)?,
+    })
 }
 
 /// `csv(path, delimiter: ",")`: the rows of a CSV file, as arrays of
@@ -1310,24 +1399,22 @@ fn yaml_scalar(text: &str, plain: bool, tag: Option<&str>) -> StrResult<Value> {
         };
         Some(match parsed {
             Ok(v) => Value::Int(v),
-            // Too large for an integer: a float, as in JSON.
-            Err(_) if radix == 10 => float_value(text.parse().ok()?),
+            // Too large for an integer: a float, as in JSON, if it is
+            // finite; else the float reader reports it.
+            Err(_) if radix == 10 => {
+                float_value(text.parse::<f64>().ok().filter(|x| x.is_finite())?)
+            }
             Err(_) => return None,
         })
     };
     let float = |text: &str| -> StrResult<Option<Value>> {
         let unsigned = text.trim_start_matches(['-', '+']);
-        let negative = text.starts_with('-');
-        if matches!(unsigned, ".inf" | ".Inf" | ".INF") && unsigned.len() + 1 >= text.len() {
-            let inf = if negative {
-                f64::NEG_INFINITY
-            } else {
-                f64::INFINITY
-            };
-            return Ok(Some(float_value(inf)));
-        }
-        if matches!(text, ".nan" | ".NaN" | ".NAN") {
-            return Err("`.nan` is not a number Folio can hold".into());
+        // A script holds only finite floats, as every reader reads them
+        // (D-595-1).
+        if matches!(unsigned, ".inf" | ".Inf" | ".INF") && unsigned.len() + 1 >= text.len()
+            || matches!(text, ".nan" | ".NaN" | ".NAN")
+        {
+            return Err(eco_format!("`{text}` is not a number Folio can hold"));
         }
         // [-+]? ( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?
         let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
@@ -1345,10 +1432,12 @@ fn yaml_scalar(text: &str, plain: bool, tag: Option<&str>) -> StrResult<Value> {
                 let e = e.strip_prefix(['-', '+']).unwrap_or(e);
                 !e.is_empty() && digits(e)
             });
-        Ok(valid
-            .then(|| text.parse::<f64>().ok())
-            .flatten()
-            .map(float_value))
+        match valid.then(|| text.parse::<f64>().ok()).flatten() {
+            Some(x) if !x.is_finite() => {
+                Err(eco_format!("`{text}` is not a number Folio can hold"))
+            }
+            parsed => Ok(parsed.map(float_value)),
+        }
     };
     let null = matches!(text, "" | "~" | "null" | "Null" | "NULL");
     let bool = match text {
@@ -1529,7 +1618,13 @@ fn calc_round(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
         Some(digits) => {
             let x = as_f64(&num(args, "value")?);
             let factor = libm::pow(10.0, digits.clamp(-300, 300) as f64);
-            real((x * factor).round() / factor, span)
+            let scaled = x * factor;
+            // A float too large to scale has no digits at that place: it
+            // is rounded already.
+            if !scaled.is_finite() && x.is_finite() {
+                return real(x, span);
+            }
+            real(scaled.round() / factor, span)
         }
     }
 }
@@ -1757,13 +1852,16 @@ pub(crate) fn call_method(
         Value::Date(date) if name == "display" => Value::Str(eco_format!("{date}")),
         Value::Length(length) if length.em.is_zero() => {
             let pt = length.abs.to_pt();
-            float_value(match name {
-                "pt" => pt,
-                "mm" => pt * 25.4 / 72.0,
-                "cm" => pt * 2.54 / 72.0,
-                "inches" => pt / 72.0,
-                _ => bail!(span, "a length has no method `{name}`"),
-            })
+            real(
+                match name {
+                    "pt" => pt,
+                    "mm" => pt * 25.4 / 72.0,
+                    "cm" => pt * 2.54 / 72.0,
+                    "inches" => pt / 72.0,
+                    _ => bail!(span, "a length has no method `{name}`"),
+                },
+                span,
+            )?
         }
         v => bail!(span, "{} has no method `{name}`", a_type(v.type_name())),
     };
@@ -1779,7 +1877,8 @@ fn str_method(
     span: Span,
 ) -> EvalResult<Value> {
     Ok(match name {
-        "len" => Value::Int(s.len() as i64),
+        // Characters, as `at`, `slice` and `position` count them (D-595-1).
+        "len" => Value::Int(s.chars().count() as i64),
         "first" | "last" => {
             let c = if name == "first" {
                 s.chars().next()
@@ -2315,14 +2414,14 @@ mod tests {
     #[test]
     fn yaml_values() {
         let value = parse_yaml(
-            "z: 1\na: [true, ~, 0x1f, -2.5e3, .inf, 'quoted 1', \"x\"]\n\
+            "z: 1\na: [true, ~, 0x1f, -2.5e3, 'quoted 1', \"x\"]\n\
              m:\n  y: !!str 12\n  2: plain text\n  b: !!float 3\n",
         )
         .unwrap()
         .0;
         assert_eq!(
             value.repr(),
-            r#"(z: 1, a: (true, none, 31, -2500.0, inf, "quoted 1", "x"), m: (y: "12", "2": "plain text", b: 3.0))"#
+            r#"(z: 1, a: (true, none, 31, -2500.0, "quoted 1", "x"), m: (y: "12", "2": "plain text", b: 3.0))"#
         );
         // Anchors and aliases.
         let value = parse_yaml("base: &b {k: 1}\ncopy: *b\n").unwrap().0;
@@ -2429,7 +2528,14 @@ mod tests {
         assert_eq!(repr("5."), "5.0");
         assert_eq!(repr("1e3"), "1000.0");
         assert_eq!(repr("99999999999999999999"), "1e20");
-        assert_eq!(repr("-.INF"), "-inf");
+        // A script holds only finite floats (D-595-1).
+        for text in ["-.INF", ".inf", "+.Inf", ".nan", "1e400"] {
+            assert_eq!(
+                yaml_scalar(text, true, None).unwrap_err(),
+                format!("`{text}` is not a number Folio can hold"),
+            );
+        }
+        assert!(yaml_scalar(&"9".repeat(400), true, None).is_err());
         assert_eq!(repr("1_000"), r#""1_000""#);
         assert_eq!(repr("-9223372036854775808"), "-9223372036854775808");
         assert_eq!(repr("yes"), r#""yes""#);
