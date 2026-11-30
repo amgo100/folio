@@ -838,6 +838,12 @@ impl<'a> Walker<'a> {
             element,
             hidden: removed,
             spaces,
+            computed: crate::aggregate::computed_fields(
+                self.db,
+                self.build.project(self.db),
+                element,
+                chosen.reads(),
+            ),
         };
         // The element as its parts see it.
         let view = self.view(siblings, i, Role::Context, &cascade.needs);
@@ -938,6 +944,12 @@ impl<'a> Walker<'a> {
             element,
             hidden: removed,
             spaces,
+            computed: crate::aggregate::computed_fields(
+                self.db,
+                self.build.project(self.db),
+                element,
+                compiled.reads(),
+            ),
         };
         let view = self.view(siblings, i, Role::Context, &cascade.needs);
         let cx = Some(ContextKey::new(self.db, view, context));

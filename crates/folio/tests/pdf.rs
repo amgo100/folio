@@ -1601,7 +1601,10 @@ fn a_part_broken_across_pages_reads_in_order() {
                           P
                           P
 ";
-    assert!(tree.ends_with(part), "{tree}");
+    // Then the question's total, which it computes from its part's marks
+    // (D-477-1): *(Total for Question 1: 2 marks)*.
+    let trailer = "    Div\n      P\n";
+    assert!(tree.ends_with(&format!("{part}{trailer}")), "{tree}");
     // The content, which `pdftotext` reads, is in drawing order: the marks
     // on the last page, after the body's text.
     let drawn = folio_pdf::extract_text(&pdf).unwrap().pages;

@@ -64,6 +64,20 @@ fn finds_questions_with_their_marks_and_numbers() {
         marks,
         [None, Some(serde_json::json!(4)), Some(serde_json::json!(1))]
     );
+    // The exam computes each question's total (D-477-1): its own marks,
+    // or else its parts'.
+    let totals: Vec<_> = questions
+        .iter()
+        .map(|q| q.fields.get("total").cloned())
+        .collect();
+    assert_eq!(
+        totals,
+        [
+            Some(serde_json::json!(5)),
+            Some(serde_json::json!(4)),
+            Some(serde_json::json!(1))
+        ]
+    );
     // Qualified, and as a list.
     assert_eq!(run(&world, "exam", "exam.question").len(), 3);
     assert_eq!(run(&world, "exam", "question, heading").len(), 5);

@@ -374,6 +374,25 @@ fn a_table_in_a_question_keeps_its_own_look() {
     assert_eq!(tables, 3, "every table keeps the base sheet's look");
 }
 
+/// A question's trailer shows its total whether it gives `marks` or only
+/// its parts do: the computed field `total` (D-477-1). It counts what the
+/// document holds, so the paper and the mark scheme show the same total.
+#[test]
+fn the_trailer_shows_the_total_of_the_parts() {
+    let text = "#question[Answer both.\n\n  #part(marks: 2)[First.]\n\n  \
+                #part(marks: 3)[Second.]\n]\n";
+    let world = world(MANIFEST, STYLES, text);
+    for variant in ["exam", "markscheme"] {
+        let paragraphs = paragraphs(&world, variant);
+        assert!(
+            paragraphs
+                .iter()
+                .any(|p| p == "(Total for Question 1: 5 marks)"),
+            "{variant}: {paragraphs:?}"
+        );
+    }
+}
+
 /// The question's trailer is in the words of the paper's language
 /// (`word`, D-479-1): Polish writes *pkt* for any number of marks.
 #[test]

@@ -411,8 +411,9 @@ pub struct Match {
     /// is not numbered.
     pub values: Vec<u64>,
     /// Its fields other than the body, `class` and those that are `none`,
-    /// as JSON: content as its plain text, lengths and other values that
-    /// JSON has no type for as their source text (`"12pt"`).
+    /// and the fields its component computes (D-477-1), as JSON: content
+    /// as its plain text, lengths and other values that JSON has no type
+    /// for as their source text (`"12pt"`).
     pub fields: serde_json::Map<String, serde_json::Value>,
     /// The plain text of its body.
     pub text: String,
@@ -676,7 +677,16 @@ impl Walk<'_> {
             if self.query.matches(&views)
                 && let Some(shown) = self.shown.get(&element.location)
             {
-                self.out.push(self.matched(shown));
+                // A component's computed fields are computed from the
+                // document as written, as templates read them (D-477-1).
+                let names = self.computed_names(element);
+                let computed = folio_core::aggregate::computed_fields(
+                    self.world.db(),
+                    self.world.project(),
+                    element,
+                    &names,
+                );
+                self.out.push(self.matched(shown, &computed));
             }
         }
         let children = node.children();
@@ -739,7 +749,30 @@ impl Walk<'_> {
         }
     }
 
-    fn matched(&self, element: &Element) -> Match {
+    /// The names of the fields the component of `element` computes for it.
+    fn computed_names(&self, element: &Element) -> Vec<Name> {
+        let Some(namespace) = &element.name.namespace else {
+            return Vec::new();
+        };
+        folio_core::db::component_host(self.world.db(), self.world.project())
+            .as_ref()
+            .and_then(|host| {
+                host.components()
+                    .find(|c| c.manifest.namespace() == *namespace)
+            })
+            .map(|component| {
+                component
+                    .declarations
+                    .computed_fields
+                    .iter()
+                    .filter(|d| d.element == element.name.name)
+                    .map(|d| d.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn matched(&self, element: &Element, computed: &[(Name, eval::Value)]) -> Match {
         let number = self
             .resolution
             .number(ResolveTarget::element(element.location));
@@ -753,9 +786,15 @@ impl Walk<'_> {
                 .collect(),
             _ => Vec::new(),
         };
+        let computed = computed
+            .iter()
+            .filter(|(name, _)| element.field(name.as_str()).is_none())
+            .map(|(name, value)| (EcoString::from(name.as_str()), value));
         let fields = element
             .fields
             .iter()
+            .map(|(key, value)| (key.clone(), value))
+            .chain(computed)
             .filter(|(key, value)| {
                 !matches!(key.as_str(), "body" | "class") && **value != eval::Value::None
             })
