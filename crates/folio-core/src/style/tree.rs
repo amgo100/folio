@@ -294,6 +294,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         unknown_templates: HashSet::new(),
         cell_columns: HashMap::new(),
         probe_hidden: HashSet::new(),
+        ranks: Default::default(),
         dropped: false,
     };
 
@@ -520,6 +521,10 @@ struct Walker<'a> {
     /// matched them, with no columns for their previous siblings either,
     /// so that they stay hidden (#753).
     probe_hidden: HashSet<Location>,
+    /// The rank of each child of a list of siblings among the children
+    /// selectors count with it ([`Self::rank`]), by the list's key
+    /// ([`siblings_key`]).
+    ranks: std::cell::RefCell<HashMap<SiblingsKey, Arc<[u32]>>>,
     /// Whether the build drops the nodes being walked, as far as the style
     /// stage can tell before Select: an ancestor is an `#in-variant` of
     /// another variant or an `#except-variant` of this one, or computes
@@ -1402,9 +1407,41 @@ impl<'a> Walker<'a> {
     ///
     /// Positions and previous siblings count the elements of the body
     /// only (SPEC §5.1): a part has no position and no previous siblings,
-    /// and the elements around it skip it.
+    /// and the elements around it skip it. Script numbers count among
+    /// themselves, and the other elements skip them (D-648-1).
     fn view(&self, siblings: &[Child<'_>], i: usize, role: Role, needs: &Needs) -> NodeView {
         self.view_with(siblings, i, role, needs, true, false)
+    }
+
+    /// The rank of child `i` of `siblings`, counted from 1, among the
+    /// children of the body that selectors count with it: the elements
+    /// other than script numbers, or the script numbers (D-648-1). The
+    /// ranks of a list are counted once and kept.
+    fn rank(&self, siblings: &[Child<'_>], i: usize) -> u32 {
+        let key = siblings_key(siblings);
+        let ranks = self
+            .ranks
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                let (mut numbers, mut others) = (0u32, 0u32);
+                siblings
+                    .iter()
+                    .map(|&child| {
+                        let count = if is_transparent(child) {
+                            &mut numbers
+                        } else {
+                            &mut others
+                        };
+                        if matches!(child, Child::Element(_)) {
+                            *count = count.saturating_add(1);
+                        }
+                        *count
+                    })
+                    .collect()
+            })
+            .clone();
+        ranks[i]
     }
 
     /// [`view`](Self::view), with previous siblings only if `prev`: those
@@ -1434,16 +1471,29 @@ impl<'a> Walker<'a> {
             // probe did, without their columns.
             let blind = matches!(siblings[i], Child::Element(element)
                 if self.probe_hidden.contains(&element.location));
+            // Positions and previous siblings skip the numbers a script
+            // shows, as they skip text, and a number counts among the
+            // numbers beside it (D-648-1). First and last step past the
+            // neighbours of the other kind; the index comes from ranks
+            // counted once per list of siblings.
+            let transparent = is_transparent(siblings[i]);
+            let counted = |j: &usize| is_transparent(siblings[*j]) == transparent;
             let full = Position {
-                first: i == body.start,
-                last: i + 1 == body.end,
-                index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
+                first: need.first && !(body.start..i).any(|j| counted(&j)),
+                last: need.last && !(i + 1..body.end).any(|j| counted(&j)),
+                index: if need.index {
+                    self.rank(siblings, i)
+                } else {
+                    0
+                },
                 column: column.unwrap_or(0),
                 ..Position::default()
             };
             let count = if prev { need.prev } else { 0 };
-            let prev = (1..=count)
-                .filter_map(|k| i.checked_sub(k).filter(|&j| j >= body.start))
+            let prev = (body.start..i)
+                .rev()
+                .filter(counted)
+                .take(count)
                 .map(|j| self.view_with(siblings, j, Role::Context, needs, false, blind))
                 .collect();
             (full, prev)
@@ -1454,6 +1504,7 @@ impl<'a> Walker<'a> {
             siblings[i]
                 .children()
                 .iter()
+                .filter(|&&c| !is_transparent(c))
                 .map(|&c| {
                     let name = name_of(c);
                     let fields = &needs.of(&name).fields;
@@ -1776,6 +1827,39 @@ fn holds_vector(element: &Element) -> bool {
     element.name.namespace.is_none()
         && element.name.name.as_str() == "math"
         && matches!(element.field("tree"), Some(Value::Math(formula)) if formula.has_vector())
+}
+
+/// The key of a list of siblings ([`siblings_key`]).
+type SiblingsKey = (usize, usize, usize);
+
+/// A key for a list of siblings: its length and its first and last
+/// child. The children are nodes of the evaluated tree, which outlives the
+/// walk, and a node is the child of one parent, so the key names one
+/// parent's list of children however often the list is made.
+fn siblings_key(siblings: &[Child<'_>]) -> SiblingsKey {
+    fn address(child: Option<&Child<'_>>) -> usize {
+        match child {
+            Some(Child::Element(element)) => std::ptr::from_ref(*element) as usize,
+            Some(Child::Part(_, content)) => std::ptr::from_ref(*content) as usize,
+            None => 0,
+        }
+    }
+    (
+        siblings.len(),
+        address(siblings.first()),
+        address(siblings.last()),
+    )
+}
+
+/// Whether selectors see past a child as they see past text: a number a
+/// script shows in markup (`script-number`, SPEC §4.4, D-648-1). It is
+/// still styled by rules that name it, but it is no other element's
+/// sibling or child for `+`, `:first`, `:last`, `:nth(n)` or `:has(..)`;
+/// numbers count among the numbers beside them.
+fn is_transparent(child: Child<'_>) -> bool {
+    matches!(child, Child::Element(element)
+        if element.name.namespace.is_none()
+            && element.name.name.as_str() == crate::eval::SCRIPT_NUMBER)
 }
 
 /// The range of `siblings` that the body's elements take. They are
