@@ -20,6 +20,16 @@ carries a comment that starts with `Folio:`.
   gradients and blend modes it does not draw) go to the `log` crate, as
   usvg's other warnings do, instead of standard output, where Folio's
   command line writes its JSON diagnostics (#531).
+- `src/text/colr.rs`, `src/text/flatten.rs`, `src/parser/converter.rs`:
+  limits on COLR glyphs, as fonts are files Folio does not trust (Folio's
+  SPEC §14.3, #531). A glyph may write 1 MiB of SVG (`GLYPH_BUDGET`:
+  the bytes of its outlines' path data and 64 for each element), and the
+  COLR glyphs of one drawing may add 200,000 nodes (`MAX_COLR_NODES`); a
+  glyph past either is drawn with its plain outline.
+- `src/text/flatten.rs`: no bitmap glyphs (`CBDT`, `sbix`, `EBDT`,
+  `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
+  figures' rasters, and SVG glyphs were parsed with options that load the
+  files they name. Such glyphs are drawn with their outlines.
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/usvg.patch` in Folio's repository;

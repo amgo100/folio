@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 16:24:24.489747328 +0000
++++ b/Cargo.toml	2026-11-30 16:41:10.191380344 +0000
 @@ -68,6 +68,11 @@
  name = "tables"
  path = "tests/tables/main.rs"
@@ -15,7 +15,7 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 16:24:24.491591539 +0000
++++ b/FOLIO.md	2026-11-30 16:41:10.207594223 +0000
 @@ -0,0 +1,28 @@
 +# ttf-parser 0.25.1, patched for Folio
 +
@@ -36,7 +36,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  turn and skew the layers of COLR v1 glyphs, with `libm::cosf`,
 +  `libm::sinf` and `libm::tanf`.
 +- `src/tables/colr.rs`: a COLR glyph stops painting after 10,000 paints
-+  (`MAX_PAINTS`). Upstream bounds only the depth of its paint graph, so
++  (`MAX_PAINTS`), and a COLR v0 glyph after as many layers. Upstream bounds only the depth of its paint graph, so
 +  nested lists of 255 layers each painted 255 to the power of their depth
 +  times, and a bad font could hang a build (Folio's SPEC §14.3).
 +- `Cargo.toml`: depends on `libm`.
@@ -47,7 +47,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +release.
 diff -ruN a/src/lib.rs b/src/lib.rs
 --- a/src/lib.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/lib.rs	2026-11-30 16:24:24.490097891 +0000
++++ b/src/lib.rs	2026-11-30 16:41:10.194277008 +0000
 @@ -443,8 +443,9 @@
      /// Creates a new rotation transform.
      #[inline]
@@ -74,7 +74,7 @@ diff -ruN a/src/lib.rs b/src/lib.rs
      }
 diff -ruN a/src/tables/colr.rs b/src/tables/colr.rs
 --- a/src/tables/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/tables/colr.rs	2026-11-30 16:24:24.490511084 +0000
++++ b/src/tables/colr.rs	2026-11-30 16:41:10.197820813 +0000
 @@ -886,6 +886,7 @@
          let mut recursion_stack = RecursionStack {
              stack: [0; 64],
@@ -83,7 +83,17 @@ diff -ruN a/src/tables/colr.rs b/src/tables/colr.rs
          };
  
          self.paint_impl(
-@@ -1831,10 +1832,17 @@
+@@ -936,7 +937,8 @@
+         let end = start.checked_add(base.num_layers)?;
+         let layers = self.layers.slice(start..end)?;
+ 
+-        for layer in layers {
++        // Folio: at most `MAX_PAINTS` layers, as for a v1 glyph's paints.
++        for layer in layers.into_iter().take(MAX_PAINTS) {
+             if layer.palette_index == 0xFFFF {
+                 // A special case.
+                 painter.outline_glyph(layer.glyph_id);
+@@ -1831,10 +1833,17 @@
      }
  }
  
@@ -101,7 +111,7 @@ diff -ruN a/src/tables/colr.rs b/src/tables/colr.rs
  }
  
  impl RecursionStack {
-@@ -1845,9 +1853,11 @@
+@@ -1845,9 +1854,11 @@
  
      #[inline]
      pub fn push(&mut self, offset: usize) -> Result<(), ()> {

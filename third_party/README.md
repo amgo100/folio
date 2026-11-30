@@ -28,11 +28,14 @@ reads the colour glyphs of fonts that have them. A COLR v1 glyph turns and
 skews its layers with `ttf_parser::Transform::new_rotate` and `new_skew`,
 which took sines, cosines and tangents from the platform; the copy takes
 them from `libm` (#531), and stops a glyph after 10,000 paints, as fonts
-are files Folio does not trust (SPEC §14.3). Faces with the other colour
-formats (`CBDT`, `sbix`, `SVG `) stay out of SVG text
-(`folio_pdf::is_bitmap_or_svg_colour`): their glyph bitmaps would escape
-the limits figures' rasters are held to, and usvg reads SVG glyphs with
-its default options, which load the files they name.
+are files Folio does not trust (SPEC §14.3); the copy of `usvg` bounds
+the SVG a COLR glyph writes and the nodes a drawing's COLR glyphs add. The
+copy of `usvg` draws no bitmap or SVG glyphs: the bitmaps would escape the
+limits figures' rasters are held to, and usvg read SVG glyphs with options
+that load the files they name. Such glyphs are drawn with their outlines,
+and faces whose colour glyphs are bitmaps or SVG drawings (`CBDT`, `sbix`,
+`SVG `), which often have none, stay out of SVG text with a warning
+(`folio_pdf::is_bitmap_or_svg_colour`).
 `tests/corpus/figures/assets/label.svg` sets text in a COLR v1 font,
 `tests/corpus/figures/fonts/FolioColour.ttf`, written by `colour-font.py`
 beside the drawing. The copy of `usvg` also sends the two warnings of its

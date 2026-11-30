@@ -554,10 +554,11 @@ fn ignorable(c: char) -> bool {
 
 /// Whether a face draws colour glyphs as bitmaps or SVG drawings: it has
 /// a `CBDT`, `sbix` or `SVG ` table. Such faces are left out of SVG text:
-/// their bitmaps would escape the limits that figures' rasters are held
-/// to, and their SVG glyphs would be read with no guard on the files they
-/// name (SPEC §14.3). `COLR` faces, whose glyphs are outlines in colour,
-/// are kept.
+/// Folio's copy of `usvg` draws no bitmap or SVG glyphs, whose bitmaps
+/// would escape the limits that figures' rasters are held to and whose
+/// drawings could name other files (SPEC §14.3), and these faces often
+/// have no outlines to draw instead. `COLR` faces, whose glyphs are
+/// outlines in colour, are kept.
 pub fn is_bitmap_or_svg_colour(font: &Font) -> bool {
     has_colour_table(font.data(), font.index()).unwrap_or(false)
 }

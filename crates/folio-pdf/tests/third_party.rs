@@ -462,15 +462,35 @@ fn spot_fill(t: f32) -> String {
 
 /// A COLR glyph that would paint 255 to the fifth power times, through
 /// five levels of 255 layers (`data/colr-nested.py`), stops after the
-/// paints ttf-parser's copy allows, so that a bad font cannot hang a build
-/// (SPEC §14.3, #531).
+/// paints ttf-parser's copy allows, and a long text in it stops adding
+/// colour glyphs at usvg's copy's limit for a drawing, so that a bad font
+/// cannot hang a build or use up its memory (SPEC §14.3, #531).
 #[test]
 fn nested_colr_layers_stop() {
     let font = include_bytes!("data/colr-nested.ttf").to_vec();
     let mut options = usvg::Options::default();
     options.fontdb_mut().load_font_data(font);
-    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">B</text></svg>"#;
-    let tree = usvg::Tree::from_str(svg, &options).unwrap();
-    // The glyph is drawn, as far as its paints allow.
-    assert!(tree.root().has_children());
+    let text = "B".repeat(400);
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="40" font-family="Folio Nested" font-size="40">{text}</text></svg>"#
+    );
+    let tree = usvg::Tree::from_str(&svg, &options).unwrap();
+    let nodes = count(tree.root());
+    // Some glyphs are drawn in colour, and the rest with their outlines,
+    // within the drawing's 200,000 nodes and the outlines' few.
+    assert!(nodes > 10_000, "{nodes} nodes");
+    assert!(nodes < 210_000, "{nodes} nodes");
+}
+
+/// The nodes of a group and everything in it, text drawn as paths included.
+fn count(group: &usvg::Group) -> usize {
+    1 + group
+        .children()
+        .iter()
+        .map(|node| match node {
+            usvg::Node::Group(inner) => count(inner),
+            usvg::Node::Text(text) => count(text.flattened()),
+            _ => 1,
+        })
+        .sum::<usize>()
 }

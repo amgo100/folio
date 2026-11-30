@@ -937,7 +937,8 @@ impl<'a> Table<'a> {
         let end = start.checked_add(base.num_layers)?;
         let layers = self.layers.slice(start..end)?;
 
-        for layer in layers {
+        // Folio: at most `MAX_PAINTS` layers, as for a v1 glyph's paints.
+        for layer in layers.into_iter().take(MAX_PAINTS) {
             if layer.palette_index == 0xFFFF {
                 // A special case.
                 painter.outline_glyph(layer.glyph_id);

@@ -45,6 +45,22 @@ fn push_outline_paths(
     }
 }
 
+// Folio: Folio draws neither bitmap nor SVG colour glyphs (see `raster` and
+// `svg` below).
+const FOLIO_NO_BITMAP_OR_SVG_GLYPHS: bool = true;
+
+// Folio: the nodes of a group and everything in it.
+fn count_nodes(group: &Group) -> usize {
+    1 + group
+        .children()
+        .iter()
+        .map(|node| match node {
+            Node::Group(inner) => count_nodes(inner),
+            _ => 1,
+        })
+        .sum::<usize>()
+}
+
 pub(crate) fn flatten(text: &mut Text, cache: &mut Cache) -> Option<(Group, NonZeroRect)> {
     let mut new_children = vec![];
 
@@ -77,7 +93,12 @@ pub(crate) fn flatten(text: &mut Text, cache: &mut Cache) -> Option<(Group, NonZ
 
         for glyph in &span.positioned_glyphs {
             // A (best-effort conversion of a) COLR glyph.
-            if let Some(tree) = cache.fontdb_colr(glyph.font, glyph.id) {
+            // Folio: only while the drawing's COLR glyphs stay within
+            // `MAX_COLR_NODES`; past it, glyphs are drawn with their outlines.
+            if let Some(tree) = cache
+                .fontdb_colr(glyph.font, glyph.id)
+                .filter(|tree| cache.charge_colr_nodes(count_nodes(tree.root())))
+            {
                 let mut group = Group {
                     transform: glyph.colr_transform(),
                     ..Group::empty()
@@ -311,6 +332,11 @@ impl DatabaseExt for Database {
     }
 
     fn raster(&self, id: ID, glyph_id: GlyphId) -> Option<BitmapImage> {
+        // Folio: no bitmap glyphs, which would escape the limits on figures'
+        // rasters (Folio's SPEC §14.3, #531); their outlines are drawn.
+        if FOLIO_NO_BITMAP_OR_SVG_GLYPHS {
+            return None;
+        }
         self.with_face_data(id, |data, face_index| -> Option<BitmapImage> {
             let font = ttf_parser::Face::parse(data, face_index).ok()?;
             let image = font.glyph_raster_image(glyph_id, u16::MAX)?;
@@ -347,6 +373,12 @@ impl DatabaseExt for Database {
     }
 
     fn svg(&self, id: ID, glyph_id: GlyphId) -> Option<Node> {
+        // Folio: no SVG glyphs, which are read with options that load the
+        // files they name (Folio's SPEC §14.3, #531); their outlines are
+        // drawn.
+        if FOLIO_NO_BITMAP_OR_SVG_GLYPHS {
+            return None;
+        }
         // TODO: Technically not 100% accurate because the SVG format in a OTF font
         // is actually a subset/superset of a normal SVG, but it seems to work fine
         // for Twitter Color Emoji, so might as well use what we already have.
@@ -401,6 +433,7 @@ impl DatabaseExt for Database {
                 transform: ttf_parser::Transform::default(),
                 outline_transform: ttf_parser::Transform::default(),
                 transforms_stack: vec![ttf_parser::Transform::default()],
+                spent: 0,
             };
 
             face.paint_color_glyph(
@@ -409,6 +442,10 @@ impl DatabaseExt for Database {
                 RgbaColor::new(0, 0, 0, 255),
                 &mut glyph_painter,
             )?;
+            // Folio: a glyph past its budget is drawn with its outline.
+            if glyph_painter.spent > crate::text::colr::GLYPH_BUDGET {
+                return None;
+            }
             svg.end_element();
 
             Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
