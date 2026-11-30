@@ -9,7 +9,7 @@
 //! whose views it changes; every other node finds its match memoised, even
 //! though the document tree it belongs to is new (SPEC §5.1).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -48,6 +48,10 @@ pub struct Styled {
     /// variant and target, collected for step styling like those of the
     /// cascade ([`Cascade::step_rules`]).
     pub step_rules: EcoVec<StepRule>,
+    /// The elements at whose `width` a declaration in a stylesheet or a
+    /// scoped rule warned that it has no effect, which the text stage does
+    /// not warn of again (SPEC §5.2).
+    pub width_reported: BTreeSet<QualifiedName>,
 }
 
 /// A node of the document tree with its computed style.
@@ -241,18 +245,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
     }
 
     let page = {
-        let view = NodeView {
-            subject: Subject {
-                name: NodeName::Page,
-                classes: EcoVec::new(),
-                label: None,
-                fields: EcoVec::new(),
-            },
-            pos: Position::default(),
-            prev: EcoVec::new(),
-            children: EcoVec::new(),
-        };
-        let key = MatchKey::new(db, build, view, None);
+        let key = MatchKey::new(db, build, super::rules::page_view(), None);
         let matched = match_node(db, key).clone();
         walker.compute(None, &matched, &EcoVec::new())
     };
@@ -262,6 +255,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         page,
         root,
         step_rules: walker.step_rules,
+        width_reported: compiler.width_reported.take(),
     })
 }
 
@@ -792,6 +786,22 @@ impl<'a> Walker<'a> {
             return;
         }
         self.compiler.lint_rule(&compiled);
+        // A page is styled by the stylesheets' rules only (SPEC §5.4).
+        if let Some(rule) = compiled
+            .rules
+            .iter()
+            .chain(compiled.steps.iter().map(|s| &s.rule))
+            .find(|r| r.selector.subject().name == Some(NodeName::Page))
+        {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    rule.selector_span,
+                    "a scoped rule in content does not style pages, so this rule has no effect on them",
+                )
+                .with_hint("set page properties in a stylesheet's `page { .. }` rule"),
+            );
+        }
         for literal in literal_colours(rule) {
             diag::report(
                 self.db,
@@ -981,7 +991,7 @@ impl<'a> Walker<'a> {
             if field == "override" {
                 if let Value::Dict(dict) = value {
                     for (name, v) in dict.iter() {
-                        if let Some(decl) = self.inline_decl(key, name, v, element.span, applies) {
+                        if let Some(decl) = self.inline_decl(key, name, v, element, applies) {
                             ranked[2 + scoped].push(decl);
                         }
                     }
@@ -989,11 +999,11 @@ impl<'a> Walker<'a> {
             } else if styled && is_style_field(field) {
                 // Every property of `styled`, a hint's included, is its
                 // own declaration, the strongest form.
-                if let Some(decl) = self.inline_decl(key, field, value, element.span, applies) {
+                if let Some(decl) = self.inline_decl(key, field, value, element, applies) {
                     ranked[4].push(decl);
                 }
             } else if LAYOUT_HINTS.contains(&field)
-                && let Some(decl) = self.inline_decl(key, field, value, element.span, applies)
+                && let Some(decl) = self.inline_decl(key, field, value, element, applies)
             {
                 ranked[scoped].push(decl);
             }
@@ -1010,9 +1020,10 @@ impl<'a> Walker<'a> {
         key: &str,
         name: &str,
         value: &Value,
-        span: Span,
+        element: &Element,
         applies: bool,
     ) -> Option<Decl> {
+        let span = element.span;
         let prop = self.compiler.property_named(name, span)?;
         let property = self.cascade.properties.get(prop);
         let declared = self.resolve_tokens(value, span, applies)?;
@@ -1040,7 +1051,11 @@ impl<'a> Walker<'a> {
             return None;
         }
         // Reported only where the element is in the build (SPEC §7.9).
-        if applies {
+        if applies
+            && !self
+                .compiler
+                .lint_inapplicable_to(property, &declared, element, span)
+        {
             self.compiler
                 .lint_not_implemented(property, Some(&declared), true, span);
         }
@@ -1423,11 +1438,7 @@ fn name_of(child: Child<'_>) -> NodeName {
 }
 
 /// What selectors see of a node itself, whose name is `name`.
-fn subject(
-    child: Child<'_>,
-    name: NodeName,
-    fields: &std::collections::BTreeSet<EcoString>,
-) -> Subject {
+fn subject(child: Child<'_>, name: NodeName, fields: &BTreeSet<EcoString>) -> Subject {
     let Child::Element(element) = child else {
         return Subject {
             name,

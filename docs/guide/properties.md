@@ -23,9 +23,13 @@ How to read the tables:
   - *warns*: the compiler accepts it, but nothing reads it yet. A declaration that sets it to anything but its initial value gets the warning "`<property>` is not implemented yet, so this declaration has no effect". For the graphics, animation and slides groups the warning comes once per build and property, at the first declaration that sets it.
   - *ignored*: it changes only Office files (the export group), which Folio does not write at present. Builds ignore it without a warning.
 
+- **Applies to**, under each group's heading, says what the group's properties style. A declaration on something else has no effect, and the compiler warns at it, once per rule: "`page-size` applies to pages only", "`color` does not apply to pages", "`background` does not apply to `strong`, which is inline". A declaration of the initial value is never reported.
+
 Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is relative to the element's font size (for `font-size`, to its parent's). A zero needs no unit. Colours are written `rgb("1f5fa8")` or `#1f5fa8`; colour names such as `red` are not colours.
 
 ## Text
+
+Applies to every element, inline or block. `font-size` applies to pages too: a page's margins in `em` are computed at it.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -42,6 +46,8 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Paragraph
 
+Applies to blocks that hold text, and inherits into them.
+
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `leading` | A length that is not negative: the space between lines | `0.65em` | yes | yes |
@@ -55,6 +61,8 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 | `grid-snap` | `true`, `false` | `true` | yes | warns |
 
 ## Block
+
+Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `link`, `cite`, `image` …) takes none of these: Folio does not draw boxes around inline content yet. `raw`, `math` and `styled` are blocks where they stand alone (a raw block, a display, a styled block), so rules naming them are not judged. `width` applies to images only so far.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -72,7 +80,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 | `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column` | `auto` | no | yes; `column` falls where `auto` would, with a warning |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `trailer` | A render template set after the block | `none` | no | warns |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number | `auto` | no | images only; a warning on other elements |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
 | `min-height` | A length: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content | `none` | no | yes |
 | `rule-spacing` | A length: the distance between ruled lines | `8mm` | no | yes |
@@ -86,6 +94,8 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Numbering
 
+Applies to numbered elements, outlines and figure lists. `counter-reset` applies to pages too: `page { counter-reset: footnote; }` numbers footnotes per page.
+
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `numbering` | `none`, or a pattern string: `"1."`, `"(a)"`, `"i"`, `"1.1"` | `none` | no | yes |
@@ -97,6 +107,8 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Visibility
 
+Applies to any element.
+
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `display` | `auto`, `none`, `block`, `inline`, `hidden`, `answer-space`, or `placeholder("…")` | `auto` | no | yes |
@@ -106,11 +118,15 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Templates
 
+Applies to elements with render templates.
+
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `template` | `auto` (the element's default render template), `none`, or a template's name | `auto` | no | yes |
 
 ## Placement
+
+Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and `header-rule` to tables.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -127,7 +143,7 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Page
 
-Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#page-setup).
+Applies to pages only: page properties go in the `page { .. }` rule, which takes no other property but `counter-reset` and `font-size`. See [page setup](stylesheets.md#page-setup).
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -144,6 +160,8 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Graphics
 
+Applies to graphic elements.
+
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `stroke` | A stroke | `auto` | yes | warns |
@@ -156,6 +174,8 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Animation
 
+Applies to elements on slides.
+
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `entrance` | Not settled yet | `none` | no | warns |
@@ -166,6 +186,8 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 | `duration` | `auto`, or a duration such as `0.5s` | `auto` | no | warns |
 
 ## Slides
+
+Applies to slides, lists, dynamic elements and live regions.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
@@ -183,6 +205,8 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Export
 
+Applies to any element, for Office files.
+
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
@@ -190,6 +214,8 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 | `docx-*`, `pptx-*` | Any value: any name that starts with `docx-` or `pptx-` is a property | `none` | no | ignored |
 
 ## Math
+
+Applies to formulas and the elements around them, by inheritance.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
