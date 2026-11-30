@@ -674,9 +674,10 @@ impl Preview {
         let mut threads = self.threads.drain(..);
         let engine = threads.next().map(JoinHandle::join);
         let rest: Vec<_> = threads.collect();
-        // Before the port is free for another server.
-        http::forget_external(self.addr.port());
+        // While the server still holds the port, so that the addresses of
+        // another server that binds it later are left alone.
         if let Some(server) = self.server.take() {
+            http::forget_external(self.addr.port());
             server.stop();
         }
         for thread in rest {
@@ -699,9 +700,10 @@ impl Preview {
 
     fn shut_down(&mut self) {
         self.engine.stop();
-        // Before the port is free for another server.
-        http::forget_external(self.addr.port());
+        // While the server still holds the port, so that the addresses of
+        // another server that binds it later are left alone.
         if let Some(server) = self.server.take() {
+            http::forget_external(self.addr.port());
             server.stop();
         }
         for thread in self.threads.drain(..) {
