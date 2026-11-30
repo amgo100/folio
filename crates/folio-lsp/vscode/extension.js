@@ -32,11 +32,22 @@ exports.activate = (context) => {
         arguments: [],
       });
       previewRunning = true;
-      const uri = vscode.Uri.parse(result.url);
+      // Where the editor runs on another machine than the language server
+      // (VS Code Remote, Codespaces), the preview's port is forwarded and
+      // reached through another address, which the preview must be told
+      // to accept (D-397-1). Locally the address is the same.
+      const local = vscode.Uri.parse(result.url);
+      const external = await vscode.env.asExternalUri(local);
+      if (external.scheme !== local.scheme || external.authority !== local.authority) {
+        await client.sendRequest('workspace/executeCommand', {
+          command: 'folio.preview',
+          arguments: [{ externalUri: external.toString(true) }],
+        });
+      }
       if (vscode.workspace.getConfiguration('folio').get('preview.openIn') === 'editor') {
-        await vscode.commands.executeCommand('simpleBrowser.show', result.url);
+        await vscode.commands.executeCommand('simpleBrowser.show', external.toString(true));
       } else {
-        await vscode.env.openExternal(uri);
+        await vscode.env.openExternal(external);
       }
       const editor = vscode.window.activeTextEditor;
       if (editor) reveal(editor);

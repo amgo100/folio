@@ -819,6 +819,69 @@ fn the_preview_round_trip_skips_a_byte_order_mark() {
     preview_round_trip("\u{FEFF}", VALID.find("Forces").unwrap() + 2, 0, 4);
 }
 
+/// Sends a request for `/` with the token through `host` and answers the
+/// status line.
+fn status_through(addr: &str, token: &str, host: &str) -> String {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(addr).unwrap();
+    stream.set_read_timeout(Some(TIMEOUT)).unwrap();
+    write!(
+        stream,
+        "GET /?token={token} HTTP/1.1\r\nHost: {host}\r\n\r\n"
+    )
+    .unwrap();
+    let mut response = Vec::new();
+    let _ = stream.read_to_end(&mut response);
+    let response = String::from_utf8_lossy(&response);
+    response.lines().next().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn the_preview_accepts_the_address_the_editor_forwards() {
+    let dir = project(&manifest(folio::VERSION), VALID);
+    let mut client = Client::start(dir.path(), |_| {});
+    client.settle();
+    let preview = |client: &mut Client, arguments: Value| {
+        client
+            .request(
+                "workspace/executeCommand",
+                json!({ "command": "folio.preview", "arguments": arguments }),
+            )
+            .response_result
+    };
+    let url = preview(&mut client, json!([])).unwrap()["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (addr, token) = url
+        .strip_prefix("http://")
+        .unwrap()
+        .split_once("/?token=")
+        .unwrap();
+    let codespace = "name-8000.app.github.dev";
+    let forbidden = "HTTP/1.1 403 Forbidden";
+    assert_eq!(status_through(addr, token, codespace), forbidden);
+
+    // The extension passes what `asExternalUri` gives for the URL, and is
+    // answered the same preview.
+    let again = preview(
+        &mut client,
+        json!([{ "externalUri": format!("https://{codespace}/?token={token}") }]),
+    );
+    assert_eq!(again.unwrap()["url"], url.as_str());
+    assert_eq!(status_through(addr, token, codespace), "HTTP/1.1 200 OK");
+    assert_eq!(status_through(addr, token, addr), "HTTP/1.1 200 OK");
+    assert_eq!(status_through(addr, "", codespace), forbidden);
+    assert_eq!(status_through(addr, token, "evil.example"), forbidden);
+
+    // An address that is not one is refused, and so is one that is no
+    // string.
+    for bad in [json!("file:///etc/passwd"), json!("http://a@b/"), json!(7)] {
+        assert!(preview(&mut client, json!([{ "externalUri": bad }])).is_err());
+    }
+    assert_eq!(status_through(addr, token, "b"), forbidden);
+}
+
 /// Opens the preview of a project whose `main.fol` is `VALID` after
 /// `prefix`, reveals the cursor at `line` and `character`, which is at byte
 /// `at` of the text, in it, and clicks the glyph it marks, which must show

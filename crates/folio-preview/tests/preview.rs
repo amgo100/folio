@@ -325,6 +325,84 @@ fn wrong_tokens_hosts_and_origins_are_refused() {
     );
 }
 
+#[test]
+fn external_addresses_are_accepted_once_the_editor_names_them() {
+    let dir = project("exam");
+    let (preview, _events) = start(dir.path(), |o| o.watch(false));
+    let token = preview.token().to_owned();
+    let ok = "HTTP/1.1 200 OK";
+    let forbidden = "HTTP/1.1 403 Forbidden";
+    let page = format!("/?token={token}");
+    let codespace = "name-8000.app.github.dev";
+    let forwarded = "localhost:61234";
+    let websocket = |origin: &str| match connect(&preview, &token, Some(origin)) {
+        Ok(_) => 101,
+        Err(tungstenite::Error::Http(response)) => response.status().as_u16(),
+        Err(e) => panic!("{e}"),
+    };
+
+    // Before the editor names them, the forwarded hosts are refused.
+    assert_eq!(get(&preview, &page, &[("Host", codespace)]).0, forbidden);
+    assert_eq!(get(&preview, &page, &[("Host", forwarded)]).0, forbidden);
+    assert_eq!(websocket(&format!("https://{codespace}")), 403);
+
+    // As `asExternalUri` gives them.
+    preview
+        .accept_external(&format!("https://{codespace}/?token={token}"))
+        .unwrap();
+    preview
+        .accept_external(&format!("http://{forwarded}/?token={token}"))
+        .unwrap();
+    assert!(preview.accept_external("ftp://example.org/").is_err());
+    assert!(preview.accept_external("http://user@example.org/").is_err());
+
+    assert_eq!(get(&preview, &page, &[("Host", codespace)]).0, ok);
+    assert_eq!(get(&preview, &page, &[("Host", forwarded)]).0, ok);
+    assert_eq!(websocket(&format!("https://{codespace}")), 101);
+    assert_eq!(websocket(&format!("http://{forwarded}")), 101);
+    // The local ones still pass.
+    assert_eq!(get(&preview, &page, &[]).0, ok);
+    assert_eq!(
+        websocket(&format!("http://127.0.0.1:{}", preview.addr().port())),
+        101
+    );
+
+    // The token still guards every request.
+    assert_eq!(get(&preview, "/", &[("Host", codespace)]).0, forbidden);
+    let wrong: String = token.chars().rev().collect();
+    assert_eq!(
+        get(
+            &preview,
+            &format!("/?token={wrong}"),
+            &[("Host", codespace)]
+        )
+        .0,
+        forbidden
+    );
+    // Every other host and origin stays refused.
+    for host in [
+        "evil.example",
+        "evil.example:8000",
+        "other-8000.app.github.dev",
+        "name-8000.app.github.dev.evil.example",
+        "localhost:61235",
+    ] {
+        assert_eq!(
+            get(&preview, &page, &[("Host", host)]).0,
+            forbidden,
+            "{host}"
+        );
+    }
+    for origin in [
+        "http://evil.example",
+        "http://name-8000.app.github.dev",
+        "https://other-8000.app.github.dev",
+        "https://localhost:61234",
+    ] {
+        assert_eq!(websocket(origin), 403, "{origin}");
+    }
+}
+
 /// The value of a header in a response head, matching its name in any case.
 fn header<'a>(head: &'a str, name: &str) -> Option<&'a str> {
     head.lines().skip(1).find_map(|line| {
