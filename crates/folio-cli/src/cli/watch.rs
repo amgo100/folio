@@ -10,7 +10,7 @@
 //! variant's or the leak check's, and counts them. An output that cannot
 //! be written, on a full disk or while another program holds the file, is
 //! tried again while the project stays quiet, after a second and then at
-//! doubling intervals up to half a minute, until it is written or an edit
+//! doubling intervals up to 32 seconds, until it is written or an edit
 //! makes a new revision.
 //!
 //! When the project pins another compiler version, `folio` hands the

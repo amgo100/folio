@@ -689,8 +689,9 @@ impl Engine {
                 {
                     let idle = self.settings.idle;
                     let wait = self.retry_in.unwrap_or(idle);
-                    self.idle_at = Some(Instant::now() + wait);
-                    self.retry_in = Some((wait * 2).min(idle * MAX_RETRY));
+                    self.idle_at = Instant::now().checked_add(wait);
+                    let longest = idle.saturating_mul(MAX_RETRY);
+                    self.retry_in = Some(wait.saturating_mul(2).min(longest));
                 }
                 self.unshown(*written);
                 self.settings.emit(Event::Written { revision });

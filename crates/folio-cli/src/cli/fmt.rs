@@ -39,6 +39,10 @@ use super::{FAILURE, toolchain};
 /// formatted.
 const UNFORMATTED: &str = "unformatted";
 
+/// The code of the error that a long-lived world reports for a query that
+/// panicked.
+const INTERNAL_ERROR: &str = "internal-error";
+
 /// Runs `folio fmt`.
 pub(crate) fn fmt(args: &FmtArgs) -> ExitCode {
     let mut report = Report::fmt(args.color, args.diagnostics);
@@ -97,7 +101,14 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     let mut read: HashSet<String> = HashSet::new();
     let mut incomplete = false;
     for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
-        let Ok(checked) = output.result else {
+        // A check that panicked answers with every source to watch, not
+        // with the files it read.
+        let Some(checked) = output.result.ok().filter(|checked| {
+            !checked
+                .diagnostics
+                .iter()
+                .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR))
+        }) else {
             incomplete = true;
             continue;
         };
@@ -115,20 +126,30 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     if let Some(sheet) = &world.manifest().formatting.overrides_sheet {
         read.insert(sheet.v.as_str().to_owned());
     }
-    let unread = world
+    // Each file once, however many links in the project lead to it.
+    let unread: HashSet<_> = world
         .source_paths()
         .filter(|p| !read.contains(p.as_str()))
-        .count();
-    if incomplete && unread > 0 {
+        .map(|p| {
+            root.join(p.as_str())
+                .canonicalize()
+                .unwrap_or_else(|_| root.join(p.as_str()))
+        })
+        .collect();
+    if incomplete && !unread.is_empty() {
         diagnostics.push(
             Diagnostic::warning(
                 DiagSpan::detached(),
                 format!(
-                    "a build has errors, so it may not have read every file it names: {unread} \
-                     source(s) that no build read are left as they are"
+                    "a build has errors, so it may not have read every file it names: {} \
+                     file(s) that no build read are left as they are",
+                    unread.len()
                 ),
             )
-            .with_hint("fix the errors `folio check` reports and run `folio fmt` again"),
+            .with_hint(
+                "once `folio check` reports no errors, `folio fmt` formats every file the builds \
+                 read; a draft that nothing includes stays as it is",
+            ),
         );
     }
     let read_by_builds = |path: &str| read.contains(path);

@@ -1020,7 +1020,7 @@ fn formatting_with_errors_leaves_drafts_with_a_warning() {
         text.contains("a build has errors, so it may not have read every file"),
         "{text}"
     );
-    assert!(text.contains("1 source(s)"), "{text}");
+    assert!(text.contains("1 file(s)"), "{text}");
 }
 
 #[test]
