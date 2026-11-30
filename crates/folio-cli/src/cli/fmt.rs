@@ -1,8 +1,9 @@
 //! `folio fmt` (SPEC §12.1): formats the `.fol` and `.fsty` files of a
 //! project canonically ([`folio_syntax::fmt`]).
 //!
-//! It reads the project's files as `folio build` does and checks every
-//! build, in every version, to find the sources they read: it formats
+//! It reads the project's files as `folio build` does and evaluates every
+//! variant, in every version, to find the sources the builds read
+//! (`folio::sources_read`), without styling or laying them out: it formats
 //! those, as `folio check` reports on them, and leaves alone a `.fol` or
 //! `.fsty` file that no build reads, such as a draft (D-601-2). A build
 //! with errors may not have read every file it names; when such a build
@@ -39,10 +40,6 @@ use super::{FAILURE, toolchain};
 /// formatted.
 const UNFORMATTED: &str = "unformatted";
 
-/// The code of the error that a long-lived world reports for a query that
-/// panicked.
-const INTERNAL_ERROR: &str = "internal-error";
-
 /// Runs `folio fmt`.
 pub(crate) fn fmt(args: &FmtArgs) -> ExitCode {
     let mut report = Report::fmt(args.color, args.diagnostics);
@@ -69,8 +66,8 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         Ok(loader) => loader,
         Err(e) => return fail(e.to_string()),
     };
-    // A world that turns a panic of the checks below into an error, so
-    // that formatting, which needs no build, still runs.
+    // A world that turns a panic of the evaluations below into an error,
+    // so that formatting, which needs no build, still runs.
     let mut world = match loader.world(World::builder().long_lived(true)) {
         Ok(world) => world,
         Err(LoadError::Project(errors)) => {
@@ -100,26 +97,26 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     // below, once, when it leaves a source unformatted.
     let mut read: HashSet<String> = HashSet::new();
     let mut incomplete = false;
-    for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
-        // A check that panicked answers with every source to watch, not
-        // with the files it read.
-        let Some(checked) = output.result.ok().filter(|checked| {
-            !checked
-                .diagnostics
-                .iter()
-                .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR))
-        }) else {
-            incomplete = true;
+    // Evaluation does not depend on the target: each variant and version
+    // once (#731). Finding the files needs no styling or layout.
+    let mut seen = HashSet::new();
+    for build in world.versioned_builds() {
+        if !seen.insert((build.variant.clone(), build.version.clone())) {
             continue;
-        };
-        incomplete |= checked.has_errors();
-        read.extend(
-            checked
-                .files
-                .iter()
-                .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
-                .map(|f| f.path.as_str().to_owned()),
-        );
+        }
+        match folio::sources_read(&world, &build) {
+            Ok((files, diagnostics)) => {
+                incomplete |= diagnostics.iter().any(Diagnostic::is_error);
+                read.extend(
+                    files
+                        .iter()
+                        .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
+                        .map(|f| f.path.as_str().to_owned()),
+                );
+            }
+            // A query that panicked read files it does not say.
+            Err(_) => incomplete = true,
+        }
     }
     // The overrides sheet, which the cascade reads without listing it
     // among a build's files, and which `folio promote` writes to.
