@@ -154,10 +154,16 @@ fn a_total_of_a_field_the_element_lacks_is_warned_about() {
     let world = world(
         false,
         "#element part(marks: number = none) { kind: block }\n\
-         #total(part, \"mark\") #total(figure, \"nothing\") #total(part, \"class\")\n\n\
+         #element tick(marks: number = none) {\n  kind: inline\n  body: none\n}\n\
+         #element card() {\n  kind: block\n  body: slots(statement: blocks)\n}\n\
+         #total(part, \"mark\") #total(figure, \"nothing\") #total(part, \"class\") \
+         #total(part, \"body\") #total(tick, \"body\") #total(card, \"statement\")\n\n\
          #part(marks: 2)[A.]\n",
     );
-    assert_eq!(results(&world, "exam"), [["0"], ["0"], ["0"]]);
+    assert_eq!(
+        results(&world, "exam"),
+        [["0"], ["0"], ["0"], ["0"], ["0"], ["0"]]
+    );
     let found = diagnostics(&world, "exam");
     let warned: Vec<&str> = found
         .iter()
@@ -169,6 +175,7 @@ fn a_total_of_a_field_the_element_lacks_is_warned_about() {
         [
             "`project.part` has no field `mark`, so this total is 0",
             "`figure` has no field `nothing`, so this total is 0",
+            "`project.tick` has no field `body`, so this total is 0",
         ],
         "{found:?}"
     );

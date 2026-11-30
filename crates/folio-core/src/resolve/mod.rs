@@ -642,14 +642,6 @@ fn page_resets(db: &dyn Db, build: Build<'_>, styled: &Styled) -> bool {
 /// variant numbers its footnotes by its own pages (#606). The common tree,
 /// which shared counters count, is on no page.
 fn shared_per_page(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) {
-    // `footnote` is a built-in counter, its own key.
-    if !walk
-        .shared
-        .as_ref()
-        .is_some_and(|shared| shared.counters.contains("footnote"))
-    {
-        return;
-    }
     let project = build.project(db);
     let Some(group) = build
         .variant(db)
@@ -658,24 +650,33 @@ fn shared_per_page(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) {
     else {
         return;
     };
-    let mut diagnostic = Diagnostic::warning(
-        page_reset_span(db, build),
-        eco_format!(
-            "footnotes are numbered per page, so numbering group `{}` does not share them: \
-             each variant numbers them by its own pages",
-            group.name.v
-        ),
-    )
-    .with_hint(
-        "leave `footnote` out of `shared-counters`, or number footnotes through the document",
-    );
-    if let Some(name) = group.shared_counters.iter().find(|name| {
+    // By the manifest, not by what the group could share: a variant that
+    // cannot be styled leaves the build sharing nothing, but footnotes are
+    // still numbered per page. `footnote` is a built-in counter, its own
+    // key.
+    let Some(name) = group.shared_counters.iter().find(|name| {
         walk.counter_key(&name.v.to_string())
             .is_ok_and(|k| k == "footnote")
-    }) {
-        diagnostic = diagnostic.with_related(name.span, "shared here");
-    }
-    diag::report(db, diagnostic);
+    }) else {
+        return;
+    };
+    let message = eco_format!(
+        "footnotes are numbered per page, so numbering group `{}` does not share them: \
+         each variant numbers them by its own pages",
+        group.name.v
+    );
+    let reset = page_reset_span(db, build);
+    let diagnostic = if reset.is_detached() {
+        Diagnostic::warning(name.span, message)
+    } else {
+        Diagnostic::warning(reset, message).with_related(name.span, "shared here")
+    };
+    diag::report(
+        db,
+        diagnostic.with_hint(
+            "leave `footnote` out of `shared-counters`, or number footnotes through the document",
+        ),
+    );
 }
 
 /// Where the `counter-reset` that applies to `page` is declared: the last

@@ -20,7 +20,7 @@
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    BODY, ElementKind, ElementSchema, Location, Name, QualifiedName, UNIVERSAL_FIELDS,
+    BODY, Body, ElementKind, ElementSchema, Location, Name, QualifiedName, UNIVERSAL_FIELDS,
     Value as Plain,
 };
 use folio_math::NumberFormat;
@@ -640,9 +640,13 @@ pub(super) fn group_unavailable(query: Span, group: &str) -> Diagnostic {
 }
 
 /// Whether instances of an element may have a field: one its schema
-/// declares, its body, or one every element has.
+/// declares, a slot of its body, its body where it has one, or one every
+/// element has.
 pub(super) fn has_field(schema: &ElementSchema, field: &str) -> bool {
-    schema.field(field).is_some() || field == BODY || UNIVERSAL_FIELDS.contains(&field)
+    schema.field(field).is_some()
+        || schema.slot(field).is_some()
+        || (field == BODY && !matches!(schema.body, Body::None))
+        || UNIVERSAL_FIELDS.contains(&field)
 }
 
 /// The warning for a total of a field that its element does not have, so
@@ -660,7 +664,11 @@ pub(super) fn unknown_field(
     );
     match crate::project::suggest(field, &fields) {
         Some(close) => diagnostic.with_hint(eco_format!("did you mean `{close}`?")),
-        None => diagnostic.with_hint("a total adds up a field of the element, such as `marks`"),
+        None if fields.is_empty() => diagnostic,
+        None => {
+            let fields: Vec<String> = fields.iter().map(|f| format!("`{f}`")).collect();
+            diagnostic.with_hint(eco_format!("its fields are {}", fields.join(", ")))
+        }
     }
 }
 
