@@ -58,9 +58,8 @@ pub fn furniture(function: &str, page: &PageView) -> Option<EcoString> {
             if !page.continues(question) {
                 return None;
             }
-            // A question's mark is the text of its first paragraph, which
-            // starts with its number.
-            let number = question.text.split_whitespace().next()?;
+            // The question's number, as its counter gives it.
+            let number = question.number.as_deref()?;
             Some(word(page, CONTINUES).replace("{n}", number))
         }
         _ => None,
@@ -68,20 +67,21 @@ pub fn furniture(function: &str, page: &PageView) -> Option<EcoString> {
 }
 
 /// A word in the page's language: Polish for a Polish document, else
-/// English.
+/// English. The same as [`locale_strings`] gives.
 fn word(page: &PageView, key: &str) -> EcoString {
     let polish = page
         .lang
         .split('-')
         .next()
         .is_some_and(|primary| primary.eq_ignore_ascii_case("pl"));
-    let strings = locale_strings();
-    let lang = if polish { "pl" } else { "en" };
-    strings
-        .iter()
-        .find(|s| s.lang.eq_ignore_ascii_case(lang) && s.key.as_str() == key)
-        .map(|s| s.text.clone())
-        .unwrap_or_default()
+    let text = match (key, polish) {
+        (TURN_OVER, false) => "Turn over",
+        (TURN_OVER, true) => "Proszę odwrócić kartkę",
+        (CONTINUES, false) => "Question {n} continues on the next page",
+        (CONTINUES, true) => "Ciąg dalszy zadania {n} na następnej stronie",
+        _ => "",
+    };
+    text.into()
 }
 
 #[cfg(test)]
@@ -93,10 +93,11 @@ mod tests {
     fn question(number: &str, location: Location) -> Mark {
         Mark::new(
             QualifiedName::new("exam.question").unwrap(),
-            number.into(),
+            "3 A child pulls a sledge".into(),
             location,
             true,
         )
+        .with_number(Some(number.into()))
     }
 
     #[test]
@@ -120,7 +121,7 @@ mod tests {
     #[test]
     fn a_question_the_page_breaks_continues() {
         let open = Location::DETACHED;
-        let marks = EcoVec::from([question("3 A child pulls a sledge", open)]);
+        let marks = EcoVec::from([question("3", open)]);
         let broken = PageView::new(2, true, marks.clone()).with_open(EcoVec::from([open]));
         assert_eq!(
             furniture(CONTINUATION_NOTE, &broken).as_deref(),
@@ -132,5 +133,13 @@ mod tests {
         );
         let whole = PageView::new(2, true, marks);
         assert_eq!(furniture(CONTINUATION_NOTE, &whole), None);
+    }
+
+    #[test]
+    fn the_words_are_the_locale_strings() {
+        for string in locale_strings() {
+            let page = PageView::new(1, false, EcoVec::new()).with_lang(string.lang.clone());
+            assert_eq!(word(&page, string.key.as_str()), string.text);
+        }
     }
 }

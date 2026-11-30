@@ -167,7 +167,7 @@ page 1 595.28 × 841.89, 22 line(s)
     shape (0.00, 664.59) M(0.00, 0.00) L(160.63, 0.00) stroke #000000ff 0.50 Butt Miter
   box (0.00, 0.00) 595.28 × 841.89 artifact
     box (56.69, 804.74) 481.89 × 11.93
-      text (434.82, 9.00) SourceSans3-Bold 9.00 w 47.07 10 glyph(s) "\u{2003}Turn over"
+      text (443.82, 9.00) SourceSans3-Bold 9.00 w 38.07 9 glyph(s) "Turn over"
 page 2 595.28 × 841.89, 17 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 11.96..554.76
     box (0.00, 0.00) 481.89 × 557.38 main.fol:1:2 baselines 11.96..554.76
@@ -639,7 +639,7 @@ page 5 595.28 × 841.89, 12 line(s)
           text (325.72, 11.96) STIXTwoText-Bold 11.00 w 156.17 31 glyph(s) "(Total for Question 5: 8 marks)"
   box (0.00, 0.00) 595.28 × 841.89 artifact
     box (56.69, 804.74) 481.89 × 11.93
-      text (434.82, 9.00) SourceSans3-Bold 9.00 w 47.07 10 glyph(s) "\u{2003}Turn over"
+      text (443.82, 9.00) SourceSans3-Bold 9.00 w 38.07 9 glyph(s) "Turn over"
 page 6 595.28 × 841.89, 24 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 11.96..699.35
     box (0.00, 0.00) 481.89 × 699.35 main.fol:1:2 baselines 11.96..699.35
@@ -1034,7 +1034,7 @@ page 7 595.28 × 841.89, 16 line(s)
     shape (0.00, 703.51) M(0.00, 0.00) L(160.63, 0.00) stroke #000000ff 0.50 Butt Miter
   box (0.00, 0.00) 595.28 × 841.89 artifact
     box (56.69, 804.74) 481.89 × 11.93
-      text (434.82, 9.00) SourceSans3-Bold 9.00 w 47.07 10 glyph(s) "\u{2003}Turn over"
+      text (443.82, 9.00) SourceSans3-Bold 9.00 w 38.07 9 glyph(s) "Turn over"
 page 8 595.28 × 841.89, 0 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 14.80..46.44
     box (0.00, 0.00) 481.89 × 58.61 main.fol:1:2 baselines 14.80..46.44

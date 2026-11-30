@@ -52,6 +52,10 @@ pub struct Mark {
     /// Whether it is set on the page; else it is the last of its element
     /// set on a page before, carried into this one.
     pub here: bool,
+    /// The element's number, as its counters' values joined by `.` (`3`,
+    /// `2.1`), without its numbering pattern; `None` for an element
+    /// without one.
+    pub number: Option<EcoString>,
 }
 
 impl Mark {
@@ -62,7 +66,14 @@ impl Mark {
             text,
             location,
             here,
+            number: None,
         }
+    }
+
+    /// The same mark, of an element with `number`.
+    pub fn with_number(mut self, number: Option<EcoString>) -> Self {
+        self.number = number;
+        self
     }
 
     /// Whether it is a mark of the element `name`: its qualified name

@@ -601,6 +601,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         furnish: Some(&furnish),
         containers: &containers,
         host: host.as_ref(),
+        lang: eco_format!("{}", project.manifest(db).project.lang.v),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -732,6 +733,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         furnish: Some(&furnish),
         containers: &Containers::new(host.as_ref(), props),
         host: host.as_ref(),
+        lang: eco_format!("{}", build.project(db).manifest(db).project.lang.v),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -776,6 +778,7 @@ pub fn paginate(
         furnish: None,
         containers: &Containers::default(),
         host: None,
+        lang: EcoString::new(),
     };
     build_pages(
         &input,
@@ -824,6 +827,8 @@ struct Input<'a> {
     /// The components in use, whose furniture functions headers and
     /// footers call (SPEC §3.2).
     host: Option<&'a ComponentHost>,
+    /// The manifest's language, which `lang: auto` stands for.
+    lang: EcoString,
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -855,6 +860,7 @@ fn build_pages(
         furnish,
         containers,
         host,
+        ..
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
     // them, and forget nothing, so that they do not age the pages that only
@@ -877,10 +883,10 @@ fn build_pages(
         containers,
     };
     // The document's language, which furniture functions print words in.
+    // `lang: auto` stands for the manifest's language.
     let lang: EcoString = match text.root.style.value(props, super::builtin(props, "lang")) {
-        Some(Value::Str(lang)) => lang.clone(),
-        Some(Value::Keyword(lang)) => lang.as_str().into(),
-        _ => EcoString::new(),
+        Some(Value::Str(lang)) if !lang.is_empty() => lang.clone(),
+        _ => input.lang.clone(),
     };
     // The last running mark of each element set on the pages so far, in
     // the order the elements first set one (SPEC §7.8): the furniture part
@@ -1188,7 +1194,11 @@ fn build_pages(
         // breaks: those the leaf it ends in, or the last it places and the
         // first of the next page, are in (SPEC §3.2, §7.8).
         let next = state.item + out.next.item;
-        let last = next >= flow.items.len() && out.queue.is_empty();
+        let last = out.queue.is_empty()
+            && flow.items.get(next..).is_none_or(|rest| {
+                rest.iter()
+                    .all(|item| matches!(item.leaf, super::flow::Leaf::Empty))
+            });
         let open: EcoVec<Location> = match (ends_inside, flow.items.get(next)) {
             (true, Some(item)) => item.stack.iter().map(|(_, l)| *l).collect(),
             (false, Some(item)) if next > state.item => {
@@ -1328,7 +1338,11 @@ pub(super) struct Placements {
 fn view_of(number: usize, carried: &[Mark], set: &[Mark]) -> PageView {
     let marks = carried
         .iter()
-        .map(|m| Mark::new(m.element.clone(), m.text.clone(), m.location, false))
+        .map(|m| {
+            let mut m = m.clone();
+            m.here = false;
+            m
+        })
         .chain(set.iter().cloned())
         .collect();
     PageView::new(number, number.is_multiple_of(2), marks)
