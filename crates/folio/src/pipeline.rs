@@ -341,9 +341,14 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
                     source: source_ref(*span),
                     location,
                 }),
-                // A note shows only its anchor, which the reading leaves
-                // out (#414).
-                Node::Element(element) if element.kind == ElementKind::Note => {}
+                // What the reading leaves out (#414): an element that is
+                // not inline, such as a note, which shows only its anchor,
+                // and a display, a block of its own.
+                Node::Element(element)
+                    if element.kind != ElementKind::Inline
+                        || (element.name.namespace.is_none()
+                            && element.name.name.as_str() == "math"
+                            && matches!(element.field("block"), Some(Value::Bool(true)))) => {}
                 Node::Element(element) => {
                     out.push(Provenance {
                         source: source_ref(element.span),
@@ -355,7 +360,7 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
                         }
                     }
                 }
-                Node::Slot(slot) => walk(&slot.body, location, out),
+                // The reading leaves slots out, as the text stage does.
                 _ => {}
             }
         }

@@ -249,35 +249,24 @@ impl Content {
     /// inline, such as a note, which shows only its anchor, or a float, is
     /// left out, and an inline element shows its body. It is what the text
     /// of a shown block reads as, so that one field reads the same whether
-    /// it is shown or not.
+    /// it is shown or not, as far as content without its styles can: it
+    /// reads in one language and number format, and without what render
+    /// templates add.
     pub fn reading(&self, reader: &Reader<'_>) -> EcoString {
-        let mut out = Reading::default();
+        let mut out = Reading::new(reader.quotes);
         self.write_reading(reader, &mut out);
-        out.text
+        out.finish()
     }
 
     fn write_reading(&self, reader: &Reader<'_>, out: &mut Reading) {
-        for (i, node) in self.nodes.iter().enumerate() {
+        for node in &self.nodes {
             match node {
                 Node::Text { text, .. } => out.push(text),
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => out.push(" "),
-                Node::Quote { double, .. } => {
-                    // Opening or closing by the text on either side, as the
-                    // text stage chooses: an object before it reads as the
-                    // object character, and the text after it is the first
-                    // that follows, in this content or an element's.
-                    let before = if out.object {
-                        Some('\u{FFFC}')
-                    } else {
-                        out.text.chars().last()
-                    };
-                    let after = self.nodes[i + 1..].first().and_then(first_char);
-                    let mark = reader.quotes.mark(*double, before, after);
-                    out.push(mark.encode_utf8(&mut [0; 4]));
-                }
+                Node::Quote { double, .. } => out.quote(*double),
                 Node::Element(element) => element_reading(element, reader, out),
-                Node::Slot(slot) => slot.body.write_reading(reader, out),
-                Node::Rule(_) => {}
+                // The text stage sets no slot in a line.
+                Node::Slot(_) | Node::Rule(_) => {}
             }
         }
     }
@@ -572,38 +561,68 @@ impl Debug for Reader<'_> {
     }
 }
 
-/// The text a reading has written, and whether it ended with an object, a
-/// formula or an image, which the text stage sets as an object character.
-#[derive(Default)]
+/// The text a reading has written, with what the text stage would see at
+/// its end, so that a quotation mark opens or closes as it would there: a
+/// mark waits for the character after it, and a formula, an image and a
+/// note's anchor are each the object character.
 struct Reading {
     text: EcoString,
-    object: bool,
+    quotes: folio_text::Quotes,
+    /// The character the text stage would see last.
+    last: Option<char>,
+    /// A quotation mark not yet written: whether it is double, and the
+    /// character before it.
+    pending: Option<(bool, Option<char>)>,
 }
 
 impl Reading {
+    fn new(quotes: folio_text::Quotes) -> Self {
+        Self {
+            text: EcoString::new(),
+            quotes,
+            last: None,
+            pending: None,
+        }
+    }
+
+    /// Writes the pending mark, with `after` the character after it.
+    fn resolve(&mut self, after: Option<char>) {
+        if let Some((double, before)) = self.pending.take() {
+            let mark = self.quotes.mark(double, before, after);
+            self.text.push(mark);
+            self.last = Some(mark);
+        }
+    }
+
+    fn quote(&mut self, double: bool) {
+        self.resolve(None);
+        self.pending = Some((double, self.last));
+    }
+
     fn push(&mut self, text: &str) {
+        let Some(first) = text.chars().next() else {
+            return;
+        };
+        self.resolve(Some(first));
         self.text.push_str(text);
-        self.object = false;
+        self.last = text.chars().last();
     }
 
+    /// Writes what an object reads as.
     fn object(&mut self, text: &str) {
+        self.anchor();
         self.text.push_str(text);
-        self.object = true;
     }
-}
 
-/// The first character a node shows, as far as a quotation mark before it
-/// needs: a space's, text's, or that of an element's body.
-fn first_char(node: &Node) -> Option<char> {
-    match node {
-        Node::Text { text, .. } => text.chars().next(),
-        Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => Some(' '),
-        Node::Element(element) => match element.field("body") {
-            Some(Value::Content(body)) => body.nodes.first().and_then(first_char),
-            _ => None,
-        },
-        Node::Slot(slot) => slot.body.nodes.first().and_then(first_char),
-        Node::Quote { .. } | Node::Rule(_) => None,
+    /// Notes an object character, which reads as nothing.
+    fn anchor(&mut self) {
+        self.resolve(Some('\u{FFFC}'));
+        self.last = Some('\u{FFFC}');
+    }
+
+    fn finish(mut self) -> EcoString {
+        self.resolve(None);
+        self.text
     }
 }
 
@@ -615,6 +634,11 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
     let builtin =
         |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
     let display = builtin("math") && matches!(element.field("block"), Some(Value::Bool(true)));
+    if element.kind == ElementKind::Note {
+        // Its anchor stands in the line.
+        out.anchor();
+        return;
+    }
     if element.kind != ElementKind::Inline || display {
         return;
     }
