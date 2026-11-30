@@ -1095,8 +1095,8 @@ fn expansion_shape(template: &str, rules: &str) -> String {
     let example = styled
         .nodes()
         .into_iter()
-        .filter(|n| matches!(&n.name, NodeName::Element(e) if e.to_string() == "project.example"))
-        .last()
+        .rev()
+        .find(|n| matches!(&n.name, NodeName::Element(e) if e.to_string() == "project.example"))
         .unwrap();
     let expansion = example.template.as_ref().unwrap();
     let mut out = String::new();

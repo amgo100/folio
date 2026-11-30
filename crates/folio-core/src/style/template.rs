@@ -1508,7 +1508,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 (0..shown.len())
                     .map(|i| {
                         let (probe, _) = self.restyle.restyle_cell(cx, &style, 0, &none[..i]);
-                        if self.hides(&probe) {
+                        if displays_none(&probe, self.restyle.props()) {
                             return 0;
                         }
                         let column = u32::try_from(placed % count + 1).unwrap_or(u32::MAX);
@@ -1533,6 +1533,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     // see the columns of the cells before it might show it
                     // again: it has no column to be shown in.
                     if columns[i] == 0 {
+                        self.hidden += 1;
                         return None;
                     }
                     let (cell_style, cell_cx) =
