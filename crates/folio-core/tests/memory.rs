@@ -6,10 +6,10 @@
 //!
 //! Each script runs in a process of its own, the test binary started again
 //! for it, so that what it measures is what that script made the process
-//! hold: the peak of the process's anonymous memory (its heap) over what it
-//! held before the script. Pages of the test binary itself, which the
-//! process reads as it runs, are file-backed and left out, and no memory
-//! the allocator kept from another script hides or adds to it. The measure
+//! hold: its peak memory, reset just before the script, over what it held
+//! then. Pages of the test binary itself that the script reads for the
+//! first time are file-backed and left out, and no memory the allocator
+//! kept from another script hides or adds to it. The measure
 //! thus depends on what the evaluator allocates, not on the build or on the
 //! order of the scripts (#761).
 //!
@@ -54,16 +54,20 @@ fn status(field: &str) -> u64 {
     kib * 1024
 }
 
-/// The process's anonymous memory now, without its file-backed pages.
-fn anonymous() -> u64 {
-    status("VmRSS").saturating_sub(status("RssFile"))
-}
-
-/// The process's peak memory without its file-backed pages. File-backed
-/// pages stay resident once read, so those now are at least those at the
-/// peak.
-fn anonymous_peak() -> u64 {
-    status("VmHWM").saturating_sub(status("RssFile"))
+/// Runs `f` and returns what it added to the process's peak memory: the
+/// peak, reset to the resident memory just before `f`, over that memory,
+/// less the file-backed pages `f` made resident, such as pages of the test
+/// binary's code it ran for the first time.
+fn peak_growth(f: impl FnOnce()) -> u64 {
+    // Writing 5 resets the peak to the resident memory now (Linux 4.0).
+    std::fs::write("/proc/self/clear_refs", "5").expect("the peak can be reset");
+    let resident = status("VmRSS");
+    let file = status("RssFile");
+    f();
+    let file_growth = status("RssFile").saturating_sub(file);
+    status("VmHWM")
+        .saturating_sub(resident)
+        .saturating_sub(file_growth)
 }
 
 /// Scripts that allocate without end, or walk exponentially large trees of
@@ -123,6 +127,11 @@ const SCRIPTS: &[&str] = &[
 /// script, by its index in [`checks`].
 const SCRIPT: &str = "FOLIO_MEMORY_SCRIPT";
 
+/// The variable that holds the process id of the run that started a run
+/// for one script, so that a stray [`SCRIPT`] in the environment does not
+/// make the test measure one script only.
+const PARENT: &str = "FOLIO_MEMORY_PARENT";
+
 /// What a script must end with.
 #[derive(Copy, Clone)]
 enum Ends {
@@ -160,9 +169,8 @@ fn checks() -> Vec<(&'static str, Ends)> {
 /// the process's peak anonymous memory, for the run that started this one.
 fn measure(index: usize) {
     let (script, ends) = checks()[index];
-    let before = anonymous();
-    let errors = evaluate_script(script);
-    let growth = anonymous_peak().saturating_sub(before);
+    let mut errors = Vec::new();
+    let growth = peak_growth(|| errors = evaluate_script(script));
     match ends {
         Ends::AtALimit => {
             let writes_repr = script.contains("repr(") || script.contains("#panic(a)");
@@ -189,7 +197,10 @@ fn measure(index: usize) {
 
 #[test]
 fn peak_memory_stays_within_a_multiple_of_the_limit() {
-    if let Ok(index) = std::env::var(SCRIPT) {
+    let parent = std::os::unix::process::parent_id().to_string();
+    if let Ok(index) = std::env::var(SCRIPT)
+        && std::env::var(PARENT).is_ok_and(|id| id == parent)
+    {
         measure(index.parse().unwrap());
         return;
     }
@@ -202,6 +213,7 @@ fn peak_memory_stays_within_a_multiple_of_the_limit() {
                 "--test-threads=1",
             ])
             .env(SCRIPT, index.to_string())
+            .env(PARENT, std::process::id().to_string())
             .output()
             .unwrap();
         let stdout = String::from_utf8_lossy(&output.stdout);
