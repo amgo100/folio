@@ -854,6 +854,7 @@ name = "folio-syntax"
 version = "0.0.0"
 dependencies = [
  "ecow",
+ "proptest",
  "rustc-hash",
  "unicode-ident",
  "unicode-math-class",
