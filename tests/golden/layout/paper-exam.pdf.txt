@@ -46,15 +46,15 @@ page 1 595.28 × 841.89, 25 line(s)
                         box (0.00, 0.00) 459.21 × 95.76 main.fol:13:4 baselines 14.97..14.97
                           box (0.00, 0.00) 25.51 × 95.76 main.fol:13:4 baselines 14.97..14.97
                             text (0.00, 14.97) SourceSerif4-Regular 11.00 w 13.06 3 glyph(s) "(a)"
-                          box (25.51, 0.00) 421.16 × 95.76 main.fol:13:4 baselines 14.97..95.76
-                            box (0.00, 0.00) 421.16 × 22.23 main.fol:14:5 baselines 14.97..14.97
+                          box (25.51, 0.00) 410.16 × 95.76 main.fol:13:4 baselines 14.97..95.76
+                            box (0.00, 0.00) 410.16 × 22.23 main.fol:14:5 baselines 14.97..14.97
                               text (0.00, 14.97) SourceSerif4-Regular 11.00 w 222.08 47 glyph(s) "Calculate the greatest height the ball reaches."
-                            box (0.00, 27.73) 421.16 × 68.03 main.fol:15:6 baselines 22.68..68.03
-                              shape (0.00, 22.43) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:15:6
-                              shape (0.00, 45.10) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:15:6
-                              shape (0.00, 67.78) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:15:6
-                          box (446.67, 0.00) 12.54 × 95.76 main.fol:13:4 baselines 14.97..14.97
-                            box (0.00, 0.00) 12.54 × 22.23 main.fol:13:4 baselines 14.97..14.97
+                            box (0.00, 27.73) 410.16 × 68.03 main.fol:15:6 baselines 22.68..68.03
+                              shape (0.00, 22.43) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:15:6
+                              shape (0.00, 45.10) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:15:6
+                              shape (0.00, 67.78) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:15:6
+                          box (435.67, 0.00) 23.54 × 95.76 main.fol:13:4 baselines 14.97..14.97
+                            box (11.00, 0.00) 12.54 × 22.23 main.fol:13:4 baselines 14.97..14.97
                               text (0.00, 14.97) SourceSerif4-Regular 11.00 w 12.54 3 glyph(s) "[2]"
                   box (0.00, 128.99) 459.21 × 118.44 main.fol:19:4 baselines 14.97..14.97
                     box (0.00, 0.00) 459.21 × 118.44 main.fol:19:4 baselines 14.97..14.97
@@ -62,16 +62,16 @@ page 1 595.28 × 841.89, 25 line(s)
                         box (0.00, 0.00) 459.21 × 118.44 main.fol:19:4 baselines 14.97..14.97
                           box (0.00, 0.00) 25.51 × 118.44 main.fol:19:4 baselines 14.97..14.97
                             text (0.00, 14.97) SourceSerif4-Regular 11.00 w 13.68 3 glyph(s) "(b)"
-                          box (25.51, 0.00) 421.16 × 118.44 main.fol:19:4 baselines 14.97..118.44
-                            box (0.00, 0.00) 421.16 × 22.23 main.fol:20:5 baselines 14.97..14.97
+                          box (25.51, 0.00) 410.16 × 118.44 main.fol:19:4 baselines 14.97..118.44
+                            box (0.00, 0.00) 410.16 × 22.23 main.fol:20:5 baselines 14.97..14.97
                               text (0.00, 14.97) SourceSerif4-Regular 11.00 w 282.06 60 glyph(s) "Calculate the time it takes to return to the thrower’s hand."
-                            box (0.00, 27.73) 421.16 × 90.71 main.fol:21:6 baselines 22.68..90.71
-                              shape (0.00, 22.43) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:21:6
-                              shape (0.00, 45.10) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:21:6
-                              shape (0.00, 67.78) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:21:6
-                              shape (0.00, 90.46) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:21:6
-                          box (446.67, 0.00) 12.54 × 118.44 main.fol:19:4 baselines 14.97..14.97
-                            box (0.00, 0.00) 12.54 × 22.23 main.fol:19:4 baselines 14.97..14.97
+                            box (0.00, 27.73) 410.16 × 90.71 main.fol:21:6 baselines 22.68..90.71
+                              shape (0.00, 22.43) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:21:6
+                              shape (0.00, 45.10) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:21:6
+                              shape (0.00, 67.78) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:21:6
+                              shape (0.00, 90.46) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:21:6
+                          box (435.67, 0.00) 23.54 × 118.44 main.fol:19:4 baselines 14.97..14.97
+                            box (11.00, 0.00) 12.54 × 22.23 main.fol:19:4 baselines 14.97..14.97
                               text (0.00, 14.97) SourceSerif4-Regular 11.00 w 12.54 3 glyph(s) "[3]"
         box (0.00, 308.70) 481.89 × 279.77 main.fol:28:2 baselines 14.97..272.51
           box (0.00, 0.00) 481.89 × 279.77 main.fol:28:2 baselines 14.97..272.51
@@ -110,15 +110,15 @@ page 1 595.28 × 841.89, 25 line(s)
                         box (0.00, 0.00) 459.21 × 95.76 main.fol:31:4 baselines 14.97..14.97
                           box (0.00, 0.00) 25.51 × 95.76 main.fol:31:4 baselines 14.97..14.97
                             text (0.00, 14.97) SourceSerif4-Regular 11.00 w 13.06 3 glyph(s) "(a)"
-                          box (25.51, 0.00) 421.16 × 95.76 main.fol:31:4 baselines 14.97..95.76
-                            box (0.00, 0.00) 421.16 × 22.23 main.fol:32:5 baselines 14.97..14.97
+                          box (25.51, 0.00) 410.16 × 95.76 main.fol:31:4 baselines 14.97..95.76
+                            box (0.00, 0.00) 410.16 × 22.23 main.fol:32:5 baselines 14.97..14.97
                               text (0.00, 14.97) SourceSerif4-Regular 11.00 w 185.35 40 glyph(s) "Find the resultant force on the trolley."
-                            box (0.00, 27.73) 421.16 × 68.03 main.fol:33:6 baselines 22.68..68.03
-                              shape (0.00, 22.43) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:33:6
-                              shape (0.00, 45.10) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:33:6
-                              shape (0.00, 67.78) M(0.00, 0.00) L(421.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:33:6
-                          box (446.67, 0.00) 12.54 × 95.76 main.fol:31:4 baselines 14.97..14.97
-                            box (0.00, 0.00) 12.54 × 22.23 main.fol:31:4 baselines 14.97..14.97
+                            box (0.00, 27.73) 410.16 × 68.03 main.fol:33:6 baselines 22.68..68.03
+                              shape (0.00, 22.43) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:33:6
+                              shape (0.00, 45.10) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:33:6
+                              shape (0.00, 67.78) M(0.00, 0.00) L(410.16, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:33:6
+                          box (435.67, 0.00) 23.54 × 95.76 main.fol:31:4 baselines 14.97..14.97
+                            box (11.00, 0.00) 12.54 × 22.23 main.fol:31:4 baselines 14.97..14.97
                               text (0.00, 14.97) SourceSerif4-Regular 11.00 w 12.54 3 glyph(s) "[2]"
                   box (0.00, 151.22) 459.21 × 128.55 main.fol:37:4 baselines 14.97..121.29
                     box (0.00, 0.00) 459.21 × 128.55 main.fol:37:4 baselines 14.97..121.29
@@ -135,14 +135,14 @@ page 1 595.28 × 841.89, 25 line(s)
                                   box (0.00, 0.00) 433.70 × 73.09 main.fol:40:6 baselines 14.97..14.97
                                     box (0.00, 0.00) 25.51 × 73.09 main.fol:40:6 baselines 14.97..14.97
                                       text (0.00, 14.97) SourceSerif4-Regular 11.00 w 10.74 3 glyph(s) "(i)"
-                                    box (25.51, 0.00) 395.65 × 73.09 main.fol:40:6 baselines 14.97..73.09
-                                      box (0.00, 0.00) 395.65 × 22.23 main.fol:41:7 baselines 14.97..14.97
+                                    box (25.51, 0.00) 384.65 × 73.09 main.fol:40:6 baselines 14.97..73.09
+                                      box (0.00, 0.00) 384.65 × 22.23 main.fol:41:7 baselines 14.97..14.97
                                         text (0.00, 14.97) SourceSerif4-Regular 11.00 w 181.85 39 glyph(s) "State the change in its kinetic energy."
-                                      box (0.00, 27.73) 395.65 × 45.35 main.fol:42:8 baselines 22.68..45.35
-                                        shape (0.00, 22.43) M(0.00, 0.00) L(395.65, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:42:8
-                                        shape (0.00, 45.10) M(0.00, 0.00) L(395.65, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:42:8
-                                    box (421.16, 0.00) 12.54 × 73.09 main.fol:40:6 baselines 14.97..14.97
-                                      box (0.00, 0.00) 12.54 × 22.23 main.fol:40:6 baselines 14.97..14.97
+                                      box (0.00, 27.73) 384.65 × 45.35 main.fol:42:8 baselines 22.68..45.35
+                                        shape (0.00, 22.43) M(0.00, 0.00) L(384.65, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:42:8
+                                        shape (0.00, 45.10) M(0.00, 0.00) L(384.65, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:42:8
+                                    box (410.16, 0.00) 23.54 × 73.09 main.fol:40:6 baselines 14.97..14.97
+                                      box (11.00, 0.00) 12.54 × 22.23 main.fol:40:6 baselines 14.97..14.97
                                         text (0.00, 14.97) SourceSerif4-Regular 11.00 w 12.54 3 glyph(s) "[1]"
                             box (0.00, 106.32) 433.70 × 22.23 main.fol:44:6 baselines 14.97..14.97
                               box (0.00, 0.00) 433.70 × 22.23 main.fol:44:6 baselines 14.97..14.97
@@ -150,11 +150,11 @@ page 1 595.28 × 841.89, 25 line(s)
                                   box (0.00, 0.00) 433.70 × 22.23 main.fol:44:6 baselines 14.97..14.97
                                     box (0.00, 0.00) 25.51 × 22.23 main.fol:44:6 baselines 14.97..14.97
                                       text (0.00, 14.97) SourceSerif4-Regular 11.00 w 14.01 4 glyph(s) "(ii)"
-                                    box (25.51, 0.00) 395.65 × 22.23 main.fol:44:6 baselines 14.97..14.97
-                                      box (0.00, 0.00) 395.65 × 18.66 main.fol:45:7 baselines 14.97..14.97
+                                    box (25.51, 0.00) 384.65 × 22.23 main.fol:44:6 baselines 14.97..14.97
+                                      box (0.00, 0.00) 384.65 × 18.66 main.fol:45:7 baselines 14.97..14.97
                                         text (0.00, 14.97) SourceSerif4-Regular 11.00 w 179.54 36 glyph(s) "Explain why it equals the work done."
-                                    box (421.16, 0.00) 12.54 × 22.23 main.fol:44:6 baselines 14.97..14.97
-                                      box (0.00, 0.00) 12.54 × 22.23 main.fol:44:6 baselines 14.97..14.97
+                                    box (410.16, 0.00) 23.54 × 22.23 main.fol:44:6 baselines 14.97..14.97
+                                      box (11.00, 0.00) 12.54 × 22.23 main.fol:44:6 baselines 14.97..14.97
                                         text (0.00, 14.97) SourceSerif4-Regular 11.00 w 12.54 3 glyph(s) "[1]"
 page 2 595.28 × 841.89, 6 line(s)
   box (56.69, 56.69) 481.89 × 728.50 main.fol:1:2 baselines 22.68..257.62
@@ -177,11 +177,11 @@ page 2 595.28 × 841.89, 6 line(s)
                                 box (0.00, 0.00) 433.70 × 45.35 main.fol:44:6 baselines 22.68..45.35
                                   box (0.00, 0.00) 433.70 × 45.35 main.fol:44:6 baselines 22.68..45.35
                                     box (0.00, 0.00) 25.51 × 45.35 main.fol:44:6
-                                    box (25.51, 0.00) 395.65 × 45.35 main.fol:44:6 baselines 22.68..45.35
-                                      box (0.00, 0.00) 395.65 × 45.35 main.fol:46:8 baselines 22.68..45.35
-                                        shape (0.00, 22.43) M(0.00, 0.00) L(395.65, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:46:8
-                                        shape (0.00, 45.10) M(0.00, 0.00) L(395.65, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:46:8
-                                    box (421.16, 0.00) 12.54 × 45.35 main.fol:44:6
+                                    box (25.51, 0.00) 384.65 × 45.35 main.fol:44:6 baselines 22.68..45.35
+                                      box (0.00, 0.00) 384.65 × 45.35 main.fol:46:8 baselines 22.68..45.35
+                                        shape (0.00, 22.43) M(0.00, 0.00) L(384.65, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:46:8
+                                        shape (0.00, 45.10) M(0.00, 0.00) L(384.65, 0.00) stroke #000000ff 0.50 Butt Miter main.fol:46:8
+                                    box (410.16, 0.00) 23.54 × 45.35 main.fol:44:6
           box (0.00, 50.85) 481.89 × 22.23 main.fol:28:2 baselines 14.97..14.97
             text (328.47, 14.97) SourceSerif4-Bold 11.00 w 153.42 31 glyph(s) "(Total for Question 2: 4 marks)"
       box (0.00, 91.57) 481.89 × 169.74 main.fol:51:1 baselines 19.53..166.05

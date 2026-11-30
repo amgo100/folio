@@ -17,6 +17,9 @@ question > stack > grid, part > stack > grid {
   row-breakable: true;
 }
 question > stack > grid > cell, part > stack > grid > cell { padding: 0pt; }
+// A part's marks stand at the right margin, clear of its text: the marks
+// column keeps a gap before it, so a full first line does not run into them.
+part > stack > grid > cell:nth-col(3) { padding: 0pt 0pt 0pt 1em; }
 question > box { align: end; space-before: 0.5em; }
 
 // Answers are answer space in the paper; mark codes and notes for the

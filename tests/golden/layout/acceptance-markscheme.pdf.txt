@@ -76,17 +76,17 @@ page 1 595.28 × 841.89, 34 line(s)
                       box (0.00, 0.00) 459.21 × 75.93 main.fol:21:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 75.93 main.fol:21:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.83 3 glyph(s) "(a)"
-                        box (25.51, 0.00) 420.62 × 75.93 main.fol:21:4 baselines 12.14..64.84
-                          box (0.00, 0.00) 420.62 × 18.33 main.fol:22:5 baselines 12.14..12.14
+                        box (25.51, 0.00) 409.62 × 75.93 main.fol:21:4 baselines 12.14..64.84
+                          box (0.00, 0.00) 409.62 × 18.33 main.fol:22:5 baselines 12.14..12.14
                             text (0.00, 12.14) STIXTwoText-Regular 11.00 w 231.07 51 glyph(s) "Calculate her speed at the end of the acceleration."
                             text (231.07, 9.44) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "3"
-                          box (0.00, 23.83) 420.62 × 52.10 main.fol:23:6 baselines 22.36..41.01
-                            box (0.00, 0.00) 420.62 × 52.10 main.fol:23:6 baselines 22.36..41.01
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:23:6
-                              shape (0.00, 0.00) M(0.00, 51.85) L(420.62, 51.85) stroke #000000ff 0.50 Butt Miter main.fol:23:6
+                          box (0.00, 23.83) 409.62 × 52.10 main.fol:23:6 baselines 22.36..41.01
+                            box (0.00, 0.00) 409.62 × 52.10 main.fol:23:6 baselines 22.36..41.01
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:23:6
+                              shape (0.00, 0.00) M(0.00, 51.85) L(409.62, 51.85) stroke #000000ff 0.50 Butt Miter main.fol:23:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 52.10) stroke #000000ff 0.50 Butt Miter main.fol:23:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 52.10) stroke #000000ff 0.50 Butt Miter main.fol:23:6
-                              box (7.10, 10.40) 406.42 × 36.80 main.fol:24:7 baselines 11.96..30.61
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 52.10) stroke #000000ff 0.50 Butt Miter main.fol:23:6
+                              box (7.10, 10.40) 395.42 × 36.80 main.fol:24:7 baselines 11.96..30.61
                                 box (0.00, 6.69) 19.74 × 5.37 main.fol:24:7
                                   text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 5.71 1 glyph(s) "𝑣"
                                   text (8.76, 5.27) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -119,8 +119,8 @@ page 1 595.28 × 841.89, 34 line(s)
                                 text (60.50, 30.61) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (63.09, 30.61) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
                                 text (74.43, 27.91) STIXTwoText-Regular 7.70 w 3.81 1 glyph(s) "4"
-                        box (446.13, 0.00) 13.08 × 75.93 main.fol:21:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:21:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 75.93 main.fol:21:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:21:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 124.26) 459.21 × 130.63 main.fol:28:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 130.63 main.fol:28:4 baselines 11.96..11.96
@@ -128,20 +128,20 @@ page 1 595.28 × 841.89, 34 line(s)
                       box (0.00, 0.00) 459.21 × 130.63 main.fol:28:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 130.63 main.fol:28:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.29 3 glyph(s) "(b)"
-                        box (25.51, 0.00) 420.62 × 130.63 main.fol:28:4 baselines 11.96..119.54
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:29:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 130.63 main.fol:28:4 baselines 11.96..119.54
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:29:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 129.76 28 glyph(s) "Show that she travels about "
                             box (129.76, 4.84) 22.10 × 7.26 main.fol:29:34
                               text (0.00, 7.12) STIXTwoMath-Regular 11.00 w 10.89 2 glyph(s) "38"
                               text (12.72, 7.12) STIXTwoMath-Regular 11.00 w 9.37 1 glyph(s) "m"
                             text (151.85, 11.96) STIXTwoText-Regular 11.00 w 102.75 23 glyph(s) " while she accelerates."
-                          box (0.00, 23.65) 420.62 × 106.98 main.fol:30:6 baselines 25.33..95.89
-                            box (0.00, 0.00) 420.62 × 106.98 main.fol:30:6 baselines 25.33..95.89
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:30:6
-                              shape (0.00, 0.00) M(0.00, 106.73) L(420.62, 106.73) stroke #000000ff 0.50 Butt Miter main.fol:30:6
+                          box (0.00, 23.65) 409.62 × 106.98 main.fol:30:6 baselines 25.33..95.89
+                            box (0.00, 0.00) 409.62 × 106.98 main.fol:30:6 baselines 25.33..95.89
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:30:6
+                              shape (0.00, 0.00) M(0.00, 106.73) L(409.62, 106.73) stroke #000000ff 0.50 Butt Miter main.fol:30:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 106.98) stroke #000000ff 0.50 Butt Miter main.fol:30:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 106.98) stroke #000000ff 0.50 Butt Miter main.fol:30:6
-                              box (7.10, 10.40) 406.42 × 43.09 main.fol:31:7 baselines 14.93..36.90
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 106.98) stroke #000000ff 0.50 Butt Miter main.fol:30:6
+                              box (7.10, 10.40) 395.42 × 43.09 main.fol:31:7 baselines 14.93..36.90
                                 box (0.00, 9.66) 18.28 × 5.39 main.fol:31:7
                                   text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 4.25 1 glyph(s) "𝑠"
                                   text (7.30, 5.27) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -184,13 +184,13 @@ page 1 595.28 × 841.89, 34 line(s)
                                   text (20.86, 7.12) STIXTwoMath-Regular 11.00 w 9.37 1 glyph(s) "m"
                                 text (48.51, 36.90) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (51.10, 36.90) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                              box (7.10, 58.99) 406.42 × 43.09 main.fol:33:8 baselines 14.93..36.90
-                                box (0.00, 0.00) 406.42 × 43.09 main.fol:33:24 baselines 14.93..36.90
-                                  text (0.00, 14.93) STIXTwoText-Italic 11.00 w 14.60 3 glyph(s) "Or "
-                                  box (14.60, 9.66) 18.28 × 5.39 main.fol:33:27
+                              box (7.10, 58.99) 395.42 × 43.09 main.fol:33:8 baselines 14.93..36.90
+                                box (0.00, 0.00) 395.42 × 43.09 main.fol:33:24 baselines 14.93..36.90
+                                  text (0.00, 14.93) STIXTwoText-Italic 11.00 w 15.02 3 glyph(s) "Or "
+                                  box (15.02, 9.66) 18.28 × 5.39 main.fol:33:27
                                     text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 4.25 1 glyph(s) "𝑠"
                                     text (7.30, 5.27) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
-                                  box (32.88, 3.57) 42.48 × 17.79 main.fol:33:27
+                                  box (33.29, 3.57) 42.48 × 17.79 main.fol:33:27
                                     text (1.10, 4.92) STIXTwoMath-Regular 7.70 w 3.81 1 glyph(s) "1"
                                     text (1.10, 17.79) STIXTwoMath-Regular 7.70 w 3.81 1 glyph(s) "2"
                                     shape (1.10, 8.14) M(0.00, 0.00) L(3.81, 0.00) L(3.81, 0.75) L(0.00, 0.75) Z fill #000000ff NonZero main.fol:33:32
@@ -200,14 +200,13 @@ page 1 595.28 × 841.89, 34 line(s)
                                     text (28.96, 11.36) STIXTwoMath-Regular 11.00 w 5.71 1 glyph(s) "𝑣"
                                     text (34.67, 11.49) STIXTwoMath-Regular 11.00 w 3.93 1 glyph(s) ")"
                                     text (38.60, 11.36) STIXTwoMath-Regular 11.00 w 3.88 1 glyph(s) "𝑡"
-                                  text (75.36, 14.93) STIXTwoText-Italic 11.00 w 25.25 6 glyph(s) " with "
-                                  box (100.61, 9.66) 5.71 × 5.37 main.fol:33:52
+                                  text (75.78, 14.93) STIXTwoText-Italic 11.00 w 26.07 6 glyph(s) " with "
+                                  box (101.85, 9.66) 5.71 × 5.37 main.fol:33:52
                                     text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 5.71 1 glyph(s) "𝑣"
-                                  text (106.32, 14.93) STIXTwoText-Italic 11.00 w 296.64 69 glyph(s) " from (a). The answer must be given to at least three significant fig"
-                                  text (402.96, 14.93) STIXTwoText-Italic 11.00 w 3.46 1 glyph(s) "-"
-                                  text (0.00, 36.90) STIXTwoText-Italic 11.00 w 21.52 5 glyph(s) "ures."
-                        box (446.13, 0.00) 13.08 × 130.63 main.fol:28:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:28:4 baselines 11.96..11.96
+                                  text (107.56, 14.93) STIXTwoText-Italic 11.00 w 287.86 65 glyph(s) " from (a). The answer must be given to at least three significant"
+                                  text (0.00, 36.90) STIXTwoText-Italic 11.00 w 32.60 8 glyph(s) "figures."
+                        box (435.13, 0.00) 24.08 × 130.63 main.fol:28:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:28:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 260.39) 459.21 × 179.65 main.fol:36:4 baselines 11.96..134.51
                   box (0.00, 0.00) 459.21 × 179.65 main.fol:36:4 baselines 11.96..134.51
@@ -236,21 +235,21 @@ page 1 595.28 × 841.89, 34 line(s)
                                 box (0.00, 0.00) 433.70 × 75.25 main.fol:39:6 baselines 11.96..11.96
                                   box (0.00, 0.00) 25.51 × 75.25 main.fol:39:6 baselines 11.96..11.96
                                     text (0.00, 11.96) STIXTwoText-Regular 11.00 w 10.68 3 glyph(s) "(i)"
-                                  box (25.51, 0.00) 395.11 × 75.25 main.fol:39:6 baselines 11.96..64.16
-                                    box (0.00, 0.00) 395.11 × 18.15 main.fol:40:7 baselines 11.96..11.96
+                                  box (25.51, 0.00) 384.11 × 75.25 main.fol:39:6 baselines 11.96..64.16
+                                    box (0.00, 0.00) 384.11 × 18.15 main.fol:40:7 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 232.32 51 glyph(s) "Explain why the law is written in terms of vectors."
-                                    box (0.00, 23.65) 395.11 × 51.60 main.fol:41:8 baselines 22.36..40.51
-                                      box (0.00, 0.00) 395.11 × 51.60 main.fol:41:8 baselines 22.36..40.51
-                                        shape (0.00, 0.00) M(0.00, 0.25) L(395.11, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:41:8
-                                        shape (0.00, 0.00) M(0.00, 51.35) L(395.11, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:41:8
+                                    box (0.00, 23.65) 384.11 × 51.60 main.fol:41:8 baselines 22.36..40.51
+                                      box (0.00, 0.00) 384.11 × 51.60 main.fol:41:8 baselines 22.36..40.51
+                                        shape (0.00, 0.00) M(0.00, 0.25) L(384.11, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:41:8
+                                        shape (0.00, 0.00) M(0.00, 51.35) L(384.11, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:41:8
                                         shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:41:8
-                                        shape (0.00, 0.00) M(394.86, 0.00) L(394.86, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:41:8
-                                        box (7.10, 10.40) 380.91 × 36.30 main.fol:42:9 baselines 11.96..30.11
-                                          text (0.00, 11.96) STIXTwoText-Regular 11.00 w 380.91 85 glyph(s) "Force and acceleration have direction as well as size, and the acceleration is in the"
-                                          text (0.00, 30.11) STIXTwoText-Regular 11.00 w 146.41 34 glyph(s) "direction of the resultant force. "
-                                          text (146.41, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                                  box (420.62, 0.00) 13.08 × 75.25 main.fol:39:6 baselines 11.96..11.96
-                                    box (0.00, 0.00) 13.08 × 18.15 main.fol:39:6 baselines 11.96..11.96
+                                        shape (0.00, 0.00) M(383.86, 0.00) L(383.86, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:41:8
+                                        box (7.10, 10.40) 369.91 × 36.30 main.fol:42:9 baselines 11.96..30.11
+                                          text (0.00, 11.96) STIXTwoText-Regular 11.00 w 369.91 81 glyph(s) "Force and acceleration have direction as well as size, and the acceleration is in"
+                                          text (0.00, 30.11) STIXTwoText-Regular 11.00 w 163.91 38 glyph(s) "the direction of the resultant force. "
+                                          text (163.91, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+                                  box (409.62, 0.00) 24.08 × 75.25 main.fol:39:6 baselines 11.96..11.96
+                                    box (11.00, 0.00) 13.08 × 18.15 main.fol:39:6 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[1]"
                           box (0.00, 122.55) 433.70 × 57.10 main.fol:45:6 baselines 11.96..11.96
                             box (0.00, 0.00) 433.70 × 57.10 main.fol:45:6 baselines 11.96..11.96
@@ -258,16 +257,16 @@ page 1 595.28 × 841.89, 34 line(s)
                                 box (0.00, 0.00) 433.70 × 57.10 main.fol:45:6 baselines 11.96..11.96
                                   box (0.00, 0.00) 25.51 × 57.10 main.fol:45:6 baselines 11.96..11.96
                                     text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.82 4 glyph(s) "(ii)"
-                                  box (25.51, 0.00) 395.11 × 57.10 main.fol:45:6 baselines 11.96..46.01
-                                    box (0.00, 0.00) 395.11 × 18.15 main.fol:46:7 baselines 11.96..11.96
+                                  box (25.51, 0.00) 384.11 × 57.10 main.fol:45:6 baselines 11.96..46.01
+                                    box (0.00, 0.00) 384.11 × 18.15 main.fol:46:7 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 297.62 67 glyph(s) "Calculate the resultant force on the cyclist while she accelerates."
-                                    box (0.00, 23.65) 395.11 × 33.45 main.fol:47:8 baselines 22.36..22.36
-                                      box (0.00, 0.00) 395.11 × 33.45 main.fol:47:8 baselines 22.36..22.36
-                                        shape (0.00, 0.00) M(0.00, 0.25) L(395.11, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:47:8
-                                        shape (0.00, 0.00) M(0.00, 33.20) L(395.11, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:47:8
+                                    box (0.00, 23.65) 384.11 × 33.45 main.fol:47:8 baselines 22.36..22.36
+                                      box (0.00, 0.00) 384.11 × 33.45 main.fol:47:8 baselines 22.36..22.36
+                                        shape (0.00, 0.00) M(0.00, 0.25) L(384.11, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:47:8
+                                        shape (0.00, 0.00) M(0.00, 33.20) L(384.11, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:47:8
                                         shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:47:8
-                                        shape (0.00, 0.00) M(394.86, 0.00) L(394.86, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:47:8
-                                        box (7.10, 10.40) 380.91 × 18.15 main.fol:48:9 baselines 11.96..11.96
+                                        shape (0.00, 0.00) M(383.86, 0.00) L(383.86, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:47:8
+                                        box (7.10, 10.40) 369.91 × 18.15 main.fol:48:9 baselines 11.96..11.96
                                           box (0.00, 4.73) 21.16 × 7.23 main.fol:48:9
                                             text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 7.13 1 glyph(s) "𝐹"
                                             text (10.18, 7.23) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -286,8 +285,8 @@ page 1 595.28 × 841.89, 34 line(s)
                                             text (12.72, 7.23) STIXTwoMath-Regular 11.00 w 8.16 1 glyph(s) "N"
                                           text (128.07, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                           text (130.66, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                                  box (420.62, 0.00) 13.08 × 57.10 main.fol:45:6 baselines 11.96..11.96
-                                    box (0.00, 0.00) 13.08 × 18.15 main.fol:45:6 baselines 11.96..11.96
+                                  box (409.62, 0.00) 24.08 × 57.10 main.fol:45:6 baselines 11.96..11.96
+                                    box (11.00, 0.00) 13.08 × 18.15 main.fol:45:6 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[1]"
               box (0.00, 475.39) 481.89 × 10.66 main.fol:19:128 baselines 8.56..8.56
                 box (0.00, 0.00) 481.89 × 10.66 main.fol:19:137 baselines 8.56..8.56
@@ -348,16 +347,16 @@ page 2 595.28 × 841.89, 30 line(s)
                       box (0.00, 0.00) 459.21 × 76.25 main.fol:57:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 76.25 main.fol:57:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.83 3 glyph(s) "(a)"
-                        box (25.51, 0.00) 420.62 × 76.25 main.fol:57:4 baselines 11.96..65.15
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:58:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 76.25 main.fol:57:4 baselines 11.96..65.15
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:58:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 355.60 80 glyph(s) "Calculate the horizontal and vertical components of the ball’s initial velocity."
-                          box (0.00, 23.65) 420.62 × 52.60 main.fol:59:6 baselines 22.86..41.50
-                            box (0.00, 0.00) 420.62 × 52.60 main.fol:59:6 baselines 22.86..41.50
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:59:6
-                              shape (0.00, 0.00) M(0.00, 52.35) L(420.62, 52.35) stroke #000000ff 0.50 Butt Miter main.fol:59:6
+                          box (0.00, 23.65) 409.62 × 52.60 main.fol:59:6 baselines 22.86..41.50
+                            box (0.00, 0.00) 409.62 × 52.60 main.fol:59:6 baselines 22.86..41.50
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:59:6
+                              shape (0.00, 0.00) M(0.00, 52.35) L(409.62, 52.35) stroke #000000ff 0.50 Butt Miter main.fol:59:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 52.60) stroke #000000ff 0.50 Butt Miter main.fol:59:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 52.60) stroke #000000ff 0.50 Butt Miter main.fol:59:6
-                              box (7.10, 10.40) 406.42 × 37.30 main.fol:60:7 baselines 12.46..31.10
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 52.60) stroke #000000ff 0.50 Butt Miter main.fol:59:6
+                              box (7.10, 10.40) 395.42 × 37.30 main.fol:60:7 baselines 12.46..31.10
                                 text (0.00, 12.46) STIXTwoText-Regular 11.00 w 55.68 12 glyph(s) "Horizontal: "
                                 box (55.68, 4.78) 58.88 × 7.82 main.fol:60:19
                                   text (0.00, 7.68) STIXTwoMath-Regular 11.00 w 10.89 2 glyph(s) "18"
@@ -388,8 +387,8 @@ page 2 595.28 × 841.89, 30 line(s)
                                   text (41.96, 4.92) STIXTwoMath-Regular 7.70 w 3.81 1 glyph(s) "1"
                                 text (145.23, 31.10) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (147.81, 31.10) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 76.25 main.fol:57:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:57:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 76.25 main.fol:57:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:57:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 142.19) 459.21 × 88.97 main.fol:64:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 88.97 main.fol:64:4 baselines 11.96..11.96
@@ -397,20 +396,20 @@ page 2 595.28 × 841.89, 30 line(s)
                       box (0.00, 0.00) 459.21 × 88.97 main.fol:64:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 88.97 main.fol:64:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.29 3 glyph(s) "(b)"
-                        box (25.51, 0.00) 420.62 × 88.97 main.fol:64:4 baselines 11.96..73.96
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:65:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 88.97 main.fol:64:4 baselines 11.96..73.96
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:65:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 186.44 43 glyph(s) "Show that the ball is in the air for about "
                             box (186.44, 4.87) 19.76 × 7.21 main.fol:65:49
                               text (0.00, 7.08) STIXTwoMath-Regular 11.00 w 13.59 3 glyph(s) "2.1"
                               text (15.42, 7.08) STIXTwoMath-Regular 11.00 w 4.35 1 glyph(s) "s"
                             text (206.20, 11.96) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
-                          box (0.00, 23.65) 420.62 × 65.32 main.fol:66:6 baselines 25.33..50.31
-                            box (0.00, 0.00) 420.62 × 65.32 main.fol:66:6 baselines 25.33..50.31
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:66:6
-                              shape (0.00, 0.00) M(0.00, 65.07) L(420.62, 65.07) stroke #000000ff 0.50 Butt Miter main.fol:66:6
+                          box (0.00, 23.65) 409.62 × 65.32 main.fol:66:6 baselines 25.33..50.31
+                            box (0.00, 0.00) 409.62 × 65.32 main.fol:66:6 baselines 25.33..50.31
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:66:6
+                              shape (0.00, 0.00) M(0.00, 65.07) L(409.62, 65.07) stroke #000000ff 0.50 Butt Miter main.fol:66:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 65.32) stroke #000000ff 0.50 Butt Miter main.fol:66:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 65.32) stroke #000000ff 0.50 Butt Miter main.fol:66:6
-                              box (7.10, 10.40) 406.42 × 50.02 main.fol:67:7 baselines 14.93..39.91
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 65.32) stroke #000000ff 0.50 Butt Miter main.fol:66:6
+                              box (7.10, 10.40) 395.42 × 50.02 main.fol:67:7 baselines 14.93..39.91
                                 text (0.00, 14.93) STIXTwoText-Regular 11.00 w 247.03 55 glyph(s) "The ball lands when its vertical displacement is zero: "
                                 box (247.03, 7.87) 19.48 × 7.18 main.fol:67:62
                                   text (0.00, 7.06) STIXTwoMath-Regular 11.00 w 5.45 1 glyph(s) "0"
@@ -445,8 +444,8 @@ page 2 595.28 × 841.89, 30 line(s)
                                   text (20.86, 7.08) STIXTwoMath-Regular 11.00 w 4.35 1 glyph(s) "s"
                                 text (82.03, 39.91) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (84.62, 39.91) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 88.97 main.fol:64:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:64:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 88.97 main.fol:64:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:64:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 236.66) 459.21 × 80.75 main.fol:71:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 80.75 main.fol:71:4 baselines 11.96..11.96
@@ -454,16 +453,16 @@ page 2 595.28 × 841.89, 30 line(s)
                       box (0.00, 0.00) 459.21 × 80.75 main.fol:71:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 80.75 main.fol:71:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.45 3 glyph(s) "(c)"
-                        box (25.51, 0.00) 420.62 × 80.75 main.fol:71:4 baselines 11.96..69.66
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:72:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 80.75 main.fol:71:4 baselines 11.96..69.66
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:72:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 294.52 67 glyph(s) "Calculate the horizontal distance the ball travels before it lands."
-                          box (0.00, 23.65) 420.62 × 57.10 main.fol:73:6 baselines 22.36..46.01
-                            box (0.00, 0.00) 420.62 × 57.10 main.fol:73:6 baselines 22.36..46.01
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:73:6
-                              shape (0.00, 0.00) M(0.00, 56.85) L(420.62, 56.85) stroke #000000ff 0.50 Butt Miter main.fol:73:6
+                          box (0.00, 23.65) 409.62 × 57.10 main.fol:73:6 baselines 22.36..46.01
+                            box (0.00, 0.00) 409.62 × 57.10 main.fol:73:6 baselines 22.36..46.01
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:73:6
+                              shape (0.00, 0.00) M(0.00, 56.85) L(409.62, 56.85) stroke #000000ff 0.50 Butt Miter main.fol:73:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 57.10) stroke #000000ff 0.50 Butt Miter main.fol:73:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 57.10) stroke #000000ff 0.50 Butt Miter main.fol:73:6
-                              box (7.10, 10.40) 406.42 × 18.15 main.fol:74:7 baselines 11.96..11.96
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 57.10) stroke #000000ff 0.50 Butt Miter main.fol:73:6
+                              box (7.10, 10.40) 395.42 × 18.15 main.fol:74:7 baselines 11.96..11.96
                                 box (0.00, 6.69) 18.28 × 5.39 main.fol:74:7
                                   text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 4.25 1 glyph(s) "𝑠"
                                   text (7.30, 5.27) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -482,11 +481,11 @@ page 2 595.28 × 841.89, 30 line(s)
                                   text (12.72, 7.08) STIXTwoMath-Regular 11.00 w 9.37 1 glyph(s) "m"
                                 text (120.38, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (122.97, 11.96) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                              box (7.10, 34.05) 406.42 × 18.15 main.fol:75:8 baselines 11.96..11.96
-                                box (0.00, 0.00) 406.42 × 18.15 main.fol:75:24 baselines 11.96..11.96
+                              box (7.10, 34.05) 395.42 × 18.15 main.fol:75:8 baselines 11.96..11.96
+                                box (0.00, 0.00) 395.42 × 18.15 main.fol:75:24 baselines 11.96..11.96
                                   text (0.00, 11.96) STIXTwoText-Italic 11.00 w 218.16 48 glyph(s) "Allow an error carried forward from (a) and (b)."
-                        box (446.13, 0.00) 13.08 × 80.75 main.fol:71:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:71:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 80.75 main.fol:71:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:71:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 322.91) 459.21 × 75.25 main.fol:78:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 75.25 main.fol:78:4 baselines 11.96..11.96
@@ -494,23 +493,23 @@ page 2 595.28 × 841.89, 30 line(s)
                       box (0.00, 0.00) 459.21 × 75.25 main.fol:78:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 75.25 main.fol:78:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.47 3 glyph(s) "(d)"
-                        box (25.51, 0.00) 420.62 × 75.25 main.fol:78:4 baselines 11.96..64.16
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:79:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 75.25 main.fol:78:4 baselines 11.96..64.16
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:79:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 395.93 86 glyph(s) "State and explain how the distance would change if air resistance were not negligible."
-                          box (0.00, 23.65) 420.62 × 51.60 main.fol:80:6 baselines 22.36..40.51
-                            box (0.00, 0.00) 420.62 × 51.60 main.fol:80:6 baselines 22.36..40.51
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:80:6
-                              shape (0.00, 0.00) M(0.00, 51.35) L(420.62, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:80:6
+                          box (0.00, 23.65) 409.62 × 51.60 main.fol:80:6 baselines 22.36..40.51
+                            box (0.00, 0.00) 409.62 × 51.60 main.fol:80:6 baselines 22.36..40.51
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:80:6
+                              shape (0.00, 0.00) M(0.00, 51.35) L(409.62, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:80:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:80:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:80:6
-                              box (7.10, 10.40) 406.42 × 36.30 main.fol:81:7 baselines 11.96..30.11
-                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 149.59 31 glyph(s) "The distance would be smaller. "
-                                text (149.59, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                                text (159.99, 11.96) STIXTwoText-Regular 11.00 w 246.43 53 glyph(s) " Air resistance opposes the motion, so it reduces the"
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:80:6
+                              box (7.10, 10.40) 395.42 × 36.30 main.fol:81:7 baselines 11.96..30.11
+                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 145.66 31 glyph(s) "The distance would be smaller. "
+                                text (145.66, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+                                text (156.07, 11.96) STIXTwoText-Regular 11.00 w 239.36 53 glyph(s) " Air resistance opposes the motion, so it reduces the"
                                 text (0.00, 30.11) STIXTwoText-Regular 11.00 w 246.99 58 glyph(s) "horizontal velocity, and the time of flight, of the ball. "
                                 text (246.99, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 75.25 main.fol:78:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:78:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 75.25 main.fol:78:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:78:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
         box (0.00, 403.66) 481.89 × 18.15 main.fol:54:2 baselines 11.96..11.96
           text (325.72, 11.96) STIXTwoText-Bold 11.00 w 156.17 31 glyph(s) "(Total for Question 2: 8 marks)"
@@ -577,21 +576,21 @@ page 3 595.28 × 841.89, 26 line(s)
                       box (0.00, 0.00) 459.21 × 75.25 main.fol:91:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 75.25 main.fol:91:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.83 3 glyph(s) "(a)"
-                        box (25.51, 0.00) 420.62 × 75.25 main.fol:91:4 baselines 11.96..64.16
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:92:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 75.25 main.fol:91:4 baselines 11.96..64.16
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:92:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 244.05 54 glyph(s) "Explain why the resultant force on the sledge is zero."
-                          box (0.00, 23.65) 420.62 × 51.60 main.fol:93:6 baselines 22.36..40.51
-                            box (0.00, 0.00) 420.62 × 51.60 main.fol:93:6 baselines 22.36..40.51
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:93:6
-                              shape (0.00, 0.00) M(0.00, 51.35) L(420.62, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:93:6
+                          box (0.00, 23.65) 409.62 × 51.60 main.fol:93:6 baselines 22.36..40.51
+                            box (0.00, 0.00) 409.62 × 51.60 main.fol:93:6 baselines 22.36..40.51
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:93:6
+                              shape (0.00, 0.00) M(0.00, 51.35) L(409.62, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:93:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:93:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:93:6
-                              box (7.10, 10.40) 406.42 × 36.30 main.fol:94:7 baselines 11.96..30.11
-                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 406.42 92 glyph(s) "The sledge moves at a constant velocity, so its acceleration is zero, and by Newton’s second"
-                                text (0.00, 30.11) STIXTwoText-Regular 11.00 w 131.52 31 glyph(s) "law so is the resultant force. "
-                                text (131.52, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 75.25 main.fol:91:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:91:4 baselines 11.96..11.96
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:93:6
+                              box (7.10, 10.40) 395.42 × 36.30 main.fol:94:7 baselines 11.96..30.11
+                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 395.42 85 glyph(s) "The sledge moves at a constant velocity, so its acceleration is zero, and by Newton’s"
+                                text (0.00, 30.11) STIXTwoText-Regular 11.00 w 166.38 38 glyph(s) "second law so is the resultant force. "
+                                text (166.38, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+                        box (435.13, 0.00) 24.08 × 75.25 main.fol:91:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:91:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[1]"
                 box (0.00, 343.70) 459.21 × 57.10 main.fol:97:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 57.10 main.fol:97:4 baselines 11.96..11.96
@@ -599,19 +598,19 @@ page 3 595.28 × 841.89, 26 line(s)
                       box (0.00, 0.00) 459.21 × 57.10 main.fol:97:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 57.10 main.fol:97:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.29 3 glyph(s) "(b)"
-                        box (25.51, 0.00) 420.62 × 57.10 main.fol:97:4 baselines 11.96..46.01
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:98:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 57.10 main.fol:97:4 baselines 11.96..46.01
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:98:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 134.79 31 glyph(s) "Calculate the frictional force "
                             box (134.79, 4.73) 7.13 × 7.23 main.fol:98:36
                               text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 7.13 1 glyph(s) "𝐹"
                             text (141.92, 11.96) STIXTwoText-Regular 11.00 w 66.33 15 glyph(s) " on the sledge."
-                          box (0.00, 23.65) 420.62 × 33.45 main.fol:99:6 baselines 22.36..22.36
-                            box (0.00, 0.00) 420.62 × 33.45 main.fol:99:6 baselines 22.36..22.36
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:99:6
-                              shape (0.00, 0.00) M(0.00, 33.20) L(420.62, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:99:6
+                          box (0.00, 23.65) 409.62 × 33.45 main.fol:99:6 baselines 22.36..22.36
+                            box (0.00, 0.00) 409.62 × 33.45 main.fol:99:6 baselines 22.36..22.36
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:99:6
+                              shape (0.00, 0.00) M(0.00, 33.20) L(409.62, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:99:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:99:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:99:6
-                              box (7.10, 10.40) 406.42 × 18.15 main.fol:100:7 baselines 11.96..11.96
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:99:6
+                              box (7.10, 10.40) 395.42 × 18.15 main.fol:100:7 baselines 11.96..11.96
                                 box (0.00, 4.73) 21.16 × 7.23 main.fol:100:7
                                   text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 7.13 1 glyph(s) "𝐹"
                                   text (10.18, 7.23) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -635,8 +634,8 @@ page 3 595.28 × 841.89, 26 line(s)
                                   text (12.72, 7.23) STIXTwoMath-Regular 11.00 w 8.16 1 glyph(s) "N"
                                 text (159.89, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (162.48, 11.96) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 57.10 main.fol:97:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:97:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 57.10 main.fol:97:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:97:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 406.30) 459.21 × 98.90 main.fol:103:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 98.90 main.fol:103:4 baselines 11.96..11.96
@@ -644,19 +643,19 @@ page 3 595.28 × 841.89, 26 line(s)
                       box (0.00, 0.00) 459.21 × 98.90 main.fol:103:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 98.90 main.fol:103:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.45 3 glyph(s) "(c)"
-                        box (25.51, 0.00) 420.62 × 98.90 main.fol:103:4 baselines 11.96..87.81
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:104:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 98.90 main.fol:103:4 baselines 11.96..87.81
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:104:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 162.75 35 glyph(s) "Calculate the normal contact force "
                             box (162.75, 4.73) 6.99 × 7.23 main.fol:104:40
                               text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 6.99 1 glyph(s) "𝑅"
                             text (169.73, 11.96) STIXTwoText-Regular 11.00 w 66.33 15 glyph(s) " on the sledge."
-                          box (0.00, 23.65) 420.62 × 75.25 main.fol:105:6 baselines 22.36..64.16
-                            box (0.00, 0.00) 420.62 × 75.25 main.fol:105:6 baselines 22.36..64.16
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:105:6
-                              shape (0.00, 0.00) M(0.00, 75.00) L(420.62, 75.00) stroke #000000ff 0.50 Butt Miter main.fol:105:6
+                          box (0.00, 23.65) 409.62 × 75.25 main.fol:105:6 baselines 22.36..64.16
+                            box (0.00, 0.00) 409.62 × 75.25 main.fol:105:6 baselines 22.36..64.16
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:105:6
+                              shape (0.00, 0.00) M(0.00, 75.00) L(409.62, 75.00) stroke #000000ff 0.50 Butt Miter main.fol:105:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 75.25) stroke #000000ff 0.50 Butt Miter main.fol:105:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 75.25) stroke #000000ff 0.50 Butt Miter main.fol:105:6
-                              box (7.10, 10.40) 406.42 × 36.30 main.fol:106:7 baselines 11.96..30.11
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 75.25) stroke #000000ff 0.50 Butt Miter main.fol:105:6
+                              box (7.10, 10.40) 395.42 × 36.30 main.fol:106:7 baselines 11.96..30.11
                                 box (0.00, 4.73) 19.79 × 7.67 main.fol:106:7
                                   text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 6.99 1 glyph(s) "𝑅"
                                   text (9.43, 7.23) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "+"
@@ -693,18 +692,18 @@ page 3 595.28 × 841.89, 26 line(s)
                                   text (18.17, 7.23) STIXTwoMath-Regular 11.00 w 8.16 1 glyph(s) "N"
                                 text (47.35, 30.11) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (49.93, 30.11) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                              box (7.10, 52.20) 406.42 × 18.15 main.fol:108:8 baselines 11.96..11.96
-                                box (0.00, 0.00) 406.42 × 18.15 main.fol:108:24 baselines 11.96..11.96
-                                  text (0.00, 11.96) STIXTwoText-Italic 11.00 w 111.75 24 glyph(s) "Do not award the A1 for "
-                                  box (111.75, 4.73) 21.02 × 7.23 main.fol:108:48
+                              box (7.10, 52.20) 395.42 × 18.15 main.fol:108:8 baselines 11.96..11.96
+                                box (0.00, 0.00) 395.42 × 18.15 main.fol:108:24 baselines 11.96..11.96
+                                  text (0.00, 11.96) STIXTwoText-Italic 11.00 w 111.29 24 glyph(s) "Do not award the A1 for "
+                                  box (111.29, 4.73) 21.02 × 7.23 main.fol:108:48
                                     text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 6.99 1 glyph(s) "𝑅"
                                     text (10.04, 7.23) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
-                                  box (132.77, 4.73) 26.33 × 7.36 main.fol:108:48
+                                  box (132.31, 4.73) 26.33 × 7.36 main.fol:108:48
                                     text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 16.34 3 glyph(s) "118"
                                     text (18.17, 7.23) STIXTwoMath-Regular 11.00 w 8.16 1 glyph(s) "N"
-                                  text (159.10, 11.96) STIXTwoText-Italic 11.00 w 237.39 54 glyph(s) ", which ignores the vertical component of the tension."
-                        box (446.13, 0.00) 13.08 × 98.90 main.fol:103:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:103:4 baselines 11.96..11.96
+                                  text (158.64, 11.96) STIXTwoText-Italic 11.00 w 236.78 54 glyph(s) ", which ignores the vertical component of the tension."
+                        box (435.13, 0.00) 24.08 × 98.90 main.fol:103:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:103:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 510.70) 459.21 × 57.10 main.fol:111:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 57.10 main.fol:111:4 baselines 11.96..11.96
@@ -712,20 +711,20 @@ page 3 595.28 × 841.89, 26 line(s)
                       box (0.00, 0.00) 459.21 × 57.10 main.fol:111:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 57.10 main.fol:111:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.47 3 glyph(s) "(d)"
-                        box (25.51, 0.00) 420.62 × 57.10 main.fol:111:4 baselines 11.96..46.01
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:112:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 57.10 main.fol:111:4 baselines 11.96..46.01
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:112:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 330.59 71 glyph(s) "Calculate the work done by the tension in the rope as the sledge moves "
                             box (330.59, 4.87) 22.10 × 7.23 main.fol:112:77
                               text (0.00, 7.08) STIXTwoMath-Regular 11.00 w 10.89 2 glyph(s) "25"
                               text (12.72, 7.08) STIXTwoMath-Regular 11.00 w 9.37 1 glyph(s) "m"
                             text (352.69, 11.96) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
-                          box (0.00, 23.65) 420.62 × 33.45 main.fol:113:6 baselines 22.36..22.36
-                            box (0.00, 0.00) 420.62 × 33.45 main.fol:113:6 baselines 22.36..22.36
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:113:6
-                              shape (0.00, 0.00) M(0.00, 33.20) L(420.62, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:113:6
+                          box (0.00, 23.65) 409.62 × 33.45 main.fol:113:6 baselines 22.36..22.36
+                            box (0.00, 0.00) 409.62 × 33.45 main.fol:113:6 baselines 22.36..22.36
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:113:6
+                              shape (0.00, 0.00) M(0.00, 33.20) L(409.62, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:113:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:113:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:113:6
-                              box (7.10, 10.40) 406.42 × 18.15 main.fol:114:7 baselines 11.96..11.96
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:113:6
+                              box (7.10, 10.40) 395.42 × 18.15 main.fol:114:7 baselines 11.96..11.96
                                 text (0.00, 11.96) STIXTwoText-Regular 11.00 w 53.66 10 glyph(s) "Work done "
                                 box (53.66, 7.61) 10.98 × 4.35 main.fol:114:17
                                   text (0.00, 4.35) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -755,8 +754,8 @@ page 3 595.28 × 841.89, 26 line(s)
                                   text (18.17, 7.23) STIXTwoMath-Regular 11.00 w 4.36 1 glyph(s) "J"
                                 text (246.03, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (248.61, 11.96) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 57.10 main.fol:111:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:111:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 57.10 main.fol:111:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:111:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
         box (0.00, 573.30) 481.89 × 18.15 main.fol:86:2 baselines 11.96..11.96
           text (325.74, 11.96) STIXTwoText-Bold 11.00 w 156.14 31 glyph(s) "(Total for Question 3: 7 marks)"
@@ -803,20 +802,20 @@ page 4 595.28 × 841.89, 27 line(s)
                       box (0.00, 0.00) 459.21 × 84.46 main.fol:122:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 84.46 main.fol:122:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.83 3 glyph(s) "(a)"
-                        box (25.51, 0.00) 420.62 × 84.46 main.fol:122:4 baselines 11.96..69.35
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:123:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 84.46 main.fol:122:4 baselines 11.96..69.35
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:123:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 207.55 46 glyph(s) "Show that the resistance of the wire is about "
                             box (207.55, 4.60) 23.97 × 7.50 main.fol:123:52
                               text (0.00, 7.36) STIXTwoMath-Regular 11.00 w 13.59 3 glyph(s) "3.7"
                               text (15.42, 7.36) STIXTwoMath-Regular 11.00 w 8.55 1 glyph(s) "Ω"
                             text (231.51, 11.96) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
-                          box (0.00, 23.65) 420.62 × 60.81 main.fol:124:6 baselines 22.91..45.70
-                            box (0.00, 0.00) 420.62 × 60.81 main.fol:124:6 baselines 22.91..45.70
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:124:6
-                              shape (0.00, 0.00) M(0.00, 60.56) L(420.62, 60.56) stroke #000000ff 0.50 Butt Miter main.fol:124:6
+                          box (0.00, 23.65) 409.62 × 60.81 main.fol:124:6 baselines 22.91..45.70
+                            box (0.00, 0.00) 409.62 × 60.81 main.fol:124:6 baselines 22.91..45.70
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:124:6
+                              shape (0.00, 0.00) M(0.00, 60.56) L(409.62, 60.56) stroke #000000ff 0.50 Butt Miter main.fol:124:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 60.81) stroke #000000ff 0.50 Butt Miter main.fol:124:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 60.81) stroke #000000ff 0.50 Butt Miter main.fol:124:6
-                              box (7.10, 10.40) 406.42 × 45.51 main.fol:125:7 baselines 12.51..35.30
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 60.81) stroke #000000ff 0.50 Butt Miter main.fol:124:6
+                              box (7.10, 10.40) 395.42 × 45.51 main.fol:125:7 baselines 12.51..35.30
                                 box (0.00, 5.24) 21.52 × 7.27 main.fol:125:7
                                   text (0.00, 7.27) STIXTwoMath-Regular 11.00 w 7.49 1 glyph(s) "𝐴"
                                   text (10.55, 7.27) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -859,8 +858,8 @@ page 4 595.28 × 841.89, 27 line(s)
                                   text (20.86, 7.36) STIXTwoMath-Regular 11.00 w 8.55 1 glyph(s) "Ω"
                                 text (140.68, 35.30) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (143.27, 35.30) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 84.46 main.fol:122:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:122:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 84.46 main.fol:122:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:122:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 89.96) 459.21 × 168.62 main.fol:129:4 baselines 11.96..123.48
                   box (0.00, 0.00) 459.21 × 168.62 main.fol:129:4 baselines 11.96..123.48
@@ -891,16 +890,16 @@ page 4 595.28 × 841.89, 27 line(s)
                                 box (0.00, 0.00) 433.70 × 64.22 main.fol:132:6 baselines 11.96..11.96
                                   box (0.00, 0.00) 25.51 × 64.22 main.fol:132:6 baselines 11.96..11.96
                                     text (0.00, 11.96) STIXTwoText-Regular 11.00 w 10.68 3 glyph(s) "(i)"
-                                  box (25.51, 0.00) 395.11 × 64.22 main.fol:132:6 baselines 11.96..49.00
-                                    box (0.00, 0.00) 395.11 × 18.15 main.fol:133:7 baselines 11.96..11.96
+                                  box (25.51, 0.00) 384.11 × 64.22 main.fol:132:6 baselines 11.96..49.00
+                                    box (0.00, 0.00) 384.11 × 18.15 main.fol:133:7 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 153.65 34 glyph(s) "Calculate the current in the wire."
-                                    box (0.00, 23.65) 395.11 × 40.57 main.fol:134:8 baselines 25.35..25.35
-                                      box (0.00, 0.00) 395.11 × 40.57 main.fol:134:8 baselines 25.35..25.35
-                                        shape (0.00, 0.00) M(0.00, 0.25) L(395.11, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:134:8
-                                        shape (0.00, 0.00) M(0.00, 40.32) L(395.11, 40.32) stroke #000000ff 0.50 Butt Miter main.fol:134:8
+                                    box (0.00, 23.65) 384.11 × 40.57 main.fol:134:8 baselines 25.35..25.35
+                                      box (0.00, 0.00) 384.11 × 40.57 main.fol:134:8 baselines 25.35..25.35
+                                        shape (0.00, 0.00) M(0.00, 0.25) L(384.11, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:134:8
+                                        shape (0.00, 0.00) M(0.00, 40.32) L(384.11, 40.32) stroke #000000ff 0.50 Butt Miter main.fol:134:8
                                         shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 40.57) stroke #000000ff 0.50 Butt Miter main.fol:134:8
-                                        shape (0.00, 0.00) M(394.86, 0.00) L(394.86, 40.57) stroke #000000ff 0.50 Butt Miter main.fol:134:8
-                                        box (7.10, 10.40) 380.91 × 25.27 main.fol:135:9 baselines 14.95..14.95
+                                        shape (0.00, 0.00) M(383.86, 0.00) L(383.86, 40.57) stroke #000000ff 0.50 Butt Miter main.fol:134:8
+                                        box (7.10, 10.40) 369.91 × 25.27 main.fol:135:9 baselines 14.95..14.95
                                           box (0.00, 7.73) 18.30 × 7.23 main.fol:135:9
                                             text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 4.27 1 glyph(s) "𝐼"
                                             text (7.32, 7.23) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -927,8 +926,8 @@ page 4 595.28 × 841.89, 27 line(s)
                                             text (20.86, 7.28) STIXTwoMath-Regular 11.00 w 7.90 1 glyph(s) "A"
                                           text (140.43, 14.95) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                           text (143.01, 14.95) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                                  box (420.62, 0.00) 13.08 × 64.22 main.fol:132:6 baselines 11.96..11.96
-                                    box (0.00, 0.00) 13.08 × 18.15 main.fol:132:6 baselines 11.96..11.96
+                                  box (409.62, 0.00) 24.08 × 64.22 main.fol:132:6 baselines 11.96..11.96
+                                    box (11.00, 0.00) 13.08 × 18.15 main.fol:132:6 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                           box (0.00, 111.52) 433.70 × 57.10 main.fol:138:6 baselines 11.96..11.96
                             box (0.00, 0.00) 433.70 × 57.10 main.fol:138:6 baselines 11.96..11.96
@@ -936,16 +935,16 @@ page 4 595.28 × 841.89, 27 line(s)
                                 box (0.00, 0.00) 433.70 × 57.10 main.fol:138:6 baselines 11.96..11.96
                                   box (0.00, 0.00) 25.51 × 57.10 main.fol:138:6 baselines 11.96..11.96
                                     text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.82 4 glyph(s) "(ii)"
-                                  box (25.51, 0.00) 395.11 × 57.10 main.fol:138:6 baselines 11.96..46.01
-                                    box (0.00, 0.00) 395.11 × 18.15 main.fol:139:7 baselines 11.96..11.96
+                                  box (25.51, 0.00) 384.11 × 57.10 main.fol:138:6 baselines 11.96..46.01
+                                    box (0.00, 0.00) 384.11 × 18.15 main.fol:139:7 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 301.04 68 glyph(s) "Calculate the potential difference across the terminals of the cell."
-                                    box (0.00, 23.65) 395.11 × 33.45 main.fol:140:8 baselines 22.36..22.36
-                                      box (0.00, 0.00) 395.11 × 33.45 main.fol:140:8 baselines 22.36..22.36
-                                        shape (0.00, 0.00) M(0.00, 0.25) L(395.11, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:140:8
-                                        shape (0.00, 0.00) M(0.00, 33.20) L(395.11, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:140:8
+                                    box (0.00, 23.65) 384.11 × 33.45 main.fol:140:8 baselines 22.36..22.36
+                                      box (0.00, 0.00) 384.11 × 33.45 main.fol:140:8 baselines 22.36..22.36
+                                        shape (0.00, 0.00) M(0.00, 0.25) L(384.11, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:140:8
+                                        shape (0.00, 0.00) M(0.00, 33.20) L(384.11, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:140:8
                                         shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:140:8
-                                        shape (0.00, 0.00) M(394.86, 0.00) L(394.86, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:140:8
-                                        box (7.10, 10.40) 380.91 × 18.15 main.fol:141:9 baselines 11.96..11.96
+                                        shape (0.00, 0.00) M(383.86, 0.00) L(383.86, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:140:8
+                                        box (7.10, 10.40) 369.91 × 18.15 main.fol:141:9 baselines 11.96..11.96
                                           box (0.00, 4.73) 22.17 × 7.28 main.fol:141:9
                                             text (0.00, 7.23) STIXTwoMath-Regular 11.00 w 8.14 1 glyph(s) "𝑉"
                                             text (11.20, 7.23) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -970,8 +969,8 @@ page 4 595.28 × 841.89, 27 line(s)
                                             text (20.86, 7.23) STIXTwoMath-Regular 11.00 w 7.48 1 glyph(s) "V"
                                           text (192.67, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                           text (195.26, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                                  box (420.62, 0.00) 13.08 × 57.10 main.fol:138:6 baselines 11.96..11.96
-                                    box (0.00, 0.00) 13.08 × 18.15 main.fol:138:6 baselines 11.96..11.96
+                                  box (409.62, 0.00) 24.08 × 57.10 main.fol:138:6 baselines 11.96..11.96
+                                    box (11.00, 0.00) 13.08 × 18.15 main.fol:138:6 baselines 11.96..11.96
                                       text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[1]"
                 box (0.00, 264.08) 459.21 × 82.47 main.fol:145:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 82.47 main.fol:145:4 baselines 11.96..11.96
@@ -979,20 +978,20 @@ page 4 595.28 × 841.89, 27 line(s)
                       box (0.00, 0.00) 459.21 × 82.47 main.fol:145:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 82.47 main.fol:145:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.45 3 glyph(s) "(c)"
-                        box (25.51, 0.00) 420.62 × 82.47 main.fol:145:4 baselines 11.96..67.36
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:146:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 82.47 main.fol:145:4 baselines 11.96..67.36
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:146:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 296.72 64 glyph(s) "Calculate the number of electrons that pass through the wire in "
                             box (296.72, 4.55) 34.26 × 7.52 main.fol:146:70
                               text (0.00, 7.40) STIXTwoMath-Regular 11.00 w 13.59 3 glyph(s) "2.0"
                               text (15.42, 7.40) STIXTwoMath-Regular 11.00 w 18.84 3 glyph(s) "min"
                             text (330.99, 11.96) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
-                          box (0.00, 23.65) 420.62 × 58.82 main.fol:147:6 baselines 22.36..43.71
-                            box (0.00, 0.00) 420.62 × 58.82 main.fol:147:6 baselines 22.36..43.71
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:147:6
-                              shape (0.00, 0.00) M(0.00, 58.57) L(420.62, 58.57) stroke #000000ff 0.50 Butt Miter main.fol:147:6
+                          box (0.00, 23.65) 409.62 × 58.82 main.fol:147:6 baselines 22.36..43.71
+                            box (0.00, 0.00) 409.62 × 58.82 main.fol:147:6 baselines 22.36..43.71
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:147:6
+                              shape (0.00, 0.00) M(0.00, 58.57) L(409.62, 58.57) stroke #000000ff 0.50 Butt Miter main.fol:147:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 58.82) stroke #000000ff 0.50 Butt Miter main.fol:147:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 58.82) stroke #000000ff 0.50 Butt Miter main.fol:147:6
-                              box (7.10, 10.40) 406.42 × 43.52 main.fol:148:7 baselines 11.96..33.31
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 58.82) stroke #000000ff 0.50 Butt Miter main.fol:147:6
+                              box (7.10, 10.40) 395.42 × 43.52 main.fol:148:7 baselines 11.96..33.31
                                 box (0.00, 4.60) 29.37 × 9.26 main.fol:148:7
                                   text (0.00, 7.36) STIXTwoMath-Regular 11.00 w 7.34 1 glyph(s) "Δ"
                                   text (7.34, 7.36) STIXTwoMath-Regular 11.00 w 8.00 1 glyph(s) "𝑄"
@@ -1039,8 +1038,8 @@ page 4 595.28 × 841.89, 27 line(s)
                                   text (10.89, 4.96) STIXTwoMath-Regular 7.70 w 7.62 2 glyph(s) "20"
                                 text (148.28, 33.31) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (150.87, 33.31) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 82.47 main.fol:145:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:145:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 82.47 main.fol:145:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:145:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
         box (0.00, 352.05) 481.89 × 18.15 main.fol:119:2 baselines 11.96..11.96
           text (325.74, 11.96) STIXTwoText-Bold 11.00 w 156.14 31 glyph(s) "(Total for Question 4: 7 marks)"
@@ -1085,16 +1084,16 @@ page 5 595.28 × 841.89, 42 line(s)
                       box (0.00, 0.00) 459.21 × 82.04 main.fol:159:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 82.04 main.fol:159:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.83 3 glyph(s) "(a)"
-                        box (25.51, 0.00) 420.62 × 82.04 main.fol:159:4 baselines 11.96..67.13
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:160:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 82.04 main.fol:159:4 baselines 11.96..67.13
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:160:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 179.55 37 glyph(s) "Determine the frequency of the sound."
-                          box (0.00, 23.65) 420.62 × 58.39 main.fol:161:6 baselines 22.36..43.48
-                            box (0.00, 0.00) 420.62 × 58.39 main.fol:161:6 baselines 22.36..43.48
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:161:6
-                              shape (0.00, 0.00) M(0.00, 58.14) L(420.62, 58.14) stroke #000000ff 0.50 Butt Miter main.fol:161:6
+                          box (0.00, 23.65) 409.62 × 58.39 main.fol:161:6 baselines 22.36..43.48
+                            box (0.00, 0.00) 409.62 × 58.39 main.fol:161:6 baselines 22.36..43.48
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:161:6
+                              shape (0.00, 0.00) M(0.00, 58.14) L(409.62, 58.14) stroke #000000ff 0.50 Butt Miter main.fol:161:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 58.39) stroke #000000ff 0.50 Butt Miter main.fol:161:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 58.39) stroke #000000ff 0.50 Butt Miter main.fol:161:6
-                              box (7.10, 10.40) 406.42 × 43.09 main.fol:162:7 baselines 11.96..33.08
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 58.39) stroke #000000ff 0.50 Butt Miter main.fol:161:6
+                              box (7.10, 10.40) 395.42 × 43.09 main.fol:162:7 baselines 11.96..33.08
                                 text (0.00, 11.96) STIXTwoText-Regular 11.00 w 218.10 49 glyph(s) "One cycle spans four divisions, so the period is "
                                 box (218.10, 4.86) 18.25 × 7.38 main.fol:162:56
                                   text (0.00, 7.10) STIXTwoMath-Regular 11.00 w 5.45 1 glyph(s) "4"
@@ -1121,8 +1120,8 @@ page 5 595.28 × 841.89, 42 line(s)
                                   text (18.17, 7.23) STIXTwoMath-Regular 11.00 w 13.59 2 glyph(s) "Hz"
                                 text (73.78, 33.08) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (76.37, 33.08) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 82.04 main.fol:159:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:159:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 82.04 main.fol:159:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:159:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 87.54) 459.21 × 57.10 main.fol:166:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 57.10 main.fol:166:4 baselines 11.96..11.96
@@ -1130,16 +1129,16 @@ page 5 595.28 × 841.89, 42 line(s)
                       box (0.00, 0.00) 459.21 × 57.10 main.fol:166:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 57.10 main.fol:166:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.29 3 glyph(s) "(b)"
-                        box (25.51, 0.00) 420.62 × 57.10 main.fol:166:4 baselines 11.96..46.01
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:167:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 57.10 main.fol:166:4 baselines 11.96..46.01
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:167:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 292.04 61 glyph(s) "Determine the peak voltage of the signal from the microphone."
-                          box (0.00, 23.65) 420.62 × 33.45 main.fol:168:6 baselines 22.36..22.36
-                            box (0.00, 0.00) 420.62 × 33.45 main.fol:168:6 baselines 22.36..22.36
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:168:6
-                              shape (0.00, 0.00) M(0.00, 33.20) L(420.62, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:168:6
+                          box (0.00, 23.65) 409.62 × 33.45 main.fol:168:6 baselines 22.36..22.36
+                            box (0.00, 0.00) 409.62 × 33.45 main.fol:168:6 baselines 22.36..22.36
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:168:6
+                              shape (0.00, 0.00) M(0.00, 33.20) L(409.62, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:168:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:168:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:168:6
-                              box (7.10, 10.40) 406.42 × 18.15 main.fol:169:7 baselines 11.96..11.96
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:168:6
+                              box (7.10, 10.40) 395.42 × 18.15 main.fol:169:7 baselines 11.96..11.96
                                 box (0.00, 4.87) 26.39 × 7.37 main.fol:169:7
                                   text (0.00, 7.08) STIXTwoMath-Regular 11.00 w 13.59 3 glyph(s) "2.5"
                                   text (16.03, 7.08) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "×"
@@ -1152,8 +1151,8 @@ page 5 595.28 × 841.89, 42 line(s)
                                   text (15.42, 7.23) STIXTwoMath-Regular 11.00 w 7.48 1 glyph(s) "V"
                                 text (86.22, 11.96) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (88.81, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 57.10 main.fol:166:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:166:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 57.10 main.fol:166:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:166:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[1]"
                 box (0.00, 150.14) 459.21 × 66.17 main.fol:172:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 66.17 main.fol:172:4 baselines 11.96..11.96
@@ -1161,8 +1160,8 @@ page 5 595.28 × 841.89, 42 line(s)
                       box (0.00, 0.00) 459.21 × 66.17 main.fol:172:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 66.17 main.fol:172:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.45 3 glyph(s) "(c)"
-                        box (25.51, 0.00) 420.62 × 66.17 main.fol:172:4 baselines 12.46..49.52
-                          box (0.00, 0.00) 420.62 × 18.65 main.fol:173:5 baselines 12.46..12.46
+                        box (25.51, 0.00) 409.62 × 66.17 main.fol:172:4 baselines 12.46..49.52
+                          box (0.00, 0.00) 409.62 × 18.65 main.fol:173:5 baselines 12.46..12.46
                             text (0.00, 12.46) STIXTwoText-Regular 11.00 w 130.23 29 glyph(s) "The speed of sound in air is "
                             box (130.23, 3.57) 43.51 × 9.02 main.fol:173:35
                               text (0.00, 8.88) STIXTwoMath-Regular 11.00 w 16.34 3 glyph(s) "340"
@@ -1171,13 +1170,13 @@ page 5 595.28 × 841.89, 42 line(s)
                               text (33.72, 4.92) STIXTwoMath-Regular 7.70 w 5.54 1 glyph(s) "−"
                               text (39.26, 4.92) STIXTwoMath-Regular 7.70 w 3.81 1 glyph(s) "1"
                             text (173.74, 12.46) STIXTwoText-Regular 11.00 w 185.80 40 glyph(s) ". Calculate the wavelength of the sound."
-                          box (0.00, 24.15) 420.62 × 42.02 main.fol:174:6 baselines 25.38..25.38
-                            box (0.00, 0.00) 420.62 × 42.02 main.fol:174:6 baselines 25.38..25.38
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:174:6
-                              shape (0.00, 0.00) M(0.00, 41.77) L(420.62, 41.77) stroke #000000ff 0.50 Butt Miter main.fol:174:6
+                          box (0.00, 24.15) 409.62 × 42.02 main.fol:174:6 baselines 25.38..25.38
+                            box (0.00, 0.00) 409.62 × 42.02 main.fol:174:6 baselines 25.38..25.38
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:174:6
+                              shape (0.00, 0.00) M(0.00, 41.77) L(409.62, 41.77) stroke #000000ff 0.50 Butt Miter main.fol:174:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 42.02) stroke #000000ff 0.50 Butt Miter main.fol:174:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 42.02) stroke #000000ff 0.50 Butt Miter main.fol:174:6
-                              box (7.10, 10.40) 406.42 × 26.72 main.fol:175:7 baselines 14.98..14.98
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 42.02) stroke #000000ff 0.50 Butt Miter main.fol:174:6
+                              box (7.10, 10.40) 395.42 × 26.72 main.fol:175:7 baselines 14.98..14.98
                                 box (0.00, 7.22) 19.81 × 7.89 main.fol:175:7
                                   text (0.00, 7.75) STIXTwoMath-Regular 11.00 w 5.78 1 glyph(s) "𝜆"
                                   text (8.83, 7.75) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -1200,8 +1199,8 @@ page 5 595.28 × 841.89, 42 line(s)
                                   text (20.86, 7.12) STIXTwoMath-Regular 11.00 w 9.37 1 glyph(s) "m"
                                 text (113.65, 14.98) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (116.23, 14.98) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 66.17 main.fol:172:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:172:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 66.17 main.fol:172:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:172:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 221.81) 459.21 × 129.70 main.fol:178:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 129.70 main.fol:178:4 baselines 11.96..11.96
@@ -1209,28 +1208,28 @@ page 5 595.28 × 841.89, 42 line(s)
                       box (0.00, 0.00) 459.21 × 129.70 main.fol:178:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 129.70 main.fol:178:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.47 3 glyph(s) "(d)"
-                        box (25.51, 0.00) 420.62 × 129.70 main.fol:178:4 baselines 11.96..118.61
-                          box (0.00, 0.00) 420.62 × 36.30 main.fol:179:5 baselines 11.96..30.11
-                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 420.62 87 glyph(s) "Explain the difference between a progressive wave and a stationary wave in terms of the"
+                        box (25.51, 0.00) 409.62 × 129.70 main.fol:178:4 baselines 11.96..118.61
+                          box (0.00, 0.00) 409.62 × 36.30 main.fol:179:5 baselines 11.96..30.11
+                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 409.62 87 glyph(s) "Explain the difference between a progressive wave and a stationary wave in terms of the"
                             text (0.00, 30.11) STIXTwoText-Regular 11.00 w 138.74 29 glyph(s) "phase of neighbouring points."
-                          box (0.00, 41.80) 420.62 × 87.90 main.fol:180:6 baselines 22.36..76.81
-                            box (0.00, 0.00) 420.62 × 87.90 main.fol:180:6 baselines 22.36..76.81
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:180:6
-                              shape (0.00, 0.00) M(0.00, 87.65) L(420.62, 87.65) stroke #000000ff 0.50 Butt Miter main.fol:180:6
+                          box (0.00, 41.80) 409.62 × 87.90 main.fol:180:6 baselines 22.36..76.81
+                            box (0.00, 0.00) 409.62 × 87.90 main.fol:180:6 baselines 22.36..76.81
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:180:6
+                              shape (0.00, 0.00) M(0.00, 87.65) L(409.62, 87.65) stroke #000000ff 0.50 Butt Miter main.fol:180:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 87.90) stroke #000000ff 0.50 Butt Miter main.fol:180:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 87.90) stroke #000000ff 0.50 Butt Miter main.fol:180:6
-                              box (7.10, 10.40) 406.42 × 72.60 main.fol:181:7 baselines 11.96..66.41
-                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 406.42 89 glyph(s) "In a progressive wave, the phase changes continuously from point to point along the wave,"
-                                text (0.00, 30.11) STIXTwoText-Regular 11.00 w 284.22 61 glyph(s) "so neighbouring points within a wavelength are out of phase. "
-                                text (284.22, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                                text (294.63, 30.11) STIXTwoText-Regular 11.00 w 111.79 26 glyph(s) " In a stationary wave, all"
-                                text (0.00, 48.26) STIXTwoText-Regular 11.00 w 266.93 56 glyph(s) "points between two neighbouring nodes vibrate in phase, "
-                                text (266.93, 48.26) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                                text (277.34, 48.26) STIXTwoText-Regular 11.00 w 129.08 29 glyph(s) " and points on either side of"
-                                text (0.00, 66.41) STIXTwoText-Regular 11.00 w 113.05 25 glyph(s) "a node are in antiphase. "
-                                text (113.05, 66.41) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 129.70 main.fol:178:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:178:4 baselines 11.96..11.96
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 87.90) stroke #000000ff 0.50 Butt Miter main.fol:180:6
+                              box (7.10, 10.40) 395.42 × 72.60 main.fol:181:7 baselines 11.96..66.41
+                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 395.42 83 glyph(s) "In a progressive wave, the phase changes continuously from point to point along the"
+                                text (0.00, 30.11) STIXTwoText-Regular 11.00 w 315.08 67 glyph(s) "wave, so neighbouring points within a wavelength are out of phase. "
+                                text (315.08, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+                                text (325.49, 30.11) STIXTwoText-Regular 11.00 w 69.93 16 glyph(s) " In a stationary"
+                                text (0.00, 48.26) STIXTwoText-Regular 11.00 w 316.84 66 glyph(s) "wave, all points between two neighbouring nodes vibrate in phase, "
+                                text (316.84, 48.26) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+                                text (327.25, 48.26) STIXTwoText-Regular 11.00 w 68.17 14 glyph(s) " and points on"
+                                text (0.00, 66.41) STIXTwoText-Regular 11.00 w 176.23 40 glyph(s) "either side of a node are in antiphase. "
+                                text (176.23, 66.41) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+                        box (435.13, 0.00) 24.08 × 129.70 main.fol:178:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:178:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[3]"
         box (0.00, 357.01) 481.89 × 18.15 main.fol:154:2 baselines 11.96..11.96
           text (325.72, 11.96) STIXTwoText-Bold 11.00 w 156.17 31 glyph(s) "(Total for Question 5: 8 marks)"
@@ -1294,21 +1293,21 @@ page 5 595.28 × 841.89, 42 line(s)
                       box (0.00, 0.00) 459.21 × 65.85 main.fol:196:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 65.85 main.fol:196:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.83 3 glyph(s) "(a)"
-                        box (25.51, 0.00) 420.62 × 65.85 main.fol:196:4 baselines 11.96..50.74
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:197:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 65.85 main.fol:196:4 baselines 11.96..50.74
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:197:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 145.13 32 glyph(s) "Calculate the fringe separation "
                             box (145.13, 6.69) 8.16 × 5.37 main.fol:197:37
                               text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 8.16 1 glyph(s) "𝑤"
                             text (153.30, 11.96) STIXTwoText-Regular 11.00 w 80.61 18 glyph(s) ", using equation ("
                             text (233.90, 11.96) STIXTwoText-Regular 11.00 w 10.89 2 glyph(s) "11"
                             text (244.79, 11.96) STIXTwoText-Regular 11.00 w 6.47 2 glyph(s) ")."
-                          box (0.00, 23.65) 420.62 × 42.20 main.fol:198:6 baselines 27.09..27.09
-                            box (0.00, 0.00) 420.62 × 42.20 main.fol:198:6 baselines 27.09..27.09
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:198:6
-                              shape (0.00, 0.00) M(0.00, 41.95) L(420.62, 41.95) stroke #000000ff 0.50 Butt Miter main.fol:198:6
+                          box (0.00, 23.65) 409.62 × 42.20 main.fol:198:6 baselines 27.09..27.09
+                            box (0.00, 0.00) 409.62 × 42.20 main.fol:198:6 baselines 27.09..27.09
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:198:6
+                              shape (0.00, 0.00) M(0.00, 41.95) L(409.62, 41.95) stroke #000000ff 0.50 Butt Miter main.fol:198:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 42.20) stroke #000000ff 0.50 Butt Miter main.fol:198:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 42.20) stroke #000000ff 0.50 Butt Miter main.fol:198:6
-                              box (7.10, 10.40) 406.42 × 26.90 main.fol:199:7 baselines 16.69..16.69
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 42.20) stroke #000000ff 0.50 Butt Miter main.fol:198:6
+                              box (7.10, 10.40) 395.42 × 26.90 main.fol:199:7 baselines 16.69..16.69
                                 box (0.00, 11.42) 22.19 × 5.37 main.fol:199:7
                                   text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 8.16 1 glyph(s) "𝑤"
                                   text (11.22, 5.27) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -1342,8 +1341,8 @@ page 5 595.28 × 841.89, 42 line(s)
                                   text (15.42, 7.11) STIXTwoMath-Regular 11.00 w 18.74 2 glyph(s) "mm"
                                 text (162.55, 16.69) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (165.14, 16.69) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 65.85 main.fol:196:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:196:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 65.85 main.fol:196:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:196:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 225.94) 459.21 × 75.25 main.fol:202:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 75.25 main.fol:202:4 baselines 11.96..11.96
@@ -1351,23 +1350,22 @@ page 5 595.28 × 841.89, 42 line(s)
                       box (0.00, 0.00) 459.21 × 75.25 main.fol:202:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 75.25 main.fol:202:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.29 3 glyph(s) "(b)"
-                        box (25.51, 0.00) 420.62 × 75.25 main.fol:202:4 baselines 11.96..64.16
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:203:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 75.25 main.fol:202:4 baselines 11.96..64.16
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:203:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 228.56 50 glyph(s) "Explain why the two slits act as coherent sources."
-                          box (0.00, 23.65) 420.62 × 51.60 main.fol:204:6 baselines 22.36..40.51
-                            box (0.00, 0.00) 420.62 × 51.60 main.fol:204:6 baselines 22.36..40.51
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:204:6
-                              shape (0.00, 0.00) M(0.00, 51.35) L(420.62, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:204:6
+                          box (0.00, 23.65) 409.62 × 51.60 main.fol:204:6 baselines 22.36..40.51
+                            box (0.00, 0.00) 409.62 × 51.60 main.fol:204:6 baselines 22.36..40.51
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:204:6
+                              shape (0.00, 0.00) M(0.00, 51.35) L(409.62, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:204:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:204:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:204:6
-                              box (7.10, 10.40) 406.42 × 36.30 main.fol:205:7 baselines 11.96..30.11
-                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 375.98 83 glyph(s) "The light from both slits comes from the same laser, so it has the same frequency, "
-                                text (375.98, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                                text (386.38, 11.96) STIXTwoText-Regular 11.00 w 20.04 4 glyph(s) " and"
-                                text (0.00, 30.11) STIXTwoText-Regular 11.00 w 211.59 47 glyph(s) "a constant phase difference between the slits. "
-                                text (211.59, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 75.25 main.fol:202:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:202:4 baselines 11.96..11.96
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:204:6
+                              box (7.10, 10.40) 395.42 × 36.30 main.fol:205:7 baselines 11.96..30.11
+                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 385.02 83 glyph(s) "The light from both slits comes from the same laser, so it has the same frequency, "
+                                text (385.02, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+                                text (0.00, 30.11) STIXTwoText-Regular 11.00 w 231.72 51 glyph(s) "and a constant phase difference between the slits. "
+                                text (231.72, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+                        box (435.13, 0.00) 24.08 × 75.25 main.fol:202:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:202:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
 page 6 595.28 × 841.89, 35 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 11.96..689.03
@@ -1384,8 +1382,8 @@ page 6 595.28 × 841.89, 35 line(s)
                       box (0.00, 0.00) 459.21 × 82.16 main.fol:208:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 82.16 main.fol:208:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.45 3 glyph(s) "(c)"
-                        box (25.51, 0.00) 420.62 × 82.16 main.fol:208:4 baselines 11.96..71.07
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:209:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 82.16 main.fol:208:4 baselines 11.96..71.07
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:209:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 185.60 40 glyph(s) "Calculate the percentage uncertainty in "
                             box (185.60, 6.69) 8.16 × 5.37 main.fol:209:45
                               text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 8.16 1 glyph(s) "𝑤"
@@ -1393,13 +1391,13 @@ page 6 595.28 × 841.89, 35 line(s)
                             box (303.42, 6.69) 4.25 × 5.39 main.fol:209:73
                               text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 4.25 1 glyph(s) "𝑠"
                             text (307.67, 11.96) STIXTwoText-Regular 11.00 w 56.50 13 glyph(s) " alone gives."
-                          box (0.00, 23.65) 420.62 × 58.51 main.fol:210:6 baselines 25.35..47.42
-                            box (0.00, 0.00) 420.62 × 58.51 main.fol:210:6 baselines 25.35..47.42
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:210:6
-                              shape (0.00, 0.00) M(0.00, 58.26) L(420.62, 58.26) stroke #000000ff 0.50 Butt Miter main.fol:210:6
+                          box (0.00, 23.65) 409.62 × 58.51 main.fol:210:6 baselines 25.35..47.42
+                            box (0.00, 0.00) 409.62 × 58.51 main.fol:210:6 baselines 25.35..47.42
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:210:6
+                              shape (0.00, 0.00) M(0.00, 58.26) L(409.62, 58.26) stroke #000000ff 0.50 Butt Miter main.fol:210:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 58.51) stroke #000000ff 0.50 Butt Miter main.fol:210:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 58.51) stroke #000000ff 0.50 Butt Miter main.fol:210:6
-                              box (7.10, 10.40) 406.42 × 43.21 main.fol:211:7 baselines 14.95..37.02
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 58.51) stroke #000000ff 0.50 Butt Miter main.fol:210:6
+                              box (7.10, 10.40) 395.42 × 43.21 main.fol:211:7 baselines 14.95..37.02
                                 box (0.00, 3.58) 28.33 × 17.91 main.fol:211:7
                                   text (1.10, 4.94) STIXTwoMath-Regular 7.70 w 13.32 4 glyph(s) "0.01"
                                   text (1.10, 17.81) STIXTwoMath-Regular 7.70 w 13.32 4 glyph(s) "0.25"
@@ -1427,8 +1425,8 @@ page 6 595.28 × 841.89, 35 line(s)
                                   text (5.45, 7.33) STIXTwoMath-Regular 11.00 w 7.61 1 glyph(s) "%"
                                 text (300.46, 37.02) STIXTwoText-Regular 11.00 w 5.28 2 glyph(s) ". "
                                 text (305.74, 37.02) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 82.16 main.fol:208:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:208:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 82.16 main.fol:208:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:208:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
         box (0.00, 87.66) 481.89 × 18.15 main.fol:186:2 baselines 11.96..11.96
           text (325.72, 11.96) STIXTwoText-Bold 11.00 w 156.17 31 glyph(s) "(Total for Question 6: 6 marks)"
@@ -1490,16 +1488,16 @@ page 6 595.28 × 841.89, 35 line(s)
                       box (0.00, 0.00) 459.21 × 92.45 main.fol:222:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 92.45 main.fol:222:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.83 3 glyph(s) "(a)"
-                        box (25.51, 0.00) 420.62 × 92.45 main.fol:222:4 baselines 11.96..77.44
-                          box (0.00, 0.00) 420.62 × 18.15 main.fol:223:5 baselines 11.96..11.96
+                        box (25.51, 0.00) 409.62 × 92.45 main.fol:222:4 baselines 11.96..77.44
+                          box (0.00, 0.00) 409.62 × 18.15 main.fol:223:5 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 211.39 46 glyph(s) "Calculate the frequency of the first harmonic."
-                          box (0.00, 23.65) 420.62 × 68.80 main.fol:224:6 baselines 28.25..53.79
-                            box (0.00, 0.00) 420.62 × 68.80 main.fol:224:6 baselines 28.25..53.79
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:224:6
-                              shape (0.00, 0.00) M(0.00, 68.55) L(420.62, 68.55) stroke #000000ff 0.50 Butt Miter main.fol:224:6
+                          box (0.00, 23.65) 409.62 × 68.80 main.fol:224:6 baselines 28.25..53.79
+                            box (0.00, 0.00) 409.62 × 68.80 main.fol:224:6 baselines 28.25..53.79
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:224:6
+                              shape (0.00, 0.00) M(0.00, 68.55) L(409.62, 68.55) stroke #000000ff 0.50 Butt Miter main.fol:224:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 68.80) stroke #000000ff 0.50 Butt Miter main.fol:224:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 68.80) stroke #000000ff 0.50 Butt Miter main.fol:224:6
-                              box (7.10, 10.40) 406.42 × 53.50 main.fol:225:7 baselines 17.85..43.39
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 68.80) stroke #000000ff 0.50 Butt Miter main.fol:224:6
+                              box (7.10, 10.40) 395.42 × 53.50 main.fol:225:7 baselines 17.85..43.39
                                 box (0.00, 12.58) 19.74 × 5.37 main.fol:225:7
                                   text (0.00, 5.27) STIXTwoMath-Regular 11.00 w 5.71 1 glyph(s) "𝑣"
                                   text (8.76, 5.27) STIXTwoMath-Regular 11.00 w 7.92 1 glyph(s) "="
@@ -1545,8 +1543,8 @@ page 6 595.28 × 841.89, 35 line(s)
                                   text (18.17, 7.23) STIXTwoMath-Regular 11.00 w 13.59 2 glyph(s) "Hz"
                                 text (106.33, 43.39) STIXTwoText-Regular 11.00 w 2.58 1 glyph(s) " "
                                 text (108.91, 43.39) STIXTwoText-Regular 9.35 w 11.34 2 glyph(s) "A1"
-                        box (446.13, 0.00) 13.08 × 92.45 main.fol:222:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:222:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 92.45 main.fol:222:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:222:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[3]"
                 box (0.00, 202.16) 459.21 × 75.25 main.fol:229:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 75.25 main.fol:229:4 baselines 11.96..11.96
@@ -1554,24 +1552,23 @@ page 6 595.28 × 841.89, 35 line(s)
                       box (0.00, 0.00) 459.21 × 75.25 main.fol:229:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 75.25 main.fol:229:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.29 3 glyph(s) "(b)"
-                        box (25.51, 0.00) 420.62 × 75.25 main.fol:229:4 baselines 11.96..64.16
-                          box (0.00, 0.00) 420.62 × 36.30 main.fol:230:5 baselines 11.96..30.11
-                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 417.16 92 glyph(s) "State the positions of the nodes and the antinodes when the string vibrates at its first har"
-                            text (417.16, 11.96) STIXTwoText-Regular 11.00 w 3.46 1 glyph(s) "-"
-                            text (0.00, 30.11) STIXTwoText-Regular 11.00 w 32.10 6 glyph(s) "monic."
-                          box (0.00, 41.80) 420.62 × 33.45 main.fol:231:6 baselines 22.36..22.36
-                            box (0.00, 0.00) 420.62 × 33.45 main.fol:231:6 baselines 22.36..22.36
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:231:6
-                              shape (0.00, 0.00) M(0.00, 33.20) L(420.62, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:231:6
+                        box (25.51, 0.00) 409.62 × 75.25 main.fol:229:4 baselines 11.96..64.16
+                          box (0.00, 0.00) 409.62 × 36.30 main.fol:230:5 baselines 11.96..30.11
+                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 409.62 88 glyph(s) "State the positions of the nodes and the antinodes when the string vibrates at its first"
+                            text (0.00, 30.11) STIXTwoText-Regular 11.00 w 47.90 9 glyph(s) "harmonic."
+                          box (0.00, 41.80) 409.62 × 33.45 main.fol:231:6 baselines 22.36..22.36
+                            box (0.00, 0.00) 409.62 × 33.45 main.fol:231:6 baselines 22.36..22.36
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:231:6
+                              shape (0.00, 0.00) M(0.00, 33.20) L(409.62, 33.20) stroke #000000ff 0.50 Butt Miter main.fol:231:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:231:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:231:6
-                              box (7.10, 10.40) 406.42 × 18.15 main.fol:232:7 baselines 11.96..11.96
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 33.45) stroke #000000ff 0.50 Butt Miter main.fol:231:6
+                              box (7.10, 10.40) 395.42 × 18.15 main.fol:232:7 baselines 11.96..11.96
                                 text (0.00, 11.96) STIXTwoText-Regular 11.00 w 178.51 40 glyph(s) "A node at each fixed end of the string. "
                                 text (178.51, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
                                 text (188.91, 11.96) STIXTwoText-Regular 11.00 w 130.36 30 glyph(s) " One antinode, at its centre. "
                                 text (319.28, 11.96) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 75.25 main.fol:229:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:229:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 75.25 main.fol:229:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:229:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 282.91) 459.21 × 78.71 main.fol:235:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 78.71 main.fol:235:4 baselines 11.96..11.96
@@ -1579,17 +1576,18 @@ page 6 595.28 × 841.89, 35 line(s)
                       box (0.00, 0.00) 459.21 × 78.71 main.fol:235:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 78.71 main.fol:235:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 12.45 3 glyph(s) "(c)"
-                        box (25.51, 0.00) 420.62 × 78.71 main.fol:235:4 baselines 11.96..67.62
-                          box (0.00, 0.00) 420.62 × 36.30 main.fol:236:5 baselines 11.96..30.11
-                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 420.62 96 glyph(s) "The tension is increased to four times its value. State the new frequency of the first harmonic,"
-                            text (0.00, 30.11) STIXTwoText-Regular 11.00 w 116.10 24 glyph(s) "and explain your answer."
-                          box (0.00, 41.80) 420.62 × 36.91 main.fol:237:6 baselines 25.82..25.82
-                            box (0.00, 0.00) 420.62 × 36.91 main.fol:237:6 baselines 25.82..25.82
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:237:6
-                              shape (0.00, 0.00) M(0.00, 36.66) L(420.62, 36.66) stroke #000000ff 0.50 Butt Miter main.fol:237:6
+                        box (25.51, 0.00) 409.62 × 78.71 main.fol:235:4 baselines 11.96..67.62
+                          box (0.00, 0.00) 409.62 × 36.30 main.fol:236:5 baselines 11.96..30.11
+                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 406.16 90 glyph(s) "The tension is increased to four times its value. State the new frequency of the first har"
+                            text (406.16, 11.96) STIXTwoText-Regular 11.00 w 3.46 1 glyph(s) "-"
+                            text (0.00, 30.11) STIXTwoText-Regular 11.00 w 150.79 31 glyph(s) "monic, and explain your answer."
+                          box (0.00, 41.80) 409.62 × 36.91 main.fol:237:6 baselines 25.82..25.82
+                            box (0.00, 0.00) 409.62 × 36.91 main.fol:237:6 baselines 25.82..25.82
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:237:6
+                              shape (0.00, 0.00) M(0.00, 36.66) L(409.62, 36.66) stroke #000000ff 0.50 Butt Miter main.fol:237:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 36.91) stroke #000000ff 0.50 Butt Miter main.fol:237:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 36.91) stroke #000000ff 0.50 Butt Miter main.fol:237:6
-                              box (7.10, 10.40) 406.42 × 21.61 main.fol:238:7 baselines 15.42..15.42
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 36.91) stroke #000000ff 0.50 Butt Miter main.fol:237:6
+                              box (7.10, 10.40) 395.42 × 21.61 main.fol:238:7 baselines 15.42..15.42
                                 text (0.00, 15.42) STIXTwoText-Regular 11.00 w 152.12 33 glyph(s) "The frequency is proportional to "
                                 box (152.12, 3.57) 16.16 × 13.92 main.fol:238:40
                                   text (0.00, 11.00) STIXTwoMath-Regular 11.00 w 8.73 1 glyph(s) "√"
@@ -1603,8 +1601,8 @@ page 6 595.28 × 841.89, 35 line(s)
                                   text (18.17, 7.23) STIXTwoMath-Regular 11.00 w 13.59 2 glyph(s) "Hz"
                                 text (293.16, 15.42) STIXTwoText-Regular 11.00 w 5.28 2 glyph(s) ". "
                                 text (298.44, 15.42) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 78.71 main.fol:235:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:235:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 78.71 main.fol:235:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:235:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[2]"
                 box (0.00, 367.12) 459.21 × 93.40 main.fol:241:4 baselines 11.96..11.96
                   box (0.00, 0.00) 459.21 × 93.40 main.fol:241:4 baselines 11.96..11.96
@@ -1612,26 +1610,25 @@ page 6 595.28 × 841.89, 35 line(s)
                       box (0.00, 0.00) 459.21 × 93.40 main.fol:241:4 baselines 11.96..11.96
                         box (0.00, 0.00) 25.51 × 93.40 main.fol:241:4 baselines 11.96..11.96
                           text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.47 3 glyph(s) "(d)"
-                        box (25.51, 0.00) 420.62 × 93.40 main.fol:241:4 baselines 11.96..82.31
-                          box (0.00, 0.00) 420.62 × 36.30 main.fol:242:5 baselines 11.96..30.11
-                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 50.65 10 glyph(s) "Question\u{a0}2"
-                            text (50.65, 11.96) STIXTwoText-Regular 11.00 w 20.26 5 glyph(s) ", on "
-                            text (70.90, 11.96) STIXTwoText-Regular 11.00 w 29.90 6 glyph(s) "page\u{a0}2"
-                            text (100.81, 11.96) STIXTwoText-Regular 11.00 w 316.35 68 glyph(s) ", assumed no air resistance. Suggest why a similar assumption is rea"
-                            text (417.16, 11.96) STIXTwoText-Regular 11.00 w 3.46 1 glyph(s) "-"
-                            text (0.00, 30.11) STIXTwoText-Regular 11.00 w 175.49 40 glyph(s) "sonable for the string in this question."
-                          box (0.00, 41.80) 420.62 × 51.60 main.fol:243:6 baselines 22.36..40.51
-                            box (0.00, 0.00) 420.62 × 51.60 main.fol:243:6 baselines 22.36..40.51
-                              shape (0.00, 0.00) M(0.00, 0.25) L(420.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:243:6
-                              shape (0.00, 0.00) M(0.00, 51.35) L(420.62, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:243:6
+                        box (25.51, 0.00) 409.62 × 93.40 main.fol:241:4 baselines 11.96..82.31
+                          box (0.00, 0.00) 409.62 × 36.30 main.fol:242:5 baselines 11.96..30.11
+                            text (0.00, 11.96) STIXTwoText-Regular 11.00 w 51.34 10 glyph(s) "Question\u{a0}2"
+                            text (51.34, 11.96) STIXTwoText-Regular 11.00 w 21.64 5 glyph(s) ", on "
+                            text (72.98, 11.96) STIXTwoText-Regular 11.00 w 30.59 6 glyph(s) "page\u{a0}2"
+                            text (103.58, 11.96) STIXTwoText-Regular 11.00 w 306.04 64 glyph(s) ", assumed no air resistance. Suggest why a similar assumption is"
+                            text (0.00, 30.11) STIXTwoText-Regular 11.00 w 189.95 43 glyph(s) "reasonable for the string in this question."
+                          box (0.00, 41.80) 409.62 × 51.60 main.fol:243:6 baselines 22.36..40.51
+                            box (0.00, 0.00) 409.62 × 51.60 main.fol:243:6 baselines 22.36..40.51
+                              shape (0.00, 0.00) M(0.00, 0.25) L(409.62, 0.25) stroke #000000ff 0.50 Butt Miter main.fol:243:6
+                              shape (0.00, 0.00) M(0.00, 51.35) L(409.62, 51.35) stroke #000000ff 0.50 Butt Miter main.fol:243:6
                               shape (0.00, 0.00) M(0.25, 0.00) L(0.25, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:243:6
-                              shape (0.00, 0.00) M(420.37, 0.00) L(420.37, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:243:6
-                              box (7.10, 10.40) 406.42 × 36.30 main.fol:244:7 baselines 11.96..30.11
-                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 406.42 87 glyph(s) "The string is thin and moves through a small amplitude, so the drag of the air on it is"
+                              shape (0.00, 0.00) M(409.37, 0.00) L(409.37, 51.60) stroke #000000ff 0.50 Butt Miter main.fol:243:6
+                              box (7.10, 10.40) 395.42 × 36.30 main.fol:244:7 baselines 11.96..30.11
+                                text (0.00, 11.96) STIXTwoText-Regular 11.00 w 395.42 87 glyph(s) "The string is thin and moves through a small amplitude, so the drag of the air on it is"
                                 text (0.00, 30.11) STIXTwoText-Regular 11.00 w 157.49 33 glyph(s) "small compared with the tension. "
                                 text (157.49, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
-                        box (446.13, 0.00) 13.08 × 93.40 main.fol:241:4 baselines 11.96..11.96
-                          box (0.00, 0.00) 13.08 × 18.15 main.fol:241:4 baselines 11.96..11.96
+                        box (435.13, 0.00) 24.08 × 93.40 main.fol:241:4 baselines 11.96..11.96
+                          box (11.00, 0.00) 13.08 × 18.15 main.fol:241:4 baselines 11.96..11.96
                             text (0.00, 11.96) STIXTwoText-Regular 11.00 w 13.08 3 glyph(s) "[1]"
         box (0.00, 466.02) 481.89 × 18.15 main.fol:217:2 baselines 11.96..11.96
           text (325.74, 11.96) STIXTwoText-Bold 11.00 w 156.14 31 glyph(s) "(Total for Question 7: 8 marks)"
