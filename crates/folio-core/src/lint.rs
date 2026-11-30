@@ -55,7 +55,7 @@ pub fn check_lints(db: &dyn Db, build: Build<'_>) {
         .as_ref()
         .is_some_and(|host| host.components().any(has_elements));
     if linted {
-        lint_build(db, build.base(db));
+        lint_variant(db, build.base(db));
     }
 }
 
@@ -331,7 +331,7 @@ fn has_elements(component: &Registered) -> bool {
 }
 
 #[salsa::tracked]
-fn lint_build<'db>(db: &'db dyn Db, build: Build<'db>) {
+fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
     let project = build.project(db);
     let Some(host) = component_host(db, project).as_ref() else {
         return;
