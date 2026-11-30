@@ -636,3 +636,52 @@ fn headers_and_footers_print_their_content_with_the_page_number() {
         .count();
     assert_eq!(artifacts, 1);
 }
+
+#[test]
+fn lines_are_reported_at_the_width_of_the_body_they_are_set_in() {
+    let style = "page.landscape { page-size: A5 landscape; }\n\
+                 figure.wide { break-before: page(landscape); }\n\
+                 paragraph { hyphenate: false; }\n";
+    let overfull = |world: &World| -> Vec<String> {
+        messages(world)
+            .into_iter()
+            .filter(|m| m.contains("overfull"))
+            .collect()
+    };
+    // A word as wide as about 360pt: too wide for the portrait body,
+    // 108mm, but not for the landscape one, 170mm.
+    let word = "m".repeat(40);
+    let doc = world(
+        style,
+        &format!("Before.\n\n#figure(class: \"wide\")[{word}]\n"),
+    );
+    assert!(overfull(&doc).is_empty(), "{:?}", overfull(&doc));
+    // The same word in the portrait body is overfull.
+    let doc = world(style, &format!("Before {word}.\n"));
+    assert_eq!(overfull(&doc).len(), 1, "{:?}", overfull(&doc));
+    // A word too wide for the landscape body too is reported once, by how
+    // much it overflows that body.
+    let long = "m".repeat(70);
+    let doc = world(
+        style,
+        &format!("Before.\n\n#figure(class: \"wide\")[{long}]\n"),
+    );
+    let points = |found: Vec<String>| -> f64 {
+        assert_eq!(found.len(), 1, "{found:?}");
+        found[0]
+            .split("overfull: ")
+            .nth(1)
+            .and_then(|s| s.split("pt").next())
+            .and_then(|s| s.parse().ok())
+            .unwrap()
+    };
+    let landscape = points(overfull(&doc));
+    let portrait = points(overfull(&world(style, &format!("Before {long}.\n"))));
+    // The landscape body is 62mm wider.
+    let wider = Abs::mm(170.0 - 108.0).to_pt();
+    // The portrait line also holds the full stop after the word.
+    assert!(
+        (portrait - landscape - wider).abs() < 6.0,
+        "{landscape}pt, {portrait}pt"
+    );
+}

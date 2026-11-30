@@ -204,7 +204,14 @@ function command(tag, r) {
         known = flag === 1;
         if (known && n !== 0) throw new DecodeError("an image left out has bytes");
       }
-      return { kind: "image", rect, format, bytes, key, known };
+      // How its pixels are turned to show them, as an Exif orientation
+      // value (1 to 8, `Image::orientation`), from a server that sends it.
+      let orientation = 1;
+      if (key !== null && r.left() >= 1) {
+        orientation = r.u8();
+        if (orientation < 1 || orientation > 8) throw new DecodeError("an image's orientation is not 1 to 8");
+      }
+      return { kind: "image", rect, format, bytes, key, known, orientation };
     }
     default: return { kind: "unknown" }; // A command of a later version.
   }
@@ -293,20 +300,32 @@ function dropFigures(repaint) {
   if (repaint) repaintImages();
 }
 
-// A JPEG without its Exif segments (APP1 that starts with "Exif\0"): the
-// browser would turn the image by the orientation they give, which PDF
-// output and `folio-render` do not, as Folio sizes an image by its pixels
-// as stored.
+// A JPEG without its Exif segments (APP1 that starts with "Exif\0"), so
+// that the browser decodes its pixels as stored: the viewer turns them as
+// the server's orientation says (`drawOriented`), as the PDF writer and
+// `folio-render` do, rather than as the browser reads Exif data.
 function withoutExif(bytes) {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return bytes;
   const keep = [bytes.subarray(0, 2)];
   let at = 2;
   let dropped = false;
-  // Segments up to the start of the scan, each a marker and a length.
-  while (at + 4 <= bytes.length && bytes[at] === 0xff) {
+  // Segments up to the start of the scan, each a marker and a length,
+  // read as `folio-component` reads them for the orientation: fill bytes
+  // before a marker and markers without a length are kept as they are.
+  while (at + 2 <= bytes.length && bytes[at] === 0xff) {
     const marker = bytes[at + 1];
-    if (marker === 0xda || marker === 0xd9) break;
-    const end = at + 2 + ((bytes[at + 2] << 8) | bytes[at + 3]);
+    if (marker === 0xff) {
+      keep.push(bytes.subarray(at, at + 1));
+      at += 1;
+      continue;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      keep.push(bytes.subarray(at, at + 2));
+      at += 2;
+      continue;
+    }
+    if (marker === 0xda || marker === 0xd9 || at + 4 > bytes.length) break;
+    const end = at + 2 + Math.max(2, (bytes[at + 2] << 8) | bytes[at + 3]);
     if (end > bytes.length) break;
     const exif = marker === 0xe1 && end - at >= 10 && bytes[at + 4] === 0x45
       && bytes[at + 5] === 0x78 && bytes[at + 6] === 0x69 && bytes[at + 7] === 0x66
@@ -318,6 +337,34 @@ function withoutExif(bytes) {
   if (!dropped) return bytes;
   keep.push(bytes.subarray(at));
   return new Blob(keep);
+}
+
+// Draws an image's stored pixels turned as `orientation` (an Exif value,
+// 1 to 8) says, to fill the box at (x, y), w × h in canvas pixels: the
+// stored image is drawn at its size turned back, through the map that
+// `Orientation::transform` of `folio-component` gives.
+function drawOriented(ctx, source, orientation, x, y, w, h) {
+  const swaps = orientation >= 5;
+  const sw = swaps ? h : w, sh = swaps ? w : h;
+  const maps = {
+    1: [1, 0, 0, 1, 0, 0],
+    2: [-1, 0, 0, 1, sw, 0],
+    3: [-1, 0, 0, -1, sw, sh],
+    4: [1, 0, 0, -1, 0, sh],
+    5: [0, 1, 1, 0, 0, 0],
+    6: [0, 1, -1, 0, sh, 0],
+    7: [0, -1, -1, 0, sh, sw],
+    8: [0, -1, 1, 0, 0, sw],
+  };
+  const [a, b, c, d, e, f] = maps[orientation] || maps[1];
+  ctx.setTransform(a, b, c, d, x + e, y + f);
+  try {
+    ctx.drawImage(source, 0, 0, sw, sh);
+  } finally {
+    // Also when the browser cannot draw the image, so that what follows on
+    // the page is drawn where it belongs.
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
 }
 
 // The image of a list item to draw, or undefined while it is not ready
@@ -641,7 +688,7 @@ function draw(page) {
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
         try {
-          ctx.drawImage(source, x * scale, y * scale, w * scale, h * scale);
+          drawOriented(ctx, source, item.orientation, x * scale, y * scale, w * scale, h * scale);
         } catch (e) {
           // An image the browser cannot draw (an SVG without a size) is
           // left out, and the rest of the page is drawn.

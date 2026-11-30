@@ -85,7 +85,7 @@ use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
 use krilla::paint::{self, Fill, Stroke, StrokeDash};
 use krilla::surface::Surface;
-use krilla::tagging::{ArtifactType, ContentTag, SpanTag};
+use krilla::tagging::{ArtifactType, ContentTag, Identifier, SpanTag};
 use krilla::text::{GlyphId, KrillaGlyph};
 use krilla::{Data, SerializeSettings};
 
@@ -374,7 +374,10 @@ pub struct Tag {
     pub instance: u64,
     /// The node's text where the writer needs it whole: a heading's, for
     /// its structure element's title and its bookmark; a formula's
-    /// source, for its alternate description.
+    /// source, for its alternate description; a list item's marker, as the
+    /// text stage sets it at the start of its first paragraph (`1. `), for
+    /// its `Lbl`: the first glyphs of the item's source that show its
+    /// text.
     pub text: Option<EcoString>,
     /// The nodes it holds, in document order.
     pub children: Vec<Tag>,
@@ -1417,6 +1420,17 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// A piece of a glyph run drawn as one content item: glyphs of one link
+/// or none, of one footnote's anchor or none, and of one list item's
+/// marker or none.
+struct Piece {
+    range: Range<usize>,
+    link: Option<usize>,
+    anchor: Option<Location>,
+    /// The list item whose marker the glyphs are, as a node of the tagger.
+    marker: Option<usize>,
+}
+
 /// A drawing of a glyph run: the run's address and where it is drawn. A
 /// box that a page shares between two places (a cloned fragment shares its
 /// items) draws the same run twice, at two places.
@@ -1686,8 +1700,11 @@ impl Writer<'_> {
         // none, as the text of a link is content of its `Link` element, and
         // of one footnote's anchor or of none, as the marker of an anchor is
         // content of its `Reference`.
-        let mut pieces: Vec<(Range<usize>, Option<usize>, Option<Location>)> =
-            Vec::with_capacity(1);
+        // A list item's marker, the first glyphs that name the item's
+        // source and show its marker's text ([`Tag::text`]), is content of
+        // the item's `Lbl` (SPEC §11.1): each piece is also of one item's
+        // marker or of none.
+        let mut pieces: Vec<Piece> = Vec::with_capacity(1);
         // A copy's text links nowhere and is no anchor: it is an artifact.
         let linked = !self.links.sources.is_empty() && self.in_artifact == 0;
         // The glyphs of an anchor's marker name the footnote's instance; a
@@ -1698,10 +1715,20 @@ impl Writer<'_> {
                 .instances
                 .iter()
                 .any(|(_, location)| self.tagger.is_foot_box(*location));
-        if !linked && !anchored {
+        let items = if self.in_artifact == 0 {
+            self.tagger.marked_items(node)
+        } else {
+            Vec::new()
+        };
+        if !linked && !anchored && items.is_empty() {
             // Without links or anchors, a run is one piece.
             if !run.glyphs.is_empty() {
-                pieces.push((0..run.glyphs.len(), None, None));
+                pieces.push(Piece {
+                    range: 0..run.glyphs.len(),
+                    link: None,
+                    anchor: None,
+                    marker: None,
+                });
             }
         } else {
             let links = if linked {
@@ -1714,18 +1741,48 @@ impl Writer<'_> {
                 vec![None; run.glyphs.len()]
             };
             let mut instance = Location::DETACHED;
+            let mut marker_before = None;
             let mut entries = run.instances.iter().peekable();
             for (i, (glyph, link)) in run.glyphs.iter().zip(links).enumerate() {
                 while let Some((_, location)) = entries.next_if(|(from, _)| *from as usize <= i) {
                     instance = *location;
                 }
-                let anchor = (anchored && self.tagger.anchor(node, glyph.source.0, instance))
-                    .then_some(instance);
+                // A glyph of a cluster after the first is of the marker
+                // when the first is; the first takes the cluster's text.
+                let same_cluster = i > 0 && run.glyphs[i - 1].range == glyph.range;
+                let marker = if same_cluster {
+                    marker_before
+                } else {
+                    let text = run
+                        .text
+                        .get(glyph.range.start as usize..glyph.range.end as usize)
+                        .unwrap_or_default();
+                    items
+                        .iter()
+                        .find(|&&(source, _)| source == glyph.source.0)
+                        .map(|&(_, item)| item)
+                        .filter(|&item| self.tagger.take_marker(item, text))
+                };
+                marker_before = marker;
+                let (link, anchor) = if marker.is_some() {
+                    (None, None)
+                } else {
+                    let anchor = (anchored && self.tagger.anchor(node, glyph.source.0, instance))
+                        .then_some(instance);
+                    (link, anchor)
+                };
                 match pieces.last_mut() {
-                    Some((range, last, previous)) if *last == link && *previous == anchor => {
-                        range.end = i + 1;
+                    Some(last)
+                        if last.link == link && last.anchor == anchor && last.marker == marker =>
+                    {
+                        last.range.end = i + 1;
                     }
-                    _ => pieces.push((i..i + 1, link, anchor)),
+                    _ => pieces.push(Piece {
+                        range: i..i + 1,
+                        link,
+                        anchor,
+                        marker,
+                    }),
                 }
             }
         }
@@ -1741,10 +1798,10 @@ impl Writer<'_> {
             if self.in_artifact > 0 {
                 return;
             }
-            for (_, link, anchor) in pieces {
+            for piece in pieces {
                 let id = surface.start_tagged(ContentTag::Span(SpanTag::empty()));
                 surface.end_tagged();
-                self.tagger.content(node, id, link, anchor);
+                self.piece_content(node, id, &piece);
             }
             return;
         }
@@ -1765,8 +1822,9 @@ impl Writer<'_> {
         surface.set_stroke(None);
         let (ascender, descender) = self.extents.get(&run.font).copied().unwrap_or((0.8, -0.2));
         let mut x = pt(at.x);
-        for (range, link, anchor) in pieces {
-            let glyphs: Vec<KrillaGlyph> = run.glyphs[range]
+        for piece in pieces {
+            let link = piece.link;
+            let glyphs: Vec<KrillaGlyph> = run.glyphs[piece.range.clone()]
                 .iter()
                 .map(|g| {
                     KrillaGlyph::new(
@@ -1801,7 +1859,7 @@ impl Writer<'_> {
                 x += width;
                 continue;
             }
-            self.tagger.content(node, id, link, anchor);
+            self.piece_content(node, id, &piece);
             if let Some(link) = link {
                 let top = pt(at.y) - ascender * size;
                 let height = (ascender - descender) * size;
@@ -1810,6 +1868,16 @@ impl Writer<'_> {
                 }
             }
             x += width;
+        }
+    }
+
+    /// Adds a piece of a glyph run, drawn as the content `id`, to the
+    /// structure: to its list item's `Lbl` if it is the item's marker,
+    /// else to `node`, in its link or its anchor's `Reference`.
+    fn piece_content(&mut self, node: usize, id: Identifier, piece: &Piece) {
+        match piece.marker {
+            Some(item) => self.tagger.marker(item, id),
+            None => self.tagger.content(node, id, piece.link, piece.anchor),
         }
     }
 
