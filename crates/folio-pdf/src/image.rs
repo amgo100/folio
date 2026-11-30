@@ -85,6 +85,7 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     let pdf = Arc::new(pdf);
     let newer = pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
     if embed && !newer {
+        settle(&pdf);
         return Ok((Drawable::Pdf(PdfDocument::new(pdf)), None));
     }
     let note = (embed && newer).then(|| {
@@ -106,6 +107,18 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     svg(converted.as_bytes(), &SvgFonts::none())
         .map(|d| (d, note))
         .map_err(|e| broken(&e))
+}
+
+/// Reads every object of a PDF figure once, so that a broken
+/// cross-reference table is repaired now, before krilla embeds the page
+/// (#415). The reader repairs a table the first time an object it names
+/// cannot be read where it says, and objects read before then may not be
+/// found after: krilla's embedding checks that an object exists and then
+/// copies it, and a repair between the two left a reference to an object
+/// it never copied, on which its writer panicked. Read once here, every
+/// object reads the same in the embedding.
+fn settle(pdf: &Pdf) {
+    for _ in pdf.objects() {}
 }
 
 /// An SVG drawing parsed, with its text set in `fonts` (see
