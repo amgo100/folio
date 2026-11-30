@@ -579,6 +579,49 @@ fn colr_foreground_is_the_fill() {
         // Two colours in one drawing, each cached apart.
         assert_eq!(fills(&(red + &blue)), [(204, 0, 0), (0, 0, 204)], "{glyph}");
     }
+    // The fill's opacity is the foreground's alpha, and a gradient fill
+    // or none gives black.
+    let opacities = |text: &str| {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><defs><linearGradient id="g"><stop offset="0" stop-color="#00cc00"/><stop offset="1" stop-color="#0000cc"/></linearGradient></defs><text x="0" y="40" font-family="Folio Foreground" font-size="40">{text}</text></svg>"##
+        );
+        let tree = usvg::Tree::from_str(&svg, &options).unwrap();
+        let mut out = Vec::new();
+        path_fills_with_opacity(tree.root(), &mut out);
+        out
+    };
+    assert_eq!(
+        opacities(r##"<tspan fill="#cc0000" fill-opacity="0.5">F</tspan>"##),
+        [((204, 0, 0), 128)]
+    );
+    assert_eq!(
+        opacities(r#"<tspan fill="url(#g)">F</tspan>"#),
+        [((0, 0, 0), 255)]
+    );
+    assert_eq!(
+        opacities(r#"<tspan fill="none">F</tspan>"#),
+        [((0, 0, 0), 255)]
+    );
+}
+
+/// The colours and opacities, out of 255, of the solid fills of the paths
+/// of a group, text drawn as paths included, in order.
+fn path_fills_with_opacity(group: &usvg::Group, out: &mut Vec<((u8, u8, u8), u8)>) {
+    for node in group.children() {
+        match node {
+            usvg::Node::Group(inner) => path_fills_with_opacity(inner, out),
+            usvg::Node::Text(text) => path_fills_with_opacity(text.flattened(), out),
+            usvg::Node::Path(path) => {
+                if let Some(fill) = path.fill()
+                    && let usvg::Paint::Color(c) = fill.paint()
+                {
+                    let alpha = (fill.opacity().get() * 255.0).round() as u8;
+                    out.push(((c.red, c.green, c.blue), alpha));
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 /// The colours of the solid fills of the paths of a group, text drawn as

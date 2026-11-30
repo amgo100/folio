@@ -3,7 +3,7 @@
 text's foreground colour (#730): `F`, a COLR v1 glyph whose square is
 filled with the foreground (palette index 0xFFFF), and `V`, a COLR v0 glyph
 whose one layer is. `cargo test -p folio-pdf --test third_party` sets them
-in red SVG text and checks that the squares come out red.
+in SVG text of several fills and checks the squares' colours.
 
 Run `python3 colr-foreground.py` in this directory to write it again. It
 needs fontTools (4.55.0 wrote the committed file).
