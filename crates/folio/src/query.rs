@@ -44,6 +44,9 @@ pub struct Query {
     selectors: Vec<Selector>,
     /// How many previous siblings a selector looks back through (`+`).
     prev: usize,
+    /// Whether a selector tests a cell's column (`:nth-col(n)`): only then
+    /// are the build's grids placed for it (#644).
+    columns: bool,
 }
 
 /// Why a query's text is not a query: an error in the command line, not
@@ -159,6 +162,11 @@ impl Query {
         }
         Ok(Self {
             text: text.trim().into(),
+            columns: selectors.iter().any(|s| {
+                s.steps
+                    .iter()
+                    .any(|(_, c)| c.pseudos.iter().any(|p| matches!(p, Pseudo::NthCol(_))))
+            }),
             selectors,
             prev,
         })
@@ -315,17 +323,8 @@ impl Compiler<'_> {
                 }
                 Pseudo::Has(Box::new(inner))
             }
-            "nth-col" => {
-                // A cell's column comes from its grid's `column-tracks`,
-                // which the style stage computes; a query matches on the
-                // document tree without computed styles, so it has no
-                // columns to test (#644).
-                return Err(QueryError::new(
-                    "`:nth-col(n)` tests a cell's column, which a query does not know: \
-                     columns come from the grid's styles",
-                )
-                .hint("find a table's cells with `grid > cell`, or the cell that is a grid's n-th block with `grid > cell:nth(n)`"));
-            }
+            // A cell's column, as the style stage places it (#644).
+            "nth-col" => Pseudo::NthCol(position()?),
             "step" => {
                 return Err(QueryError::new(
                     "`:step(..)` belongs to slides, which a query does not step through",
@@ -484,11 +483,22 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             let shown_root = folio_core::pipeline::selected_root(db, key)?;
             let mut shown = HashMap::new();
             collect_shown(Child::Element(shown_root), &mut shown);
+            // The columns the style stage placed the build's grid blocks
+            // in, which `:nth-col(n)` tests.
+            let columns = if query.columns {
+                folio_core::style::cell_columns(db, key)
+                    .iter()
+                    .copied()
+                    .collect()
+            } else {
+                HashMap::new()
+            };
             let mut walk = Walk {
                 world,
                 query,
                 resolution: &resolved.resolution,
                 shown,
+                columns,
                 out: Vec::new(),
                 too_large: Default::default(),
                 budget: std::cell::Cell::new(MAX_JSON_ITEMS),
@@ -611,6 +621,9 @@ struct Walk<'a> {
     resolution: &'a folio_core::resolve::Resolution,
     /// The elements the build shows, after Select, by location.
     shown: HashMap<Location2, &'a Element>,
+    /// The column each block of a grid starts in, as the style stage
+    /// placed it, by location: what `:nth-col(n)` tests (#644).
+    columns: HashMap<Location2, u32>,
     out: Vec<Match>,
     /// The elements one of whose fields was too large to write, with the
     /// field (D-735-1).
@@ -701,7 +714,12 @@ impl Walk<'_> {
                 first: i == body.start,
                 last: i + 1 == body.end,
                 index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
-                column: 0,
+                column: match siblings[i] {
+                    Child::Element(element) => {
+                        self.columns.get(&element.location).copied().unwrap_or(0)
+                    }
+                    Child::Part(..) => 0,
+                },
                 ..Position::default()
             };
             let count = if prev { self.query.prev } else { 0 };
