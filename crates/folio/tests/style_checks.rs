@@ -218,3 +218,40 @@ fn fields_evaluation_adds_are_known() {
         "{found:?}"
     );
 }
+
+/// `extend` (SPEC §7.1) is a property of the Extent group: `none`, `outer`,
+/// `inner` or `both`, on blocks. Margin columns are not laid out yet, so a
+/// declaration that widens a block warns that it has no effect.
+#[test]
+fn extend_is_checked_and_warns_until_margin_columns_are_laid_out() {
+    let found = diagnostics("figure { extend: outer; }\n", "Text.\n");
+    assert!(
+        found.iter().any(|(s, m, at)| *s == Severity::Warning
+            && m == "`extend` is not implemented yet, so this declaration has no effect"
+            && at == "extend: outer;"),
+        "{found:?}"
+    );
+    let found = diagnostics("figure { extend: wide; }\n", "Text.\n");
+    assert!(
+        found.iter().any(|(s, m, _)| *s == Severity::Error
+            && m.starts_with("wrong value for `extend`: expected none | outer | inner | both")),
+        "{found:?}"
+    );
+    // The initial value changes nothing, so it is not reported.
+    let found = diagnostics("figure { extend: none; }\n", "Text.\n");
+    assert!(
+        !found.iter().any(|(_, m, _)| m.contains("`extend`")),
+        "{found:?}"
+    );
+    // On an element that is always inline it cannot apply.
+    let found = diagnostics("strong { extend: both; }\n", "Text.\n");
+    assert!(
+        found.iter().any(|(s, m, _)| *s == Severity::Warning
+            && m.starts_with("`extend` does not apply to `strong`, which is inline")),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|(_, m, _)| m.contains("not implemented")),
+        "{found:?}"
+    );
+}
