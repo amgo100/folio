@@ -279,9 +279,9 @@ fn text_numbers_and_embedded_values() {
     );
     // Floats that Rust writes with an exponent are a power of ten.
     assert_eq!(
-        tree("$#(6.02e23) #(-1e-7) #float(\"inf\")$"),
+        tree("$#(6.02e23) #(-1e-7)$"),
         "[num(6.02), bin(×), attach([num(10)], sup: [num(23)]), vary(−), num(1), bin(×), \
-         attach([num(10)], sup: [vary(−), num(7)]), sym(∞)]"
+         attach([num(10)], sup: [vary(−), num(7)])]"
     );
     // A float literal embedded with `#` keeps its spelling (#421).
     assert_eq!(

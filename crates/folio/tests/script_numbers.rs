@@ -141,7 +141,7 @@ fn numbers_in_plain_text_and_code() {
     let content = folio::evaluate(&world, None).unwrap().unwrap();
     assert_eq!(content.plain_text(), "Part −1.5 of 0.3");
     assert_eq!(
-        shown("pl", "#repr(0.1 + 0.2) #repr(-3) #(1e308 * 10.0)"),
+        shown("pl", "#repr(0.1 + 0.2) #repr(-3) #(1e400)"),
         "0.30000000000000004 -3 inf"
     );
 }
