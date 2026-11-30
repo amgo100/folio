@@ -17,7 +17,9 @@
 //! orphans, keeps and unbreakable blocks) unless `--layout` asks for them
 //! (SPEC §7.9).
 //!
-//! With `--leaks`, and for every project in strict mode, it also checks
+//! With `--leaks`, and without it as `folio build` does (with `--ci`, in
+//! strict mode, and for variants in a numbering group unless `[leaks]
+//! check = false`; [`folio::checks_leaks_by_default`]), it also checks
 //! that what each variant does not show reaches none of its outputs (SPEC
 //! §6.4, [`folio::check_leaks`]); a leak is an error.
 
@@ -31,9 +33,15 @@ use super::ProjectArgs;
 use super::build::{Mode, OverrideEntry, Report, run_command_then};
 
 /// Runs `folio check`, with every layout diagnostic when `layout` is set,
-/// the leak check when `leaks` is, and the list of local overrides when
-/// `overrides` is.
-pub(crate) fn check(args: &ProjectArgs, layout: bool, leaks: bool, overrides: bool) -> ExitCode {
+/// the leak check when `leaks` is, as a CI build when `ci` is, and the
+/// list of local overrides when `overrides` is.
+pub(crate) fn check(
+    args: &ProjectArgs,
+    layout: bool,
+    leaks: bool,
+    ci: bool,
+    overrides: bool,
+) -> ExitCode {
     let layout = if layout {
         LayoutDiagnostics::All
     } else {
@@ -45,6 +53,7 @@ pub(crate) fn check(args: &ProjectArgs, layout: bool, leaks: bool, overrides: bo
         Mode::Check,
         layout,
         leaks,
+        ci,
         overrides.then_some(report),
     )
 }
