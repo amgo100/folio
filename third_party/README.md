@@ -20,8 +20,11 @@ from the platform's maths library: an arrowhead drawn by an SVG marker got
 a rotation one unit in the last place apart on aarch64 and x86-64, and so
 other PDF bytes (#300). SPEC §2.4 forbids that, and decision D-300-1 chose
 to patch the crates: each copy calls the `libm` crate instead, as Folio's
-own code does (`clippy.toml`). Nothing changes for a document beyond the
-last bits of these numbers.
+own code does (`clippy.toml`). These patches change nothing for a
+document beyond the last bits of these numbers. The copy of `usvg` also
+changes what some documents show: besides the COLR limits below, it turns
+a JPEG an SVG drawing embeds by its Exif orientation, as browsers show it,
+and writes it out with that orientation set to as stored (#708, D-708-1).
 
 The text of SVG figures is set by `usvg` with `ttf-parser`, which also
 reads the colour glyphs of fonts that have them. A COLR v1 glyph turns and

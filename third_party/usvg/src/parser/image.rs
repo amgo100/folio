@@ -155,7 +155,9 @@ pub(crate) fn convert(
         String::new()
     };
 
-    let actual_size = kind.actual_size()?;
+    // Folio: the size the image is shown at, turned as its Exif orientation
+    // says (#708).
+    let actual_size = shown_size(&kind)?;
 
     let x = node.convert_user_length(AId::X, state, Length::zero());
     let y = node.convert_user_length(AId::Y, state, Length::zero());
@@ -203,6 +205,20 @@ pub(crate) fn convert(
     )
 }
 
+// Folio: an image's orientation: a JPEG's Exif one, else 1 (as stored).
+fn orientation(kind: &ImageKind) -> u16 {
+    match kind {
+        ImageKind::JPEG(data) => super::folio_exif::orientation(data),
+        _ => 1,
+    }
+}
+
+// Folio: the size an image is shown at, its sides swapped when its Exif
+// orientation turns it on its side (#708).
+pub(crate) fn shown_size(kind: &ImageKind) -> Option<Size> {
+    Some(super::folio_exif::shown_size(kind.actual_size()?, orientation(kind)))
+}
+
 pub(crate) fn convert_inner(
     kind: ImageKind,
     id: String,
@@ -236,17 +252,38 @@ pub(crate) fn convert_inner(
     let abs_transform = parent.abs_transform.pre_concat(image_ts);
     let abs_bounding_box = view_box.transform(parent.abs_transform)?;
 
-    let mut g = Group::empty();
-    g.id = id;
-    g.children.push(Node::Image(Box::new(Image {
+    // Folio: `actual_size` is the size shown; a JPEG turned by its Exif
+    // orientation is drawn at its stored size inside a group that turns it
+    // into the shown one (#708).
+    let orientation = orientation(&kind);
+    let stored_size = if orientation == 1 {
+        actual_size
+    } else {
+        kind.actual_size()?
+    };
+    let turn = super::folio_exif::transform(stored_size, orientation);
+    let image = Node::Image(Box::new(Image {
         id: String::new(),
         visible,
-        size: actual_size,
+        size: stored_size,
         rendering_mode,
         kind,
-        abs_transform,
+        abs_transform: abs_transform.pre_concat(turn),
         abs_bounding_box,
-    })));
+    }));
+
+    let mut g = Group::empty();
+    g.id = id;
+    if orientation == 1 {
+        g.children.push(image);
+    } else {
+        let mut turned = Group::empty();
+        turned.transform = turn;
+        turned.abs_transform = abs_transform.pre_concat(turn);
+        turned.children.push(image);
+        turned.calculate_bounding_boxes();
+        g.children.push(Node::Group(Box::new(turned)));
+    }
     g.transform = image_ts;
     g.abs_transform = abs_transform;
     g.calculate_bounding_boxes();
