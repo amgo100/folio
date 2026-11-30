@@ -787,6 +787,11 @@ impl DataFile {
         }
     }
 
+    /// Whether the reader left out a mark that the file's text keeps.
+    fn kept_mark(self) -> bool {
+        self.source && self.skip > 0
+    }
+
     /// Where a range of the text the reader read lies in the file's text.
     fn place(self, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
         range.start + self.skip..range.end + self.skip
@@ -854,6 +859,7 @@ fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, D
             Err(DataError {
                 message,
                 range: None,
+                place: None,
             }
             .at(span, id))
         }
@@ -867,6 +873,8 @@ struct DataError {
     message: EcoString,
     /// The bytes it is about, if it knows.
     range: Option<std::ops::Range<usize>>,
+    /// The line and column the message ends with, if it does.
+    place: Option<(usize, usize)>,
 }
 
 impl DataError {
@@ -877,6 +885,7 @@ impl DataError {
         Self {
             message: eco_format!("{} (line {line}, column {column})", message.into()),
             range: Some(range),
+            place: Some((line, column)),
         }
     }
 
@@ -884,7 +893,16 @@ impl DataError {
     /// place in the file too when it has an id. The range counts in the
     /// text the reader read, after any byte order mark.
     fn at(self, span: Span, file: DataFile) -> Stop {
-        let mut error = EvalError::new(span, self.message);
+        let mut message = self.message;
+        // A mark the file's text keeps is a character of its first line,
+        // as an editor shows it, so the message counts it too.
+        if file.kept_mark()
+            && let Some((1, column)) = self.place
+            && let Some(rest) = message.strip_suffix(&format!(" (line 1, column {column})"))
+        {
+            message = eco_format!("{rest} (line 1, column {})", column + 1);
+        }
+        let mut error = EvalError::new(span, message);
         if let (Some(id), Some(range)) = (file.id, self.range) {
             let range = file.place(range);
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
@@ -898,16 +916,12 @@ impl DataError {
 /// `type`, `title`, `authors` (given name first) and `year`, with `none`
 /// for what the entry does not give.
 fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    // `bib` reads `.bib` and `.json` files, which are never sources, so a
+    // mark the parser leaves out is the file's `text_start`.
     let (bytes, span, file, path) = load_named(vm, args)?;
-    // The parser leaves out a leading mark, and counts its ranges after it.
-    let file = match bytes.starts_with(BOM) {
-        true => file.past_mark(),
-        false => file,
-    };
     let library = crate::resolve::cite::Library::parse(&path, &bytes).map_err(|err| {
         let mut error = EvalError::new(span, eco_format!("cannot read `{path}`: {}", err.message));
         if let (Some(id), Some(range)) = (file.id, err.range) {
-            let range = file.place(range);
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         Stop::from(error)
@@ -951,6 +965,7 @@ fn json(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
                 return DataError {
                     message: eco_format!("the file is not valid JSON: {err}"),
                     range: None,
+                    place: None,
                 }
                 .at(span, id);
             }
@@ -1066,6 +1081,7 @@ fn toml(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             None => DataError {
                 message,
                 range: None,
+                place: None,
             },
         }
         .at(span, id)
@@ -1409,6 +1425,7 @@ fn parse_yaml(text: &str) -> Result<(Value, u64), DataError> {
                 None => DataError {
                     message,
                     range: None,
+                    place: None,
                 },
             })
         }
