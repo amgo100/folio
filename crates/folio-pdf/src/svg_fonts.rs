@@ -224,8 +224,9 @@ fn fold(name: &str) -> String {
 /// the spaces around them (#682): each family folded, which every face
 /// answers to as well ([`add_names`]), so that the closest weight, style
 /// and stretch is chosen among all the faces of the family however their
-/// names are spelt, then as the drawing writes it; the document's font
-/// follows them all. `folio-render` sets SVG text with the same selector
+/// names are spelt, then as the drawing writes it (which matters only to
+/// a database whose faces lack their folded names, as `folio-render` may
+/// be given); the document's font follows them all. `folio-render` sets SVG text with the same selector
 /// (`image::select_font`), so that the preview shows what the PDF shows.
 fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::ID> {
     // The folded names of the drawing's families, in order.
