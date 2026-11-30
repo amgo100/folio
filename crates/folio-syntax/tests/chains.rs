@@ -460,3 +460,29 @@ fn a_sign_binds_in_a_chain_error_only_after_a_script_operator() {
         assert_eq!(errors(&source), [DEEP]);
     });
 }
+
+#[test]
+fn long_unary_chains_give_one_error() {
+    small_stack(|| {
+        // Prefixes past the depth limit (#410): the rest of them and their
+        // operand become one error, and what follows parses as usual.
+        for prefix in ["not ", "-", "+", "- ", "not -"] {
+            for n in [300, 3000, 100_000] {
+                let text = format!(
+                    "#let a = ({}x.f(1) and y)\n#b\n#{{\n  {}x\n  y + 1\n}}\n",
+                    prefix.repeat(n),
+                    prefix.repeat(n),
+                );
+                assert_eq!(check(text), [DEEP; 2], "{prefix:?} × {n}");
+            }
+        }
+    });
+}
+
+#[test]
+fn unary_chains_within_the_limit_parse() {
+    for prefix in ["not ", "-", "not -"] {
+        let text = format!("#({}x)\n", prefix.repeat(100));
+        assert_eq!(check(text), Vec::<String>::new(), "{prefix:?}");
+    }
+}

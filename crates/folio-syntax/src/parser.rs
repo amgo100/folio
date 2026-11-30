@@ -954,8 +954,22 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
     };
 
     let m = p.marker();
+    // Where the rest of a chain past the limit starts, once it is parsed
+    // flat. The whole chain then becomes one error, which stands where the
+    // expression stands, if anything follows there.
+    let mut chain_error = None;
     if p.at_set(set::UNARY_OP) {
-        if !atomic {
+        if !atomic && p.depth >= MAX_DEPTH {
+            // The operand would be parsed past the depth limit, as in a long
+            // `not not …` or `--…` there: take the rest of the prefixes and
+            // the operand flat, rather than give an error for each operator
+            // (#410).
+            chain_error = Some((m, TOO_DEEP));
+            while p.at_set(set::UNARY_OP) {
+                p.eat();
+            }
+            code_expr_prec(p, atomic, 0);
+        } else if !atomic {
             let op = ast::UnOp::from_kind(p.current()).unwrap();
             p.eat();
             code_expr_prec(p, atomic, op.precedence());
@@ -976,10 +990,6 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
         }
     }
 
-    // Where the rest of a chain past the limit starts, once it is parsed
-    // flat. The whole chain then becomes one error, which stands where the
-    // expression stands, if anything follows there.
-    let mut chain_error = None;
     let wrap =
         |p: &mut Parser<'_>, kind: SyntaxKind, chain_error: &mut Option<(Marker, &'static str)>| {
             if chain_error.is_some() {
