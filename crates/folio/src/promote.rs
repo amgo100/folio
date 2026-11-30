@@ -1711,7 +1711,7 @@ pub fn check_together(world: &mut World, promotions: &[&Promotion]) -> Checked {
     };
     // Groups of promotions whose edits can be made together: an id rule
     // and a class rule for one element edit the same call.
-    let mut groups: Vec<(Vec<usize>, Vec<(EcoString, Edits)>)> = Vec::new();
+    let mut groups: Vec<(Vec<usize>, FileEdits)> = Vec::new();
     for (i, promotion) in promotions.iter().enumerate() {
         match groups
             .iter_mut()
@@ -1748,6 +1748,9 @@ pub fn check_together(world: &mut World, promotions: &[&Promotion]) -> Checked {
     }
     checked
 }
+
+/// Edits by project path.
+type FileEdits = Vec<(EcoString, Edits)>;
 
 /// What [`check_together`] found.
 #[derive(Debug, Clone, Eq, PartialEq)]
