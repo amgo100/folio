@@ -1170,6 +1170,14 @@ fn template_nodes_hidden_by_display_none_are_left_out() {
         ),
         "Box[Box[Grid[Cell[]Cell[]]]]"
     );
+    // A box or an alignment hiding empties is left out as well.
+    assert_eq!(
+        expansion_shape(
+            "render example as shape { body: box(strong(\"x\")) align-end(emph(\"y\")) \"end\"; }",
+            "example strong, example emph { display: none; }\n"
+        ),
+        "end"
+    );
     assert_eq!(
         shape("example badge { display: none; }\n"),
         "H:Head Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]deRow[Cell[]Cell[g]]"

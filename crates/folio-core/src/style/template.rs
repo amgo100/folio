@@ -1234,9 +1234,10 @@ struct Expander<'r, 'e, R: Restyle> {
     restyle: &'r mut R,
     element: &'e Fields<'e>,
     name: &'e QualifiedName,
-    /// How many nodes `display: none` has hidden so far: a block left
-    /// with nothing by hiding is left out, one empty for other reasons
-    /// (an unset field) is kept.
+    /// A count that goes up whenever `display: none` hides a node, so
+    /// that a block can tell whether hiding removed something from it: a
+    /// block hiding leaves with nothing is left out, one empty for other
+    /// reasons alone (an unset field) is kept.
     hidden: usize,
 }
 
@@ -1337,7 +1338,11 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 if self.hides(&style) {
                     return;
                 }
+                let before = self.hidden;
                 let children = self.items(items, &at.with(cx, &style));
+                if self.hidden > before && children.iter().all(holds_nothing) {
+                    return;
+                }
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Box,
                     style,
@@ -1347,7 +1352,11 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Item::Align(align, items, span) => {
                 let extra = self.decls(&[("align", Declared::Keyword(name(align)))], *span);
                 let style = self.restyle.plain(&at.block, extra);
+                let before = self.hidden;
                 let children = self.items(items, &at.with(at.cx, &style));
+                if self.hidden > before && children.iter().all(holds_nothing) {
+                    return;
+                }
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Box,
                     style,
