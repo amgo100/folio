@@ -73,6 +73,18 @@ fn sibling_selectors_see_past_script_numbers() {
 fn rules_that_name_script_numbers_still_style_them() {
     let styled = styles(&world("script-number { color: #d62728; }", TEXT));
     assert_eq!(colours(&styled, "script-number"), [true, true]);
+    // Numbers count among the numbers beside them.
+    for (style, expected) in [
+        ("script-number:nth(2) { color: #d62728; }", [false, true]),
+        ("script-number:first { color: #d62728; }", [true, false]),
+        (
+            "script-number + script-number { color: #d62728; }",
+            [false, true],
+        ),
+    ] {
+        let styled = styles(&world(style, TEXT));
+        assert_eq!(colours(&styled, "script-number"), expected, "{style}");
+    }
 }
 
 #[test]

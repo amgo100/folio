@@ -677,6 +677,7 @@ impl Walk<'_> {
 
     /// The view of child `i` of `siblings`: its position and previous
     /// siblings among the body's elements (SPEC §5.1), and its children.
+    /// Script numbers are not among them ([`elements`], D-648-1).
     fn view(&self, siblings: &[Child<'_>], i: usize) -> NodeView {
         self.view_with(siblings, i, true)
     }
