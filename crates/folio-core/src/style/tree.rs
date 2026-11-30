@@ -1071,9 +1071,9 @@ impl<'a> Walker<'a> {
     /// order the fields are written in: hints, then scoped hints, then
     /// `override`, then scoped `override@…`; of two scopes, a target ranks
     /// above a variant, as the overlays of SPEC §5.1 do (D-592-1). Where
-    /// the element does not
-    /// `apply` to the build, an unknown token leaves its declaration out
-    /// without a word, as in a rule of another variant (SPEC §5.4).
+    /// the element does not `apply` to the build, an unknown token leaves
+    /// its declaration out without a word, as in a rule of another variant
+    /// (SPEC §5.4).
     fn inline(&self, element: &Element, applies: bool) -> Vec<Decl> {
         // One list per form, in rank order: [hint, hint@variant,
         // hint@target, override, override@variant, override@target, the
@@ -1093,11 +1093,12 @@ impl<'a> Walker<'a> {
                     continue;
                 }
             }
-            // 0 unscoped, 1 for a variant, 2 for a target.
+            // 0 unscoped, 1 for the build's variant, 2 for its target. A
+            // scope that names both is the variant's, as promotion reads it.
             let scoped = match scope {
                 None => 0,
-                Some(scope) if Target::from_name(scope).is_some() => 2,
-                Some(_) => 1,
+                Some(scope) if self.variant.as_ref().is_some_and(|v| v.as_str() == scope) => 1,
+                Some(_) => 2,
             };
             // Problems are reported where the field, or the entry of a
             // dictionary literal, was written, else at the element. That
