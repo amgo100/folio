@@ -1044,8 +1044,8 @@ impl<'a> Walker<'a> {
         let project = self.build.project(self.db);
         let Some(source) = project
             .sources(self.db)
-            .iter()
-            .map(|(_, file)| file.source(self.db))
+            .values()
+            .map(|file| file.source(self.db))
             .find(|source| source.id() == id)
         else {
             return out;
