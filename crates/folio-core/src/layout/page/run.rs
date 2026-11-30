@@ -14,7 +14,6 @@ use super::super::flow::{
     UNBREAKABLE, Walk,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
-use super::super::master::BreakBefore;
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
@@ -157,6 +156,8 @@ pub(in crate::layout) struct Run<'a> {
     /// Whether the page is the document's first, which keeps the spaces
     /// before its first leaf.
     pub(super) first: bool,
+    /// A boundary where nothing lies, after a container that broke.
+    none: Boundary,
 }
 
 impl<'a> Run<'a> {
@@ -179,6 +180,7 @@ impl<'a> Run<'a> {
             room: page.region.height,
             broken: None,
             first: false,
+            none: Boundary::default(),
         };
         if let Some(item) = flow.items.get(state.item)
             && let Leaf::Band(band) = &item.leaf
@@ -345,6 +347,23 @@ impl<'a> Run<'a> {
                 .filter(|&c| c.to_pt() > EPSILON && c.to_pt() < full.to_pt() - EPSILON)
                 .collect()
         };
+        // Where each cell asks for a page break inside it (#593): the read
+        // keeps nothing of the cell past it in a part, and a cut stands at
+        // it, so that the break is the part's end even after a leaf that
+        // adds no height.
+        let forced: Vec<Option<usize>> = if band.breakable && !repeat {
+            runs.iter()
+                .zip(&heights)
+                .map(|(run, h)| (1..h.len()).find(|&m| run.boundary(m).forced))
+                .collect()
+        } else {
+            vec![None; runs.len()]
+        };
+        for (m, h) in forced.iter().zip(&heights) {
+            if let Some(m) = *m {
+                cuts.push(h[m - 1]);
+            }
+        }
         cuts.push(full);
         cuts.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
         cuts.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= EPSILON);
@@ -360,11 +379,16 @@ impl<'a> Run<'a> {
             let last = index + 1 == cuts.len();
             let kept: EcoVec<usize> = heights
                 .iter()
-                .map(|h| {
-                    if last {
+                .enumerate()
+                .map(|(c, h)| {
+                    let all = if last {
                         h.len()
                     } else {
                         h.partition_point(|&y| y.to_pt() <= cut.to_pt() + EPSILON)
+                    };
+                    match forced[c] {
+                        Some(m) if !last && kept_before[c] < m && all > m => m,
+                        _ => all,
                     }
                 })
                 .collect();
@@ -488,9 +512,22 @@ impl<'a> Run<'a> {
     /// The boundary before leaf `i`, or after the last for the leaf past
     /// it, once [`Run::get`] has read it.
     pub(in crate::layout) fn boundary(&self, i: usize) -> &Boundary {
-        self.leaves
-            .get(i)
-            .map_or(&self.flow.end, |leaf| &leaf.before)
+        if let Some(leaf) = self.leaves.get(i) {
+            return &leaf.before;
+        }
+        if i == self.leaves.len() {
+            // After a layout container that broke, the flow goes on in the
+            // next region, and nothing ends here; before a leaf not read
+            // yet, the boundary is the one before its item, as reading it
+            // would give.
+            if self.broken.is_some() {
+                return &self.none;
+            }
+            if let Some(item) = self.flow.items.get(self.next) {
+                return &item.before;
+            }
+        }
+        &self.flow.end
     }
 
     /// Where the flow continues after its first `end` leaves read, for a
@@ -804,25 +841,6 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
     (bottom + carried.height > height - reserved).then_some(read)
 }
 
-/// The block whose `break-before` forces the break before `item`, if one
-/// does.
-fn page_break_asked(item: &super::super::flow::Item) -> Option<Span> {
-    if !item.before.forced {
-        return None;
-    }
-    item.before.parts.iter().rev().find_map(|part| match part {
-        Part::Open(block, _)
-            if matches!(
-                block.break_before,
-                BreakBefore::Page | BreakBefore::OddPage | BreakBefore::EvenPage
-            ) =>
-        {
-            Some(block.span)
-        }
-        _ => None,
-    })
-}
-
 /// Breaks and assembles a page; returns it with the run it read and the
 /// leaf of the run after the last whose boundary after it was read.
 pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, usize) {
@@ -938,18 +956,15 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             && piece.fresh
             && piece.read == k
             && !piece.repeat
-            && !piece.band.breakable
         {
-            for cell in &piece.band.cells {
-                for span in cell.flow.items[1..].iter().filter_map(page_break_asked) {
-                    reports.push((
-                        span,
-                        "this asks for a page break inside a row of a grid that does not break \
+            for &span in &piece.band.dropped {
+                reports.push((
+                    span,
+                    "this asks for a page break inside a row of a grid that does not break \
                          there, so no break is made; let the grid's rows break with \
                          `row-breakable: true`"
-                            .into(),
-                    ));
-                }
+                        .into(),
+                ));
             }
         }
     }

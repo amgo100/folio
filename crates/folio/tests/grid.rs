@@ -1292,3 +1292,43 @@ fn a_page_break_in_a_cell_breaks_its_row_or_is_reported() {
         .collect();
     assert_eq!(warned.len(), 1, "{warned:?}");
 }
+
+/// A page break asked for at the start of a grid nested at a cell's start
+/// breaks before the row; one inside a nested grid whose rows may not
+/// break is reported; and one on a block that adds no height inside a
+/// breakable row still breaks it (#593).
+#[test]
+fn page_breaks_in_nested_cells() {
+    let style = ".pb { break-before: page; }\n";
+    let at_start = world(
+        style,
+        "Before.\n\n#grid(column-tracks: (1fr, 1fr))[\n#cell[#grid(column-tracks: (1fr))[\
+         #cell[#figure(class: \"pb\")[Moved.]]]] #cell[Delta]\n]\n",
+    );
+    let pages_a = pages(&at_start);
+    assert_eq!(page_of(&pages_a, "Before."), Some(0));
+    assert_eq!(page_of(&pages_a, "Moved."), Some(1));
+
+    let nested = world(
+        style,
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[First.\n\n#grid(column-tracks: (1fr))[\
+         #cell[Inner.\n\n#figure(class: \"pb\")[Moved.]]]] #cell[Delta]\n]\n",
+    );
+    assert_eq!(page_of(&pages(&nested), "Moved."), Some(0));
+    let warned = diagnostics(&nested)
+        .iter()
+        .filter(|d| d.message.contains("asks for a page break inside a row"))
+        .count();
+    assert_eq!(warned, 1);
+
+    let empty = world(
+        &format!(
+            "{style}grid {{ row-breakable: true; }}\n.e {{ space-before: 0pt; space-after: 0pt; }}\n"
+        ),
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[First.\n\n#figure(class: \"pb e\")[]\n\n\
+         Second.] #cell[Beside]\n]\n",
+    );
+    let pages_e = pages(&empty);
+    assert_eq!(page_of(&pages_e, "First."), Some(0));
+    assert_eq!(page_of(&pages_e, "Second."), Some(1));
+}
