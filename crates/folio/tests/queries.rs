@@ -147,6 +147,33 @@ fn totals_of_numbers_and_of_values_that_are_not() {
     );
 }
 
+/// #606: a total of a field the element does not have is 0, with a
+/// warning that names a close field.
+#[test]
+fn a_total_of_a_field_the_element_lacks_is_warned_about() {
+    let world = world(
+        false,
+        "#element part(marks: number = none) { kind: block }\n\
+         #total(part, \"mark\") #total(figure, \"nothing\") #total(part, \"class\")\n\n\
+         #part(marks: 2)[A.]\n",
+    );
+    assert_eq!(results(&world, "exam"), [["0"], ["0"], ["0"]]);
+    let found = diagnostics(&world, "exam");
+    let warned: Vec<&str> = found
+        .iter()
+        .filter(|(s, m)| *s == Severity::Warning && m.contains("so this total is 0"))
+        .map(|(_, m)| m.as_str())
+        .collect();
+    assert_eq!(
+        warned,
+        [
+            "`project.part` has no field `mark`, so this total is 0",
+            "`figure` has no field `nothing`, so this total is 0",
+        ],
+        "{found:?}"
+    );
+}
+
 fn world_pl(text: &str) -> World {
     let manifest = manifest(false).replace("lang = \"en\"", "lang = \"pl\"");
     let mut world = bare(&manifest);

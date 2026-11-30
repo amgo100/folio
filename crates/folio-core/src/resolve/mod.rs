@@ -1453,7 +1453,15 @@ impl Walk<'_> {
                     self.warn_group_unavailable(group.is_some() && common.is_none(), q.span);
                     let tree = common.map_or(root, |c| &c.root);
                     let (sum, wrong) = query::sum(query::instances(tree, &q.target), field);
-                    if let Some(element) = wrong {
+                    // A field the element does not have is 0 everywhere,
+                    // which is more likely a slip than meant (#606).
+                    let project = self.build.project(self.db);
+                    if let Some(name) = QualifiedName::new(&q.target)
+                        && let Some(schema) = crate::model::schema(self.db, project, &name)
+                        && !query::has_field(schema, field)
+                    {
+                        self.report(query::unknown_field(q.span, &name, schema, field));
+                    } else if let Some(element) = wrong {
                         self.report(query::not_a_number(q.span, field, element));
                     }
                     QueryResult::Total(query::format(sum, *marker))
