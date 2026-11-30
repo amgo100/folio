@@ -478,33 +478,96 @@ fn sheet_message(
     }
 }
 
-/// A diagnostic a build reports while it compiles the rules of a
-/// component's default stylesheet, `source`: named after the component
-/// and the byte range in the sheet, as the host's own errors are, since
-/// the sheet is in no file of the project (#386).
-pub(crate) fn in_default_sheet(
-    component: &ComponentName,
-    source: &Source,
-    mut diagnostic: Diagnostic,
-) -> Diagnostic {
-    // Only a diagnostic in the sheet, or at no place at all, is about it:
-    // one with a place elsewhere keeps it.
-    let range = match diagnostic.span.get() {
-        DiagSpanKind::Number { id, num, sub_range } if id == source.id() => {
-            source.range(num, sub_range)
-        }
-        DiagSpanKind::Detached => None,
-        _ => return diagnostic,
-    };
-    diagnostic.message = sheet_message(component, &diagnostic.message, range);
-    diagnostic.span = Span::detached().into();
-    if diagnostic.severity == crate::diag::Severity::Error {
-        diagnostic.hints.push(eco_format!(
-            "this is in the default stylesheet of the component `{component}`, not in a file of \
-             this project"
-        ));
+/// Text of a component that a build compiles: its default stylesheet or
+/// one of its render templates. Neither is in a file of the project, so
+/// what a build reports about one names the component and the place
+/// ([`Self::locate`], #386, #777).
+#[derive(Debug, Clone)]
+pub(crate) enum ComponentText {
+    /// The component's default stylesheet, parsed.
+    Sheet(ComponentName, Source),
+    /// One of the component's render templates.
+    Template(Template),
+}
+
+impl ComponentText {
+    /// The default stylesheet of the component with namespace `namespace`
+    /// among those `host` holds.
+    pub(crate) fn sheet(host: &ComponentHost, namespace: &Name) -> Option<Self> {
+        let (component, sheet) = host
+            .stylesheets()
+            .find(|(c, _)| c.manifest.namespace() == *namespace)?;
+        Some(Self::Sheet(component.name().clone(), sheet.source.clone()?))
     }
-    diagnostic
+
+    /// Whether it is a default stylesheet.
+    pub(crate) fn is_sheet(&self) -> bool {
+        matches!(self, Self::Sheet(..))
+    }
+
+    /// A diagnostic about this text: named after the component and, where
+    /// its span is in the text, the byte range, in the sheet or in the
+    /// template's declared parts. A diagnostic with a place elsewhere keeps
+    /// it; only an error gets the hint where the problem is.
+    pub(crate) fn locate(&self, mut diagnostic: Diagnostic) -> Diagnostic {
+        let source = match self {
+            Self::Sheet(_, source) => source,
+            Self::Template(template) => &template.source,
+        };
+        // Every detached source has the same id: a span number is this
+        // text's only if this text has a node with it.
+        let here = |span: &folio_syntax::DiagSpan| match span.get() {
+            DiagSpanKind::Number { id, num, sub_range } if id == source.id() => {
+                source.range(num, sub_range).map(Some)
+            }
+            DiagSpanKind::Range { id, range } if id == source.id() => Some(Some(range)),
+            DiagSpanKind::Detached => Some(None),
+            _ => None,
+        };
+        let Some(range) = here(&diagnostic.span) else {
+            return diagnostic;
+        };
+        // Related places in the text cannot be shown either.
+        diagnostic
+            .related
+            .retain(|related| !matches!(here(&related.span), Some(Some(_))));
+        let (component, hint) = match self {
+            Self::Sheet(component, _) => {
+                diagnostic.message = sheet_message(component, &diagnostic.message, range);
+                (component, "default stylesheet")
+            }
+            Self::Template(template) => {
+                // The template's text is `render <element> { <parts> }`:
+                // positions count within the parts it declares.
+                let parts = &template.decl.parts;
+                let start = template.parts_start;
+                let range = range.and_then(|r| {
+                    let r = r.start.checked_sub(start)?..r.end.checked_sub(start)?;
+                    (r.end <= parts.len()).then_some(r)
+                });
+                let mut message = eco_format!(
+                    "component `{}`: template for `{}`",
+                    template.component,
+                    template.decl.element
+                );
+                if let Some(name) = &template.decl.name {
+                    message.push_str(&eco_format!(" as `{name}`"));
+                }
+                if let Some(r) = range {
+                    message.push_str(&eco_format!(", bytes {}..{} of its parts", r.start, r.end));
+                }
+                diagnostic.message = eco_format!("{message}: {}", diagnostic.message);
+                (&template.component, "templates")
+            }
+        };
+        diagnostic.span = Span::detached().into();
+        if diagnostic.severity == crate::diag::Severity::Error {
+            diagnostic.hints.push(eco_format!(
+                "this is in the {hint} of the component `{component}`, not in a file of this project"
+            ));
+        }
+        diagnostic
+    }
 }
 
 /// What the host rejects in a default stylesheet's items, inside overlay
@@ -551,6 +614,8 @@ pub struct Template {
     /// The parsed template: `render <namespace>.<element> [as <name>] {
     /// <parts> }`.
     pub source: Source,
+    /// Where the declared parts start in the parsed text.
+    pub(crate) parts_start: usize,
 }
 
 /// Templates are equal when their declarations are: the parsed source is
@@ -634,6 +699,7 @@ impl Template {
             component: component.clone(),
             decl: decl.clone(),
             source,
+            parts_start: header.len(),
         })
     }
 }

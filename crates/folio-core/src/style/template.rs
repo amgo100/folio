@@ -349,8 +349,7 @@ impl Compile<'_> {
             scan(items, &mut reads, &mut office);
         }
         if office == OfficeClass::Graphic && self.applies {
-            diag::report(
-                self.db,
+            self.report(
                 Diagnostic::warning(
                     span,
                     "graphic primitives are not drawn yet, so this template leaves them out, \
@@ -875,6 +874,16 @@ impl Compile<'_> {
         if let Some(hint) = hint {
             diagnostic = diagnostic.with_hint(hint);
         }
+        self.report(diagnostic);
+    }
+
+    /// Reports a diagnostic, naming the component and the place when the
+    /// template is a component's: its values know which (#777).
+    fn report(&self, diagnostic: Diagnostic) {
+        let diagnostic = match &self.values.sheet {
+            Some(text) => text.locate(diagnostic),
+            None => diagnostic,
+        };
         diag::report(self.db, diagnostic);
     }
 }

@@ -550,3 +550,110 @@ fn first_party_sheets_are_precompiled() {
         }
     }
 }
+
+/// A component with an element `item` and one render template for it,
+/// named if `name` is.
+struct Templated {
+    name: Option<&'static str>,
+    parts: &'static str,
+}
+
+impl Component for Templated {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("exam").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut item = ElementSchema::new(name("item"), ElementKind::Block);
+        item.body = Body::Content(ContentKind::Blocks);
+        let mut declarations = Declarations::new();
+        declarations.elements = EcoVec::from([item]);
+        let decl = match self.name {
+            Some(n) => folio_component::TemplateDecl::named(name("item"), name(n), self.parts),
+            None => folio_component::TemplateDecl::new(name("item"), self.parts),
+        };
+        declarations.templates = EcoVec::from([decl]);
+        declarations
+    }
+}
+
+/// Errors in a `render` block of a component's default stylesheet, and
+/// in a component's own render templates, name the component and the
+/// place, as other errors in a component's text do (#777).
+#[test]
+fn errors_in_component_templates_name_the_component() {
+    // A `render` block in the default stylesheet: bytes in the sheet.
+    let sheet = "render item { body: slot(nope); }\n";
+    let errors = sheet_errors(sheet);
+    assert!(
+        errors.iter().any(|d| d
+            .message
+            .starts_with("component `exam`: default stylesheet, bytes ")
+            && d.message.contains("nope")),
+        "{errors:?}"
+    );
+
+    // A template the component declares: bytes in its declared parts.
+    // A named template names itself.
+    let mut registry = Registry::new();
+    registry
+        .register(Templated {
+            name: Some("short"),
+            parts: "body: slot(nope);",
+        })
+        .unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", "#exam.item[A]\n").unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    let named = folio::compile(&world, Target::Pdf, Some(&name("exam")))
+        .unwrap()
+        .diagnostics;
+    assert!(
+        named.iter().any(|d| d
+            .message
+            .starts_with("component `exam`: template for `item` as `short`, bytes ")),
+        "{named:?}"
+    );
+
+    let parts = "body: slot(nope);";
+    let mut registry = Registry::new();
+    registry.register(Templated { name: None, parts }).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fol", "#exam.item[A]\n").unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    let error = compiled
+        .diagnostics
+        .iter()
+        .find(|d| {
+            d.message
+                .starts_with("component `exam`: template for `item`")
+        })
+        .unwrap_or_else(|| panic!("{:?}", compiled.diagnostics));
+    let bytes = error
+        .message
+        .split_once(", bytes ")
+        .and_then(|(_, rest)| rest.split_once(" of its parts"))
+        .map(|(range, _)| range.to_string())
+        .unwrap_or_else(|| panic!("{}", error.message));
+    let (start, end) = bytes.split_once("..").unwrap();
+    let text = &parts[start.parse::<usize>().unwrap()..end.parse::<usize>().unwrap()];
+    assert!(text.contains("nope"), "{bytes} is `{text}` in `{parts}`");
+    assert!(
+        error
+            .hints
+            .iter()
+            .any(|h| h.contains("templates of the component `exam`")),
+        "{error:?}"
+    );
+}
