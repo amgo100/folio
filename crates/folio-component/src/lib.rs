@@ -58,13 +58,13 @@ mod template;
 mod text;
 mod value;
 
-pub use self::aggregate::{AggregateDecl, LintReads};
+pub use self::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 pub use self::component::{
     Component, ComponentManifest, Declarations, INTERFACE_VERSION, SUPPORTED_INTERFACES,
 };
 pub use self::container::{
-    ChildFlow, ContainerDecl, ContainerResult, ContainerState, FlowPiece, FlowPosition,
-    IntrinsicSizes, LayoutContainer, LayoutCx, Regions,
+    ChildFlow, ContainerDecl, ContainerResult, ContainerState, FloatArea, FloatEdge, FlowPiece,
+    FlowPosition, IntrinsicSizes, LayoutContainer, LayoutCx, Regions,
 };
 pub use self::draw::{
     Color, Dash, FillRule, LineCap, LineJoin, Paint, Path, PathItem, Shape, Stroke,

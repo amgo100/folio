@@ -1,0 +1,58 @@
+#doc(title: [Floats], subject: "Figures placed here, at the top or foot of a page, and on pages of floats")
+
+= Here where it fits
+
+A figure whose placement is `auto` stays where it is written when it fits there, between the paragraphs around it (@fig:fits).
+
+#figure[#image("assets/box-60.svg", alt: "A short box")][A figure that fits where it stands] <fig:fits>
+
+The text goes on below it. A figure is a block of its own, with its caption after its body, and the space around it collapses with the spaces of the paragraphs it stands between.
+
+= To the next page
+
+This figure (@fig:moves) is too tall for what is left of the page, so it moves to the top of the next one, and the text after it fills the space it would have left empty.
+
+#figure[#image("assets/box-260.svg", alt: "A tall box")][A figure that does not fit where it stands#footnote[A footnote in a float goes with it to the page it is placed on.]] <fig:moves>
+
+Text written after the figure comes before it on the page: a reader finds the figure by its number. The lines of this paragraph fill the foot of the page that the figure did not fit on, and the figure starts the next page.
+
+= Top and foot
+
+A figure with `placement: top` goes to the top of its anchor's page when it fits there (@fig:top), and one with `placement: bottom` to its foot (@fig:bottom).
+
+#figure(class: "top")[#image("assets/box-60.svg", alt: "A short box at the top")][A figure at the top of a page] <fig:top>
+
+#figure(class: "bottom")[#image("assets/box-60.svg", alt: "A short box at the foot")][A figure at the foot of a page] <fig:bottom>
+
+The paragraphs between them stay where they are written. Floats never push text that stands before their anchor off its page; a float that does not fit beside it waits for the next page.
+
+= In order
+
+Floats of one class keep their order: a table in a figure (@fig:table) has a class of its own, `tables`, so it may pass the figures that wait.
+
+#figure(class: "top")[#image("assets/box-120.svg", alt: "A box of middle height")][The first of two figures in order] <fig:first>
+
+#figure(class: "top")[#image("assets/box-120.svg", alt: "Another box of middle height")][The second of two figures in order] <fig:second>
+
+#figure(class: "table")[#grid(column-tracks: (1fr, 1fr), header-rows: 1)[
+  | Quantity | Unit |
+  |---|---|
+  | length | metre |
+  | mass | kilogram |
+]][A table that floats in a class of its own] <fig:table>
+
+These figures wait for pages with room at their tops, at most two to a page.
+
+= A page of floats
+
+A figure with `placement: page` waits for a page of floats alone, which comes before the next page of text (@fig:page). A figure too tall for the top of any page waits `max-defer` pages, and then a page of floats is made for it (@fig:tall).
+
+#figure(class: "page")[#image("assets/box-260.svg", alt: "A box on a page of its own")][A figure on a page of floats] <fig:page>
+
+#figure(class: "patient")[#image("assets/box-380.svg", alt: "A box taller than the top area of a page")][A figure too tall for the top of a page] <fig:tall>
+
+The text goes on after the figures that wait. It is long enough to fill a page of its own, so that the figure that is too tall for the top of a page has waited its one page when the next page starts. Pages of text and pages of floats then follow in the order the floats need, and every float is placed after its anchor, never before.
+
+The paper ends with a short paragraph, and the floats that still wait come after it, each on a page of floats.
+
+#figure(class: "here")[#image("assets/box-60.svg", alt: "A short box kept where it is written")][A figure kept here] <fig:here>

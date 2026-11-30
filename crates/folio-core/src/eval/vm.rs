@@ -85,7 +85,7 @@ pub(crate) struct Vm<'a> {
     pub(crate) reached: u32,
     /// Whether this evaluates a file's own code rather than a call.
     pub(crate) file_level: bool,
-    globals: &'a Scope,
+    pub(super) globals: &'a Scope,
     scopes: Scopes,
     limits: Limits,
     /// What this evaluation has cost so far, including the calls and
@@ -1593,7 +1593,40 @@ impl<'a> Vm<'a> {
         if let Some(func) = library::track_function(name) {
             return Ok(func);
         }
-        bail!(ident.span(), "unknown variable: {name}")
+        Err(self.unknown_variable(name, ident.span()).into())
+    }
+
+    /// The error of a name nothing binds, with the bound name closest to
+    /// it where one is a likely typo: a variable, a function or an element
+    /// (#600).
+    fn unknown_variable(&self, name: &str, span: Span) -> EvalError {
+        let mut names: Vec<&str> = self
+            .scopes
+            .layers
+            .iter()
+            .flat_map(|layer| layer.keys())
+            .chain(self.scopes.captured.iter().map(|(name, _)| name))
+            .chain(self.globals.iter().map(|(name, _)| name))
+            .map(EcoString::as_str)
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        let error = EvalError::new(span, eco_format!("unknown variable: {name}"));
+        // A typo keeps a name's first letter: without it, a short name is
+        // close to too many others to be worth naming (`nope`, `type`).
+        let first = |n: &str| {
+            n.chars()
+                .next()
+                .map(|c| c.to_lowercase().collect::<String>())
+        };
+        let names: Vec<&str> = names
+            .into_iter()
+            .filter(|n| first(n) == first(name))
+            .collect();
+        match crate::project::suggest(name, &names) {
+            Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),
+            None => error,
+        }
     }
 
     /// The value of `variant`: the name of the variant being built, or
@@ -2247,8 +2280,21 @@ impl<'a> Vm<'a> {
     /// and argument sinks can show. A closure with a sink is called with
     /// its arguments' spans; a call without them that fails is evaluated
     /// again with them, so that its errors point at the arguments.
-    fn call_closure(&mut self, closure: Closure, args: Args, span: Span) -> EvalResult<Value> {
+    fn call_closure(&mut self, closure: Closure, mut args: Args, span: Span) -> EvalResult<Value> {
         let depth = self.deeper(span)?;
+        // What this call, or one around it, made is not the inner call's to
+        // anchor when it returns it (#401).
+        if self.origin.is_open()
+            && args
+                .items
+                .iter()
+                .any(|arg| super::content::would_mark(&arg.value, self.depth))
+        {
+            for arg in args.items.make_mut() {
+                super::content::pass_in(&mut arg.value, self.depth);
+            }
+            args.changed();
+        }
         let key = self.depth_key(depth, false);
         let name = closure.name().cloned();
         let (db, project, mode) = (self.db, self.project, self.mode.clone());
@@ -2298,7 +2344,7 @@ impl<'a> Vm<'a> {
             // is anchored at this one (SPEC §2.3).
             Ok(value) => {
                 let mut value = value.clone();
-                anchor(&mut value, self.origin, span);
+                anchor(&mut value, self.origin, span, key);
                 Ok(value)
             }
             Err(Stop::Error(error)) => {

@@ -1,6 +1,6 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 2 page(s)
-page 1 419.53 × 595.28, 17 line(s)
+page 1 419.53 × 595.28, 15 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 19.83..488.40
     box (0.00, 0.00) 334.49 × 499.50 main.fol:1:2 baselines 19.83..488.40
       box (0.00, 0.00) 334.49 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
@@ -126,7 +126,7 @@ page 1 419.53 × 595.28, 17 line(s)
                                   box (0.00, 0.00) 273.30 × 40.42 questions/series.fol:20:24 baselines 13.61..33.82
                                     text (0.00, 13.61) SourceSerif4-It 10.00 w 273.30 62 glyph(s) "Award both marks for a ratio argument: the potential difference"
                                     text (0.00, 33.82) SourceSerif4-It 10.00 w 210.56 56 glyph(s) "across resistors in series divides as their resistances."
-page 2 419.53 × 595.28, 17 line(s)
+page 2 419.53 × 595.28, 6 line(s)
   box (42.52, 42.52) 334.49 × 510.24 main.fol:1:2 baselines 10.36..310.26
     box (0.00, 0.00) 334.49 × 313.61 main.fol:1:2 baselines 10.36..310.26
       box (0.00, 0.00) 334.49 × 16.96 main.fol:10:1 baselines 10.36..10.36

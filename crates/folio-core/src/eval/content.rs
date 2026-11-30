@@ -176,38 +176,70 @@ impl Content {
         )
     }
 
-    /// Whether the content holds an open element at the top level, or in a
-    /// slot's body.
-    fn has_open(&self) -> bool {
+    /// Whether the content holds an element whose origin meets `test` at
+    /// the top level, or in a slot's body: where anchoring reaches.
+    fn reaches(&self, test: &impl Fn(Origin) -> bool) -> bool {
         self.nodes.iter().any(|node| match node {
-            Node::Element(element) => element.origin.is_open(),
-            Node::Slot(slot) => slot.body.has_open(),
+            Node::Element(element) => test(element.origin),
+            Node::Slot(slot) => slot.body.reaches(test),
             _ => false,
         })
     }
 
-    /// Anchors what a closure call made, at the call site `site` in code
-    /// at the origin `at` (`Origin::anchor`): the open elements at the
-    /// top level, and those of its slots' bodies. Elements inside them
-    /// take their origin from the element around them when the document
-    /// model locates them (`Origin::nested`), and elements that were made
-    /// before the call, such as its arguments, are not open: so anchoring
-    /// costs one step per node at the top level, however deeply the content
-    /// nests, and changes nothing it was given.
-    pub(crate) fn anchor(&mut self, at: Origin, site: Span) {
-        if !self.has_open() {
-            return;
+    /// Changes the origins of the elements at the top level, and those of
+    /// its slots' bodies, that meet `test`, copying nothing when none does.
+    fn change_reached(
+        &mut self,
+        test: &impl Fn(Origin) -> bool,
+        change: &impl Fn(Origin) -> Origin,
+    ) {
+        if self.reaches(test) {
+            self.change_known(test, change);
         }
+    }
+
+    /// [`Content::change_reached`] of content known to hold an element
+    /// that meets `test`, which it does not look for again.
+    fn change_known(&mut self, test: &impl Fn(Origin) -> bool, change: &impl Fn(Origin) -> Origin) {
         self.changed();
         for node in self.nodes.make_mut() {
             match node {
-                Node::Element(element) if element.origin.is_open() => {
-                    element.origin = element.origin.anchor(at, site);
+                Node::Element(element) if test(element.origin) => {
+                    element.origin = change(element.origin);
                 }
-                Node::Slot(slot) => slot.body.anchor(at, site),
+                Node::Slot(slot) => slot.body.change_reached(test, change),
                 _ => {}
             }
         }
+    }
+
+    /// Anchors what a closure call evaluated at call depth `depth` made, at
+    /// the call site `site` in code at the origin `at` (`Origin::anchor`):
+    /// the open elements at the top level, and those of its slots' bodies.
+    /// Elements inside them take their origin from the element around them
+    /// when the document model locates them (`Origin::nested`). Elements
+    /// the call was given keep their origins: those made outside any open
+    /// call are not open, and those made by a call around it that has not
+    /// returned are marked with that call's depth ([`Content::pass_in`]),
+    /// so the call does not take them as its own, whether it was given
+    /// them or reached them by capture (#401; `Origin::is_made_by`).
+    /// Anchoring costs one step per node at the top level, however deeply
+    /// the content nests.
+    pub(crate) fn anchor(&mut self, at: Origin, site: Span, depth: u32) {
+        self.change_reached(&|origin| origin.is_made_by(depth), &|origin| {
+            origin.anchor(at, site)
+        });
+    }
+
+    /// Marks the open elements at the top level, and those of its slots'
+    /// bodies, as made by the call at `depth` that passes them into a
+    /// closure call (`Origin::passed_in`), so that the call does not
+    /// anchor them as its own when it returns them. It reaches what
+    /// [`Content::anchor`] reaches.
+    pub(crate) fn pass_in(&mut self, depth: u32) {
+        self.change_reached(&|origin| origin.would_mark(depth), &|origin| {
+            origin.passed_in(depth)
+        });
     }
 
     /// The text of the content without markup, as a test or a lint reads
@@ -405,29 +437,85 @@ fn dicts_same_but_origins(a: &Dict, b: &Dict) -> bool {
         })
 }
 
-/// Anchors what a closure call made in the value it returned, at the call
-/// site `site` in code at the origin `at` ([`Content::anchor`]): the
-/// content it is, or that an array or dictionary holds as an item. Content
-/// nested deeper in data is not anchored, so that a call returning a large
-/// table pays nothing for it; its instances are told apart by number.
-pub(crate) fn anchor(value: &mut Value, at: Origin, site: Span) {
+/// Marks the open content in a value passed into a closure call by code
+/// at call depth `depth` ([`Content::pass_in`]): content, and the content
+/// of arrays and dictionaries, as [`anchor`] reaches it. Copies nothing
+/// that it does not mark.
+pub(crate) fn pass_in(value: &mut Value, depth: u32) {
+    let marked = |origin: Origin| origin.would_mark(depth);
+    let marks = |item: &Value| matches!(item, Value::Content(c) if c.reaches(&marked));
+    // An item `marks` found content to mark in.
+    let known = |item: &mut Value| {
+        if let Value::Content(content) = item {
+            content.change_known(&marked, &|origin| origin.passed_in(depth));
+        }
+    };
     match value {
-        Value::Content(content) => content.anchor(at, site),
+        Value::Content(content) => content.pass_in(depth),
         Value::Array(array) => {
             for i in 0..array.len() {
-                if matches!(array[i], Value::Content(_)) {
-                    array.update(i, |item| anchor(item, at, site));
+                if marks(&array[i]) {
+                    array.update(i, known);
                 }
             }
         }
         Value::Dict(dict) => {
             let keys: Vec<EcoString> = dict
                 .iter()
-                .filter(|(_, v)| matches!(v, Value::Content(_)))
+                .filter(|(_, v)| marks(v))
                 .map(|(k, _)| k.clone())
                 .collect();
             for key in keys {
-                dict.update(&key, false, |v| anchor(v, at, site));
+                dict.update(&key, false, known);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Whether [`pass_in`] at `depth` would mark any of a value's content.
+pub(crate) fn would_mark(value: &Value, depth: u32) -> bool {
+    let marks = |item: &Value| matches!(item, Value::Content(c) if c.reaches(&|origin| origin.would_mark(depth)));
+    match value {
+        Value::Content(_) => marks(value),
+        Value::Array(array) => array.iter().any(marks),
+        Value::Dict(dict) => dict.iter().any(|(_, item)| marks(item)),
+        _ => false,
+    }
+}
+
+/// Anchors what a closure call evaluated at call depth `depth` made in
+/// the value it returned, at the call site `site` in code at the origin
+/// `at` ([`Content::anchor`]): the content it is, or that an array or
+/// dictionary holds as an item. Content nested deeper in data is not
+/// anchored, so that a call returning a large table pays nothing for it;
+/// its instances are told apart by number.
+pub(crate) fn anchor(value: &mut Value, at: Origin, site: Span, depth: u32) {
+    let made = |origin: Origin| origin.is_made_by(depth);
+    let anchors = |item: &Value| matches!(item, Value::Content(c) if c.reaches(&made));
+    // An item `anchors` found content to anchor in.
+    let known = |item: &mut Value| {
+        if let Value::Content(content) = item {
+            content.change_known(&made, &|origin| origin.anchor(at, site));
+        }
+    };
+    match value {
+        Value::Content(content) => content.anchor(at, site, depth),
+        Value::Array(array) => {
+            for i in 0..array.len() {
+                if anchors(&array[i]) {
+                    array.update(i, known);
+                }
+            }
+        }
+        Value::Dict(dict) => {
+            let keys: Vec<EcoString> = dict
+                .iter()
+                .filter(|(_, v)| anchors(v))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for key in keys {
+                dict.update(&key, false, known);
             }
         }
         _ => {}
@@ -742,7 +830,7 @@ mod tests {
             ]
             .into(),
         );
-        anchor(&mut value, Origin::ROOT, Span::detached());
+        anchor(&mut value, Origin::ROOT, Span::detached(), 1);
         let Value::Array(array) = &value else {
             unreachable!()
         };

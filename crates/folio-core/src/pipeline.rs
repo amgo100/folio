@@ -255,14 +255,14 @@ pub fn settle(db: &dyn Db, build: Build<'_>) -> PageNumbers {
 fn report_unsettled(db: &dyn Db, resolution: &Resolution) {
     let numbers = &resolution.pages;
     for footnote in &resolution.footnotes {
-        if resolution.footnotes_per_page && numbers.unsettled.contains(&footnote.location) {
+        if resolution.footnotes_by_page() && numbers.unsettled.contains(&footnote.location) {
             diag::report(
                 db,
                 Diagnostic::warning(
                     footnote.span,
                     eco_format!(
                         "the page of this footnote did not settle after {EXTRA_PASSES} more layout \
-                         passes, so its number, counted on its page, may be wrong"
+                         passes, so its number, counted by its page, may be wrong"
                     ),
                 )
                 .with_hint(

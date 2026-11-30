@@ -7,10 +7,13 @@
 
 use folio::{Abs, Compiled, Fragment, FragmentItem, Name, Pages, Point, Severity, Target, World};
 
-/// A5 with 15mm margins: a body of 118mm by 180mm.
+/// A5 with 15mm margins: a body of 118mm by 180mm. The figures these tests
+/// hide stay where they are written in every variant, as a float hidden in
+/// one variant does (SPEC §7.5), so that the variants' pages compare.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                     margin-inner: 15mm; margin-outer: 15mm; }\n\
-                    doc { font: \"Source Serif 4\"; font-size: 11pt; }\n";
+                    doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                    figure { placement: here; }\n";
 
 fn world(style: &str, markscheme: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\

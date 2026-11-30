@@ -6,9 +6,11 @@
 use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
 
 /// A5 with 15mm margins.
+// Figures stay where they are written, as blocks of the flow (SPEC §7.5).
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                     margin-inner: 15mm; margin-outer: 15mm; }\n\
-                    doc { font: \"Source Serif 4\"; font-size: 11pt; }\n";
+                    doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                    figure { placement: here; }\n";
 
 /// The answers hidden in the paper and shown in the mark scheme, as the
 /// issue that found the bug (#565) styles them.

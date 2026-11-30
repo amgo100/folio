@@ -254,6 +254,34 @@ fn match_node<'db>(db: &'db dyn Db, key: MatchKey<'db>) -> EcoVec<u32> {
 /// built.
 #[salsa::tracked(returns(ref))]
 pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
+    style_build(db, build, false).map(|(styled, _)| styled)
+}
+
+/// The column each block of a grid starts in, counted from 1, by its
+/// location, in the order the blocks are placed, as the style stage places
+/// them for `:nth-col(n)` (SPEC §5.1, §7.4): for `folio query`, whose
+/// selectors may test columns that no rule of the build's stylesheets
+/// does (#644). The build is styled again with every grid's blocks placed,
+/// so that builds whose rules test no columns do not place them. Empty
+/// when the document could not be built.
+#[salsa::tracked(returns(ref))]
+pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
+    if styles(db, build).is_none() {
+        return EcoVec::new();
+    }
+    style_build(db, build, true)
+        .map(|(_, columns)| columns)
+        .unwrap_or_default()
+}
+
+/// Styles a build's document ([`styles`]), placing the blocks of every
+/// grid in columns when `columns`, as well as where a rule tests them,
+/// with the columns of the blocks placed ([`cell_columns`]).
+fn style_build(
+    db: &dyn Db,
+    build: Build<'_>,
+    columns: bool,
+) -> Option<(Styled, EcoVec<(Location, u32)>)> {
     let project = build.project(db);
     // The rules first, so that their errors are reported even when the
     // document cannot be built.
@@ -293,7 +321,10 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         trailers: HashMap::new(),
         unknown_templates: HashSet::new(),
         cell_columns: HashMap::new(),
+        columns_in_order: Vec::new(),
+        place_all: columns,
         probe_hidden: HashSet::new(),
+        ranks: Default::default(),
         dropped: false,
     };
 
@@ -363,14 +394,20 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
             }
         }
     }
-    Some(Styled {
+    let styled = Styled {
         properties: cascade.properties.clone(),
         page,
         masters,
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
-    })
+    };
+    let columns = walker
+        .columns_in_order
+        .iter()
+        .map(|location| (*location, walker.cell_columns[location]))
+        .collect();
+    Some((styled, columns))
 }
 
 /// A child of a node: an element of its body, or a part.
@@ -507,19 +544,30 @@ struct Walker<'a> {
     /// Expanded templates, by template, element context, style and the
     /// values of the fields the template reads.
     expansions: HashMap<ExpansionKey<'a>, Arc<Expansion>>,
-    /// The `trailer` declarations compiled, by declaration and element.
-    trailers: HashMap<(SyntaxNode, QualifiedName), Option<Arc<Template>>>,
+    /// The `trailer` declarations compiled, by declaration, element and
+    /// the component whose default sheet declares it, if one does.
+    trailers: HashMap<(SyntaxNode, QualifiedName, Option<Name>), Option<Arc<Template>>>,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
     unknown_templates: HashSet<(QualifiedName, EcoString)>,
     /// The column each block of a grid starts in, counted from 1, by its
     /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
     cell_columns: HashMap<Location, u32>,
+    /// The blocks of [`Self::cell_columns`], in the order they were first
+    /// placed ([`cell_columns`]).
+    columns_in_order: Vec<Location>,
+    /// Whether every grid's blocks are placed in columns, whether or not a
+    /// rule tests them ([`cell_columns`]).
+    place_all: bool,
     /// The blocks of grids that the probe of `place_cells` hides, by
     /// location: they take no column, and they are matched as the probe
     /// matched them, with no columns for their previous siblings either,
     /// so that they stay hidden (#753).
     probe_hidden: HashSet<Location>,
+    /// The rank of each child of a list of siblings among the children
+    /// selectors count with it ([`Self::rank`]), by the list's key
+    /// ([`siblings_key`]).
+    ranks: std::cell::RefCell<HashMap<SiblingsKey, Arc<[u32]>>>,
     /// Whether the build drops the nodes being walked, as far as the style
     /// stage can tell before Select: an ancestor is an `#in-variant` of
     /// another variant or an `#except-variant` of this one, or computes
@@ -573,21 +621,11 @@ impl<'a> Walker<'a> {
             }
         }
 
-        let mut local = EcoVec::new();
-        if !self.scoped.is_empty() {
-            let view = self.view(siblings, i, Role::Subject, &self.scoped_needs);
-            let mut chain: Vec<&NodeView> = vec![&view];
-            chain.extend(self.scoped_chain.iter().rev());
-            let mut hits: Vec<&Rule> = self
-                .scoped
-                .iter()
-                .filter(|r| r.selector.matches(&chain))
-                .collect();
-            hits.sort_by_key(|r| r.priority);
-            for rule in hits {
-                local.extend(rule.declarations.iter().cloned());
-            }
-        }
+        let mut local = if self.scoped.is_empty() {
+            EcoVec::new()
+        } else {
+            self.scoped_decls(&self.view(siblings, i, Role::Subject, &self.scoped_needs))
+        };
         // Whether the build keeps the element, as far as can be told: its
         // own `display` is first the rules', before the declarations it
         // makes for itself. Asked only of an element whose own
@@ -662,16 +700,19 @@ impl<'a> Walker<'a> {
             let view = self.view(siblings, i, Role::Context, needs);
             ContextKey::new(self.db, view, context)
         });
-        if let Child::Element(element) = child
-            && is_grid(element)
-            && (self.cascade.needs.any_column() || self.scoped_needs.any_column())
-        {
-            self.place_cells(&grandchildren, inherited, child_context);
-        }
         let scoped_view = (self.has_scoped && has_children)
             .then(|| self.view(siblings, i, Role::Context, &self.scoped_needs));
         if let Some(view) = &scoped_view {
             self.scoped_chain.push(view.clone());
+        }
+        // The grid's view is in the scoped chain, so that the probe of its
+        // blocks matches the scoped rules of content as their styling does
+        // (#787).
+        if let Child::Element(element) = child
+            && is_grid(element)
+            && (self.place_all || self.cascade.needs.any_column() || self.scoped_needs.any_column())
+        {
+            self.place_cells(&grandchildren, inherited, child_context);
         }
         let mut children: EcoVec<StyledNode> = (0..grandchildren.len())
             .map(|j| {
@@ -790,6 +831,12 @@ impl<'a> Walker<'a> {
             element,
             hidden: removed,
             spaces,
+            computed: crate::aggregate::computed_fields(
+                self.db,
+                self.build.project(self.db),
+                element,
+                chosen.reads(),
+            ),
         };
         // The element as its parts see it.
         let view = self.view(siblings, i, Role::Context, &cascade.needs);
@@ -850,12 +897,28 @@ impl<'a> Walker<'a> {
             return None;
         }
         let declaration = declaration.clone();
-        let key = (declaration.clone(), element.name.clone());
+        // A trailer a component's parsed default sheet declares is
+        // compiled as that sheet's text: its tokens are the component's
+        // and its errors name it (#784). A sheet compiled ahead of time
+        // has no text, and was checked when it was compiled.
+        let owner = self.component_sheet_of(&declaration);
+        let key = (
+            declaration.clone(),
+            element.name.clone(),
+            owner.as_ref().map(|(namespace, _)| namespace.clone()),
+        );
         let compiled = match self.trailers.get(&key) {
             Some(compiled) => compiled.clone(),
             None => {
-                let file = self.file_of(declaration.span());
-                let values = Values::new(self.compiler.values, file);
+                let (file, sheet) = match owner {
+                    Some((namespace, sheet)) => (
+                        ProjectPath::new(&format!("folio-component-{namespace}.fsty"))
+                            .expect("a valid project path"),
+                        Some(sheet),
+                    ),
+                    None => (self.file_of(declaration.span()), None),
+                };
+                let values = Values::new(self.compiler.values, file).in_sheet(sheet);
                 let project = self.build.project(self.db);
                 let compiled = template::Compile {
                     db: self.db,
@@ -874,6 +937,12 @@ impl<'a> Walker<'a> {
             element,
             hidden: removed,
             spaces,
+            computed: crate::aggregate::computed_fields(
+                self.db,
+                self.build.project(self.db),
+                element,
+                compiled.reads(),
+            ),
         };
         let view = self.view(siblings, i, Role::Context, &cascade.needs);
         let cx = Some(ContextKey::new(self.db, view, context));
@@ -916,21 +985,16 @@ impl<'a> Walker<'a> {
         let view = vector(self.view(siblings, i, Role::Subject, needs));
         let key = MatchKey::new(self.db, self.build, view, context);
         let matched = match_node(self.db, key).clone();
-        let mut local = EcoVec::new();
-        if !self.scoped.is_empty() {
-            let view = vector(self.view(siblings, i, Role::Subject, &self.scoped_needs));
-            let mut chain: Vec<&NodeView> = vec![&view];
-            chain.extend(self.scoped_chain.iter().rev());
-            let mut hits: Vec<&Rule> = self
-                .scoped
-                .iter()
-                .filter(|r| r.selector.matches(&chain))
-                .collect();
-            hits.sort_by_key(|r| r.priority);
-            for rule in hits {
-                local.extend(rule.declarations.iter().cloned());
-            }
-        }
+        let mut local = if self.scoped.is_empty() {
+            EcoVec::new()
+        } else {
+            self.scoped_decls(&vector(self.view(
+                siblings,
+                i,
+                Role::Subject,
+                &self.scoped_needs,
+            )))
+        };
         local.extend(own.iter().cloned());
         StyledNode {
             name: NodeName::Part(Name::new(VECTOR_PART).expect("an identifier")),
@@ -1035,6 +1099,37 @@ impl<'a> Walker<'a> {
         self.compiled.insert(node.span(), compiled.rules);
     }
 
+    /// The component whose parsed default sheet holds `node`, a `trailer`
+    /// declaration, with that sheet: its namespace and text. `None` for a
+    /// declaration in a file of the project, or in a sheet compiled ahead
+    /// of time, which has no text to name.
+    fn component_sheet_of(
+        &self,
+        node: &SyntaxNode,
+    ) -> Option<(Name, crate::component::ComponentText)> {
+        let span = node.span();
+        if span.id() != Some(FileId::DETACHED) {
+            return None;
+        }
+        let project = self.build.project(self.db);
+        let host = crate::db::component_host(self.db, project).as_ref()?;
+        // Every detached source has the same id, and sheets alike number
+        // alike: the sheet is the one whose tree holds this very node.
+        host.stylesheets().find_map(|(component, sheet)| {
+            let source = sheet.source.as_ref()?;
+            let found = source.find(span)?;
+            found.get().is_same(node).then(|| {
+                (
+                    component.manifest.namespace(),
+                    crate::component::ComponentText::Sheet(
+                        component.name().clone(),
+                        source.clone(),
+                    ),
+                )
+            })
+        })
+    }
+
     /// The path of the file a span is in, or the entry file's.
     fn file_of(&self, span: Span) -> ProjectPath {
         let project = self.build.project(self.db);
@@ -1129,7 +1224,9 @@ impl<'a> Walker<'a> {
         let (places, _) = place(&specs, count);
         for (element, place) in cells.iter().zip(places) {
             let column = u32::try_from(place.column + 1).unwrap_or(u32::MAX);
-            self.cell_columns.insert(element.location, column);
+            if self.cell_columns.insert(element.location, column).is_none() {
+                self.columns_in_order.push(element.location);
+            }
         }
     }
 
@@ -1168,11 +1265,45 @@ impl<'a> Walker<'a> {
         let view = self.view(children, i, Role::Subject, &self.cascade.needs);
         let key = MatchKey::new(self.db, self.build, view, context);
         let matched = match_node(self.db, key).clone();
+        // The scoped rules of content that match it, its own among them,
+        // as `node` applies them, so that a cell a scoped rule hides takes
+        // no column (#787).
+        let mark = self.scoped.len();
+        for node in own_rules(element) {
+            if let Some(rules) = self.compiled.get(&node.span()) {
+                self.scoped.extend(rules.iter().cloned());
+            }
+        }
+        let mut local = if self.scoped.is_empty() {
+            EcoVec::new()
+        } else {
+            self.scoped_decls(&self.view(children, i, Role::Subject, &self.scoped_needs))
+        };
+        self.scoped.truncate(mark);
         // A probe: the element's own errors are reported where it is
         // styled, if the build keeps it.
-        let own: EcoVec<Decl> = self.inline(element, false).into_iter().collect();
-        let style = self.compute(Some(parent), &matched, &own);
+        local.extend(self.inline(element, false));
+        let style = self.compute(Some(parent), &matched, &local);
         self.displays_none(&style)
+    }
+
+    /// The declarations of the scoped rules of content in scope that match
+    /// a node, whose view for them is `view`, in the order of their
+    /// priority: the chain of the scoped views of its ancestors above it.
+    /// `node`, `vector_node` and the probe of `place_cells` all match
+    /// scoped rules so, and must agree (#787).
+    fn scoped_decls(&self, view: &NodeView) -> EcoVec<Decl> {
+        let mut chain: Vec<&NodeView> = vec![view];
+        chain.extend(self.scoped_chain.iter().rev());
+        let mut hits: Vec<&Rule> = self
+            .scoped
+            .iter()
+            .filter(|r| r.selector.matches(&chain))
+            .collect();
+        hits.sort_by_key(|r| r.priority);
+        hits.into_iter()
+            .flat_map(|rule| rule.declarations.iter().cloned())
+            .collect()
     }
 
     /// Whether a style computes `display: none`.
@@ -1402,9 +1533,41 @@ impl<'a> Walker<'a> {
     ///
     /// Positions and previous siblings count the elements of the body
     /// only (SPEC §5.1): a part has no position and no previous siblings,
-    /// and the elements around it skip it.
+    /// and the elements around it skip it. Script numbers count among
+    /// themselves, and the other elements skip them (D-648-1).
     fn view(&self, siblings: &[Child<'_>], i: usize, role: Role, needs: &Needs) -> NodeView {
         self.view_with(siblings, i, role, needs, true, false)
+    }
+
+    /// The rank of child `i` of `siblings`, counted from 1, among the
+    /// children of the body that selectors count with it: the elements
+    /// other than script numbers, or the script numbers (D-648-1). The
+    /// ranks of a list are counted once and kept.
+    fn rank(&self, siblings: &[Child<'_>], i: usize) -> u32 {
+        let key = siblings_key(siblings);
+        let ranks = self
+            .ranks
+            .borrow_mut()
+            .entry(key)
+            .or_insert_with(|| {
+                let (mut numbers, mut others) = (0u32, 0u32);
+                siblings
+                    .iter()
+                    .map(|&child| {
+                        let count = if is_transparent(child) {
+                            &mut numbers
+                        } else {
+                            &mut others
+                        };
+                        if matches!(child, Child::Element(_)) {
+                            *count = count.saturating_add(1);
+                        }
+                        *count
+                    })
+                    .collect()
+            })
+            .clone();
+        ranks[i]
     }
 
     /// [`view`](Self::view), with previous siblings only if `prev`: those
@@ -1434,16 +1597,29 @@ impl<'a> Walker<'a> {
             // probe did, without their columns.
             let blind = matches!(siblings[i], Child::Element(element)
                 if self.probe_hidden.contains(&element.location));
+            // Positions and previous siblings skip the numbers a script
+            // shows, as they skip text, and a number counts among the
+            // numbers beside it (D-648-1). First and last step past the
+            // neighbours of the other kind; the index comes from ranks
+            // counted once per list of siblings.
+            let transparent = is_transparent(siblings[i]);
+            let counted = |j: &usize| is_transparent(siblings[*j]) == transparent;
             let full = Position {
-                first: i == body.start,
-                last: i + 1 == body.end,
-                index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
+                first: need.first && !(body.start..i).any(|j| counted(&j)),
+                last: need.last && !(i + 1..body.end).any(|j| counted(&j)),
+                index: if need.index {
+                    self.rank(siblings, i)
+                } else {
+                    0
+                },
                 column: column.unwrap_or(0),
                 ..Position::default()
             };
             let count = if prev { need.prev } else { 0 };
-            let prev = (1..=count)
-                .filter_map(|k| i.checked_sub(k).filter(|&j| j >= body.start))
+            let prev = (body.start..i)
+                .rev()
+                .filter(counted)
+                .take(count)
                 .map(|j| self.view_with(siblings, j, Role::Context, needs, false, blind))
                 .collect();
             (full, prev)
@@ -1454,6 +1630,7 @@ impl<'a> Walker<'a> {
             siblings[i]
                 .children()
                 .iter()
+                .filter(|&&c| !is_transparent(c))
                 .map(|&c| {
                     let name = name_of(c);
                     let fields = &needs.of(&name).fields;
@@ -1565,6 +1742,28 @@ impl<'a> Restyle for Walker<'a> {
                 let component = host.element(element).ok()?.component;
                 crate::locale::component_word(component, &lang, key.as_str())?
             }
+        };
+        Some(word.text.into())
+    }
+
+    fn word(
+        &mut self,
+        element: &QualifiedName,
+        key: &Name,
+        style: &ComputedStyle,
+    ) -> Option<EcoString> {
+        let lang = self.language(style);
+        let project = self.build.project(self.db);
+        // The word of the element's component in the language, else the
+        // core's (SPEC §4.5, D-479-1).
+        let word = match &element.namespace {
+            Some(_) => {
+                let host = crate::db::component_host(self.db, project).as_ref()?;
+                let component = host.element(element).ok()?.component;
+                crate::locale::component_word(component, &lang, key.as_str())
+                    .or_else(|| crate::locale::word(&lang, key.as_str()))?
+            }
+            None => crate::locale::word(&lang, key.as_str())?,
         };
         Some(word.text.into())
     }
@@ -1755,6 +1954,39 @@ fn holds_vector(element: &Element) -> bool {
     element.name.namespace.is_none()
         && element.name.name.as_str() == "math"
         && matches!(element.field("tree"), Some(Value::Math(formula)) if formula.has_vector())
+}
+
+/// The key of a list of siblings ([`siblings_key`]).
+type SiblingsKey = (usize, usize, usize);
+
+/// A key for a list of siblings: its length and its first and last
+/// child. The children are nodes of the evaluated tree, which outlives the
+/// walk, and a node is the child of one parent, so the key names one
+/// parent's list of children however often the list is made.
+fn siblings_key(siblings: &[Child<'_>]) -> SiblingsKey {
+    fn address(child: Option<&Child<'_>>) -> usize {
+        match child {
+            Some(Child::Element(element)) => std::ptr::from_ref(*element) as usize,
+            Some(Child::Part(_, content)) => std::ptr::from_ref(*content) as usize,
+            None => 0,
+        }
+    }
+    (
+        siblings.len(),
+        address(siblings.first()),
+        address(siblings.last()),
+    )
+}
+
+/// Whether selectors see past a child as they see past text: a number a
+/// script shows in markup (`script-number`, SPEC §4.4, D-648-1). It is
+/// still styled by rules that name it, but it is no other element's
+/// sibling or child for `+`, `:first`, `:last`, `:nth(n)` or `:has(..)`;
+/// numbers count among the numbers beside them.
+fn is_transparent(child: Child<'_>) -> bool {
+    matches!(child, Child::Element(element)
+        if element.name.namespace.is_none()
+            && element.name.name.as_str() == crate::eval::SCRIPT_NUMBER)
 }
 
 /// The range of `siblings` that the body's elements take. They are

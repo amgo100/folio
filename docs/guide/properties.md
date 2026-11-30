@@ -139,9 +139,10 @@ Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and 
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `placement` | `auto`, `here`, `top`, `bottom`, `page`, `wrap`, `margin` | `auto` | no | `here` only; the others warn |
+| `placement` | Where a float goes: `auto` (where it stands when it fits there, else the top or foot of a page, else a page of floats), `here`, `top`, `bottom`, `page` (a page of floats alone), `wrap`, `margin` | `auto` | no | `wrap` and `margin` warn and are set `here` |
 | `side` | `auto`, `inner`, `outer`, `left`, `right` | `auto` | no | warns |
-| `float-order` | Not settled yet | `auto` | no | warns |
+| `float-order` | `auto`, or a string: the float's class, whose floats keep their source order; `auto` is the element's name, so figures keep theirs | `auto` | no | yes |
+| `max-defer` | A whole number: how many pages a float may wait after its anchor's page before a page of floats is made for it | `2` | no | yes |
 | `wrap` | Not settled yet | `none` | no | warns |
 | `wrap-gap` | A length | `6pt` | no | warns |
 | `wrap-shape` | Not settled yet | `auto` | no | warns |
@@ -163,6 +164,9 @@ Applies to pages only: page properties go in the `page { .. }` rule, or in a rul
 | `margin-outer` | A length: the margin on the other side | `20mm` | no | yes |
 | `sides` | `one`, or `two`: left-hand pages mirror the inner and outer margins | `one` | no | yes |
 | `page-count-multiple` | `1`, `2` or `4`: pads the document with pages of the `blank` master to a multiple of that many pages | `1` | no | yes |
+| `float-area-max` | A percentage: the most of the body that floats at a page's top and foot may take | `70%` | no | yes |
+| `text-area-min` | A percentage: the least of the body that a page with floats at its top or foot leaves its text | `20%` | no | yes |
+| `max-floats-top` | A whole number: the most floats at a page's top | `2` | no | yes |
 | `margin-column` | Not settled yet | `none` | no | warns |
 | `baseline-grid` | `none`, or a length | `none` | no | warns |
 | `content` | `none`, text, `page-number()`, `first-mark(..)`, `last-mark(..)`, a component's furniture function such as `turn-over()`, or several of them: `"Page " page-number()`. `first-mark(section)` is the first section that starts on the page, or the last before it; `last-mark(heading)` the last heading on it, or the last before it; a component's element is named as a string, `"exam.question"`. What a header or footer prints, and a `blank` page in its body | `none` | no | yes |

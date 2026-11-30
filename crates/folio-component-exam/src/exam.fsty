@@ -25,6 +25,9 @@ question > stack > grid > cell, part > stack > grid > cell { padding: 0pt; }
 // (D-609-1): its trailer.
 part { trailer: align-end("[" field(marks) "]") if field(marks); }
 question > box { align: end; space-before: 0.5em; }
+// A question's figures stay with it, where they are written, rather than
+// float to the top or foot of a page (SPEC §7.5, D-80-1).
+question figure { placement: here; }
 
 // Answers are answer space in the paper; mark codes and notes for the
 // marker are left out (SPEC §6.2, §6.3).

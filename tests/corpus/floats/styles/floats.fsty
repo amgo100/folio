@@ -1,0 +1,15 @@
+// Floats (SPEC §7.5): figures placed here, at the top or foot of a page,
+// or on a page of floats, on small pages so that they move.
+page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; margin-inner: 12mm; margin-outer: 12mm; }
+page footer { content: page-number(); font-size: 7pt; align: center; }
+
+doc { font: "Source Serif 4"; font-size: 9pt; justify: true; hyphenate: true; }
+heading { font-size: 11pt; space-before: 8pt; space-after: 4pt; keep-with-next: true; }
+paragraph { space-after: 3pt; }
+
+figure.top { placement: top; }
+figure.bottom { placement: bottom; }
+figure.page { placement: page; }
+figure.here { placement: here; }
+figure.table { float-order: "tables"; }
+figure.patient { max-defer: 1; }

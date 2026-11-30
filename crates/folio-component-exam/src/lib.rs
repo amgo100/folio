@@ -35,8 +35,8 @@ pub mod templates;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    AggregateDecl, Component, ComponentManifest, ComponentName, Declarations, InstanceTree,
-    LintDiagnostic, LintReads, Name, PageView, Target, Value,
+    AggregateDecl, Component, ComponentManifest, ComponentName, ComputedFieldDecl, Declarations,
+    FieldType, Instance, InstanceTree, LintDiagnostic, LintReads, Name, PageView, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -86,6 +86,14 @@ impl Component for Exam {
         declarations.aggregates = EcoVec::from([
             AggregateDecl::new(name(marks::TOTAL_MARKS)).reading([name(elements::MARKS)])
         ]);
+        // A question's total, from its own marks or its parts', which its
+        // trailer shows (D-477-1).
+        declarations.computed_fields = EcoVec::from([ComputedFieldDecl::new(
+            name(elements::QUESTION),
+            name(marks::TOTAL),
+            FieldType::Number,
+        )
+        .reading([name(elements::MARKS)])]);
         declarations.lint_reads =
             LintReads::Fields(EcoVec::from([name(elements::MARKS), name(elements::LINES)]));
         declarations
@@ -102,6 +110,13 @@ impl Component for Exam {
     fn aggregate(&self, name: &str, view: &InstanceTree) -> Option<Value> {
         match name {
             marks::TOTAL_MARKS => Some(marks::total(view)),
+            _ => None,
+        }
+    }
+
+    fn compute(&self, element: &str, field: &str, instance: &Instance) -> Option<Value> {
+        match (element, field) {
+            (elements::QUESTION, marks::TOTAL) => marks::question_total(instance),
             _ => None,
         }
     }

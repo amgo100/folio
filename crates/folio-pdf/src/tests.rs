@@ -401,6 +401,90 @@ L Decimal
     );
 }
 
+/// A display that starts nested list items at once has all their markers
+/// beside it, in one box without a source, its lead (SPEC §4.5, D-326-1):
+/// each marker's glyphs are their own item's `Lbl`, the outer item's too,
+/// not all of them the inner item's (#657). The tagger takes the lead for
+/// the inner item's `Lbl`, and the glyphs of the outer item's marker go
+/// to the outer item's, as at the start of a paragraph (#603).
+#[test]
+fn nested_markers_beside_a_display_are_each_items_label() {
+    let item = |source, marker: &str, children| Tag {
+        text: Some(marker.into()),
+        ..tag(Role::ListItem, source, children)
+    };
+    let structure = tag(
+        Role::Document,
+        1,
+        vec![tag(
+            Role::List(ListKind::Numbered),
+            2,
+            vec![item(
+                3,
+                "1. ",
+                vec![tag(
+                    Role::List(ListKind::Numbered),
+                    5,
+                    vec![item(
+                        6,
+                        "a. ",
+                        vec![Tag {
+                            text: Some("x".into()),
+                            ..tag(Role::Formula, 7, vec![])
+                        }],
+                    )],
+                )],
+            )],
+        )],
+    );
+    // The lead "1. a. ": the outer item's marker, then the inner's.
+    let lead = run_with("1. a. ", 0, |range| range);
+    let FragmentItem::Text(mut lead) = lead else {
+        unreachable!()
+    };
+    lead.glyphs = lead
+        .glyphs
+        .iter()
+        .enumerate()
+        .map(|(i, glyph)| {
+            let mut glyph = glyph.clone();
+            glyph.source.0 = SourceRef(if i < 3 { 3 } else { 6 });
+            glyph
+        })
+        .collect();
+    let mut lead_box = Fragment::new(Size::new(Abs::pt(30.0), Abs::pt(12.0)));
+    lead_box.push(
+        Point::new(Abs::zero(), Abs::pt(10.0)),
+        FragmentItem::Text(lead),
+    );
+    let display = boxed(7, vec![FragmentItem::Group(lead_box), run("x", 7)]);
+    let pages = [page(vec![boxed(
+        1,
+        vec![boxed(
+            2,
+            vec![boxed(3, vec![boxed(5, vec![boxed(6, vec![display])])])],
+        )],
+    )])];
+    let (tree, _) = tagged(&document(&pages, &structure));
+    assert_eq!(
+        tree,
+        "\
+L Decimal
+  LI
+    Lbl
+      ·
+    LBody
+      L Decimal
+        LI
+          Lbl
+            ·
+          LBody
+            Formula
+              ·
+"
+    );
+}
+
 /// A heading's level is the number of sections around it, so levels
 /// never skip, and a heading outside any section is `H1`.
 #[test]

@@ -38,8 +38,8 @@ use crate::eval::{self, Element, ops};
 /// The names of the primitives of templates (SPEC §5.3), as messages list
 /// them.
 const PRIMITIVES: &str = "`row`, `stack`, `grid`, `box`, `rule`, `slot`, `field`, `counter`, \
-                          `term`, `text`, `strong`, `emph`, `badge`, `image`, `space` and \
-                          `align-start`, `align-center`, `align-end`";
+                          `term`, `word`, `text`, `strong`, `emph`, `badge`, `image`, `space` \
+                          and `align-start`, `align-center`, `align-end`";
 
 /// The graphic primitives of SPEC §9.1, which templates may use. They are
 /// drawn once graphics are (M4).
@@ -101,6 +101,12 @@ impl Template {
     pub fn has_body(&self) -> bool {
         self.body.is_some()
     }
+
+    /// The fields its items and conditions read: the computed fields among
+    /// them are the ones worth computing (D-477-1).
+    pub(super) fn reads(&self) -> &[Name] {
+        &self.reads
+    }
 }
 
 /// A primitive of a template, compiled.
@@ -114,6 +120,9 @@ enum Item {
     Counter,
     /// The element's reference word.
     Term,
+    /// A word by its key (`word(total-for)`), in the language of the text:
+    /// the element's component's, else the core's (SPEC §4.5, §5.3).
+    Word(Name, Span),
     /// The content of the body (`slot()`), a slot or a content field, as
     /// blocks.
     Slot(Name),
@@ -234,6 +243,9 @@ pub(super) struct Fields<'e> {
     pub(super) hidden: Vec<Name>,
     /// The parts the variant shows as a space, with their blocks kept.
     pub(super) spaces: Vec<Name>,
+    /// The fields the element's component computes, with their values
+    /// (SPEC §3.2, D-477-1): read as the fields it was written with are.
+    pub(super) computed: Vec<(Name, eval::Value)>,
 }
 
 impl Fields<'_> {
@@ -243,7 +255,12 @@ impl Fields<'_> {
         if self.hidden.contains(name) {
             return None;
         }
-        self.element.field(name.as_str())
+        self.element.field(name.as_str()).or_else(|| {
+            self.computed
+                .iter()
+                .find(|(n, _)| n == name)
+                .map(|(_, value)| value)
+        })
     }
 
     /// A field's value as a condition reads it: unset where the variant
@@ -339,6 +356,28 @@ impl Compile<'_> {
             );
             return None;
         }
+        // A word is looked up where expansion looks: the element's
+        // component, then the core.
+        let mut words = Vec::new();
+        for items in header.iter().chain(&body) {
+            collect_words(items, &mut words);
+        }
+        for (key, at) in words {
+            if !self.known_word(&element, &key) {
+                self.error(
+                    at,
+                    eco_format!(
+                        "no word `{key}` for `{element}`: neither its component nor the core \
+                         gives one"
+                    ),
+                    Some("a component gives its words in its locale strings (SPEC §4.5)"),
+                );
+                ok = false;
+            }
+        }
+        if !ok {
+            return None;
+        }
         let mut reads = EcoVec::new();
         let mut office = if header.is_some() {
             OfficeClass::HeaderBody
@@ -349,8 +388,7 @@ impl Compile<'_> {
             scan(items, &mut reads, &mut office);
         }
         if office == OfficeClass::Graphic && self.applies {
-            diag::report(
-                self.db,
+            self.report(
                 Diagnostic::warning(
                     span,
                     "graphic primitives are not drawn yet, so this template leaves them out, \
@@ -610,6 +648,17 @@ impl Compile<'_> {
                 }
                 Item::Field(field)
             }
+            "word" => {
+                let [expr] = positional[..] else {
+                    return self.arity(span, "`word` takes one key, such as `word(total-for)`");
+                };
+                let Some(key) = self.ident(expr, "word") else {
+                    return false;
+                };
+                // Checked against the element once the template is
+                // compiled ([`Self::template`]).
+                Item::Word(key, expr.span())
+            }
             "counter" | "term" => {
                 if !positional.is_empty() {
                     return self.arity(span, &format!("`{name}` takes no arguments"));
@@ -789,6 +838,24 @@ impl Compile<'_> {
         found
     }
 
+    /// Whether the core, or the component of `element`, gives a word for
+    /// `key` in some language: what expansion can find.
+    fn known_word(&self, element: &QualifiedName, key: &Name) -> bool {
+        crate::locale::word(&folio_text::Lang::english(), key.as_str()).is_some()
+            || element.namespace.is_some()
+                && crate::db::component_host(self.db, self.values.project)
+                    .as_ref()
+                    .and_then(|host| host.element(element).ok())
+                    .is_some_and(|resolved| {
+                        resolved
+                            .component
+                            .declarations
+                            .locale_strings
+                            .iter()
+                            .any(|s| s.key == *key)
+                    })
+    }
+
     /// Checks that the element has a field of this name.
     fn check_field(&self, name: &Name, span: Span) -> bool {
         let Some(schema) = self.schema else {
@@ -796,6 +863,7 @@ impl Compile<'_> {
         };
         if schema.fields.iter().any(|f| &f.name == name)
             || matches!(&schema.body, Body::Slots(slots) if slots.iter().any(|s| &s.name == name))
+            || self.is_computed(schema, name)
         {
             return true;
         }
@@ -805,6 +873,20 @@ impl Compile<'_> {
             None,
         );
         false
+    }
+
+    /// Whether the component whose element `schema` is computes a field
+    /// of it named `name` (SPEC §3.2, D-477-1).
+    fn is_computed(&self, schema: &ElementSchema, name: &Name) -> bool {
+        crate::db::component_host(self.db, self.values.project)
+            .as_ref()
+            .is_some_and(|host| {
+                host.components().any(|c| {
+                    c.element(schema.name.as_str()) == Some(schema)
+                        && c.computed_field(schema.name.as_str(), name.as_str())
+                            .is_some()
+                })
+            })
     }
 
     /// Compiles a condition.
@@ -875,6 +957,16 @@ impl Compile<'_> {
         if let Some(hint) = hint {
             diagnostic = diagnostic.with_hint(hint);
         }
+        self.report(diagnostic);
+    }
+
+    /// Reports a diagnostic, naming the component and the place when the
+    /// template is a component's: its values know which (#777).
+    fn report(&self, diagnostic: Diagnostic) {
+        let diagnostic = match &self.values.sheet {
+            Some(text) => text.locate(diagnostic),
+            None => diagnostic,
+        };
         diag::report(self.db, diagnostic);
     }
 }
@@ -892,6 +984,7 @@ fn is_primitive(name: &str) -> bool {
             | "field"
             | "counter"
             | "term"
+            | "word"
             | "text"
             | "strong"
             | "emph"
@@ -910,6 +1003,28 @@ fn text_of(value: &Declared) -> Option<EcoString> {
         Declared::Value(eval::Value::Str(s)) => Some(s.clone()),
         Declared::Value(v @ (eval::Value::Int(_) | eval::Value::Float(_))) => Some(v.repr()),
         _ => None,
+    }
+}
+
+/// Collects the words items show, with where each is written.
+fn collect_words(items: &[Item], out: &mut Vec<(Name, Span)>) {
+    for item in items {
+        match item {
+            Item::Word(key, at) => out.push((key.clone(), *at)),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                collect_words(inner, out);
+            }
+            Item::Layout(_, cells, _, _) => {
+                for cell in cells {
+                    collect_words(cell, out);
+                }
+            }
+            Item::If(_, then, otherwise) => {
+                collect_words(then, out);
+                collect_words(otherwise, out);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -943,6 +1058,7 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
             Item::Text(_)
             | Item::Counter
             | Item::Term
+            | Item::Word(..)
             | Item::Slot(_)
             | Item::Rule(..)
             | Item::Space(..)
@@ -1153,6 +1269,15 @@ pub(super) trait Restyle {
     /// The reference word of an element in the language of a style.
     fn term(&mut self, element: &QualifiedName, style: &ComputedStyle) -> Option<EcoString>;
 
+    /// The word for `key` in the language of a style: the one the
+    /// component of `element` gives, else the core's (SPEC §4.5).
+    fn word(
+        &mut self,
+        element: &QualifiedName,
+        key: &Name,
+        style: &ComputedStyle,
+    ) -> Option<EcoString>;
+
     /// The properties.
     fn props(&self) -> &Properties;
 }
@@ -1331,6 +1456,14 @@ impl<R: Restyle> Expander<'_, '_, R> {
             }),
             Item::Term => {
                 if let Some(text) = self.restyle.term(self.name, &at.inline) {
+                    out.push(Piece::Text {
+                        text,
+                        style: at.inline.clone(),
+                    });
+                }
+            }
+            Item::Word(key, _) => {
+                if let Some(text) = self.restyle.word(self.name, key, &at.inline) {
                     out.push(Piece::Text {
                         text,
                         style: at.inline.clone(),
