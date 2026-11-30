@@ -225,7 +225,8 @@ pub struct Resolution {
     /// document order.
     pub queries: EcoVec<Query>,
     /// The footnotes left out (SPEC §7.8, D-350-1): empty as written, or in
-    /// a reference's supplement. They have no number, marker or note.
+    /// a reference's supplement; and the other notes and floats in a
+    /// supplement (D-495-1). They have no number, marker or note.
     pub left_out: EcoVec<Location>,
     /// The citations (SPEC §4.5), in document order.
     pub citations: EcoVec<Citation>,
@@ -718,10 +719,16 @@ struct ScopeDecl {
 }
 
 /// A reference waiting for every label of the tree.
+#[derive(Clone)]
 struct PendingRef {
     location: Location,
     label: EcoString,
     span: Span,
+    /// The supplement as written, with the number format of the
+    /// reference's language.
+    written: Option<(Content, folio_math::NumberFormat)>,
+    /// The supplement's text ([`supplement_text`]), once references
+    /// resolve.
     supplement: Option<EcoString>,
     lang: Lang,
     /// Whether it refers to its target's page.
@@ -788,7 +795,9 @@ struct Walk<'a> {
     in_supplement: bool,
     /// The labels in the footnotes left out, which references find nothing
     /// for.
-    left_out_labels: HashSet<EcoString>,
+    /// The labels in footnotes, notes and floats left out, each with the
+    /// name of the element left out.
+    left_out_labels: HashMap<EcoString, EcoString>,
     /// The footnotes empty as written, found when first needed.
     written_empty: Option<HashSet<Location>>,
 }
@@ -918,7 +927,7 @@ impl<'a> Walk<'a> {
             measured_labels: Vec::new(),
             aggregates: aggregate_elements(db, build),
             in_supplement: false,
-            left_out_labels: HashSet::new(),
+            left_out_labels: HashMap::new(),
             written_empty: None,
         }
     }
@@ -939,6 +948,28 @@ impl<'a> Walk<'a> {
 
 impl Walk<'_> {
     fn element(&mut self, element: &Element, node: &StyledNode) {
+        // A note or float in a reference's supplement, which shows its text
+        // in a line, is left out with a warning, and takes no number (SPEC
+        // §4.5, D-495-1), as a footnote is (D-350-1).
+        if self.in_supplement
+            && !is_builtin(&element.name, "footnote")
+            && matches!(element.kind, ElementKind::Note | ElementKind::Float)
+        {
+            let what = element.name.name.as_str();
+            self.report_once(
+                eco_format!("note-left-out:{:?}", element.location),
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!("a {what} in a reference's supplement is left out"),
+                )
+                .with_hint(eco_format!("put the {what} after the reference")),
+            );
+            self.out.left_out.push(element.location);
+            if !self.measuring {
+                self.left_out_labels(element);
+            }
+            return;
+        }
         // A footnote that would show nothing, or that stands in a
         // reference's supplement, is left out with a warning, and takes no
         // number (SPEC §7.8, D-350-1).
@@ -969,7 +1000,7 @@ impl Walk<'_> {
                 // Labels in measured content are hidden by the variant,
                 // which `missing` says.
                 if !self.measuring {
-                    collect_labels(element, &mut self.left_out_labels);
+                    self.left_out_labels(element);
                 }
                 return;
             }
@@ -1229,17 +1260,18 @@ impl Walk<'_> {
                 &self.lang(style),
                 style.value(self.props, self.ids.decimal_marker),
             );
-            let supplement = match element.field("supplement") {
-                Some(Value::Content(content)) => {
-                    Some(text_without_notes(content, &format).trim().into())
-                }
+            // Its text is written once references resolve, as a nested
+            // reference shows its own (#495).
+            let written = match element.field("supplement") {
+                Some(Value::Content(content)) => Some((content.clone(), format)),
                 _ => None,
             };
             self.refs.push(PendingRef {
                 location: element.location,
                 label: label.clone(),
                 span: element.span,
-                supplement,
+                written,
+                supplement: None,
                 lang: self.lang(style),
                 page: is_page_form(element),
                 quiet: self.measuring,
@@ -1727,42 +1759,67 @@ impl Walk<'_> {
         });
     }
 
-    /// Resolves the references, once every label is known.
+    /// Resolves the references, once every label is known. A reference
+    /// in another's supplement comes after it, so where a supplement holds
+    /// one, the references are first resolved from the last to the first
+    /// without reporting anything, for the supplements' text (#495); then
+    /// in document order.
     fn references(&mut self) {
         let refs = std::mem::take(&mut self.refs);
+        let mut texts: HashMap<Location, EcoString> = HashMap::new();
+        if refs.iter().any(|r| r.written.as_ref().is_some_and(|(c, _)| holds_ref(c))) {
+            for r in refs.iter().rev() {
+                let reference = self.reference(r.clone(), &texts, true);
+                texts.insert(reference.location, reference.text);
+            }
+        }
         let mut resolved = Vec::with_capacity(refs.len());
         for r in refs {
-            // A reference in measured content also sees the labels there.
-            let labelled = self.out.label(&r.label).cloned().or_else(|| {
-                self.measured_labels
-                    .iter()
-                    .find(|l| r.quiet && l.label == r.label)
-                    .cloned()
-            });
-            let page = r.page.then(|| self.page_word(&r));
-            self.measuring = r.quiet;
-            let (target, text) = match labelled {
-                None => {
-                    if !r.quiet {
-                        self.missing(&r);
-                    }
-                    (None, EcoString::from(UNRESOLVED))
-                }
-                // The page is set once a pass has measured it.
-                Some(labelled) if page.is_some() => (Some(labelled.target), UNRESOLVED.into()),
-                Some(labelled) => (Some(labelled.target), self.reference_text(&r, &labelled)),
-            };
-            resolved.push(Reference {
-                location: r.location,
-                label: r.label,
-                target,
-                text,
-                page,
-                span: r.span,
-            });
+            resolved.push(self.reference(r, &texts, false));
         }
         self.measuring = false;
         self.out.references = resolved.into_iter().collect();
+    }
+
+    /// Resolves a reference, its supplement's nested references showing
+    /// the text in `texts`. Reports nothing when `silent`.
+    fn reference(
+        &mut self,
+        mut r: PendingRef,
+        texts: &HashMap<Location, EcoString>,
+        silent: bool,
+    ) -> Reference {
+        if let Some((content, format)) = &r.written {
+            r.supplement = Some(supplement_text(content, *format, texts));
+        }
+        // A reference in measured content also sees the labels there.
+        let labelled = self.out.label(&r.label).cloned().or_else(|| {
+            self.measured_labels
+                .iter()
+                .find(|l| r.quiet && l.label == r.label)
+                .cloned()
+        });
+        let page = r.page.then(|| self.page_word(&r));
+        self.measuring = r.quiet || silent;
+        let (target, text) = match labelled {
+            None => {
+                if !r.quiet && !silent {
+                    self.missing(&r);
+                }
+                (None, EcoString::from(UNRESOLVED))
+            }
+            // The page is set once a pass has measured it.
+            Some(labelled) if page.is_some() => (Some(labelled.target), UNRESOLVED.into()),
+            Some(labelled) => (Some(labelled.target), self.reference_text(&r, &labelled)),
+        };
+        Reference {
+            location: r.location,
+            label: r.label,
+            target,
+            text,
+            page,
+            span: r.span,
+        }
     }
 
     /// The text of a reference to a label that names something.
@@ -1823,20 +1880,35 @@ impl Walk<'_> {
             .unwrap_or_default()
     }
 
+    /// Notes the labels in an element left out, and its name.
+    fn left_out_labels(&mut self, element: &Element) {
+        let mut labels = HashSet::new();
+        collect_labels(element, &mut labels);
+        let what: EcoString = element.name.name.as_str().into();
+        for label in labels {
+            self.left_out_labels.entry(label).or_insert_with(|| what.clone());
+        }
+    }
+
     /// Reports a reference to a label that no element of the build has.
     fn missing(&mut self, r: &PendingRef) {
-        if self.left_out_labels.contains(&r.label) {
+        if let Some(what) = self.left_out_labels.get(&r.label) {
+            let hint = if what == "footnote" {
+                "give the footnote its text, or remove the reference".into()
+            } else {
+                eco_format!("put the {what} after the reference that holds it, or remove this reference")
+            };
             diag::report(
                 self.db,
                 Diagnostic::warning(
                     r.span,
                     eco_format!(
-                        "`<{}>` is in a footnote that is left out, so the reference has nothing to \
+                        "`<{}>` is in a {what} that is left out, so the reference has nothing to \
                          refer to",
                         r.label
                     ),
                 )
-                .with_hint("give the footnote its text, or remove the reference"),
+                .with_hint(hint),
             );
             return;
         }
@@ -2099,14 +2171,45 @@ fn shows_nothing(content: &Content) -> bool {
     })
 }
 
-/// The text of a reference's supplement, as `Content::plain_text` gives it,
-/// without the footnotes in it, which are left out (D-350-1). A space right
-/// after a footnote left out after a space is dropped, so that the spaces
-/// around it make one. A number a script shows is written in `format`.
-fn text_without_notes(content: &Content, format: &folio_math::NumberFormat) -> EcoString {
-    let mut out = EcoString::new();
-    write_without_notes(content, format, &mut out, &mut false);
-    out
+/// The text of a reference's supplement (SPEC §4.5), as an outline's
+/// title reads content ([`query::plain_title`]): a nested reference shows
+/// its text, from `texts`, a formula its reading, and notes and floats,
+/// which Resolve leaves out with a warning (D-350-1, D-495-1), nothing, the
+/// spaces around them making one. A number a script shows is written in
+/// `format`.
+fn supplement_text(
+    content: &Content,
+    format: folio_math::NumberFormat,
+    texts: &HashMap<Location, EcoString>,
+) -> EcoString {
+    let shown = |element: &Element| {
+        is_builtin(&element.name, "ref").then(|| {
+            texts
+                .get(&element.location)
+                .cloned()
+                .unwrap_or_else(|| UNRESOLVED.into())
+        })
+    };
+    let reader = query::TitleReader {
+        shown: &shown,
+        number: format,
+    };
+    query::plain_title(content.nodes(), &reader)
+}
+
+/// Whether content holds a reference, at any depth.
+fn holds_ref(content: &Content) -> bool {
+    content.nodes().iter().any(|node| match node {
+        Node::Element(element) => {
+            is_builtin(&element.name, "ref")
+                || element.fields.iter().any(|(_, value)| match value {
+                    Value::Content(inner) => holds_ref(inner),
+                    _ => false,
+                })
+        }
+        Node::Slot(slot) => holds_ref(&slot.body),
+        _ => false,
+    })
 }
 
 /// The labels of an element and of every element inside it.
@@ -2137,42 +2240,6 @@ fn collect_labels(element: &Element, out: &mut HashSet<EcoString>) {
                     _ => {}
                 }
             }
-        }
-    }
-}
-
-fn write_without_notes(
-    content: &Content,
-    format: &folio_math::NumberFormat,
-    out: &mut EcoString,
-    after_note: &mut bool,
-) {
-    for node in content.nodes() {
-        let after = std::mem::take(after_note);
-        match node {
-            Node::Element(element) if is_builtin(&element.name, "footnote") => {
-                *after_note = out.is_empty() || out.ends_with(' ');
-            }
-            Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_)
-                if after && (out.is_empty() || out.ends_with(' ')) => {}
-            Node::Slot(slot) => {
-                *after_note = after;
-                write_without_notes(&slot.body, format, out, after_note);
-            }
-            // A number a script shows, in the format of the reference's
-            // language, as the text stage writes it (D-575-2).
-            Node::Element(element) if let Some(number) = crate::eval::script_number(element) => {
-                out.push_str(&locale::number_text(&number, format));
-            }
-            Node::Element(element) => {
-                *after_note = after;
-                for (_, value) in element.fields.iter() {
-                    if let Value::Content(body) = value {
-                        write_without_notes(body, format, out, after_note);
-                    }
-                }
-            }
-            other => out.push_str(&Content::node(other.clone()).plain_text()),
         }
     }
 }

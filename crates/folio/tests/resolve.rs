@@ -463,3 +463,40 @@ fn a_reference_to_an_item_whose_pattern_counts_nothing_shows_its_values() {
     assert_eq!(paragraphs(&world), ["–~One", "–~Two", "See 2."]);
     assert!(messages(&world).is_empty(), "{:?}", messages(&world));
 }
+
+/// #495, D-495-1: a sidenote in a supplement is left out with a warning,
+/// takes no number and adds nothing to the reference's text; a nested
+/// reference shows its own text. (A float cannot be in a supplement,
+/// whose content is inline.)
+#[test]
+fn a_supplement_leaves_out_notes_and_floats_and_shows_nested_references() {
+    let world = world(
+        "en",
+        "heading { numbering: \"1.\"; }\n\
+         figure { numbering: \"1\"; }\n",
+        "= Forces <h>\n\n\
+         #figure[Ball][Path.] <fig>\n\n\
+         See #ref(<h>, [Sec.#sidenote[aside]]) and #ref(<h>, [see @fig, §]).\n\n\
+         Then a note#sidenote[Kept.] after it.\n",
+    );
+    let shown = paragraphs(&world);
+    assert!(
+        shown.contains(&"See Sec.~1 and see Figure~1, §~1.".to_string()),
+        "{shown:?}"
+    );
+    let found = messages(&world);
+    assert!(
+        found.contains(&"a sidenote in a reference's supplement is left out".to_string()),
+        "{found:?}"
+    );
+    // The sidenote left out takes no number: the next one is the first.
+    let numbers: Vec<_> = folio::resolve(&world, Target::Pdf, None)
+        .unwrap()
+        .unwrap()
+        .numbers
+        .iter()
+        .filter(|n| n.counter == "sidenote")
+        .map(|n| n.values.to_vec())
+        .collect();
+    assert_eq!(numbers, [vec![1]]);
+}

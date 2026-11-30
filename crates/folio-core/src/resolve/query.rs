@@ -360,6 +360,19 @@ impl Pieces {
     }
 }
 
+/// The text of a title that nodes show ([`read`]), with its formulas as
+/// their readings: a reference's supplement (#495).
+pub(super) fn plain_title(nodes: &[Node], reader: &TitleReader<'_>) -> EcoString {
+    let mut out = EcoString::new();
+    for piece in read(nodes, reader).pieces {
+        match piece {
+            TitlePiece::Text(text) => out.push_str(&text),
+            TitlePiece::Formula { reading, .. } => out.push_str(&reading),
+        }
+    }
+    out
+}
+
 /// The title that nodes show, with its white space collapsed and trimmed.
 fn read(nodes: &[Node], reader: &TitleReader<'_>) -> Title {
     let mut pieces = Pieces::default();
