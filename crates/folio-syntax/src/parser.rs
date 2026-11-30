@@ -953,7 +953,7 @@ fn code_expr(p: &mut Parser<'_>) {
 fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
     if !atomic && p.depth >= MAX_DEPTH - 1 && p.at_set(set::UNARY_OP) {
         // A prefix whose operand would be parsed past the depth limit.
-        unary_chain_error(p);
+        unary_chain_error(p, min_prec);
         return;
     }
     let Some(p) = &mut p.increase_depth() else {
@@ -1105,19 +1105,20 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
 /// Parses the rest of a unary chain whose operand would be parsed past the
 /// depth limit, as in a long `not not …` or `--…` there (#410): the rest of
 /// the prefixes and the operand become one error, rather than one for each
-/// prefix. The operand takes what the loosest of these prefixes would take;
-/// looser operators after it are left to the enclosing expression.
-fn unary_chain_error(p: &mut Parser<'_>) {
+/// prefix. The operand takes what the loosest of these prefixes, or the
+/// expression the chain stands in (`min_prec`), would take, so the binary
+/// operators that would bind around the chain are part of the error too.
+/// Prefixes without an operand are the error alone: the parser reports
+/// nothing as expected right after an error.
+fn unary_chain_error(p: &mut Parser<'_>, min_prec: u8) {
     let m = p.marker();
-    let mut prec = u8::MAX;
+    let mut prec = min_prec;
     while p.at_set(set::UNARY_OP) {
         prec = prec.min(ast::UnOp::from_kind(p.current()).unwrap().precedence());
         p.eat();
     }
     if p.at_set(set::CODE_EXPR) {
         unary_chain_operand(p, prec);
-    } else {
-        p.expected("expression");
     }
     p.wrap_error(m, TOO_DEEP);
 }

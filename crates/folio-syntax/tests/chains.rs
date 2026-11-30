@@ -550,21 +550,23 @@ fn unary_chains_in_their_own_operands_stay_bounded() {
 fn a_unary_chain_starting_at_the_limit_gives_one_error() {
     small_stack(|| {
         // Brackets around the chain put its first prefix at, just before
-        // and just past the depth limit.
+        // and just past the depth limit; the operators after the operand
+        // bind around the chain, and become part of its error.
         for depth in 250..260 {
             for prefix in ["-", "not "] {
-                let text = format!(
-                    "#{}{}x{}\n#b\n",
-                    "(".repeat(depth),
-                    prefix.repeat(300),
-                    ")".repeat(depth)
-                );
-                let errors = check(text);
-                assert!(
-                    errors.len() <= 1 && errors.iter().all(|e| e == DEEP),
-                    "{prefix:?} in {depth} brackets: {} errors",
-                    errors.len()
-                );
+                for operand in ["x", "x and y", "-x + y", "x.f(1) == y"] {
+                    let text = format!(
+                        "#{}{}{operand}{}\n#b\n",
+                        "(".repeat(depth),
+                        prefix.repeat(300),
+                        ")".repeat(depth)
+                    );
+                    assert_eq!(
+                        check(text),
+                        [DEEP],
+                        "{prefix:?} {operand:?} in {depth} brackets"
+                    );
+                }
             }
         }
     });
