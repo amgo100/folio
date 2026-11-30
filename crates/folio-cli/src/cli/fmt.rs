@@ -205,12 +205,12 @@ fn unsound(id: FileId, path: &str, root: &SyntaxNode) -> Diagnostic {
     );
     match at {
         Some(at) if at.cause => error.with_hint(
-            "the formatting of the whitespace here changes it; the rest of the formatting \
-             keeps the meaning",
+            "the meaning changes with the formatting of the whitespace here; without it, the \
+             rest of the formatting keeps the meaning",
         ),
         Some(_) => error.with_hint(
-            "the meaning starts to change with the formatting of the whitespace here, \
-             together with formatting elsewhere",
+            "the meaning changes with the formatting of the whitespace here; other formatting \
+             changes it too, alone or together with this",
         ),
         None => error,
     }

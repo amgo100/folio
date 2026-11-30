@@ -243,11 +243,11 @@ pub fn unsound_at(root: &SyntaxNode) -> Option<Unsound> {
 pub struct Unsound {
     /// The bytes the edit replaces, in the file's text.
     pub range: Range<usize>,
-    /// Whether the other edits, without this one, keep the meaning: the
-    /// edit is then the cause. Otherwise the meaning starts to change here,
-    /// but other edits take part, such as edits that only keep the meaning
-    /// together (a list marker and the lines that nest by its column) and
-    /// are split here.
+    /// Whether the other edits, without this one, keep the meaning. The
+    /// edit may still go wrong only together with an earlier one. Otherwise
+    /// other edits change the meaning too, alone or together with this one,
+    /// such as edits that only keep the meaning together (a list marker and
+    /// the lines that nest by its column) and are split here.
     pub cause: bool,
 }
 
