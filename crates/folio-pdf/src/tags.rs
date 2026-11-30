@@ -12,13 +12,15 @@
 //! or the calls of a closure make from one source. A group that matches
 //! no child, such as a page's body region, belongs to the node around it.
 //!
-//! The tree written follows the input with four kinds of elements added: a
+//! The tree written follows the input with five kinds of elements added: a
 //! `P` around text that a node holds directly where PDF expects no text
 //! (in a `Sect` or `Div`), the `LBody` of a list item, around all it
 //! holds but its label, the `Lbl` of a list item whose markers layout sets
 //! beside a display that starts it (SPEC §4.5, D-326-1), and a `Link`
 //! around the text of each link, with its annotations (one for each page it
-//! is on) first, as PDF/UA-1 asks (§7.18.5). Such markers are drawn in a
+//! is on) first, as PDF/UA-1 asks (§7.18.5), and a `Reference` around the
+//! marker of each footnote's anchor, in the text around it (SPEC §7.8). Such
+//! markers of a display's lead are drawn in a
 //! box without a source inside the display's: the tagger takes that box for
 //! the item's `Lbl`, before its `LBody`, so that the number is not part of
 //! the `Formula` (#407), or, outside a list item, for a `P` before the
@@ -61,6 +63,12 @@ pub(crate) struct Tagger<'a> {
     /// The nodes of the input that are footnotes' notes ([`Tag::foot`]),
     /// by source, with their instances.
     feet: HashMap<SourceRef, Vec<u64>>,
+    /// The node written for each footnote's note entered, by its location,
+    /// which a box of the note on a later page continues.
+    notes: HashMap<Location, usize>,
+    /// The `Reference` around the marker of each footnote's anchor, by the
+    /// footnote's location.
+    references: HashMap<Location, usize>,
 }
 
 /// What the tagger gives: the tag tree, the headings for the outline, and
@@ -133,6 +141,8 @@ enum Kind<'a> {
     ListLabel,
     /// A link: its annotations and the content they cover.
     Link,
+    /// The marker of a footnote's anchor.
+    Reference,
 }
 
 enum Kid {
@@ -156,6 +166,8 @@ impl<'a> Tagger<'a> {
             undescribed: Vec::new(),
             links: Vec::new(),
             feet: HashMap::new(),
+            notes: HashMap::new(),
+            references: HashMap::new(),
         };
         fn feet(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
             if tag.foot {
@@ -200,6 +212,14 @@ impl<'a> Tagger<'a> {
         self.leading = true;
     }
 
+    /// Starts drawing the box of a footnote's note, after the rest of the
+    /// page: as at the top of a page, its first box continues the note's
+    /// last, so that what is left of a note from the page before continues
+    /// its paragraph (SPEC §7.8).
+    pub(crate) fn start_note(&mut self) {
+        self.leading = true;
+    }
+
     /// Notes that the walk has passed content or the end of a box, so the
     /// boxes that follow on the page start there.
     pub(crate) fn advance(&mut self) {
@@ -217,6 +237,14 @@ impl<'a> Tagger<'a> {
             && tag.role == Role::Formula
         {
             return self.lead(node);
+        }
+        // What is left of a note on a later page is drawn in the body, not
+        // in its anchor's paragraph: it continues the note entered before,
+        // its first box at the top of the note (SPEC §7.8).
+        if let Some(&note) = self.notes.get(&location)
+            && note != node
+        {
+            return note;
         }
         let out = &self.nodes[node];
         let children = out.children;
@@ -394,6 +422,15 @@ impl<'a> Tagger<'a> {
             out.cursor = Some(index);
         }
         out.entered[index] = Some(child);
+        if tag.foot {
+            self.notes.insert(
+                Location {
+                    source: tag.source,
+                    instance: tag.instance,
+                },
+                child,
+            );
+        }
         if tag.role == Role::Heading {
             self.nodes[child].top = Some((self.page, pt(y)));
         }
@@ -414,12 +451,61 @@ impl<'a> Tagger<'a> {
             .is_some_and(|instances| instances.contains(&location.instance))
     }
 
+    /// The footnote whose anchor's marker a glyph of `source` drawn in a
+    /// box of `node` is, by the footnote's location: a glyph of a
+    /// footnote's source outside its note. `instance` is the element
+    /// instance the glyph names, if any, which tells apart the footnotes
+    /// of one source; without it, the source's first.
+    pub(crate) fn anchor(
+        &self,
+        node: usize,
+        source: SourceRef,
+        instance: Option<Location>,
+    ) -> Option<Location> {
+        let instances = self.feet.get(&source)?;
+        // The marker before a note's text is the note's own.
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if self.is_foot(n) {
+                return None;
+            }
+            at = self.nodes[n].parent;
+        }
+        let instance = instance
+            .filter(|i| i.source == source && instances.contains(&i.instance))
+            .map_or(instances[0], |i| i.instance);
+        Some(Location { source, instance })
+    }
+
     /// Adds marked content to `node`: to the `Link` of run `link` in it,
-    /// if it is a link's text.
-    pub(crate) fn content(&mut self, node: usize, id: Identifier, link: Option<usize>) {
+    /// if it is a link's text, or to the `Reference` of the footnote
+    /// `anchor`, if it is the marker of its anchor.
+    pub(crate) fn content(
+        &mut self,
+        node: usize,
+        id: Identifier,
+        link: Option<usize>,
+        anchor: Option<Location>,
+    ) {
         let target = self.text_target(node);
         self.note_heading(target);
         self.note_figure(target);
+        if link.is_none()
+            && let Some(anchor) = anchor
+        {
+            let reference = match self.references.get(&anchor) {
+                Some(&r) if self.nodes[r].parent == Some(target) => r,
+                _ => {
+                    let sections = self.nodes[target].sections;
+                    let r = self.push(Kind::Reference, &[], sections, Some(target));
+                    self.nodes[target].kids.push(Kid::Node(r));
+                    self.references.insert(anchor, r);
+                    r
+                }
+            };
+            self.nodes[reference].kids.push(Kid::Content(id));
+            return;
+        }
         let Some(link) = link else {
             self.nodes[target].kids.push(Kid::Content(id));
             return;
@@ -535,7 +621,7 @@ impl<'a> Tagger<'a> {
                     | Role::TableHeader(_)
                     | Role::TableCell(_)
             ),
-            Kind::Top | Kind::ListBody | Kind::Link => false,
+            Kind::Top | Kind::ListBody | Kind::Link | Kind::Reference => false,
         };
         if holds_text {
             return node;
@@ -660,7 +746,7 @@ enum Place {
 fn place(kind: &Kind<'_>) -> Place {
     match kind {
         Kind::ListBody | Kind::ListLabel => Place::ItemPart,
-        Kind::Top | Kind::Text | Kind::Link => Place::Other,
+        Kind::Top | Kind::Text | Kind::Link | Kind::Reference => Place::Other,
         Kind::Input(tag) => match tag.role {
             Role::Table => Place::Table,
             Role::TableRow => Place::Row,
@@ -753,6 +839,7 @@ fn group(
         Kind::ListBody => KTag::LBody.into(),
         Kind::ListLabel => KTag::Lbl.into(),
         Kind::Link => KTag::Link.into(),
+        Kind::Reference => KTag::Reference.into(),
         Kind::Input(tag) => match tag.role {
             Role::Document | Role::Group => KTag::Div.into(),
             Role::Title => KTag::Title.into(),

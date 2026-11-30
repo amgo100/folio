@@ -1483,6 +1483,7 @@ impl Writer<'_> {
         deferred.sort_by(|a, b| a.1.y.to_pt().total_cmp(&b.1.y.to_pt()));
         self.in_feet = true;
         for (note, at, node) in deferred {
+            self.tagger.start_note();
             self.fragment(surface, &note, at, node);
             self.tagger.advance();
         }
@@ -1638,7 +1639,7 @@ impl Writer<'_> {
             ));
             surface.end_tagged();
             if !artifact {
-                self.tagger.content(node, id, None);
+                self.tagger.content(node, id, None, None);
             }
             return;
         }
@@ -1658,7 +1659,7 @@ impl Writer<'_> {
         }
         surface.end_tagged();
         if !artifact {
-            self.tagger.content(node, id, None);
+            self.tagger.content(node, id, None, None);
         }
     }
 
@@ -1682,25 +1683,38 @@ impl Writer<'_> {
         let repeated = repeated_hyphen(run, self.last.as_ref());
         self.last = run.glyphs.last().map(|g| g.source.clone());
         // The run is drawn in pieces, each of glyphs of one link or of
-        // none, as the text of a link is content of its `Link` element.
-        let mut pieces: Vec<(Range<usize>, Option<usize>)> = Vec::with_capacity(1);
-        // Without links, a run is one piece.
+        // none, as the text of a link is content of its `Link` element, and
+        // of one footnote's anchor or of none, as the marker of an anchor is
+        // content of its `Reference`.
+        let mut pieces: Vec<(Range<usize>, Option<usize>, Option<Location>)> =
+            Vec::with_capacity(1);
         // A copy's text links nowhere: it is an artifact.
         let linked = !self.links.sources.is_empty() && self.in_artifact == 0;
-        if !linked && !run.glyphs.is_empty() {
-            pieces.push((0..run.glyphs.len(), None));
-        }
-        if linked {
+        let links = if linked {
             // Assigned in the page's order before it was drawn.
-            let links = match self.assigned.get(&RunAt::new(run, at)) {
+            match self.assigned.get(&RunAt::new(run, at)) {
                 Some(links) => links.clone(),
                 None => self.run_links(run, repeated),
+            }
+        } else {
+            vec![None; run.glyphs.len()]
+        };
+        let mut instance = None;
+        let mut entries = run.instances.iter().peekable();
+        for (i, (glyph, link)) in run.glyphs.iter().zip(links).enumerate() {
+            while let Some((_, at)) = entries.next_if(|(from, _)| *from as usize <= i) {
+                instance = Some(*at).filter(|at| *at != Location::DETACHED);
+            }
+            let anchor = if self.in_artifact == 0 {
+                self.tagger.anchor(node, glyph.source.0, instance)
+            } else {
+                None
             };
-            for (i, link) in links.into_iter().enumerate() {
-                match pieces.last_mut() {
-                    Some((range, last)) if *last == link => range.end = i + 1,
-                    _ => pieces.push((i..i + 1, link)),
+            match pieces.last_mut() {
+                Some((range, last, previous)) if *last == link && *previous == anchor => {
+                    range.end = i + 1;
                 }
+                _ => pieces.push((i..i + 1, link, anchor)),
             }
         }
         let Some(font) = self.font(run) else {
@@ -1715,10 +1729,10 @@ impl Writer<'_> {
             if self.in_artifact > 0 {
                 return;
             }
-            for (_, link) in pieces {
+            for (_, link, anchor) in pieces {
                 let id = surface.start_tagged(ContentTag::Span(SpanTag::empty()));
                 surface.end_tagged();
-                self.tagger.content(node, id, link);
+                self.tagger.content(node, id, link, anchor);
             }
             return;
         }
@@ -1739,7 +1753,7 @@ impl Writer<'_> {
         surface.set_stroke(None);
         let (ascender, descender) = self.extents.get(&run.font).copied().unwrap_or((0.8, -0.2));
         let mut x = pt(at.x);
-        for (range, link) in pieces {
+        for (range, link, anchor) in pieces {
             let glyphs: Vec<KrillaGlyph> = run.glyphs[range]
                 .iter()
                 .map(|g| {
@@ -1775,7 +1789,7 @@ impl Writer<'_> {
                 x += width;
                 continue;
             }
-            self.tagger.content(node, id, link);
+            self.tagger.content(node, id, link, anchor);
             if let Some(link) = link {
                 let top = pt(at.y) - ascender * size;
                 let height = (ascender - descender) * size;
