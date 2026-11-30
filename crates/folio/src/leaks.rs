@@ -19,7 +19,8 @@
 //!   punctuation (`leak-text`). A sequence that the variant also shows, as
 //!   when an answer repeats the question's words, is not a leak, and
 //!   neither is one within a phrase of the project's allowlist (`[leaks]
-//!   allow`).
+//!   allow`), a match of letters taken as the whole words it holds
+//!   (D-549-1).
 //!
 //! What a variant does not show is what Select leaves out of its document
 //! tree or replaces ([`folio_core::variants::select`]), and what the
@@ -1094,9 +1095,14 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
     // Which of them the output holds: its characters, with text of
     // different pages and strings kept apart, and its runs of six words.
     let mut output = Matched::default();
+    // The output's parts as compared, which a match widened to whole words
+    // is looked for in.
+    let mut compared: Vec<String> = Vec::new();
     for part in extracted.pages.iter().chain(&extracted.strings) {
-        let chars: Vec<char> = normalise(part).chars().collect();
+        let normalised = normalise(part);
+        let chars: Vec<char> = normalised.chars().collect();
         char_windows.scan(&chars, &mut output.chars);
+        compared.push(normalised);
         let words = words(part);
         word_windows.scan_words(&words, &mut output.words);
     }
@@ -1118,24 +1124,45 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
     }
     let allowed = |text: &str| allow.iter().any(|a| a.contains(text));
 
+    let holds = |text: &str| compared.iter().any(|part| part.contains(text));
+
     for p in &passages {
-        // The written words that hold the characters `from..to`, with the
-        // index of the first.
-        let quote = |from: usize, to: usize| -> (usize, String) {
+        // Where the word `k` ends in the compared characters.
+        let end = |k: usize| p.starts.get(k + 1).copied().unwrap_or(p.all.len());
+        // The whole words of a match of the characters `from..to`, as the
+        // first and the last word's index (D-549-1): the words that hold
+        // it, less a word at either edge that the match takes only part of
+        // and that the output does not hold whole there, as when the
+        // letter before an allowed phrase happens to match. A match inside
+        // one or two words keeps them.
+        let whole = |from: usize, to: usize| -> (usize, usize) {
             let first = p.starts.partition_point(|&s| s <= from).saturating_sub(1);
             let last = p.starts.partition_point(|&s| s < to).saturating_sub(1);
-            (first, p.written[first..=last.max(first)].join(" "))
+            let left = usize::from(p.starts[first] < from);
+            let right = usize::from(end(last) > to);
+            let text =
+                |a: usize, b: usize| -> String { p.all[p.starts[a]..end(b)].iter().collect() };
+            [(0, 0), (left, 0), (0, right), (left, right)]
+                .into_iter()
+                .map(|(l, r)| (first + l, last.wrapping_sub(r)))
+                .filter(|&(a, b)| b != usize::MAX && a <= b)
+                .find(|&(a, b)| (p.starts[a] >= from && end(b) <= to) || holds(&text(a, b)))
+                .unwrap_or((first, last))
         };
-        // Any 30 letters and digits in a row.
+        // Any 30 letters and digits in a row, taken as whole words.
         let mut hit = p
             .all
             .windows(CHARS)
             .enumerate()
-            .find(|(_, w)| {
+            .filter(|(_, w)| {
                 let key: String = w.iter().collect();
-                output.chars.contains(&key) && !shown.chars.contains(&key) && !allowed(&key)
+                output.chars.contains(&key) && !shown.chars.contains(&key)
             })
-            .map(|(i, _)| quote(i, i + CHARS));
+            .find_map(|(i, _)| {
+                let (a, b) = whole(i, i + CHARS);
+                let text: String = p.all[p.starts[a]..end(b)].iter().collect();
+                (!allowed(&text)).then(|| (a, p.written[a..=b].join(" ")))
+            });
         // Any six whole words in a row.
         if hit.is_none() {
             hit = p
@@ -1975,6 +2002,12 @@ mod tests {
 
     /// A hidden passage as [`search`] reads it, against output text.
     fn searched(passages: &[&str], shown: &str, output: &str) -> Vec<EcoString> {
+        allowing(passages, shown, output, &[])
+    }
+
+    /// As [`searched`], with an allowlist.
+    fn allowing(passages: &[&str], shown: &str, output: &str, allow: &[&str]) -> Vec<EcoString> {
+        let allow: Vec<String> = allow.iter().map(|a| normalise(a)).collect();
         let hidden = Hidden {
             passages: passages
                 .iter()
@@ -1992,7 +2025,7 @@ mod tests {
             strings: Vec::new(),
         };
         let mut found = Found::new(Some("exam"));
-        search(&hidden, &extracted, &[], &mut found);
+        search(&hidden, &extracted, &allow, &mut found);
         found
             .diagnostics
             .iter()
@@ -2013,6 +2046,54 @@ mod tests {
                 assert_eq!(&text[at..at + word.len()], word, "{text:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_letter_matched_before_an_allowed_phrase_is_no_leak() {
+        // #549, D-549-1: the `s` of `uses` and of `physics` match, but
+        // the output holds neither word whole there.
+        let note = "Award the marks only for working that uses the equations of uniformly accelerated motion.";
+        let subject = "Year 12 physics: the equations of uniformly accelerated motion";
+        let phrase = "the equations of uniformly accelerated motion";
+        assert_eq!(
+            allowing(&[note], "", subject, &[phrase]),
+            Vec::<EcoString>::new()
+        );
+        // Without the allowlist, the error quotes the words that match
+        // whole, which the phrase covers.
+        let found = searched(&[note], "", subject);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("\u{201c}the equations of uniformly accelerated"),
+            "{found:?}"
+        );
+        // A phrase that leaves out a word the output holds whole allows
+        // nothing.
+        let found = allowing(
+            &[note],
+            "",
+            subject,
+            &["equations of uniformly accelerated motion"],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("\u{201c}the equations"), "{found:?}");
+        // Where the output holds the word before the phrase whole, it is
+        // part of the match, and the phrase does not cover it.
+        let found = allowing(
+            &[note],
+            "",
+            "A ball that uses the equations of uniformly accelerated motion",
+            &[phrase],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("that uses the equations"), "{found:?}");
+        // A match inside one long word keeps it.
+        let found = searched(
+            &["pneumonoultramicroscopicsilicovolcanoconiosis"],
+            "",
+            "xpneumonoultramicroscopicsilicovolcanoconiosisx",
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
     }
 
     #[test]

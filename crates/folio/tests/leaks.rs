@@ -535,3 +535,35 @@ fn leaked_text_is_reported_at_the_words_it_quotes() {
     assert_eq!(location.start.line, 7, "{location:?}");
     assert_eq!(leaks(&world, "markscheme"), []);
 }
+
+#[test]
+fn an_allowed_phrase_covers_a_match_that_starts_one_letter_early() {
+    // #549, D-549-1: the subject's `physics` and the note's `uses` end in
+    // the same letter before the allowed phrase.
+    let main = "#doc(title: [Free fall], subject: \"Year 12 physics: the equations of uniformly accelerated motion\")\n\n\
+                #question(marks: 2)[\n\
+                \x20 A ball falls from rest through 20 m. Find its speed when it lands.\n\
+                \x20 #answer(lines: 3)[\n\
+                \x20   $v = sqrt(2 g s) = 20$ m/s #mark(\"M1\") #mark(\"A1\")\n\
+                \x20   #markscheme-note[Award the marks only for working that uses the equations of uniformly accelerated motion.]\n\
+                \x20 ]\n\
+                ]\n";
+    let with = |allow: &str| {
+        let manifest = format!("{MANIFEST}\n[leaks]\nallow = [{allow}]\n");
+        let mut world = World::new(&manifest).unwrap();
+        world.set_source("paper.fsty", "").unwrap();
+        world.set_source("main.fol", main).unwrap();
+        world
+    };
+    let allowed = with("\"the equations of uniformly accelerated motion\"");
+    assert_eq!(leaks(&allowed, "exam"), []);
+    // Without it, the error quotes the words the phrase covers.
+    let found = leaks(&with(""), "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert!(
+        found[0]
+            .message
+            .contains("\u{201c}the equations of uniformly accelerated"),
+        "{found:?}"
+    );
+}

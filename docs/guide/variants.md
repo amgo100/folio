@@ -225,8 +225,5 @@ allow = ["the equations of uniformly accelerated motion"]
 ```
 
 The phrases are compared by their letters and digits alone, without case,
-spaces or punctuation.
-
-The 30-letter search can also run a letter or two past an allowed phrase
-into the text around it, so give the whole phrase the error quotes, or a
-little more.
+spaces or punctuation. A phrase that covers the words an error quotes
+silences it.
