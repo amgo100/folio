@@ -100,13 +100,14 @@ impl Display for LoadError {
             // `--root forces/folio.toml`: the manifest itself, where its
             // directory is meant (#600).
             Self::NoManifest { dir, above: false }
-                if dir.file_name().is_some_and(|name| name == MANIFEST) =>
+                if dir.file_name().is_some_and(|name| name == MANIFEST) && dir.is_file() =>
             {
                 write!(
                     f,
                     "`{}` is the {MANIFEST} file; the project's root is the directory that holds it: `{}`",
                     dir.display(),
                     dir.parent()
+                        .filter(|p| !p.as_os_str().is_empty())
                         .map_or_else(|| ".".into(), |p| p.display().to_string())
                 )
             }

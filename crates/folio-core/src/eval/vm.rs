@@ -1614,10 +1614,14 @@ impl<'a> Vm<'a> {
         let error = EvalError::new(span, eco_format!("unknown variable: {name}"));
         // A typo keeps a name's first letter: without it, a short name is
         // close to too many others to be worth naming (`nope`, `type`).
-        let first = name.chars().next();
+        let first = |n: &str| {
+            n.chars()
+                .next()
+                .map(|c| c.to_lowercase().collect::<String>())
+        };
         let names: Vec<&str> = names
             .into_iter()
-            .filter(|n| n.chars().next() == first)
+            .filter(|n| first(n) == first(name))
             .collect();
         match crate::project::suggest(name, &names) {
             Some(close) => error.with_hint(eco_format!("did you mean `{close}`?")),

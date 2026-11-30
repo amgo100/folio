@@ -196,13 +196,15 @@ fn strong(p: &mut Parser<'_>) {
             // `**bold**`, written as in Markdown: the `**` before the word
             // is reported once, with the Markdown hint, and the one after
             // it is left alone (#600).
-            let after_word = m.0 > 0
-                && p.nodes[m.0 - 1].kind() == SyntaxKind::Text
-                && !p.nodes[m.0 - 1].leaf_text().ends_with(char::is_whitespace);
-            if p.at(SyntaxKind::Text) && !after_word {
+            let after_text = m.0 > 0 && p.nodes[m.0 - 1].kind() == SyntaxKind::Text;
+            if p.markdown_strong && after_text {
+                // The `**` that closes `**bold**`.
+                p.markdown_strong = false;
+            } else if p.at(SyntaxKind::Text) {
+                p.markdown_strong = true;
                 p[m].warn("`**` is strong text with nothing in it");
                 p[m].hint("strong text is written with one star on each side: `*bold*`");
-            } else if !after_word {
+            } else {
                 p[m].warn("no text within stars");
                 let hint = "using multiple consecutive stars (e.g. **) has no \
                             additional effect";
@@ -1414,8 +1416,11 @@ fn schema_field<'s>(p: &mut Parser<'s>, seen: &mut FxHashSet<&'s str>) {
     if p.at(SyntaxKind::Ident) {
         // `name str`: the colon is missing, and the type is read as if it
         // were there, so that the one slip gives one error (#600).
+        let after_error = p.after_error();
         p.expected("colon");
-        p.hint(&eco_format!("a field is written `{name}: type`"));
+        if !after_error {
+            p.hint(&eco_format!("a field is written `{name}: type`"));
+        }
         code_expr_prec(p, false, ast::BinOp::Assign.precedence() + 1);
     } else if p.expect(SyntaxKind::Colon) {
         code_expr_prec(p, false, ast::BinOp::Assign.precedence() + 1);
@@ -2211,6 +2216,10 @@ struct Parser<'s> {
     /// Whether the parser is in a cell of a table row, where strong and
     /// emphasized text end at a pipe, as the cell does.
     in_cell: bool,
+    /// Whether an empty `**` that opens a word was reported as Markdown's
+    /// bold, so that the `**` that closes the word is not reported again
+    /// (#600).
+    markdown_strong: bool,
     /// Where the markup of the innermost content block being parsed starts,
     /// just after its `[`; `None` at the top level. A list marker on the
     /// line of the `[` takes its column from there (`current_column`).
@@ -2336,6 +2345,7 @@ impl<'s> Parser<'s> {
             style_values: false,
             split_signs: false,
             in_cell: false,
+            markdown_strong: false,
             block_start: None,
         }
     }
@@ -2832,7 +2842,9 @@ impl Parser<'_> {
     /// open, as in `#question[` … `#answer[` … `]` (#600). A hint that says
     /// so, naming the lines.
     fn misplaced_bracket(&self, open: Marker) -> Option<EcoString> {
-        let total: usize = self.nodes[open.0..].iter().map(SyntaxNode::len).sum();
+        // Trivia the lexer read past the block is not part of it.
+        let end = self.before_trivia().0;
+        let total: usize = self.nodes[open.0..end].iter().map(SyntaxNode::len).sum();
         let start = self.prev_end().checked_sub(total)?;
         let text = self.text;
         let line_of = |offset: usize| text[..offset].matches('\n').count() + 1;
@@ -2871,7 +2883,7 @@ impl Parser<'_> {
         };
         let mut found = None;
         let mut at = start;
-        for (i, node) in self.nodes[open.0..].iter().enumerate() {
+        for (i, node) in self.nodes[open.0..end].iter().enumerate() {
             if i > 0 && node.kind() == SyntaxKind::ContentBlock && check(at, at + node.len()) {
                 found = Some((at, at + node.len()));
             }

@@ -500,6 +500,9 @@ impl<'a> ResolvedFiles<'a> {
                     if body_end - range.start <= LONG_LINE {
                         return None;
                     }
+                    // A label that takes in the line's break ends with its
+                    // text.
+                    let (start, end) = (start.min(body_end), end.min(body_end));
                     let floor = |mut i: usize| {
                         while !text.is_char_boundary(i) {
                             i -= 1;
@@ -516,10 +519,12 @@ impl<'a> ResolvedFiles<'a> {
                     let mut to = ceil((end + CONTEXT).min(body_end));
                     // Cut between words where one is near: after a space
                     // at the start, before one at the end.
-                    if let Some(space) = text[from..start].find(char::is_whitespace)
+                    if let Some((space, c)) = text[from..start]
+                        .char_indices()
+                        .find(|(_, c)| c.is_whitespace())
                         && space < CONTEXT / 2
                     {
-                        from += space + 1;
+                        from += space + c.len_utf8();
                     }
                     if let Some(space) = text[end..to].rfind(char::is_whitespace)
                         && to - (end + space) < CONTEXT / 2

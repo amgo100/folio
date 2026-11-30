@@ -40,6 +40,18 @@ fn markdown_habits() {
     let text = rendered("Some **bold** text.\n");
     assert_eq!(text.matches("warning").count(), 1, "{text}");
     assert!(text.contains("`*bold*`"), "{text}");
+    // After punctuation too, once.
+    let text = rendered("Some (**bold**) text.\n");
+    assert_eq!(text.matches("warning").count(), 1, "{text}");
+}
+
+/// A long line with non-breaking spaces near the cut, and a span that
+/// takes in the line's break, are shown without panicking.
+#[test]
+fn windows_cut_at_character_boundaries() {
+    let words = "w\u{a0}o ".repeat(300);
+    let text = rendered(&format!("{words}#oops {words}\n"));
+    assert!(text.contains("#oops"), "{text}");
 }
 
 /// The warning for a font family no font has points at the declaration
@@ -104,6 +116,12 @@ fn content_slips() {
         text.contains("the `]` on line 5 closes the `[` of line 3"),
         "{text}"
     );
+    // With a comment after the block too.
+    let text = rendered("#strong[\n  Outer.\n  #emph[\n    Inner.\n]\n// end");
+    assert!(
+        text.contains("the `]` on line 5 closes the `[` of line 3"),
+        "{text}"
+    );
     // A field without its colon is one error.
     let text = rendered("#element thing(name str)\n");
     assert_eq!(text.matches("error").count(), 1, "{text}");
@@ -112,6 +130,8 @@ fn content_slips() {
     let text = rendered("#queston[x]\n#let speed = 1\n#spead\n");
     assert!(text.contains("did you mean `question`?"), "{text}");
     assert!(text.contains("did you mean `speed`?"), "{text}");
+    // Not for a short name close to many: `nope` is not `type`.
+    assert!(!rendered("#nope\n").contains("did you mean"));
     // A hyphenated name the script binds, in an equation.
     let text = rendered("#let range-of(a, b) = a\n$qty(range-of(1, 2), \"m\")$\n");
     assert!(
