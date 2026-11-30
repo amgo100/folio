@@ -201,6 +201,60 @@ fn a_component_sheet_cannot_import() {
     );
 }
 
+/// The conformance check of a component's default stylesheet (SPEC §3.2,
+/// §3.5, #386): the errors a build reports about it, in a project that
+/// uses the component and has no stylesheet of its own. It lives here, not
+/// in `folio-component`'s suite, because only the compiler's cascade
+/// compiles a sheet's rules, and `folio-component` may not depend on it.
+fn sheet_errors(exam: &'static str) -> Vec<folio::Diagnostic> {
+    let world = project(exam, "", "");
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    compiled
+        .diagnostics
+        .into_iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .collect()
+}
+
+/// Errors in the rules of a component's default stylesheet name the
+/// component and the place in the sheet, as the host's own do, since the
+/// sheet is in no file of the project; the conformance check fails a
+/// component with such an error (#386).
+#[test]
+fn errors_in_a_component_sheet_name_the_component() {
+    assert!(sheet_errors("item { space-before: 2pt; }\n").is_empty());
+    let sheet = "item { colr: red; }\nitem { space-before: red; }\n";
+    let errors = sheet_errors(sheet);
+    let messages: Vec<&str> = errors.iter().map(|d| d.message.as_str()).collect();
+    let at = |text: &str| {
+        let start = sheet.find(text).unwrap();
+        format!("bytes {start}..{}", start + text.len())
+    };
+    // An unknown property, at its name.
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("component `exam`: default stylesheet, ")
+                && m.contains(&at("colr"))
+                && m.contains("unknown property `colr`")),
+        "{messages:?}"
+    );
+    // A value of the wrong type, at its declaration.
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("component `exam`: default stylesheet, ")
+                && m.contains("wrong value for `space-before`")),
+        "{messages:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .all(|d| d.hints.iter().any(|h| h.contains("component `exam`"))),
+        "{errors:?}"
+    );
+}
+
 /// A component with questions and parts, and the lint that a question's
 /// marks are the sum of its parts' (SPEC §13.1).
 struct Marks;

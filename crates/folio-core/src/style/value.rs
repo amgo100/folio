@@ -793,9 +793,13 @@ impl Tokens {
         // A token's definition is the build's whichever rule uses it, and
         // its value is kept for every rule: its errors are reported.
         let inner = Values {
+            db: cx.db,
+            project: cx.project,
+            tokens: cx.tokens,
             file: def.file.clone(),
             applies: true,
-            ..*cx
+            // The definition's errors name the sheet it is in.
+            sheet: cx.sheet.clone().filter(|_| def.file == cx.file),
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
         self.active.borrow_mut().pop();
@@ -862,6 +866,9 @@ pub(super) struct Values<'a> {
     /// stylesheets define, so an unknown token there is not reported
     /// (SPEC §5.1, #389); its other errors are.
     pub(super) applies: bool,
+    /// The component and the parsed default stylesheet whose values are
+    /// evaluated, which what is reported about them names (#386).
+    pub(super) sheet: Option<(folio_component::ComponentName, folio_syntax::Source)>,
 }
 
 impl<'a> Values<'a> {
@@ -872,7 +879,17 @@ impl<'a> Values<'a> {
             tokens: cx.tokens,
             file,
             applies: true,
+            sheet: None,
         }
+    }
+
+    /// The same, for the values of a component's default stylesheet.
+    pub(super) fn in_sheet(
+        mut self,
+        sheet: Option<(folio_component::ComponentName, folio_syntax::Source)>,
+    ) -> Self {
+        self.sheet = sheet;
+        self
     }
 
     /// The same, for a rule that applies to the build or not.
@@ -913,7 +930,14 @@ impl<'a> Values<'a> {
         match result {
             Ok(value) => Some(value),
             Err(Fail::Error(error)) => {
-                diag::report(self.db, error.into());
+                let diagnostic = error.into();
+                let diagnostic = match &self.sheet {
+                    Some((component, source)) => {
+                        crate::component::in_default_sheet(component, source, diagnostic)
+                    }
+                    None => diagnostic,
+                };
+                diag::report(self.db, diagnostic);
                 None
             }
             Err(Fail::Reported) => None,

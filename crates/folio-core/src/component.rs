@@ -430,14 +430,8 @@ impl DefaultSheet {
             };
         }
         let source = Source::detached_stylesheet(text.as_str());
-        let error = |message: &str, range: Option<Range<usize>>| match range {
-            Some(r) => eco_format!(
-                "component `{component}`: default stylesheet, bytes {}..{}: {message}",
-                r.start,
-                r.end
-            ),
-            None => eco_format!("component `{component}`: default stylesheet: {message}"),
-        };
+        let error =
+            |message: &str, range: Option<Range<usize>>| sheet_message(component, message, range);
         let (diagnostics, _) = source.root().errors_and_warnings();
         let mut errors: Vec<EcoString> = diagnostics
             .into_iter()
@@ -465,6 +459,47 @@ impl DefaultSheet {
             errors,
         }
     }
+}
+
+/// A message about a component's default stylesheet: the component, the
+/// byte range in the sheet where there is one, and what is wrong.
+fn sheet_message(
+    component: &ComponentName,
+    message: &str,
+    range: Option<Range<usize>>,
+) -> EcoString {
+    match range {
+        Some(r) => eco_format!(
+            "component `{component}`: default stylesheet, bytes {}..{}: {message}",
+            r.start,
+            r.end
+        ),
+        None => eco_format!("component `{component}`: default stylesheet: {message}"),
+    }
+}
+
+/// A diagnostic a build reports while it compiles the rules of a
+/// component's default stylesheet, `source`: named after the component
+/// and the byte range in the sheet, as the host's own errors are, since
+/// the sheet is in no file of the project (#386).
+pub(crate) fn in_default_sheet(
+    component: &ComponentName,
+    source: &Source,
+    mut diagnostic: Diagnostic,
+) -> Diagnostic {
+    let range = match diagnostic.span.get() {
+        DiagSpanKind::Number { id, num, sub_range } if id == source.id() => {
+            source.range(num, sub_range)
+        }
+        _ => None,
+    };
+    diagnostic.message = sheet_message(component, &diagnostic.message, range);
+    diagnostic.span = Span::detached().into();
+    diagnostic.hints.push(eco_format!(
+        "the problem is in the component `{component}`, not in this project: report it to its \
+         authors"
+    ));
+    diagnostic
 }
 
 /// What the host rejects in a default stylesheet's items, inside overlay
