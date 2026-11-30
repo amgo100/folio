@@ -640,3 +640,21 @@ fn leaked_text_whose_source_is_not_its_text_is_at_its_node_whole() {
         "{found:?}"
     );
 }
+
+#[test]
+fn an_answer_a_helper_makes_is_not_named() {
+    // #678: the figure is made in a closure, the same for every answer it
+    // makes; the text is where the helper is called, and nothing else is
+    // named.
+    let world = world(&format!(
+        "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n\
+         #let ans(body) = figure(class: \"answer\", body)\n\n\
+         A ball is dropped from rest.\n\n\
+         #ans[{ANSWER}.]\n"
+    ));
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    let (at, related) = quoted_at(&world, &found[0]);
+    assert_eq!(at, ANSWER);
+    assert!(related.is_empty(), "{related:?}");
+}
