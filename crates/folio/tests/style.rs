@@ -344,7 +344,7 @@ fn tokens_values_and_component_properties() {
                    font-size: $body * 1.5; color: $accent; font: \"Source Serif 4\", \"Noto Serif\";\n\
                    numbering: \"(a)\"; padding: 1pt 2pt; transition: fade 300ms;\n\
                    background: rgb(\"1f5fa8\"); mark-gap: 2pt; exam.mark-gap: calc.max(3pt, 1pt);\n\
-                   trailer: align-end \"[\" field(marks) \" marks]\";\n\
+                   trailer: align-end(\"[\" counter() \" marks]\");\n\
                  }\n",
             ),
             (
