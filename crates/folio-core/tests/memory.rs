@@ -1,11 +1,20 @@
 //! The memory limit bounds what evaluation allocates (SPEC §4.4, §14.3):
 //! scripts that would allocate far more than the limit, through library
 //! functions or through values that hold one part many times, end with a
-//! limit error, and the process's peak memory stays within a small multiple
-//! of the limit.
+//! limit error, and what each script makes the process hold at its peak
+//! stays within a small multiple of the limit.
 //!
-//! The file holds one test, so that nothing else runs in its process while
-//! it reads the process's peak memory.
+//! Each script runs in a process of its own, the test binary started again
+//! for it, so that what it measures is what that script made the process
+//! hold: its peak memory, reset just before the script, over what it held
+//! then. Pages of the test binary itself that the script reads for the
+//! first time are file-backed and left out, and no memory the allocator
+//! kept from another script hides or adds to it. The measure
+//! thus depends on what the evaluator allocates, not on the build or on the
+//! order of the scripts (#761).
+//!
+//! The file holds one test, so that nothing else runs in the processes
+//! while they read their peak memory.
 
 #![cfg(target_os = "linux")]
 
@@ -27,21 +36,38 @@ fn evaluate_script(script: &str) -> Vec<String> {
     )
 }
 
-/// The process's peak resident memory in bytes, as Linux reports it.
-fn peak_memory() -> u64 {
+/// A field of the process's status, in bytes, as Linux reports it:
+/// `VmHWM` (the peak resident memory), `VmRSS` (the resident memory now)
+/// or `RssFile` (its file-backed part).
+fn status(field: &str) -> u64 {
     let status = std::fs::read_to_string("/proc/self/status").unwrap();
     let line = status
         .lines()
-        .find(|line| line.starts_with("VmHWM:"))
-        .expect("Linux reports the peak resident memory");
-    let kib: u64 = line
-        .trim_start_matches("VmHWM:")
+        .find(|line| line.starts_with(field) && line[field.len()..].starts_with(':'))
+        .unwrap_or_else(|| panic!("Linux reports `{field}`"));
+    let kib: u64 = line[field.len() + 1..]
         .trim()
         .trim_end_matches("kB")
         .trim()
         .parse()
         .unwrap();
     kib * 1024
+}
+
+/// Runs `f` and returns what it added to the process's peak memory: the
+/// peak, reset to the resident memory just before `f`, over that memory,
+/// less the file-backed pages `f` made resident, such as pages of the test
+/// binary's code it ran for the first time.
+fn peak_growth(f: impl FnOnce()) -> u64 {
+    // Writing 5 resets the peak to the resident memory now (Linux 4.0).
+    std::fs::write("/proc/self/clear_refs", "5").expect("the peak can be reset");
+    let resident = status("VmRSS");
+    let file = status("RssFile");
+    f();
+    let file_growth = status("RssFile").saturating_sub(file);
+    status("VmHWM")
+        .saturating_sub(resident)
+        .saturating_sub(file_growth)
 }
 
 /// Scripts that allocate without end, or walk exponentially large trees of
@@ -97,55 +123,117 @@ const SCRIPTS: &[&str] = &[
     "#let s = \"aß\"\n#let i = 0\n#while i < 40 { s = (s + s).upper(); i += 1 }\n",
 ];
 
-#[test]
-fn peak_memory_stays_within_a_multiple_of_the_limit() {
-    let baseline = peak_memory();
-    for script in SCRIPTS {
-        let errors = evaluate_script(script);
-        // A script that writes a representation may stop at its own
-        // limit, below the memory limit.
-        let writes_repr = script.contains("repr(") || script.contains("#panic(a)");
-        assert!(
-            errors.iter().any(|error| {
-                error.contains("exceeded the memory limit")
-                    // The limit on distinct calls stands for the memory the
-                    // memo tables keep for them.
-                    || error.contains("different calls")
-                    || (writes_repr
-                        && error.contains("the representation of this value is longer than"))
-            }),
-            "{script}\n{errors:?}"
-        );
-    }
+/// The variable that tells a run of the test binary to measure one
+/// script, by its index in [`checks`].
+const SCRIPT: &str = "FOLIO_MEMORY_SCRIPT";
 
+/// The variable that holds the process id of the run that started a run
+/// for one script, so that a stray [`SCRIPT`] in the environment does not
+/// make the test measure one script only.
+const PARENT: &str = "FOLIO_MEMORY_PARENT";
+
+/// What a script must end with.
+#[derive(Copy, Clone)]
+enum Ends {
+    /// The memory limit, the limit on distinct calls (which stands for the
+    /// memory the memo tables keep), or for a script that writes a
+    /// representation, its own limit, below the memory limit.
+    AtALimit,
+    /// The limit on the size of a formula.
+    AtTheFormulaLimit,
+    /// No error.
+    Fine,
+}
+
+/// Every script the test measures, with what it must end with.
+fn checks() -> Vec<(&'static str, Ends)> {
+    let mut out: Vec<_> = SCRIPTS.iter().map(|&s| (s, Ends::AtALimit)).collect();
     // A formula that doubles at each step ends with the formula's own
     // limit, long before its memory would matter.
-    let errors = evaluate_script(
+    out.push((
         "#let g(n) = if n == 0 { $x$ } else { let a = g(n - 1); $(#a) / (#a)$ }\n$#g(40)$\n",
-    );
-    assert!(
-        errors
-            .iter()
-            .any(|error| error.contains("a formula holds more than")),
-        "{errors:?}"
-    );
-
+        Ends::AtTheFormulaLimit,
+    ));
     // Comparing arrays that hold one part many times compares each pair of
     // parts once.
-    let errors = evaluate_script(
+    out.push((
         "#let a = ()\n#let b = ()\n#let i = 0\n\
          #while i < 60 { a = (a, a); b = (b, b); i += 1 }\n\
          #assert(not (a < b))\n#assert(calc.max(a, b) == a)\n#let s = (a, b).sorted()\n",
-    );
-    assert!(errors.is_empty(), "{errors:?}");
+        Ends::Fine,
+    ));
+    out
+}
 
-    // The values are counted at least at what they take, and growing a
-    // vector can leave up to as much again unused.
-    let peak = peak_memory().saturating_sub(baseline);
-    assert!(
-        peak <= 3 * MEMORY,
-        "the peak memory grew by {} MiB, with a limit of {} MiB",
-        peak / (1024 * 1024),
-        MEMORY / (1024 * 1024)
-    );
+/// Evaluates one script, checks how it ends, and prints what it added to
+/// the process's peak anonymous memory, for the run that started this one.
+fn measure(index: usize) {
+    let (script, ends) = checks()[index];
+    let mut errors = Vec::new();
+    let growth = peak_growth(|| errors = evaluate_script(script));
+    match ends {
+        Ends::AtALimit => {
+            let writes_repr = script.contains("repr(") || script.contains("#panic(a)");
+            assert!(
+                errors.iter().any(|error| {
+                    error.contains("exceeded the memory limit")
+                        || error.contains("different calls")
+                        || (writes_repr
+                            && error.contains("the representation of this value is longer than"))
+                }),
+                "{script}\n{errors:?}"
+            );
+        }
+        Ends::AtTheFormulaLimit => assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("a formula holds more than")),
+            "{errors:?}"
+        ),
+        Ends::Fine => assert!(errors.is_empty(), "{errors:?}"),
+    }
+    println!("folio-memory-growth {growth}");
+}
+
+#[test]
+fn peak_memory_stays_within_a_multiple_of_the_limit() {
+    let parent = std::os::unix::process::parent_id().to_string();
+    if let Ok(index) = std::env::var(SCRIPT)
+        && std::env::var(PARENT).is_ok_and(|id| id == parent)
+    {
+        measure(index.parse().unwrap());
+        return;
+    }
+    for (index, (script, _)) in checks().into_iter().enumerate() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "peak_memory_stays_within_a_multiple_of_the_limit",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(SCRIPT, index.to_string())
+            .env(PARENT, std::process::id().to_string())
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{script}\n{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let growth: u64 = stdout
+            .lines()
+            .find_map(|line| line.split("folio-memory-growth ").nth(1))
+            .and_then(|n| n.trim().parse().ok())
+            .unwrap_or_else(|| panic!("{script}\n{stdout}"));
+        // The values are counted at least at what they take, and growing a
+        // vector can leave up to as much again unused.
+        assert!(
+            growth <= 3 * MEMORY,
+            "the peak memory grew by {} MiB, with a limit of {} MiB:\n{script}",
+            growth / (1024 * 1024),
+            MEMORY / (1024 * 1024)
+        );
+    }
 }
