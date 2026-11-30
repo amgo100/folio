@@ -89,6 +89,15 @@ pub(crate) fn reorder(
         }
     }
 
+    let Some(min_odd) = logical
+        .iter()
+        .map(|(_, l, _)| *l)
+        .filter(|l| l % 2 == 1)
+        .min()
+    else {
+        // A line without right-to-left text is in logical order.
+        return logical.into_iter().map(|(r, l, _)| (r, l)).collect();
+    };
     // Atoms: the runs of one unit together, every other run alone, each
     // as the range of `logical` it covers, with its level.
     let mut atoms: Vec<(Range<usize>, u8)> = Vec::new();
@@ -103,21 +112,18 @@ pub(crate) fn reorder(
         atoms.push((i..i + 1, *level));
     }
     let max = atoms.iter().map(|(_, l)| *l).max().unwrap_or(0);
-    let min_odd = atoms.iter().map(|(_, l)| *l).filter(|l| l % 2 == 1).min();
-    if let Some(min_odd) = min_odd {
-        for level in (min_odd..=max).rev() {
-            let mut i = 0;
-            while i < atoms.len() {
-                if atoms[i].1 < level {
-                    i += 1;
-                    continue;
-                }
-                let start = i;
-                while i < atoms.len() && atoms[i].1 >= level {
-                    i += 1;
-                }
-                atoms[start..i].reverse();
+    for level in (min_odd..=max).rev() {
+        let mut i = 0;
+        while i < atoms.len() {
+            if atoms[i].1 < level {
+                i += 1;
+                continue;
             }
+            let start = i;
+            while i < atoms.len() && atoms[i].1 >= level {
+                i += 1;
+            }
+            atoms[start..i].reverse();
         }
     }
     atoms

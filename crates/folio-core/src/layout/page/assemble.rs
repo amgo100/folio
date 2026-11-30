@@ -140,8 +140,8 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
     // and draw nothing (SPEC §6.3): the notes drawn are set one after
     // another below the separator, and the space kept is below them.
     let mut last: Option<usize> = None;
-    // Whether the first note drawn runs right to left, which sets the
-    // separator at the right (#287).
+    // Whether the language of the first note drawn runs right to left,
+    // which sets the separator at the right (#287).
     let mut rtl: Option<bool> = None;
     // Each note's items, with the leaf whose line anchors it.
     let mut sets: Vec<(Option<usize>, Items)> = Vec::new();
@@ -154,8 +154,9 @@ pub(super) fn assemble(run: &Run<'_>, notes: &NoteSet<'_>, found: &Break, first:
         }
         last = Some(i);
         rtl = rtl.or_else(|| {
-            let (info, _) = note.run.leaves.iter().find_map(|p| p.line.as_ref())?;
-            Some(info.shaped.level % 2 == 1)
+            let (info, _) = note.run.leaves[..m].iter().find_map(|p| p.line.as_ref())?;
+            let lang = info.shaped.paragraph.segments.first()?.lang.as_ref()?;
+            Some(lang.dir() == folio_text::Dir::Rtl)
         });
         let mut asm = new_asm();
         y = lay(

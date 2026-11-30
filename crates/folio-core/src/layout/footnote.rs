@@ -495,7 +495,7 @@ fn between(end: &Boundary, start: &Boundary) -> Abs {
 
 /// The separator rule above the notes whose top is at `top`, for a body
 /// `width` wide: a third of it, from its start, which is its right edge
-/// when the notes run right to left (`rtl`).
+/// when the notes' language runs right to left (`rtl`).
 pub(super) fn separator(top: Abs, width: Abs, rtl: bool) -> (Point, FragmentItem) {
     let y = top + SKIP - RULE_ABOVE;
     let mut path = Path::new();

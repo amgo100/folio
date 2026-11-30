@@ -130,6 +130,9 @@ fn the_footnote_separator_starts_at_the_right() {
     };
     let ltr = separator("en", "A sentence.#footnote[A note.] More.\n");
     let rtl = separator("he", "משפט אחד.#footnote[הערה קצרה.] ועוד.\n");
+    // The note's language decides, not its first letter.
+    let latin = separator("he", "משפט אחד.#footnote[NASA מדווחת.] ועוד.\n");
+    assert_eq!(latin, rtl);
     // The body is 80mm wide and the rule a third of it: the left-to-right
     // rule starts at the body's left edge, the right-to-left one ends at
     // its right edge.
