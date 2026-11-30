@@ -228,7 +228,7 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     };
     let navigation = resolution(db, build)
         .map(|resolution| {
-            navigation(resolution, &root, &|link| {
+            navigation(resolution, root, &|link| {
                 folio_core::model::link_text(db, build, link)
             })
         })
