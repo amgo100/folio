@@ -285,7 +285,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "marker-position" => "hanging markers",
         "trailer" => "block trailers",
         "grid-snap" | "baseline-grid" => "the baseline grid",
-        "header" | "footer" | "content" => "page headers, footers and content",
         "margin-column" => "margin columns",
         "placement" | "side" | "float-order" | "wrap" | "wrap-gap" | "wrap-shape" => {
             "placing floats and notes other than in the flow"
@@ -322,6 +321,8 @@ pub(super) enum Applies {
     Blocks,
     /// Images only, so far: `width`.
     Images,
+    /// Pages and their headers and footers: `content` (SPEC §7.1).
+    Furniture,
     /// Elements and pages: `counter-reset` (`page { counter-reset:
     /// footnote; }`) and `font-size`, the size a page's margins in `em`
     /// are computed at.
@@ -338,6 +339,7 @@ pub(super) fn applies_to(property: &Property) -> Applies {
         return Applies::Unjudged;
     }
     match property.group {
+        GroupId::PAGE if property.name.name.as_str() == "content" => Applies::Furniture,
         GroupId::PAGE => Applies::Pages,
         GroupId::GRAPHICS | GroupId::ANIMATION | GroupId::SLIDES | GroupId::EXPORT => {
             Applies::Unjudged
@@ -392,6 +394,9 @@ const GROUP_NAMES: [&str; GroupId::BUILTIN as usize] = [
 fn n(text: &str) -> Name {
     Name::new(text).expect("built-in names are identifiers")
 }
+
+/// The paper sizes `page-size` names.
+pub(crate) const PAPER_SIZES: [&str; 5] = ["A3", "A4", "A5", "letter", "legal"];
 
 fn kw(words: &[&str]) -> PropertyType {
     PropertyType::Keyword(words.iter().map(|w| n(w)).collect())
@@ -520,7 +525,12 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("keep-together", Bool, Value::Bool(false), Layout);
     prop(
         "break-before",
-        any_of([Auto, kw(&["page", "column", "odd-page", "even-page"])]),
+        any_of([
+            Auto,
+            kw(&["page", "column", "odd-page", "even-page"]),
+            // A page of a named master (SPEC §7.1): `page(landscape)`.
+            PropertyType::Call(EcoVec::from([n("page")])),
+        ]),
         Value::Auto,
         Layout,
     );
@@ -664,12 +674,27 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     group = GroupId::PAGE;
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
+    // A paper size, a paper size turned (`A4 landscape`), or a width and
+    // a height (D-77-3); `style::value` refuses the other lists.
     prop(
         "page-size",
-        any_of([kw(&["A3", "A4", "A5", "letter", "legal"]), list(Length)]),
+        any_of([
+            kw(&PAPER_SIZES),
+            Length,
+            list(any_of([
+                kw(&["A3", "A4", "A5", "letter", "legal", "landscape", "portrait"]),
+                Length,
+            ])),
+        ]),
         word("A4"),
         Layout,
     );
+    // Two-sided documents mirror their margins on left-hand pages
+    // (D-77-1).
+    prop("sides", kw(&["one", "two"]), word("one"), Layout);
+    // Pads the document with pages of the `blank` master to a multiple of
+    // 2 or 4 pages.
+    prop("page-count-multiple", Int, Value::Int(1), Layout);
     for side in [
         "margin-top",
         "margin-bottom",
@@ -685,9 +710,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
-    prop("header", Template, Value::None, Layout);
-    prop("footer", Template, Value::None, Layout);
-    prop("content", Template, Value::None, Layout);
+    // What a page's header and footer print, and a `blank` page in its
+    // body (D-77-4): text and `page-number()`.
+    let piece = any_of([Str, PropertyType::Call(EcoVec::from([n("page-number")]))]);
+    prop(
+        "content",
+        any_of([PropertyType::None, piece.clone(), list(piece)]),
+        Value::None,
+        Layout,
+    );
 
     // Graphics inherit within a drawing and only repaint (SPEC §10.2).
     group = GroupId::GRAPHICS;

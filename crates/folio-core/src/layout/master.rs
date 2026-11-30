@@ -42,6 +42,18 @@ pub enum Region {
     MarginOuter,
 }
 
+/// The size of a paper `page-size` names, upright.
+fn paper(name: &str) -> Option<Size> {
+    Some(match name {
+        "A3" => Size::new(Abs::mm(297.0), Abs::mm(420.0)),
+        "A4" => Size::new(Abs::mm(210.0), Abs::mm(297.0)),
+        "A5" => Size::new(Abs::mm(148.0), Abs::mm(210.0)),
+        "letter" => Size::new(Abs::inches(8.5), Abs::inches(11.0)),
+        "legal" => Size::new(Abs::inches(8.5), Abs::inches(14.0)),
+        _ => return None,
+    })
+}
+
 /// The smallest width or height of a page: PDF's limit (SPEC §11.1).
 pub(crate) const MIN_PAGE_SIDE: Abs = Abs::pt(3.0);
 
@@ -63,26 +75,22 @@ impl PageMaster {
     /// it, and the size `page-size` asked for when a side of it was outside
     /// PDF's limits of 3pt and 14,400pt, and so was clamped.
     pub fn checked(page: &ComputedStyle, props: &Properties) -> (Self, Option<Size>) {
-        let a4 = Size::new(Abs::mm(210.0), Abs::mm(297.0));
+        let a4 = paper("A4").expect("A4 is a paper size");
+        // `style::value` checks the forms (D-77-3); any other reads as A4.
         let size = match page.value(props, super::builtin(props, "page-size")) {
-            Some(Value::Keyword(k)) => match k.as_str() {
-                "A3" => Size::new(Abs::mm(297.0), Abs::mm(420.0)),
-                "A5" => Size::new(Abs::mm(148.0), Abs::mm(210.0)),
-                "letter" => Size::new(Abs::inches(8.5), Abs::inches(11.0)),
-                "legal" => Size::new(Abs::inches(8.5), Abs::inches(14.0)),
+            Some(Value::Keyword(k)) => paper(k.as_str()).unwrap_or(a4),
+            Some(Value::Array(items)) => match items.as_slice() {
+                [Value::Keyword(k), Value::Keyword(turn)] => {
+                    let size = paper(k.as_str()).unwrap_or(a4);
+                    if turn.as_str() == "landscape" {
+                        Size::new(size.height, size.width)
+                    } else {
+                        size
+                    }
+                }
+                [Value::Length(width), Value::Length(height)] => Size::new(*width, *height),
                 _ => a4,
             },
-            Some(Value::Array(items)) => {
-                let width = match items.first() {
-                    Some(Value::Length(width)) => *width,
-                    _ => a4.width,
-                };
-                let height = match items.get(1) {
-                    Some(Value::Length(height)) => *height,
-                    _ => a4.height,
-                };
-                Size::new(width, height)
-            }
             _ => a4,
         };
         let clamp = |side: Abs| side.max(MIN_PAGE_SIDE).min(MAX_PAGE_SIDE);

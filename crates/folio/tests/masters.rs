@@ -7,6 +7,7 @@ use folio::layout::{PageCache, Region, Regions};
 use folio::{
     Abs, Fragment, FragmentItem, LineRef, Name, Page, PageMaster, Pages, Point, Size, Target, World,
 };
+use folio_component::Value;
 
 /// A5 with margins of 15mm, but 25mm inside: a body of 108mm by 180mm.
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
@@ -355,4 +356,112 @@ fn a_row_that_continues_onto_a_page_of_another_width_keeps_its_cells() {
     };
     assert_eq!(count(&mixed), count(&plain));
     assert_eq!(find(&mixed, "After").0, mixed.pages.len() - 1);
+}
+
+/// The stylesheet of a two-sided booklet with a landscape master.
+const BOOKLET: &str = "page { sides: two; page-count-multiple: 4; }\n\
+                       page:first { margin-top: 40mm; }\n\
+                       page:left { margin-outer: 30mm; }\n\
+                       page.landscape { page-size: A4 landscape; }\n\
+                       page footer { content: \"Page \" page-number(); font-size: 9pt; }\n\
+                       page:first header { content: none; }\n\
+                       page header { content: \"Physics\"; }\n\
+                       figure.wide { break-before: page(landscape); }\n\
+                       page.blank { content: \"This page is intentionally left blank\"; }\n";
+
+/// The messages of a world's diagnostics.
+fn messages(world: &World) -> Vec<String> {
+    folio::compile(world, Target::Pdf, exam().as_ref())
+        .unwrap()
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect()
+}
+
+#[test]
+fn page_rules_style_masters_by_name_first_page_and_side() {
+    let world = world(BOOKLET, "Text.\n");
+    assert!(messages(&world).is_empty(), "{:?}", messages(&world));
+    let styled = folio::styles(&world, Target::Pdf, exam().as_ref())
+        .unwrap()
+        .unwrap();
+    let props = &styled.properties;
+    let get = |style: &folio::style::ComputedStyle, name: &str| {
+        style.value(props, props.builtin(name)).cloned()
+    };
+    let mm = |v: f64| Some(Value::Length(Abs::mm(v)));
+    let plain = styled.master(None, false, false);
+    assert_eq!(get(&plain.page, "margin-top"), mm(15.0));
+    assert_eq!(
+        get(&plain.page, "sides"),
+        Some(Value::Keyword(Name::new("two").unwrap()))
+    );
+    let first = styled.master(None, true, false);
+    assert_eq!(get(&first.page, "margin-top"), mm(40.0));
+    assert_eq!(get(&first.header, "content"), Some(Value::None));
+    assert_eq!(
+        get(&plain.header, "content"),
+        Some(Value::Str("Physics".into()))
+    );
+    let left = styled.master(None, false, true);
+    assert_eq!(get(&left.page, "margin-outer"), mm(30.0));
+    assert_eq!(
+        get(&left.footer, "font-size"),
+        Some(Value::Length(Abs::pt(9.0)))
+    );
+    // A master no rule names is the default one.
+    assert_eq!(styled.master(Some("other"), false, false), plain);
+    let landscape = styled.master(Some("landscape"), false, true);
+    assert_eq!(landscape.name.as_deref(), Some("landscape"));
+    assert_eq!(get(&landscape.page, "margin-outer"), mm(30.0));
+    assert!(matches!(
+        get(&landscape.page, "page-size"),
+        Some(Value::Array(_))
+    ));
+    let blank = styled.master(Some("blank"), false, false);
+    assert_eq!(
+        get(&blank.page, "content"),
+        Some(Value::Str("This page is intentionally left blank".into()))
+    );
+}
+
+#[test]
+fn page_selectors_and_values_that_cannot_apply_are_reported() {
+    for (style, expected) in [
+        (
+            "page:last { margin-top: 30mm; }\n",
+            "`page:last` cannot match",
+        ),
+        ("page.a.b { margin-top: 30mm; }\n", "one master's name"),
+        (
+            "figure:left { space-before: 1mm; }\n",
+            "matches only `page`",
+        ),
+        ("page figure { color: #ff0000; }\n", "cannot match"),
+        (
+            "figure { content: \"x\"; }\n",
+            "applies to pages and their headers",
+        ),
+        ("page footer { page-size: A5; }\n", "applies to pages only"),
+        ("page { page-size: 100mm; }\n", "one length"),
+        ("page { page-size: 100mm 100mm 100mm; }\n", "a page size is"),
+        ("page { page-size: landscape A4; }\n", "a page size is"),
+        ("page { page-count-multiple: 3; }\n", "booklets"),
+        (
+            "figure { break-before: page(1mm); }\n",
+            "names one page master",
+        ),
+        (
+            "page footer { content: page-number(1); }\n",
+            "takes no arguments",
+        ),
+    ] {
+        let world = world(style, "Text.\n\n#figure[F.]\n");
+        let found = messages(&world);
+        assert!(
+            found.iter().any(|m| m.contains(expected)),
+            "{style}: {found:?}"
+        );
+    }
 }

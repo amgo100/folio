@@ -42,6 +42,11 @@ pub struct Styled {
     pub properties: Arc<Properties>,
     /// The style of the default page master: `page { .. }`.
     pub page: ComputedStyle,
+    /// The styles of the page masters (SPEC §7.1): for the default master,
+    /// `blank` and each master a `page.name` rule names, a style for the
+    /// first page or another, on each side, with its header's and
+    /// footer's. [`Styled::master`] finds one.
+    pub masters: EcoVec<MasterStyle>,
     /// The `doc` element.
     pub root: StyledNode,
     /// The `:step` rules of scoped rules in content, which apply in the
@@ -52,6 +57,56 @@ pub struct Styled {
     /// scoped rule warned that it has no effect, which the text stage does
     /// not warn of again (SPEC §5.2).
     pub width_reported: BTreeSet<QualifiedName>,
+}
+
+/// The style of a page master where it stands (SPEC §7.1): the style of
+/// `page` and of its `header` and `footer`, as the rules that match a page
+/// of that master's name, first or not, on that side, give them. The
+/// header and footer inherit from the `doc` element.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct MasterStyle {
+    /// The master's name: `None` for the default master.
+    pub name: Option<EcoString>,
+    /// Whether it styles the first page.
+    pub first: bool,
+    /// Whether it styles a left-hand page.
+    pub left: bool,
+    /// The page's style.
+    pub page: ComputedStyle,
+    /// The style of its header.
+    pub header: ComputedStyle,
+    /// The style of its footer.
+    pub footer: ComputedStyle,
+}
+
+impl Styled {
+    /// The style of master `name` (`None` for the default master) on the
+    /// first page or another, on the left or the right: that of the
+    /// default master where no rule names it.
+    pub fn master(&self, name: Option<&str>, first: bool, left: bool) -> &MasterStyle {
+        let find = |name: Option<&str>| {
+            self.masters
+                .iter()
+                .find(|m| m.name.as_deref() == name && m.first == first && m.left == left)
+        };
+        find(name)
+            .or_else(|| find(None))
+            .expect("every styled tree has the default master's styles")
+    }
+}
+
+/// The view of a page of master `name` (`None` for the default master),
+/// first or not, on the left or the right (SPEC §7.1).
+pub(crate) fn master_view(name: Option<&EcoString>, first: bool, left: bool) -> NodeView {
+    let mut view = super::rules::page_view();
+    view.subject.classes = name.into_iter().cloned().collect();
+    view.pos = Position {
+        first,
+        left,
+        right: !left,
+        ..Position::default()
+    };
+    view
 }
 
 /// A node of the document tree with its computed style.
@@ -250,9 +305,52 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         walker.compute(None, &matched, &EcoVec::new())
     };
     let root = walker.root(&doc.root);
+    // The masters the rules name, and `blank`, which pads the document
+    // (SPEC §7.1).
+    let mut names: BTreeSet<EcoString> = cascade
+        .rules
+        .iter()
+        .filter_map(|rule| {
+            let (_, page) = rule.selector.steps.first()?;
+            (page.name == Some(NodeName::Page))
+                .then(|| page.classes.first().cloned())
+                .flatten()
+        })
+        .collect();
+    names.insert("blank".into());
+    let mut masters = EcoVec::new();
+    for name in std::iter::once(None).chain(names.iter().map(Some)) {
+        for first in [false, true] {
+            for left in [false, true] {
+                let view = master_view(name, first, left);
+                let key = MatchKey::new(db, build, view.clone(), None);
+                let matched = match_node(db, key).clone();
+                let style = walker.compute(None, &matched, &EcoVec::new());
+                let context = Some(ContextKey::new(db, view, None));
+                let mut part = |part: &str| {
+                    let mut view = super::rules::page_view();
+                    view.subject.name = NodeName::Part(Name::new(part).expect("a name"));
+                    let key = MatchKey::new(db, build, view, context);
+                    let matched = match_node(db, key).clone();
+                    walker.compute(Some(&root.style), &matched, &EcoVec::new())
+                };
+                let header = part("header");
+                let footer = part("footer");
+                masters.push(MasterStyle {
+                    name: name.cloned(),
+                    first,
+                    left,
+                    page: style,
+                    header,
+                    footer,
+                });
+            }
+        }
+    }
     Some(Styled {
         properties: cascade.properties.clone(),
         page,
+        masters,
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
@@ -1166,6 +1264,7 @@ impl<'a> Walker<'a> {
                 last: i + 1 == body.end,
                 index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
                 column: column.unwrap_or(0),
+                ..Position::default()
             };
             let count = if prev { need.prev } else { 0 };
             let prev = (1..=count)
