@@ -280,6 +280,23 @@ impl Value {
         }
     }
 
+    /// Whether two strings, arrays, dictionaries or content share their
+    /// storage, so that they are the same value: shared storage is never
+    /// changed in place. Values that share nothing, or of other types, are
+    /// not, even when they are equal.
+    pub(crate) fn same_storage(&self, other: &Self) -> bool {
+        fn same<T>(a: &[T], b: &[T]) -> bool {
+            a.len() == b.len() && std::ptr::eq(a.as_ptr(), b.as_ptr())
+        }
+        match (self, other) {
+            (Self::Str(a), Self::Str(b)) => same(a.as_bytes(), b.as_bytes()),
+            (Self::Array(a), Self::Array(b)) => same(a.as_slice(), b.as_slice()),
+            (Self::Content(a), Self::Content(b)) => same(a.nodes(), b.nodes()),
+            (Self::Dict(a), Self::Dict(b)) => a.same_storage(b),
+            _ => false,
+        }
+    }
+
     /// The number of bytes a value takes, as the memory limit counts them
     /// (SPEC §4.4): the length of a string, and a fixed size per item of an
     /// array ([`ITEM`]) or of a dictionary, content sequence or arguments
@@ -897,6 +914,11 @@ impl Dict {
     /// The number of pairs.
     pub fn len(&self) -> usize {
         self.map.len()
+    }
+
+    /// Whether two dictionaries share their storage.
+    pub(crate) fn same_storage(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.map, &other.map)
     }
 
     /// Whether there are no pairs.
