@@ -191,19 +191,24 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
 }
 
 /// The error for a file that formatting would change the meaning of
-/// ([`FormatError::Unsound`]), at the first of the formatter's edits that
-/// does, so the reader sees where (#432). Byte ranges count in the file past
-/// a byte order mark, as for `unformatted`.
+/// ([`FormatError::Unsound`]), at an edit of the formatter's at which the
+/// meaning starts to change, so the reader sees where (#432). Byte ranges
+/// count in the file past a byte order mark, as for `unformatted`.
 fn unsound(id: FileId, path: &str, root: &SyntaxNode) -> Diagnostic {
-    let at = fmt::unsound_at(root).unwrap_or(0..0);
-    Diagnostic::error(
-        DiagSpan::from_range(id, at),
+    let at = fmt::unsound_at(root);
+    let error = Diagnostic::error(
+        DiagSpan::from_range(id, at.clone().unwrap_or(0..0)),
         format!(
             "formatting {path} would change what it means, so it is left as it is; this is a \
              bug in Folio"
         ),
-    )
-    .with_hint("formatting the whitespace here is what changes it")
+    );
+    match at {
+        Some(_) => error.with_hint(
+            "the formatting before this place keeps the meaning; with the change here, it does not",
+        ),
+        None => error,
+    }
 }
 
 /// The byte order mark, which the loader leaves out of a source's text.

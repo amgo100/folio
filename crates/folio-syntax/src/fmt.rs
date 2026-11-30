@@ -59,8 +59,8 @@
 //! Formatting never changes what a file means: the result parses to the same
 //! tree apart from whitespace ([`equivalent`]), which [`format()`] checks
 //! before it answers. A file with syntax errors is left as it is. Should the
-//! check ever fail, [`unsound_at`] names the edit that made it fail, so the
-//! error can point at it.
+//! check ever fail, [`unsound_at`] names an edit at which it starts to fail,
+//! so the error can point at it.
 //!
 //! The formatter answers with [`Edits`], replacements of byte ranges of the
 //! original text, so a caller can apply them to a buffer in place, keep the
@@ -224,9 +224,9 @@ pub fn format(root: &SyntaxNode) -> Result<Edits, FormatError> {
 }
 
 /// Where formatting a file would change what it means, when [`format()`]
-/// answers [`FormatError::Unsound`]: the range, in the file's text, of the
-/// first of the formatter's edits that does ([`unsound_edit`]). `None` when
-/// the file formats soundly or has syntax errors.
+/// answers [`FormatError::Unsound`]: the range, in the file's text, of an
+/// edit of the formatter's at which it starts to ([`unsound_edit`]). `None`
+/// when the file formats soundly or has syntax errors.
 ///
 /// # Panics
 /// If `root` is not the root of a file, as for [`format()`].
@@ -238,16 +238,19 @@ pub fn unsound_at(root: &SyntaxNode) -> Option<Range<usize>> {
     unsound_edit(root, &Walk::new(root).run())
 }
 
-/// The range, in the file's text, of the first of `edits` that makes the
-/// file mean something else: the edits before it leave a file that parses
-/// to a tree [`equivalent`] to the original, and with it the file has syntax
-/// errors or a tree that is not. `None` when the edits are sound together,
-/// or when the file has syntax errors, as no edit is then to blame.
-/// The edits are made in their order, so an edit that only goes wrong
-/// together with an earlier one is the one named.
+/// The range, in the file's text, of an edit among `edits` at which the file
+/// starts to mean something else: the edits before it leave a file that
+/// parses to a tree [`equivalent`] to the original, and with it too the file
+/// has syntax errors or a tree that is not. `None` when the edits are sound
+/// together, or when the file has syntax errors, as no edit is then to
+/// blame. An edit that only goes wrong together with an earlier one is the
+/// one named.
 ///
 /// The edit is found by halving the edits made, so it takes a number of
-/// parses that grows with the logarithm of the number of edits.
+/// parses that grows with the logarithm of the number of edits. When the
+/// edits before several places are sound and those up to them not (an edit
+/// that changes the meaning and a later one that changes it back), the one
+/// found is one of them, not necessarily the first.
 ///
 /// # Panics
 /// If `root` is not the root of a file, as for [`format()`], or an edit
