@@ -8,7 +8,8 @@
 # (by default where this branch left main: the merge base with origin/main,
 # or the commit before HEAD when HEAD is on main), records their counts as
 # a baseline, then runs them here and fails when one executes more than 3%
-# more instructions. Run it before pushing a branch, and after each merge
+# more instructions, or when a benchmark on either side records none (when
+# Callgrind counted nothing). Run it before pushing a branch, and after each merge
 # to main. It needs Valgrind and gungraun-runner of the version in
 # Cargo.lock:
 #   cargo install gungraun-runner --version <version> --locked
@@ -79,11 +80,63 @@ cleanup() {
 trap cleanup EXIT
 cleanup
 
+# Rust links with LLD on x86_64 Linux, and Valgrind 3.22 cannot always read
+# the symbols of a binary LLD lays out without separate code segments:
+# Callgrind then counts nothing, and every benchmark looks infinitely slower
+# (#662). Both builds get the same flag (on every Linux host: it is GNU ld's
+# default), so the comparison stays like for like. It is appended to the
+# rustflags the environment sets, which replace those of Cargo's config
+# files for both builds alike.
+if [[ "$(uname -s)" == Linux ]]; then
+    link_arg="-C link-arg=-Wl,-z,separate-code"
+    if [[ -n "${CARGO_ENCODED_RUSTFLAGS+set}" ]]; then
+        # Cargo reads this one first and ignores RUSTFLAGS.
+        export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}${link_arg// /$'\x1f'}"
+    else
+        export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$link_arg"
+    fi
+fi
+
+# Fails unless every benchmark whose Callgrind files under $home end in
+# `.$1` (`out` for this checkout's run, `out.base@base` for the baseline)
+# counted instructions: the sum of the `summary:` lines' first event (Ir)
+# over the benchmark's Callgrind files, one per thread, must not be zero.
+check_counts() {
+    local suffix=$1 dir file total empty=() found=0
+    while IFS= read -r -d '' dir; do
+        local files=()
+        for file in "$dir"/callgrind.*."$suffix"; do
+            [[ -f "$file" ]] && files+=("$file")
+        done
+        (( ${#files[@]} > 0 )) || continue
+        found=1
+        total=$(awk '/^events:/ && $2 != "Ir" { bad = 1 }
+                     /^summary:/ { n += $2 }
+                     END { if (bad) print -1; else printf "%.0f\n", n }' "${files[@]}")
+        if [[ "$total" == -1 ]]; then
+            echo "error: ${dir#"$home"/}: Callgrind's first event is not Ir" >&2
+            exit 1
+        fi
+        (( total > 0 )) || empty+=("${dir#"$home"/}")
+    done < <(find "$home" -mindepth 1 -type d -print0)
+    if (( ! found )); then
+        echo "error: no Callgrind output with the suffix .$suffix under $home" >&2
+        exit 1
+    fi
+    if (( ${#empty[@]} > 0 )); then
+        echo "error: these benchmarks recorded 0 instructions, so Callgrind counted nothing:" >&2
+        printf '  %s\n' "${empty[@]}" >&2
+        echo "Valgrind could probably not read the benchmark binary's symbols (#662)." >&2
+        exit 1
+    fi
+}
+
 bench=(cargo bench --locked -p folio-testkit --bench compile --)
 step "baseline: $(git log -1 --format='%h %s' "$base")"
 git worktree add --detach "$worktree" "$base" >/dev/null
 if [[ -f "$worktree/crates/folio-testkit/benches/compile.rs" ]]; then
     (cd "$worktree" && CARGO_TARGET_DIR="$base_target" "${bench[@]}" --save-baseline=base --home="$home")
+    check_counts 'out.base@base'
     compare=(--baseline=base)
 else
     echo "the baseline has no benchmarks; recording this checkout only"
@@ -94,4 +147,5 @@ step "this checkout: $(git log -1 --format='%h %s' HEAD)$(git diff --quiet HEAD 
 # Gungraun exits with code 3 when a benchmark exceeds its regression limit
 # of 3% more instructions, which the benchmarks set.
 "${bench[@]}" ${compare[@]+"${compare[@]}"} --home="$home"
+check_counts out
 step "no regressions"
