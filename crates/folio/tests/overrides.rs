@@ -773,3 +773,39 @@ fn override_diagnostics_name_the_property_once() {
         );
     }
 }
+
+/// Of two scopes of one form on an element, the target's wins over the
+/// variant's, in either written order, as the target overlay ranks above
+/// the variant overlay (SPEC §5.1, §5.4, D-592-1). The variant is named
+/// after the target, so that the order of the field names does not decide.
+#[test]
+fn a_target_scope_wins_over_a_variant_scope() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\n\
+                    [variants.teacher]\ntargets = [\"pdf\"]\n";
+    let fields = [
+        (
+            "override@pdf: (space-after: 3pt)",
+            "override@teacher: (space-after: 1pt)",
+        ),
+        ("width@pdf: 30pt", "width@teacher: 20pt"),
+    ];
+    for (target, variant) in fields {
+        for order in [[target, variant], [variant, target]] {
+            let mut world = World::builder().build(manifest, None).unwrap();
+            let main = format!("#figure({}, {})[A ball.]\n", order[0], order[1]);
+            world.set_source("main.fol", &main).unwrap();
+            let styled = styled(&world, "teacher");
+            let figure = all(&styled, "figure")[0];
+            let (property, wins) = if target.starts_with("width") {
+                ("width", Abs::pt(30.0))
+            } else {
+                ("space-after", Abs::pt(3.0))
+            };
+            assert_eq!(
+                get(&styled, figure, property),
+                Value::Length(wins),
+                "{main}"
+            );
+        }
+    }
+}

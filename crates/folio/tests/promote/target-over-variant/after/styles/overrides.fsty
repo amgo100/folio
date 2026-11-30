@@ -1,0 +1,11 @@
+@variant teacher {
+  #{fig:ball} {
+    space-after: 1em;
+  }
+}
+
+@target pdf {
+  #{fig:ball} {
+    space-after: 3em;
+  }
+}
