@@ -60,6 +60,16 @@ const MONTHS_PL_NOMINATIVE: [&str; 12] = [
 /// The named forms a date can be written in.
 pub const DATE_FORMS: [&str; 3] = ["long", "numeric", "iso"];
 
+/// What is wrong with a date pattern ([`date_pattern`]).
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub enum PatternError {
+    /// A field that is not one of [`DATE_FIELDS`], as written between its
+    /// brackets.
+    Field(EcoString),
+    /// A `[` with no `]` after it.
+    Unclosed,
+}
+
 /// The fields of a date pattern, as written between brackets.
 pub const DATE_FIELDS: [&str; 7] = ["day", "dd", "month", "month-alone", "m", "mm", "year"];
 
@@ -79,11 +89,12 @@ fn month_name(date: Date, lang: &Lang, alone: bool) -> &'static str {
 }
 
 /// A date in a named form: `long` (*24 November 2026*, *24 listopada
-/// 2026*), `numeric` (*24/11/2026*, *24.11.2026*) or `iso`
+/// 2026*, with a no-break space after the day, which keeps it with its
+/// month), `numeric` (*24/11/2026*, *24.11.2026*) or `iso`
 /// (*2026-11-24*). `None` for a name that is not a form.
 pub fn date_form(date: Date, lang: &Lang, form: &str) -> Option<EcoString> {
     Some(match form {
-        "long" => date_pattern(date, lang, "[day] [month] [year]").ok()?,
+        "long" => date_pattern(date, lang, "[day]\u{a0}[month] [year]").ok()?,
         "numeric" if is_polish(lang) => date_pattern(date, lang, "[dd].[mm].[year]").ok()?,
         "numeric" => date_pattern(date, lang, "[dd]/[mm]/[year]").ok()?,
         "iso" => date_pattern(date, lang, "[year]-[mm]-[dd]").ok()?,
@@ -94,9 +105,8 @@ pub fn date_form(date: Date, lang: &Lang, form: &str) -> Option<EcoString> {
 /// A date written by a pattern: text as it is, with fields in brackets
 /// replaced (`[day]` 5, `[dd]` 05, `[month]` the month's name as it stands
 /// in a date, `[month-alone]` as it stands on its own, `[m]` 3, `[mm]` 03,
-/// `[year]` 2026) and `[[` written as `[`. Fails with the text of a field
-/// it does not know, or with an empty text for a bracket left open.
-pub fn date_pattern(date: Date, lang: &Lang, pattern: &str) -> Result<EcoString, EcoString> {
+/// `[year]` 2026) and `[[` written as `[`.
+pub fn date_pattern(date: Date, lang: &Lang, pattern: &str) -> Result<EcoString, PatternError> {
     let mut out = EcoString::new();
     let mut rest = pattern;
     while let Some(open) = rest.find('[') {
@@ -108,7 +118,7 @@ pub fn date_pattern(date: Date, lang: &Lang, pattern: &str) -> Result<EcoString,
             continue;
         }
         let Some(close) = rest.find(']') else {
-            return Err(EcoString::new());
+            return Err(PatternError::Unclosed);
         };
         let field = rest[..close].trim();
         match field {
@@ -119,7 +129,7 @@ pub fn date_pattern(date: Date, lang: &Lang, pattern: &str) -> Result<EcoString,
             "m" => out.push_str(&date.month.to_string()),
             "mm" => out.push_str(&format!("{:02}", date.month)),
             "year" => out.push_str(&format!("{:04}", date.year)),
-            other => return Err(other.into()),
+            other => return Err(PatternError::Field(other.into())),
         }
         rest = &rest[close + 1..];
     }
@@ -140,18 +150,18 @@ mod tests {
         let en = Lang::new("en").unwrap();
         let pl = Lang::new("pl").unwrap();
         let d = date("2026-11-24");
-        assert_eq!(date_form(d, &en, "long").unwrap(), "24 November 2026");
-        assert_eq!(date_form(d, &pl, "long").unwrap(), "24 listopada 2026");
+        assert_eq!(date_form(d, &en, "long").unwrap(), "24\u{a0}November 2026");
+        assert_eq!(date_form(d, &pl, "long").unwrap(), "24\u{a0}listopada 2026");
         assert_eq!(date_form(d, &en, "numeric").unwrap(), "24/11/2026");
         assert_eq!(date_form(d, &pl, "numeric").unwrap(), "24.11.2026");
         assert_eq!(date_form(d, &pl, "iso").unwrap(), "2026-11-24");
         let d = date("2027-03-05");
-        assert_eq!(date_form(d, &en, "long").unwrap(), "5 March 2027");
-        assert_eq!(date_form(d, &pl, "long").unwrap(), "5 marca 2027");
+        assert_eq!(date_form(d, &en, "long").unwrap(), "5\u{a0}March 2027");
+        assert_eq!(date_form(d, &pl, "long").unwrap(), "5\u{a0}marca 2027");
         assert_eq!(date_form(d, &en, "numeric").unwrap(), "05/03/2027");
         // Another language is written as English.
         let de = Lang::new("de").unwrap();
-        assert_eq!(date_form(d, &de, "long").unwrap(), "5 March 2027");
+        assert_eq!(date_form(d, &de, "long").unwrap(), "5\u{a0}March 2027");
         assert_eq!(date_form(d, &en, "short"), None);
     }
 
@@ -170,7 +180,17 @@ mod tests {
         );
         assert_eq!(date_pattern(d, &en, "[m]/[day] [[x]").unwrap(), "9/1 [x]");
         assert_eq!(date_pattern(d, &en, "no fields").unwrap(), "no fields");
-        assert_eq!(date_pattern(d, &en, "[weekday]").unwrap_err(), "weekday");
-        assert_eq!(date_pattern(d, &en, "[day").unwrap_err(), "");
+        assert_eq!(
+            date_pattern(d, &en, "[weekday]").unwrap_err(),
+            PatternError::Field("weekday".into())
+        );
+        assert_eq!(
+            date_pattern(d, &en, "[ ]").unwrap_err(),
+            PatternError::Field("".into())
+        );
+        assert_eq!(
+            date_pattern(d, &en, "[day").unwrap_err(),
+            PatternError::Unclosed
+        );
     }
 }

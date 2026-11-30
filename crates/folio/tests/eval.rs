@@ -1420,6 +1420,9 @@ fn dates_are_shown_in_the_document_language() {
         Logged::new(&polish, &[("main.fol", "#grid(rows: ((today,),))")]).text(None),
         "24 listopada 2026"
     );
+    // A no-break space keeps the day with its month.
+    let shown = Logged::new(&polish, &[("main.fol", "#today")]).content(None);
+    assert_eq!(shown.plain_text(), "24\u{a0}listopada 2026");
 }
 
 #[test]
@@ -1445,6 +1448,14 @@ fn date_forms_and_patterns_are_checked() {
     assert_eq!(
         messages("#today.display(\"[weekday]\")")[0],
         "error: `[weekday]` is not a field of a date"
+    );
+    assert_eq!(
+        messages("#today.display(\"Due: []\")")[0],
+        "error: `[]` is not a field of a date"
+    );
+    assert_eq!(
+        messages(&format!("#today.display(\"[{}]\")", "x".repeat(40)))[0],
+        format!("error: `[{}…]` is not a field of a date", "x".repeat(32))
     );
     assert_eq!(
         messages("#today.display(\"[day\")")[0],

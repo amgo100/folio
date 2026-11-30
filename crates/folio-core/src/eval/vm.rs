@@ -411,55 +411,54 @@ impl<'a> Vm<'a> {
         form: Option<(EcoString, Span)>,
         span: Span,
     ) -> EvalResult<EcoString> {
-        let lang = folio_text::Lang::new(self.project.manifest(self.db).project.lang.v.as_str())
-            .unwrap_or_else(folio_text::Lang::english);
-        let text = match &form {
-            None => crate::locale::date_form(date, &lang, "long"),
-            Some((form, _)) if !form.contains('[') => crate::locale::date_form(date, &lang, form),
-            Some(_) => None,
+        use crate::locale::{DATE_FIELDS, DATE_FORMS, PatternError, date_form, date_pattern};
+        let lang = document_lang(self.db, self.project);
+        let quoted = |names: &[&str], open: &str, close: &str| {
+            names
+                .iter()
+                .map(|n| eco_format!("`{open}{n}{close}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
         };
-        let text = match (text, form) {
-            (Some(text), _) => text,
-            (None, None) => unreachable!("the long form exists"),
-            (None, Some((form, at))) if !form.contains('[') => {
-                return Err(
-                    EvalError::new(at, eco_format!("`{form}` is not a form of a date"))
-                        .with_hint(eco_format!(
-                            "write one of {}, or a pattern such as `\"[day] [month] [year]\"`",
-                            crate::locale::DATE_FORMS
-                                .iter()
-                                .map(|f| eco_format!("`\"{f}\"`"))
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        ))
-                        .into(),
-                );
-            }
-            (None, Some((pattern, at))) => {
-                match crate::locale::date_pattern(date, &lang, &pattern) {
-                    Ok(text) => text,
-                    Err(field) => {
-                        let message = if field.is_empty() {
-                            eco_format!("a `[` in the pattern is not closed")
-                        } else {
-                            eco_format!("`[{field}]` is not a field of a date")
-                        };
-                        return Err(EvalError::new(at, message)
-                            .with_hint(eco_format!(
-                                "the fields are {}; write `[[` for a `[`",
-                                crate::locale::DATE_FIELDS
-                                    .iter()
-                                    .map(|f| eco_format!("`[{f}]`"))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            ))
-                            .into());
-                    }
+        let Some((form, at)) = form else {
+            let text = date_form(date, lang, "long").expect("the long form exists");
+            self.alloc(text.len() as u64, span)?;
+            return Ok(text);
+        };
+        if !form.contains('[') {
+            return match date_form(date, lang, &form) {
+                Some(text) => {
+                    self.alloc(text.len() as u64, span)?;
+                    Ok(text)
                 }
-            }
-        };
-        self.alloc(text.len() as u64, span)?;
-        Ok(text)
+                None => Err(EvalError::new(
+                    at,
+                    eco_format!("`{}` is not a form of a date", shortened(&form)),
+                )
+                .with_hint(eco_format!(
+                    "write one of {}, or a pattern such as `\"[day] [month] [year]\"`",
+                    quoted(&DATE_FORMS, "\"", "\"")
+                ))
+                .into()),
+            };
+        }
+        // No field writes more than twice its own length, and other text is
+        // written as it is, so this bounds the text before it is made.
+        self.alloc(2 * form.len() as u64 + 16, span)?;
+        date_pattern(date, lang, &form).map_err(|error| {
+            let message = match error {
+                PatternError::Unclosed => eco_format!("a `[` in the pattern is not closed"),
+                PatternError::Field(field) => {
+                    eco_format!("`[{}]` is not a field of a date", shortened(&field))
+                }
+            };
+            EvalError::new(at, message)
+                .with_hint(eco_format!(
+                    "the fields are {}; write `[[` for a `[`",
+                    quoted(&DATE_FIELDS, "[", "]")
+                ))
+                .into()
+        })
     }
 
     /// What this evaluation cost itself, without the calls and imports it
@@ -2905,6 +2904,23 @@ fn field(target: Value, name: &str, span: Span) -> EvalResult<Value> {
             _ => bail!(span, "a date has no field `{name}`"),
         },
         v => bail!(span, "{} has no fields", a_type(v.type_name())),
+    }
+}
+
+/// The document's language (`project.lang`), which dates are written in
+/// (SPEC §4.4, D-594-1): a query of its own, so that other changes to the
+/// manifest leave the evaluations that show dates as they are.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn document_lang(db: &dyn Db, project: Project) -> folio_text::Lang {
+    folio_text::Lang::new(project.manifest(db).project.lang.v.as_str())
+        .unwrap_or_else(folio_text::Lang::english)
+}
+
+/// Text a script gave, as an error quotes it: at most 32 characters.
+fn shortened(text: &str) -> EcoString {
+    match text.char_indices().nth(32) {
+        Some((end, _)) => eco_format!("{}…", &text[..end]),
+        None => text.into(),
     }
 }
 

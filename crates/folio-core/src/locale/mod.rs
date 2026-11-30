@@ -16,7 +16,7 @@
 
 mod date;
 
-pub use self::date::{DATE_FIELDS, DATE_FORMS, date_form, date_pattern};
+pub use self::date::{DATE_FIELDS, DATE_FORMS, PatternError, date_form, date_pattern};
 
 use folio_component::{Registered, Value};
 use folio_math::NumberFormat;
