@@ -9,6 +9,8 @@ use folio::{Abs, Diagnostic, FragmentItem, Severity, Target, World};
 
 const PNG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
 const JPEG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/photo.jpg");
+/// `photo.jpg` with Exif orientation 6: turned a quarter turn clockwise.
+const TURNED: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/photo-turned.jpg");
 const WEBP: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/marker.webp");
 const GIF: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/spring.gif");
 const SVG: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/circuit.svg");
@@ -38,6 +40,7 @@ fn world(title: bool, text: &str) -> World {
     for (path, bytes) in [
         ("a.png", PNG),
         ("a.jpg", JPEG),
+        ("turned.jpg", TURNED),
         ("a.webp", WEBP),
         ("a.gif", GIF),
         ("a.svg", SVG),
@@ -105,6 +108,27 @@ fn natural_sizes() {
     );
 }
 
+/// A JPEG photograph with an Exif orientation is as large as it is shown,
+/// turned: a phone's photograph stored on its side is as tall as it is
+/// wide stored (SPEC §11.1, D-603-1). Its file is passed through as it is.
+#[test]
+fn a_turned_photograph_is_sized_as_shown() {
+    let world = world(
+        true,
+        "#image(\"a.jpg\", alt: \"j\") #image(\"turned.jpg\", alt: \"t\")\n",
+    );
+    assert_eq!(
+        images(&world),
+        [("JPEG", 120.0, 90.0), ("JPEG", 90.0, 120.0)]
+    );
+    let (pdf, diagnostics) = compile(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/DCTDecode").count(), 2, "JPEG passed through");
+    // Both stored 160 × 120 pixels.
+    assert_eq!(text.matches("/Width 160/Height 120").count(), 2, "{text}");
+}
+
 /// `width: auto` narrows an image wider than its lines to their width; a
 /// length or a ratio of the lines sets it; the height keeps the image's
 /// shape.
@@ -134,6 +158,33 @@ fn widths() {
     let sizes = images(&wide);
     assert!(close(sizes[0].1, line), "narrowed to the line: {sizes:?}");
     assert!(close(sizes[0].2, line / 2.0), "{sizes:?}");
+}
+
+/// A width written as an integer is the same number of lines' widths as
+/// the float (#569).
+#[test]
+fn an_integer_width_is_a_number() {
+    let line = 80.0 / 25.4 * 72.0;
+    let world = world(
+        true,
+        "#image(\"a.png\", alt: \"p\", width: 1)\n\n#image(\"a.png\", alt: \"p\", width: 1.0)\n\n\
+         #image(\"a.png\", alt: \"p\", width: 0)\n",
+    );
+    let sizes = images(&world);
+    let close = |a: f64, b: f64| (a - b).abs() < 0.02;
+    assert!(close(sizes[0].1, line), "{sizes:?}");
+    assert_eq!(sizes[0], sizes[1]);
+    // A width of 0 is an error at the hint (D-640-1), which is left out: the
+    // image keeps its natural size rather than vanishing.
+    assert!(close(sizes[2].1, 180.0), "{sizes:?}");
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.iter().any(|d| d
+            .message
+            .contains("a `width` given as a number of line widths must be above 0, not 0")),
+        "{:?}",
+        compiled.diagnostics
+    );
 }
 
 fn world_with_wide_image() -> World {
@@ -337,15 +388,24 @@ fn svg_text_without_a_fallback_is_reported() {
     );
 }
 
-/// A colour font is left out of SVG text, with a warning at each SVG image
-/// whose text names it (#293).
+/// A colour font with bitmap or SVG glyphs is left out of SVG text, with a
+/// warning at each SVG image whose text names it (#293, #531).
 #[test]
-fn colour_fonts_are_left_out_of_svg_text() {
-    // Fira Math with a `COLR` entry in its table directory, in the place
-    // of its `FFTM` table, so that the directory stays in order.
+fn bitmap_colour_fonts_are_left_out_of_svg_text() {
+    // Fira Math with a `CBDT` entry in its table directory in the place of
+    // its `FFTM` table, the records sorted again, as font readers search
+    // them by tag.
     let mut font = include_bytes!("../../folio-math/tests/fonts/FiraMath-Regular.otf").to_vec();
-    let at = font.windows(4).position(|w| w == b"FFTM").unwrap();
-    font[at..at + 4].copy_from_slice(b"COLR");
+    let tables = usize::from(u16::from_be_bytes([font[4], font[5]]));
+    let directory = 12..12 + 16 * tables;
+    let mut records: Vec<[u8; 16]> = font[directory.clone()]
+        .chunks(16)
+        .map(|r| r.try_into().unwrap())
+        .collect();
+    let fftm = records.iter_mut().find(|r| &r[..4] == b"FFTM").unwrap();
+    fftm[..4].copy_from_slice(b"CBDT");
+    records.sort_by_key(|r| [r[0], r[1], r[2], r[3]]);
+    font[directory].copy_from_slice(&records.concat());
     let svg = |family: &str| -> Vec<u8> {
         format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="{family}">Hi</text></svg>"#
@@ -369,9 +429,49 @@ fn colour_fonts_are_left_out_of_svg_text() {
     };
     assert_eq!(
         warnings("Fira Math"),
-        ["the text of this SVG image is not set in `Fira Math`, a colour font"]
+        [
+            "the text of this SVG image is not set in `Fira Math`, a colour font with bitmap or SVG glyphs"
+        ]
+    );
+    // The warning names the family as the drawing writes it (#626).
+    assert_eq!(
+        warnings("fira math, FIRA MATH"),
+        [
+            "the text of this SVG image is not set in `fira math`, a colour font with bitmap or SVG glyphs"
+        ]
     );
     assert!(warnings("Source Sans 3").is_empty());
+}
+
+/// A `COLR` font sets SVG text as other fonts do, without a warning: its
+/// glyphs are drawn in colour, turned by `libm`'s trigonometry (#531).
+#[test]
+fn colr_fonts_set_svg_text() {
+    let colr = include_bytes!("../../../tests/corpus/figures/fonts/FolioColour.ttf").to_vec();
+    // The same font with its `COLR` table renamed, so that only its plain
+    // outlines are drawn; the tag keeps the directory in order.
+    let mut plain = colr.clone();
+    let at = plain.windows(4).position(|w| w == b"COLR").unwrap();
+    plain[at..at + 4].copy_from_slice(b"COLQ");
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"><text x="0" y="20" font-family="Folio Colour">COLR</text></svg>"#;
+    let compiled = |font: &[u8]| {
+        let mut world = world(true, "#image(\"t.svg\", alt: \"t\")\n");
+        world.set_fonts([folio::FontFile::new(
+            folio::FontOrigin::Project("fonts/FolioColour.ttf".into()),
+            font.to_vec(),
+        )]);
+        world.set_file("t.svg", svg.as_bytes().to_vec()).unwrap();
+        let (pdf, diagnostics) = compile(&world);
+        let warnings: Vec<String> = diagnostics
+            .into_iter()
+            .filter(|d| d.message.contains("SVG") || d.message.contains("colour"))
+            .map(|d| d.message.to_string())
+            .collect();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        pdf
+    };
+    // The colour layers are drawn, not the plain outlines.
+    assert_ne!(compiled(&colr), compiled(&plain));
 }
 
 /// Changing an image's bytes at the same size changes its page's hash, so
@@ -595,4 +695,112 @@ fn an_edit_to_the_text_prepares_no_image_again() {
         "the check ran again"
     );
     assert_eq!(prepared(&counts), 0, "{:?}", counts.lock().unwrap());
+}
+
+/// A world whose stylesheet sets only the page and, where given, the
+/// document's `font`, with `t.svg` drawing `text` in `family`, if any.
+fn svg_world(font: Option<&str>, family: Option<&str>, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    let font = font.map_or_else(String::new, |font| format!("doc {{ font: \"{font}\"; }}\n"));
+    world
+        .set_source("styles/main.fsty", &format!("{PAGE}{font}"))
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Images])\n\n#image(\"t.svg\", alt: \"t\")\n",
+        )
+        .unwrap();
+    let family = family.map_or_else(String::new, |family| format!(" font-family=\"{family}\""));
+    let svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="35" font-size="16"{family}>{text}</text></svg>"#
+    );
+    world.set_file("t.svg", svg.into_bytes()).unwrap();
+    world
+}
+
+/// SVG text that names no family, a generic family or one the project
+/// lacks is drawn in the first family of the document's `font`: the
+/// default font, which the base stylesheet sets, and each bundled family,
+/// whatever the family its faces' name tables give (#568).
+#[test]
+fn svg_text_is_drawn_in_the_document_font() {
+    let drawn = |font: Option<&str>, family: Option<&str>| {
+        let world = svg_world(font, family, "Force F");
+        let (pdf, diagnostics) = compile(&world);
+        let svg: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.message.contains("SVG"))
+            .collect();
+        assert!(svg.is_empty(), "{font:?} {family:?}: {svg:#?}");
+        let (empty, _) = compile(&svg_world(font, family, ""));
+        assert!(
+            pdf.len() > empty.len(),
+            "{font:?} {family:?}: the text draws outlines"
+        );
+    };
+    for family in [
+        None,
+        Some("serif"),
+        Some("sans-serif"),
+        Some("monospace"),
+        Some("Arial"),
+    ] {
+        drawn(None, family);
+    }
+    for font in folio::BUNDLED_FAMILIES {
+        drawn(Some(font), None);
+        drawn(Some(font), Some("serif"));
+    }
+}
+
+/// SVG text is set in a family it names by any name the family's faces
+/// answer to, as stylesheets write it or as their name tables give it, and
+/// fallback tries the faces of the document's `font` in its order, by any
+/// of their names (#626).
+#[test]
+fn svg_text_finds_families_by_any_name() {
+    let pdf = |font: &str, family: Option<&str>, text: &str| {
+        let world = svg_world(Some(font), family, text);
+        let (pdf, diagnostics) = compile(&world);
+        let svg: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.message.contains("SVG"))
+            .collect();
+        assert!(svg.is_empty(), "{font:?} {family:?}: {svg:#?}");
+        pdf
+    };
+    // The bundled New Computer Modern is `NewComputerModern10` in its
+    // name table; a drawing naming it either way is set in it, not in the
+    // document's font.
+    let serif = "Source Serif 4";
+    let stylesheet = pdf(serif, Some("New Computer Modern"), "Force F");
+    let table = pdf(serif, Some("NewComputerModern10"), "Force F");
+    let document = pdf(serif, None, "Force F");
+    assert!(stylesheet == table, "the names set it alike");
+    // Whatever the case the drawing writes it in (#682).
+    let lower = pdf(serif, Some("new computer MODERN"), "Force F");
+    assert!(
+        lower == stylesheet,
+        "the name is matched without regard to case"
+    );
+    assert!(stylesheet != document, "not in the document's font");
+    // `ƀ`, which Source Serif 4 lacks, falls back to New Computer Modern
+    // before STIX Two Text when the document's `font` names it first, by
+    // its name table's name too.
+    let by_table = pdf(
+        "Source Serif 4\", \"NewComputerModern10\", \"STIX Two Text",
+        None,
+        "\u{180}",
+    );
+    let by_stylesheet = pdf(
+        "Source Serif 4\", \"New Computer Modern\", \"STIX Two Text",
+        None,
+        "\u{180}",
+    );
+    let stix = pdf("Source Serif 4\", \"STIX Two Text", None, "\u{180}");
+    assert!(by_table == by_stylesheet, "both names rank it");
+    assert!(by_table != stix, "it falls back to New Computer Modern");
 }

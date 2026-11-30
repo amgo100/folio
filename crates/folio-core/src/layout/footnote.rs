@@ -100,13 +100,26 @@ pub(super) struct NoteRun<'a> {
     /// Whether its first leaf is the mark of a continued note, which is
     /// never placed alone.
     marked: bool,
+    /// For a note anchored in a band of a grid, where in the band: the
+    /// band's leaf in the flow, the cells and leaves that lead to the line,
+    /// the line, and the anchor's place in it. The notes of a band are in
+    /// this order, which is the order of their numbers, whichever part of
+    /// the band reads them (SPEC §7.4).
+    key: Option<BandKey>,
 }
+
+/// Where in a band a note is anchored ([`NoteRun::key`]).
+type BandKey = (usize, Vec<(usize, usize)>, usize, usize);
 
 /// How much of each note of a set a page places.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Placement {
     /// How many leaves of each note it places, in the order of the set's
-    /// runs; the runs past the end place none.
+    /// runs when it was made; the runs past the end place none. The notes
+    /// of a band may be put before notes read earlier
+    /// ([`NoteSet::insert`]), so a placement made at an earlier break fits
+    /// the set once the notes anchored after that break are left out
+    /// ([`NoteSet::keep_before`]).
     pub leaves: Vec<usize>,
     /// How tall the notes are with the separator: zero when none is placed.
     pub height: Abs,
@@ -161,29 +174,45 @@ impl<'a> NoteSet<'a> {
                         super::flow::Leaf::Band(inner) if n + 1 < cell_line.path.len() => {
                             band = inner;
                         }
-                        super::flow::Leaf::Paragraph(info) if n + 1 == cell_line.path.len() => {
-                            found = Some(info);
-                        }
+                        leaf if n + 1 == cell_line.path.len() => found = Some(leaf),
                         _ => break,
                     }
                 }
-                let Some(info) = found else {
-                    continue;
+                let info = match (found, cell_line.line) {
+                    (Some(super::flow::Leaf::Paragraph(info)), Some(_)) => info,
+                    // A blank leaf of hidden content in the cell (SPEC §6.3).
+                    (Some(super::flow::Leaf::Box(object)), None) => {
+                        for note in &object.notes {
+                            let key = (leaf.item, cell_line.path.to_vec(), 0, 0);
+                            self.insert(note, k, key);
+                        }
+                        continue;
+                    }
+                    _ => continue,
                 };
-                let Some(range) = info
-                    .layout
-                    .lines
-                    .get(cell_line.line)
+                let Some(range) = cell_line
+                    .line
+                    .and_then(|line| info.layout.lines.get(line))
                     .map(|l| l.range.clone())
                 else {
                     continue;
                 };
+                let line = cell_line.line.unwrap_or(0);
                 for anchor in &info.notes {
                     let at = anchor.range.start;
                     if range.start <= at && (at < range.end || at == range.start) {
-                        self.push(&anchor.note, State::START, Some(k));
+                        let key = (leaf.item, cell_line.path.to_vec(), line, at);
+                        self.insert(&anchor.note, k, key);
                     }
                 }
+            }
+            return;
+        }
+        // A blank leaf of hidden content anchors the blank notes of what it
+        // stands for (SPEC §6.3).
+        if let super::flow::Leaf::Box(object) = &body.flow.items[leaf.item].leaf {
+            for note in &object.notes {
+                self.push(note, State::START, Some(k));
             }
             return;
         }
@@ -205,6 +234,59 @@ impl<'a> NoteSet<'a> {
     }
 
     fn push(&mut self, note: &'a Arc<Note>, from: State, anchor: Option<usize>) {
+        let run = self.run(note, from, anchor);
+        self.runs.push(run);
+        self.link(self.runs.len() - 1);
+    }
+
+    /// Adds a note anchored in leaf `k`, a part of a band, at `key`: after
+    /// the notes of the band anchored on the page before it, and before
+    /// those after it, whichever part read them.
+    fn insert(&mut self, note: &'a Arc<Note>, k: usize, key: BandKey) {
+        let mut run = self.run(note, State::START, Some(k));
+        let at = (self.carried..self.runs.len())
+            .find(|&i| {
+                self.runs[i]
+                    .key
+                    .as_ref()
+                    .is_some_and(|other| other.0 == key.0 && *other > key)
+            })
+            .unwrap_or(self.runs.len());
+        run.key = Some(key);
+        self.runs.insert(at, run);
+        self.link(at);
+        if at + 1 < self.runs.len() {
+            self.link(at + 1);
+        }
+    }
+
+    /// Leaves out the notes anchored in leaf `end` of the body's run or
+    /// after it, which belong to the next page, and spaces the rest again.
+    pub(super) fn keep_before(&mut self, end: usize) {
+        let before = self.runs.len();
+        self.runs.retain(|run| run.anchor.is_none_or(|k| k < end));
+        if self.runs.len() != before {
+            for i in 0..self.runs.len() {
+                self.link(i);
+            }
+        }
+    }
+
+    /// Computes the space between note `i` and the note before it.
+    fn link(&mut self, i: usize) {
+        let gap = match (
+            i.checked_sub(1).map(|p| &self.runs[p]),
+            self.runs[i].run.leaves.first(),
+        ) {
+            (Some(prev), Some(first)) => between(&prev.note.flow.end, &first.before),
+            _ => Abs::zero(),
+        };
+        self.runs[i].gap = gap;
+    }
+
+    /// A note of the page from `from`, anchored in leaf `anchor` of the
+    /// body's run, with its leaves read and their heights.
+    fn run(&self, note: &'a Arc<Note>, from: State, anchor: Option<usize>) -> NoteRun<'a> {
         let mut run = Run::new(self.page, &note.flow, from.clone(), false);
         let mut n = 0;
         while run.get(n).is_some() {
@@ -228,19 +310,16 @@ impl<'a> NoteSet<'a> {
                 y += run.boundary(j + 1).gap();
             }
         }
-        let gap = match (self.runs.last(), run.leaves.first()) {
-            (Some(prev), Some(first)) => between(&prev.note.flow.end, &first.before),
-            _ => Abs::zero(),
-        };
-        self.runs.push(NoteRun {
+        NoteRun {
             note,
             anchor,
             from,
             run,
             heights,
-            gap,
+            gap: Abs::zero(),
             marked,
-        });
+            key: None,
+        }
     }
 
     /// Places the notes in `space`, the height the body leaves below its
@@ -415,15 +494,21 @@ fn between(end: &Boundary, start: &Boundary) -> Abs {
 }
 
 /// The separator rule above the notes whose top is at `top`, for a body
-/// `width` wide: a third of it, from its start.
-pub(super) fn separator(top: Abs, width: Abs) -> (Point, FragmentItem) {
+/// `width` wide: a third of it, from its start, which is its right edge
+/// when the notes' language runs right to left (`rtl`).
+pub(super) fn separator(top: Abs, width: Abs, rtl: bool) -> (Point, FragmentItem) {
     let y = top + SKIP - RULE_ABOVE;
     let mut path = Path::new();
     path.move_to(Point::new(Abs::zero(), Abs::zero()));
     path.line_to(Point::new(width / 3.0, Abs::zero()));
     let stroke = Stroke::solid(Paint::Solid(Color::BLACK), RULE);
+    let x = if rtl {
+        width - width / 3.0
+    } else {
+        Abs::zero()
+    };
     (
-        Point::new(Abs::zero(), y),
+        Point::new(x, y),
         FragmentItem::Shape {
             shape: Shape::stroked(path, stroke),
             source: SourceRef::DETACHED,

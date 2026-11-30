@@ -5,9 +5,10 @@
 //! project pins (bundled, in its font directory, or locked in `folio.lock`),
 //! never the machine's other fonts, so that output does not depend on the
 //! machine (SPEC §2.4). A drawing's text is set in the families it names
-//! where the project has them, else in the document's font: every generic
-//! family (`serif`, `sans-serif`, …) and a drawing that names no family
-//! resolve to the first family of the document's `font`. A character no
+//! where the project has them, by any name Folio knows their faces by,
+//! else in the document's font: every generic family (`serif`,
+//! `sans-serif`, …) and a drawing that names no family resolve to the
+//! first family of the document's `font`. A character no
 //! such face has falls back to the first face, in the order given, that
 //! has it. The text is drawn as outlines, as the figure's alt text carries
 //! its meaning.
@@ -37,10 +38,13 @@ pub struct SvgFonts {
     db: Arc<OnceLock<Built>>,
 }
 
-/// The font database of a set of faces, and the faces it could read.
+/// The font database of a set of faces, the faces it could read, and the
+/// family that generic families and unnamed text resolve to, as the
+/// database names it.
 struct Built {
     db: Arc<fontdb::Database>,
     loaded: Vec<Font>,
+    family: Option<String>,
 }
 
 impl SvgFonts {
@@ -52,12 +56,13 @@ impl SvgFonts {
     /// The fonts of a project: `faces` are the faces it pins, each with a
     /// name that identifies it (such as its PostScript name and where its
     /// file is), in the order fallback tries them, and `family` is the first
-    /// family of the document's `font`. Colour fonts are left out (see
-    /// [`is_colour`]).
+    /// family of the document's `font`. Faces with bitmap or SVG colour
+    /// glyphs are left out (see [`is_bitmap_or_svg_colour`]); `COLR` faces
+    /// set text as the others do, their glyphs drawn in colour.
     pub fn new(faces: impl IntoIterator<Item = (EcoString, Font)>, family: Option<&str>) -> Self {
         let (names, faces) = faces
             .into_iter()
-            .filter(|(_, font)| !is_colour(font))
+            .filter(|(_, font)| !is_bitmap_or_svg_colour(font))
             .unzip();
         Self {
             faces,
@@ -89,26 +94,32 @@ impl SvgFonts {
     fn built(&self) -> &Built {
         self.db.get_or_init(|| {
             let mut db = fontdb::Database::new();
-            let mut others = Vec::new();
             let mut loaded = Vec::new();
             for font in &self.faces {
+                // Each file is read in a database of its own, as a
+                // collection loads every face and only the one given is
+                // kept, in the order of the faces.
+                let mut scratch = fontdb::Database::new();
                 let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
-                let ids = db.load_font_source(fontdb::Source::Binary(data));
-                // A collection loads every face; only the one given is kept.
-                let (kept, rest): (Vec<_>, Vec<_>) = ids
-                    .into_iter()
-                    .partition(|&id| db.face(id).is_some_and(|face| face.index == font.index()));
+                scratch.load_font_source(fontdb::Source::Binary(data));
+                let kept: Vec<fontdb::FaceInfo> = scratch
+                    .faces()
+                    .filter(|face| face.index == font.index())
+                    .cloned()
+                    .collect();
                 if !kept.is_empty() {
                     loaded.push(font.clone());
                 }
-                others.extend(rest);
+                for mut face in kept {
+                    add_names(&mut face, font);
+                    db.push_face_info(face);
+                }
             }
-            // Removed only once every face is in, so that no face takes the
-            // place of a removed one and the faces keep their order.
-            for id in others {
-                db.remove_face(id);
-            }
-            if let Some(family) = &self.family {
+            let family = self
+                .family
+                .as_ref()
+                .map(|family| database_family(&db, family));
+            if let Some(family) = &family {
                 db.set_serif_family(family.as_str());
                 db.set_sans_serif_family(family.as_str());
                 db.set_cursive_family(family.as_str());
@@ -118,6 +129,7 @@ impl SvgFonts {
             Built {
                 db: Arc::new(db),
                 loaded,
+                family,
             }
         })
     }
@@ -141,7 +153,7 @@ impl SvgFonts {
         let mut options = self.options();
         let flag = unset.clone();
         options.font_resolver.select_font = Box::new(move |font, db| {
-            let found = usvg::FontResolver::default_font_selector()(font, db);
+            let found = select_font(font, db);
             if found.is_none() {
                 flag.store(true, Ordering::Relaxed);
             }
@@ -154,9 +166,8 @@ impl SvgFonts {
         shown.read(drawn.root());
         let laid = if unset.load(Ordering::Relaxed) {
             let mut options = self.options();
-            options.font_resolver.select_font = Box::new(move |font, db| {
-                usvg::FontResolver::default_font_selector()(font, db).or(Some(first))
-            });
+            options.font_resolver.select_font =
+                Box::new(move |font, db| select_font(font, db).or(Some(first)));
             let Ok(tree) = usvg::Tree::from_data(svg, &options) else {
                 return Vec::new();
             };
@@ -188,13 +199,124 @@ impl SvgFonts {
                 resolve_string: Box::new(|_, _| None),
             },
             font_family: self
+                .built()
                 .family
-                .as_deref()
-                .map_or_else(|| usvg::Options::default().font_family, str::to_owned),
+                .clone()
+                .unwrap_or_else(|| usvg::Options::default().font_family),
             fontdb: self.db().clone(),
+            font_resolver: usvg::FontResolver {
+                select_font: Box::new(|font, db| select_font(font, db)),
+                ..usvg::FontResolver::default()
+            },
             ..usvg::Options::default()
         }
     }
+}
+
+/// A family name folded as font lookup folds it: trimmed and in lower
+/// case.
+fn fold(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+/// The face `usvg` sets a span of text in, as its default selector
+/// chooses it, but with the families a drawing names compared with the
+/// faces' names as font lookup compares them, without regard to case or
+/// the spaces around them (#682): each family folded, which every face
+/// answers to as well ([`add_names`]), so that the closest weight, style
+/// and stretch is chosen among all the faces of the family however their
+/// names are spelt, then as the drawing writes it (which matters only to
+/// a database whose faces lack their folded names, as `folio-render` may
+/// be given); the document's font follows them all. `folio-render` sets SVG text with the same selector
+/// (`image::select_font`), so that the preview shows what the PDF shows.
+fn select_font(font: &usvg::Font, db: &Arc<fontdb::Database>) -> Option<fontdb::ID> {
+    // The folded names of the drawing's families, in order.
+    let folded: Vec<String> = font
+        .families()
+        .iter()
+        .map(|family| match family {
+            usvg::FontFamily::Named(name) => fold(name),
+            _ => String::new(),
+        })
+        .collect();
+    let mut families: Vec<fontdb::Family<'_>> = Vec::new();
+    for (family, folded) in font.families().iter().zip(&folded) {
+        match family {
+            usvg::FontFamily::Serif => families.push(fontdb::Family::Serif),
+            usvg::FontFamily::SansSerif => families.push(fontdb::Family::SansSerif),
+            usvg::FontFamily::Cursive => families.push(fontdb::Family::Cursive),
+            usvg::FontFamily::Fantasy => families.push(fontdb::Family::Fantasy),
+            usvg::FontFamily::Monospace => families.push(fontdb::Family::Monospace),
+            usvg::FontFamily::Named(name) => {
+                families.push(fontdb::Family::Name(folded));
+                if name != folded {
+                    families.push(fontdb::Family::Name(name));
+                }
+            }
+        }
+    }
+    families.push(fontdb::Family::Serif);
+    let stretch = match font.stretch() {
+        usvg::FontStretch::UltraCondensed => fontdb::Stretch::UltraCondensed,
+        usvg::FontStretch::ExtraCondensed => fontdb::Stretch::ExtraCondensed,
+        usvg::FontStretch::Condensed => fontdb::Stretch::Condensed,
+        usvg::FontStretch::SemiCondensed => fontdb::Stretch::SemiCondensed,
+        usvg::FontStretch::Normal => fontdb::Stretch::Normal,
+        usvg::FontStretch::SemiExpanded => fontdb::Stretch::SemiExpanded,
+        usvg::FontStretch::Expanded => fontdb::Stretch::Expanded,
+        usvg::FontStretch::ExtraExpanded => fontdb::Stretch::ExtraExpanded,
+        usvg::FontStretch::UltraExpanded => fontdb::Stretch::UltraExpanded,
+    };
+    let style = match font.style() {
+        usvg::FontStyle::Normal => fontdb::Style::Normal,
+        usvg::FontStyle::Italic => fontdb::Style::Italic,
+        usvg::FontStyle::Oblique => fontdb::Style::Oblique,
+    };
+    db.query(&fontdb::Query {
+        families: &families,
+        weight: fontdb::Weight(font.weight()),
+        stretch,
+        style,
+    })
+}
+
+/// Adds to the names a face of the font database answers to every family
+/// name Folio knows its font by ([`folio_fonts::FontInfo::families`]),
+/// after the database's own, so that a drawing that names a family as
+/// stylesheets write it (`New Computer Modern`), or by its legacy name
+/// (`Foo Light`), finds the face its name table calls otherwise
+/// (`NewComputerModern10`, `Foo`). Then every name folded
+/// ([`fold`]): fontdb compares names exactly, and [`select_font`] asks
+/// for a drawing's names folded, so that all the faces of a family are
+/// one family however their names are spelt, as in font lookup.
+fn add_names(face: &mut fontdb::FaceInfo, font: &Font) {
+    let push = |face: &mut fontdb::FaceInfo, name: String| {
+        if !face.families.iter().any(|(known, _)| *known == name) {
+            face.families
+                .push((name, fontdb::Language::English_UnitedStates));
+        }
+    };
+    for name in &font.info().families {
+        push(face, name.to_string());
+    }
+    let folded: Vec<String> = face.families.iter().map(|(name, _)| fold(name)).collect();
+    for name in folded {
+        push(face, name);
+    }
+}
+
+/// The name the font database knows `family`, a family of the document's
+/// `font`, by: the family folded ([`fold`]), which every face that
+/// answers to the family answers to too ([`add_names`]), so that the
+/// closest face is chosen among all of them, as in font lookup. Else the
+/// family as written, which no face has: text set in it is not drawn,
+/// with a warning.
+fn database_family(db: &fontdb::Database, family: &str) -> String {
+    let folded = fold(family);
+    let known = db
+        .faces()
+        .any(|face| face.families.iter().any(|(name, _)| *name == folded));
+    if known { folded } else { family.to_owned() }
 }
 
 /// The font families an SVG drawing names, in the order they appear:
@@ -430,17 +552,21 @@ fn ignorable(c: char) -> bool {
     )
 }
 
-/// Whether a face can draw glyphs in colour: it has a `COLR`, `CBDT`,
-/// `sbix` or `SVG ` table. Such faces are left out of SVG text: drawing a COLR v1 glyph
-/// turns it with the platform's trigonometry (`ttf-parser`), so its
-/// outlines could differ between platforms (SPEC §2.4).
-pub fn is_colour(font: &Font) -> bool {
+/// Whether a face draws colour glyphs as bitmaps or SVG drawings: it has
+/// a `CBDT`, `sbix` or `SVG ` table, or plain bitmaps (`EBDT`, `bdat`) and
+/// no outlines (`glyf`, `CFF `, `CFF2`). Such faces are left out of SVG text:
+/// Folio's copy of `usvg` draws no bitmap or SVG glyphs, whose bitmaps
+/// would escape the limits that figures' rasters are held to and whose
+/// drawings could name other files (SPEC §14.3), and these faces often
+/// have no outlines to draw instead. `COLR` faces, whose glyphs are
+/// outlines in colour, are kept.
+pub fn is_bitmap_or_svg_colour(font: &Font) -> bool {
     has_colour_table(font.data(), font.index()).unwrap_or(false)
 }
 
-/// Whether the face at `index` of a font file has a colour table, read
-/// from the file's table directory; `None` when the file is not readable
-/// as one.
+/// Whether the face at `index` of a font file has a bitmap or SVG colour
+/// table, read from the file's table directory; `None` when the file is
+/// not readable as one.
 fn has_colour_table(data: &[u8], index: u32) -> Option<bool> {
     let u32_at = |at: usize| -> Option<u32> {
         Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
@@ -458,13 +584,16 @@ fn has_colour_table(data: &[u8], index: u32) -> Option<bool> {
         0
     };
     let tables = usize::from(u16_at(start + 4)?);
-    Some((0..tables).any(|i| {
-        let at = start + 12 + 16 * i;
-        matches!(
-            data.get(at..at + 4),
-            Some(b"COLR" | b"CBDT" | b"sbix" | b"SVG ")
-        )
-    }))
+    let tags: Vec<&[u8]> = (0..tables)
+        .filter_map(|i| data.get(start + 12 + 16 * i..start + 16 + 16 * i))
+        .collect();
+    let has = |names: &[&[u8; 4]]| tags.iter().any(|tag| names.iter().any(|n| *tag == &n[..]));
+    // Colour bitmaps or drawings, or bitmaps (`EBDT`, `bdat`) with no
+    // outlines to draw instead.
+    Some(
+        has(&[b"CBDT", b"sbix", b"SVG "])
+            || (has(&[b"EBDT", b"bdat"]) && !has(&[b"glyf", b"CFF ", b"CFF2"])),
+    )
 }
 
 impl Debug for SvgFonts {
@@ -513,6 +642,22 @@ mod tests {
         out
     }
 
+    /// The faces of the glyphs of a group's text, nested drawings included.
+    fn collect_fonts(group: &usvg::Group, out: &mut Vec<fontdb::ID>) {
+        for node in group.children() {
+            match node {
+                usvg::Node::Group(inner) => collect_fonts(inner, out),
+                usvg::Node::Text(text) => out.extend(
+                    text.layouted()
+                        .iter()
+                        .flat_map(|span| &span.positioned_glyphs)
+                        .map(|glyph| glyph.font),
+                ),
+                _ => {}
+            }
+        }
+    }
+
     #[test]
     fn colour_tables_are_found() {
         assert_eq!(
@@ -521,9 +666,26 @@ mod tests {
         );
         assert_eq!(
             has_colour_table(&directory(&[b"cmap", b"COLR"]), 0),
+            Some(false)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"cmap", b"CBDT"]), 0),
             Some(true)
         );
         assert_eq!(has_colour_table(&directory(&[b"SVG "]), 0), Some(true));
+        // Plain bitmaps are left out only without outlines to draw instead.
+        assert_eq!(
+            has_colour_table(&directory(&[b"EBDT", b"EBLC", b"cmap"]), 0),
+            Some(true)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"EBDT", b"EBLC", b"cmap", b"glyf"]), 0),
+            Some(false)
+        );
+        assert_eq!(
+            has_colour_table(&directory(&[b"bdat", b"cmap"]), 0),
+            Some(true)
+        );
         assert_eq!(has_colour_table(b"no", 0), None);
         // A collection names each face's directory.
         let face = directory(&[b"sbix"]);
@@ -540,20 +702,66 @@ mod tests {
             .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
             .map(|font| (font.info().postscript_name.clone(), font))
             .collect();
-        assert!(faces.iter().all(|(_, font)| !is_colour(font)));
+        assert!(faces.iter().all(|(_, font)| !is_bitmap_or_svg_colour(font)));
         let fonts = SvgFonts::new(faces.clone(), Some("Source Serif 4"));
         assert!(!fonts.is_empty());
         assert_eq!(fonts.db().len(), faces.len());
         let options = fonts.options();
-        assert_eq!(options.font_family, "Source Serif 4");
+        assert_eq!(options.font_family, "source serif 4");
         assert_eq!(
             fonts.db().family_name(&fontdb::Family::SansSerif),
-            "Source Serif 4"
+            "source serif 4"
         );
         // Equal sets of faces are equal; another family is not.
         assert_eq!(fonts, SvgFonts::new(faces.clone(), Some("Source Serif 4")));
-        assert_ne!(fonts, SvgFonts::new(faces, Some("Source Sans 3")));
+        assert_ne!(fonts, SvgFonts::new(faces.clone(), Some("Source Sans 3")));
         assert!(SvgFonts::none().is_empty());
+        // A family that the faces' name tables call otherwise is one of
+        // the names the faces answer to (#568, #626).
+        let modern = SvgFonts::new(faces.clone(), Some("new computer modern"));
+        let named = modern.options().font_family;
+        assert_eq!(named, "new computer modern");
+        assert_eq!(modern.db().family_name(&fontdb::Family::Serif), named);
+        // A drawing that names a family as stylesheets write it is set in
+        // its faces, not in the document's font (#626).
+        let serif = SvgFonts::new(faces, Some("Source Serif 4"));
+        let face_of = |fonts: &SvgFonts, svg: &str| {
+            let tree = usvg::Tree::from_data(svg.as_bytes(), &fonts.options()).unwrap();
+            let mut ids = Vec::new();
+            collect_fonts(tree.root(), &mut ids);
+            ids.iter()
+                .map(|&id| fonts.db().face(id).unwrap().post_script_name.clone())
+                .collect::<Vec<_>>()
+        };
+        let drawn = face_of(
+            &serif,
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+             <text y='8' font-family='New Computer Modern'>F</text></svg>",
+        );
+        assert_eq!(drawn.len(), 1);
+        assert!(drawn[0].starts_with("NewCM10-"), "{drawn:?}");
+        // Whatever its case, and with spaces around it (#682).
+        let drawn = face_of(
+            &serif,
+            "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+             <text y='8' font-family=' new computer MODERN , serif'>F</text></svg>",
+        );
+        assert!(drawn[0].starts_with("NewCM10-"), "{drawn:?}");
+        // Text in a family that the faces name in another case is not
+        // missing.
+        let lower = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                     <text y='8' font-family=\"'source sans 3'\">Fx</text></svg>";
+        let elsewhere_lower = SvgFonts::new(
+            bundled()
+                .iter()
+                .flat_map(|family| family.faces().map(<[Font]>::to_vec).unwrap_or_default())
+                .map(|font| (font.info().postscript_name.clone(), font)),
+            Some("Nope"),
+        );
+        assert!(elsewhere_lower.missing(lower.as_bytes()).is_empty());
+        let unnamed = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                       <text y='8'>Fx</text><text font-family='serif'>Fx</text></svg>";
+        assert!(modern.missing(unnamed.as_bytes()).is_empty());
         // Text no face has is found; text a face has is not.
         let svg = "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
                    <text y='8'>F \u{529b}</text></svg>";

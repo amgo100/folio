@@ -21,7 +21,7 @@
 //! | `wire` | a display list message | decoding finishes without a panic; what decodes encodes and decodes to the same |
 //! | `tex` | the body of a LaTeX equation | reading it into the math tree finishes without a panic, and its errors point into the equation |
 //! | `image` | a byte saying how the figure is placed, then an image file | reading it, writing it to PDF and rendering its page finish without a panic, within libFuzzer's time and memory limits (`crate::fuzz_image`) |
-//! | `differential` | a corpus project and a sequence of edits to its content and stylesheets | after each edit, every build of a world edited in place has the outputs, diagnostics and span maps of a world built afresh from the same texts |
+//! | `differential` | a corpus project and a sequence of edits to its content, stylesheets, manifest, data files and images | after each edit, every build of a world edited in place has the outputs, diagnostics and span maps of a world built afresh from the same files |
 //!
 //! A target panics when a check fails; libFuzzer records the input.
 
@@ -624,10 +624,19 @@ fn with_snippet_images() -> Vec<corpus::Project> {
 /// within a few seconds.
 pub const MAX_EDITS: usize = 6;
 
-/// An edit of [`differential`], as [`Edits::decode`] reads it.
+/// The value of an op's fourth byte, shifted right by four, from which on
+/// the op edits the manifest, a data file or an image rather than a source
+/// ([`Edits::decode`]). Below it the byte's low four bits are how many
+/// characters a source edit removes, and its high bits were ignored before
+/// the other kinds were added, so inputs whose fourth bytes stay below 192
+/// (12 shifted left by four) keep their meaning; those from 192 up now
+/// make the other kinds of edit.
+const OTHER_KINDS: u8 = 12;
+
+/// An edit of [`differential`] to the text of a source or of a data file.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct SourceEdit {
-    /// The source edited, by path in the project.
+    /// The file edited, by path in the project.
     pub path: String,
     /// The bytes replaced, on character boundaries.
     pub range: Range<usize>,
@@ -635,8 +644,433 @@ pub struct SourceEdit {
     pub with: String,
 }
 
-/// A corpus project and a sequence of edits to its sources, which
-/// [`differential`] applies one at a time.
+/// What an op of [`differential`] changes in a project ([`Edits::change`]).
+#[derive(Clone, Eq, PartialEq)]
+pub enum Change {
+    /// An edit of a source's text, applied with [`World::edit_source`].
+    Source(SourceEdit),
+    /// The manifest's new text, made by the edit of [`MANIFEST_EDITS`]
+    /// named, and set with [`World::set_manifest`].
+    Manifest {
+        /// The name of the edit.
+        edit: &'static str,
+        /// The new text of `folio.toml`.
+        text: String,
+        /// The lines the edit removes, after `-`, and adds, after `+`.
+        lines: Vec<String>,
+    },
+    /// An edit of a data file's text, set with [`World::set_file`].
+    Data(SourceEdit),
+    /// An image replaced by one of [`IMAGE_EDITS`], set with
+    /// [`World::set_file`].
+    Image {
+        /// The image replaced, by path in the project.
+        path: String,
+        /// What replaces it: an image of [`IMAGE_EDITS`], by its project
+        /// and path, or [`TRUNCATED_IMAGE`].
+        from: String,
+        /// Its bytes.
+        bytes: Vec<u8>,
+    },
+}
+
+impl Change {
+    /// The change in a line, as a failure names it and the test of the
+    /// committed inputs pins it: a source's or data file's path, the bytes
+    /// replaced and what replaces them; the manifest's edit; an image's path
+    /// and what replaces it.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Source(edit) | Self::Data(edit) => {
+                format!("{} {:?} {:?}", edit.path, edit.range, edit.with)
+            }
+            Self::Manifest { edit, lines, .. } => {
+                format!("folio.toml {edit}: {}", lines.join(" "))
+            }
+            Self::Image { path, from, .. } => format!("{path} <- {from}"),
+        }
+    }
+
+    /// Applies the change to a world. False when the world refuses it, as
+    /// it refuses a manifest with errors, keeping the one it has.
+    fn apply_to_world(&self, world: &mut World) -> bool {
+        match self {
+            Self::Source(edit) => {
+                world
+                    .edit_source(&edit.path, edit.range.clone(), &edit.with)
+                    .expect("the edit's range is on character boundaries");
+                true
+            }
+            Self::Manifest { text, .. } => world.set_manifest(text).is_ok(),
+            Self::Data(edit) => {
+                let mut text = world
+                    .file(&edit.path)
+                    .map(|bytes| String::from_utf8(bytes.to_vec()).expect("a data file is text"))
+                    .expect("the data file is in the world");
+                text.replace_range(edit.range.clone(), &edit.with);
+                world
+                    .set_file(&edit.path, text.into_bytes())
+                    .expect("a data file's path");
+                true
+            }
+            Self::Image { path, bytes, .. } => {
+                world
+                    .set_file(path, bytes.clone())
+                    .expect("an image's path");
+                true
+            }
+        }
+    }
+
+    /// Applies the change to a project's texts and files.
+    fn apply_to_project(&self, project: &mut corpus::Project) {
+        match self {
+            Self::Source(edit) => project
+                .sources
+                .get_mut(&edit.path)
+                .expect("the edit's source")
+                .replace_range(edit.range.clone(), &edit.with),
+            Self::Manifest { text, .. } => project.manifest.clone_from(text),
+            Self::Data(edit) => {
+                let bytes = project.files.get_mut(&edit.path).expect("the data file");
+                let mut text =
+                    String::from_utf8(std::mem::take(bytes)).expect("a data file is text");
+                text.replace_range(edit.range.clone(), &edit.with);
+                *bytes = text.into_bytes();
+            }
+            Self::Image { path, bytes, .. } => {
+                project.files.insert(path.clone(), bytes.clone());
+            }
+        }
+    }
+}
+
+/// The change, without an image's bytes.
+impl std::fmt::Debug for Change {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.describe())
+    }
+}
+
+/// What [`differential`] inserts into data files (CSV tables, JSON,
+/// bibliographies, SVG drawings): separators, numbers, words, quotes and
+/// markup, and a whole row.
+pub const DATA_SNIPPETS: &[&str] = &[
+    ",",
+    "\n",
+    "0",
+    "1.5",
+    "-2",
+    "x",
+    "\"",
+    "<",
+    ">",
+    "}",
+    "@",
+    "Ω",
+    "word ",
+    "0.50,2.10\n",
+];
+
+/// The extensions of the data files that [`differential`] edits as text.
+const DATA_EXTENSIONS: &[&str] = &["csv", "json", "toml", "yaml", "yml", "bib", "svg"];
+
+/// The extensions of the images that [`differential`] replaces.
+const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "svg", "pdf"];
+
+/// The images that replace an image of a project in [`differential`], by
+/// the corpus project that holds each and its path there, besides
+/// [`TRUNCATED_IMAGE`]. A list of its own, so that the corpus gaining
+/// images does not change what a committed input does.
+pub const IMAGE_EDITS: &[(&str, &str)] = &[
+    ("figures", "assets/wave.png"),
+    ("acceptance", "assets/sledge.svg"),
+    ("figures", "assets/photo.jpg"),
+    ("figures", "assets/spring.gif"),
+    ("figures", "assets/marker.webp"),
+    ("figures", "assets/field.pdf"),
+    ("strict", "assets/circuit.svg"),
+];
+
+/// The name of the image that is the first 64 bytes of the PNG of
+/// [`IMAGE_EDITS`]: a file read as PNG by its first bytes that does not
+/// decode.
+pub const TRUNCATED_IMAGE: &str = "truncated assets/wave.png";
+
+/// The images of [`IMAGE_EDITS`] and [`TRUNCATED_IMAGE`], by name.
+fn edit_images() -> &'static [(String, Vec<u8>)] {
+    static IMAGES: OnceLock<Vec<(String, Vec<u8>)>> = OnceLock::new();
+    IMAGES.get_or_init(|| {
+        let projects = corpus::projects();
+        let mut images: Vec<(String, Vec<u8>)> = IMAGE_EDITS
+            .iter()
+            .map(|&(name, path)| {
+                let bytes = projects
+                    .iter()
+                    .find(|p| p.name == name)
+                    .and_then(|p| p.files.get(path))
+                    .unwrap_or_else(|| panic!("the corpus project {name} has {path}"))
+                    .clone();
+                (format!("{name}/{path}"), bytes)
+            })
+            .collect();
+        let truncated = images[0].1[..64].to_vec();
+        images.push((TRUNCATED_IMAGE.to_string(), truncated));
+        images
+    })
+}
+
+/// An edit of [`differential`] to the manifest: its name, and what it makes
+/// of the manifest's text, given a byte that chooses among its forms. `None`
+/// when it does not apply to the text; a text with errors is refused by
+/// the world, and the edit is skipped.
+pub type ManifestEdit = (&'static str, fn(&str, u8) -> Option<String>);
+
+/// The edits of [`differential`] to the manifest (SPEC §4.1, §6.1): the
+/// document's language, the versions of a shuffled paper, variants, their
+/// targets and numbering groups.
+pub const MANIFEST_EDITS: &[ManifestEdit] = &[
+    ("lang", |text, choice| {
+        let lang = LANGS[usize::from(choice) % LANGS.len()];
+        Some(set_project_key(text, "lang", Some(&format!("\"{lang}\""))))
+    }),
+    ("no-lang", |text, _| {
+        project_key(text, "lang")?;
+        Some(set_project_key(text, "lang", None))
+    }),
+    ("versions", |text, choice| {
+        if project_key(text, "versions").is_some() {
+            return Some(set_project_key(text, "versions", None));
+        }
+        let versions = if choice % 2 == 0 {
+            "[\"A\", \"B\"]"
+        } else {
+            "[\"A\", \"B\", \"C\"]"
+        };
+        Some(set_project_key(text, "versions", Some(versions)))
+    }),
+    ("add-variant", |text, choice| {
+        let name = format!("extra{}", choice % 2);
+        let header = format!("[variants.{name}]");
+        if text.lines().any(|line| line.trim() == header) {
+            return None;
+        }
+        Some(format!(
+            "{}\n{header}\ntargets = [\"pdf\"]\n",
+            text.trim_end()
+        ))
+    }),
+    ("remove-variant", |text, choice| {
+        let sections = sections(text, "[variants.");
+        let &(start, end) = sections.get(usize::from(choice) % sections.len().max(1))?;
+        Some(remove_lines(text, start..end))
+    }),
+    ("group", |text, choice| {
+        let groups = sections(text, "[numbering-groups.");
+        if let Some(&(start, end)) = groups.get(usize::from(choice) % groups.len().max(1)) {
+            return Some(remove_lines(text, start..end));
+        }
+        let variants: Vec<String> = sections(text, "[variants.")
+            .iter()
+            .filter_map(|&(start, _)| {
+                let header = text.lines().nth(start)?.trim();
+                Some(format!(
+                    "\"{}\"",
+                    header.strip_prefix("[variants.")?.strip_suffix(']')?
+                ))
+            })
+            .collect();
+        if variants.len() < 2 {
+            return None;
+        }
+        Some(format!(
+            "{}\n[numbering-groups.extra]\nvariants = [{}]\n",
+            text.trim_end(),
+            variants.join(", ")
+        ))
+    }),
+    ("targets", |text, choice| {
+        let sections = sections(text, "[variants.");
+        let &(start, end) = sections.get(usize::from(choice) % sections.len().max(1))?;
+        let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+        let line = lines[start..end]
+            .iter_mut()
+            .find(|line| line.trim_start().starts_with("targets"))?;
+        let (key, value) = line.split_once('=')?;
+        let items = value.trim().strip_prefix('[')?.strip_suffix(']')?;
+        let mut targets: Vec<&str> = items
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+            .collect();
+        if targets.contains(&"\"live\"") {
+            targets.retain(|item| *item != "\"live\"");
+        } else {
+            targets.push("\"live\"");
+        }
+        *line = format!("{}= [{}]", key, targets.join(", "));
+        Some(lines.join("\n") + "\n")
+    }),
+];
+
+/// The languages the manifest edit `lang` sets: English, British English
+/// and Polish, which have locale strings (SPEC §4.5), and German, which has
+/// hyphenation patterns but no locale strings.
+const LANGS: &[&str] = &["en", "en-GB", "pl", "de"];
+
+/// The index of the line of the `[project]` table that sets `key`.
+fn project_key(text: &str, key: &str) -> Option<usize> {
+    let &(start, end) = sections(text, "[project]").first()?;
+    (start + 1..end).find(|&i| {
+        let line = text.lines().nth(i).unwrap_or("").trim_start();
+        line.strip_prefix(key)
+            .is_some_and(|rest| rest.trim_start().starts_with('='))
+    })
+}
+
+/// The manifest with `key` of the `[project]` table set to `value`, written
+/// as TOML, or removed: its line replaced, or added after the table's
+/// header.
+fn set_project_key(text: &str, key: &str, value: Option<&str>) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let line = value.map(|value| format!("{key} = {value}"));
+    match (project_key(text, key), line) {
+        (Some(i), Some(line)) => lines[i] = line,
+        (Some(i), None) => {
+            lines.remove(i);
+        }
+        (None, Some(line)) => {
+            let header = sections(text, "[project]")
+                .first()
+                .map_or(0, |&(start, _)| start);
+            lines.insert(header + 1, line);
+        }
+        (None, None) => {}
+    }
+    lines.join("\n") + "\n"
+}
+
+/// The tables of a manifest whose header starts with `prefix`, as ranges of
+/// line indices from the header to the next header or the end, without the
+/// comments and blank lines above the next header, which belong to it.
+fn sections(text: &str, prefix: &str) -> Vec<(usize, usize)> {
+    let lines: Vec<&str> = text.lines().collect();
+    let headers: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i].trim_start().starts_with('['))
+        .collect();
+    headers
+        .iter()
+        .enumerate()
+        .filter(|&(_, &i)| lines[i].trim_start().starts_with(prefix))
+        .map(|(n, &i)| {
+            let mut end = headers.get(n + 1).copied().unwrap_or(lines.len());
+            while end > i + 1 && {
+                let line = lines[end - 1].trim_start();
+                line.is_empty() || line.starts_with('#')
+            } {
+                end -= 1;
+            }
+            (i, end)
+        })
+        .collect()
+}
+
+/// The lines of a manifest that are neither blank nor comments, each after
+/// the header of its table (`[variants.exam] targets = ["pdf"]`), so that
+/// the same line in two tables tells them apart, and in order.
+fn table_lines(text: &str) -> Vec<String> {
+    let mut table = "";
+    let mut out = Vec::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if line.starts_with('[') {
+            table = line;
+            out.push(line.to_string());
+        } else {
+            out.push(format!("{table} {line}"));
+        }
+    }
+    out
+}
+
+/// The text without a range of its lines.
+fn remove_lines(text: &str, range: Range<usize>) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .enumerate()
+        .filter(|(i, _)| !range.contains(i))
+        .map(|(_, line)| line)
+        .collect();
+    lines.join("\n") + "\n"
+}
+
+/// The paths of a project's files with one of `extensions`, in order, other
+/// than its lockfile, its fonts and the images of [`SNIPPET_IMAGES`] that
+/// [`with_snippet_images`] gave it, which it does not use until an edit
+/// inserts them.
+fn files_with(project: &corpus::Project, extensions: &[&str]) -> Vec<String> {
+    // The paths of each project's own files, read once.
+    static OWN: OnceLock<BTreeMap<String, Vec<String>>> = OnceLock::new();
+    let own = OWN.get_or_init(|| {
+        corpus::projects()
+            .into_iter()
+            .map(|p| (p.name, p.files.into_keys().collect()))
+            .collect()
+    });
+    let given = |path: &str| {
+        SNIPPET_IMAGES.iter().any(|&(_, image)| image == path)
+            && !own
+                .get(&project.name)
+                .is_some_and(|files| files.iter().any(|own| own == path))
+    };
+    project
+        .files
+        .keys()
+        .filter(|path| !path.starts_with(corpus::FONT_DIR) && path.as_str() != corpus::LOCKFILE)
+        .filter(|path| !given(path))
+        .filter(|path| {
+            std::path::Path::new(path)
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| extensions.contains(&e.to_ascii_lowercase().as_str()))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The edit of a text an op makes: where it starts (two bytes,
+/// little-endian, wrapped to the text's length in characters), how many
+/// characters it removes (the low four bits of `len`) and what it inserts
+/// (an index into `snippets`, wrapped to one more than its length, which
+/// inserts nothing).
+fn text_edit(
+    path: &str,
+    text: &str,
+    [lo, hi, len, snippet]: [u8; 4],
+    snippets: &[&str],
+) -> SourceEdit {
+    let boundaries: Vec<usize> = text
+        .char_indices()
+        .map(|(i, _)| i)
+        .chain([text.len()])
+        .collect();
+    let start = usize::from(u16::from_le_bytes([lo, hi])) % boundaries.len();
+    let end = (start + usize::from(len % 16)).min(boundaries.len() - 1);
+    SourceEdit {
+        path: path.to_string(),
+        range: boundaries[start]..boundaries[end],
+        with: snippets
+            .get(usize::from(snippet) % (snippets.len() + 1))
+            .copied()
+            .unwrap_or("")
+            .to_string(),
+    }
+}
+
+/// A corpus project and a sequence of edits to it, which [`differential`]
+/// applies one at a time.
 #[derive(Debug, Clone)]
 pub struct Edits {
     /// The project.
@@ -646,22 +1080,50 @@ pub struct Edits {
 }
 
 impl Edits {
-    /// Reads a project (the first byte picks one of [`corpus::projects`],
-    /// given the images the snippets name)
-    /// and then up to [`MAX_EDITS`] edits of five bytes each: the source
-    /// (an index into the project's sources in order of path), where the
-    /// edit starts (two bytes, little-endian, wrapped to the text's
-    /// length in characters), how many characters it removes (up to 15),
-    /// and what it inserts (an index into [`CONTENT_SNIPPETS`] or
-    /// [`SHEET_SNIPPETS`], wrapped to one more than its length, which
+    /// Reads a project and then up to [`MAX_EDITS`] edits of five bytes
+    /// each. The project is named when the bytes start with `@` and the
+    /// name of a project of [`corpus::projects`], ended by a NUL byte
+    /// (`@maths\0`), so that a committed input keeps its project whatever
+    /// projects the corpus gains (#379). Otherwise, as for most of a
+    /// fuzzer's random bytes, the first byte picks a project by its index,
+    /// which more projects shift. Either way, the project has the images the
+    /// snippets name. The edits keep their meaning only as long as the
+    /// project's texts and files and the snippet and edit lists do: the
+    /// test `differential_regressions_make_their_edits` pins those of the
+    /// committed inputs.
+    ///
+    /// Each edit is five bytes `[file, lo, hi, len, snippet]`, and its kind
+    /// is `len` shifted right by four ([`Edits::change`]): below 12, an
+    /// edit of a source (`file` an index into the project's sources in order
+    /// of path); 12 and 13, an edit of the manifest (`snippet` an index into
+    /// [`MANIFEST_EDITS`], `file` its choice); 14, an edit of a data file's
+    /// text (`file` an index into the project's data files in order of
+    /// path); 15, an image replaced (`file` an index into the project's
+    /// images in order of path, `snippet` into [`IMAGE_EDITS`] and
+    /// [`TRUNCATED_IMAGE`]). A text edit starts at `lo` and `hi` (two
+    /// bytes, little-endian, wrapped to the text's length in characters),
+    /// removes up to 15 characters (`len`'s low four bits) and inserts a
+    /// snippet ([`CONTENT_SNIPPETS`], [`SHEET_SNIPPETS`] or
+    /// [`DATA_SNIPPETS`], wrapped to one more than its length, which
     /// inserts nothing). Bytes left over are ignored. `None` without a
-    /// project byte and at least one edit.
+    /// project and at least one edit.
     pub fn decode(data: &[u8]) -> Option<Self> {
-        let (&first, rest) = data.split_first()?;
         // Read once: the fuzzer runs the target many times a second.
         static PROJECTS: OnceLock<Vec<corpus::Project>> = OnceLock::new();
         let projects = PROJECTS.get_or_init(with_snippet_images);
-        let project = projects[usize::from(first) % projects.len()].clone();
+        let named = data.strip_prefix(b"@").and_then(|named| {
+            let end = named.iter().position(|&b| b == 0)?;
+            let name = std::str::from_utf8(&named[..end]).ok()?;
+            let project = projects.iter().find(|p| p.name == name)?;
+            Some((project.clone(), &named[end + 1..]))
+        });
+        let (project, rest) = match named {
+            Some(named) => named,
+            None => {
+                let (&first, rest) = data.split_first()?;
+                (projects[usize::from(first) % projects.len()].clone(), rest)
+            }
+        };
         let ops = rest
             .chunks_exact(5)
             .take(MAX_EDITS)
@@ -674,41 +1136,82 @@ impl Edits {
         Some(Self { project, ops })
     }
 
-    /// The edit an op makes to the current texts of the project's sources.
+    /// The edit an op makes to the current texts of the project's sources
+    /// when it is an edit of a source, as [`Edits::decode`] describes;
+    /// [`Edits::change`] gives what an op of another kind changes.
     pub fn edit(sources: &BTreeMap<String, String>, op: [u8; 5]) -> SourceEdit {
         let [file, lo, hi, len, snippet] = op;
         let (path, text) = sources
             .iter()
             .nth(usize::from(file) % sources.len())
             .expect("a corpus project has sources");
-        let boundaries: Vec<usize> = text
-            .char_indices()
-            .map(|(i, _)| i)
-            .chain([text.len()])
-            .collect();
-        let start = usize::from(u16::from_le_bytes([lo, hi])) % boundaries.len();
-        let end = (start + usize::from(len % 16)).min(boundaries.len() - 1);
         let snippets = if path.ends_with(".fsty") {
             SHEET_SNIPPETS
         } else {
             CONTENT_SNIPPETS
         };
-        SourceEdit {
-            path: path.clone(),
-            range: boundaries[start]..boundaries[end],
-            with: snippets
-                .get(usize::from(snippet) % (snippets.len() + 1))
-                .copied()
-                .unwrap_or("")
-                .to_string(),
+        text_edit(path, text, [lo, hi, len, snippet], snippets)
+    }
+
+    /// The change an op makes to the project as it now is, as
+    /// [`Edits::decode`] describes. `None` when it has nothing to change:
+    /// a manifest edit that does not apply, or a project without data files.
+    pub fn change(project: &corpus::Project, op: [u8; 5]) -> Option<Change> {
+        let [file, lo, hi, len, snippet] = op;
+        let pick = |paths: Vec<String>| {
+            let n = paths.len();
+            (n > 0).then(|| paths[usize::from(file) % n].clone())
+        };
+        match len >> 4 {
+            kind if kind < OTHER_KINDS => Some(Change::Source(Self::edit(&project.sources, op))),
+            12 | 13 => {
+                let (edit, make) = MANIFEST_EDITS[usize::from(snippet) % MANIFEST_EDITS.len()];
+                let text = make(&project.manifest, file)?;
+                if text == project.manifest {
+                    return None;
+                }
+                let (old, new) = (table_lines(&project.manifest), table_lines(&text));
+                let lines: Vec<String> = old
+                    .iter()
+                    .filter(|line| !new.contains(line))
+                    .map(|line| format!("-{line}"))
+                    .chain(
+                        new.iter()
+                            .filter(|line| !old.contains(line))
+                            .map(|line| format!("+{line}")),
+                    )
+                    .collect();
+                Some(Change::Manifest { edit, text, lines })
+            }
+            14 => {
+                let path = pick(files_with(project, DATA_EXTENSIONS))?;
+                let text = std::str::from_utf8(&project.files[&path]).ok()?;
+                Some(Change::Data(text_edit(
+                    &path,
+                    text,
+                    [lo, hi, len, snippet],
+                    DATA_SNIPPETS,
+                )))
+            }
+            _ => {
+                let path = pick(files_with(project, IMAGE_EXTENSIONS))?;
+                let images = edit_images();
+                let (from, bytes) = &images[usize::from(snippet) % images.len()];
+                Some(Change::Image {
+                    path,
+                    from: from.clone(),
+                    bytes: bytes.clone(),
+                })
+            }
         }
     }
 
-    /// Applies the edits one at a time to a world through
-    /// [`World::edit_source`], compiling every build of the project after
-    /// each, and checks each time that the outputs, the diagnostics and the
-    /// span maps of laid-out pages equal those of a world built afresh
-    /// from the same texts.
+    /// Applies the edits one at a time to a world, compiling every build
+    /// of the project after each, every version included, and checks each
+    /// time that the outputs, the diagnostics and the span maps of laid-out
+    /// pages equal those of a world built afresh from the same project.
+    /// An edit to the manifest that the world refuses, for its errors, is
+    /// skipped, as are ops that change nothing.
     ///
     /// The incremental world is compiled before the first edit too, so
     /// that its queries and its shaping, line-break and page caches hold
@@ -722,36 +1225,32 @@ impl Edits {
     /// When a build differs, naming the project, the build and the edits
     /// applied so far.
     pub fn check(&self) {
-        let mut sources = self.project.sources.clone();
+        let mut project = self.project.clone();
         let mut world = self.project.world(BuildMode::Ci);
-        let builds = world.builds();
-        compile_builds(&world, &builds);
+        compile_builds(&world, &world.versioned_builds());
         let mut applied = Vec::new();
         for &op in &self.ops {
-            let edit = Self::edit(&sources, op);
-            world
-                .edit_source(&edit.path, edit.range.clone(), &edit.with)
-                .expect("the edit's range is on character boundaries");
-            sources
-                .get_mut(&edit.path)
-                .expect("the edit's source")
-                .replace_range(edit.range.clone(), &edit.with);
-            applied.push(edit);
-            let incremental = compile_builds(&world, &builds);
-            let fresh_project = corpus::Project {
-                name: self.project.name.clone(),
-                manifest: self.project.manifest.clone(),
-                sources: sources.clone(),
-                files: self.project.files.clone(),
+            let Some(change) = Self::step(&mut project, &mut world, op) else {
+                continue;
             };
-            let fresh_world = fresh_project.world(BuildMode::Ci);
+            applied.push(change);
+            let builds = world.versioned_builds();
+            let incremental = compile_builds(&world, &builds);
+            let fresh_world = project.world(BuildMode::Ci);
+            assert_eq!(
+                fresh_world.versioned_builds(),
+                builds,
+                "{}: the builds of an incremental world differ from a fresh one's after the edits {applied:#?}",
+                self.project.name
+            );
             let fresh = compile_builds(&fresh_world, &builds);
-            for (((variant, target), a), b) in builds.iter().zip(&incremental).zip(&fresh) {
-                let build = format!(
-                    "{} {} {}",
+            for ((build, a), b) in builds.iter().zip(&incremental).zip(&fresh) {
+                let name = format!(
+                    "{} {} {} {}",
                     self.project.name,
-                    variant.as_ref().map_or("-", |v| v.as_str()),
-                    target.as_str()
+                    build.variant.as_ref().map_or("-", |v| v.as_str()),
+                    build.version.as_ref().map_or("-", |v| v.as_str()),
+                    build.target.as_str()
                 );
                 let diags = |world: &World, (_, diagnostics): &Built| {
                     folio::diag::to_json(world, diagnostics)
@@ -759,21 +1258,33 @@ impl Edits {
                 assert_eq!(
                     diags(&world, a),
                     diags(&fresh_world, b),
-                    "{build}: the diagnostics of an incremental compile differ from a fresh one after the edits {applied:#?}"
+                    "{name}: the diagnostics of an incremental compile differ from a fresh one after the edits {applied:#?}"
                 );
                 assert!(
                     a.0 == b.0,
-                    "{build}: the output of an incremental compile differs from a fresh one after the edits {applied:#?}"
+                    "{name}: the output of an incremental compile differs from a fresh one after the edits {applied:#?}"
                 );
-                if corpus::laid_out(*target) {
+                if corpus::laid_out(build.target) {
                     assert_eq!(
-                        span_map(&world, variant.as_ref(), *target),
-                        span_map(&fresh_world, variant.as_ref(), *target),
-                        "{build}: the span map of an incremental compile differs from a fresh one after the edits {applied:#?}"
+                        span_map(&world, build),
+                        span_map(&fresh_world, build),
+                        "{name}: the span map of an incremental compile differs from a fresh one after the edits {applied:#?}"
                     );
                 }
             }
         }
+    }
+
+    /// Makes the change of an op to a world and to the project it was
+    /// built from, and answers it. `None`, with neither changed, when the
+    /// op changes nothing or the world refuses the change.
+    pub fn step(project: &mut corpus::Project, world: &mut World, op: [u8; 5]) -> Option<Change> {
+        let change = Self::change(project, op)?;
+        if !change.apply_to_world(world) {
+            return None;
+        }
+        change.apply_to_project(project);
+        Some(change)
     }
 }
 
@@ -785,7 +1296,7 @@ type Origin = Option<(String, Range<usize>)>;
 /// painting order: a file and a byte range, or `None` for one that names
 /// no source. Pages and glyph runs reused from a cache must point at the
 /// nodes of the current revision, which the output bytes do not show.
-fn span_map(world: &World, variant: Option<&Name>, target: Target) -> Vec<Vec<Origin>> {
+fn span_map(world: &World, build: &folio::BuildKey) -> Vec<Vec<Origin>> {
     fn walk(world: &World, fragment: &Fragment, out: &mut Vec<Origin>) {
         let located = |l: Option<folio::diag::Location>| l.map(|l| (l.path.to_string(), l.bytes));
         out.push(located(span_map::locate_fragment(world, fragment)));
@@ -801,8 +1312,14 @@ fn span_map(world: &World, variant: Option<&Name>, target: Target) -> Vec<Vec<Or
             }
         }
     }
-    let Some(pages) = folio::pages(world, target, variant).expect("nothing cancels the compile")
-    else {
+    let pages = folio::pages_versioned(
+        world,
+        build.target,
+        build.variant.as_ref(),
+        build.version.as_ref(),
+    )
+    .expect("nothing cancels the compile");
+    let Some(pages) = pages else {
         return Vec::new();
     };
     pages
@@ -819,9 +1336,10 @@ fn span_map(world: &World, variant: Option<&Name>, target: Target) -> Vec<Vec<Or
 /// A build's output and diagnostics.
 type Built = (Option<folio::Bytes>, Vec<folio::Diagnostic>);
 
-/// Compiles builds of a world in parallel, as `folio build` does.
-fn compile_builds(world: &World, builds: &[(Option<Name>, Target)]) -> Vec<Built> {
-    folio::compile_builds(world, builds.iter().cloned())
+/// Compiles builds of a world in parallel, every version of each, as
+/// `folio build` does.
+fn compile_builds(world: &World, builds: &[folio::BuildKey]) -> Vec<Built> {
+    folio::compile_versioned_builds(world, builds.iter().cloned())
         .into_iter()
         .map(|output| {
             let compiled = output.result.expect("nothing cancels the compile");
@@ -1413,6 +1931,15 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
         ));
     }
     out.push(("lockfile", "empty.lock".into(), b"version = 1\n".to_vec()));
+    for project in corpus::projects() {
+        if let Some(lockfile) = project.files.get(corpus::LOCKFILE) {
+            out.push((
+                "lockfile",
+                format!("{}.lock", project.name),
+                lockfile.clone(),
+            ));
+        }
+    }
     out.push((
         "lockfile",
         "font.lock".into(),
@@ -1486,4 +2013,91 @@ pub fn seeds() -> Vec<(&'static str, String, Vec<u8>)> {
             .map(|(name, bytes)| ("image", name, bytes)),
     );
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Edits;
+
+    /// The changes `manifest-data-image-edits-in-strict` makes.
+    const PINNED_STRICT: &[&str] = &[
+        r#"folio.toml lang: -[project] lang = "en-GB" +[project] lang = "pl""#,
+        r#"data/readings.csv 77..77 "0.50,2.10\n""#,
+        r#"assets/circuit.svg 1497..1497 "word ""#,
+        r#"folio.toml versions: +[project] versions = ["A", "B"]"#,
+        concat!(
+            r#"folio.toml group: -[numbering-groups.worksheet] "#,
+            r#"-[numbering-groups.worksheet] variants = ["exam", "markscheme"] "#,
+            r#"-[numbering-groups.worksheet] shared-counters = ["question", "part"]"#,
+        ),
+        "assets/circuit.svg <- acceptance/assets/sledge.svg",
+    ];
+
+    /// A named project keeps an input's meaning whatever projects the
+    /// corpus gains (#379); an unknown name is no input.
+    #[test]
+    fn differential_inputs_name_their_project() {
+        let edits = Edits::decode(b"@maths\0\x01\x03\x00\x0d\x20").unwrap();
+        assert_eq!(edits.project.name, "maths");
+        assert_eq!(edits.ops, [[1, 3, 0, 13, 32]]);
+        assert!(Edits::decode(b"@maths\0").is_none());
+        // Otherwise `@` is the first byte of an input by index, as random
+        // bytes are.
+        let unnamed = Edits::decode(b"@no-such-project\0\x01\x03\x00\x0d\x20").unwrap();
+        let by_index = Edits::decode(b"@nxxxx").unwrap();
+        assert_eq!(unnamed.project.name, by_index.project.name);
+        assert_eq!(by_index.ops, [*b"nxxxx"]);
+    }
+
+    /// The committed inputs of the differential target name their project
+    /// and still make the changes they were committed for, as
+    /// [`super::Change::describe`] writes them, so a change to the corpus
+    /// or the snippet and edit lists cannot quietly turn them into other
+    /// changes, or into none.
+    #[test]
+    fn differential_regressions_make_their_edits() {
+        let expected: &[(&str, &[&str])] = &[
+            (
+                // #379: a reparse of a broken stylesheet.
+                "stylesheet-edits-in-maths",
+                &[
+                    r##"main.fol 1223..1237 "#[""##,
+                    r##"main.fol 415..429 "#""##,
+                    r#"styles/maths.fsty 272..280 """#,
+                    r#"styles/maths.fsty 3..16 """#,
+                    r#"main.fol 61..65 "_""#,
+                    r#"styles/maths.fsty 269..271 ";""#,
+                ],
+            ),
+            (
+                // #605: the strict project's manifest, data file and image.
+                "manifest-data-image-edits-in-strict",
+                PINNED_STRICT,
+            ),
+        ];
+        let dir = super::regressions_dir("differential");
+        let mut files: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != "README.md")
+            .collect();
+        files.sort();
+        let mut names: Vec<&str> = expected.iter().map(|(name, _)| *name).collect();
+        names.sort();
+        assert_eq!(files, names, "every committed input is pinned here");
+        for (file, edits) in expected {
+            let bytes = std::fs::read(dir.join(file)).unwrap();
+            assert!(bytes.starts_with(b"@"), "{file} names its project");
+            let decoded = Edits::decode(&bytes).unwrap_or_else(|| panic!("{file} decodes"));
+            let mut project = decoded.project.clone();
+            let mut world = project.world(folio::BuildMode::Ci);
+            let made: Vec<String> = decoded
+                .ops
+                .iter()
+                .filter_map(|&op| Edits::step(&mut project, &mut world, op))
+                .map(|change| change.describe())
+                .collect();
+            assert_eq!(made, *edits, "{file}");
+        }
+    }
 }

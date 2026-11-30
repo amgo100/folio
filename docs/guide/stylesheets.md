@@ -15,12 +15,12 @@ page {
 }
 
 doc {
-  font: "Source Serif 4";
+  font: "Source Serif 4", "STIX Two Math";
   font-size: $body-size;
 }
 
 heading {
-  font: "Source Sans 3";
+  font: "Source Sans 3", "STIX Two Math";
   color: $accent;
   numbering: "1.";
 }
@@ -40,6 +40,8 @@ This is part of [`examples/stylesheets/first-sheet`](examples/stylesheets/first-
 ```sh
 folio build --root docs/guide/examples/stylesheets/first-sheet
 ```
+
+`font` takes a list of families, and a character the first family lacks is set in the next one that has it. A `font` declaration replaces the whole list, the default one included, so end each list with `"STIX Two Math"`: it has the symbols text fonts often lack. Source Serif 4 has no `∈`, `∀`, `∇` or `ℏ`, for example, so without it those characters in text are missing-glyph errors.
 
 The rest of this page explains each piece. [The property reference](properties.md) lists every property.
 
@@ -89,7 +91,7 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 - An element of a component can be named with its namespace: `exam.question`. A plain `question` works too while no other component uses that name.
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
-- `:step(..)` is accepted for slides, which 0.1 does not build.
+- `:step(..)` is accepted for slides, which Folio does not build at present.
 
 The element names (`doc`, `title`, `heading`, `paragraph`, `list`, `list-item`, `enum`, `enum-item`, `terms`, `terms-item`, `term`, `figure`, `caption`, `grid`, `cell`, `strong`, `emph`, `raw`, `footnote`, `math`, `image` and more) are those of the [markup guide](markup.md).
 
@@ -127,7 +129,7 @@ error: unknown property `colour`
 
 - Lengths must lie within ±1,000,000pt and numbers must be finite. Nothing on a real page comes near that limit.
 - Some properties check more than the kind of value. These are errors too: a `font-size` that is not positive, a negative `leading`, `widows` or `orphans`, a `font-weight` outside 1 to 1000, more than four `padding` lengths, and a border with more than one width, style or colour, a negative width, or a style other than `solid`, `dashed`, `dotted`, `none` and `hidden`.
-- A property that Folio 0.1 accepts but does not lay out yet, such as `header`, `placement: top` or `stroke`, gives a warning that the declaration has no effect. The [property reference](properties.md) marks each one.
+- A property that Folio accepts but does not lay out yet, such as `margin-column`, `placement: top` or `stroke`, gives a warning that the declaration has no effect. The [property reference](properties.md) marks each one.
 
 ## Tokens
 
@@ -203,16 +205,38 @@ page {
 }
 ```
 
-- `page-size` takes `A3`, `A4`, `A5`, `letter`, `legal`, or a width and a height: `page-size: 210mm 297mm;`. Each side is kept between 3pt and 14,400pt, PDF's limits, with a warning.
-- `margin-inner` is the left margin and `margin-outer` the right margin of every page. Pages are one-sided in 0.1.
+- `page-size` takes `A3`, `A4`, `A5`, `letter`, `legal`, one of them turned, `page-size: A4 landscape;`, or a width and a height: `page-size: 210mm 297mm;`. Each side is kept between 3pt and 14,400pt, PDF's limits, with a warning.
+- `margin-inner` is the margin on the binding side and `margin-outer` the other. Pages are one-sided unless `sides: two;`: then left-hand pages, the even ones, have the inner margin on the right.
 - `counter-reset: footnote;` in `page` numbers footnotes from 1 on every page. Without it they are numbered through the document.
 - To start an element on a new page, give it `break-before: page` (or `odd-page`, `even-page`) in a rule.
 
-What 0.1 does not do yet, each with a warning:
+Some pages can be set up apart from the rest:
 
-- `header`, `footer`, `content`, `margin-column` and `baseline-grid`.
-- `page:first`, `page:left`, `page:nth(2)` and other pages chosen by position.
-- Named page masters such as `page.landscape`.
+```
+page:first { margin-top: 40mm; }          // the first page
+page:left { margin-outer: 30mm; }         // left-hand pages
+page.landscape { page-size: A4 landscape; }
+grid.wide { break-before: page(landscape); }
+```
+
+- `page:first`, `page:left` and `page:right` style the first page and the pages on each side; the first page is a right-hand page.
+- `page.landscape { .. }` defines a page master named `landscape`, and `break-before: page(landscape)` gives an element pages of it: a wide table gets landscape pages, and the text after it starts a new page in the master before. Elements one after another that ask for the same master share its pages.
+- `page-count-multiple: 4;` pads the document with blank pages to a multiple of four pages, for a booklet (2 for leaves printed on both sides). Blank pages are pages of the `blank` master: `page.blank { content: "This page is intentionally left blank"; }` prints that on them.
+
+Headers and footers are styled like elements, and `content` says what they print:
+
+```
+page header { content: "Waves: a revision booklet"; font-size: 8pt; align: end; }
+page:first header { content: none; }
+page footer { content: "Page " page-number(); align: center; }
+```
+
+The header is set in the top margin and the footer in the bottom margin, as wide as the text and centred in the margin's height. `page-number()` is the page's number, counted from 1.
+
+What Folio does not do yet, each with a warning:
+
+- `margin-column` and `baseline-grid`.
+- `page:last` and `page:nth(2)`, which cannot match a page.
 
 ## Numbering
 
@@ -264,7 +288,7 @@ A block inside any stylesheet can apply to some variants or targets only:
 - Both take a comma-separated list: `@variant markscheme, teacher { .. }`.
 - Their rules rank as the variant or target overlay, above the project's plain rules.
 - A variant's stylesheets also rank as the variant overlay, so their tokens win over the project's.
-- `@target docx` and `@target pptx` blocks are checked but have no output yet: 0.1 writes PDF only.
+- `@target docx` and `@target pptx` blocks are checked but have no output yet: at present Folio writes PDF only.
 
 [`examples/stylesheets/variants`](examples/stylesheets/variants/) builds a paper and a mark scheme from one source with both kinds of scoping.
 
@@ -335,7 +359,7 @@ allow-overrides-sheet = true              # the default
 | `strict-paths` | Content files that are strict, as patterns: `*` within a folder, `**` across folders, `?` and `[...]`. A pattern that names a folder names what is in it. An error unless `mode = "strict"` | Every file is strict |
 | `overrides-sheet` | The stylesheet that holds id rules for single elements | No overrides sheet |
 | `allow-overrides-sheet` | Whether the overrides sheet may hold id rules in strict mode | `true` |
-| `allow-local-packages` | Accepted, but has no effect in 0.1: it warns "`allow-local-packages` is not implemented yet, so it has no effect" | `false` |
+| `allow-local-packages` | Accepted, but has no effect at present: it warns "`allow-local-packages` is not implemented yet, so it has no effect" | `false` |
 
 In a strict file, these are errors with the code `strict-mode`:
 

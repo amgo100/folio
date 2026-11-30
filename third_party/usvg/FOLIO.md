@@ -16,6 +16,23 @@ carries a comment that starts with `Folio:`.
   arrowheads other rotations on aarch64 than on x86-64 (#300).
 - `src/parser/units.rs`: the diagonal for percentages and the named font
   sizes multiply out instead of calling `powi`.
+- `src/text/colr.rs`: the two warnings of COLR glyph drawing (sweep
+  gradients and blend modes it does not draw) go to the `log` crate, as
+  usvg's other warnings do, instead of standard output, where Folio's
+  command line writes its JSON diagnostics (#531).
+- `src/text/colr.rs`, `src/text/flatten.rs`, `src/parser/converter.rs`:
+  limits on COLR glyphs, as fonts are files Folio does not trust (Folio's
+  SPEC §14.3, #531). A glyph may spend 1 MiB (`GLYPH_BUDGET`: the bytes
+  of the outlines it builds and of the path data it writes, and 64 for each
+  element), and the COLR glyphs of one drawing may add 200,000 nodes
+  (`MAX_COLR_NODES`), after which no more are painted; a glyph past either
+  is drawn with its plain outline. An SVG image nested in a drawing
+  draws its COLR glyphs with their outlines (`Options::folio_no_colr`), so
+  that it cannot add nodes past the limit of the drawing that holds it.
+- `src/text/flatten.rs`: no bitmap glyphs (`CBDT`, `sbix`, `EBDT`,
+  `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
+  figures' rasters, and SVG glyphs were parsed with options that load the
+  files they name. Such glyphs are drawn with their outlines.
 - `Cargo.toml`: depends on `libm`.
 
 The whole change is `third_party/patches/usvg.patch` in Folio's repository;

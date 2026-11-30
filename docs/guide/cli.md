@@ -23,7 +23,7 @@ wrote out/main-answers.pdf
 | [`folio toolchain install`](#folio-toolchain-install) | Installs another compiler version |
 | [`folio lsp`](#folio-lsp) | Runs the language server for an editor |
 
-`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version. `folio present` and `folio components` are listed too, but 0.1 answers "not yet supported".
+`folio --help` lists the commands, `folio <command> --help` the options of one, and `folio --version` prints the version. `folio present` and `folio components` are listed too, but at present they answer "not yet supported".
 
 ## Exit codes
 
@@ -86,7 +86,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
 - It never writes outside the project folder, and never over the manifest, the lockfile, a content file, a stylesheet, a hidden file or a font in `fonts/`.
-- Only PDF is written in 0.1. A `docx` or `pptx` target checks the document and warns that it writes no file. A `live` target lays the document out and warns that it presents nothing.
+- At present only PDF is written. A `docx` or `pptx` target checks the document and warns that it writes no file. A `live` target lays the document out and warns that it presents nothing.
 
 ## `folio check`
 
@@ -128,7 +128,9 @@ wrote out/main-answers.pdf
 
 - Open the printed address, token included, in a browser. The preview only answers on your own computer (127.0.0.1) and only with the token.
 - Diagnostics appear on standard error whenever they change.
-- After a second without changes, it writes the outputs of every build without errors, as `folio build` does.
+- After a second without changes, it writes the outputs of every build without errors, as `folio build` does. For a build it does not write, it first prints the errors the preview did not show, such as another variant's or, in strict mode, the leak check's, and counts them in a new summary line; the preview lists them too.
+- A file it cannot write, on a full disk or while another program holds it open, is reported once and tried again while the project stays quiet, after a second and then less often (up to every 32 seconds), until it is written or you change the project.
+- A variant or version the manifest does not declare is an error, as for `folio build`: nothing is previewed or written.
 - Ctrl-C stops it.
 
 ## `folio fmt`
@@ -143,7 +145,7 @@ Rewrites the project's `.fol` and `.fsty` files in the canonical layout. It chan
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 
-- It formats the files a build reads, and prints `formatted <file>` for each one it changes.
+- It formats the files a build reads, and prints `formatted <file>` for each one it changes. A file that no build reads, such as a draft that nothing includes, is left alone, as `folio check` leaves it. A build with errors may not have read every file it names; then a warning says how many files no build read were left as they are. Once `folio check` reports no errors, `folio fmt` formats every file the builds read.
 - A file with syntax errors is left alone, and its errors are reported.
 
 ## `folio new`
@@ -236,9 +238,9 @@ Downloads a compiler version from the Folio release channel, checks its signatur
 | `--root <DIR>` | The project whose pin to install when no version is given |
 | `--color <WHEN>` | `auto`, `always` or `never` |
 
-When a project pins a version other than the running one, `folio build`, `check`, `fmt` and `watch` hand the command to that version if it is installed. If it is not, they stop with an error that suggests `folio toolchain install`, or `--compiler current` to build with the running version.
+When a project pins a version other than the running one, `folio build`, `check`, `fmt` and `watch` hand the command to that version if it is installed. If it is not, they stop with an error that suggests `--compiler current` to build with the running version.
 
-In 0.1, `folio toolchain install` refuses every version: "this Folio trusts no release key, so it cannot verify a release to install". 0.1 is the first release, so there is no other version to install yet.
+Releases are paused: no version of Folio has been released, so there is nothing to install, and `folio toolchain install` refuses every version ("this Folio trusts no release key, so it cannot verify a release to install", with a hint that releases are paused). Once releases resume, the error of a pin that is not installed also suggests `folio toolchain install`.
 
 ## `folio lsp`
 
@@ -288,7 +290,7 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 | --- | --- | --- |
 | `entry` | The content file the build starts from | Required |
 | `edition` | The language edition: `"2027"` | Required |
-| `compiler` | The exact compiler version, such as `"0.1.0"` | Required |
+| `compiler` | The exact compiler version, such as `"0.0.0"` | Required |
 | `lang` | The document language, such as `"en-GB"` or `"pl"`: words such as *Figure*, quotation marks, hyphenation, the decimal marker | `"en"` |
 | `styles` | Stylesheets every build reads, in order | None |
 | `today` | The date that scripts see as `today`, written as a TOML date: `2026-11-24` | `--today` gives it |
@@ -298,7 +300,7 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 
 | Key | Meaning | When left out |
 | --- | --- | --- |
-| `targets` | One or more of `"pdf"`, `"docx"`, `"pptx"`, `"live"`. Only PDF writes a file in 0.1 | Required |
+| `targets` | One or more of `"pdf"`, `"docx"`, `"pptx"`, `"live"`. At present only PDF writes a file | Required |
 | `styles` | Stylesheets only this variant reads, after `project.styles` | None |
 
 Without any variant, the document is built once, for PDF. See [the variants guide](variants.md).
@@ -314,8 +316,8 @@ Without any variant, the document is built once, for PDF. See [the variants guid
 
 | Key | Meaning |
 | --- | --- |
-| `disable` | First-party components to switch off, such as `["exam"]`. First-party components are on by default and need no declaration. The names `exam`, `multicol`, `plot`, `timer` and `inputs` are accepted, but 0.1 has only the exam component, so disabling the others changes nothing |
-| `"<name>" = { path = ".." }` or `{ version = ".." }` | A third-party component. Accepted, but 0.1 cannot load one: the build fails with "component `<name>` cannot be loaded" |
+| `disable` | First-party components to switch off, such as `["exam"]`. First-party components are on by default and need no declaration. The names `exam`, `multicol`, `plot`, `timer` and `inputs` are accepted, but at present Folio has only the exam component, so disabling the others changes nothing |
+| `"<name>" = { path = ".." }` or `{ version = ".." }` | A third-party component. Accepted, but Folio cannot load one at present: the build fails with "component `<name>` cannot be loaded" |
 
 ### `[formatting]`
 
@@ -351,7 +353,7 @@ hash = "sha256:…"
 - `[[font]]` locks one font face by the SHA-256 hash of its file. `folio fonts lock` adds the entries.
 - A locked font that cannot be found, or whose file has another hash, is an error at its entry.
 - A project that uses only bundled fonts and project fonts needs no `folio.lock`. Projects made by `folio new` have none.
-- The lockfile format also has `[[component]]`, `[[package]]` and `[bindings]` entries for third-party components and packages, which 0.1 cannot load.
+- The lockfile format also has `[[component]]`, `[[package]]` and `[bindings]` entries for third-party components and packages, which Folio cannot load at present.
 
 ## Fonts
 

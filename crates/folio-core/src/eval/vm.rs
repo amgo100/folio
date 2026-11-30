@@ -21,11 +21,22 @@ use super::value::{
     Angle, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, ITEM, Length, Module, NODE,
     Scope, Value,
 };
-use super::{Cost, Limits, MAX_NESTING, Memo, Mode, eval_file_for, globals, reachable, today};
+use super::{
+    Calls, Cost, Limits, MAX_NESTING, Memo, Mode, eval_file_for, globals, reachable, today,
+};
 use crate::component::Reason;
 use crate::db::{Db, Project, component_host, missing_source, source_file};
 use crate::locate::{Frame, Origin, item_key};
-use crate::project::ProjectPath;
+use crate::project::{Date, ProjectPath};
+
+/// How many steps evaluation takes between checks for cancellation: a
+/// check reads an atomic flag, and this many steps take well under a
+/// millisecond in an optimised build.
+const CANCEL_STEPS: u64 = 1024;
+
+/// How many bytes evaluation counts against the memory limit between
+/// checks for cancellation ([`Vm::alloc`]).
+const CANCEL_BYTES: u64 = 64 * 1024;
 
 /// How much stack must be left before an expression is evaluated: enough
 /// for the frames between two expressions, a call through its query
@@ -80,6 +91,15 @@ pub(crate) struct Vm<'a> {
     /// What this evaluation has cost so far, including the calls and
     /// imports it made.
     pub(crate) cost: Cost,
+    /// The distinct calls and imports made so far, directly or through
+    /// others, each counted once in `cost` ([`Vm::count_calls`]).
+    calls: Calls,
+    /// What the calls and imports in `calls` cost themselves, which `cost`
+    /// includes.
+    calls_cost: Cost,
+    /// The iterations of library functions' loops over large values,
+    /// which count no steps, made so far ([`Vm::tick`]).
+    ticks: u64,
     flow: Option<Flow>,
     /// Whether markup turns a construct that fails into an error marker
     /// instead of failing (SPEC §12.2). It is set for a file's own markup
@@ -105,6 +125,14 @@ pub(crate) struct Vm<'a> {
     /// make cells (SPEC §7.4). [`Vm::markup_labelled`] takes it, so the
     /// markup nested in it is not.
     pub(super) rows: bool,
+    /// Whether the loop or condition evaluated next stands directly in a
+    /// grid's body, so that its bodies are that body's markup, where pipe
+    /// rows make cells (SPEC §7.4, D-596-1). The loop or condition takes it
+    /// before it evaluates anything else.
+    row_bodies: bool,
+    /// Whether the markup where pipe rows make cells is the body of such a
+    /// loop or condition, where a `|---|` line cannot mark header rows.
+    pub(super) nested_rows: bool,
     /// The labels of the body of the list, enum or term item whose markup
     /// is evaluated next ([`ItemBody`]): the one that ends its first line,
     /// which labels the item (SPEC §4.2, D-348-1), and those below it.
@@ -125,9 +153,15 @@ pub(crate) struct Vm<'a> {
 /// What an error marker shows (SPEC §12.2).
 const MARKER: &str = "[error]";
 
-/// The bytes a call of a closure counts against the memory limit: at least
-/// what the memo tables keep for it.
+/// The bytes a distinct call or import counts against the memory limit,
+/// once, for what the memo tables keep for it. Distinct calls may take at
+/// most half the memory limit, 262,144 calls by default, so that a script
+/// that makes many calls stops at a limit of their own (D-595-1).
 const CALL: u64 = 1024;
+
+/// The bytes an entry of a memo's set of calls ([`Calls`]) counts against
+/// the memory limit: at least what it takes.
+const CALL_ENTRY: u64 = 64;
 
 /// Whether an element is an error marker.
 fn is_marker(element: &super::content::Element) -> bool {
@@ -194,6 +228,9 @@ impl<'a> Vm<'a> {
             },
             limits: *project.limits(db),
             cost: Cost::default(),
+            calls: Calls::new(),
+            calls_cost: Cost::default(),
+            ticks: 0,
             flow: None,
             recover: false,
             recovered: IndexSet::new(),
@@ -201,6 +238,8 @@ impl<'a> Vm<'a> {
             math_depth: 0,
             origin: Origin::ROOT,
             rows: false,
+            row_bodies: false,
+            nested_rows: false,
             item_body: None,
             item_label_taken: FirstLabel::Unreached,
             header_line: None,
@@ -208,20 +247,41 @@ impl<'a> Vm<'a> {
         }
     }
 
-    /// Counts one step against the limit.
+    /// Counts one step against the limit, and stops evaluation every
+    /// [`CANCEL_STEPS`] steps if an edit has cancelled it (SPEC §2.3).
     pub(crate) fn step(&mut self, span: Span) -> EvalResult<()> {
         self.cost.steps += 1;
         if self.cost.steps > self.limits.steps {
             return Err(steps_exceeded(span, self.limits).into());
         }
+        if self.cost.steps.is_multiple_of(CANCEL_STEPS) {
+            self.db.unwind_if_revision_cancelled();
+        }
         Ok(())
     }
 
+    /// Counts one iteration of a library function's loop over a large
+    /// value, which counts no step, and stops evaluation every
+    /// [`CANCEL_STEPS`] of them if an edit has cancelled it.
+    pub(crate) fn tick(&mut self) {
+        self.ticks += 1;
+        if self.ticks.is_multiple_of(CANCEL_STEPS) {
+            self.db.unwind_if_revision_cancelled();
+        }
+    }
+
     /// Counts bytes against the memory limit, before they are allocated.
+    /// Every [`CANCEL_BYTES`] counted is also a moment to stop evaluation
+    /// if an edit has cancelled it, as copying them takes time that counts
+    /// no steps.
     pub(crate) fn alloc(&mut self, bytes: u64, span: Span) -> EvalResult<()> {
-        self.cost.bytes = self.cost.bytes.saturating_add(bytes);
+        let before = self.cost.bytes;
+        self.cost.bytes = before.saturating_add(bytes);
         if self.cost.bytes > self.limits.memory {
             return Err(memory_exceeded(span, self.limits).into());
+        }
+        if before / CANCEL_BYTES != self.cost.bytes / CANCEL_BYTES {
+            self.db.unwind_if_revision_cancelled();
         }
         Ok(())
     }
@@ -238,8 +298,14 @@ impl<'a> Vm<'a> {
     pub(crate) fn repr(&mut self, value: &Value, span: Span) -> EvalResult<EcoString> {
         // The text is written into a buffer that doubles as it grows, so
         // writing it takes up to three times its length for a moment.
-        let limit = usize::try_from(self.remaining() / 3).unwrap_or(usize::MAX);
-        let Ok(repr) = value.repr_within(limit) else {
+        let memory = usize::try_from(self.remaining() / 3).unwrap_or(usize::MAX);
+        let limit = memory.min(MAX_REPR);
+        let db = self.db;
+        let check = &mut || db.unwind_if_revision_cancelled();
+        let Ok(repr) = value.repr_within(limit, check) else {
+            if limit < memory {
+                return Err(repr_too_long(span).into());
+            }
             return Err(memory_exceeded(span, self.limits).into());
         };
         self.alloc(repr.len() as u64, span)?;
@@ -247,10 +313,11 @@ impl<'a> Vm<'a> {
     }
 
     /// A value shown in markup: content as is, strings as text, `none` as
-    /// nothing, and anything else as its code representation, counted
-    /// against the memory limit. Text of the content that records no node,
-    /// such as a string joined to content with `+`, is the text of the
-    /// expression that shows it.
+    /// nothing, numbers in the language of their text, dates in their long
+    /// form in the document's language, and anything else
+    /// as its code representation, counted against the memory limit. Text
+    /// of the content that records no node, such as a string joined to
+    /// content with `+`, is the text of the expression that shows it.
     pub(super) fn display(&mut self, value: Value, span: Span) -> EvalResult<Content> {
         Ok(match value {
             Value::None => Content::new(),
@@ -284,11 +351,186 @@ impl<'a> Vm<'a> {
                     ops::short_repr(&other)
                 );
             }
+            Value::Int(_) | Value::Float(_) => return self.display_number(&value, span),
+            // A date in its long form, in the document's language (D-594-1).
+            Value::Date(date) => Content::node(Node::Text {
+                text: self.date_text(date, None, span)?,
+                span,
+            }),
             other => Content::node(Node::Text {
                 text: self.repr(&other, span)?,
                 span,
             }),
         })
+    }
+
+    /// A number shown in markup: a `script-number` element, which the text stage
+    /// writes in the language of its text, in the text's own font, with
+    /// the language's decimal marker, a true minus and the shorter of its
+    /// plain and power-of-ten forms, a float rounded to 15 significant
+    /// figures first (D-575-1, D-575-2, D-324-2). A float that is not
+    /// finite has no such form and keeps its code representation.
+    fn display_number(&mut self, value: &Value, span: Span) -> EvalResult<Content> {
+        let number = match value {
+            Value::Int(n) => folio_math::Number::from_int(*n),
+            Value::Float(f) => {
+                // Rounding to as many figures as every float holds hides
+                // the error of binary arithmetic: `0.1 + 0.2` is `0.3`.
+                // Rust writes the digits itself, the same on every
+                // platform. Next to the largest float, rounding up can
+                // overflow; the float is then written as it is.
+                let rounded = format!("{:.14e}", f.get())
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|r| r.is_finite())
+                    .unwrap_or(f.get());
+                match folio_math::Number::from_float(rounded) {
+                    Some(number) => number,
+                    None => {
+                        return Ok(Content::node(Node::Text {
+                            text: self.repr(value, span)?,
+                            span,
+                        }));
+                    }
+                }
+            }
+            _ => unreachable!("only numbers are displayed as numbers"),
+        };
+        let literal = eco_format!("{number}");
+        let text = crate::locale::number_text(&number, &folio_math::NumberFormat::POINT);
+        // The literal and the text are what the number's representation
+        // was, which the memory limit counts (SPEC §4.4).
+        self.alloc((literal.len() + text.len()) as u64, span)?;
+        let body = Content::node(Node::Text { text, span });
+        self.builtin(
+            super::content::SCRIPT_NUMBER,
+            [
+                ("value", Value::Str(literal)),
+                ("body", Value::Content(body)),
+            ],
+            span,
+        )
+    }
+
+    /// A date as text in the document's language (`project.lang`; SPEC
+    /// §4.4, D-594-1): in a named form or by a pattern (`form`, with the
+    /// span of the argument that gave it), by default in its long form.
+    pub(super) fn date_text(
+        &mut self,
+        date: Date,
+        form: Option<(EcoString, Span)>,
+        span: Span,
+    ) -> EvalResult<EcoString> {
+        use crate::locale::{DATE_FIELDS, DATE_FORMS, PatternError, date_form, date_pattern};
+        let lang = document_lang(self.db, self.project);
+        let quoted = |names: &[&str], open: &str, close: &str| {
+            names
+                .iter()
+                .map(|n| eco_format!("`{open}{n}{close}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let Some((form, at)) = form else {
+            let text = date_form(date, lang, "long").expect("the long form exists");
+            self.alloc(text.len() as u64, span)?;
+            return Ok(text);
+        };
+        if !form.contains('[') {
+            return match date_form(date, lang, &form) {
+                Some(text) => {
+                    self.alloc(text.len() as u64, span)?;
+                    Ok(text)
+                }
+                None => Err(EvalError::new(
+                    at,
+                    eco_format!("`{}` is not a form of a date", shortened(&form)),
+                )
+                .with_hint(eco_format!(
+                    "write one of {}, or a pattern such as `\"[day] [month] [year]\"`",
+                    quoted(&DATE_FORMS, "\"", "\"")
+                ))
+                .into()),
+            };
+        }
+        // No field writes more than twice its own length, and other text is
+        // written as it is, so this bounds the text before it is made.
+        self.alloc(2 * form.len() as u64 + 16, span)?;
+        date_pattern(date, lang, &form).map_err(|error| {
+            let message = match error {
+                PatternError::Unclosed => eco_format!("a `[` in the pattern is not closed"),
+                PatternError::Field(field) => {
+                    eco_format!("`[{}]` is not a field of a date", shortened(&field))
+                }
+            };
+            EvalError::new(at, message)
+                .with_hint(eco_format!(
+                    "the fields are {}; write `[[` for a `[`",
+                    quoted(&DATE_FIELDS, "[", "]")
+                ))
+                .into()
+        })
+    }
+
+    /// What this evaluation cost itself, without the calls and imports it
+    /// made, and those calls and imports, for its memo.
+    pub(crate) fn costs(&mut self) -> (Cost, Arc<Calls>) {
+        let own = self.cost.minus(self.calls_cost);
+        (own, Arc::new(std::mem::take(&mut self.calls)))
+    }
+
+    /// Counts a call or import whose memo is `memo` and whose key is `key`
+    /// against the limits: what it and each of the calls and imports it made
+    /// cost themselves, each only the first time this evaluation uses it.
+    /// The number of distinct calls and imports has a limit of its own.
+    fn count_calls<T>(&mut self, key: u128, memo: &Memo<T>, span: Span) -> EvalResult<()> {
+        if self.calls.contains_key(&key) {
+            return Ok(());
+        }
+        // A call counts what the memo tables keep for it too, once: the
+        // entries of the calls it made already include it.
+        let entry = memo.own.plus(Cost {
+            steps: 0,
+            bytes: CALL,
+        });
+        self.calls.insert(key, entry);
+        let mut added = entry;
+        let mut new = 1u64;
+        for (&call, &cost) in memo.calls.iter() {
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.calls.entry(call) {
+                entry.insert(cost);
+                added = added.plus(cost);
+                new += 1;
+            }
+        }
+        self.calls_cost = self.calls_cost.plus(added);
+        // Looking through the set takes a step per call in it, and this
+        // evaluation's memo keeps the calls it adds; both are this
+        // evaluation's own cost, not the calls'.
+        let merging = Cost {
+            steps: memo.calls.len() as u64,
+            bytes: new.saturating_mul(CALL_ENTRY),
+        };
+        let limit = self.call_limit();
+        if self.calls.len() as u64 > limit {
+            // Counted without a check, so that what this evaluation reports
+            // stays whole; the limit on calls is the error to show.
+            self.cost = self.cost.plus(added.plus(merging));
+            return Err(EvalError::new(
+                span,
+                eco_format!("evaluation made more than {limit} different calls"),
+            )
+            .with_hint(
+                "a call with the same arguments is reused and counts once; \
+                 check for a function that keeps being called with new arguments",
+            )
+            .into());
+        }
+        self.charge(added.plus(merging), span)
+    }
+
+    /// The most distinct calls and imports an evaluation may make.
+    fn call_limit(&self) -> u64 {
+        (self.limits.memory / (2 * CALL)).max(1)
     }
 
     /// Counts what a call or import cost against the limits.
@@ -384,17 +626,23 @@ impl<'a> Vm<'a> {
     // ---- Markup ----
 
     /// Evaluates markup. A label at its end that has no element to attach
-    /// to is an error.
+    /// to, or that follows an inline formula, is an error.
     pub(super) fn markup(&mut self, markup: ast::Markup<'_>) -> EvalResult<Content> {
         let (content, label) = self.markup_labelled(markup)?;
         if let Some(label) = label {
-            self.tolerate(label_without_element(label.span()))?;
+            let error = if last_element(&content).is_some_and(is_inline_math) {
+                super::math::inline_formula_label(label.span())
+            } else {
+                label_without_element(label.span())
+            };
+            self.tolerate(error)?;
         }
         Ok(content)
     }
 
     /// Evaluates markup, and returns a label at its end that has no element
-    /// before it, for the heading or list item around it to take.
+    /// before it, or that follows an inline formula, which it cannot label
+    /// (D-700-1), for the heading, list item or cell around it to take.
     pub(super) fn markup_labelled<'s>(
         &mut self,
         markup: ast::Markup<'s>,
@@ -495,6 +743,9 @@ impl<'a> Vm<'a> {
                             .with_hint("move the label to the end of the heading's line"),
                     )?;
                 }
+                let trailing = items[i + 1..]
+                    .iter()
+                    .all(|item| matches!(item, ast::MarkupItem::Expr(ast::Expr::Space(_))));
                 match out.last_element_mut() {
                     // The construct the label was for failed, and was
                     // reported; a reference to the label must not find its
@@ -506,11 +757,18 @@ impl<'a> Vm<'a> {
                             "this element already has a label",
                         ))?;
                     }
+                    // A label after an inline formula labels nothing
+                    // (D-700-1). One that ends the markup is left for the
+                    // cell, item or heading around it, as after any inline
+                    // element; `markup` reports it where nothing takes it.
+                    Some(element) if is_inline_math(element) => {
+                        if trailing {
+                            return Ok((out, Some(label)));
+                        }
+                        self.tolerate(super::math::inline_formula_label(label.span()))?;
+                    }
                     Some(element) => element.label = Some(label.get().into()),
                     None => {
-                        let trailing = items[i + 1..]
-                            .iter()
-                            .all(|item| matches!(item, ast::MarkupItem::Expr(ast::Expr::Space(_))));
                         if trailing {
                             return Ok((out, Some(label)));
                         }
@@ -539,6 +797,27 @@ impl<'a> Vm<'a> {
                     skip = i + run.1;
                     after_run = true;
                     self.nest(|vm| vm.row_run(&run.0))
+                }
+                // A loop or condition directly in a grid's body: its bodies
+                // are the grid's body too (D-596-1).
+                // Content for some variants there is chosen here, as a
+                // condition on `variant` is, so that its rows and cells are
+                // the grid's in the variants it names (D-596-2).
+                ast::Expr::FuncCall(call)
+                    if rows
+                        && is_variant_call(call)
+                        && self.scopes.get(&callee_name(call)).is_none()
+                        && !self.poisoned.contains(&callee_name(call)) =>
+                {
+                    self.nest(|vm| vm.variant_rows(call))
+                }
+                ast::Expr::ForLoop(_) | ast::Expr::WhileLoop(_) | ast::Expr::Conditional(_)
+                    if rows =>
+                {
+                    self.row_bodies = true;
+                    let result = self.markup_expr(expr);
+                    self.row_bodies = false;
+                    result
                 }
                 _ => self.markup_expr(expr),
             };
@@ -596,13 +875,17 @@ impl<'a> Vm<'a> {
         // A label that ends a later line of the body, after text, labels
         // nothing: only the first line's labels the item.
         if let Some(label) = trailing {
-            self.tolerate(
+            // After an inline formula, it would label nothing anywhere.
+            let error = if last_element(&content).is_some_and(is_inline_math) {
+                super::math::inline_formula_label(label.span())
+            } else {
                 EvalError::new(
                     label.span(),
                     "only a label that ends an item's first line labels it",
                 )
-                .with_hint(item_hint(had_first, taken)),
-            )?;
+                .with_hint(item_hint(had_first, taken))
+            };
+            self.tolerate(error)?;
         }
         Ok((content, first))
     }
@@ -632,7 +915,9 @@ impl<'a> Vm<'a> {
     /// import would have bound are poisoned, so their uses fail without
     /// errors of their own.
     fn recover_from(&mut self, stop: Stop, expr: ast::Expr<'_>) -> EvalResult<Content> {
-        let exhausted = self.cost.steps > self.limits.steps || self.cost.bytes > self.limits.memory;
+        let exhausted = self.cost.steps > self.limits.steps
+            || self.cost.bytes > self.limits.memory
+            || self.calls.len() as u64 > self.call_limit();
         if !self.recover || exhausted {
             return Err(stop);
         }
@@ -801,9 +1086,15 @@ impl<'a> Vm<'a> {
             // Pipe rows make cells only in a grid's body, where
             // `markup_labelled` evaluates them (SPEC §7.4).
             ast::Expr::TableRow(_) => {
-                return Err(EvalError::new(span, "a pipe row makes cells only in a grid's body")
-                    .with_hint("put it in `#grid(..)[..]`, or write `\\|` for a pipe at the start of a line")
-                    .into());
+                return Err(
+                    EvalError::new(span, "a pipe row makes cells only in a grid's body")
+                        .with_hint(
+                            "put it in `#grid(..)[..]`, directly or in the `[..]` body of a `#for`, \
+                         `#while`, `#if` or `#in-variant` there, or write `\\|` for a pipe at the \
+                         start of a line",
+                        )
+                        .into(),
+                );
             }
             // Native math becomes a formula of the math tree (SPEC §8.1).
             ast::Expr::Equation(eq) => {
@@ -968,9 +1259,15 @@ impl<'a> Vm<'a> {
             ast::Expr::Auto(_) => Ok(Value::Auto),
             ast::Expr::Bool(v) => Ok(Value::Bool(v.get())),
             ast::Expr::Int(v) => Ok(Value::Int(v.get())),
+            // A literal keeps its value even if it is too large to be
+            // finite: `num`, `qty` and formulas write it as it is spelled
+            // (#421), and arithmetic on it is an error (D-595-1).
             ast::Expr::Float(v) => Ok(Value::Float(Scalar::new(v.get()))),
             ast::Expr::Numeric(v) => {
                 let (value, unit) = v.get();
+                if !value.is_finite() {
+                    bail!(span, "the number is too large");
+                }
                 Ok(numeric(value, unit))
             }
             ast::Expr::Str(s) => {
@@ -1016,10 +1313,11 @@ impl<'a> Vm<'a> {
                 Ok(Value::None)
             }
             ast::Expr::Conditional(cond) => {
+                let rows = std::mem::take(&mut self.row_bodies);
                 if self.condition(cond.condition())? {
-                    self.expr(cond.if_body())
+                    self.branch_body(cond.if_body(), rows)
                 } else if let Some(body) = cond.else_body() {
-                    self.expr(body)
+                    self.branch_body(body, rows)
                 } else {
                     Ok(Value::None)
                 }
@@ -1302,40 +1600,23 @@ impl<'a> Vm<'a> {
                 Ok(Value::Bool(self.condition(binary.rhs())?))
             }
             Assign => {
+                if let Some((ident, sum)) = self_sum(binary) {
+                    self.reassign_sum(ident, sum, span)?;
+                    return Ok(Value::None);
+                }
                 let value = self.expr(binary.rhs())?;
                 self.assign(binary.lhs(), true, value, span)?;
                 Ok(Value::None)
             }
             AddAssign | SubAssign | MulAssign | DivAssign => {
                 let rhs = self.expr(binary.rhs())?;
-                // The result is at most as deep as the deeper operand, and
-                // the place already holds the left one, so checking the
-                // right one here means that putting the result back cannot
-                // fail and leave the place empty.
-                let incoming = rhs.depth();
-                let lhs = self.mutate(binary.lhs(), false, incoming, span, |place| {
-                    Ok(std::mem::take(place))
-                })?;
                 let op = match op {
                     AddAssign => Add,
                     SubAssign => Sub,
                     MulAssign => Mul,
                     _ => Div,
                 };
-                // The place is empty now, so that a string, array or content
-                // it held grows in place rather than being copied. If the
-                // operation fails, the place gets its value back: with
-                // error recovery, later uses still see it.
-                let value = match self.apply_keeping(op, lhs, rhs, span) {
-                    Ok(value) => value,
-                    Err((stop, lhs)) => {
-                        // The operation's error is the one to report, even
-                        // if finding the place again fails.
-                        let _ = self.assign(binary.lhs(), false, lhs, span);
-                        return Err(stop);
-                    }
-                };
-                self.assign(binary.lhs(), false, value, span)?;
+                self.update_place(binary.lhs(), op, rhs, span)?;
                 Ok(Value::None)
             }
             Eq | Neq | Lt | Leq | Gt | Geq | In | NotIn => {
@@ -1368,8 +1649,73 @@ impl<'a> Vm<'a> {
         }
     }
 
+    /// `x = x + y` for a variable `x`, evaluated like `x += y` so that a
+    /// string, array, dictionary or content held only by `x` grows in
+    /// place rather than being copied, which makes building a value in a
+    /// loop linear rather than quadratic (#625). `x` is read before `y`, as
+    /// in any sum; if evaluating `y` changed `x`, the sum is of the value
+    /// read, as a new value.
+    fn reassign_sum(
+        &mut self,
+        ident: ast::Ident<'_>,
+        sum: ast::Binary<'_>,
+        span: Span,
+    ) -> EvalResult<()> {
+        let sum_span = sum.span();
+        // The step that evaluating the sum as an expression counts.
+        self.step(sum_span)?;
+        let held = self.expr(sum.lhs())?;
+        let rhs = self.expr(sum.rhs())?;
+        let unchanged = self
+            .scopes
+            .get_mut(ident.get())
+            .is_ok_and(|value| value.same_storage(&held));
+        if !unchanged {
+            let value = self.apply(ast::BinOp::Add, held, rhs, sum_span)?;
+            return self.assign(ast::Expr::Ident(ident), true, value, span);
+        }
+        // The variable is the only holder of its value again, unless
+        // something else shares it.
+        drop(held);
+        self.update_place(ast::Expr::Ident(ident), ast::BinOp::Add, rhs, sum_span)
+    }
+
+    /// Applies an arithmetic operator to the value of a place and `rhs`,
+    /// and puts the result back: `x += y`. The value is taken out of the
+    /// place first, so that a string, array or content it held grows in
+    /// place rather than being copied.
+    fn update_place(
+        &mut self,
+        place: ast::Expr<'_>,
+        op: ast::BinOp,
+        rhs: Value,
+        span: Span,
+    ) -> EvalResult<()> {
+        // The result is at most as deep as the deeper operand, and the
+        // place already holds the left one, so checking the right one here
+        // means that putting the result back cannot fail and leave the
+        // place empty.
+        let incoming = rhs.depth();
+        let lhs = self.mutate(place, false, incoming, span, |place| {
+            Ok(std::mem::take(place))
+        })?;
+        // If the operation fails, the place gets its value back: with
+        // error recovery, later uses still see it.
+        let value = match self.apply_keeping(op, lhs, rhs, span) {
+            Ok(value) => value,
+            Err((stop, lhs)) => {
+                // The operation's error is the one to report, even if
+                // finding the place again fails.
+                let _ = self.assign(place, false, lhs, span);
+                return Err(stop);
+            }
+        };
+        self.assign(place, false, value, span)
+    }
+
     /// Applies an arithmetic operator, counting what a concatenation or
-    /// repetition allocates before it happens.
+    /// repetition allocates before it happens. The result is a new value:
+    /// a sum copies its left operand, which may be shared, and counts it.
     pub(crate) fn apply(
         &mut self,
         op: ast::BinOp,
@@ -1377,15 +1723,33 @@ impl<'a> Vm<'a> {
         rhs: Value,
         span: Span,
     ) -> EvalResult<Value> {
-        self.charge_op(op, &lhs, &rhs, span)?;
-        Self::operate(op, lhs, rhs, span)
+        self.charge_op(op, &lhs, &rhs, true, span)?;
+        match op {
+            ast::BinOp::Add => ops::add_new(lhs, rhs).at(span),
+            _ => Self::operate(op, lhs, rhs, span),
+        }
     }
 
-    /// Applies an arithmetic operator like [`Vm::apply`], but gives the
-    /// left operand back if it fails. A sum that extends the left operand
-    /// in place, which cannot fail once charged, consumes it without a
-    /// copy; any other operation works on a clone, which is cheap for the
-    /// values it applies to or which it replaces anyway.
+    /// Applies an arithmetic operator to an accumulator that the caller
+    /// owns, such as the running total of `sum`: a sum extends it in place
+    /// and counts only what it adds.
+    pub(crate) fn accumulate(
+        &mut self,
+        op: ast::BinOp,
+        acc: Value,
+        rhs: Value,
+        span: Span,
+    ) -> EvalResult<Value> {
+        self.apply_keeping(op, acc, rhs, span)
+            .map_err(|(stop, _)| stop)
+    }
+
+    /// Applies an arithmetic operator like [`Vm::accumulate`], but gives
+    /// the left operand back if it fails. A sum that extends the left
+    /// operand in place, which cannot fail once charged, consumes it
+    /// without a copy and counts only what it adds; any other operation
+    /// works on a clone, which is cheap for the values it applies to or
+    /// which it replaces anyway.
     fn apply_keeping(
         &mut self,
         op: ast::BinOp,
@@ -1393,8 +1757,15 @@ impl<'a> Vm<'a> {
         rhs: Value,
         span: Span,
     ) -> Result<Value, (Stop, Value)> {
-        if let Err(stop) = self.charge_op(op, &lhs, &rhs, span) {
+        if let Err(stop) = self.charge_op(op, &lhs, &rhs, false, span) {
             return Err((stop, lhs));
+        }
+        // `s += s`: the right operand shares the string, which extending
+        // it would copy byte by byte; it is copied into new storage at once.
+        if op == ast::BinOp::Add && matches!(lhs, Value::Str(_)) && lhs.same_storage(&rhs) {
+            let result = ops::add_new(lhs, rhs).at(span);
+            debug_assert!(result.is_ok(), "a sum of strings cannot fail");
+            return result.map_err(|stop| (stop, Value::None));
         }
         let in_place = op == ast::BinOp::Add
             && matches!(
@@ -1414,12 +1785,15 @@ impl<'a> Vm<'a> {
     }
 
     /// Counts what an arithmetic operator allocates against the memory
-    /// limit, before it runs.
+    /// limit, before it runs: what a sum adds to its left operand, and the
+    /// left operand too if the sum copies it (`copies_lhs`), and all of a
+    /// repetition.
     fn charge_op(
         &mut self,
         op: ast::BinOp,
         lhs: &Value,
         rhs: &Value,
+        copies_lhs: bool,
         span: Span,
     ) -> EvalResult<()> {
         let grows = |v: &Value| {
@@ -1429,7 +1803,10 @@ impl<'a> Vm<'a> {
             )
         };
         let bytes = match (op, lhs, rhs) {
-            (ast::BinOp::Add, a, b) if grows(a) && grows(b) => b.shallow_size(),
+            (ast::BinOp::Add, a, b) if grows(a) && grows(b) => {
+                let copied = if copies_lhs { a.shallow_size() } else { 0 };
+                b.shallow_size().saturating_add(copied)
+            }
             (ast::BinOp::Mul, a, Value::Int(n)) | (ast::BinOp::Mul, Value::Int(n), a)
                 if grows(a) =>
             {
@@ -1765,9 +2142,6 @@ impl<'a> Vm<'a> {
     /// again with them, so that its errors point at the arguments.
     fn call_closure(&mut self, closure: Closure, args: Args, span: Span) -> EvalResult<Value> {
         let depth = self.deeper(span)?;
-        // The memo tables keep every call: its arguments, its result and
-        // what it read. Each call counts that, whether it runs or is reused.
-        self.alloc(CALL, span)?;
         let key = self.depth_key(depth, false);
         let name = closure.name().cloned();
         let (db, project, mode) = (self.db, self.project, self.mode.clone());
@@ -1792,10 +2166,13 @@ impl<'a> Vm<'a> {
                 _ => shared,
             }
         };
+        // A call is counted once whatever its arguments' spans, which
+        // only its errors can show.
+        let anywhere = args.without_spans();
+        let call = call_key(&("call", &closure, &anywhere, &self.mode));
         let memo = if closure.has_sink() {
             self.exact(key, depth, |depth| lookup(&args, depth))
         } else {
-            let anywhere = args.without_spans();
             let memo = self.exact(key, depth, |depth| lookup(&anywhere, depth));
             // Only errors can show the spans the key left out: those of the
             // call, and those that files it imported recovered from.
@@ -1808,7 +2185,7 @@ impl<'a> Vm<'a> {
             }
         };
         self.take_on(&memo.recovered);
-        self.charge(memo.cost, span)?;
+        self.count_calls(call, memo, span)?;
         match &memo.outcome {
             // The memo is shared between call sites: what the call made
             // is anchored at this one (SPEC §2.3).
@@ -2019,6 +2396,7 @@ impl<'a> Vm<'a> {
     }
 
     fn while_loop(&mut self, while_loop: ast::WhileLoop<'_>) -> EvalResult<Value> {
+        let rows = std::mem::take(&mut self.row_bodies);
         let mut output = Value::None;
         let body = while_loop.body();
         let span = while_loop.span();
@@ -2035,7 +2413,7 @@ impl<'a> Vm<'a> {
                 index,
                 item: index,
             });
-            let value = self.expr(body);
+            let value = self.branch_body(body, rows);
             self.origin = outer;
             index += 1;
             output = self.join(output, value?, body.span())?;
@@ -2044,6 +2422,126 @@ impl<'a> Vm<'a> {
             }
         }
         Ok(output)
+    }
+
+    /// Evaluates the body of a loop or condition. In a grid's body
+    /// (`rows`), a content block is that body's markup, where pipe rows
+    /// make cells, and an `else if` is a condition there too (SPEC §7.4,
+    /// D-596-1).
+    fn branch_body(&mut self, body: ast::Expr<'_>, rows: bool) -> EvalResult<Value> {
+        if !rows {
+            return self.expr(body);
+        }
+        match body {
+            ast::Expr::ContentBlock(block) => {
+                self.enter();
+                self.rows = true;
+                let nested = std::mem::replace(&mut self.nested_rows, true);
+                let result = self.markup(block.body());
+                self.nested_rows = nested;
+                self.rows = false;
+                self.exit();
+                result.map(Value::Content)
+            }
+            ast::Expr::Conditional(_) => {
+                self.row_bodies = true;
+                let result = self.expr(body);
+                self.row_bodies = false;
+                result
+            }
+            _ => self.expr(body),
+        }
+    }
+
+    /// `#in-variant(name)[..]` or `#except-variant(name)[..]` standing
+    /// directly in a grid's body (SPEC §7.4, D-596-2): its body, as the
+    /// grid's body, in the variants it is shown in, and nothing in the
+    /// others. It reads `variant`, as `#if variant == name` does, so the
+    /// file is evaluated per variant. The name must be a declared variant,
+    /// and the call takes only the name and the body, since there is no
+    /// element left to give fields to.
+    fn variant_rows(&mut self, call: ast::FuncCall<'_>) -> EvalResult<Content> {
+        let span = call.span();
+        self.step(span)?;
+        let ast::Expr::Ident(callee) = call.callee() else {
+            unreachable!("checked by `is_variant_call`");
+        };
+        let element = callee.get().as_str();
+        let usage = || {
+            EvalError::new(
+                span,
+                eco_format!(
+                    "in a grid's body, `#{element}` takes only a variant and its rows or cells"
+                ),
+            )
+            .with_hint(eco_format!("write `#{element}(\"markscheme\")[| a | b |]`"))
+        };
+        let mut name = None;
+        let mut body = None;
+        for arg in call.args().items() {
+            match arg {
+                ast::Arg::Pos(ast::Expr::ContentBlock(block)) if body.is_none() => {
+                    body = Some(block);
+                }
+                ast::Arg::Pos(expr) if name.is_none() => name = Some(expr),
+                ast::Arg::Named(named)
+                    if name.is_none()
+                        && named.scope().is_none()
+                        && named.name().get().as_str() == "variant" =>
+                {
+                    name = Some(named.expr());
+                }
+                ast::Arg::Named(named)
+                    if body.is_none()
+                        && named.scope().is_none()
+                        && named.name().get().as_str() == "body" =>
+                {
+                    match named.expr() {
+                        ast::Expr::ContentBlock(block) => body = Some(block),
+                        _ => return Err(usage().into()),
+                    }
+                }
+                _ => return Err(usage().into()),
+            }
+        }
+        let (Some(name_expr), Some(body)) = (name, body) else {
+            return Err(usage().into());
+        };
+        let name = match self.expr(name_expr)? {
+            Value::Str(name) => name,
+            other => bail!(
+                name_expr.span(),
+                "expected a string, found {}",
+                a_type(other.type_name())
+            ),
+        };
+        let manifest = self.project.manifest(self.db);
+        if manifest.variant(&name).is_none() {
+            let declared: Vec<String> = manifest
+                .variants
+                .iter()
+                .map(|v| format!("`{}`", v.name.v))
+                .collect();
+            return Err(EvalError::new(
+                name_expr.span(),
+                eco_format!("no variant `{name}` is declared"),
+            )
+            .with_hint(if declared.is_empty() {
+                eco_format!("declare it as `[variants.{name}]` in folio.toml")
+            } else {
+                eco_format!("the declared variants are {}", declared.join(", "))
+            })
+            .into());
+        }
+        let current = self.variant()?;
+        let is_current = matches!(&current, Value::Str(v) if *v == name);
+        if is_current != (element == "in-variant") {
+            return Ok(Content::new());
+        }
+        match self.branch_body(ast::Expr::ContentBlock(body), true)? {
+            Value::Content(content) => Ok(content),
+            _ => Ok(Content::new()),
+        }
     }
 
     /// Handles a `break`, `continue` or `return` at the end of a loop body:
@@ -2064,6 +2562,7 @@ impl<'a> Vm<'a> {
     }
 
     fn for_loop(&mut self, for_loop: ast::ForLoop<'_>) -> EvalResult<Value> {
+        let rows = std::mem::take(&mut self.row_bodies);
         let iterable = self.expr(for_loop.iterable())?;
         let items: Array = match iterable {
             Value::Array(items) => items,
@@ -2095,7 +2594,7 @@ impl<'a> Vm<'a> {
             self.enter();
             let result = self
                 .pattern(for_loop.pattern(), item, true)
-                .and_then(|()| self.expr(body));
+                .and_then(|()| self.branch_body(body, rows));
             self.exit();
             self.origin = outer;
             output = self.join(output, result?, body.span())?;
@@ -2218,7 +2717,8 @@ impl<'a> Vm<'a> {
             eval_file_for(db, project, file, &mode, depth)
         });
         self.take_on(&memo.recovered);
-        self.charge(memo.cost, span)?;
+        let import = call_key(&("import", &path, &self.mode));
+        self.count_calls(import, memo, span)?;
         match &memo.outcome {
             Ok(module) => Ok(module.clone()),
             Err(Stop::Error(error)) => {
@@ -2229,6 +2729,34 @@ impl<'a> Vm<'a> {
             Err(stop) => Err(stop.clone()),
         }
     }
+}
+
+/// The key of a call or an import in [`Calls`]: a 128-bit hash of what
+/// makes it, so that two calls collide with a vanishing chance.
+fn call_key(parts: &impl std::hash::Hash) -> u128 {
+    use std::hash::{DefaultHasher, Hasher};
+    let half = |salt: u8| {
+        let mut hasher = DefaultHasher::new();
+        hasher.write_u8(salt);
+        parts.hash(&mut hasher);
+        hasher.finish()
+    };
+    (u128::from(half(0)) << 64) | u128::from(half(1))
+}
+
+/// The variable and the sum of an assignment `x = x + y`, where both `x`
+/// are the same variable, written as a bare name.
+fn self_sum<'a>(assign: ast::Binary<'a>) -> Option<(ast::Ident<'a>, ast::Binary<'a>)> {
+    let ast::Expr::Ident(place) = assign.lhs() else {
+        return None;
+    };
+    let ast::Expr::Binary(sum) = assign.rhs() else {
+        return None;
+    };
+    let ast::Expr::Ident(operand) = sum.lhs() else {
+        return None;
+    };
+    (sum.op() == ast::BinOp::Add && operand.get() == place.get()).then_some((place, sum))
 }
 
 /// A step from a variable to the place an assignment changes.
@@ -2410,7 +2938,7 @@ fn last_element(content: &Content) -> Option<&super::content::Element> {
         .rev()
         .find(|node| !matches!(node, Node::Space(_)))?
     {
-        Node::Element(element) => Some(element),
+        Node::Element(element) if !super::content::is_script_number(element) => Some(element),
         _ => None,
     }
 }
@@ -2468,6 +2996,14 @@ fn element_of(value: &Value) -> Option<&QualifiedName> {
         Value::Func(f) => func(f),
         _ => None,
     }
+}
+
+/// Whether an element is an inline formula, which a label cannot name
+/// (D-700-1).
+fn is_inline_math(element: &super::content::Element) -> bool {
+    element.name.namespace.is_none()
+        && element.name.name.as_str() == "math"
+        && element.kind == folio_component::ElementKind::Inline
 }
 
 /// Attaches the label that a heading's or list item's body ended with.
@@ -2556,6 +3092,38 @@ fn field(target: Value, name: &str, span: Span) -> EvalResult<Value> {
             _ => bail!(span, "a date has no field `{name}`"),
         },
         v => bail!(span, "{} has no fields", a_type(v.type_name())),
+    }
+}
+
+/// Whether a call names `#in-variant` or `#except-variant`, which a grid's
+/// body resolves itself ([`Vm::variant_rows`]).
+fn is_variant_call(call: ast::FuncCall<'_>) -> bool {
+    matches!(call.callee(), ast::Expr::Ident(ident)
+        if matches!(ident.get().as_str(), "in-variant" | "except-variant"))
+}
+
+/// The name a call's callee is, for [`is_variant_call`].
+fn callee_name(call: ast::FuncCall<'_>) -> EcoString {
+    match call.callee() {
+        ast::Expr::Ident(ident) => ident.get().clone(),
+        _ => EcoString::new(),
+    }
+}
+
+/// The document's language (`project.lang`), which dates are written in
+/// (SPEC §4.4, D-594-1): a query of its own, so that other changes to the
+/// manifest leave the evaluations that show dates as they are.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn document_lang(db: &dyn Db, project: Project) -> folio_text::Lang {
+    folio_text::Lang::new(project.manifest(db).project.lang.v.as_str())
+        .unwrap_or_else(folio_text::Lang::english)
+}
+
+/// Text a script gave, as an error quotes it: at most 32 characters.
+fn shortened(text: &str) -> EcoString {
+    match text.char_indices().nth(32) {
+        Some((end, _)) => eco_format!("{}…", &text[..end]),
+        None => text.into(),
     }
 }
 
@@ -2648,6 +3216,23 @@ fn steps_exceeded(span: Span, limits: Limits) -> EvalError {
         eco_format!("evaluation exceeded the limit of {} steps", limits.steps),
     )
     .with_hint("check for a loop that does not end")
+}
+
+/// The longest representation of a value that evaluation writes (#625):
+/// far more than a document shows, and short enough to write in a few
+/// hundred milliseconds, so that a value that holds one part many times
+/// fails quickly rather than after writing a third of the memory limit.
+pub(crate) const MAX_REPR: usize = 16 * 1024 * 1024;
+
+fn repr_too_long(span: Span) -> EvalError {
+    EvalError::new(
+        span,
+        eco_format!(
+            "the representation of this value is longer than {} MiB",
+            MAX_REPR / (1024 * 1024)
+        ),
+    )
+    .with_hint("a value that holds the same array or content many times can have a very long representation")
 }
 
 fn memory_exceeded(span: Span, limits: Limits) -> EvalError {

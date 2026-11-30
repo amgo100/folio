@@ -187,6 +187,58 @@ pub struct MathSettings {
     pub number: folio_math::NumberFormat,
 }
 
+/// What a formula is set with, from the computed style of its element.
+/// `vector` is the style of its part `vector`, where its formula has
+/// vectors, and `lang` the language of its text.
+pub(crate) fn math_settings(
+    style: &ComputedStyle,
+    vector: Option<&ComputedStyle>,
+    lang: &Lang,
+    props: &Properties,
+) -> MathSettings {
+    use folio_component::{Abs, Color, Paint};
+    use folio_math::layout::VectorStyle;
+
+    fn value<'a>(style: &'a ComputedStyle, props: &'a Properties, name: &str) -> Option<&'a Value> {
+        style.value(props, crate::style::builtin(props, name))
+    }
+    fn length(style: &ComputedStyle, props: &Properties, name: &str) -> Abs {
+        match value(style, props, name) {
+            Some(Value::Length(abs)) => *abs,
+            _ => Abs::zero(),
+        }
+    }
+    let value = |style: &'_ ComputedStyle, name: &str| value(style, props, name).cloned();
+    let fill = match value(style, "color") {
+        Some(Value::Color(color)) => Paint::Solid(color),
+        _ => Paint::Solid(Color::BLACK),
+    };
+    let families = match value(style, "math-font") {
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(|v| match v {
+                Value::Str(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect(),
+        Some(Value::Str(s)) => EcoVec::from([s]),
+        _ => EcoVec::new(),
+    };
+    let vector = match vector.and_then(|v| value(v, "math-style")) {
+        Some(Value::Keyword(k)) if k.as_str() == "bold-italic" => VectorStyle::BoldItalic,
+        Some(Value::Keyword(k)) if k.as_str() == "arrow" => VectorStyle::Arrow,
+        _ => VectorStyle::BoldUpright,
+    };
+    MathSettings {
+        size: length(style, props, "font-size"),
+        fill,
+        leading: length(style, props, "leading"),
+        families,
+        vector,
+        number: crate::locale::number_format(lang, value(style, "decimal-marker").as_ref()),
+    }
+}
+
 /// The part of an inline formula an object character stands for.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub struct MathChunk {
@@ -469,7 +521,6 @@ pub struct CollectedParagraph {
 /// PowerPoint; and elements that layout does not draw yet.
 #[salsa::tracked(returns(ref))]
 pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
-    let project = build.project(db);
     let styled = step_styled(db, build)?;
     let resolution = resolution(db, build)?;
     let root = crate::pipeline::selected_root(db, build)?;
@@ -483,13 +534,40 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
                 .collect()
         })
         .unwrap_or_default();
-    let fonts = fonts(db, project);
     db.font_runs().tick();
+    let mut collector = collector(db, build, styled, resolution, spaces);
+    collector.element(root, &styled.root);
+
+    let root = collector.root.take().expect("the root is a block");
+    Some(Collected {
+        paragraphs: collector.pending.into_iter().collect(),
+        root,
+        maths: collector.maths.into_iter().collect(),
+        notes: collector
+            .notes
+            .into_iter()
+            .map(|note| note.expect("every footnote is collected"))
+            .collect(),
+        continued: collector.continued.into_iter().collect(),
+        spaces: collector.measured.into_iter().collect(),
+    })
+}
+
+/// A collector of the paragraphs of a build, from its first paragraph.
+fn collector<'a>(
+    db: &'a dyn Db,
+    build: Build<'_>,
+    styled: &'a crate::style::Styled,
+    resolution: &'a Resolution,
+    spaces: HashMap<(Location, Option<Name>), &'a Space>,
+) -> Collector<'a> {
+    let project = build.project(db);
+    let fonts = fonts(db, project);
     let default_lang =
         Lang::new(project.manifest(db).project.lang.v.as_str()).unwrap_or_else(Lang::english);
-
-    let mut collector = Collector {
+    Collector {
         db,
+        width_reported: &styled.width_reported,
         project,
         props: &styled.properties,
         fonts,
@@ -515,21 +593,71 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
         spaces,
         measuring: None,
         measured: Vec::new(),
-    };
-    collector.element(root, &styled.root);
+    }
+}
 
-    let root = collector.root.take().expect("the root is a block");
-    Some(Collected {
-        paragraphs: collector.pending.into_iter().collect(),
-        root,
-        maths: collector.maths.into_iter().collect(),
-        notes: collector
-            .notes
-            .into_iter()
-            .map(|note| note.expect("every footnote is collected"))
-            .collect(),
-        continued: collector.continued.into_iter().collect(),
-        spaces: collector.measured.into_iter().collect(),
+/// Text a page prints apart from the flow (SPEC §7.1): what the `content`
+/// of a page's header or footer, or of a `blank` page, gives for one page,
+/// in a build, with the style of its part (`header`, `footer`) or of the
+/// page (`None`).
+#[salsa::interned(debug)]
+pub(crate) struct FurnitureKey<'db> {
+    #[returns(copy)]
+    build: Build<'db>,
+    #[returns(ref)]
+    style: ComputedStyle,
+    #[returns(ref)]
+    part: Option<Name>,
+    #[returns(ref)]
+    text: EcoString,
+}
+
+/// The text of a page's header, footer or blank page, `key`: one paragraph
+/// in a block of its style, set in fonts by fallback and shaped, standing
+/// for the document's root, which the page builder sets on each page with
+/// that page's number. `None` when the document could not be styled.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn furniture_text<'db>(db: &'db dyn Db, key: FurnitureKey<'db>) -> Option<Text> {
+    let build = key.build(db);
+    let styled = step_styled(db, build)?;
+    let resolution = resolution(db, build)?;
+    let root = crate::pipeline::selected_root(db, build)?;
+    let style = key.style(db);
+    let mut collector = collector(db, build, styled, resolution, HashMap::new());
+    collector.open(style, root, key.part(db).clone());
+    let mut builder = Builder::default();
+    builder.push_part(key.text(db), style, root.span, TextSource::WHOLE, false);
+    collector.finish_as(builder, style, root.span, root.location);
+    collector.close();
+    let block = collector.root.take()?;
+    let inputs: Vec<Paragraph> = collector
+        .pending
+        .iter()
+        .map(|p| p.paragraph.clone())
+        .collect();
+    let shaped = db.text_cache().shape_all_checked(&inputs, &mut || {});
+    let paragraphs = collector
+        .pending
+        .into_iter()
+        .zip(shaped)
+        .map(|(p, shaped)| TextParagraph {
+            shaped,
+            style: p.style,
+            span: p.span,
+            location: p.location,
+            segments: p.segments,
+            sources: p.sources,
+            objects: p.objects,
+            notes: p.notes,
+        })
+        .collect();
+    Some(Text {
+        paragraphs,
+        root: block,
+        maths: EcoVec::new(),
+        notes: EcoVec::new(),
+        continued: EcoVec::new(),
+        spaces: EcoVec::new(),
     })
 }
 
@@ -543,6 +671,9 @@ struct Settings {
 
 struct Collector<'a> {
     db: &'a dyn Db,
+    /// The elements whose `width` the style stage warned of
+    /// ([`crate::style::Styled::width_reported`]).
+    width_reported: &'a std::collections::BTreeSet<QualifiedName>,
     project: Project,
     props: &'a Properties,
     fonts: &'a Fonts,
@@ -641,9 +772,23 @@ struct Quote {
 struct Piece {
     range: Range<usize>,
     style: ComputedStyle,
-    object: bool,
+    kind: PieceKind,
     /// Where to report a problem with the piece's style.
     span: Span,
+}
+
+/// What a piece holds.
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum PieceKind {
+    /// Text.
+    Text,
+    /// The object character of an element or image.
+    Object,
+    /// The object characters of the chunks of an inline formula, as an
+    /// index into [`Text::maths`]: they are one piece and one object
+    /// segment, which runs left to right as a unit in right-to-left text
+    /// ([`SegmentKind::Object`], #287).
+    Formula(usize),
 }
 
 impl Collector<'_> {
@@ -1135,8 +1280,10 @@ impl Collector<'_> {
             _ => None,
         };
         // Layout lays a grid out by its location, so each grid of an
-        // instance has one of its own, made from the instance's.
-        let location = if block.kind.is_grid() {
+        // instance has one of its own, made from the instance's; so does
+        // each cell, so that PDF's structure tells the cells' boxes apart
+        // and tags each one's content in its own cell (SPEC §11.1).
+        let location = if block.kind.is_grid() || matches!(block.kind, BlockKind::Cell) {
             self.template_grids += 1;
             Location {
                 source: element.location.source,
@@ -1279,21 +1426,7 @@ impl Collector<'_> {
             // An outline or figure list (SPEC §4.5): a paragraph for each
             // entry Resolve listed, in the list's style.
             if is_builtin(&element.name, "outline") || is_builtin(&element.name, "list-of") {
-                if let Some(crate::resolve::QueryResult::List(entries)) =
-                    self.resolution.query(element.location).map(|q| &q.result)
-                {
-                    for entry in entries {
-                        let mut builder = self.builder();
-                        builder.push_part(
-                            &entry.text(),
-                            &node.style,
-                            element.span,
-                            TextSource::WHOLE,
-                            false,
-                        );
-                        self.finish(builder, &node.style, element);
-                    }
-                }
+                self.entries(element, node);
                 return;
             }
             // A bibliography (SPEC §4.5): a paragraph for each entry the
@@ -1677,6 +1810,19 @@ impl Collector<'_> {
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }
+        // A number a script shows, in the format of its text's language
+        // (SPEC §4.4, D-575-2).
+        if let Some(number) = eval::script_number(element) {
+            let lang = self.settings(style, element.span).lang;
+            let marker = style.value(
+                self.props,
+                crate::style::builtin(self.props, "decimal-marker"),
+            );
+            let format = crate::locale::number_format(&lang, marker);
+            let text = crate::locale::number_text(&number, &format);
+            out.push_part(&text, style, element.span, TextSource::WHOLE, false);
+            return;
+        }
         // A reference shows the text Resolve gave it.
         if is_builtin(&element.name, "ref") {
             let text = self
@@ -1733,6 +1879,53 @@ impl Collector<'_> {
         out.object(style, element, node.location);
     }
 
+    /// The entries of an outline or figure list (SPEC §4.5), each a
+    /// paragraph in the list's style: its marker, its title and its page.
+    /// A formula in a title is laid out by math layout as inline formulas
+    /// are, an object for each of its chunks, in the list's style (rules
+    /// that select the `math` element where it stands do not reach it),
+    /// and belongs to the list, as it is set there; its objects name the
+    /// formula's source.
+    fn entries(&mut self, element: &Element, node: &StyledNode) {
+        let Some(crate::resolve::QueryResult::List(entries)) = self
+            .resolution
+            .query(element.location)
+            .map(|q| q.result.clone())
+        else {
+            return;
+        };
+        let style = &node.style;
+        for entry in &entries {
+            let mut builder = self.builder();
+            let part = |builder: &mut Builder, text: &str| {
+                builder.push_part(text, style, element.span, TextSource::WHOLE, false);
+            };
+            part(&mut builder, entry.marker.as_deref().unwrap_or(""));
+            for piece in &entry.title {
+                match piece {
+                    crate::resolve::TitlePiece::Text(text) => part(&mut builder, text),
+                    crate::resolve::TitlePiece::Formula { math, .. } => {
+                        if let Some(formula) = self.formula(math, node, false) {
+                            let chunks =
+                                folio_math::layout::inline_chunks(&self.maths[formula].formula);
+                            for chunk in 0..chunks {
+                                builder.object_with(
+                                    style,
+                                    math,
+                                    node.location,
+                                    Some(MathChunk { formula, chunk }),
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            part(&mut builder, &eco_format!(", {}", entry.page));
+            self.finish(builder, style, element);
+        }
+    }
+
     /// The image of an `image` element, read, with the `width` and `alt`
     /// it asks for; `None`, with an error at the element, for a file that
     /// is not an image Folio reads. Evaluation checked that the file
@@ -1761,7 +1954,7 @@ impl Collector<'_> {
             loaded: loaded.clone(),
             width: node
                 .style
-                .value(self.props, crate::layout::builtin(self.props, "width"))
+                .value(self.props, crate::style::builtin(self.props, "width"))
                 .cloned()
                 .unwrap_or(Value::Auto),
             alt: match element.field("alt") {
@@ -1781,7 +1974,7 @@ impl Collector<'_> {
             return None;
         };
         let lang = self.settings(&node.style, element.span).lang;
-        let settings = crate::layout::math_settings(
+        let settings = math_settings(
             &node.style,
             node.vector_style().map(|v| &v.style),
             &lang,
@@ -1814,16 +2007,21 @@ impl Collector<'_> {
     /// Warns, once per build and element, that an element other than an
     /// image has a `width`, which only images read so far (SPEC §7.2,
     /// §7.9): the widths of blocks come with the work on page layout. The
-    /// style stage cannot tell, as it reports a declaration without knowing
-    /// which elements it applies to.
+    /// style stage warns at a declaration in a rule whose subject names the
+    /// element; this warns of the widths of elements it did not name, such
+    /// as an element's own hint or a class rule's, which the style stage
+    /// cannot judge. An element it named is not reported here again, even
+    /// where its width comes from another rule.
     fn check_width(&mut self, element: &Element, style: &ComputedStyle) {
-        let width = style.value(self.props, crate::layout::builtin(self.props, "width"));
+        let width = style.value(self.props, crate::style::builtin(self.props, "width"));
         if width.is_none_or(|w| *w == Value::Auto) {
             return;
         }
         // Every target: no writer reads it either.
         let name = &element.name;
-        if self.reported.insert(eco_format!("width:{name}")) {
+        if self.reported.insert(eco_format!("width:{name}"))
+            && !self.width_reported.contains(&element.name)
+        {
             diag::report(
                 self.db,
                 Diagnostic::warning(
@@ -1865,6 +2063,8 @@ impl Collector<'_> {
         span: Span,
         location: Location,
     ) {
+        // An edit stops the walk between paragraphs (SPEC §2.3, #261).
+        self.db.unwind_if_revision_cancelled();
         // A paragraph that ends at a footnote left out after a space ends
         // without the space.
         if std::mem::take(&mut self.left_out_note) {
@@ -1880,7 +2080,7 @@ impl Collector<'_> {
         for piece in &builder.pieces {
             let settings = self.settings(&piece.style, piece.span);
             let lang = Some(settings.lang.clone());
-            if piece.object {
+            if piece.kind != PieceKind::Text {
                 segments.push(Segment {
                     range: piece.range.clone(),
                     kind: SegmentKind::Object,
@@ -1962,7 +2162,7 @@ impl Collector<'_> {
         if let Some(settings) = self.settings.get(style) {
             return settings.clone();
         }
-        let value = |name: &str| style.value(self.props, crate::layout::builtin(self.props, name));
+        let value = |name: &str| style.value(self.props, crate::style::builtin(self.props, name));
         let lang = match value("lang") {
             Some(Value::Str(tag)) => match Lang::new(tag) {
                 Some(lang) => lang,
@@ -2071,7 +2271,7 @@ impl Builder {
             });
         }
         let report = if implied { Span::detached() } else { span };
-        self.extend(start..end, style, false, report);
+        self.extend(start..end, style, PieceKind::Text, report);
     }
 
     /// Appends the text of a `raw` element, `text`, with its line breaks as
@@ -2141,13 +2341,17 @@ impl Builder {
             math,
             image,
         });
-        self.extend(start..self.text.len(), style, true, element.span);
+        let kind = math.map_or(PieceKind::Object, |m| PieceKind::Formula(m.formula));
+        self.extend(start..self.text.len(), style, kind, element.span);
     }
 
-    fn extend(&mut self, range: Range<usize>, style: &ComputedStyle, object: bool, span: Span) {
+    /// Appends a range of text or an object character to the pieces: the
+    /// last piece grows when it is text and this is text of the same
+    /// style, or both are chunks of one formula.
+    fn extend(&mut self, range: Range<usize>, style: &ComputedStyle, kind: PieceKind, span: Span) {
         if let Some(last) = self.pieces.last_mut()
-            && !object
-            && !last.object
+            && kind != PieceKind::Object
+            && last.kind == kind
             && last.range.end == range.start
             && (last.style.ptr_eq(style) || last.style == *style)
         {
@@ -2160,7 +2364,7 @@ impl Builder {
         self.pieces.push(Piece {
             range,
             style: style.clone(),
-            object,
+            kind,
             span,
         });
     }

@@ -12,14 +12,30 @@
 //! or the calls of a closure make from one source. A group that matches
 //! no child, such as a page's body region, belongs to the node around it.
 //!
-//! The tree written follows the input with three kinds of elements added: a
+//! The tree written follows the input with five kinds of elements added: a
 //! `P` around text that a node holds directly where PDF expects no text
 //! (in a `Sect` or `Div`), the `LBody` of a list item, around all it
-//! holds but its label, and a `Link` around the text of each link, with
-//! its annotations (one for each page it is on) first, as PDF/UA-1 asks
-//! (§7.18.5). A heading is `H1` to `H6` by the sections around
-//! it, so levels never skip, as PDF/UA-1 asks (§7.4.2), whatever levels
-//! the source wrote.
+//! holds but its label, the `Lbl` of a list item, around its markers:
+//! the glyphs at the start of its first paragraph that name the item's
+//! source, or the box layout sets them in beside a display that starts it
+//! (SPEC §4.5, D-326-1), and a `Link`
+//! around the text of each link, with its annotations (one for each page it
+//! is on) first, as PDF/UA-1 asks (§7.18.5), and a `Reference` around the
+//! marker of each footnote's anchor, in the text around it, with the
+//! footnote's `Note` right after it (SPEC §7.8).
+//!
+//! The markers of a list item set beside a display are drawn in a box
+//! without a source inside the display's: the tagger takes that box for
+//! the item's `Lbl`, before its `LBody`, so that the number is not part of
+//! the `Formula` (#407), or, outside a list item, for a `P` before the
+//! display. Its equation numbers are drawn in boxes without a source after
+//! the formula (the lead's box comes first, empty where the display has no
+//! lead): the tagger reads them after the `Formula`, in the element around
+//! it where that holds text, such as a paragraph or a table's cell, else in
+//! a `P` of their own right after it (#658).
+//!
+//! A heading is `H1` to `H6` by the sections around it, so levels never
+//! skip, as PDF/UA-1 asks (§7.4.2), whatever levels the source wrote.
 
 use std::collections::HashMap;
 use std::num::NonZeroU16;
@@ -56,6 +72,19 @@ pub(crate) struct Tagger<'a> {
     /// The nodes of the input that are footnotes' notes ([`Tag::foot`]),
     /// by source, with their instances.
     feet: HashMap<SourceRef, Vec<u64>>,
+    /// The node written for each footnote's note entered, by its location,
+    /// with the page it was entered on: a box of the note on a later page
+    /// continues it.
+    notes: HashMap<Location, usize>,
+    /// The page each note in [`Self::notes`] was entered on, by its node.
+    note_pages: HashMap<usize, usize>,
+    /// The `Reference` written last, with the footnote whose anchor's
+    /// marker it holds: the next piece of the same marker goes in it while
+    /// nothing has been added after it.
+    reference: Option<(Location, usize)>,
+    /// The `Reference` of each footnote's anchor, by the footnote's
+    /// location: its `Note` goes right after it.
+    anchors: HashMap<Location, usize>,
 }
 
 /// What the tagger gives: the tag tree, the headings for the outline, and
@@ -74,6 +103,10 @@ pub(crate) struct Missing {
     pub(crate) untitled: Vec<SourceRef>,
     /// Figures with content but no alternate description.
     pub(crate) undescribed: Vec<SourceRef>,
+    /// Elements that stand where PDF does not allow them ([`Place`]),
+    /// such as a paragraph in a table's row: the element's source, or
+    /// that of the element around it.
+    pub(crate) misplaced: Vec<SourceRef>,
 }
 
 /// A heading for the outline: its level, text, page and top.
@@ -94,6 +127,18 @@ struct Out<'a> {
     text: Option<usize>,
     /// The `LBody` of a list item.
     body: Option<usize>,
+    /// The `Lbl` of a list item, around its markers, or for a display
+    /// outside a list item, the `P` of its lead.
+    label: Option<usize>,
+    /// For a display, whether its lead has been entered.
+    led: bool,
+    /// For a display, the `P` of its equation numbers.
+    number: Option<usize>,
+    /// For a list item whose marker ([`Tag::text`]) its `Lbl` is still
+    /// taking, how many of its bytes it has taken; `None` for any other
+    /// node, and once the marker is whole or the text drawn departs from
+    /// it.
+    marker: Option<usize>,
     /// How many sections it is in, itself included.
     sections: u16,
     /// For a heading with text, where its first box is: its page and top.
@@ -117,8 +162,12 @@ enum Kind<'a> {
     Text,
     /// The body of a list item.
     ListBody,
+    /// The label of a list item, around its markers.
+    ListLabel,
     /// A link: its annotations and the content they cover.
     Link,
+    /// The marker of a footnote's anchor.
+    Reference,
 }
 
 enum Kid {
@@ -142,6 +191,10 @@ impl<'a> Tagger<'a> {
             undescribed: Vec::new(),
             links: Vec::new(),
             feet: HashMap::new(),
+            notes: HashMap::new(),
+            note_pages: HashMap::new(),
+            reference: None,
+            anchors: HashMap::new(),
         };
         fn feet(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
             if tag.foot {
@@ -171,6 +224,13 @@ impl<'a> Tagger<'a> {
             entered: vec![None; children.len()],
             text: None,
             body: None,
+            label: None,
+            led: false,
+            number: None,
+            marker: match kind {
+                Kind::Input(tag) if is_marked(tag) => Some(0),
+                _ => None,
+            },
             sections,
             top: None,
             parent,
@@ -185,6 +245,17 @@ impl<'a> Tagger<'a> {
         self.leading = true;
     }
 
+    /// Starts drawing a box of the footnote's note `node`, after the rest
+    /// of the page. What is left of a note from a page before starts as at
+    /// the top of a page, so its first box continues the note's last and
+    /// the paragraph it broke in goes on (SPEC §7.8).
+    pub(crate) fn start_note(&mut self, node: usize) {
+        self.leading = self
+            .note_pages
+            .get(&node)
+            .is_some_and(|&page| page < self.page);
+    }
+
     /// Notes that the walk has passed content or the end of a box, so the
     /// boxes that follow on the page start there.
     pub(crate) fn advance(&mut self) {
@@ -194,6 +265,35 @@ impl<'a> Tagger<'a> {
     /// The node a group of the element instance at `location` within a
     /// box of `node` is a box of, with its top at `y` on the page.
     pub(crate) fn enter(&mut self, node: usize, location: Location, y: Abs) -> usize {
+        // A box without a source in a display's is its lead, the markers of
+        // the element it starts (SPEC §4.5, D-326-1), or an equation number
+        // (SPEC §8.2, #658). Math layout draws only glyphs and shapes, so
+        // these are the only such boxes there. It draws the lead first, an
+        // empty one where a display with numbers has none, and the numbers
+        // after the formula, so the first such box is the lead.
+        if location == Location::DETACHED
+            && let Kind::Input(tag) = self.nodes[node].kind
+            && tag.role == Role::Formula
+        {
+            let out = &mut self.nodes[node];
+            if out.led {
+                return self.number(node);
+            }
+            out.led = true;
+            return self.lead(node);
+        }
+        // What is left of a note on a later page is drawn in the body, not
+        // in its anchor's paragraph: it continues the note entered before,
+        // its first box at the top of the note (SPEC §7.8).
+        if let Some(&note) = self.notes.get(&location)
+            && self
+                .note_pages
+                .get(&note)
+                .is_some_and(|&page| page < self.page)
+            && note != node
+        {
+            return note;
+        }
         let out = &self.nodes[node];
         let children = out.children;
         // A box continues the node last entered at the top of a page, and
@@ -269,6 +369,138 @@ impl<'a> Tagger<'a> {
         self.open(node, index, moves, y)
     }
 
+    /// The node the lead of the display `formula` is content of, read
+    /// before the formula: the `Lbl` of the list item around it, before
+    /// the item's `LBody`, or a `P` before the display in the node around
+    /// it, such as an exam part's.
+    fn lead(&mut self, formula: usize) -> usize {
+        let Some(parent) = self.nodes[formula].parent else {
+            return formula;
+        };
+        let item = match self.nodes[parent].kind {
+            Kind::ListBody => self.nodes[parent].parent,
+            _ => Some(parent),
+        };
+        if let Some(item) = item
+            && matches!(self.nodes[item].kind, Kind::Input(tag) if tag.role == Role::ListItem)
+        {
+            return self.list_label(item);
+        }
+        // The `P` of a display's lead, kept as the formula's own label.
+        if let Some(text) = self.nodes[formula].label {
+            return text;
+        }
+        let sections = self.nodes[parent].sections;
+        let text = self.push(Kind::Text, &[], sections, Some(parent));
+        let kids = &mut self.nodes[parent].kids;
+        let at = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if *n == formula))
+            .unwrap_or(kids.len());
+        kids.insert(at, Kid::Node(text));
+        self.nodes[formula].label = Some(text);
+        text
+    }
+
+    /// The node the equation numbers of the display `formula` are content
+    /// of, read after the formula, so that they are not part of the
+    /// `Formula`, whose alternate description does not read them (SPEC
+    /// §11.1, #658): the element around it where that holds text, such as
+    /// a paragraph or a table's cell, else a `P` right after the formula.
+    /// In a `Figure`, whose alternate description stands for all it holds,
+    /// they are its content, as the formula is.
+    fn number(&mut self, formula: usize) -> usize {
+        let Some(parent) = self.nodes[formula].parent else {
+            return formula;
+        };
+        if holds_text(self.nodes[parent].kind) {
+            return parent;
+        }
+        if let Some(number) = self.nodes[formula].number {
+            return number;
+        }
+        let sections = self.nodes[parent].sections;
+        let text = self.push(Kind::Text, &[], sections, Some(parent));
+        let kids = &mut self.nodes[parent].kids;
+        let at = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if *n == formula))
+            .map_or(kids.len(), |i| i + 1);
+        kids.insert(at, Kid::Node(text));
+        self.nodes[formula].number = Some(text);
+        text
+    }
+
+    /// The list items around `node` whose markers its text may start
+    /// with, by their sources: those whose marker is not yet whole
+    /// ([`Self::take_marker`]). The text stage sets an item's marker at the start of its
+    /// first paragraph, with the item's source (SPEC §4.5). Most runs are
+    /// in no such item, and the walk allocates nothing for them.
+    pub(crate) fn marked_items(&self, node: usize) -> Vec<(SourceRef, usize)> {
+        let mut items = Vec::new();
+        let mut at = Some(node);
+        while let Some(n) = at {
+            let out = &self.nodes[n];
+            if out.marker.is_some()
+                && let Kind::Input(tag) = out.kind
+            {
+                items.push((tag.source, n));
+            }
+            at = out.parent;
+        }
+        items
+    }
+
+    /// Whether a glyph of the list item `item`'s source showing `text` is
+    /// part of its marker: the glyphs that continue the marker's text, from
+    /// its start, are, until it is whole. The first that does not ends the
+    /// marker, so that text the item's template sets, or text without a
+    /// node of its own, after a marker or in place of one, stays out of the
+    /// `Lbl`.
+    pub(crate) fn take_marker(&mut self, item: usize, text: &str) -> bool {
+        let Kind::Input(tag) = self.nodes[item].kind else {
+            return false;
+        };
+        let out = &mut self.nodes[item];
+        let Some(taken) = out.marker else {
+            return false;
+        };
+        let marker = tag.text.as_deref().unwrap_or_default();
+        let rest = marker.get(taken..).unwrap_or_default();
+        if text.is_empty() || !rest.starts_with(text) {
+            out.marker = None;
+            return false;
+        }
+        let taken = taken + text.len();
+        out.marker = (taken < marker.len()).then_some(taken);
+        true
+    }
+
+    /// Adds content of the marker of the list item `item`, from
+    /// [`Self::marked_items`], to the item's `Lbl` (SPEC §11.1).
+    pub(crate) fn marker(&mut self, item: usize, id: Identifier) {
+        let label = self.list_label(item);
+        self.content(label, id, None, None);
+    }
+
+    /// The `Lbl` of the list item `item`, opened before its `LBody`.
+    fn list_label(&mut self, item: usize) -> usize {
+        if let Some(label) = self.nodes[item].label {
+            return label;
+        }
+        let sections = self.nodes[item].sections;
+        let label = self.push(Kind::ListLabel, &[], sections, Some(item));
+        let body = self.nodes[item].body;
+        let kids = &mut self.nodes[item].kids;
+        let at = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if Some(*n) == body))
+            .unwrap_or(kids.len());
+        kids.insert(at, Kid::Node(label));
+        self.nodes[item].label = Some(label);
+        label
+    }
+
     /// The node of a cell of the row `row`: the one entered before, as the
     /// cells of a row broken across pages continue on the next, or a new
     /// one.
@@ -298,7 +530,23 @@ impl<'a> Tagger<'a> {
         let children = out.children;
         let tag = &children[index];
         let sections = out.sections + u16::from(tag.role == Role::Section);
-        let parent = self.container(node, tag.role);
+        // A note goes right after its anchor's `Reference`, in the node
+        // that holds it, such as the `P` of text a `Div` holds directly, so
+        // that it is read where it is anchored, before the rest of the
+        // anchor's line.
+        let location = Location {
+            source: tag.source,
+            instance: tag.instance,
+        };
+        let reference = tag
+            .foot
+            .then(|| self.anchors.get(&location))
+            .flatten()
+            .and_then(|&r| Some((self.nodes[r].parent?, r)));
+        let parent = match reference {
+            Some((holder, _)) => holder,
+            None => self.container(node, tag.role),
+        };
         let child = self.push(Kind::Input(tag), &tag.children, sections, Some(parent));
         // A note found behind the cursor goes before the nodes entered
         // after it in document order, so the tree keeps the source's order.
@@ -307,18 +555,29 @@ impl<'a> Tagger<'a> {
             .flatten()
             .copied()
             .collect();
+        let reference = reference.map(|(_, r)| r);
         let kids = &mut self.nodes[parent].kids;
-        let at = kids
-            .iter()
-            .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
-            .filter(|_| !moves)
-            .unwrap_or(kids.len());
+        let after = reference.and_then(|r| {
+            kids.iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if *n == r))
+                .map(|i| i + 1)
+        });
+        let at = after.unwrap_or_else(|| {
+            kids.iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
+                .filter(|_| !moves)
+                .unwrap_or(kids.len())
+        });
         kids.insert(at, Kid::Node(child));
         let out = &mut self.nodes[node];
         if moves {
             out.cursor = Some(index);
         }
         out.entered[index] = Some(child);
+        if tag.foot {
+            self.notes.insert(location, child);
+            self.note_pages.insert(child, self.page);
+        }
         if tag.role == Role::Heading {
             self.nodes[child].top = Some((self.page, pt(y)));
         }
@@ -339,12 +598,67 @@ impl<'a> Tagger<'a> {
             .is_some_and(|instances| instances.contains(&location.instance))
     }
 
+    /// Whether a glyph of `source` from the element instance `instance`,
+    /// drawn in a box of `node`, is the marker of that footnote's anchor:
+    /// a glyph of a footnote's own source and instance, which the text
+    /// stage names on every glyph of a marker, outside its note.
+    pub(crate) fn anchor(&self, node: usize, source: SourceRef, instance: Location) -> bool {
+        if instance.source != source || !self.is_foot_box(instance) {
+            return false;
+        }
+        // The marker before a note's text is the note's own.
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if self.is_foot(n) {
+                return false;
+            }
+            at = self.nodes[n].parent;
+        }
+        true
+    }
+
+    /// Whether the `Reference` `r` of the footnote `anchor` is the last
+    /// thing `holder` holds but the footnote's `Note`, so that the next
+    /// piece of the anchor's marker goes on in it.
+    fn continues(&self, holder: usize, r: usize, anchor: Location) -> bool {
+        let note = self.notes.get(&anchor).copied();
+        let kids = &self.nodes[holder].kids;
+        let is = |kid: Option<&Kid>, node: Option<usize>| matches!((kid, node), (Some(Kid::Node(n)), Some(m)) if *n == m);
+        let len = kids.len();
+        is(kids.last(), Some(r))
+            || (len >= 2 && is(kids.last(), note) && is(kids.get(len - 2), Some(r)))
+    }
+
     /// Adds marked content to `node`: to the `Link` of run `link` in it,
-    /// if it is a link's text.
-    pub(crate) fn content(&mut self, node: usize, id: Identifier, link: Option<usize>) {
+    /// if it is a link's text, or to the `Reference` of the footnote
+    /// `anchor`, if it is the marker of its anchor.
+    pub(crate) fn content(
+        &mut self,
+        node: usize,
+        id: Identifier,
+        link: Option<usize>,
+        anchor: Option<Location>,
+    ) {
         let target = self.text_target(node);
         self.note_heading(target);
         self.note_figure(target);
+        if link.is_none()
+            && let Some(anchor) = anchor
+        {
+            let reference = match self.reference {
+                Some((at, r)) if at == anchor && self.continues(target, r, at) => r,
+                _ => {
+                    let sections = self.nodes[target].sections;
+                    let r = self.push(Kind::Reference, &[], sections, Some(target));
+                    self.nodes[target].kids.push(Kid::Node(r));
+                    self.reference = Some((anchor, r));
+                    self.anchors.insert(anchor, r);
+                    r
+                }
+            };
+            self.nodes[reference].kids.push(Kid::Content(id));
+            return;
+        }
         let Some(link) = link else {
             self.nodes[target].kids.push(Kid::Content(id));
             return;
@@ -445,24 +759,7 @@ impl<'a> Tagger<'a> {
     /// Where text that `node` holds directly goes: into the node if PDF
     /// allows text there, else into a `P` of its own.
     fn text_target(&mut self, node: usize) -> usize {
-        let holds_text = match self.nodes[node].kind {
-            Kind::Text => true,
-            Kind::Input(tag) => matches!(
-                tag.role,
-                Role::Title
-                    | Role::Heading
-                    | Role::Paragraph
-                    | Role::Label
-                    | Role::Caption
-                    | Role::Code
-                    | Role::Formula
-                    | Role::Figure
-                    | Role::TableHeader(_)
-                    | Role::TableCell(_)
-            ),
-            Kind::Top | Kind::ListBody | Kind::Link => false,
-        };
-        if holds_text {
+        if holds_text(self.nodes[node].kind) {
             return node;
         }
         if let Some(text) = self.nodes[node].text {
@@ -481,20 +778,30 @@ impl<'a> Tagger<'a> {
     pub(crate) fn finish(self, lang: Option<&str>) -> Finished {
         let mut tree = TagTree::new().with_lang(lang.map(String::from));
         let mut taken: Vec<Option<Out<'a>>> = self.nodes.into_iter().map(Some).collect();
+        let mut misplaced = Vec::new();
+        let top = Place::Other;
         // The document's node is the tree's root `Document`; content the
         // top holds directly (none, from the page builder) goes in a `P`.
         for kid in take(&mut taken, Self::TOP).kids {
             match kid {
                 Kid::Node(node) => {
                     let out = take(&mut taken, node);
-                    if matches!(out.kind, Kind::Input(tag) if tag.role == Role::Document) {
+                    if let Kind::Input(tag) = out.kind
+                        && tag.role == Role::Document
+                    {
+                        let parent = (top, Some(tag.source));
                         for kid in out.kids {
-                            if let Some(node) = kid_node(kid, &mut taken) {
+                            if let Some(node) = kid_node(kid, parent, &mut taken, &mut misplaced) {
                                 tree.push(node);
                             }
                         }
-                    } else if let Some(group) = group(out, &mut taken) {
-                        tree.push(group);
+                    } else {
+                        let at = place(&out.kind);
+                        let source = source_of(&out.kind);
+                        if let Some(group) = group(out, None, &mut taken, &mut misplaced) {
+                            check(top, at, None, source, &mut misplaced);
+                            tree.push(group);
+                        }
                     }
                 }
                 Kid::Content(id) | Kid::Annotation(id) => {
@@ -508,6 +815,7 @@ impl<'a> Tagger<'a> {
             missing: Missing {
                 untitled: self.untitled,
                 undescribed: self.undescribed,
+                misplaced,
             },
         }
     }
@@ -535,6 +843,35 @@ fn holds(tag: &Tag, location: Location) -> bool {
     is_box_of(tag, location) || tag.children.iter().any(|c| holds(c, location))
 }
 
+/// Whether PDF allows text directly in a node of a kind.
+fn holds_text(kind: Kind<'_>) -> bool {
+    match kind {
+        Kind::Text | Kind::ListLabel => true,
+        Kind::Input(tag) => matches!(
+            tag.role,
+            Role::Title
+                | Role::Heading
+                | Role::Paragraph
+                | Role::Label
+                | Role::Caption
+                | Role::Code
+                | Role::Formula
+                | Role::Figure
+                | Role::TableHeader(_)
+                | Role::TableCell(_)
+        ),
+        Kind::Top | Kind::ListBody | Kind::Link | Kind::Reference => false,
+    }
+}
+
+/// Whether a node is a list item whose marker is its `Lbl`: any but a
+/// term list's, whose term is its label.
+fn is_marked(tag: &Tag) -> bool {
+    tag.role == Role::ListItem
+        && tag.text.as_ref().is_some_and(|t| !t.is_empty())
+        && !tag.children.iter().any(|c| c.role == Role::Label)
+}
+
 /// Whether a group of the element instance at `location` is a box of
 /// `tag`: they name the same source and the same instance.
 fn is_box_of(tag: &Tag, location: Location) -> bool {
@@ -545,20 +882,129 @@ fn take<'a>(nodes: &mut [Option<Out<'a>>], index: usize) -> Out<'a> {
     nodes[index].take().expect("a node is written once")
 }
 
-fn kid_node(kid: Kid, nodes: &mut [Option<Out<'_>>]) -> Option<Node> {
-    match kid {
-        Kid::Node(index) => group(take(nodes, index), nodes).map(Node::Group),
-        Kid::Content(id) | Kid::Annotation(id) => Some(Node::Leaf(id)),
+/// What PDF allows around and inside a structure element: tables hold
+/// rows, rows cells, lists items and items their labels and bodies (ISO
+/// 32000-1 §14.8.4.3, which PDF/UA-1 §7.2 asks to be followed).
+#[derive(Copy, Clone, Eq, PartialEq)]
+enum Place {
+    /// A `Table`, which holds rows and a caption.
+    Table,
+    /// A `TR`, which holds cells.
+    Row,
+    /// A `TH` or `TD`, in a row.
+    Cell,
+    /// An `L`, which holds items, lists and a caption.
+    List,
+    /// An `LI`, in a list, which holds a label and a body.
+    Item,
+    /// An `Lbl` or `LBody`, in an item.
+    ItemPart,
+    /// A `Caption`, which a table or list may hold.
+    Caption,
+    /// Marked content or an annotation.
+    Content,
+    /// Any other element.
+    Other,
+}
+
+/// What a node written is, for [`check`].
+fn place(kind: &Kind<'_>) -> Place {
+    match kind {
+        Kind::ListBody | Kind::ListLabel => Place::ItemPart,
+        Kind::Top | Kind::Text | Kind::Link | Kind::Reference => Place::Other,
+        Kind::Input(tag) => match tag.role {
+            Role::Table => Place::Table,
+            Role::TableRow => Place::Row,
+            Role::TableHeader(_) | Role::TableCell(_) => Place::Cell,
+            Role::List(_) => Place::List,
+            Role::ListItem => Place::Item,
+            Role::Label => Place::ItemPart,
+            Role::Caption => Place::Caption,
+            _ => Place::Other,
+        },
     }
 }
 
-/// A node as a tag group, or `None` if it holds nothing.
-fn group(out: Out<'_>, nodes: &mut [Option<Out<'_>>]) -> Option<TagGroup> {
+/// The source of a node written for an element of the input.
+fn source_of(kind: &Kind<'_>) -> Option<SourceRef> {
+    match kind {
+        Kind::Input(tag) => Some(tag.source),
+        _ => None,
+    }
+}
+
+/// Notes a node that stands where PDF does not allow it, a `child` in a
+/// `parent`, at its source or, without one, its parent's.
+fn check(
+    parent: Place,
+    child: Place,
+    parent_source: Option<SourceRef>,
+    child_source: Option<SourceRef>,
+    misplaced: &mut Vec<SourceRef>,
+) {
+    let inside = match parent {
+        Place::Table => matches!(child, Place::Row | Place::Caption),
+        Place::Row => child == Place::Cell,
+        Place::List => matches!(child, Place::Item | Place::List | Place::Caption),
+        Place::Item => child == Place::ItemPart,
+        _ => true,
+    };
+    let around = match child {
+        Place::Row => parent == Place::Table,
+        Place::Cell => parent == Place::Row,
+        Place::Item => parent == Place::List,
+        Place::ItemPart => parent == Place::Item,
+        _ => true,
+    };
+    if !(inside && around) {
+        let source = child_source
+            .or(parent_source)
+            .unwrap_or(SourceRef::DETACHED);
+        if !misplaced.contains(&source) {
+            misplaced.push(source);
+        }
+    }
+}
+
+/// A kid of a node, which is `parent` with its source or that of the
+/// nearest node around it with one, as a node of the tree, or `None` if
+/// it holds nothing.
+fn kid_node(
+    kid: Kid,
+    parent: (Place, Option<SourceRef>),
+    nodes: &mut [Option<Out<'_>>],
+    misplaced: &mut Vec<SourceRef>,
+) -> Option<Node> {
+    let (at, source, node) = match kid {
+        Kid::Node(index) => {
+            let out = take(nodes, index);
+            let (at, source) = (place(&out.kind), source_of(&out.kind));
+            let inside = group(out, parent.1, nodes, misplaced)?;
+            (at, source, Node::Group(inside))
+        }
+        Kid::Content(id) | Kid::Annotation(id) => (Place::Content, None, Node::Leaf(id)),
+    };
+    check(parent.0, at, parent.1, source, misplaced);
+    Some(node)
+}
+
+/// A node as a tag group, or `None` if it holds nothing. `around` is the
+/// source of the nearest node around it that has one, where what stands
+/// misplaced in a node without a source is reported.
+fn group(
+    out: Out<'_>,
+    around: Option<SourceRef>,
+    nodes: &mut [Option<Out<'_>>],
+    misplaced: &mut Vec<SourceRef>,
+) -> Option<TagGroup> {
+    let parent = (place(&out.kind), source_of(&out.kind).or(around));
     let tag: TagKind = match out.kind {
         Kind::Top => KTag::Div.into(),
         Kind::Text => KTag::P.into(),
         Kind::ListBody => KTag::LBody.into(),
+        Kind::ListLabel => KTag::Lbl.into(),
         Kind::Link => KTag::Link.into(),
+        Kind::Reference => KTag::Reference.into(),
         Kind::Input(tag) => match tag.role {
             Role::Document | Role::Group => KTag::Div.into(),
             Role::Title => KTag::Title.into(),
@@ -597,7 +1043,7 @@ fn group(out: Out<'_>, nodes: &mut [Option<Out<'_>>]) -> Option<TagGroup> {
     let children: Vec<Node> = out
         .kids
         .into_iter()
-        .filter_map(|kid| kid_node(kid, nodes))
+        .filter_map(|kid| kid_node(kid, parent, nodes, misplaced))
         .collect();
     (!children.is_empty()).then(|| TagGroup::with_children(tag, children))
 }

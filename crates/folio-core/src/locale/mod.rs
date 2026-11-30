@@ -11,8 +11,16 @@
 //!
 //! It also holds how numbers are written in each language (SPEC §8.1): the
 //! decimal marker of quantities and numbers, a point in English and a
-//! comma in Polish ([`number_format`]).
+//! comma in Polish ([`number_format`]), and how dates are written, with
+//! the names of the months ([`date_form`], [`date_pattern`]).
 
+mod date;
+
+pub use self::date::{DATE_FIELDS, DATE_FORMS, PatternError, date_form, date_pattern};
+
+mod iso639;
+
+pub(crate) use self::iso639::unknown_language;
 use folio_component::{Registered, Value};
 use folio_math::NumberFormat;
 use folio_text::Lang;
@@ -144,6 +152,30 @@ pub fn number_format(lang: &Lang, decimal_marker_value: Option<&Value>) -> Numbe
     NumberFormat::with_marker(marker)
 }
 
+/// A number as text in a format (SPEC §4.4, D-575-2): a true minus sign,
+/// the mantissa with the format's decimal marker and digit groups, and a
+/// power of ten as `× 10` with the exponent in superscript digits, joined
+/// by narrow no-break spaces so that the number does not break across
+/// lines: `−1.5`, `0,375`, `12 345`, `1 × 10²¹`.
+pub fn number_text(number: &folio_math::Number, format: &NumberFormat) -> ecow::EcoString {
+    const SUPERSCRIPTS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    let mut out = ecow::EcoString::new();
+    if number.negative && !number.is_zero() {
+        out.push('\u{2212}');
+    }
+    out.push_str(&number.format_mantissa(format));
+    if let Some(exponent) = number.exponent {
+        out.push_str("\u{202f}×\u{202f}10");
+        if exponent < 0 {
+            out.push('⁻');
+        }
+        for digit in exponent.unsigned_abs().to_string().bytes() {
+            out.push(SUPERSCRIPTS[usize::from(digit - b'0')]);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +191,23 @@ mod tests {
         // English for a language the core has no words in.
         assert_eq!(word(&de, "equation"), Some(Word::plain("Equation")));
         assert_eq!(word(&pl, "nothing"), None);
+    }
+
+    #[test]
+    fn numbers_as_text() {
+        let text = |literal: &str, format: &NumberFormat| {
+            number_text(&folio_math::Number::parse(literal).unwrap(), format).to_string()
+        };
+        let comma = NumberFormat::with_marker(',');
+        assert_eq!(text("0.375", &NumberFormat::POINT), "0.375");
+        assert_eq!(text("0.375", &comma), "0,375");
+        assert_eq!(text("-3", &comma), "\u{2212}3");
+        assert_eq!(text("12345.5", &NumberFormat::POINT), "12\u{202f}345.5");
+        assert_eq!(text("1e21", &comma), "1\u{202f}×\u{202f}10²¹");
+        assert_eq!(
+            text("-1.5e-10", &comma),
+            "\u{2212}1,5\u{202f}×\u{202f}10⁻¹⁰"
+        );
     }
 
     #[test]

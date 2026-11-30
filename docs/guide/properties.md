@@ -1,6 +1,6 @@
 # Property reference
 
-Every property a stylesheet can set in Folio 0.1, in the groups the compiler keeps them in. [Stylesheets](stylesheets.md) explains how rules, the cascade and tokens work; this page lists what the rules can say.
+Every property a stylesheet can set in Folio today, in the groups the compiler keeps them in. [Stylesheets](stylesheets.md) explains how rules, the cascade and tokens work; this page lists what the rules can say.
 
 ```
 heading {
@@ -18,31 +18,37 @@ How to read the tables:
 - **Values** gives the kinds of value a property takes. A value of the wrong kind is an error at the declaration, and the declaration is ignored.
 - **Initial** is the value where no rule sets one. Folio's base stylesheet sets some of these for particular elements (headings are bold, lists are indented): see [the base stylesheet](stylesheets.md#the-base-stylesheet).
 - **Inherited** says whether an element without a value takes its parent's. Text, paragraph, graphics and math properties inherit; the others do not.
-- **In 0.1** says what Folio 0.1 does with the property:
+- **At present** says what Folio does with the property today:
   - *yes*: it takes effect.
   - *warns*: the compiler accepts it, but nothing reads it yet. A declaration that sets it to anything but its initial value gets the warning "`<property>` is not implemented yet, so this declaration has no effect". For the graphics, animation and slides groups the warning comes once per build and property, at the first declaration that sets it.
-  - *ignored*: it changes only Office files (the export group), which 0.1 does not write. Builds ignore it without a warning.
+  - *ignored*: it changes only Office files (the export group), which Folio does not write at present. Builds ignore it without a warning.
+
+- **Applies to**, under each group's heading, says what the group's properties style. A declaration on something else has no effect, and the compiler warns at it, once per rule: "`page-size` applies to pages only", "`color` does not apply to pages", "`background` does not apply to `strong`, which is inline". A declaration of the initial value is never reported.
 
 Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is relative to the element's font size (for `font-size`, to its parent's). A zero needs no unit. Colours are written `rgb("1f5fa8")` or `#1f5fa8`; colour names such as `red` are not colours.
 
 ## Text
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to every element, inline or block. `font-size` applies to pages too: a page's margins in `em` are computed at it.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `font` | A family name or a list of them, tried in order for each character | `"New Computer Modern"` | yes | yes |
+| `font` | A family name or a list of them, tried in order for each character: only the characters the first family lacks take a later one | `"New Computer Modern", "STIX Two Math"` | yes | yes |
 | `font-size` | A positive length; `0`, a negative size, or one such as `1em - 8pt` that could be negative, is an error | `11pt` | yes | yes |
 | `font-weight` | `normal`, `bold`, or a whole number from 1 to 1000, such as `700` | `400` | yes | yes |
 | `font-style` | `normal`, `italic`, `oblique` | `normal` | yes | yes |
 | `tracking` | A length added between letters | `0pt` | yes | yes |
 | `baseline-shift` | A length: positive raises text, negative lowers it, and the line grows to fit | `0pt` | yes | yes |
-| `features` | `none`, or a list of OpenType feature tags such as `"smcp"` | `none` | yes | yes |
-| `lang` | `auto`, or a language tag such as `"pl"`, for hyphenation and quotation marks | `auto` (the project's `lang`) | yes | yes |
+| `features` | `none`, or a list of OpenType feature settings: a tag of up to four characters such as `"smcp"`, a tag turned off (`"-liga"`) or with a value (`"ss01=2"`) | `none` | yes | yes |
+| `lang` | `auto`, or a BCP 47 language tag such as `"pl"` or `"en-GB"`, for hyphenation and quotation marks; a two-letter language that is not an ISO 639 code is a warning | `auto` (the project's `lang`) | yes | yes |
 | `citation-style` | The name of a bundled citation style: `"ieee"`, `"apa"`, `"chicago-author-date"` … Read on `doc` | `"ieee"` | yes | yes |
 | `color` | A colour | black | yes | yes |
 
 ## Paragraph
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to blocks that hold text, and inherits into them.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `leading` | A length that is not negative: the space between lines | `0.65em` | yes | yes |
 | `indent` | A length: the first line's indent | `0pt` | yes | yes |
@@ -56,11 +62,13 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Block
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `link`, `cite`, `image` …) takes none of these: Folio does not draw boxes around inline content yet. `raw`, `math` and `styled` are blocks where they stand alone (a raw block, a display, a styled block), so rules naming them are not judged. `width` applies to images only so far.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `space-before` | A length | `0pt` | no | yes |
 | `space-after` | A length | `0pt` | no | yes |
-| `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm` | `0pt` | no | yes |
+| `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm`; none negative | `0pt` | no | yes |
 | `border` | `none`, or at most one width, one style and one colour, in any order: `0.5pt solid $accent`, `1pt dashed`. The styles are `solid`, `dashed`, `dotted`, `none` and `hidden`; a width must not be negative | `none` | no | yes |
 | `border-top` | As `border`; `auto` takes `border`'s value | `auto` | no | yes |
 | `border-right` | As `border-top` | `auto` | no | yes |
@@ -69,24 +77,26 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 | `background` | `none`, or a colour | `none` | no | yes |
 | `keep-with-next` | `true`, `false`: no page break between this block and the next | `false` | no | yes |
 | `keep-together` | `true`, `false`: no page break inside the block | `false` | no | yes |
-| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column` | `auto` | no | yes; `column` falls where `auto` would, with a warning |
+| `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` falls where `auto` would, with a warning |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `trailer` | A render template set after the block | `none` | no | warns |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number | `auto` | no | images only; a warning on other elements |
-| `min-height` | A length: the least height of the content box | `0pt` | no | yes |
-| `rule-lines` | `none`, or a number of ruled lines after the content | `none` | no | yes |
-| `rule-spacing` | A length: the distance between ruled lines | `8mm` | no | yes |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0 | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
+| `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
+| `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
+| `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
 | `rule-stroke` | `auto` (0.5pt solid black), `none`, or a border such as `0.4pt dashed` | `auto` | no | yes |
 | `rule-breakable` | `true`, `false`: a page break may fall between ruled lines | `false` | no | yes |
 | `answer-height` | `auto` (the height of the answer it replaces), or a length | `auto` | no | yes |
-| `answer-scale` | A number that multiplies the answer space's height | `1` | no | yes |
+| `answer-scale` | A number above 0 and at most 100 that multiplies the answer space's height | `1` | no | yes |
 | `answer-breakable` | `true`, `false`: a page break may divide an answer space | `false` | no | yes |
 
 `rule-*` and `answer-*` belong to answer space in exams: see the [exam guide](exam.md).
 
 ## Numbering
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to numbered elements, outlines and figure lists. `counter-reset` applies to pages too: `page { counter-reset: footnote; }` numbers footnotes per page.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `numbering` | `none`, or a pattern string: `"1."`, `"(a)"`, `"i"`, `"1.1"` | `none` | no | yes |
 | `counter-reset` | `none`, a counter name such as `figure`, a component's counter as a string such as `"exam.question"`, or a list of them | `none` | no | yes |
@@ -97,7 +107,9 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Visibility
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to any element.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `display` | `auto`, `none`, `block`, `inline`, `hidden`, `answer-space`, or `placeholder("…")` | `auto` | no | yes |
 | `show-only` | `none`, or the parts or child elements to keep | `none` | no | yes |
@@ -106,13 +118,17 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Templates
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to elements with render templates.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `template` | `auto` (the element's default render template), `none`, or a template's name | `auto` | no | yes |
 
 ## Placement
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and `header-rule` to tables.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `placement` | `auto`, `here`, `top`, `bottom`, `page`, `wrap`, `margin` | `auto` | no | `here` only; the others warn |
 | `side` | `auto`, `inner`, `outer`, `left`, `right` | `auto` | no | warns |
@@ -127,24 +143,26 @@ Lengths take the units `pt`, `mm`, `cm`, `in` and `em`. A length in `em` is rela
 
 ## Page
 
-Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#page-setup).
+Applies to pages only: page properties go in the `page { .. }` rule, or in a rule for some pages (`page:first`, `page:left`, `page:right`) or a named master (`page.landscape`), which take no other property but `counter-reset` and `font-size`. `content` also applies to a page's header and footer, `page header { .. }` and `page footer { .. }`, which take the text properties as well. See [page setup](stylesheets.md#page-setup).
 
-| Property | Values | Initial | Inherited | In 0.1 |
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `page-size` | `A3`, `A4`, `A5`, `letter`, `legal`, or a width and a height: `210mm 297mm` | `A4` | no | yes |
+| `page-size` | `A3`, `A4`, `A5`, `letter`, `legal`, one of them turned (`A4 landscape`, `A4 portrait`), or a width and a height: `210mm 297mm` | `A4` | no | yes |
 | `margin-top` | A length | `20mm` | no | yes |
 | `margin-bottom` | A length | `20mm` | no | yes |
-| `margin-inner` | A length: the left margin of every page | `20mm` | no | yes |
-| `margin-outer` | A length: the right margin of every page | `20mm` | no | yes |
+| `margin-inner` | A length: the margin on the binding side, the left of every page unless `sides: two` | `20mm` | no | yes |
+| `margin-outer` | A length: the margin on the other side | `20mm` | no | yes |
+| `sides` | `one`, or `two`: left-hand pages mirror the inner and outer margins | `one` | no | yes |
+| `page-count-multiple` | `1`, `2` or `4`: pads the document with pages of the `blank` master to a multiple of that many pages | `1` | no | yes |
 | `margin-column` | Not settled yet | `none` | no | warns |
 | `baseline-grid` | `none`, or a length | `none` | no | warns |
-| `header` | A render template | `none` | no | warns |
-| `footer` | A render template | `none` | no | warns |
-| `content` | A render template | `none` | no | warns |
+| `content` | `none`, text, `page-number()`, or several of them: `"Page " page-number()`. What a header or footer prints, and a `blank` page in its body | `none` | no | yes |
 
 ## Graphics
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to graphic elements.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `stroke` | A stroke | `auto` | yes | warns |
 | `stroke-color` | `auto`, or a colour | `auto` | yes | warns |
@@ -156,7 +174,9 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Animation
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to elements on slides.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `entrance` | Not settled yet | `none` | no | warns |
 | `exit` | Not settled yet | `none` | no | warns |
@@ -167,7 +187,9 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Slides
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to slides, lists, dynamic elements and live regions.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `reveal` | `true`, `false` | `false` | no | warns |
 | `animation` | Not settled yet | `none` | no | warns |
@@ -183,7 +205,9 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Export
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to any element, for Office files.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
 | `export-as` | Not settled yet | `auto` | no | ignored |
@@ -191,7 +215,9 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Math
 
-| Property | Values | Initial | Inherited | In 0.1 |
+Applies to formulas and the elements around them, by inheritance.
+
+| Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `math-font` | A family with an OpenType MATH table, or a list of them | `"New Computer Modern Math"` | yes | yes |
 | `math-style` | How vectors are set (`math.vector { .. }`): `auto` (bold upright), `bold-upright`, `bold-italic`, `arrow` | `auto` | yes | yes |
@@ -199,4 +225,4 @@ Page properties go in the `page { .. }` rule: see [page setup](stylesheets.md#pa
 
 ## Component properties
 
-A component can add a group of its own, named after its namespace. The exam component, the only first-party component in 0.1, adds no properties: it styles its elements with the properties above.
+A component can add a group of its own, named after its namespace. The exam component, the only first-party component at present, adds no properties: it styles its elements with the properties above.

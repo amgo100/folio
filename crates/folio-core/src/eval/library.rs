@@ -3,7 +3,7 @@
 //! elements of the project's components.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ecow::{EcoString, eco_format};
 use folio_component::{Color, ElementKind, QualifiedName, Scalar};
@@ -340,12 +340,10 @@ fn float_value(v: f64) -> Value {
 }
 
 /// A computed float, or an error for one that is not a number, which would
-/// otherwise become zero silently.
+/// otherwise become zero silently, or that is too large to be finite: a
+/// script holds only finite floats (D-595-1).
 fn real(v: f64, span: Span) -> EvalResult<Value> {
-    if v.is_nan() {
-        bail!(span, "the result is not a number");
-    }
-    Ok(float_value(v))
+    ops::finite(v).at(span)
 }
 
 // ---- Global functions ----
@@ -403,8 +401,11 @@ fn float(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             Value::Int(i) => i as f64,
             Value::Float(f) => f.get(),
             Value::Ratio(r) => r.get(),
-            Value::Str(s) => match s.trim().parse() {
-                Ok(f) => f,
+            Value::Str(s) => match s.trim().parse::<f64>() {
+                Ok(f) if f.is_finite() => f,
+                // `inf`, `nan` and `1e400` parse, but a script holds only
+                // finite floats, as the data readers read them (D-595-1).
+                Ok(_) => bail!(span, "`{}` is not a number Folio can hold", s.trim()),
                 Err(_) => bail!(span, "{s:?} is not a number"),
             },
             v => bail!(span, "cannot convert {} to a float", a_type(v.type_name())),
@@ -469,6 +470,7 @@ fn range(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     let mut out = Array::new();
     let mut x = start;
     while (step > 0 && x < end) || (step < 0 && x > end) {
+        vm.tick();
         out.push(Value::Int(x));
         match x.checked_add(step) {
             Some(next) => x = next,
@@ -511,10 +513,33 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
                 return Ok(Value::Array(items));
             };
             vm.alloc(2 * ITEM * items.len() as u64, span)?;
-            let order = permutation(seed.as_bytes(), items.len());
             let slice = items.as_slice();
+            let recorded = slice
+                .iter()
+                .map(|item| {
+                    vm.tick();
+                    // Content counts by its first element, as a block
+                    // item of a body does: the fingerprint of a loop's
+                    // items does not tell content apart.
+                    let first = match item {
+                        Value::Content(content) => first_element(content.nodes()),
+                        _ => None,
+                    };
+                    crate::variants::ShuffleItem {
+                        key: first
+                            .map_or_else(|| item_key(item), crate::variants::shuffled_element_key),
+                        span: first.map(|e| e.span),
+                    }
+                })
+                .collect();
+            record_shuffle(vm, span, recorded);
+            let order = permutation(seed.as_bytes(), items.len());
             Ok(Value::Array(
-                order.into_iter().map(|i| slice[i].clone()).collect(),
+                order
+                    .into_iter()
+                    .inspect(|_| vm.tick())
+                    .map(|i| slice[i].clone())
+                    .collect(),
             ))
         }
         Value::Content(body) => {
@@ -524,12 +549,25 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             let nodes = body.nodes();
             vm.alloc(2 * ITEM * nodes.len() as u64, span)?;
             let groups = shuffle_groups(nodes);
+            let recorded = groups
+                .iter()
+                .map(|&(start, end)| {
+                    vm.tick();
+                    let first = first_element(&nodes[start..=end]);
+                    crate::variants::ShuffleItem {
+                        key: first.map_or(0, crate::variants::shuffled_element_key),
+                        span: first.map(|e| e.span),
+                    }
+                })
+                .collect();
+            record_shuffle(vm, span, recorded);
             let order = permutation(seed.as_bytes(), groups.len());
             // The nodes between groups stay where they are; each group's
             // place takes the group the order puts there.
             let mut out: Vec<Node> = Vec::with_capacity(nodes.len());
             let mut at = 0;
             for (&(start, end), from) in groups.iter().zip(order) {
+                vm.tick();
                 out.extend_from_slice(&nodes[at..start]);
                 let (from_start, from_end) = groups[from];
                 out.extend_from_slice(&nodes[from_start..=from_end]);
@@ -544,6 +582,28 @@ fn shuffle(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             a_type(v.type_name())
         ),
     }
+}
+
+/// Records the items a shuffle at `span` reorders, so that the variants of
+/// a numbering group can be checked to shuffle as many items each
+/// ([`crate::variants::check_shuffles`]): the order a seed gives depends on
+/// the number of items alone.
+fn record_shuffle(vm: &Vm<'_>, span: Span, items: Vec<crate::variants::ShuffleItem>) {
+    use salsa::Accumulator;
+    crate::variants::Shuffled(crate::variants::ShuffleRecord {
+        span,
+        origin: crate::variants::origin_key(vm.origin),
+        items,
+    })
+    .accumulate(vm.db);
+}
+
+/// The first element among `nodes`, which names a shuffled item.
+fn first_element(nodes: &[Node]) -> Option<&super::content::Element> {
+    nodes.iter().find_map(|node| match node {
+        Node::Element(e) => Some(e),
+        _ => None,
+    })
 }
 
 /// The items `#shuffle(seed: ..)[..]` reorders, as the first and last of
@@ -679,18 +739,70 @@ fn parse_hex(hex: &str) -> StrResult<Color> {
 
 /// Reads a file of the project by a path relative to the file being
 /// evaluated. This is the only way scripts read files (SPEC §4.4).
-/// Returns the file's contents, the span of the path, and the file id that
-/// errors in the file can point into, if it has one.
-fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, Option<FileId>)> {
-    load_named(vm, args).map(|(bytes, span, id, _)| (bytes, span, id))
+/// Returns the file's contents without a leading UTF-8 byte order mark,
+/// which is not part of the data (SPEC §4.4), the span of the path, and
+/// where errors in the file point.
+fn load(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile)> {
+    let (bytes, span, file, _) = load_named(vm, args)?;
+    let (bytes, file) = match bytes.strip_prefix(BOM) {
+        Some(rest) => {
+            // The text after the mark is a copy, which counts too.
+            vm.alloc(rest.len() as u64, span)?;
+            (Bytes::from(rest), file.past_mark())
+        }
+        None => (bytes, file),
+    };
+    Ok((bytes, span, file))
 }
 
-/// Reads the file the first argument names, as [`load`] does, and gives
-/// its path in the project too.
-fn load_named(
-    vm: &mut Vm<'_>,
-    args: &mut Args,
-) -> EvalResult<(Bytes, Span, Option<FileId>, EcoString)> {
+/// The UTF-8 byte order mark, which some editors and Excel's "CSV UTF-8"
+/// put before a file's text.
+const BOM: &[u8] = b"\xEF\xBB\xBF";
+
+/// The file a data reader's errors point into: its id, if it has one, and
+/// where the text the reader read starts in the file's text.
+///
+/// A data file's text starts after its byte order mark, which is the
+/// file's `Files::text_start` (#623), so the ranges of a reader's errors
+/// count from there. A source's text may keep a mark: a second one after
+/// the mark the loader left out, or its only one when the world was given
+/// the text. A reader leaves that mark out too, so its ranges start past
+/// it, and the column of its message counts it (#673).
+#[derive(Debug, Copy, Clone)]
+struct DataFile {
+    id: Option<FileId>,
+    /// Whether the file is a source, whose text keeps a second mark.
+    source: bool,
+    /// The bytes of the file's text before the text the reader read.
+    skip: usize,
+}
+
+impl DataFile {
+    /// The file once a reader has left out the byte order mark that starts
+    /// the bytes it was given: a mark that the file's text keeps, as a
+    /// source's does, moves its ranges past it.
+    fn past_mark(self) -> Self {
+        Self {
+            skip: self.skip + if self.source { BOM.len() } else { 0 },
+            ..self
+        }
+    }
+
+    /// Whether the reader left out a mark that the file's text keeps.
+    fn kept_mark(self) -> bool {
+        self.source && self.skip > 0
+    }
+
+    /// Where a range of the text the reader read lies in the file's text.
+    fn place(self, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+        range.start + self.skip..range.end + self.skip
+    }
+}
+
+/// Reads the file the first argument names, as [`load`] does, but with any
+/// byte order mark the file's text has, and gives its path in the project
+/// too.
+fn load_named(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(Bytes, Span, DataFile, EcoString)> {
     let arg = args
         .eat()
         .ok_or_else(|| EvalError::new(args.span, "missing argument: path"))?;
@@ -704,11 +816,21 @@ fn load_named(
         );
     };
     report_read(vm.db, path.clone(), FileKind::Data);
-    let (bytes, id) = if let Some(file) = data_file(vm.db, vm.project, path.clone()) {
-        (file.bytes(vm.db).clone(), file.id(vm.db))
+    let (bytes, file) = if let Some(data) = data_file(vm.db, vm.project, path.clone()) {
+        let file = DataFile {
+            id: data.id(vm.db),
+            source: false,
+            skip: 0,
+        };
+        (data.bytes(vm.db).clone(), file)
     } else if let Some(file) = source_file(vm.db, vm.project, path.clone()) {
         let source = file.source(vm.db);
-        (Bytes::from(source.text().as_bytes()), Some(source.id()))
+        let file = DataFile {
+            id: Some(source.id()),
+            source: true,
+            skip: 0,
+        };
+        (Bytes::from(source.text().as_bytes()), file)
     } else if vm.project.unreadable(vm.db).contains_key(&path) {
         // A source the host found but could not take: say why.
         let (message, hint) = missing_source(vm.db, vm.project, &path);
@@ -721,10 +843,10 @@ fn load_named(
         bail!(span, "file `{}` not found", path.as_str());
     };
     vm.alloc(bytes.len() as u64, span)?;
-    Ok((bytes, span, id, path.as_str().into()))
+    Ok((bytes, span, file, path.as_str().into()))
 }
 
-fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, Option<FileId>)> {
+fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, DataFile)> {
     let (bytes, span, id) = load(vm, args)?;
     match std::str::from_utf8(&bytes) {
         Ok(text) => Ok((text.into(), span, id)),
@@ -738,6 +860,7 @@ fn load_text(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<(EcoString, Span, O
             Err(DataError {
                 message,
                 range: None,
+                place: None,
             }
             .at(span, id))
         }
@@ -751,6 +874,8 @@ struct DataError {
     message: EcoString,
     /// The bytes it is about, if it knows.
     range: Option<std::ops::Range<usize>>,
+    /// The line and column the message ends with, if it does.
+    place: Option<(usize, usize)>,
 }
 
 impl DataError {
@@ -761,14 +886,26 @@ impl DataError {
         Self {
             message: eco_format!("{} (line {line}, column {column})", message.into()),
             range: Some(range),
+            place: Some((line, column)),
         }
     }
 
-    /// The error of a call at `span` that read a file with the id, which
-    /// shows the place in the file too when it has an id.
-    fn at(self, span: Span, id: Option<FileId>) -> Stop {
-        let mut error = EvalError::new(span, self.message);
-        if let (Some(id), Some(range)) = (id, self.range) {
+    /// The error of a call at `span` that read `file`, which shows the
+    /// place in the file too when it has an id. The range counts in the
+    /// text the reader read, after any byte order mark.
+    fn at(self, span: Span, file: DataFile) -> Stop {
+        let mut message = self.message;
+        // A mark the file's text keeps is a character of its first line,
+        // as an editor shows it, so the message counts it too.
+        if file.kept_mark()
+            && let Some((1, column)) = self.place
+            && let Some(rest) = message.strip_suffix(&format!(" (line 1, column {column})"))
+        {
+            message = eco_format!("{rest} (line 1, column {})", column + 1);
+        }
+        let mut error = EvalError::new(span, message);
+        if let (Some(id), Some(range)) = (file.id, self.range) {
+            let range = file.place(range);
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         error.into()
@@ -780,10 +917,12 @@ impl DataError {
 /// `type`, `title`, `authors` (given name first) and `year`, with `none`
 /// for what the entry does not give.
 fn bib(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
-    let (bytes, span, id, path) = load_named(vm, args)?;
+    // `bib` reads `.bib` and `.json` files, which are never sources, so a
+    // mark the parser leaves out is the file's `text_start`.
+    let (bytes, span, file, path) = load_named(vm, args)?;
     let library = crate::resolve::cite::Library::parse(&path, &bytes).map_err(|err| {
         let mut error = EvalError::new(span, eco_format!("cannot read `{path}`: {}", err.message));
-        if let (Some(id), Some(range)) = (id, err.range) {
+        if let (Some(id), Some(range)) = (file.id, err.range) {
             error = error.with_related(DiagSpan::from_range(id, range), "here in the file");
         }
         Stop::from(error)
@@ -827,6 +966,7 @@ fn json(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
                 return DataError {
                     message: eco_format!("the file is not valid JSON: {err}"),
                     range: None,
+                    place: None,
                 }
                 .at(span, id);
             }
@@ -851,7 +991,67 @@ fn json(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
         )
         .at(span, id)
     })?;
+    // serde_json keeps the last of two values of a key without a word;
+    // YAML and TOML report it, and so does JSON (D-595-1). The file is
+    // valid JSON, so it is UTF-8 text.
+    if let Ok(text) = std::str::from_utf8(&bytes)
+        && let Some((key, range)) = json_duplicate_key(text)
+    {
+        return Err(
+            DataError::new(text, eco_format!("the key `{key}` is given twice"), range).at(span, id),
+        );
+    }
     Ok(from_json(value))
+}
+
+/// The first key that an object of a valid JSON text gives twice, and the
+/// bytes of its second string.
+fn json_duplicate_key(text: &str) -> Option<(String, std::ops::Range<usize>)> {
+    // The keys of each object that encloses the place, and `None` for an
+    // array; whether a string there would be a key.
+    let mut open: Vec<Option<BTreeSet<String>>> = Vec::new();
+    let mut key_next = false;
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'{' => {
+                open.push(Some(BTreeSet::new()));
+                key_next = true;
+            }
+            b'[' => {
+                open.push(None);
+                key_next = false;
+            }
+            b'}' | b']' => {
+                open.pop();
+                key_next = false;
+            }
+            b',' => key_next = matches!(open.last(), Some(Some(_))),
+            b':' => key_next = false,
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    i += if bytes[i] == b'\\' { 2 } else { 1 };
+                }
+                let range = start..(i + 1).min(bytes.len());
+                // The key as its escapes spell it; serde_json read it so
+                // already, so it reads again.
+                if key_next
+                    && let Some(Some(keys)) = open.last_mut()
+                    && let Ok(key) = serde_json::from_str::<String>(&text[range.clone()])
+                    && !keys.insert(key.clone())
+                {
+                    return Some((key, range));
+                }
+                key_next = false;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 fn from_json(value: serde_json::Value) -> Value {
@@ -882,11 +1082,12 @@ fn toml(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             None => DataError {
                 message,
                 range: None,
+                place: None,
             },
         }
         .at(span, id)
     })?;
-    Ok(from_toml_table(table.into_inner()))
+    from_toml_table(&text, table.into_inner()).map_err(|err| err.at(span, id))
 }
 
 /// The line and column, both from 1, of a byte offset in a text; the
@@ -900,27 +1101,53 @@ fn line_column(text: &str, offset: usize) -> (usize, usize) {
     )
 }
 
-fn from_toml_table(table: ::toml::de::DeTable<'_>) -> Value {
-    Value::Dict(
-        table
-            .into_iter()
-            .map(|(k, v)| (EcoString::from(&*k.into_inner()), from_toml(v.into_inner())))
-            .collect(),
-    )
+fn from_toml_table(text: &str, table: ::toml::de::DeTable<'_>) -> Result<Value, DataError> {
+    let mut pairs = Vec::with_capacity(table.len());
+    for (key, value) in table {
+        let range = value.span();
+        let value = from_toml(text, range, value.into_inner())?;
+        pairs.push((EcoString::from(&*key.into_inner()), value));
+    }
+    Ok(Value::Dict(pairs.into_iter().collect()))
 }
 
-fn from_toml(value: ::toml::de::DeValue<'_>) -> Value {
+/// A TOML value, whose text is at `range` of `text`. A float that is not a
+/// number or not finite (`nan`, `inf`, `1e400`) is an error, as in every
+/// reader (D-595-1).
+fn from_toml(
+    text: &str,
+    range: std::ops::Range<usize>,
+    value: ::toml::de::DeValue<'_>,
+) -> Result<Value, DataError> {
     use ::toml::de::DeValue;
-    match value {
+    let finite = |written: &str, parsed: Option<f64>| match parsed {
+        Some(x) if x.is_finite() => Ok(float_value(x)),
+        _ => Err(DataError::new(
+            text,
+            eco_format!("`{written}` is not a number Folio can hold"),
+            range.clone(),
+        )),
+    };
+    Ok(match value {
         DeValue::String(s) => Value::Str((&*s).into()),
         DeValue::Integer(i) => {
             let digits = i.as_str().replace('_', "");
             match i64::from_str_radix(&digits, i.radix()) {
                 Ok(v) => Value::Int(v),
-                Err(_) => float_value(digits.parse().unwrap_or(0.0)),
+                // Too large for an integer: a float, as in JSON, if it is
+                // decimal. A hexadecimal, octal or binary one has no float
+                // that its digits spell.
+                Err(_) if i.radix() == 10 => finite(i.as_str(), digits.parse().ok())?,
+                Err(_) => {
+                    return Err(DataError::new(
+                        text,
+                        eco_format!("`{}` is too large for an integer", &text[range.clone()]),
+                        range,
+                    ));
+                }
             }
         }
-        DeValue::Float(f) => float_value(f.as_str().replace('_', "").parse().unwrap_or(0.0)),
+        DeValue::Float(f) => finite(f.as_str(), f.as_str().replace('_', "").parse().ok())?,
         DeValue::Boolean(b) => Value::Bool(b),
         DeValue::Datetime(dt) => match (dt.date, dt.time, dt.offset) {
             (Some(d), None, None) => Value::Date(crate::project::Date {
@@ -930,14 +1157,16 @@ fn from_toml(value: ::toml::de::DeValue<'_>) -> Value {
             }),
             _ => Value::Str(dt.to_string().into()),
         },
-        DeValue::Array(items) => Value::Array(
-            items
-                .into_iter()
-                .map(|item| from_toml(item.into_inner()))
-                .collect(),
-        ),
-        DeValue::Table(table) => from_toml_table(table),
-    }
+        DeValue::Array(items) => {
+            let mut values = Vec::with_capacity(items.len());
+            for item in items {
+                let range = item.span();
+                values.push(from_toml(text, range, item.into_inner())?);
+            }
+            Value::Array(values.into_iter().collect())
+        }
+        DeValue::Table(table) => from_toml_table(text, table)?,
+    })
 }
 
 /// `csv(path, delimiter: ",")`: the rows of a CSV file, as arrays of
@@ -1197,6 +1426,7 @@ fn parse_yaml(text: &str) -> Result<(Value, u64), DataError> {
                 None => DataError {
                     message,
                     range: None,
+                    place: None,
                 },
             })
         }
@@ -1227,24 +1457,22 @@ fn yaml_scalar(text: &str, plain: bool, tag: Option<&str>) -> StrResult<Value> {
         };
         Some(match parsed {
             Ok(v) => Value::Int(v),
-            // Too large for an integer: a float, as in JSON.
-            Err(_) if radix == 10 => float_value(text.parse().ok()?),
+            // Too large for an integer: a float, as in JSON, if it is
+            // finite; else the float reader reports it.
+            Err(_) if radix == 10 => {
+                float_value(text.parse::<f64>().ok().filter(|x| x.is_finite())?)
+            }
             Err(_) => return None,
         })
     };
     let float = |text: &str| -> StrResult<Option<Value>> {
         let unsigned = text.trim_start_matches(['-', '+']);
-        let negative = text.starts_with('-');
-        if matches!(unsigned, ".inf" | ".Inf" | ".INF") && unsigned.len() + 1 >= text.len() {
-            let inf = if negative {
-                f64::NEG_INFINITY
-            } else {
-                f64::INFINITY
-            };
-            return Ok(Some(float_value(inf)));
-        }
-        if matches!(text, ".nan" | ".NaN" | ".NAN") {
-            return Err("`.nan` is not a number Folio can hold".into());
+        // A script holds only finite floats, as every reader reads them
+        // (D-595-1).
+        if matches!(unsigned, ".inf" | ".Inf" | ".INF") && unsigned.len() + 1 >= text.len()
+            || matches!(text, ".nan" | ".NaN" | ".NAN")
+        {
+            return Err(eco_format!("`{text}` is not a number Folio can hold"));
         }
         // [-+]? ( \. [0-9]+ | [0-9]+ ( \. [0-9]* )? ) ( [eE] [-+]? [0-9]+ )?
         let (mantissa, exponent) = match unsigned.find(['e', 'E']) {
@@ -1262,10 +1490,12 @@ fn yaml_scalar(text: &str, plain: bool, tag: Option<&str>) -> StrResult<Value> {
                 let e = e.strip_prefix(['-', '+']).unwrap_or(e);
                 !e.is_empty() && digits(e)
             });
-        Ok(valid
-            .then(|| text.parse::<f64>().ok())
-            .flatten()
-            .map(float_value))
+        match valid.then(|| text.parse::<f64>().ok()).flatten() {
+            Some(x) if !x.is_finite() => {
+                Err(eco_format!("`{text}` is not a number Folio can hold"))
+            }
+            parsed => Ok(parsed.map(float_value)),
+        }
     };
     let null = matches!(text, "" | "~" | "null" | "Null" | "NULL");
     let bool = match text {
@@ -1446,7 +1676,13 @@ fn calc_round(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
         Some(digits) => {
             let x = as_f64(&num(args, "value")?);
             let factor = libm::pow(10.0, digits.clamp(-300, 300) as f64);
-            real((x * factor).round() / factor, span)
+            let scaled = x * factor;
+            // A float too large to scale has no digits at that place: it
+            // is rounded already.
+            if !scaled.is_finite() && x.is_finite() {
+                return real(x, span);
+            }
+            real(scaled.round() / factor, span)
         }
     }
 }
@@ -1671,16 +1907,27 @@ pub(crate) fn call_method(
             ),
             _ => bail!(span, "arguments have no method `{name}`"),
         },
-        Value::Date(date) if name == "display" => Value::Str(eco_format!("{date}")),
+        // A date in a named form or a pattern, by default its long form, in
+        // the document's language (SPEC §4.4, D-594-1).
+        Value::Date(date) if name == "display" => {
+            let form = match args.eat() {
+                Some(arg) => Some((EcoString::from_value(arg.value).at(arg.span)?, arg.span)),
+                None => None,
+            };
+            Value::Str(vm.date_text(date, form, span)?)
+        }
         Value::Length(length) if length.em.is_zero() => {
             let pt = length.abs.to_pt();
-            float_value(match name {
-                "pt" => pt,
-                "mm" => pt * 25.4 / 72.0,
-                "cm" => pt * 2.54 / 72.0,
-                "inches" => pt / 72.0,
-                _ => bail!(span, "a length has no method `{name}`"),
-            })
+            real(
+                match name {
+                    "pt" => pt,
+                    "mm" => pt * 25.4 / 72.0,
+                    "cm" => pt * 2.54 / 72.0,
+                    "inches" => pt / 72.0,
+                    _ => bail!(span, "a length has no method `{name}`"),
+                },
+                span,
+            )?
         }
         v => bail!(span, "{} has no method `{name}`", a_type(v.type_name())),
     };
@@ -1696,7 +1943,8 @@ fn str_method(
     span: Span,
 ) -> EvalResult<Value> {
     Ok(match name {
-        "len" => Value::Int(s.len() as i64),
+        // Characters, as `at`, `slice` and `position` count them (D-595-1).
+        "len" => Value::Int(s.chars().count() as i64),
         "first" | "last" => {
             let c = if name == "first" {
                 s.chars().next()
@@ -1858,6 +2106,46 @@ fn predicate(vm: &mut Vm<'_>, func: &Func, value: &Value, span: Span) -> EvalRes
     }
 }
 
+/// `items.join(sep)` when every item is a string and the separator is a
+/// string or missing: the string, counted as the general case counts it,
+/// and written into storage allocated once. `None` when the general case
+/// applies.
+fn join_strings(
+    vm: &mut Vm<'_>,
+    items: &Array,
+    sep: Option<&Value>,
+    span: Span,
+) -> EvalResult<Option<EcoString>> {
+    let sep = match sep {
+        None => "",
+        Some(Value::Str(sep)) => sep.as_str(),
+        Some(_) => return Ok(None),
+    };
+    if items.is_empty() || !items.iter().all(|item| matches!(item, Value::Str(_))) {
+        return Ok(None);
+    }
+    let mut len = 0u64;
+    for (i, item) in items.iter().enumerate() {
+        vm.tick();
+        if i > 0 {
+            len = len.saturating_add(sep.len() as u64);
+        }
+        len = len.saturating_add(item.shallow_size());
+    }
+    vm.alloc(len, span)?;
+    let mut out = EcoString::with_capacity(usize::try_from(len).unwrap_or(usize::MAX));
+    for (i, item) in items.iter().enumerate() {
+        vm.tick();
+        if i > 0 {
+            out.push_str(sep);
+        }
+        if let Value::Str(s) = item {
+            out.push_str(s);
+        }
+    }
+    Ok(Some(out))
+}
+
 fn array_method(
     vm: &mut Vm<'_>,
     items: Array,
@@ -1890,16 +2178,26 @@ fn array_method(
         "slice" => {
             let (start, end) = slice_bounds(args, items.len(), span)?;
             vm.alloc(ITEM * (end - start) as u64, span)?;
-            Value::Array(items[start..end].iter().cloned().collect())
+            Value::Array(
+                items[start..end]
+                    .iter()
+                    .inspect(|_| vm.tick())
+                    .cloned()
+                    .collect(),
+            )
         }
         "contains" => {
             let value: Value = args.expect("value")?;
-            Value::Bool(items.iter().any(|item| ops::equal(item, &value)))
+            Value::Bool(items.iter().any(|item| {
+                vm.tick();
+                ops::equal(item, &value)
+            }))
         }
         "find" | "position" => {
             let func: Func = args.expect("function")?;
             let mut found = Value::None;
             for (i, item) in items.iter().enumerate() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? {
                     found = if name == "find" {
                         item.clone()
@@ -1915,6 +2213,7 @@ fn array_method(
             let func: Func = args.expect("function")?;
             let mut out = Array::new();
             for item in items.iter() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? {
                     vm.alloc(ITEM, span)?;
                     out.push(item.clone());
@@ -1930,6 +2229,8 @@ fn array_method(
             let mut out = Array::with_capacity(items.len());
             let outer = vm.origin;
             for (i, item) in items.iter().enumerate() {
+                // A call of a library function counts no step.
+                vm.tick();
                 vm.origin = outer.within(Frame::Iteration {
                     span,
                     index: i as u64,
@@ -1948,6 +2249,7 @@ fn array_method(
             let func: Func = args.expect("function")?;
             let outer = vm.origin;
             for (i, item) in items.iter().enumerate() {
+                vm.tick();
                 vm.origin = outer.within(Frame::Iteration {
                     span,
                     index: i as u64,
@@ -1964,6 +2266,7 @@ fn array_method(
             let want = name == "any";
             let mut result = !want;
             for item in items.iter() {
+                vm.tick();
                 if predicate(vm, &func, item, span)? == want {
                     result = want;
                     break;
@@ -1985,19 +2288,30 @@ fn array_method(
             } else {
                 ast::BinOp::Mul
             };
-            for item in iter {
-                acc = vm.apply(op, acc, item, span)?;
+            // The first item may be shared, so the first sum makes a new
+            // value and counts it; later sums extend that value in place.
+            for (i, item) in iter.enumerate() {
+                vm.tick();
+                acc = if i == 0 {
+                    vm.apply(op, acc, item, span)?
+                } else {
+                    vm.accumulate(op, acc, item, span)?
+                };
             }
             acc
         }
         "rev" => {
             vm.alloc(ITEM * items.len() as u64, span)?;
-            Value::Array(items.iter().rev().cloned().collect())
+            Value::Array(items.iter().rev().inspect(|_| vm.tick()).cloned().collect())
         }
         "join" => {
             let sep: Option<Value> = args.find()?;
+            if let Some(joined) = join_strings(vm, &items, sep.as_ref(), span)? {
+                return Ok(Value::Str(joined));
+            }
             let mut acc = Value::None;
             for (i, item) in items.into_iter().enumerate() {
+                vm.tick();
                 if i > 0
                     && let Some(sep) = &sep
                 {
@@ -2015,6 +2329,7 @@ fn array_method(
             vm.alloc(3 * ITEM * items.len() as u64, span)?;
             let mut keyed = Vec::with_capacity(items.len());
             for item in items.iter() {
+                vm.tick();
                 let k = match &key {
                     Some(f) => call_with(vm, f, std::slice::from_ref(item), span)?,
                     None => item.clone(),
@@ -2022,7 +2337,10 @@ fn array_method(
                 keyed.push((k, item.clone()));
             }
             let mut error = None;
+            // A sort stops at a cancellation unwinding from a comparison,
+            // which leaves the items in some order.
             keyed.sort_by(|(a, _), (b, _)| {
+                vm.tick();
                 ops::compare(a, b).unwrap_or_else(|e| {
                     error.get_or_insert(e);
                     Ordering::Equal
@@ -2041,6 +2359,7 @@ fn array_method(
                     .iter()
                     .enumerate()
                     .map(|(i, v)| {
+                        vm.tick();
                         Value::Array(Array::from([
                             Value::Int(start.saturating_add(i as i64)),
                             v.clone(),
@@ -2056,7 +2375,10 @@ fn array_method(
                 items
                     .iter()
                     .zip(other.iter())
-                    .map(|(a, b)| Value::Array(Array::from([a.clone(), b.clone()])))
+                    .map(|(a, b)| {
+                        vm.tick();
+                        Value::Array(Array::from([a.clone(), b.clone()]))
+                    })
                     .collect(),
             )
         }
@@ -2076,6 +2398,7 @@ fn array_method(
 /// every item it visits, arrays too, before it goes on.
 fn flatten(vm: &mut Vm<'_>, items: &Array, out: &mut Array, span: Span) -> EvalResult<()> {
     for item in items {
+        vm.tick();
         vm.alloc(ITEM, span)?;
         match item {
             Value::Array(inner) => flatten(vm, inner, out, span)?,
@@ -2157,14 +2480,14 @@ mod tests {
     #[test]
     fn yaml_values() {
         let value = parse_yaml(
-            "z: 1\na: [true, ~, 0x1f, -2.5e3, .inf, 'quoted 1', \"x\"]\n\
+            "z: 1\na: [true, ~, 0x1f, -2.5e3, 'quoted 1', \"x\"]\n\
              m:\n  y: !!str 12\n  2: plain text\n  b: !!float 3\n",
         )
         .unwrap()
         .0;
         assert_eq!(
             value.repr(),
-            r#"(z: 1, a: (true, none, 31, -2500.0, inf, "quoted 1", "x"), m: (y: "12", "2": "plain text", b: 3.0))"#
+            r#"(z: 1, a: (true, none, 31, -2500.0, "quoted 1", "x"), m: (y: "12", "2": "plain text", b: 3.0))"#
         );
         // Anchors and aliases.
         let value = parse_yaml("base: &b {k: 1}\ncopy: *b\n").unwrap().0;
@@ -2271,7 +2594,14 @@ mod tests {
         assert_eq!(repr("5."), "5.0");
         assert_eq!(repr("1e3"), "1000.0");
         assert_eq!(repr("99999999999999999999"), "1e20");
-        assert_eq!(repr("-.INF"), "-inf");
+        // A script holds only finite floats (D-595-1).
+        for text in ["-.INF", ".inf", "+.Inf", ".nan", "1e400"] {
+            assert_eq!(
+                yaml_scalar(text, true, None).unwrap_err(),
+                format!("`{text}` is not a number Folio can hold"),
+            );
+        }
+        assert!(yaml_scalar(&"9".repeat(400), true, None).is_err());
         assert_eq!(repr("1_000"), r#""1_000""#);
         assert_eq!(repr("-9223372036854775808"), "-9223372036854775808");
         assert_eq!(repr("yes"), r#""yes""#);
@@ -2332,6 +2662,8 @@ pub(crate) enum MathItem {
     },
     /// The differential of `dif t`.
     Differential,
+    /// `dots`, centred or low by its neighbours (D-456-2).
+    Dots,
     /// A function that builds a node of the math tree when called:
     /// `frac(a, b)`.
     Func(MathFunc),
@@ -2342,6 +2674,22 @@ pub(crate) enum MathItem {
 pub(crate) enum MathFunc {
     /// `frac(num, den)`.
     Frac,
+    /// `binom(n, k)`, a binomial coefficient.
+    Binom,
+    /// `cancel(x, inverted: .., cross: ..)`, a body struck through.
+    Cancel,
+    /// `lr([0, 1))`: a body between delimiters that grow with it, whichever
+    /// they are.
+    Lr,
+    /// `limits(x)`: a body whose attachments are limits.
+    Limits,
+    /// `mid(|)`: a delimiter that grows with those of the body it stands in.
+    Mid,
+    /// `op("argmax", limits: ..)`: a named operator of the document's own.
+    Op,
+    /// `nuclide("U", 235, 92)`: a nuclide or a particle in isotope
+    /// notation.
+    Nuclide,
     /// `sqrt(x)`.
     Sqrt,
     /// `root(index, x)`.
@@ -2380,6 +2728,13 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
     use folio_math::MathVariant as V;
     &[
         ("frac", MathFunc::Frac),
+        ("binom", MathFunc::Binom),
+        ("cancel", MathFunc::Cancel),
+        ("lr", MathFunc::Lr),
+        ("limits", MathFunc::Limits),
+        ("mid", MathFunc::Mid),
+        ("op", MathFunc::Op),
+        ("nuclide", MathFunc::Nuclide),
         ("sqrt", MathFunc::Sqrt),
         ("root", MathFunc::Root),
         ("vec", MathFunc::Vector),
@@ -2434,6 +2789,9 @@ pub(crate) fn math_item(name: &str, called: bool) -> Option<MathItem> {
     };
     if called && let Some(item) = func() {
         return Some(item);
+    }
+    if name == "dots" {
+        return Some(MathItem::Dots);
     }
     if name == "dif" {
         return Some(MathItem::Differential);

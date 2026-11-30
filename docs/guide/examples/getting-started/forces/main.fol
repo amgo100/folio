@@ -5,19 +5,19 @@ Answer *all* questions. The total mark for this paper is #exam.total-marks().
 = Section A
 
 #question[
-  A ball is thrown vertically upwards at $12 "m/s"$. Take $g = 9.81 "m/s"^2$.
+  A ball is thrown vertically upwards at #qty(12, "m s^-1"). Take $g = qty(9.81, "m s^-2")$.
 
   #part(marks: 2)[
     Calculate the greatest height the ball reaches.
     #answer(lines: 3)[
-      $h = u^2 / (2 g) = 7.3 "m"$ #mark("M1") #mark("A1")
+      $h = u^2 / (2 g) = qty(7.3, "m")$ #mark("M1") #mark("A1")
     ]
   ]
   #part(marks: 2)[
     Calculate the time it takes to return to the thrower's hand.
     #answer(lines: 3)[
-      $t = 2 u / g = 2.4 "s"$ #mark("M1") #mark("A1")
-      #markscheme-note[Accept 2.5 s from $g = 9.8 "m/s"^2$.]
+      $t = 2 u / g = qty(2.4, "s")$ #mark("M1") #mark("A1")
+      #markscheme-note[Accept #qty(2.5, "s") from $g = qty(9.8, "m s^-2")$.]
     ]
   ]
 ]

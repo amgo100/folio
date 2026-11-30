@@ -58,7 +58,7 @@ mod svg_fonts;
 mod tags;
 
 pub use extract::{Extracted, extract_text};
-pub use svg_fonts::{SvgFonts, is_colour, svg_families};
+pub use svg_fonts::{SvgFonts, is_bitmap_or_svg_colour, svg_families};
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};
@@ -85,7 +85,7 @@ use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
 use krilla::paint::{self, Fill, Stroke, StrokeDash};
 use krilla::surface::Surface;
-use krilla::tagging::{ArtifactType, ContentTag, SpanTag};
+use krilla::tagging::{ArtifactType, ContentTag, Identifier, SpanTag};
 use krilla::text::{GlyphId, KrillaGlyph};
 use krilla::{Data, SerializeSettings};
 
@@ -374,7 +374,10 @@ pub struct Tag {
     pub instance: u64,
     /// The node's text where the writer needs it whole: a heading's, for
     /// its structure element's title and its bookmark; a formula's
-    /// source, for its alternate description.
+    /// source, for its alternate description; a list item's marker, as the
+    /// text stage sets it at the start of its first paragraph (`1. `), for
+    /// its `Lbl`: the first glyphs of the item's source that show its
+    /// text.
     pub text: Option<EcoString>,
     /// The nodes it holds, in document order.
     pub children: Vec<Tag>,
@@ -770,7 +773,13 @@ pub fn write_checked_with(
         });
     }
     let first = render(document, true, check);
-    let (bytes, pdf_ua) = match first.result {
+    let first_result = match first.result {
+        // An element where PDF does not allow it, which the validator
+        // does not check, fails PDF/UA-1 as the errors it finds do.
+        Ok(_) if !first.missing.misplaced.is_empty() => Err(KrillaError::Validation(Vec::new())),
+        other => other,
+    };
+    let (bytes, pdf_ua) = match first_result {
         Ok(bytes) => (bytes, true),
         Err(KrillaError::Validation(errors)) => {
             // A failure the check did not foresee: the document is written
@@ -802,9 +811,11 @@ pub fn write_checked_with(
     })
 }
 
-/// Why a document is not PDF/UA-1, from the validator's errors, each once.
-/// `missing` holds the sources of the headings without text and the
-/// figures without descriptions, which the validator does not name.
+/// Why a document is not PDF/UA-1, from the validator's errors, each once,
+/// and from what the tagger found. `missing` holds the sources of the
+/// headings without text and the figures without descriptions, which the
+/// validator does not name, and of the elements that stand where PDF does
+/// not allow them, which it does not check.
 fn reasons(
     errors: &[ValidationError],
     missing: &tags::Missing,
@@ -830,6 +841,14 @@ fn reasons(
             if !why.contains(&warning) {
                 why.push(warning);
             }
+        }
+    }
+    // krilla's validator does not check where elements stand: the tagger
+    // does.
+    for &source in &missing.misplaced {
+        let warning = misplaced_element(source);
+        if !why.contains(&warning) {
+            why.push(warning);
         }
     }
     why
@@ -1262,7 +1281,9 @@ fn places(document: &Document<'_>) -> HashMap<EcoString, XyzDestination> {
                         x += glyph.x_advance.at(run.size);
                     }
                 }
-                FragmentItem::Shape { .. } => {}
+                // Shapes, and kinds of item added to the interface later,
+                // are the place of no instance.
+                _ => {}
             }
         }
     }
@@ -1399,6 +1420,17 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// A piece of a glyph run drawn as one content item: glyphs of one link
+/// or none, of one footnote's anchor or none, and of one list item's
+/// marker or none.
+struct Piece {
+    range: Range<usize>,
+    link: Option<usize>,
+    anchor: Option<Location>,
+    /// The list item whose marker the glyphs are, as a node of the tagger.
+    marker: Option<usize>,
+}
+
 /// A drawing of a glyph run: the run's address and where it is drawn. A
 /// box that a page shares between two places (a cloned fragment shares its
 /// items) draws the same run twice, at two places.
@@ -1465,6 +1497,7 @@ impl Writer<'_> {
         deferred.sort_by(|a, b| a.1.y.to_pt().total_cmp(&b.1.y.to_pt()));
         self.in_feet = true;
         for (note, at, node) in deferred {
+            self.tagger.start_note(node);
             self.fragment(surface, &note, at, node);
             self.tagger.advance();
         }
@@ -1592,6 +1625,8 @@ impl Writer<'_> {
                 draw_shape(surface, &frame, at + Point::new(half, half));
                 surface.end_tagged();
             }
+            // A kind of item this version does not draw.
+            _ => {}
         }
     }
 
@@ -1618,7 +1653,7 @@ impl Writer<'_> {
             ));
             surface.end_tagged();
             if !artifact {
-                self.tagger.content(node, id, None);
+                self.tagger.content(node, id, None, None);
             }
             return;
         }
@@ -1638,7 +1673,7 @@ impl Writer<'_> {
         }
         surface.end_tagged();
         if !artifact {
-            self.tagger.content(node, id, None);
+            self.tagger.content(node, id, None, None);
         }
     }
 
@@ -1662,24 +1697,92 @@ impl Writer<'_> {
         let repeated = repeated_hyphen(run, self.last.as_ref());
         self.last = run.glyphs.last().map(|g| g.source.clone());
         // The run is drawn in pieces, each of glyphs of one link or of
-        // none, as the text of a link is content of its `Link` element.
-        let mut pieces: Vec<(Range<usize>, Option<usize>)> = Vec::with_capacity(1);
-        // Without links, a run is one piece.
-        // A copy's text links nowhere: it is an artifact.
+        // none, as the text of a link is content of its `Link` element, and
+        // of one footnote's anchor or of none, as the marker of an anchor is
+        // content of its `Reference`.
+        // A list item's marker, the first glyphs that name the item's
+        // source and show its marker's text ([`Tag::text`]), is content of
+        // the item's `Lbl` (SPEC §11.1): each piece is also of one item's
+        // marker or of none.
+        let mut pieces: Vec<Piece> = Vec::with_capacity(1);
+        // A copy's text links nowhere and is no anchor: it is an artifact.
         let linked = !self.links.sources.is_empty() && self.in_artifact == 0;
-        if !linked && !run.glyphs.is_empty() {
-            pieces.push((0..run.glyphs.len(), None));
-        }
-        if linked {
-            // Assigned in the page's order before it was drawn.
-            let links = match self.assigned.get(&RunAt::new(run, at)) {
-                Some(links) => links.clone(),
-                None => self.run_links(run, repeated),
+        // The glyphs of an anchor's marker name the footnote's instance; a
+        // note's own marker, drawn with the notes, is no anchor's.
+        let anchored = self.in_artifact == 0
+            && !self.in_feet
+            && run
+                .instances
+                .iter()
+                .any(|(_, location)| self.tagger.is_foot_box(*location));
+        let items = if self.in_artifact == 0 {
+            self.tagger.marked_items(node)
+        } else {
+            Vec::new()
+        };
+        if !linked && !anchored && items.is_empty() {
+            // Without links or anchors, a run is one piece.
+            if !run.glyphs.is_empty() {
+                pieces.push(Piece {
+                    range: 0..run.glyphs.len(),
+                    link: None,
+                    anchor: None,
+                    marker: None,
+                });
+            }
+        } else {
+            let links = if linked {
+                // Assigned in the page's order before it was drawn.
+                match self.assigned.get(&RunAt::new(run, at)) {
+                    Some(links) => links.clone(),
+                    None => self.run_links(run, repeated),
+                }
+            } else {
+                vec![None; run.glyphs.len()]
             };
-            for (i, link) in links.into_iter().enumerate() {
+            let mut instance = Location::DETACHED;
+            let mut marker_before = None;
+            let mut entries = run.instances.iter().peekable();
+            for (i, (glyph, link)) in run.glyphs.iter().zip(links).enumerate() {
+                while let Some((_, location)) = entries.next_if(|(from, _)| *from as usize <= i) {
+                    instance = *location;
+                }
+                // A glyph of a cluster after the first is of the marker
+                // when the first is; the first takes the cluster's text.
+                let same_cluster = i > 0 && run.glyphs[i - 1].range == glyph.range;
+                let marker = if same_cluster {
+                    marker_before
+                } else {
+                    let text = run
+                        .text
+                        .get(glyph.range.start as usize..glyph.range.end as usize)
+                        .unwrap_or_default();
+                    items
+                        .iter()
+                        .find(|&&(source, _)| source == glyph.source.0)
+                        .map(|&(_, item)| item)
+                        .filter(|&item| self.tagger.take_marker(item, text))
+                };
+                marker_before = marker;
+                let (link, anchor) = if marker.is_some() {
+                    (None, None)
+                } else {
+                    let anchor = (anchored && self.tagger.anchor(node, glyph.source.0, instance))
+                        .then_some(instance);
+                    (link, anchor)
+                };
                 match pieces.last_mut() {
-                    Some((range, last)) if *last == link => range.end = i + 1,
-                    _ => pieces.push((i..i + 1, link)),
+                    Some(last)
+                        if last.link == link && last.anchor == anchor && last.marker == marker =>
+                    {
+                        last.range.end = i + 1;
+                    }
+                    _ => pieces.push(Piece {
+                        range: i..i + 1,
+                        link,
+                        anchor,
+                        marker,
+                    }),
                 }
             }
         }
@@ -1695,10 +1798,10 @@ impl Writer<'_> {
             if self.in_artifact > 0 {
                 return;
             }
-            for (_, link) in pieces {
+            for piece in pieces {
                 let id = surface.start_tagged(ContentTag::Span(SpanTag::empty()));
                 surface.end_tagged();
-                self.tagger.content(node, id, link);
+                self.piece_content(node, id, &piece);
             }
             return;
         }
@@ -1719,8 +1822,9 @@ impl Writer<'_> {
         surface.set_stroke(None);
         let (ascender, descender) = self.extents.get(&run.font).copied().unwrap_or((0.8, -0.2));
         let mut x = pt(at.x);
-        for (range, link) in pieces {
-            let glyphs: Vec<KrillaGlyph> = run.glyphs[range]
+        for piece in pieces {
+            let link = piece.link;
+            let glyphs: Vec<KrillaGlyph> = run.glyphs[piece.range.clone()]
                 .iter()
                 .map(|g| {
                     KrillaGlyph::new(
@@ -1755,7 +1859,7 @@ impl Writer<'_> {
                 x += width;
                 continue;
             }
-            self.tagger.content(node, id, link);
+            self.piece_content(node, id, &piece);
             if let Some(link) = link {
                 let top = pt(at.y) - ascender * size;
                 let height = (ascender - descender) * size;
@@ -1764,6 +1868,16 @@ impl Writer<'_> {
                 }
             }
             x += width;
+        }
+    }
+
+    /// Adds a piece of a glyph run, drawn as the content `id`, to the
+    /// structure: to its list item's `Lbl` if it is the item's marker,
+    /// else to `node`, in its link or its anchor's `Reference`.
+    fn piece_content(&mut self, node: usize, id: Identifier, piece: &Piece) {
+        match piece.marker {
+            Some(item) => self.tagger.marker(item, id),
+            None => self.tagger.content(node, id, piece.link, piece.anchor),
         }
     }
 
@@ -1926,6 +2040,18 @@ fn untitled_heading(source: SourceRef) -> Warning {
         source,
         message: "the PDF does not claim PDF/UA-1, because this heading has no text".into(),
         hint: Some("write the heading's text, or remove the heading".into()),
+    }
+}
+
+/// The warning for an element that stands where PDF does not allow it,
+/// such as a paragraph in a table's row, which PDF/UA-1 does not allow.
+fn misplaced_element(source: SourceRef) -> Warning {
+    Warning {
+        source,
+        message: "the PDF does not claim PDF/UA-1, because Folio cannot tag this content where \
+                  PDF/UA-1 allows it"
+            .into(),
+        hint: Some("the PDF is still tagged, as fully as Folio can tag it".into()),
     }
 }
 

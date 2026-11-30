@@ -302,6 +302,70 @@ fn errors_in_templates_point_at_the_primitive() {
     );
 }
 
+/// A length of `space(..)` or `rule(..)` that layout cannot use is an
+/// error where the template gives it, as in a declaration (SPEC §5.1,
+/// #591), not dropped.
+#[test]
+fn lengths_out_of_range_in_templates_are_errors() {
+    for (body, expected, at) in [
+        (
+            "space(1e9pt)",
+            "wrong value for `space`: this length is beyond",
+            "1e9pt",
+        ),
+        (
+            "space(-1cm)",
+            "wrong value for `space`: a space must not be negative",
+            "-1cm",
+        ),
+        (
+            "space(1em - 20pt)",
+            "wrong value for `space`: a space must not be negative",
+            "1em - 20pt",
+        ),
+        (
+            "rule(1e9pt)",
+            "wrong value for `rule`: this length is beyond",
+            "1e9pt",
+        ),
+        (
+            "rule(-1pt solid)",
+            "wrong value for `rule`: a border's width must not be negative",
+            "-1pt solid",
+        ),
+        (
+            "image(\"a.png\", width: 0)",
+            "wrong value for `width`: a `width` given as a number of line widths must be above 0",
+            "0",
+        ),
+        (
+            "rule(1pt wavy)",
+            "wrong value for `rule`: `wavy` is not a border style",
+            "1pt wavy",
+        ),
+    ] {
+        let style = format!("render example {{ body: slot(statement) {body}; }}\n");
+        let errors: Vec<(String, String)> = located(&world(&style, CONTENT))
+            .into_iter()
+            .filter(|(severity, ..)| *severity == Severity::Error)
+            .map(|(_, message, at)| (message, at))
+            .collect();
+        assert!(
+            errors
+                .iter()
+                .any(|(message, here)| message.starts_with(expected) && here == at),
+            "{body}: {errors:?}"
+        );
+    }
+    let style =
+        "render example { body: slot(statement) space(3mm) rule(0.4pt dashed) space(0pt); }\n";
+    let errors: Vec<_> = located(&world(style, CONTENT))
+        .into_iter()
+        .filter(|(severity, ..)| *severity == Severity::Error)
+        .collect();
+    assert_eq!(errors, [], "{style}");
+}
+
 #[test]
 fn a_template_name_without_a_template_is_reported() {
     let world = world("example { template: wide; }\n", CONTENT);

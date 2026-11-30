@@ -2,7 +2,7 @@
 //! component [`Registry`] and manifests, the declarations of the element,
 //! property and template extension points, and the interface types shared
 //! with layout and rendering (glyph runs, graphic primitives, [`Fragment`],
-//! [`Regions`], [`Abs`] and other units).
+//! [`Abs`] and other units).
 //!
 //! Components reach the compiler only through this crate, so it depends on no
 //! other part of the core; `tests/dependency_direction.rs` enforces that. The
@@ -23,7 +23,15 @@
 //! - **Default stylesheet**: [`Declarations::stylesheet`], the default look of
 //!   the component's elements, below every stylesheet of a project.
 //! - **Lints**: [`Component::lint`], checks over an [`InstanceTree`] of the
-//!   component's element instances that return [`LintDiagnostic`]s.
+//!   component's element instances that return [`LintDiagnostic`]s, reading
+//!   the fields [`LintReads`] names.
+//! - **Aggregates**: [`AggregateDecl`]s, query functions over the
+//!   component's element instances that [`Component::aggregate`] computes
+//!   from an [`InstanceTree`], such as an exam's total marks.
+//!
+//! Layout containers (SPEC §3.3) are not part of this version: the regions
+//! a container fills are published once the page builder defines them
+//! (D-587-1).
 //!
 //! A component's elements and properties live in its namespace
 //! ([`ComponentName::namespace`]), so they can always be written qualified
@@ -34,6 +42,7 @@
 
 mod aggregate;
 mod component;
+mod container;
 mod draw;
 mod element;
 mod fragment;
@@ -52,6 +61,10 @@ pub use self::aggregate::{AggregateDecl, LintReads};
 pub use self::component::{
     Component, ComponentManifest, Declarations, INTERFACE_VERSION, SUPPORTED_INTERFACES,
 };
+pub use self::container::{
+    ChildFlow, ContainerDecl, ContainerResult, ContainerState, FlowPiece, FlowPosition,
+    IntrinsicSizes, LayoutContainer, LayoutCx, Regions,
+};
 pub use self::draw::{
     Color, Dash, FillRule, LineCap, LineJoin, Paint, Path, PathItem, Shape, Stroke,
 };
@@ -59,9 +72,9 @@ pub use self::element::{
     BODY, Body, ContentKind, CounterDecl, ElementKind, ElementSchema, FieldDecl, LAYOUT_HINTS,
     LocaleString, SlotDecl, UNIVERSAL_FIELDS, Within,
 };
-pub use self::fragment::{BaselineGrid, Fragment, FragmentItem, ImageBox, ObjectBox, Regions};
+pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
-pub use self::image::{Image, ImageFormat};
+pub use self::image::{Image, ImageFormat, Orientation};
 pub use self::instance::{Instance, InstanceTree, Part};
 pub use self::lint::{LintDiagnostic, Related, Severity};
 pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};

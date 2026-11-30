@@ -1,0 +1,373 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 419.53 × 595.28, 8 page(s)
+page 1 419.53 × 595.28, 20 line(s)
+  box (62.36, 85.04) 317.48 × 459.21 main.fol:1:2 baselines 19.83..435.94
+    box (0.00, 0.00) 317.48 × 439.29 main.fol:1:2 baselines 19.83..435.94
+      box (0.00, 0.00) 317.48 × 28.44 main.fol:1:2 baselines 19.83..19.83 keep penalty 10000
+        text (0.00, 19.83) SourceSerif4-Bold 16.00 w 186.64 25 glyph(s) "Waves: a revision booklet"
+      box (0.00, 44.44) 317.48 × 394.85 main.fol:3:1 baselines 16.72..391.50
+        box (0.00, 0.00) 317.48 × 24.32 main.fol:3:1 baselines 16.72..16.72 keep penalty 10000
+          text (0.00, 16.72) SourceSerif4-Bold 13.00 w 37.49 5 glyph(s) "Waves"
+        box (0.00, 29.32) 317.48 × 303.15 main.fol:5:1 baselines 13.61..296.55
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 317.48 70 glyph(s) "A wave transfers energy from one place to another without transferring"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 314.36 73 glyph(s) "matter. In a transverse wave the oscillations are perpendicular to the di"
+          text (314.36, 33.82) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "rection of travel, while in a longitudinal wave they are parallel to it. The"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 317.48 72 glyph(s) "wavelength is the distance between two adjacent points in phase, and the"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 317.48 68 glyph(s) "frequency is the number of complete oscillations each second. A wave"
+          text (0.00, 114.66) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "transfers energy from one place to another without transferring matter."
+          text (0.00, 134.87) SourceSerif4-Regular 10.00 w 317.48 75 glyph(s) "In a transverse wave the oscillations are perpendicular to the direction of"
+          text (0.00, 155.08) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "travel, while in a longitudinal wave they are parallel to it. The wavelength"
+          text (0.00, 175.29) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "is the distance between two adjacent points in phase, and the frequency"
+          text (0.00, 195.50) SourceSerif4-Regular 10.00 w 314.36 71 glyph(s) "is the number of complete oscillations each second. A wave transfers en"
+          text (314.36, 195.50) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 215.71) SourceSerif4-Regular 10.00 w 314.36 70 glyph(s) "ergy from one place to another without transferring matter. In a trans"
+          text (314.36, 215.71) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 235.92) SourceSerif4-Regular 10.00 w 317.48 73 glyph(s) "verse wave the oscillations are perpendicular to the direction of travel,"
+          text (0.00, 256.13) SourceSerif4-Regular 10.00 w 317.48 75 glyph(s) "while in a longitudinal wave they are parallel to it. The wavelength is the"
+          text (0.00, 276.34) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "distance between two adjacent points in phase, and the frequency is the"
+          text (0.00, 296.55) SourceSerif4-Regular 10.00 w 204.19 44 glyph(s) "number of complete oscillations each second."
+        box (0.00, 337.47) 317.48 × 57.38 main.fol:7:1 baselines 13.61..54.03
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 317.48 70 glyph(s) "A wave transfers energy from one place to another without transferring"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 314.36 73 glyph(s) "matter. In a transverse wave the oscillations are perpendicular to the di"
+          text (314.36, 33.82) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "rection of travel, while in a longitudinal wave they are parallel to it. The"
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (62.36, 564.28) 317.48 × 10.97
+      text (147.38, 8.29) SourceSerif4-Regular 8.00 w 22.71 6 glyph(s) "Page 1"
+page 2 419.53 × 595.28, 23 line(s)
+  box (39.69, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 10.36..472.09
+    box (0.00, 0.00) 317.48 × 475.44 main.fol:1:2 baselines 10.36..472.09
+      box (0.00, 0.00) 317.48 × 475.44 main.fol:3:1 baselines 10.36..472.09
+        box (0.00, 0.00) 317.48 × 138.22 main.fol:7:1 baselines 10.36..131.62
+          text (0.00, 10.36) SourceSerif4-Regular 10.00 w 317.48 72 glyph(s) "wavelength is the distance between two adjacent points in phase, and the"
+          text (0.00, 30.57) SourceSerif4-Regular 10.00 w 317.48 68 glyph(s) "frequency is the number of complete oscillations each second. A wave"
+          text (0.00, 50.78) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "transfers energy from one place to another without transferring matter."
+          text (0.00, 70.99) SourceSerif4-Regular 10.00 w 317.48 75 glyph(s) "In a transverse wave the oscillations are perpendicular to the direction of"
+          text (0.00, 91.20) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "travel, while in a longitudinal wave they are parallel to it. The wavelength"
+          text (0.00, 111.41) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "is the distance between two adjacent points in phase, and the frequency"
+          text (0.00, 131.62) SourceSerif4-Regular 10.00 w 230.53 51 glyph(s) "is the number of complete oscillations each second."
+        box (0.00, 146.22) 317.48 × 329.22 main.fol:9:1 baselines 16.72..325.87
+          box (0.00, 0.00) 317.48 × 24.32 main.fol:9:1 baselines 16.72..16.72 keep penalty 10000
+            text (0.00, 16.72) SourceSerif4-Bold 13.00 w 85.03 13 glyph(s) "Superposition"
+          box (0.00, 29.32) 317.48 × 299.90 main.fol:11:1 baselines 13.61..296.55
+            text (0.00, 13.61) SourceSerif4-Regular 10.00 w 317.48 70 glyph(s) "A wave transfers energy from one place to another without transferring"
+            text (0.00, 33.82) SourceSerif4-Regular 10.00 w 314.36 73 glyph(s) "matter. In a transverse wave the oscillations are perpendicular to the di"
+            text (314.36, 33.82) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+            text (0.00, 54.03) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "rection of travel, while in a longitudinal wave they are parallel to it. The"
+            text (0.00, 74.24) SourceSerif4-Regular 10.00 w 317.48 72 glyph(s) "wavelength is the distance between two adjacent points in phase, and the"
+            text (0.00, 94.45) SourceSerif4-Regular 10.00 w 317.48 68 glyph(s) "frequency is the number of complete oscillations each second. A wave"
+            text (0.00, 114.66) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "transfers energy from one place to another without transferring matter."
+            text (0.00, 134.87) SourceSerif4-Regular 10.00 w 317.48 75 glyph(s) "In a transverse wave the oscillations are perpendicular to the direction of"
+            text (0.00, 155.08) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "travel, while in a longitudinal wave they are parallel to it. The wavelength"
+            text (0.00, 175.29) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "is the distance between two adjacent points in phase, and the frequency"
+            text (0.00, 195.50) SourceSerif4-Regular 10.00 w 314.36 71 glyph(s) "is the number of complete oscillations each second. A wave transfers en"
+            text (314.36, 195.50) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+            text (0.00, 215.71) SourceSerif4-Regular 10.00 w 314.36 70 glyph(s) "ergy from one place to another without transferring matter. In a trans"
+            text (314.36, 215.71) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+            text (0.00, 235.92) SourceSerif4-Regular 10.00 w 317.48 73 glyph(s) "verse wave the oscillations are perpendicular to the direction of travel,"
+            text (0.00, 256.13) SourceSerif4-Regular 10.00 w 317.48 75 glyph(s) "while in a longitudinal wave they are parallel to it. The wavelength is the"
+            text (0.00, 276.34) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "distance between two adjacent points in phase, and the frequency is the"
+            text (0.00, 296.55) SourceSerif4-Regular 10.00 w 204.19 44 glyph(s) "number of complete oscillations each second."
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (39.69, 20.03) 317.48 × 10.97
+      text (0.00, 8.29) SourceSerif4-Regular 8.00 w 90.13 25 glyph(s) "Waves: a revision booklet"
+    box (39.69, 564.28) 317.48 × 10.97
+      text (147.38, 8.29) SourceSerif4-Regular 8.00 w 22.71 6 glyph(s) "Page 2"
+page 3 595.28 × 419.53, 54 line(s)
+  box (62.36, 39.69) 493.23 × 340.16 main.fol:1:2 baselines 16.41..213.29
+    box (0.00, 0.00) 493.23 × 223.09 main.fol:1:2 baselines 16.41..213.29
+      box (0.00, 0.00) 493.23 × 223.09 main.fol:3:1 baselines 16.41..213.29
+        box (0.00, 0.00) 493.23 × 223.09 main.fol:9:1 baselines 16.41..213.29
+          box (0.00, 0.00) 493.23 × 223.09 main.fol:13:2 baselines 16.41..213.29
+            shape (0.00, 0.00) M(0.00, 0.40) L(493.23, 0.40) stroke #000000ff 0.80 Butt Miter main.fol:13:2
+            shape (0.00, 0.00) M(0.00, 222.69) L(493.23, 222.69) stroke #000000ff 0.80 Butt Miter main.fol:13:2
+            box (0.00, 0.80) 26.29 × 24.61 main.fol:14:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:14:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:14:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 18.29 3 glyph(s) "Run"
+            box (26.29, 0.80) 93.39 × 24.61 main.fol:14:11 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:14:11
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:14:11 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 47.27 9 glyph(s) "Frequency"
+            box (119.68, 0.80) 93.39 × 24.61 main.fol:14:23 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:14:23
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:14:23 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 26.72 5 glyph(s) "Speed"
+            box (213.07, 0.80) 93.39 × 24.61 main.fol:14:31 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:14:31
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:14:31 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 52.24 10 glyph(s) "Wavelength"
+            box (306.45, 0.80) 93.39 × 24.61 main.fol:14:44 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:14:44
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:14:44 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 21.38 4 glyph(s) "Kind"
+            box (399.84, 0.80) 93.39 × 24.61 main.fol:14:51 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:14:51
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:14:51 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 37.41 6 glyph(s) "Medium"
+            shape (0.00, 25.21) M(0.00, 0.00) L(493.23, 0.00) stroke #000000ff 0.40 Butt Miter main.fol:13:2
+            box (0.00, 25.41) 26.29 × 24.61 main.fol:16:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:16:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:16:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "1"
+            box (26.29, 25.41) 93.39 × 24.61 main.fol:16:9 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:16:9
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:16:9 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) "100 Hz"
+            box (119.68, 25.41) 93.39 × 24.61 main.fol:16:18 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:16:18
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:16:18 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 33.77 7 glyph(s) "340 m/s"
+            box (213.07, 25.41) 93.39 × 24.61 main.fol:16:28 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:16:28
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:16:28 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 34.34 7 glyph(s) "3.400 m"
+            box (306.45, 25.41) 93.39 × 24.61 main.fol:16:38 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:16:38
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:16:38 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 46.33 10 glyph(s) "transverse"
+            box (399.84, 25.41) 93.39 × 24.61 main.fol:16:51 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:16:51
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:16:51 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 26.04 6 glyph(s) "string"
+            box (0.00, 50.02) 26.29 × 24.61 main.fol:17:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:17:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:17:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "2"
+            box (26.29, 50.02) 93.39 × 24.61 main.fol:17:9 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:17:9
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:17:9 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) "200 Hz"
+            box (119.68, 50.02) 93.39 × 24.61 main.fol:17:18 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:17:18
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:17:18 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 33.77 7 glyph(s) "340 m/s"
+            box (213.07, 50.02) 93.39 × 24.61 main.fol:17:28 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:17:28
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:17:28 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 34.34 7 glyph(s) "1.700 m"
+            box (306.45, 50.02) 93.39 × 24.61 main.fol:17:38 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:17:38
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:17:38 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 54.45 12 glyph(s) "longitudinal"
+            box (399.84, 50.02) 93.39 × 24.61 main.fol:17:53 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:17:53
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:17:53 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 26.04 6 glyph(s) "string"
+            box (0.00, 74.63) 26.29 × 24.61 main.fol:18:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:18:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:18:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "3"
+            box (26.29, 74.63) 93.39 × 24.61 main.fol:18:9 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:18:9
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:18:9 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) "250 Hz"
+            box (119.68, 74.63) 93.39 × 24.61 main.fol:18:18 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:18:18
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:18:18 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 33.77 7 glyph(s) "330 m/s"
+            box (213.07, 74.63) 93.39 × 24.61 main.fol:18:28 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:18:28
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:18:28 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 34.34 7 glyph(s) "1.320 m"
+            box (306.45, 74.63) 93.39 × 24.61 main.fol:18:38 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:18:38
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:18:38 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 46.33 10 glyph(s) "transverse"
+            box (399.84, 74.63) 93.39 × 24.61 main.fol:18:51 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:18:51
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:18:51 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 28.52 6 glyph(s) "spring"
+            box (0.00, 99.24) 26.29 × 24.61 main.fol:19:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:19:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:19:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "4"
+            box (26.29, 99.24) 93.39 × 24.61 main.fol:19:9 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:19:9
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:19:9 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) "300 Hz"
+            box (119.68, 99.24) 93.39 × 24.61 main.fol:19:18 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:19:18
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:19:18 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 33.77 7 glyph(s) "343 m/s"
+            box (213.07, 99.24) 93.39 × 24.61 main.fol:19:28 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:19:28
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:19:28 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 34.34 7 glyph(s) "1.143 m"
+            box (306.45, 99.24) 93.39 × 24.61 main.fol:19:38 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:19:38
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:19:38 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 54.45 12 glyph(s) "longitudinal"
+            box (399.84, 99.24) 93.39 × 24.61 main.fol:19:53 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:19:53
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:19:53 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 26.04 6 glyph(s) "string"
+            box (0.00, 123.85) 26.29 × 24.61 main.fol:20:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:20:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:20:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "5"
+            box (26.29, 123.85) 93.39 × 24.61 main.fol:20:9 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:20:9
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:20:9 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) "400 Hz"
+            box (119.68, 123.85) 93.39 × 24.61 main.fol:20:18 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:20:18
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:20:18 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 33.77 7 glyph(s) "341 m/s"
+            box (213.07, 123.85) 93.39 × 24.61 main.fol:20:28 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:20:28
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:20:28 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 34.34 7 glyph(s) "0.853 m"
+            box (306.45, 123.85) 93.39 × 24.61 main.fol:20:38 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:20:38
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:20:38 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 46.33 10 glyph(s) "transverse"
+            box (399.84, 123.85) 93.39 × 24.61 main.fol:20:51 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:20:51
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:20:51 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 26.04 6 glyph(s) "string"
+            box (0.00, 148.46) 26.29 × 24.61 main.fol:21:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:21:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:21:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "6"
+            box (26.29, 148.46) 93.39 × 24.61 main.fol:21:9 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:21:9
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:21:9 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) "500 Hz"
+            box (119.68, 148.46) 93.39 × 24.61 main.fol:21:18 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:21:18
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:21:18 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 33.77 7 glyph(s) "339 m/s"
+            box (213.07, 148.46) 93.39 × 24.61 main.fol:21:28 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:21:28
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:21:28 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 34.34 7 glyph(s) "0.678 m"
+            box (306.45, 148.46) 93.39 × 24.61 main.fol:21:38 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:21:38
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:21:38 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 54.45 12 glyph(s) "longitudinal"
+            box (399.84, 148.46) 93.39 × 24.61 main.fol:21:53 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:21:53
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:21:53 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 28.52 6 glyph(s) "spring"
+            box (0.00, 173.07) 26.29 × 24.61 main.fol:22:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:22:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:22:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "7"
+            box (26.29, 173.07) 93.39 × 24.61 main.fol:22:9 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:22:9
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:22:9 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) "650 Hz"
+            box (119.68, 173.07) 93.39 × 24.61 main.fol:22:18 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:22:18
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:22:18 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 33.77 7 glyph(s) "342 m/s"
+            box (213.07, 173.07) 93.39 × 24.61 main.fol:22:28 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:22:28
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:22:28 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 34.34 7 glyph(s) "0.526 m"
+            box (306.45, 173.07) 93.39 × 24.61 main.fol:22:38 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:22:38
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:22:38 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 46.33 10 glyph(s) "transverse"
+            box (399.84, 173.07) 93.39 × 24.61 main.fol:22:51 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:22:51
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:22:51 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 26.04 6 glyph(s) "string"
+            box (0.00, 197.68) 26.29 × 24.61 main.fol:23:5 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(26.29, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:23:5
+              box (4.00, 2.00) 18.29 × 20.21 main.fol:23:5 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 5.00 1 glyph(s) "8"
+            box (26.29, 197.68) 93.39 × 24.61 main.fol:23:9 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:23:9
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:23:9 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 29.77 6 glyph(s) "800 Hz"
+            box (119.68, 197.68) 93.39 × 24.61 main.fol:23:18 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:23:18
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:23:18 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 33.77 7 glyph(s) "340 m/s"
+            box (213.07, 197.68) 93.39 × 24.61 main.fol:23:28 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:23:28
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:23:28 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 34.34 7 glyph(s) "0.425 m"
+            box (306.45, 197.68) 93.39 × 24.61 main.fol:23:38 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:23:38
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:23:38 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 54.45 12 glyph(s) "longitudinal"
+            box (399.84, 197.68) 93.39 × 24.61 main.fol:23:53 baselines 15.61..15.61
+              shape (0.00, 0.00) M(0.00, 24.41) L(93.39, 24.41) stroke #808080ff 0.40 Butt Miter main.fol:23:53
+              box (4.00, 2.00) 85.39 × 20.21 main.fol:23:53 baselines 13.61..13.61
+                text (0.00, 13.61) SourceSerif4-Regular 10.00 w 26.04 6 glyph(s) "string"
+  box (0.00, 0.00) 595.28 × 419.53 artifact
+    box (62.36, 14.36) 493.23 × 10.97
+      text (403.10, 8.29) SourceSerif4-Regular 8.00 w 90.13 25 glyph(s) "Waves: a revision booklet"
+    box (62.36, 394.20) 493.23 × 10.97
+      text (235.26, 8.29) SourceSerif4-Regular 8.00 w 22.71 6 glyph(s) "Page 3"
+page 4 419.53 × 595.28, 10 line(s)
+  box (39.69, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 10.36..192.25
+    box (0.00, 0.00) 317.48 × 195.60 main.fol:1:2 baselines 10.36..192.25
+      box (0.00, 0.00) 317.48 × 195.60 main.fol:3:1 baselines 10.36..192.25
+        box (0.00, 0.00) 317.48 × 195.60 main.fol:9:1 baselines 10.36..192.25
+          box (0.00, 0.00) 317.48 × 195.60 main.fol:26:1 baselines 10.36..192.25
+            text (0.00, 10.36) SourceSerif4-Regular 10.00 w 317.48 70 glyph(s) "A wave transfers energy from one place to another without transferring"
+            text (0.00, 30.57) SourceSerif4-Regular 10.00 w 314.36 73 glyph(s) "matter. In a transverse wave the oscillations are perpendicular to the di"
+            text (314.36, 30.57) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+            text (0.00, 50.78) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "rection of travel, while in a longitudinal wave they are parallel to it. The"
+            text (0.00, 70.99) SourceSerif4-Regular 10.00 w 317.48 72 glyph(s) "wavelength is the distance between two adjacent points in phase, and the"
+            text (0.00, 91.20) SourceSerif4-Regular 10.00 w 317.48 68 glyph(s) "frequency is the number of complete oscillations each second. A wave"
+            text (0.00, 111.41) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "transfers energy from one place to another without transferring matter."
+            text (0.00, 131.62) SourceSerif4-Regular 10.00 w 317.48 75 glyph(s) "In a transverse wave the oscillations are perpendicular to the direction of"
+            text (0.00, 151.83) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "travel, while in a longitudinal wave they are parallel to it. The wavelength"
+            text (0.00, 172.04) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "is the distance between two adjacent points in phase, and the frequency"
+            text (0.00, 192.25) SourceSerif4-Regular 10.00 w 230.53 51 glyph(s) "is the number of complete oscillations each second."
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (39.69, 20.03) 317.48 × 10.97
+      text (0.00, 8.29) SourceSerif4-Regular 8.00 w 90.13 25 glyph(s) "Waves: a revision booklet"
+    box (39.69, 564.28) 317.48 × 10.97
+      text (147.38, 8.29) SourceSerif4-Regular 8.00 w 22.71 6 glyph(s) "Page 4"
+page 5 419.53 × 595.28, 16 line(s)
+  box (62.36, 51.02) 317.48 × 493.23 main.fol:1:2 baselines 13.47..322.62
+    box (0.00, 0.00) 317.48 × 325.97 main.fol:1:2 baselines 13.47..322.62
+      box (0.00, 0.00) 317.48 × 325.97 main.fol:28:2 baselines 13.47..322.62
+        box (0.00, 0.00) 317.48 × 21.07 main.fol:28:2 baselines 13.47..13.47 keep penalty 10000
+          text (0.00, 13.47) SourceSerif4-Bold 13.00 w 101.13 16 glyph(s) "Stationary waves"
+        box (0.00, 26.07) 317.48 × 299.90 main.fol:30:1 baselines 13.61..296.55
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 317.48 70 glyph(s) "A wave transfers energy from one place to another without transferring"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 314.36 73 glyph(s) "matter. In a transverse wave the oscillations are perpendicular to the di"
+          text (314.36, 33.82) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "rection of travel, while in a longitudinal wave they are parallel to it. The"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 317.48 72 glyph(s) "wavelength is the distance between two adjacent points in phase, and the"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 317.48 68 glyph(s) "frequency is the number of complete oscillations each second. A wave"
+          text (0.00, 114.66) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "transfers energy from one place to another without transferring matter."
+          text (0.00, 134.87) SourceSerif4-Regular 10.00 w 317.48 75 glyph(s) "In a transverse wave the oscillations are perpendicular to the direction of"
+          text (0.00, 155.08) SourceSerif4-Regular 10.00 w 317.48 76 glyph(s) "travel, while in a longitudinal wave they are parallel to it. The wavelength"
+          text (0.00, 175.29) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "is the distance between two adjacent points in phase, and the frequency"
+          text (0.00, 195.50) SourceSerif4-Regular 10.00 w 314.36 71 glyph(s) "is the number of complete oscillations each second. A wave transfers en"
+          text (314.36, 195.50) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 215.71) SourceSerif4-Regular 10.00 w 314.36 70 glyph(s) "ergy from one place to another without transferring matter. In a trans"
+          text (314.36, 215.71) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 235.92) SourceSerif4-Regular 10.00 w 317.48 73 glyph(s) "verse wave the oscillations are perpendicular to the direction of travel,"
+          text (0.00, 256.13) SourceSerif4-Regular 10.00 w 317.48 75 glyph(s) "while in a longitudinal wave they are parallel to it. The wavelength is the"
+          text (0.00, 276.34) SourceSerif4-Regular 10.00 w 317.48 71 glyph(s) "distance between two adjacent points in phase, and the frequency is the"
+          text (0.00, 296.55) SourceSerif4-Regular 10.00 w 204.19 44 glyph(s) "number of complete oscillations each second."
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (62.36, 20.03) 317.48 × 10.97
+      text (227.35, 8.29) SourceSerif4-Regular 8.00 w 90.13 25 glyph(s) "Waves: a revision booklet"
+    box (62.36, 564.28) 317.48 × 10.97
+      text (147.38, 8.29) SourceSerif4-Regular 8.00 w 22.71 6 glyph(s) "Page 5"
+page 6 419.53 × 595.28, 0 line(s)
+  box (39.69, 51.02) 317.48 × 493.23 main.fol:1:2
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (39.69, 289.84) 317.48 × 15.59
+      text (0.00, 12.40) NewCM10-Regular 11.00 w 171.46 36 glyph(s) "This page is intentionally left blank"
+page 7 419.53 × 595.28, 0 line(s)
+  box (62.36, 51.02) 317.48 × 493.23 main.fol:1:2
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (62.36, 289.84) 317.48 × 15.59
+      text (0.00, 12.40) NewCM10-Regular 11.00 w 171.46 36 glyph(s) "This page is intentionally left blank"
+page 8 419.53 × 595.28, 0 line(s)
+  box (39.69, 51.02) 317.48 × 493.23 main.fol:1:2
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (39.69, 289.84) 317.48 × 15.59
+      text (0.00, 12.40) NewCM10-Regular 11.00 w 171.46 36 glyph(s) "This page is intentionally left blank"

@@ -80,6 +80,12 @@ impl XmlWriterExt for xmlwriter::XmlWriter {
     }
 }
 
+// Folio: the most a COLR glyph may write: the bytes of its outlines' path
+// data, and 64 for each element besides. A glyph that needs more is drawn
+// with its plain outline, so that a bad font cannot hang a build or use up
+// its memory (Folio's SPEC §14.3, #531).
+pub(crate) const GLYPH_BUDGET: usize = 1 << 20;
+
 // NOTE: This is only a best-effort translation of COLR into SVG.
 pub(crate) struct GlyphPainter<'a> {
     pub(crate) face: &'a ttf_parser::Face<'a>,
@@ -91,11 +97,23 @@ pub(crate) struct GlyphPainter<'a> {
     pub(crate) transform: ttf_parser::Transform,
     pub(crate) outline_transform: ttf_parser::Transform,
     pub(crate) transforms_stack: Vec<ttf_parser::Transform>,
+    // Folio: what the glyph has written so far, against `GLYPH_BUDGET`.
+    pub(crate) spent: usize,
 }
 
 impl<'a> GlyphPainter<'a> {
+    // Folio: counts `bytes` against `GLYPH_BUDGET`; false once it is spent.
+    fn charge(&mut self, bytes: usize) -> bool {
+        self.spent = self.spent.saturating_add(bytes);
+        self.spent <= GLYPH_BUDGET
+    }
+
     fn write_gradient_stops(&mut self, stops: ttf_parser::colr::GradientStopsIter) {
         for stop in stops {
+            // Folio: a colour line may have 65,535 stops.
+            if !self.charge(64) {
+                break;
+            }
             self.svg.start_element("stop");
             self.svg.write_attribute("offset", &stop.stop_offset);
             self.svg.write_color_attribute("stop-color", stop.color);
@@ -185,7 +203,9 @@ impl<'a> GlyphPainter<'a> {
     }
 
     fn paint_sweep_gradient(&mut self, _: ttf_parser::colr::SweepGradient<'a>) {
-        println!("Warning: sweep gradients are not supported.");
+        // Folio: a log message, not a line on standard output, which Folio's
+        // command line writes its JSON diagnostics to.
+        log::warn!("sweep gradients are not supported");
     }
 }
 
@@ -250,18 +270,28 @@ impl GlyphPainter<'_> {
 impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
     fn outline_glyph(&mut self, glyph_id: ttf_parser::GlyphId) {
         self.path_buf.clear();
+        // Folio: no more outlines once the glyph's budget is spent; each
+        // one built counts against it.
+        if self.spent > GLYPH_BUDGET {
+            return;
+        }
         let mut builder = Builder(self.path_buf);
         match self.face.outline_glyph(glyph_id, &mut builder) {
             Some(v) => v,
             None => return,
         };
         builder.finish();
+        if !self.charge(self.path_buf.len()) {
+            self.path_buf.clear();
+        }
 
         // We have to write outline using the current transform.
         self.outline_transform = self.transform;
     }
 
     fn push_layer(&mut self, mode: ttf_parser::colr::CompositeMode) {
+        // Folio: the group counts against the glyph's budget.
+        self.charge(64);
         self.svg.start_element("g");
 
         use ttf_parser::colr::CompositeMode;
@@ -285,7 +315,8 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
             CompositeMode::Color => "color",
             CompositeMode::Luminosity => "luminosity",
             _ => {
-                println!("Warning: unsupported blend mode: {:?}", mode);
+                // Folio: a log message, not a line on standard output.
+                log::warn!("unsupported blend mode: {:?}", mode);
                 "normal"
             }
         };
@@ -305,6 +336,10 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
     }
 
     fn paint(&mut self, paint: ttf_parser::colr::Paint<'a>) {
+        // Folio: nothing more once the glyph's budget is spent.
+        if !self.charge(self.path_buf.len() + 64) {
+            return;
+        }
         match paint {
             ttf_parser::colr::Paint::Solid(color) => self.paint_solid(color),
             ttf_parser::colr::Paint::LinearGradient(lg) => self.paint_linear_gradient(lg),
@@ -320,7 +355,13 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
     }
 
     fn push_clip(&mut self) {
-        self.clip_with_path(&self.path_buf.clone());
+        // Folio: an empty clip once the glyph's budget is spent, which keeps
+        // the groups that `pop_clip` closes.
+        if self.charge(self.path_buf.len() + 64) {
+            self.clip_with_path(&self.path_buf.clone());
+        } else {
+            self.clip_with_path("");
+        }
     }
 
     fn pop_clip(&mut self) {
@@ -338,6 +379,8 @@ impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
             x_min, y_min, x_max, y_min, x_max, y_max, x_min, y_max
         );
 
+        // Folio: counts against the glyph's budget, as `push_clip` does.
+        self.charge(clip_path.len() + 64);
         self.clip_with_path(&clip_path);
     }
 }

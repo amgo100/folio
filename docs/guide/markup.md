@@ -16,8 +16,9 @@ direction of its velocity changes. This is the *key idea* of the topic.
 The examples on this page are the projects in
 [`examples/markup`](examples/markup/): [`basics`](examples/markup/basics/),
 [`maths`](examples/markup/maths/), [`figures`](examples/markup/figures/),
-[`citations`](examples/markup/citations/) and
-[`scripting`](examples/markup/scripting/). The markup follows
+[`citations`](examples/markup/citations/),
+[`scripting`](examples/markup/scripting/) and
+[`tables`](examples/markup/tables/). The markup follows
 [Typst](https://typst.app)'s where Folio has no reason to differ. The full
 rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
 
@@ -149,7 +150,8 @@ $ s = u t + 1/2 a t^2 $
 
 Single letters are variables, set in italics. Write a product with spaces:
 `a t` is *a* times *t*, while `at` is an error, since no name `at` exists.
-Text in quotes is set upright: `$12 "m/s"$`.
+Text in quotes is set upright: `$v_"max"$`. A number with its unit is a
+quantity: `$qty(12, "m s^-1")$`.
 
 - `^` and `_` make superscripts and subscripts: `t^2`, `x_1`. Brackets
   group a longer script, and are not printed: `x^(a + b)`. A sign belongs
@@ -221,7 +223,9 @@ This prints *9.81 m s⁻²*, *3.00 × 10⁸ m s⁻¹*, *(2.31 ± 0.02) m*, *14.7
   `digits: 3` rounds to three significant figures. `pm:` gives an
   uncertainty.
 - Numbers follow the document's language: a decimal point in English, a
-  comma in Polish. Long numbers are grouped in threes: *15 000*.
+  comma in Polish. Long numbers are grouped in threes: *15 000*. A number
+  a script shows is written the same way: in Polish `#(0.1 + 0.2)` is
+  *0,3* and `#(-3)` is *−3*.
 
 ```fol
 In an equation: $V = qty(2.0, "mA") times qty(4.7, "kohm") = qty(9.4, "V")$.
@@ -249,7 +253,7 @@ figure, is set in the line:
 #image("assets/arrow.svg", alt: "an arrow pointing right", width: 12pt)
 ```
 
-In 0.1 a figure stays where it is written; it does not float to the top of
+At present a figure stays where it is written; it does not float to the top of
 a page.
 
 ## Citations
@@ -267,11 +271,11 @@ The style is IEEE by default. A stylesheet chooses another with the
 `citation-style` property of `doc`; the example uses APA:
 
 ```fsty
-doc { font: "Source Serif 4"; font-size: 11pt; citation-style: "apa"; }
+doc { font: "Source Serif 4", "STIX Two Math"; font-size: 11pt; citation-style: "apa"; }
 ```
 
 `@newton1687` is a reference to a label, not a citation: always write
-`#cite(<...>)`. In 0.1 citations and the bibliography are plain text, with
+`#cite(<...>)`. At present citations and the bibliography are plain text, with
 no italics.
 
 ## Scripting
@@ -315,8 +319,62 @@ file of the project. Here each row of a CSV file becomes a list item:
 ]
 ```
 
+A loop or a condition can make the rows of a table. Written directly in a
+grid's body, the rows in its body are the table's rows, one for each time
+round the loop:
+
+```fol
+#let rows = csv("results.csv").slice(1)
+#grid(column-tracks: 2)[
+  | Length / m | Period / s |
+  |---|---|
+  #for row in rows [
+    | #row.at(0) | #row.at(1) |
+  ]
+]
+```
+
+The header row and its `|---|` line come before the loop. `#in-variant`
+in a grid's body gives a row to one variant only, such as a row that only
+the mark scheme shows:
+
+```fol
+#grid(column-tracks: (auto, 1fr, auto))[
+  | Question | Answer | Marks |
+  |---|---|---|
+  | 1(a) | Measure the length. | 1 |
+  #in-variant("markscheme")[
+    | 1(b) | Time ten swings and divide by ten. | 2 |
+  ]
+]
+```
+
+The question paper leaves the row out, and the rows below it move up
+without a gap. `#cell`s work there as rows do, and `#except-variant` gives
+a row to every variant but one. [SPEC §7.4](../SPEC.md#74-tables) has the
+details.
+
 Scripts cannot read the clock, the network or files outside the project,
 so a project builds the same way on every computer. The date scripts see
 as `today` comes from `project.today` in `folio.toml` or from `--today` on
-the command line. [SPEC §4.4](../SPEC.md#44-scripting-and-data) has the
-details.
+the command line:
+
+```toml
+today = 2026-11-24
+```
+
+Shown in text, a date is written out in the document's language (`lang`
+in `folio.toml`), and `display` writes it in another form:
+
+```fol
+Written up on #today. Hand in by #today.display("numeric").
+```
+
+This prints *Written up on 24 November 2026. Hand in by 24/11/2026.*; with
+`lang = "pl"` it prints *24 listopada 2026* and *24.11.2026*.
+`display("iso")` gives *2026-11-24*, and a pattern gives any other form:
+`[day]`, `[dd]` (with a leading zero), `[month]`, `[m]`, `[mm]` and `[year]`
+are replaced, so `#today.display("[month] [year]")` prints *November
+2026*. In Polish `[month]` is the month as it stands in a date
+(*listopada*) and `[month-alone]` as it stands on its own (*listopad*).
+[SPEC §4.4](../SPEC.md#44-scripting-and-data) has the details.

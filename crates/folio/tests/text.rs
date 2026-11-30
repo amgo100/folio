@@ -127,9 +127,10 @@ fn fallback_and_bidi() {
         faces(&world, paragraph),
         [
             "SourceSerif4-Regular: Peace is ",
-            // The space joins the Hebrew run before it, as in fallback.
-            "NewCM10-Regular: שלום ",
-            "SourceSerif4-Regular: in Hebrew."
+            // The space between the two faces stays in the first font of
+            // the chain.
+            "NewCM10-Regular: שלום",
+            "SourceSerif4-Regular:  in Hebrew."
         ]
     );
     let shaped = &paragraph.shaped;
@@ -256,11 +257,22 @@ fn reports_values_text_cannot_use() {
     assert_eq!(
         messages,
         [
+            // Errors at the declarations since #591, which leave them out.
+            (
+                Severity::Error,
+                "wrong value for `features`: `not-a-feature` is not an OpenType feature \
+                 setting: write a tag of up to four characters, such as `smcp`, `-liga` or \
+                 `ss01=2`"
+            ),
+            (
+                Severity::Error,
+                "wrong value for `lang`: `english` is not a language tag: write a BCP 47 \
+                 tag, such as `en`, `pl` or `en-GB`"
+            ),
             (
                 Severity::Warning,
-                "`not-a-feature` is not an OpenType feature setting"
+                "`xx` is not a language code of ISO 639, so Folio knows no rules for it"
             ),
-            (Severity::Warning, "`english` is not a language tag"),
             (
                 Severity::Warning,
                 "there are no hyphenation patterns for the language `xx`"

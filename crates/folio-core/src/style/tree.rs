@@ -9,26 +9,26 @@
 //! whose views it changes; every other node finds its match memoised, even
 //! though the document tree it belongs to is new (SPEC §5.1).
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, LAYOUT_HINTS, Location, Name, QualifiedName, Target};
 use folio_syntax::ast::{self, AstNode};
-use folio_syntax::{Span, SyntaxNode};
+use folio_syntax::{FileId, Span, SyntaxNode};
 use folio_text::Lang;
 
 use super::computed::{ComputedStyle, Styler};
+use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
 use super::rules::{Cascade, Compiler, Decl, DeclValue, Origin, Rule, StepRule, cascade};
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
 use super::value::{Declared, Values, check_property};
-use crate::db::{Build, Db};
+use crate::db::{Build, Db, SourceFile};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
-use crate::layout::{parse_tracks, place};
 use crate::locate::StyledChildren;
 use crate::model::document;
 use crate::project::ProjectPath;
@@ -42,12 +42,71 @@ pub struct Styled {
     pub properties: Arc<Properties>,
     /// The style of the default page master: `page { .. }`.
     pub page: ComputedStyle,
+    /// The styles of the page masters (SPEC §7.1): for the default master,
+    /// `blank` and each master a `page.name` rule names, a style for the
+    /// first page or another, on each side, with its header's and
+    /// footer's. [`Styled::master`] finds one.
+    pub masters: EcoVec<MasterStyle>,
     /// The `doc` element.
     pub root: StyledNode,
     /// The `:step` rules of scoped rules in content, which apply in the
     /// variant and target, collected for step styling like those of the
     /// cascade ([`Cascade::step_rules`]).
     pub step_rules: EcoVec<StepRule>,
+    /// The elements at whose `width` a declaration in a stylesheet or a
+    /// scoped rule warned that it has no effect, which the text stage does
+    /// not warn of again (SPEC §5.2).
+    pub width_reported: BTreeSet<QualifiedName>,
+}
+
+/// The style of a page master where it stands (SPEC §7.1): the style of
+/// `page` and of its `header` and `footer`, as the rules that match a page
+/// of that master's name, first or not, on that side, give them. The
+/// header and footer inherit from the `doc` element.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct MasterStyle {
+    /// The master's name: `None` for the default master.
+    pub name: Option<EcoString>,
+    /// Whether it styles the first page.
+    pub first: bool,
+    /// Whether it styles a left-hand page.
+    pub left: bool,
+    /// The page's style.
+    pub page: ComputedStyle,
+    /// The style of its header.
+    pub header: ComputedStyle,
+    /// The style of its footer.
+    pub footer: ComputedStyle,
+}
+
+impl Styled {
+    /// The style of master `name` (`None` for the default master) on the
+    /// first page or another, on the left or the right: that of the
+    /// default master where no rule names it.
+    pub fn master(&self, name: Option<&str>, first: bool, left: bool) -> &MasterStyle {
+        let find = |name: Option<&str>| {
+            self.masters
+                .iter()
+                .find(|m| m.name.as_deref() == name && m.first == first && m.left == left)
+        };
+        find(name)
+            .or_else(|| find(None))
+            .expect("every styled tree has the default master's styles")
+    }
+}
+
+/// The view of a page of master `name` (`None` for the default master),
+/// first or not, on the left or the right (SPEC §7.1).
+pub(crate) fn master_view(name: Option<&EcoString>, first: bool, left: bool) -> NodeView {
+    let mut view = super::rules::page_view();
+    view.subject.classes = name.into_iter().cloned().collect();
+    view.pos = Position {
+        first,
+        left,
+        right: !left,
+        ..Position::default()
+    };
+    view
 }
 
 /// A node of the document tree with its computed style.
@@ -241,27 +300,69 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
     }
 
     let page = {
-        let view = NodeView {
-            subject: Subject {
-                name: NodeName::Page,
-                classes: EcoVec::new(),
-                label: None,
-                fields: EcoVec::new(),
-            },
-            pos: Position::default(),
-            prev: EcoVec::new(),
-            children: EcoVec::new(),
-        };
-        let key = MatchKey::new(db, build, view, None);
+        let key = MatchKey::new(db, build, super::rules::page_view(), None);
         let matched = match_node(db, key).clone();
         walker.compute(None, &matched, &EcoVec::new())
     };
     let root = walker.root(&doc.root);
+    // The masters the rules name, and `blank`, which pads the document
+    // (SPEC §7.1).
+    let mut names: BTreeSet<EcoString> = cascade
+        .rules
+        .iter()
+        .filter_map(|rule| {
+            let (_, page) = rule.selector.steps.first()?;
+            (page.name == Some(NodeName::Page))
+                .then(|| page.classes.first().cloned())
+                .flatten()
+        })
+        .collect();
+    names.insert("blank".into());
+    let mut masters = EcoVec::new();
+    for name in std::iter::once(None).chain(names.iter().map(Some)) {
+        for first in [false, true] {
+            for left in [false, true] {
+                let view = master_view(name, first, left);
+                let key = MatchKey::new(db, build, view.clone(), None);
+                let matched = match_node(db, key).clone();
+                let style = walker.compute(None, &matched, &EcoVec::new());
+                let context = Some(ContextKey::new(db, view, None));
+                let mut part = |part: &str| {
+                    let mut view = super::rules::page_view();
+                    view.subject.name = NodeName::Part(Name::new(part).expect("a name"));
+                    let key = MatchKey::new(db, build, view, context);
+                    // Only rules that name the page reach its header and
+                    // footer: a bare `header` rule styles the headers that
+                    // render templates make (SPEC §5.3, §7.1).
+                    let matched: EcoVec<u32> = match_node(db, key)
+                        .iter()
+                        .copied()
+                        .filter(|&r| {
+                            super::rules::is_furniture(&cascade.rules[r as usize].selector.steps)
+                        })
+                        .collect();
+                    walker.compute(Some(&root.style), &matched, &EcoVec::new())
+                };
+                let header = part("header");
+                let footer = part("footer");
+                masters.push(MasterStyle {
+                    name: name.cloned(),
+                    first,
+                    left,
+                    page: style,
+                    header,
+                    footer,
+                });
+            }
+        }
+    }
     Some(Styled {
         properties: cascade.properties.clone(),
         page,
+        masters,
         root,
         step_rules: walker.step_rules,
+        width_reported: compiler.width_reported.take(),
     })
 }
 
@@ -792,6 +893,22 @@ impl<'a> Walker<'a> {
             return;
         }
         self.compiler.lint_rule(&compiled);
+        // A page is styled by the stylesheets' rules only (SPEC §5.4).
+        if let Some(rule) = compiled
+            .rules
+            .iter()
+            .chain(compiled.steps.iter().map(|s| &s.rule))
+            .find(|r| r.selector.subject().name == Some(NodeName::Page))
+        {
+            diag::report(
+                self.db,
+                Diagnostic::warning(
+                    rule.selector_span,
+                    "a scoped rule in content does not style pages, so this rule has no effect on them",
+                )
+                .with_hint("set page properties in a stylesheet's `page { .. }` rule"),
+            );
+        }
         for literal in literal_colours(rule) {
             diag::report(
                 self.db,
@@ -965,6 +1082,7 @@ impl<'a> Walker<'a> {
         // scoped override, the fields of `styled`].
         let mut ranked: [Vec<Decl>; 5] = Default::default();
         let styled = is_styled(&element.name);
+        let written = std::cell::OnceCell::new();
         for (key, value) in element.fields.iter() {
             let (field, scope) = match key.split_once('@') {
                 Some((field, scope)) => (field, Some(scope)),
@@ -978,10 +1096,27 @@ impl<'a> Walker<'a> {
                 }
             }
             let scoped = usize::from(scope.is_some());
+            // Problems are reported where the field, or the entry of a
+            // dictionary literal, was written, else at the element. That
+            // is read from the syntax only when there is one to report.
+            let at = |entry: Option<&str>| {
+                let written = written.get_or_init(|| self.written(element));
+                let find = |entry| {
+                    written
+                        .iter()
+                        .find(|w| w.key == *key && w.entry.as_deref() == entry)
+                        .map(|w| w.span)
+                };
+                entry
+                    .and_then(|entry| find(Some(entry)))
+                    .or_else(|| find(None))
+                    .unwrap_or(element.span)
+            };
             if field == "override" {
                 if let Value::Dict(dict) = value {
                     for (name, v) in dict.iter() {
-                        if let Some(decl) = self.inline_decl(key, name, v, element.span, applies) {
+                        let at = || at(Some(name));
+                        if let Some(decl) = self.inline_decl(key, name, v, element, &at, applies) {
                             ranked[2 + scoped].push(decl);
                         }
                     }
@@ -989,11 +1124,14 @@ impl<'a> Walker<'a> {
             } else if styled && is_style_field(field) {
                 // Every property of `styled`, a hint's included, is its
                 // own declaration, the strongest form.
-                if let Some(decl) = self.inline_decl(key, field, value, element.span, applies) {
+                if let Some(decl) =
+                    self.inline_decl(key, field, value, element, &|| at(None), applies)
+                {
                     ranked[4].push(decl);
                 }
             } else if LAYOUT_HINTS.contains(&field)
-                && let Some(decl) = self.inline_decl(key, field, value, element.span, applies)
+                && let Some(decl) =
+                    self.inline_decl(key, field, value, element, &|| at(None), applies)
             {
                 ranked[scoped].push(decl);
             }
@@ -1001,27 +1139,70 @@ impl<'a> Walker<'a> {
         ranked.into_iter().flatten().collect()
     }
 
+    /// Where the call that made `element` wrote its named fields, and the
+    /// entries of a dictionary literal given as one ([`calls_in`]).
+    fn written(&self, element: &Element) -> EcoVec<Written> {
+        let Some(id) = element.span.id() else {
+            return EcoVec::new();
+        };
+        let project = self.build.project(self.db);
+        // The call that made it, if it is a call of the element itself:
+        // not an element markup made, nor one a function made under
+        // another name.
+        source_with_id(self.db, project, id)
+            .and_then(|file| {
+                calls_in(self.db, file)
+                    .iter()
+                    .find(|call| {
+                        call.span == element.span && call.callee == element.name.name.as_str()
+                    })
+                    .map(|call| call.fields.clone())
+            })
+            .unwrap_or_default()
+    }
+
     /// A declaration of the field `key`: `override` or a hint, with the
     /// warning a stylesheet's declaration would give if no stage reads its
-    /// property yet. The span is the element's, since instances do not keep
-    /// the spans of their arguments.
+    /// property yet. Its problems are reported at `at`: where the field or
+    /// the entry was written, worked out only when there is one.
     fn inline_decl(
         &self,
         key: &str,
         name: &str,
         value: &Value,
-        span: Span,
+        element: &Element,
+        at: &dyn Fn() -> Span,
         applies: bool,
     ) -> Option<Decl> {
-        let prop = self.compiler.property_named(name, span)?;
+        let span = element.span;
+        // Where the declaration was written, for messages, worked out only
+        // when there is one: an entry of `override`, a field of `styled`,
+        // or a hint, whose field is the property and so is not named twice
+        // (#550). A scoped key keeps its scope: `override@exam`, or `for
+        // `@exam`` after a hint or a field of `styled`.
+        let place = || -> EcoString {
+            let (field, scope) = match key.split_once('@') {
+                Some((field, scope)) => (field, Some(scope)),
+                None => (key, None),
+            };
+            let scope = scope.map_or(EcoString::new(), |s| eco_format!(" for `@{s}`"));
+            if field == "override" {
+                eco_format!(" in `{key}`")
+            } else if is_styled(&element.name) {
+                eco_format!(" in `styled`{scope}")
+            } else {
+                scope
+            }
+        };
+        let prop = self.compiler.property_named(name, at)?;
         let property = self.cascade.properties.get(prop);
-        let declared = self.resolve_tokens(value, span, applies)?;
+        let declared = self.resolve_tokens(value, span, at, applies)?;
         if holds_colour(value) {
             diag::report(
                 self.db,
                 Diagnostic::warning(
-                    span,
-                    eco_format!("a raw colour for `{}` in `{key}`", property.name),
+                    at(),
+                    eco_format!("a raw colour for `{}`{}", property.name, place()),
                 )
                 .with_code(OVERRIDE_LITERAL)
                 .with_hint(
@@ -1029,20 +1210,44 @@ impl<'a> Walker<'a> {
                 ),
             );
         }
-        if let Err(message) = check_property(&declared, property, true) {
-            diag::report(
-                self.db,
-                Diagnostic::error(
-                    span,
-                    eco_format!("wrong value for `{}` in `{key}`: {message}", property.name),
-                ),
+        let computed = match check_property(&declared, property, true) {
+            Ok(computed) => computed,
+            Err(message) => {
+                diag::report(
+                    self.db,
+                    Diagnostic::error(
+                        at(),
+                        eco_format!("wrong value for `{}`{}: {message}", property.name, place()),
+                    ),
+                );
+                return None;
+            }
+        };
+        if let Some(message) = super::value::warning(property, &computed) {
+            diag::report(self.db, Diagnostic::warning(at(), message));
+        }
+        if property.name.namespace.is_none()
+            && property.name.name.as_str() == "show-only"
+            && let Some((message, hint)) = self.compiler.check_show_only(&declared)
+        {
+            let mut diagnostic = Diagnostic::error(
+                at(),
+                eco_format!("wrong value for `show-only`{}: {message}", place()),
             );
+            if let Some(hint) = hint {
+                diagnostic = diagnostic.with_hint(hint);
+            }
+            diag::report(self.db, diagnostic);
             return None;
         }
         // Reported only where the element is in the build (SPEC §7.9).
-        if applies {
+        if applies
+            && !self
+                .compiler
+                .lint_inapplicable_to(property, &declared, element, at)
+        {
             self.compiler
-                .lint_not_implemented(property, Some(&declared), true, span);
+                .lint_not_implemented(property, Some(&declared), true, at);
         }
         Some(Decl {
             prop,
@@ -1054,14 +1259,21 @@ impl<'a> Walker<'a> {
     /// The declared value of a field's value, with its token references
     /// (`tok.warn`, SPEC §5.4) resolved against the build's tokens: as the
     /// whole value, or as items of a list. `None` after an error, such as
-    /// an unknown token, which is reported at `span` where the element
+    /// an unknown token, which is reported at `at` where the element
     /// `applies` to the build and left unreported where it does not.
-    fn resolve_tokens(&self, value: &Value, span: Span, applies: bool) -> Option<Declared> {
+    /// `span`, the element's, names the file whose tokens apply.
+    fn resolve_tokens(
+        &self,
+        value: &Value,
+        span: Span,
+        at: &dyn Fn() -> Span,
+        applies: bool,
+    ) -> Option<Declared> {
         if !holds_token(value) {
             return Some(Declared::Value(value.clone()));
         }
         let values = Values::new(self.compiler.values, self.file_of(span)).applying(applies);
-        resolve_tokens(&values, value, span)
+        resolve_tokens(&values, value, span, at)
     }
 
     /// The view of child `i` of `siblings` in a role, as a set of rules
@@ -1100,6 +1312,7 @@ impl<'a> Walker<'a> {
                 last: i + 1 == body.end,
                 index: u32::try_from(i - body.start + 1).unwrap_or(u32::MAX),
                 column: column.unwrap_or(0),
+                ..Position::default()
             };
             let count = if prev { need.prev } else { 0 };
             let prev = (1..=count)
@@ -1294,12 +1507,16 @@ fn hidden_parts(
 /// Whether a part is named in `kept`, or holds a node that is.
 fn holds_kept(name: &Name, part: &StyledNode, kept: &[EcoString]) -> bool {
     fn named(node: &StyledNode, kept: &[EcoString]) -> bool {
-        let name = match &node.name {
-            NodeName::Element(e) => e.name.as_str(),
-            NodeName::Part(p) => p.as_str(),
+        let found = match &node.name {
+            // By its name, or qualified with its component's namespace
+            // (`exam.answer`), as Select matches it.
+            NodeName::Element(e) => kept
+                .iter()
+                .any(|k| k == e.name.as_str() || *k == e.to_string()),
+            NodeName::Part(p) => kept.iter().any(|k| k == p.as_str()),
             NodeName::Page => return false,
         };
-        kept.iter().any(|k| k == name) || node.children.iter().any(|c| named(c, kept))
+        found || node.children.iter().any(|c| named(c, kept))
     }
     kept.iter().any(|k| k == name.as_str()) || part.children.iter().any(|c| named(c, kept))
 }
@@ -1347,13 +1564,18 @@ fn holds_token(value: &Value) -> bool {
 
 /// A value with its token references resolved; see
 /// [`Walker::resolve_tokens`].
-fn resolve_tokens(values: &Values<'_>, value: &Value, span: Span) -> Option<Declared> {
+fn resolve_tokens(
+    values: &Values<'_>,
+    value: &Value,
+    span: Span,
+    at: &dyn Fn() -> Span,
+) -> Option<Declared> {
     match value {
-        Value::Token(name) => values.token(name, span),
+        Value::Token(name) => values.token(name, span, at),
         Value::Array(items) if holds_token(value) => items
             .iter()
             .map(|item| match item {
-                Value::Token(name) => values.token(name, span),
+                Value::Token(name) => values.token(name, span, at),
                 _ => Some(Declared::Value(item.clone())),
             })
             .collect::<Option<EcoVec<_>>>()
@@ -1423,11 +1645,7 @@ fn name_of(child: Child<'_>) -> NodeName {
 }
 
 /// What selectors see of a node itself, whose name is `name`.
-fn subject(
-    child: Child<'_>,
-    name: NodeName,
-    fields: &std::collections::BTreeSet<EcoString>,
-) -> Subject {
+fn subject(child: Child<'_>, name: NodeName, fields: &BTreeSet<EcoString>) -> Subject {
     let Child::Element(element) = child else {
         return Subject {
             name,
@@ -1465,4 +1683,121 @@ fn is_builtin(element: &Element, name: &str) -> bool {
 /// Whether an element is a grid, whose blocks have columns.
 fn is_grid(element: &Element) -> bool {
     is_builtin(element, "grid")
+}
+
+/// The content file whose syntax tree has the id `id`. Its result stays
+/// the same while the file does, so the queries that read it are cut off
+/// when only text changes.
+#[salsa::tracked(returns(copy))]
+fn source_with_id(db: &dyn Db, project: crate::db::Project, id: FileId) -> Option<SourceFile> {
+    project
+        .sources(db)
+        .values()
+        .copied()
+        .find(|file| file.source(db).id() == id)
+}
+
+/// Where each call in `file` that names a field wrote its named fields,
+/// and the entries of a dictionary literal given as one, read from its
+/// syntax: instances do not keep the spans of their arguments. Each call
+/// is listed by its span, with the name it calls: `figure`, or `question`
+/// for `exam.question`. Spans are numbers in the syntax tree, so an edit
+/// elsewhere gives an equal result and styling is not re-run for it. Read
+/// only when a field has a problem to report.
+///
+/// A field the call does not name itself, as one a spread gives, is not
+/// listed, nor is an entry that a later spread or computed key may
+/// replace.
+#[salsa::tracked(returns(ref))]
+fn calls_in(db: &dyn Db, file: SourceFile) -> EcoVec<Call> {
+    let mut calls = EcoVec::new();
+    // Every node, with an explicit stack: the tree may be deep.
+    let mut stack = vec![file.source(db).root()];
+    while let Some(node) = stack.pop() {
+        stack.extend(node.children().rev());
+        let Some(call) = node.cast::<ast::FuncCall<'_>>() else {
+            continue;
+        };
+        let callee = match call.callee() {
+            ast::Expr::Ident(ident) => ident.get().clone(),
+            ast::Expr::FieldAccess(access) => access.field().get().clone(),
+            _ => continue,
+        };
+        let fields = written(call);
+        if !fields.is_empty() {
+            calls.push(Call {
+                span: node.span(),
+                callee,
+                fields,
+            });
+        }
+    }
+    calls
+}
+
+/// The named fields of a call, and the entries of a dictionary literal
+/// given as one, with where each was written ([`calls_in`]).
+fn written(call: ast::FuncCall<'_>) -> EcoVec<Written> {
+    let mut out = EcoVec::new();
+    for arg in call.args().items() {
+        let ast::Arg::Named(named) = arg else {
+            continue;
+        };
+        let key: EcoString = match named.scope() {
+            Some(scope) => eco_format!("{}@{}", named.name().get(), scope.get()),
+            None => named.name().get().clone(),
+        };
+        if let ast::Expr::Dict(dict) = named.expr() {
+            let start = out.len();
+            for item in dict.items() {
+                let (entry, entry_span) = match item {
+                    ast::DictItem::Named(pair) => (pair.name().get().clone(), pair.span()),
+                    ast::DictItem::Keyed(pair) => match pair.key() {
+                        ast::Expr::Str(text) => (text.get(), pair.span()),
+                        // Its key is not known here, as a spread's are not:
+                        // it may replace the entries before it.
+                        _ => {
+                            out.truncate(start);
+                            continue;
+                        }
+                    },
+                    ast::DictItem::Spread(_) => {
+                        out.truncate(start);
+                        continue;
+                    }
+                };
+                out.push(Written {
+                    key: key.clone(),
+                    entry: Some(entry),
+                    span: entry_span,
+                });
+            }
+        }
+        out.push(Written {
+            key,
+            entry: None,
+            span: named.span(),
+        });
+    }
+    out
+}
+
+/// A call that names fields, and where it wrote them ([`calls_in`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Call {
+    span: Span,
+    /// The name it calls.
+    callee: EcoString,
+    fields: EcoVec<Written>,
+}
+
+/// A field, or an entry of a dictionary literal given as one, and where a
+/// call wrote it ([`calls_in`]).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Written {
+    /// The field, with its scope: `override@markscheme`.
+    key: EcoString,
+    /// The entry of the dictionary literal.
+    entry: Option<EcoString>,
+    span: Span,
 }

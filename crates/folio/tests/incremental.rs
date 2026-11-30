@@ -240,3 +240,131 @@ fn an_edit_that_forces_a_full_reparse_reuses_calls_of_unchanged_closures() {
     folio::compile(&world, Target::Pdf, None).unwrap();
     assert_eq!(counts.lock().unwrap().get("call_closure"), Some(&1));
 }
+
+/// Styling finds where a call wrote its fields in the call's syntax (#372),
+/// for its diagnostics: here the raw colour's warning. An edit that leaves
+/// the document as it was, such as one in a comment, still does not style
+/// the build again.
+#[test]
+fn a_comment_edit_does_not_restyle_fields_written_in_calls() {
+    let main = "// A note to self.\n\n\
+                Read #styled(font-weight: 700)[this] first.\n\n\
+                #figure(width: 50%, override: (space-after: 4pt, fill: rgb(\"ffff00\")))[Body][Caption]\n";
+    let (mut world, counts) = counted(main);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.starts_with("a raw colour for `fill`")),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert_eq!(counts.lock().unwrap().get("styles"), Some(&1));
+    assert_eq!(counts.lock().unwrap().get("calls_in"), Some(&1));
+    counts.lock().unwrap().clear();
+
+    let range = find(main, "note");
+    world.edit_source("main.fol", range, "memo").unwrap();
+    folio::compile(&world, Target::Pdf, None).unwrap();
+    let counts = counts.lock().unwrap();
+    assert_eq!(counts.get("styles"), None, "{counts:?}");
+}
+
+#[test]
+fn a_page_inserted_earlier_only_dresses_the_mirrored_pages_after_it_again() {
+    // A two-sided document whose sections each start a page: a section
+    // inserted at the start moves every page after it to the other side,
+    // where the master is mirrored but its body as wide (SPEC §2.3).
+    let main = document(6);
+    let (mut world, _) = counted(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page {{ sides: two; margin-inner: 25mm; }}\n\
+                 heading {{ break-before: page; }}\n"
+            ),
+        )
+        .unwrap();
+    let before = pages(&world);
+    assert!(before.pages.len() >= 6, "{} pages", before.pages.len());
+    world
+        .edit_source("main.fol", 0..0, "= Preface\n\nA short preface.\n\n")
+        .unwrap();
+    let after = pages(&world);
+    assert_eq!(after.pages.len(), before.pages.len() + 1);
+    // Every page but the first, whose leading spaces were kept, is the page
+    // it was, on the other side: its body is shared, placed elsewhere.
+    for (i, old) in before.pages.iter().enumerate().skip(1) {
+        let new = &after.pages[i + 1];
+        assert_ne!(new.master.inner_right, old.master.inner_right, "page {i}");
+        assert_eq!(new.master.body.size, old.master.body.size, "page {i}");
+        assert_eq!(
+            body_items(new),
+            body_items(old),
+            "page {i} was broken again"
+        );
+        // Its lines are those it had, of paragraphs two later: the
+        // inserted heading and paragraph come before them.
+        let shifted: Vec<(usize, usize)> = old
+            .lines
+            .iter()
+            .map(|l| (l.paragraph + 2, l.line))
+            .collect();
+        let lines: Vec<(usize, usize)> = new.lines.iter().map(|l| (l.paragraph, l.line)).collect();
+        assert_eq!(lines, shifted, "page {i}");
+        let origin = |p: &Page| {
+            p.fragment
+                .items
+                .iter()
+                .find_map(|(pos, item)| matches!(item, FragmentItem::Group(_)).then_some(*pos))
+                .unwrap()
+        };
+        assert_ne!(origin(new), origin(old), "page {i} kept its place");
+        assert_ne!(
+            after.hashes[i + 1],
+            before.hashes[i],
+            "page {i} kept its hash"
+        );
+    }
+}
+
+#[test]
+fn an_edit_on_page_3_of_100_breaks_only_its_page_again() {
+    // A hundred sections, each a heading and a paragraph on a page of its
+    // own.
+    let mut main = String::new();
+    for s in 0..100 {
+        main.push_str(&format!("= Section {s}\n\n"));
+        for w in 0..12 {
+            main.push_str(&format!("Sentence {w} of section {s} says little. "));
+        }
+        main.push_str("\n\n");
+    }
+    let (mut world, _) = counted(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}heading {{ break-before: page; }}\n"),
+        )
+        .unwrap();
+    let before = pages(&world);
+    assert_eq!(before.pages.len(), 100);
+    // Words added to the third section's paragraph: its page gains a line,
+    // and no break moves on any other page.
+    let at = find(&main, "Sentence 11 of section 2 says little. ").end;
+    world
+        .edit_source(
+            "main.fol",
+            at..at,
+            "And a few words more on the third page. ",
+        )
+        .unwrap();
+    let after = pages(&world);
+    assert_eq!(after.pages.len(), 100);
+    let changed: Vec<usize> = (0..100)
+        .filter(|&i| body_items(&before.pages[i]) != body_items(&after.pages[i]))
+        .collect();
+    assert_eq!(changed, vec![2], "pages broken again");
+}

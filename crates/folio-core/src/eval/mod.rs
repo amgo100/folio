@@ -73,12 +73,15 @@
 //!
 //! # Limits
 //!
-//! Evaluation is limited in steps, memory and call depth ([`Limits`]);
-//! exceeding a limit is an error at the expression or call where it
-//! happened. The counts are deterministic: a memoised call reports what it
-//! cost, and its caller counts that whether the call ran or was reused, so a
-//! document that is within the limits stays within them whatever the state
-//! of the memo tables. Memory is counted as the bytes that strings, arrays,
+//! Evaluation is limited in steps, memory, distinct calls and call depth
+//! ([`Limits`]); exceeding a limit is an error at the expression or call
+//! where it happened. The counts are deterministic: a memoised call reports
+//! what it cost itself and the distinct calls and imports it made, and its
+//! caller counts each of them once, the first time it uses it, whether the
+//! call ran or was reused, so a document that is within the limits stays
+//! within them whatever the state of the memo tables. A call made again
+//! with the same arguments costs nothing more, as its result is reused
+//! (D-595-1). Memory is counted as the bytes that strings, arrays,
 //! dictionaries and content grow by, which bounds what a script can
 //! allocate.
 //!
@@ -110,13 +113,15 @@ pub(crate) mod ops;
 mod value;
 mod vm;
 
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
 use ecow::EcoVec;
 use folio_component::Name;
 use folio_syntax::ast;
 
-pub use self::content::{Content, Element, Node, Slot};
+pub use self::content::{Content, Element, Node, Reader, Slot};
+pub(crate) use self::content::{SCRIPT_NUMBER, script_number};
 pub use self::decl::{
     Declared, PROJECT, ProjectElements, Schema, file_elements, is_project, project_component,
     project_elements,
@@ -181,6 +186,30 @@ pub(crate) struct Cost {
     pub bytes: u64,
 }
 
+impl Cost {
+    /// Both costs together.
+    pub(crate) fn plus(self, other: Self) -> Self {
+        Self {
+            steps: self.steps.saturating_add(other.steps),
+            bytes: self.bytes.saturating_add(other.bytes),
+        }
+    }
+
+    /// This cost without `other`, which it includes.
+    pub(crate) fn minus(self, other: Self) -> Self {
+        Self {
+            steps: self.steps.saturating_sub(other.steps),
+            bytes: self.bytes.saturating_sub(other.bytes),
+        }
+    }
+}
+
+/// The distinct calls and imports an evaluation made, directly or through
+/// the calls and imports it made, each keyed by a hash of what makes it
+/// (the closure, its arguments and the mode, or the file and the mode) and
+/// with what it cost itself.
+pub(crate) type Calls = BTreeMap<u128, Cost>;
+
 /// Which variant and version a file or call is evaluated for.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(crate) enum Mode {
@@ -198,7 +227,12 @@ pub(crate) enum Mode {
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(crate) struct Memo<T> {
     pub outcome: Result<T, Stop>,
-    pub cost: Cost,
+    /// What the evaluation cost itself, without the calls and imports it
+    /// made.
+    pub own: Cost,
+    /// The calls and imports it made, which its user counts once each
+    /// however often it uses them.
+    pub calls: Arc<Calls>,
     /// The deepest call or import the evaluation made, counted from the
     /// depth it was evaluated at: that depth if it made none.
     pub reached: u32,
@@ -286,9 +320,11 @@ fn eval_file(
         )
         .into()),
     };
+    let (own, calls) = vm.costs();
     Memo {
         outcome,
-        cost: vm.cost,
+        own,
+        calls,
         reached: vm.reached,
         recovered: vm.recovered.into_iter().collect(),
     }
@@ -319,9 +355,11 @@ pub(crate) fn call_closure(
     // the memo serves every site (SPEC §2.3).
     vm.origin = crate::locate::Origin::OPEN;
     let outcome = vm.closure_body(&closure, args);
+    let (own, calls) = vm.costs();
     Memo {
         outcome,
-        cost: vm.cost,
+        own,
+        calls,
         reached: vm.reached,
         recovered: vm.recovered.into_iter().collect(),
     }

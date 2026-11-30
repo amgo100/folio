@@ -91,7 +91,7 @@ fn builds_the_corpus() {
         assert_eq!(actual, digest, "{built} of {project}");
         checked += 1;
     }
-    assert_eq!(checked, 23);
+    assert_eq!(checked, 28);
 }
 
 #[test]
@@ -632,6 +632,61 @@ fn checks_write_diagnostics_as_json() {
     assert_eq!(json(&build)["diagnostics"], checked["diagnostics"]);
 }
 
+#[test]
+fn json_diagnostics_name_the_builds_that_report_them() {
+    // D-601-1: an error only the mark scheme has names the mark scheme's
+    // builds alone; one in a file every build reads names them all; one of
+    // the command itself names none.
+    let dir = tempfile::tempdir().unwrap();
+    copy_dir(&corpus().join("exam"), dir.path());
+    let main = dir.path().join("main.fol");
+    let text = fs::read_to_string(&main).unwrap();
+    fs::write(
+        &main,
+        format!("{text}\n#if variant == \"markscheme\" [#nowhere]\n#everywhere\n"),
+    )
+    .unwrap();
+    for command in ["check", "build"] {
+        let output = folio(
+            dir.path(),
+            &[command, "--target", "pdf", "--diagnostics", "json"],
+        );
+        assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+        let document = json(&output);
+        let builds = |name: &str| {
+            let found: Vec<_> = document["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|d| d["message"].as_str().unwrap().contains(name))
+                .collect();
+            assert_eq!(found.len(), 1, "{document:#}");
+            found[0]["builds"].clone()
+        };
+        assert_eq!(
+            builds("nowhere"),
+            serde_json::json!([
+                {"variant": "markscheme", "version": null, "target": "pdf"}
+            ]),
+            "{command}"
+        );
+        assert_eq!(
+            builds("everywhere"),
+            serde_json::json!([
+                {"variant": "exam", "version": null, "target": "pdf"},
+                {"variant": "markscheme", "version": null, "target": "pdf"}
+            ]),
+            "{command}"
+        );
+    }
+    let output = folio(
+        dir.path(),
+        &["check", "--variant", "nope", "--diagnostics", "json"],
+    );
+    let document = json(&output);
+    assert_eq!(document["diagnostics"][0]["builds"], serde_json::json!([]));
+}
+
 /// What would stop a build from writing its output stops a check too,
 /// though the check writes nothing.
 #[test]
@@ -886,7 +941,10 @@ fn formats_the_corpus_without_changing_its_outputs() {
 fn formatting_leaves_files_with_syntax_errors() {
     let broken = "= Forces\n#box(  \n";
     let dir = project(&[
-        ("folio.toml", MANIFEST),
+        (
+            "folio.toml",
+            &format!("{MANIFEST}styles = [\"style.fsty\"]\n"),
+        ),
         ("main.fol", "#include \"part.fol\"   \n"),
         ("part.fol", broken),
         ("style.fsty", "a{b:c}"),
@@ -902,6 +960,86 @@ fn formatting_leaves_files_with_syntax_errors() {
     assert_eq!(read("part.fol"), broken);
     assert_eq!(read("main.fol"), "#include \"part.fol\"\n");
     assert_eq!(read("style.fsty"), "a {\n  b: c\n}\n");
+}
+
+#[test]
+fn formatting_leaves_files_no_build_reads() {
+    // D-601-2: `folio fmt` formats the files a build reads, as `folio
+    // check` checks them; a draft no build reads is left alone, even one
+    // with syntax errors.
+    let draft = "text #nosuch(\n";
+    let stray = "a{b:c}";
+    let dir = project(&[
+        ("folio.toml", MANIFEST),
+        ("main.fol", "= Forces  \n"),
+        ("orphan.fol", draft),
+        ("stray.fsty", stray),
+    ]);
+    assert!(folio(dir.path(), &["check"]).status.success());
+    let output = folio(dir.path(), &["fmt", "--check", "--color", "never"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stderr(&output);
+    assert!(text.contains("main.fol is not formatted"), "{text}");
+    assert!(
+        !text.contains("orphan.fol") && !text.contains("stray.fsty"),
+        "{text}"
+    );
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let read = |path| fs::read_to_string(dir.path().join(path)).unwrap();
+    assert_eq!(read("main.fol"), "= Forces\n");
+    assert_eq!(read("orphan.fol"), draft);
+    assert_eq!(read("stray.fsty"), stray);
+}
+
+#[test]
+fn formatting_with_errors_leaves_drafts_with_a_warning() {
+    // D-601-2 holds while a build has errors: drafts stay alone, and a
+    // warning says that a build with errors may not have read every file.
+    // Files that code names after an error are still read: the element
+    // declarations are collected from every file the entry file reaches.
+    let draft = "text #nosuch(\n";
+    let dir = project(&[
+        ("folio.toml", MANIFEST),
+        (
+            "main.fol",
+            "#nowhere\n#include \"a.fol\"\n#{ nosuch(); include \"b.fol\" }\n",
+        ),
+        ("a.fol", "#f(x:1)\n"),
+        ("b.fol", "#f(x:1)\n"),
+        ("orphan.fol", draft),
+    ]);
+    let read = |path: &str| fs::read_to_string(dir.path().join(path)).unwrap();
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    let text = stderr(&output);
+    assert!(output.status.success(), "{text}");
+    assert_eq!(read("a.fol"), "#f(x: 1)\n", "{text}");
+    assert_eq!(read("b.fol"), "#f(x: 1)\n", "{text}");
+    assert_eq!(read("orphan.fol"), draft);
+    assert!(
+        text.contains("a build has errors, so it may not have read every file"),
+        "{text}"
+    );
+    assert!(text.contains("1 file(s)"), "{text}");
+}
+
+#[test]
+fn formatting_formats_the_overrides_sheet() {
+    // The cascade reads the overrides sheet without listing it among a
+    // build's files; `folio promote` writes to it, and `folio fmt` keeps
+    // it formatted.
+    let dir = project(&[
+        (
+            "folio.toml",
+            &format!("{MANIFEST}\n[formatting]\noverrides-sheet = \"overrides.fsty\"\n"),
+        ),
+        ("main.fol", "= Forces\n"),
+        ("overrides.fsty", "a{b:c}"),
+    ]);
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = fs::read_to_string(dir.path().join("overrides.fsty")).unwrap();
+    assert_eq!(text, "a {\n  b: c\n}\n");
 }
 
 #[cfg(unix)]
@@ -934,7 +1072,10 @@ fn formatting_formats_a_linked_file_once() {
 #[test]
 fn formatting_keeps_byte_order_marks_and_permissions() {
     let dir = project(&[
-        ("folio.toml", MANIFEST),
+        (
+            "folio.toml",
+            &format!("{MANIFEST}styles = [\"style.fsty\", \"locked.fsty\"]\n"),
+        ),
         ("main.fol", "\u{FEFF}= Forces  \n"),
         ("style.fsty", "a{b:c}"),
         ("locked.fsty", "a{b:c}"),

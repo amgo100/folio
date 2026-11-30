@@ -14,31 +14,24 @@ use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, Color, FontId, FragmentItem, ImageBox, Location, Paint, Point, Size, Value,
+    Abs, FontId, Fragment, FragmentItem, ImageBox, Location, Point, Size, Value,
 };
 use folio_math::layout::{
-    DisplayMath, InlineMath, MathFont, MathOptions, VectorStyle, layout_display, layout_inline,
-    layout_text,
+    DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
 };
 use folio_syntax::Span;
 
+use super::Cache;
 use super::cache::CachedMath;
 use super::paragraph::{ObjectBreak, ObjectMetrics};
-use super::{Cache, length};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
-use crate::fonts::{Fonts, fonts};
+use crate::fonts::{Fonts, MATH_FONT, chosen_family, fonts};
 use crate::image::MAX_SIDE;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::{Resolution, Target};
 use crate::span_map::source_ref;
-use crate::style::{ComputedStyle, Properties};
-use crate::text::{MathSettings, TextImage, TextMath, TextObject, collect_text};
-
-/// The family formulas are set in when no family of `math-font` is
-/// available, and the property's initial value (SPEC §8.2). It is bundled,
-/// so every build has it.
-pub const MATH_FONT: &str = "New Computer Modern Math";
+use crate::text::{TextImage, TextMath, TextObject, collect_text};
 
 /// How far apart an equation and its number are at least, in ems.
 const NUMBER_GUTTER: f64 = 0.5;
@@ -315,11 +308,7 @@ pub(super) fn laid_image(
         binds: false,
         after: None,
     };
-    let item = FragmentItem::Image(ImageBox {
-        size,
-        image: image.loaded.image.clone(),
-        location,
-    });
+    let item = FragmentItem::Image(ImageBox::new(size, image.loaded.image.clone(), location));
     let items = EcoVec::from([(Point::new(Abs::zero(), -size.height), item)]);
     LaidImage { metrics, items }
 }
@@ -335,8 +324,10 @@ pub(super) fn image_size(image: &TextImage, line: Abs, indent: Abs) -> Size {
     let width = match &image.width {
         Value::Length(length) => *length,
         Value::Ratio(ratio) => line * ratio.get(),
-        Value::Number(number) => line * number.get(),
-        _ => natural.width.min(line - indent.max(Abs::zero())),
+        value => match crate::style::number(value) {
+            Some(number) => line * number,
+            None => natural.width.min(line - indent.max(Abs::zero())),
+        },
     }
     .max(Abs::zero())
     .min(max);
@@ -428,23 +419,6 @@ fn choose_font(
     Some((font, name))
 }
 
-/// The face of the first family of a `math-font` chain that the build has,
-/// with the family, as an index into [`Fonts::faces`].
-pub(crate) fn chosen_family(fonts: &Fonts, families: &[EcoString]) -> Option<(usize, EcoString)> {
-    let variant = folio_fonts::FontVariant::default();
-    families
-        .iter()
-        .find_map(|family| Some((fonts.select(family, variant)?, family.clone())))
-}
-
-/// The face formulas set with a `math-font` chain are set in: that of its
-/// first available family, else New Computer Modern Math.
-pub(crate) fn math_face(fonts: &Fonts, families: &[EcoString]) -> Option<usize> {
-    chosen_family(fonts, families)
-        .map(|(face, _)| face)
-        .or_else(|| fonts.select(MATH_FONT, folio_fonts::FontVariant::default()))
-}
-
 fn report_unreadable(db: &dyn Db, span: Span) {
     diag::report(
         db,
@@ -460,49 +434,6 @@ fn math_font(db: &dyn Db, fonts: &Fonts, face: usize) -> Option<MathFont> {
     let font = fonts.faces()[face].font()?;
     let text = db.text_cache().font(font.data(), font.index())?;
     db.layout_cache().math_font(face, &font, text)
-}
-
-/// What a formula is set with, from the computed style of its element.
-/// `vector` is the style of its part `vector`, where its formula has
-/// vectors, and `lang` the language of its text.
-pub(crate) fn math_settings(
-    style: &ComputedStyle,
-    vector: Option<&ComputedStyle>,
-    lang: &folio_text::Lang,
-    props: &Properties,
-) -> MathSettings {
-    fn value<'a>(style: &'a ComputedStyle, props: &'a Properties, name: &str) -> Option<&'a Value> {
-        style.value(props, super::builtin(props, name))
-    }
-    let value = |style: &'_ ComputedStyle, name: &str| value(style, props, name).cloned();
-    let fill = match value(style, "color") {
-        Some(Value::Color(color)) => Paint::Solid(color),
-        _ => Paint::Solid(Color::BLACK),
-    };
-    let families = match value(style, "math-font") {
-        Some(Value::Array(list)) => list
-            .iter()
-            .filter_map(|v| match v {
-                Value::Str(s) => Some(s.clone()),
-                _ => None,
-            })
-            .collect(),
-        Some(Value::Str(s)) => EcoVec::from([s]),
-        _ => EcoVec::new(),
-    };
-    let vector = match vector.and_then(|v| value(v, "math-style")) {
-        Some(Value::Keyword(k)) if k.as_str() == "bold-italic" => VectorStyle::BoldItalic,
-        Some(Value::Keyword(k)) if k.as_str() == "arrow" => VectorStyle::Arrow,
-        _ => VectorStyle::BoldUpright,
-    };
-    MathSettings {
-        size: length(style, props, "font-size"),
-        fill,
-        leading: length(style, props, "leading"),
-        families,
-        vector,
-        number: crate::locale::number_format(lang, value(style, "decimal-marker").as_ref()),
-    }
 }
 
 /// Lays out a formula, through the cache, with the numbers of a display,
@@ -596,10 +527,11 @@ pub(super) struct Lead {
 /// The content of the block of a display, `width` wide: the formula
 /// centred, and its numbers at the end of the lines they number, or below
 /// it, one after another, where they do not fit beside it. A `lead` starts
-/// the first line, where a text item's marker would, and the formula keeps
-/// clear of it. Its items are positioned from the block's content box, and
-/// its height is that of the formula with its numbers. The baselines are
-/// those of its first and last lines, from its top.
+/// the first line, where a text item's marker would, in a box without a
+/// source, and the formula keeps clear of it. Its items are positioned
+/// from the block's content box, and its height is that of the formula
+/// with its numbers. The baselines are those of its first and last lines,
+/// from its top.
 pub(super) fn display_content(
     display: &Display,
     width: Abs,
@@ -677,24 +609,50 @@ pub(super) fn display_content(
         .unwrap_or_default()
         .max(Abs::zero());
     let mut items = EcoVec::with_capacity(math.items.len());
-    // The lead first, as it is read first.
+    // The lead first, as it is read first, in a box of its own that no node
+    // makes, so that the PDF writer tags it as the label of the item around
+    // the display, not as part of the formula (SPEC §11.1, #407). A display
+    // with numbers but no lead has an empty box in its place, so that the
+    // writer tells the boxes apart by order alone: the first is the lead,
+    // the others the numbers (#658).
+    if lead.is_none() && !numbers.is_empty() {
+        items.push((
+            Point::new(Abs::zero(), first + above),
+            FragmentItem::Group(Fragment::new(Size::zero())),
+        ));
+    }
     if let Some(lead) = lead {
         let lx = if rtl { width - lead_width } else { Abs::zero() };
+        let mut group = Fragment::new(Size::new(lead.width, lead.ascent + lead.descent));
+        group.first_baseline = lead.ascent;
+        group.last_baseline = lead.ascent;
         for (pos, item) in &lead.items {
-            items.push((Point::new(pos.x + lx, pos.y + first + above), item.clone()));
+            group.push(Point::new(pos.x, pos.y + lead.ascent), item.clone());
         }
+        items.push((
+            Point::new(lx, first + above - lead.ascent),
+            FragmentItem::Group(group),
+        ));
     }
     for (pos, item) in &math.items {
         items.push((Point::new(pos.x + x, pos.y + above), item.clone()));
     }
+    // Each number after the formula, as it is read after it, in a box of
+    // its own that no node makes, so that the PDF writer tags it after the
+    // `Formula`, whose alternate description does not read it (SPEC §8.2,
+    // §11.1, #658).
     for (number, baseline) in numbers {
         let nx = width - number.width;
+        let mut group = Fragment::new(Size::new(number.width, number.ascent + number.descent));
+        group.first_baseline = number.ascent;
+        group.last_baseline = number.ascent;
         for (pos, item) in &number.items {
-            items.push((
-                Point::new(pos.x + nx, pos.y + baseline + above),
-                item.clone(),
-            ));
+            group.push(Point::new(pos.x, pos.y + number.ascent), item.clone());
         }
+        items.push((
+            Point::new(nx, baseline + above - number.ascent),
+            FragmentItem::Group(group),
+        ));
     }
     let last = math.baselines.last().copied().unwrap_or(math.height);
     DisplayContent {

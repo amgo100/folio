@@ -172,7 +172,7 @@ fn expressions() {
     );
     assert_eq!(
         text("#(2pt + 1pt) #(1cm / 1cm) #(50% * 2) #(90deg / 2) #(1fr + 1fr)"),
-        "3.0pt 1.0 100.0% 45.0deg 2.0fr"
+        "3.0pt 1 100.0% 45.0deg 2.0fr"
     );
     assert_eq!(
         text("#(1em + 2pt) #(2.4s + 600ms) #(5min / 2)"),
@@ -180,16 +180,13 @@ fn expressions() {
     );
     assert_eq!(
         text("#calc.pow(2, 10) #calc.sqrt(16) #calc.max(1, 5, 3) #calc.rem(7, 3)"),
-        "1024 4.0 5 1"
+        "1024 4 5 1"
     );
     assert_eq!(
         text("#type(1) #type(\"a\") #type(none) #repr((1,)) #repr((a: 1))"),
         "int str none (1,) (a: 1)"
     );
-    assert_eq!(
-        text("#str(12) #int(\"7\") #float(3) #int(2.9)"),
-        "12 7 3.0 2"
-    );
+    assert_eq!(text("#str(12) #int(\"7\") #float(3) #int(2.9)"), "12 7 3 2");
     assert_eq!(
         text("#rgb(\"1f5fa8\") #rgb(255, 0, 0)"),
         "rgb(\"1f5fa8\") rgb(\"ff0000\")"
@@ -215,7 +212,7 @@ fn bindings_functions_and_control_flow() {
 #let add5 = add.with(5)
 #add5(b: 10)
 ";
-    assert_eq!(text(main), "2 3 6 10 4 3 0134 3628800 18 15");
+    assert_eq!(text(main), "2 3 6 10 4 3 0134 3 628 800 18 15");
 }
 
 #[test]
@@ -274,17 +271,35 @@ fn edge_cases_of_operators_and_places() {
     // Division rounds down, the remainder keeps the dividend's sign.
     assert_eq!(
         text("#calc.quo(-7, 2) #calc.quo(7, -2) #calc.quo(7, 2) #calc.rem(-7, 2)"),
-        "-4 -4 3 -1"
+        "−4 −4 3 −1"
     );
     // A result that is not a number is an error, not zero.
     assert_eq!(
         messages("#calc.pow(-8, 0.5)"),
         ["error: the result is not a number"]
     );
+    // And so is one too large to be finite, as for integers (D-595-1).
+    for overflow in ["#calc.exp(1000)", "#(1e308 * 10)", "#calc.pow(10.0, 400)"] {
+        assert_eq!(
+            messages(overflow),
+            ["error: the result is too large"],
+            "{overflow}"
+        );
+    }
     assert_eq!(
-        messages("#(calc.exp(1000) - calc.exp(1000))"),
-        ["error: the result is not a number"]
+        messages("#calc.pow(10, 400)"),
+        ["error: the result is too large"]
     );
+    // A literal keeps its spelling, which `num` and formulas write.
+    assert_eq!(messages("#(1e400 * 1)"), ["error: the result is too large"]);
+    // A string that spells such a number is worded as the data readers
+    // word it.
+    for (string, written) in [("1e400", "1e400"), ("inf", "inf"), (" nan", "nan")] {
+        assert_eq!(
+            messages(&format!("#float(\"{string}\")")),
+            [format!("error: `{written}` is not a number Folio can hold")]
+        );
+    }
 }
 
 #[test]
@@ -736,7 +751,10 @@ fn a_failed_compound_assignment_keeps_the_variable() {
         ]
     );
     assert!(
-        repr.ends_with("\"1\", space, \"ab\", space, \"1\", space]"),
+        repr.ends_with(
+            "script-number(value: \"1\", body: [\"1\"]), space, \"ab\", space, \
+             script-number(value: \"1\", body: [\"1\"]), space]"
+        ),
         "{repr}"
     );
     // A sum that grows the place in place still works.
@@ -1091,7 +1109,10 @@ fn calls_near_the_depth_limit_are_exact_at_any_depth() {
             "#let down(n) = if n == 0 { 0 } else { down(n - 1) + 1 }\n#let r = down(60)\n",
         ),
     ]);
-    assert!(repr.starts_with("[\"60\""), "{repr}");
+    assert!(
+        repr.starts_with("[script-number(value: \"60\", body: [\"60\"])"),
+        "{repr}"
+    );
     assert_eq!(
         messages,
         ["error: calls and imports are nested more than 64 deep"],
@@ -1361,7 +1382,10 @@ fn an_edit_to_a_question_bank_reevaluates_only_what_depends_on_it() {
 fn today_comes_from_the_manifest_or_the_host() {
     assert_eq!(messages("#today"), ["error: no date is set for `today`"]);
     let manifest = format!("{MANIFEST}today = 2026-11-24\n");
-    let mut logged = Logged::new(&manifest, &[("main.fol", "#today.display() #today.year")]);
+    let mut logged = Logged::new(
+        &manifest,
+        &[("main.fol", "#today.display(\"iso\") #today.year")],
+    );
     assert_eq!(logged.text(None), "2026-11-24 2026");
     logged.world.set_today(Some(Date {
         year: 2027,
@@ -1369,6 +1393,78 @@ fn today_comes_from_the_manifest_or_the_host() {
         day: 5,
     }));
     assert_eq!(logged.text(None), "2027-01-05 2027");
+}
+
+/// A date shown in markup, and `display()` without a form, write its long
+/// form in the document's language; `display` takes the named forms and
+/// patterns (SPEC §4.4, D-594-1).
+#[test]
+fn dates_are_shown_in_the_document_language() {
+    let main = "Today is #today. #today.display() \
+        | #today.display(\"numeric\") | #today.display(\"iso\") \
+        | #today.display(\"[month-alone] [year]\") | #today.display(\"[[[dd]]\")";
+    let english = format!("{MANIFEST}today = 2026-11-24\n");
+    assert_eq!(
+        Logged::new(&english, &[("main.fol", main)]).text(None),
+        "Today is 24 November 2026. 24 November 2026 | 24/11/2026 | 2026-11-24 \
+         | November 2026 | [24]"
+    );
+    let polish = format!("{MANIFEST}lang = \"pl\"\ntoday = 2026-11-24\n");
+    assert_eq!(
+        Logged::new(&polish, &[("main.fol", main)]).text(None),
+        "Today is 24 listopada 2026. 24 listopada 2026 | 24.11.2026 | 2026-11-24 \
+         | listopad 2026 | [24]"
+    );
+    // A cell of a grid's rows shows a date as markup does.
+    assert_eq!(
+        Logged::new(&polish, &[("main.fol", "#grid(rows: ((today,),))")]).text(None),
+        "24 listopada 2026"
+    );
+    // A no-break space keeps the day with its month.
+    let shown = Logged::new(&polish, &[("main.fol", "#today")]).content(None);
+    assert_eq!(shown.plain_text(), "24\u{a0}listopada 2026");
+}
+
+#[test]
+fn date_forms_and_patterns_are_checked() {
+    let manifest = format!("{MANIFEST}today = 2026-11-24\n");
+    let messages = |main: &str| {
+        Logged::new(&manifest, &[("main.fol", main)])
+            .errors()
+            .lines()
+            .map(str::trim_start)
+            .filter(|l| l.starts_with("error") || l.starts_with("= hint"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        messages("#today.display(\"short\")"),
+        [
+            "error: `short` is not a form of a date",
+            "= hint: write one of `\"long\"`, `\"numeric\"`, `\"iso\"`, or a pattern such as \
+             `\"[day] [month] [year]\"`"
+        ]
+    );
+    assert_eq!(
+        messages("#today.display(\"[weekday]\")")[0],
+        "error: `[weekday]` is not a field of a date"
+    );
+    assert_eq!(
+        messages("#today.display(\"Due: []\")")[0],
+        "error: `[]` is not a field of a date"
+    );
+    assert_eq!(
+        messages(&format!("#today.display(\"[{}]\")", "x".repeat(40)))[0],
+        format!("error: `[{}…]` is not a field of a date", "x".repeat(32))
+    );
+    assert_eq!(
+        messages("#today.display(\"[day\")")[0],
+        "error: a `[` in the pattern is not closed"
+    );
+    assert_eq!(
+        messages("#today.display(3)")[0],
+        "error: expected a string, found an int"
+    );
 }
 
 // ---- Limits ----
@@ -1407,11 +1503,13 @@ error: evaluation exceeded the limit of 10000 steps
 
 #[test]
 fn step_counts_do_not_depend_on_memoisation() {
-    // One call of `work` takes about 3,000 steps: it fits in the limit,
-    // two do not, though the second is reused from the first.
-    let work = "#let work() = { let n = 0; for i in range(1000) { n += i }; n }\n";
-    let once = format!("{work}#work()\n");
-    let twice = format!("{work}#work() #work()\n");
+    // One call of `work` takes about 3,000 steps: it fits in the limit, two
+    // with different arguments do not. A call made again with the same
+    // arguments is reused and costs nothing more (D-595-1).
+    let work = "#let work(k) = { let n = 0; for i in range(1000) { n += i }; n + k }\n";
+    let once = format!("{work}#work(0)\n");
+    let twice = format!("{work}#work(0) #work(1)\n");
+    let again = format!("{work}#work(0) #work(0)\n");
     let limits = Limits {
         steps: 5_000,
         ..SMALL
@@ -1419,11 +1517,47 @@ fn step_counts_do_not_depend_on_memoisation() {
 
     let cold = limited(limits, &[("main.fol", &twice)]).errors();
     assert!(cold.contains("exceeded the limit of 5000 steps"), "{cold}");
+    assert_eq!(
+        limited(limits, &[("main.fol", &again)]).text(None),
+        "499 500 499 500"
+    );
 
+    // The counts are the same whatever the memo tables hold.
     let mut warm = limited(limits, &[("main.fol", &once)]);
-    assert_eq!(warm.text(None), "499500");
+    assert_eq!(warm.text(None), "499 500");
     warm.world.set_source("main.fol", &twice).unwrap();
     assert_eq!(warm.errors(), cold);
+    let mut warm = limited(
+        limits,
+        &[("main.fol", &twice.replace("work(1)", "work(2)"))],
+    );
+    assert!(warm.errors().contains("steps"));
+    warm.world.set_source("main.fol", &again).unwrap();
+    assert_eq!(warm.text(None), "499 500 499 500");
+}
+
+#[test]
+fn reused_calls_cost_nothing_more_and_calls_have_their_own_limit() {
+    // Only 31 calls of `fib` differ; the rest are reused (#595).
+    let main = "#let fib(n) = if n < 2 { n } else { fib(n - 1) + fib(n - 2) }\n\
+                #str(fib(30))\n";
+    assert_eq!(quick_text(main, 60), "832040");
+    // A function of a large array called many times with the same
+    // arguments counts its calls once.
+    let main = "#let data = range(5000).map(i => (i, 2 * i))\n\
+                #let col(j) = data.map(r => r.at(j))\n\
+                #let total = 0\n\
+                #for k in range(100) { total += col(1).len() }\n#str(total)\n";
+    assert_eq!(quick_text(main, 60), "500000");
+    // Distinct calls are limited, one per 2 KiB of the memory limit, with a
+    // message of their own.
+    let main = "#let f(x) = x\n#for i in range(2000) { let _ = f(i) }\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(
+        errors.starts_with("error: evaluation made more than 512 different calls"),
+        "{errors}"
+    );
+    assert!(!errors.contains("memory"), "{errors}");
 }
 
 #[test]
@@ -1443,6 +1577,98 @@ fn memory_is_limited() {
     assert!(logged.errors().contains("memory limit"));
     let logged = limited(SMALL, &[("main.fol", "#range(1000000000).len()\n")]);
     assert!(logged.errors().contains("memory limit"));
+}
+
+#[test]
+fn a_variable_reassigned_its_own_sum_grows_in_place() {
+    // `s = s + t` extends the variable as `s += t` does, and counts only
+    // what it adds, so building a value in a loop is linear (#625).
+    let main = "#let t = \"ab\" * 16384\n#let s = \"\"\n\
+                #for i in range(256) { s = s + t }\n#str(s.len())\n";
+    assert_eq!(quick_text(main, 60), "8388608");
+    let main = "#let s = \"x\" * 100\n#for i in range(20) { s = s + s }\n#str(s.len())\n";
+    assert_eq!(quick_text(main, 60), "104857600");
+    // Accumulating an array item by item stays within the default limits
+    // (#373).
+    let main =
+        "#let a = ()\n#for i in range(10000) { a = a + (i,) }\n#str(a.len()) #str(a.at(9999))\n";
+    assert_eq!(quick_text(main, 60), "10000 9999");
+    // Content and dictionaries too.
+    assert_eq!(
+        text("#let c = [a]\n#{ c = c + [b] }\n#let d = (x: 1)\n#{ d = d + (y: 2) }\n#c #d.y"),
+        "ab 2"
+    );
+    // A value another variable shares is copied, and the other keeps its
+    // value.
+    assert_eq!(
+        text("#let a = (1,)\n#let b = a\n#{ a = a + (2,) }\n#a.len() #b.len()"),
+        "2 1"
+    );
+    // The variable is read before the right operand: if evaluating it
+    // changes the variable, the sum is of the value read.
+    assert_eq!(
+        text("#let s = \"ab\" * 10\n#{ s = s + { s = \"z\"; \"q\" } }\n#s.len()"),
+        "21"
+    );
+    assert_eq!(
+        text("#let a = (1, 2)\n#{ a = a + { a.push(3); (4,) } }\n#a.len()"),
+        "3"
+    );
+    // A sum that fails leaves the variable as it was.
+    let (repr, messages) = partial(&[("main.fol", "#let s = \"ab\"\n#{ s = s + 1 }\n#s\n")]);
+    assert_eq!(messages, ["error: cannot add a str and an int"]);
+    assert!(repr.contains("\"ab\""), "{repr}");
+}
+
+#[test]
+fn a_sum_that_copies_a_shared_operand_counts_the_copy() {
+    // `a + ()` copies `a`, which the variable still holds, so keeping the
+    // copies reaches the memory limit (#373).
+    let main = "#let a = range(2000)\n#let b = ()\n\
+                #for i in range(3000) { b.push(a + ()) }\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(
+        errors.starts_with("error: evaluation exceeded the memory limit of 1 MiB"),
+        "{errors}"
+    );
+    // `sum` extends its running total in place and counts what it adds.
+    let main = "#let a = (\"ab\" * 8,) * 10000\n#str(a.sum().len())\n";
+    assert_eq!(limited(SMALL, &[("main.fol", main)]).text(None), "160000");
+    // Its first item may be shared, and the first sum counts its copy.
+    let main = "#let a = range(2000)\n#let b = ()\n\
+                #for i in range(3000) { b.push((a, (0,)).sum()) }\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(errors.contains("memory limit"), "{errors}");
+}
+
+#[test]
+fn joining_strings_counts_and_writes_the_whole_string() {
+    assert_eq!(
+        text(
+            "#((\"a\", \"b\", \"c\").join(\", \")) #((\"a\", \"b\").join()) #((\"a\",).join(\"-\"))"
+        ),
+        "a, b, c ab a"
+    );
+    // Items that are not all strings join as before.
+    assert_eq!(text("#((\"a\", [b]).join(\"-\"))"), "a-b");
+    let main = "#let a = (\"ab\",) * 400000\n#a.join(\",\").len()\n";
+    let errors = limited(SMALL, &[("main.fol", main)]).errors();
+    assert!(errors.contains("memory limit"), "{errors}");
+}
+
+#[test]
+fn a_representation_longer_than_its_limit_is_an_error() {
+    // A value that holds one part many times has a representation far
+    // longer than its memory; writing it stops at 16 MiB (#625).
+    let main = "#let a = (1,)\n#for i in range(60) { a = (a, a) }\n#repr(a).len()\n";
+    let messages = messages(main);
+    assert_eq!(
+        messages,
+        ["error: the representation of this value is longer than 16 MiB"]
+    );
+    // Below the limit, it is written.
+    let main = "#let a = (1,)\n#for i in range(10) { a = (a, a) }\n#(repr(a).len() > 0)\n";
+    assert_eq!(text(main), "true");
 }
 
 #[test]
@@ -1652,5 +1878,35 @@ fn element_calls_report_why_a_name_does_not_resolve() {
         logged
             .errors()
             .starts_with("error: duplicate field `body`: it is given by name and as the body\n")
+    );
+}
+
+/// A label after an inline formula in markup labels nothing, as one inside
+/// it does (SPEC §8.1, D-700-1); one that ends a heading's line, an item's
+/// first line or a cell labels that, and one after a display names it.
+#[test]
+fn a_label_after_an_inline_formula_labels_nothing() {
+    let error = "error[math-misplaced]: a label on an inline formula labels nothing";
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect()
+    };
+    assert_eq!(messages("The speed $v$ <eq:v>\n"), [error]);
+    assert_eq!(messages("The speed $v$ <eq:v> is high.\n"), [error]);
+    assert_eq!(messages("#strong[$v$ <eq:v>]\n"), [error]);
+    // At the end of an item's later line.
+    assert_eq!(messages("- First\n  then $v$ <eq:v>\n"), [error]);
+    let errors = errors("Some $v$ <eq:v>\n");
+    assert!(errors.contains("math-misplaced"), "{errors}");
+    assert!(errors.contains("make it a display"), "{errors}");
+    // A display is named by it.
+    assert_eq!(labels("$ v = s / t $ <eq:v>\n"), pairs(&[("math", "eq:v")]));
+    // A heading, an item and a cell take a label that ends their line.
+    assert_eq!(labels("= See $x$ <a>\n"), pairs(&[("heading", "a")]));
+    assert_eq!(labels("- See $x$ <a>\n"), pairs(&[("list-item", "a")]));
+    assert_eq!(
+        labels("#grid[\n  | $x$ <a> | b |\n]\n"),
+        pairs(&[("cell", "a")])
     );
 }

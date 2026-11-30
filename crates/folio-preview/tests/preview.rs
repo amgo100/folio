@@ -716,6 +716,52 @@ fn outputs_are_written_once_the_project_is_quiet() {
 }
 
 #[test]
+fn outputs_are_handed_over_again_while_writing_fails() {
+    // A hook whose write failed asks for the outputs again (#601): they
+    // are handed over after a quiet period that doubles each time, for the
+    // same revision, until it stops asking.
+    let dir = project("exam");
+    let handed: Arc<Mutex<Vec<(u64, Instant)>>> = Arc::default();
+    let sink = handed.clone();
+    let idle = Duration::from_millis(200);
+    let (_preview, events) = start(dir.path(), |o| {
+        o.watch(false)
+            .idle(idle)
+            .on_outputs(move |outputs: &Outputs| {
+                let mut handed = sink.lock().unwrap();
+                handed.push((outputs.revision, Instant::now()));
+                if handed.len() < 3 {
+                    outputs.retry();
+                }
+            })
+    });
+    let first = updated(&events, |u| u.pages > 0);
+    let mut written = 0;
+    let deadline = Instant::now() + TIMEOUT;
+    while written < 3 {
+        match events.recv_deadline(deadline) {
+            Ok(Event::Written { revision }) => {
+                assert_eq!(revision, first.revision);
+                written += 1;
+            }
+            Ok(_) => {}
+            Err(_) => panic!("handed over {written} time(s), not 3"),
+        }
+    }
+    // No fourth time once the hook stops asking.
+    let quiet = Instant::now() + idle * 5;
+    while let Ok(event) = events.recv_deadline(quiet) {
+        assert!(!matches!(event, Event::Written { .. }), "{event:?}");
+    }
+    let handed = handed.lock().unwrap();
+    assert_eq!(handed.len(), 3);
+    assert!(handed.iter().all(|(r, _)| *r == first.revision));
+    // Each after a further quiet period, which doubles.
+    assert!(handed[1].1 - handed[0].1 >= idle, "{handed:?}");
+    assert!(handed[2].1 - handed[1].1 >= idle * 2, "{handed:?}");
+}
+
+#[test]
 fn nothing_is_written_while_the_manifest_has_errors() {
     let dir = project("exam");
     let written: Arc<Mutex<Vec<u64>>> = Arc::default();
@@ -1708,5 +1754,219 @@ fn the_first_version_is_previewed_with_every_versions_diagnostics() {
         "{:?}",
         failed.banner
     );
+    preview.stop();
+}
+
+#[test]
+fn the_errors_of_builds_not_written_follow_the_preview_s() {
+    // The exam is previewed; the mark scheme alone has an error, which the
+    // check of the preview does not find.
+    let dir = project("exam");
+    let main = dir.path().join("main.fol");
+    let mut text = std::fs::read_to_string(&main).unwrap();
+    text.push_str("\n#if variant == \"markscheme\" [#nowhere]\n");
+    std::fs::write(&main, text).unwrap();
+    let unshown: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sink = unshown.clone();
+    let (preview, events) = start(dir.path(), |o| {
+        o.watch(false)
+            .idle(Duration::from_millis(200))
+            .on_outputs(move |outputs: &Outputs| {
+                let mut sink = sink.lock().unwrap();
+                sink.extend(outputs.unshown.iter().map(|d| d.message.to_string()));
+            })
+    });
+    let nowhere = |diagnostics: &[folio::Diagnostic]| {
+        diagnostics
+            .iter()
+            .filter(|d| d.message.contains("nowhere"))
+            .count()
+    };
+    let first = updated(&events, |u| u.pages > 0);
+    assert_eq!(nowhere(&first.diagnostics), 0, "{first:?}");
+
+    // Once the outputs are written, the same revision again, with no
+    // pages and the mark scheme's error after the preview's diagnostics.
+    let second = updated(&events, |u| u.revision == first.revision);
+    assert!(
+        second.lists.is_empty() && second.spans.is_empty(),
+        "{second:?}"
+    );
+    assert_eq!(second.pages, first.pages);
+    assert_eq!(
+        second.diagnostics[..first.diagnostics.len()],
+        first.diagnostics
+    );
+    assert_eq!(nowhere(&second.diagnostics), 1, "{second:?}");
+    assert_eq!(
+        *unshown.lock().unwrap(),
+        ["unknown variable: nowhere"],
+        "the hook is handed them first"
+    );
+
+    // A client is sent them too, as the viewer lists them.
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    let messages: Vec<&str> = received.update["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["message"].as_str())
+        .collect();
+    assert!(
+        messages.iter().any(|m| m.contains("nowhere")),
+        "{messages:?}"
+    );
+}
+
+/// A project whose one page shows an SVG figure with text that names no
+/// family, set in the document's font, Source Serif 4.
+fn svg_text_project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(
+        root.join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\nstyles = [\"main.fsty\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.fsty"),
+        "doc { font: \"Source Serif 4\"; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.fol"),
+        "#doc(title: [Figures])\n\n#image(\"t.svg\", alt: \"t\")\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("t.svg"),
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="35" font-size="16">Force</text></svg>"#,
+    )
+    .unwrap();
+    dir
+}
+
+/// A figure's text is set in the fonts of SVG text: when they change, the
+/// server converts the figure again and the update's `figures` number
+/// changes, so that clients fetch it again (#532).
+#[test]
+fn figures_follow_the_fonts_of_svg_text() {
+    let dir = svg_text_project();
+    let root = dir.path();
+    let (preview, events) = start(root, |o| o);
+    let first = updated(&events, |u| u.pages > 0);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    let hash = received
+        .frames
+        .iter()
+        .find_map(|(_, message)| match message {
+            wire::Message::List(list) => list.items.iter().find_map(|item| match &item.command {
+                folio_render::Command::Image(image) => Some(image.image.content_hash()),
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("the figure is sent");
+    let target = format!("/figure/{hash:016x}.svg?token={}", preview.token());
+    let figure = || {
+        let (head, body) = request(&preview, &target, &[]);
+        assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
+        body
+    };
+    let serif = figure();
+    let generation = received.update["figures"].as_u64().expect("a number");
+
+    edit(root, "main.fsty", "Source Serif 4", "Source Sans 3");
+    let after = updated(&events, |u| u.revision > first.revision);
+    let received = receive_from(&mut ws, after.revision);
+    assert_ne!(
+        received.update["figures"].as_u64(),
+        Some(generation),
+        "the figure generation changes"
+    );
+    assert!(figure() != serif, "the figure is converted again");
+}
+
+#[test]
+fn the_viewer_fetches_figures_again() {
+    // When the fonts of SVG text change, the viewer fetches its figures
+    // again and gets them in the new fonts (`tests/figures.cjs`, #532).
+    // Needs Node.js with Playwright, as above.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = svg_text_project();
+    let (preview, events) = start(dir.path(), |o| o);
+    updated(&events, |u| u.pages > 0);
+    let file = dir.path().join("main.fsty");
+    node(
+        "figures.cjs",
+        &[
+            &preview.url(),
+            file.to_str().unwrap(),
+            "Source Serif 4",
+            "Source Sans 3",
+        ],
+    );
+}
+
+#[test]
+fn the_preview_leaves_out_the_layout_details_plain_check_leaves_out() {
+    // SPEC §7.9, §12.2: the preview shows the diagnostics of plain `folio
+    // check`, without underfull lines, in the previewed version and in the
+    // variant's other versions, whose diagnostics are merged with them.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\nversions = [\"A\", \"B\"]\n";
+    let style = "page { page-size: A6; }\n\
+                 doc { font: \"Source Serif 4\"; justify: true; }\n\
+                 paragraph { hyphenate: false; }\n";
+    let text = "Incomprehensibilities notwithstanding, characteristically \
+                unconventional internationalisation considerations overwhelmingly \
+                predominate.\n\n#if version == \"B\" [#nope]\n";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("folio.toml"), manifest).unwrap();
+    std::fs::create_dir(dir.path().join("styles")).unwrap();
+    std::fs::write(dir.path().join("styles/main.fsty"), style).unwrap();
+    std::fs::write(dir.path().join("main.fol"), text).unwrap();
+
+    // The check reports underfull lines in both versions.
+    let mut world = folio::World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", style).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    let underfull = |diagnostics: &[folio::Diagnostic]| {
+        diagnostics
+            .iter()
+            .any(|d| d.code.as_deref() == Some("underfull-line"))
+    };
+    for version in ["A", "B"] {
+        let version = folio::Name::new(version).unwrap();
+        let checked =
+            folio::check_versioned(&world, folio::Target::Pdf, None, Some(&version)).unwrap();
+        assert!(underfull(&checked.diagnostics), "{:?}", checked.diagnostics);
+    }
+
+    // The preview of A shows B's error but neither version's underfull
+    // lines.
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let first = updated(&events, |u| u.pages > 0);
+    assert!(
+        first.diagnostics.iter().any(|d| d.is_error()),
+        "{:?}",
+        first.diagnostics
+    );
+    assert!(!underfull(&first.diagnostics), "{:?}", first.diagnostics);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let received = receive_from(&mut ws, first.revision);
+    let codes: Vec<&str> = received.update["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["code"].as_str())
+        .collect();
+    assert!(!codes.contains(&"underfull-line"), "{codes:?}");
     preview.stop();
 }

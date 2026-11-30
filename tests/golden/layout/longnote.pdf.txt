@@ -1,0 +1,173 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 297.64 × 419.53, 6 page(s)
+page 1 297.64 × 419.53, 17 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 17.84..336.82
+    box (0.00, 0.00) 229.61 × 339.83 main.fol:1:2 baselines 17.84..336.82
+      box (0.00, 0.00) 229.61 × 25.59 main.fol:1:2 baselines 17.84..17.84 keep penalty 10000
+        text (0.00, 17.84) SourceSerif4-Bold 14.40 w 75.11 9 glyph(s) "Pendulums"
+      box (0.00, 39.99) 229.61 × 299.84 main.fol:3:1 baselines 14.32..296.83
+        box (0.00, 0.00) 229.61 × 20.93 main.fol:3:1 baselines 14.32..14.32 keep penalty 10000
+          text (0.00, 14.32) SourceSerif4-Bold 11.00 w 111.08 19 glyph(s) "The simple pendulum"
+        box (0.00, 25.43) 229.61 × 181.89 main.fol:5:1 baselines 12.25..175.95
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 229.61 53 glyph(s) "The period of a pendulum depends on its length and on"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "the strength of gravity, but not on its mass, as long as the"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 229.61 54 glyph(s) "swings stay small. The period of a pendulum depends on"
+          text (0.00, 66.82) SourceSerif4-Regular 9.00 w 229.61 57 glyph(s) "its length and on the strength of gravity, but not on its"
+          text (0.00, 85.00) SourceSerif4-Regular 9.00 w 226.80 59 glyph(s) "mass, as long as the swings stay small. The period of a pen"
+          text (226.80, 85.00) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 103.19) SourceSerif4-Regular 9.00 w 226.80 55 glyph(s) "dulum depends on its length and on the strength of grav"
+          text (226.80, 103.19) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 121.38) SourceSerif4-Regular 9.00 w 229.61 59 glyph(s) "ity, but not on its mass, as long as the swings stay small."
+          text (0.00, 139.57) SourceSerif4-Regular 9.00 w 229.61 53 glyph(s) "The period of a pendulum depends on its length and on"
+          text (0.00, 157.76) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "the strength of gravity, but not on its mass, as long as the"
+          text (0.00, 175.95) SourceSerif4-Regular 9.00 w 72.27 18 glyph(s) "swings stay small."
+        box (0.00, 211.82) 229.61 × 88.02 main.fol:7:1 baselines 12.25..85.01
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 229.61 53 glyph(s) "The period of a pendulum depends on its length and on"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "the strength of gravity, but not on its mass, as long as the"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 229.61 54 glyph(s) "swings stay small. The period of a pendulum depends on"
+          text (0.00, 66.82) SourceSerif4-Regular 9.00 w 229.61 57 glyph(s) "its length and on the strength of gravity, but not on its"
+          text (0.00, 85.01) SourceSerif4-Regular 9.00 w 229.61 59 glyph(s) "mass, as long as the swings stay small. A small swing keeps"
+page 2 297.64 × 419.53, 1 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 9.32..9.32
+    box (0.00, 0.00) 229.61 × 12.34 main.fol:1:2 baselines 9.32..9.32
+      box (0.00, 0.00) 229.61 × 12.34 main.fol:3:1 baselines 9.32..9.32
+        box (0.00, 0.00) 229.61 × 12.34 main.fol:7:1 baselines 9.32..9.32
+          text (0.00, 9.32) SourceSerif4-Regular 9.00 w 68.30 16 glyph(s) "the same period."
+          text (68.30, 7.12) SourceSerif4-Regular 6.30 w 3.15 1 glyph(s) "1"
+          text (71.45, 9.32) SourceSerif4-Regular 9.00 w 158.16 36 glyph(s) " The period of a pendulum depends on"
+          box (0.00, 34.74) 229.61 × 316.76 main.fol:7:306 baselines 8.73..314.35
+            box (0.00, 0.00) 229.61 × 316.76 main.fol:7:315 baselines 8.73..314.35
+              text (0.00, 6.53) SourceSerif4-Regular 6.30 w 4.39 2 glyph(s) "1\u{a0}"
+              text (4.39, 8.73) SourceSerif4-Regular 7.20 w 225.22 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+              text (0.00, 23.28) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+              text (0.00, 37.84) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+              text (0.00, 52.39) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+              text (0.00, 66.94) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+              text (0.00, 81.50) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+              text (0.00, 96.05) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+              text (0.00, 110.60) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+              text (0.00, 125.16) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+              text (0.00, 139.71) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+              text (0.00, 154.26) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+              text (0.00, 168.82) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+              text (0.00, 183.37) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+              text (0.00, 197.92) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+              text (0.00, 212.47) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+              text (0.00, 227.03) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+              text (0.00, 241.58) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+              text (0.00, 256.13) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+              text (0.00, 270.69) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+              text (0.00, 285.24) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+              text (0.00, 299.79) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+              text (0.00, 314.35) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+    shape (0.00, 31.74) M(0.00, 0.00) L(76.54, 0.00) stroke #000000ff 0.50 Butt Miter
+page 3 297.64 × 419.53, 0 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2
+    shape (0.00, 18.46) M(0.00, 0.00) L(76.54, 0.00) stroke #000000ff 0.50 Butt Miter
+    box (0.00, 21.46) 229.61 × 330.04 main.fol:7:306 baselines 7.46..327.63
+      box (0.00, 0.00) 229.61 × 330.04 main.fol:7:315 baselines 7.46..327.63
+        text (0.00, 7.46) SourceSerif4-Regular 7.20 w 20.61 7 glyph(s) "(cont.)"
+        text (0.00, 22.01) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 36.57) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 51.12) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 65.67) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+        text (0.00, 80.23) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 94.78) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 109.33) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 123.88) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 138.44) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+        text (0.00, 152.99) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 167.54) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 182.10) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 196.65) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 211.20) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+        text (0.00, 225.76) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 240.31) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 254.86) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 269.41) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 283.97) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+        text (0.00, 298.52) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 313.07) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 327.63) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+page 4 297.64 × 419.53, 0 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2
+    shape (0.00, 18.46) M(0.00, 0.00) L(76.54, 0.00) stroke #000000ff 0.50 Butt Miter
+    box (0.00, 21.46) 229.61 × 330.04 main.fol:7:306 baselines 7.46..327.63
+      box (0.00, 0.00) 229.61 × 330.04 main.fol:7:315 baselines 7.46..327.63
+        text (0.00, 7.46) SourceSerif4-Regular 7.20 w 20.61 7 glyph(s) "(cont.)"
+        text (0.00, 22.01) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 36.57) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+        text (0.00, 51.12) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 65.67) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 80.23) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 94.78) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 109.33) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+        text (0.00, 123.88) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 138.44) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 152.99) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 167.54) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 182.10) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+        text (0.00, 196.65) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 211.20) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 225.76) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 240.31) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 254.86) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+        text (0.00, 269.41) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 283.97) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 298.52) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 313.07) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+        text (0.00, 327.63) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "Galileo is said to have timed the swinging lamps of the cathedral in Pisa"
+page 5 297.64 × 419.53, 14 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 9.32..259.02
+    box (0.00, 0.00) 229.61 × 262.04 main.fol:1:2 baselines 9.32..259.02
+      box (0.00, 0.00) 229.61 × 69.83 main.fol:3:1 baselines 9.32..63.89
+        box (0.00, 0.00) 229.61 × 69.83 main.fol:7:1 baselines 9.32..63.89
+          text (0.00, 9.32) SourceSerif4-Regular 9.00 w 229.61 57 glyph(s) "its length and on the strength of gravity, but not on its"
+          text (0.00, 27.51) SourceSerif4-Regular 9.00 w 226.80 59 glyph(s) "mass, as long as the swings stay small. The period of a pen"
+          text (226.80, 27.51) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 45.70) SourceSerif4-Regular 9.00 w 229.61 59 glyph(s) "dulum depends on its length and on the strength of gravity,"
+          text (0.00, 63.89) SourceSerif4-Regular 9.00 w 208.22 54 glyph(s) "but not on its mass, as long as the swings stay small."
+      box (0.00, 75.83) 229.61 × 186.21 main.fol:9:1 baselines 14.32..183.19
+        box (0.00, 0.00) 229.61 × 20.93 main.fol:9:1 baselines 14.32..14.32 keep penalty 10000
+          text (0.00, 14.32) SourceSerif4-Bold 11.00 w 109.15 20 glyph(s) "Measuring the period"
+        box (0.00, 25.43) 229.61 × 160.78 main.fol:11:1 baselines 12.25..157.76
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 229.61 53 glyph(s) "The period of a pendulum depends on its length and on"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "the strength of gravity, but not on its mass, as long as the"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 229.61 54 glyph(s) "swings stay small. The period of a pendulum depends on"
+          text (0.00, 66.82) SourceSerif4-Regular 9.00 w 229.61 57 glyph(s) "its length and on the strength of gravity, but not on its"
+          text (0.00, 85.00) SourceSerif4-Regular 9.00 w 226.80 59 glyph(s) "mass, as long as the swings stay small. The period of a pen"
+          text (226.80, 85.00) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 103.19) SourceSerif4-Regular 9.00 w 226.80 55 glyph(s) "dulum depends on its length and on the strength of grav"
+          text (226.80, 103.19) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 121.38) SourceSerif4-Regular 9.00 w 229.61 59 glyph(s) "ity, but not on its mass, as long as the swings stay small."
+          text (0.00, 139.57) SourceSerif4-Regular 9.00 w 229.61 53 glyph(s) "The period of a pendulum depends on its length and on"
+          text (0.00, 157.76) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "the strength of gravity, but not on its mass, as long as the"
+    shape (0.00, 280.41) M(0.00, 0.00) L(76.54, 0.00) stroke #000000ff 0.50 Butt Miter
+    box (0.00, 283.41) 229.61 × 68.08 main.fol:7:306 baselines 7.46..65.67
+      box (0.00, 0.00) 229.61 × 68.08 main.fol:7:315 baselines 7.46..65.67
+        text (0.00, 7.46) SourceSerif4-Regular 7.20 w 20.61 7 glyph(s) "(cont.)"
+        text (0.00, 22.01) SourceSerif4-Regular 7.20 w 229.61 72 glyph(s) "against his pulse, and to have noticed that a long swing and a short one"
+        text (0.00, 36.57) SourceSerif4-Regular 7.20 w 229.61 71 glyph(s) "took the same time. Huygens later built the first pendulum clock on that"
+        text (0.00, 51.12) SourceSerif4-Regular 7.20 w 229.61 73 glyph(s) "observation, and found that the period grows a little with the amplitude,"
+        text (0.00, 65.67) SourceSerif4-Regular 7.20 w 229.61 74 glyph(s) "so that a clock keeps time best when its swings are kept small and steady."
+page 6 297.64 × 419.53, 13 line(s)
+  box (34.02, 34.02) 229.61 × 351.50 main.fol:1:2 baselines 9.32..232.09
+    box (0.00, 0.00) 229.61 × 235.11 main.fol:1:2 baselines 9.32..232.09
+      box (0.00, 0.00) 229.61 × 235.11 main.fol:9:1 baselines 9.32..232.09
+        box (0.00, 0.00) 229.61 × 51.64 main.fol:11:1 baselines 9.32..45.70
+          text (0.00, 9.32) SourceSerif4-Regular 9.00 w 229.61 54 glyph(s) "swings stay small. The period of a pendulum depends on"
+          text (0.00, 27.51) SourceSerif4-Regular 9.00 w 229.61 57 glyph(s) "its length and on the strength of gravity, but not on its"
+          text (0.00, 45.70) SourceSerif4-Regular 9.00 w 153.41 39 glyph(s) "mass, as long as the swings stay small."
+        box (0.00, 56.14) 229.61 × 178.96 main.fol:13:1 baselines 12.25..175.95
+          text (0.00, 12.25) SourceSerif4-Regular 9.00 w 229.61 53 glyph(s) "The period of a pendulum depends on its length and on"
+          text (0.00, 30.44) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "the strength of gravity, but not on its mass, as long as the"
+          text (0.00, 48.63) SourceSerif4-Regular 9.00 w 229.61 54 glyph(s) "swings stay small. The period of a pendulum depends on"
+          text (0.00, 66.82) SourceSerif4-Regular 9.00 w 229.61 57 glyph(s) "its length and on the strength of gravity, but not on its"
+          text (0.00, 85.00) SourceSerif4-Regular 9.00 w 226.80 59 glyph(s) "mass, as long as the swings stay small. The period of a pen"
+          text (226.80, 85.00) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 103.19) SourceSerif4-Regular 9.00 w 226.80 55 glyph(s) "dulum depends on its length and on the strength of grav"
+          text (226.80, 103.19) SourceSerif4-Regular 9.00 w 2.81 1 glyph(s) "-"
+          text (0.00, 121.38) SourceSerif4-Regular 9.00 w 229.61 59 glyph(s) "ity, but not on its mass, as long as the swings stay small."
+          text (0.00, 139.57) SourceSerif4-Regular 9.00 w 229.61 53 glyph(s) "The period of a pendulum depends on its length and on"
+          text (0.00, 157.76) SourceSerif4-Regular 9.00 w 229.61 60 glyph(s) "the strength of gravity, but not on its mass, as long as the"
+          text (0.00, 175.95) SourceSerif4-Regular 9.00 w 72.27 18 glyph(s) "swings stay small."

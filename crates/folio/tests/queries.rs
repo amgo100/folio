@@ -65,7 +65,7 @@ fn results(world: &World, variant: &str) -> Vec<Vec<String>> {
                         "{} {}|{}",
                         e.level,
                         e.marker.as_deref().unwrap_or("").replace('\u{a0}', "~"),
-                        e.title.replace("\u{a0}", "~")
+                        e.title_text().replace("\u{a0}", "~")
                     )
                 })
                 .collect(),
@@ -143,6 +143,40 @@ fn totals_of_numbers_and_of_values_that_are_not() {
     assert!(
         found.iter().any(|(s, m)| *s == Severity::Warning
             && m == "`note` of a `project.part` is not a number, so this total counts it as 0"),
+        "{found:?}"
+    );
+}
+
+/// #606: a total of a field the element does not have is 0, with a
+/// warning that names a close field.
+#[test]
+fn a_total_of_a_field_the_element_lacks_is_warned_about() {
+    let world = world(
+        false,
+        "#element part(marks: number = none) { kind: block }\n\
+         #element tick(marks: number = none) {\n  kind: inline\n  body: none\n}\n\
+         #element card() {\n  kind: block\n  body: slots(statement: blocks)\n}\n\
+         #total(part, \"mark\") #total(figure, \"nothing\") #total(part, \"class\") \
+         #total(part, \"body\") #total(tick, \"body\") #total(card, \"statement\")\n\n\
+         #part(marks: 2)[A.]\n",
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [["0"], ["0"], ["0"], ["0"], ["0"], ["0"]]
+    );
+    let found = diagnostics(&world, "exam");
+    let warned: Vec<&str> = found
+        .iter()
+        .filter(|(s, m)| *s == Severity::Warning && m.contains("so this total is 0"))
+        .map(|(_, m)| m.as_str())
+        .collect();
+    assert_eq!(
+        warned,
+        [
+            "`project.part` has no field `mark`, so this total is 0",
+            "`figure` has no field `nothing`, so this total is 0",
+            "`project.tick` has no field `body`, so this total is 0",
+        ],
         "{found:?}"
     );
 }
@@ -342,5 +376,296 @@ fn entries_drop_a_final_full_stop_unless_styled_to_keep_it() {
         diagnostics(&kept, "exam").is_empty(),
         "{:?}",
         diagnostics(&kept, "exam")
+    );
+}
+
+/// #572: a title shows its formulas as a PDF bookmark reads them, so a
+/// heading that is only a formula is listed too; the entry sets them in
+/// the list's paragraph.
+#[test]
+fn titles_show_their_formulas() {
+    let world = world(
+        false,
+        "#doc(title: [Energy])\n\n#outline(heading)\n\n= Alpha\n\n= Energy $E = m c^2$ here\n\n= $E = m c^2$\n\n= Omega\n",
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [vec![
+            "1 1.~|Alpha",
+            "1 2.~|Energy E = m c^2 here",
+            "1 3.~|E = m c^2",
+            "1 4.~|Omega"
+        ]]
+    );
+    // Each entry sets its formulas as the heading does: the same objects,
+    // math chunks, in the same places.
+    // The document's title comes first.
+    let text = paragraphs(&world, "exam");
+    for i in 1..5 {
+        assert_eq!(text[i], format!("{}, 1", text[i + 4]), "{text:?}");
+    }
+    assert!(text[3].contains('\u{FFFC}'), "{text:?}");
+    let set = folio::text(&world, Target::Pdf, Some(&name("exam")))
+        .unwrap()
+        .unwrap();
+    let chunks = |p: usize| {
+        set.paragraphs[p]
+            .objects
+            .iter()
+            .filter(|o| o.math.is_some())
+            .count()
+    };
+    assert_eq!(chunks(3), chunks(7));
+    assert!(chunks(3) > 0);
+    // The PDF keeps the reading as the formulas' alternate descriptions
+    // and the bookmarks, and claims PDF/UA-1.
+    let compiled = folio::compile(&world, Target::Pdf, Some(&name("exam"))).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let pdf = String::from_utf8_lossy(compiled.output.as_deref().expect("a PDF")).into_owned();
+    assert!(pdf.contains("<pdfuaid:part>1</pdfuaid:part>"), "PDF/UA-1");
+}
+
+/// A formula's numbers read with the list's decimal marker.
+#[test]
+fn formulas_in_titles_read_numbers_in_the_lists_language() {
+    let world = world_pl("#outline(heading)\n\n= Stała $g = 9.81$\n");
+    assert_eq!(results(&world, "exam"), [vec!["1 1.~|Stała g = 9,81"]]);
+}
+
+/// An image in a title shows its `alt` text, or nothing with a warning at
+/// the image.
+#[test]
+fn images_in_titles_show_their_alt_text() {
+    let png: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
+    let mut world = world(
+        false,
+        "#list-of(figure)\n\n\
+         #figure(caption: [Wave #image(\"wave.png\", alt: \"sine curve\", width: 1em) shape])[A.]\n\n\
+         #figure(caption: [Plain #image(\"wave.png\", width: 1em) shape])[B.]\n",
+    );
+    world.set_file("wave.png", png.to_vec()).unwrap();
+    assert_eq!(
+        results(&world, "exam"),
+        [vec![
+            "1 Figure~1: |Wave sine curve shape",
+            "1 Figure~2: |Plain shape"
+        ]]
+    );
+    let found = diagnostics(&world, "exam");
+    let warnings: Vec<_> = found
+        .iter()
+        .filter(|(s, m)| *s == Severity::Warning && m.contains("has no `alt` text"))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{found:?}");
+}
+
+/// #572, D-572-1: an entry made from a body of blocks shows its first
+/// block, its own blocks set apart by spaces, and never the text of the
+/// blocks after it.
+#[test]
+fn a_body_of_blocks_gives_its_first_block() {
+    let world = world(
+        false,
+        "#element question() { kind: block }\n\
+         #element part() { kind: block }\n\
+         #element answer() { kind: block }\n\
+         #outline(question)\n\n#list-of(figure)\n\n\
+         #question[\n  State the law.\n\n  #part[Explain it.]\n\n  #part[Apply it.]\n\n  #answer[F = ma.]\n]\n\n\
+         #figure[\n  - item one\n  - item two\n\n  Second paragraph.\n]\n",
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [vec!["1 |State the law"], vec!["1 |item one item two"]]
+    );
+}
+
+/// D-572-1: a first block longer than 80 characters is cut at the last
+/// space at or before the 80th, with an ellipsis; a heading is not.
+#[test]
+fn a_long_first_block_is_cut() {
+    let long = "A ball of mass two kilograms is thrown vertically upwards from the top of a cliff that is forty metres high.";
+    let world = world(
+        false,
+        &format!(
+            "#element question() {{ kind: block }}\n#outline(question)\n\n#outline(heading)\n\n\
+             #question[\n  {long}\n\n  More.\n]\n\n= {long}\n"
+        ),
+    );
+    let results = results(&world, "exam");
+    assert_eq!(
+        results[0],
+        ["1 |A ball of mass two kilograms is thrown vertically upwards from the top of a…"]
+    );
+    assert_eq!(
+        results[1],
+        [format!("1 1.~|{}", long.trim_end_matches('.'))]
+    );
+}
+
+/// #572, SPEC §6.4: a heading shown as `hidden` or `answer-space` keeps
+/// its place on the page but has no entry, as it has no bookmark.
+#[test]
+fn hidden_and_answer_space_elements_have_no_entry() {
+    let mut world = bare(&manifest(false));
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!(
+                "{STYLE}.keep {{ display: hidden; }}\n.space {{ display: answer-space; rule-lines: 2; }}\n\
+                 @variant markscheme {{ .keep {{ display: block; }} .space {{ display: block; }} }}\n"
+            ),
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#outline(heading)\n\n#list-of(figure)\n\n= Shown\n\n#heading(class: \"keep\")[Kept]\n\n\
+             #figure(class: \"space\", caption: [Answer box])[A.]\n\n= Last\n",
+        )
+        .unwrap();
+    assert_eq!(
+        results(&world, "exam"),
+        [vec!["1 1.~|Shown", "1 3.~|Last"], vec![]]
+    );
+    assert_eq!(
+        results(&world, "markscheme"),
+        [
+            vec!["1 1.~|Shown", "1 2.~|Kept", "1 3.~|Last"],
+            vec!["1 Figure~1: |Answer box"]
+        ]
+    );
+}
+
+/// A formula, code and an image's alt text stand where they are, without
+/// spaces the text does not have.
+#[test]
+fn formulas_and_code_join_the_text_around_them() {
+    let world = world(
+        false,
+        "#outline(heading)\n\n= Energy of $x$, the mass\n\n= Value ($g$)\n\n= Using `println!`\n",
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [vec![
+            "1 1.~|Energy of x, the mass",
+            "1 2.~|Value (g)",
+            "1 3.~|Using println!"
+        ]]
+    );
+}
+
+/// D-572-1: a body of paragraphs gives its first; one without blocks is
+/// cut too.
+#[test]
+fn a_body_of_paragraphs_gives_its_first() {
+    let long = "word ".repeat(30);
+    let world = world(
+        false,
+        &format!(
+            "#element question() {{ kind: block }}\n#outline(question)\n\n\
+             #question[\n  State the law.\n\n  Give its units.\n]\n\n\
+             #question[\n  {long}\n\n  More.\n]\n"
+        ),
+    );
+    let cut = format!("{}…", "word ".repeat(16).trim_end());
+    assert_eq!(
+        results(&world, "exam"),
+        [vec!["1 |State the law".to_string(), format!("1 |{cut}")]]
+    );
+}
+
+/// An image without alt text warns only where an entry lists it, and also
+/// where its block was passed over because it showed nothing.
+#[test]
+fn images_without_alt_warn_only_for_listed_entries() {
+    let png: &[u8] = include_bytes!("../../../tests/corpus/figures/assets/wave.png");
+    let warnings = |text: &str| {
+        let mut world = world(false, text);
+        world.set_file("wave.png", png.to_vec()).unwrap();
+        diagnostics(&world, "exam")
+            .into_iter()
+            .filter(|(s, m)| *s == Severity::Warning && m.contains("has no `alt` text"))
+            .count()
+    };
+    // A figure without a caption or a title is not listed.
+    assert_eq!(
+        warnings("#list-of(figure)\n\n#figure[#image(\"wave.png\", width: 1em)]\n"),
+        0
+    );
+    // The image's block is passed over for the next.
+    assert_eq!(
+        warnings(
+            "#element question() { kind: block }\n#outline(question)\n\n\
+             #question[\n  #image(\"wave.png\", width: 1em)\n\n  Explain.\n]\n"
+        ),
+        1
+    );
+}
+
+/// A figure whose caption is shown as `hidden` has neither marker nor
+/// title to list.
+#[test]
+fn a_hidden_caption_gives_no_entry() {
+    let mut world = bare(&manifest(false));
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{STYLE}figure > caption {{ display: hidden; }}\n"),
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#list-of(figure)\n\n#figure(caption: [Secret])[A.]\n",
+        )
+        .unwrap();
+    assert_eq!(results(&world, "exam"), [Vec::<String>::new()]);
+}
+
+/// D-572-1: a formula counts as its reading, and a cut never falls inside
+/// one; a title that ends in a formula and a full stop drops the stop.
+#[test]
+fn cuts_and_stops_around_formulas() {
+    let words = "word ".repeat(15);
+    let world = world(
+        false,
+        &format!(
+            "#element question() {{ kind: block }}\n#outline(question)\n\n#outline(heading)\n\n\
+             #question[\n  {words}$a + b + c$ more.\n\n  Next.\n]\n\n= Speed $v$.\n"
+        ),
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [
+            vec![format!("1 |{}…", words.trim_end())],
+            vec!["1 1.~|Speed v".to_string()]
+        ]
+    );
+}
+
+/// D-572-1: where the cut falls in a word after a formula, or in a
+/// formula, the title goes back to the last space before; an empty
+/// formula shows nothing, so the next paragraph is the title.
+#[test]
+fn cuts_go_back_to_the_last_space_across_formulas() {
+    let words = "word ".repeat(14);
+    let long = "x".repeat(20);
+    let world = world(
+        false,
+        &format!(
+            "#element question() {{ kind: block }}\n#outline(question)\n\n\
+             #question[\n  {words}pre$a$-{long}\n\n  Next.\n]\n\n\
+             #question[\n  {words}pre$a + b + c + d$\n\n  Next.\n]\n\n\
+             #question[\n  $ $\n\n  Real title.\n]\n"
+        ),
+    );
+    let cut = format!("1 |{}…", words.trim_end());
+    assert_eq!(
+        results(&world, "exam"),
+        [vec![cut.clone(), cut, "1 |Real title".to_string()]]
     );
 }

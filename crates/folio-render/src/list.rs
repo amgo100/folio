@@ -338,6 +338,8 @@ impl DisplayList {
                     }),
                     span: image.location.into(),
                 }),
+                // A kind of item this version does not draw.
+                _ => {}
             }
         }
     }

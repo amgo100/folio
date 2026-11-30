@@ -285,7 +285,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "marker-position" => "hanging markers",
         "trailer" => "block trailers",
         "grid-snap" | "baseline-grid" => "the baseline grid",
-        "header" | "footer" | "content" => "page headers, footers and content",
         "margin-column" => "margin columns",
         "placement" | "side" | "float-order" | "wrap" | "wrap-gap" | "wrap-shape" => {
             "placing floats and notes other than in the flow"
@@ -309,6 +308,57 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     })
 }
 
+/// Where a built-in property applies (SPEC §5.2), for the warning that a
+/// declaration on what it cannot apply to has no effect (§7.9).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum Applies {
+    /// Pages only: the page group, set in `page { .. }`.
+    Pages,
+    /// Elements, not pages.
+    Elements,
+    /// Blocks: elements, but not those that are always inline. The block
+    /// group but `width`.
+    Blocks,
+    /// Images only, so far: `width`.
+    Images,
+    /// Pages and their headers and footers: `content` (SPEC §7.1).
+    Furniture,
+    /// The document's pages as a whole, set in the `page` rule that has no
+    /// position or name: `sides` and `page-count-multiple`.
+    DocumentPages,
+    /// Elements and pages: `counter-reset` (`page { counter-reset:
+    /// footnote; }`) and `font-size`, the size a page's margins in `em`
+    /// are computed at.
+    Anywhere,
+    /// Not judged: a component's property, an export property, which only
+    /// Office writers read, and those of drawings, animation and slides,
+    /// which are reported as not implemented ([`by_group`]).
+    Unjudged,
+}
+
+/// Where a property applies.
+pub(super) fn applies_to(property: &Property) -> Applies {
+    if property.name.namespace.is_some() {
+        return Applies::Unjudged;
+    }
+    match property.group {
+        GroupId::PAGE if property.name.name.as_str() == "content" => Applies::Furniture,
+        GroupId::PAGE if matches!(property.name.name.as_str(), "sides" | "page-count-multiple") => {
+            Applies::DocumentPages
+        }
+        GroupId::PAGE => Applies::Pages,
+        GroupId::GRAPHICS | GroupId::ANIMATION | GroupId::SLIDES | GroupId::EXPORT => {
+            Applies::Unjudged
+        }
+        _ => match property.name.name.as_str() {
+            "counter-reset" | "font-size" => Applies::Anywhere,
+            "width" => Applies::Images,
+            _ if property.group == GroupId::BLOCK => Applies::Blocks,
+            _ => Applies::Elements,
+        },
+    }
+}
+
 /// A hint for a name that is not a property but is often meant as one
 /// (SPEC §5.1: one meaning per name).
 pub(super) fn confusable(name: &str) -> Option<EcoString> {
@@ -322,6 +372,10 @@ pub(super) fn confusable(name: &str) -> Option<EcoString> {
         "colour" => "the property is spelt `color`".into(),
         "margin" => "set `margin-top`, `margin-bottom`, `margin-inner` and `margin-outer`".into(),
         "line-height" => "the distance between lines is `leading`".into(),
+        "header" | "footer" => eco_format!(
+            "a page's {name} is styled as `page {name} {{ content: ..; }}`, which says what \
+             it prints"
+        ),
         "text-align" => "use `align`".into(),
         "text-indent" => "use `indent`".into(),
         _ if name.starts_with("font") => eco_format!(
@@ -351,6 +405,9 @@ fn n(text: &str) -> Name {
     Name::new(text).expect("built-in names are identifiers")
 }
 
+/// The paper sizes `page-size` names.
+pub(crate) const PAPER_SIZES: [&str; 5] = ["A3", "A4", "A5", "letter", "legal"];
+
 fn kw(words: &[&str]) -> PropertyType {
     PropertyType::Keyword(words.iter().map(|w| n(w)).collect())
 }
@@ -361,6 +418,15 @@ fn any_of(types: impl IntoIterator<Item = PropertyType>) -> PropertyType {
 
 fn list(item: PropertyType) -> PropertyType {
     PropertyType::List(Box::new(item))
+}
+
+/// A built-in property by its name, for the checks that read its type.
+/// Panics if there is none: for names the code knows.
+pub(super) fn builtin_property(name: &str) -> &'static Property {
+    BUILTINS
+        .iter()
+        .find(|p| p.name.namespace.is_none() && p.name.name.as_str() == name)
+        .expect("a built-in property")
 }
 
 /// The built-in properties of SPEC §5.2, group by group.
@@ -393,7 +459,10 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop(
         "font",
         list(Str),
-        Value::Array(EcoVec::from([Value::Str("New Computer Modern".into())])),
+        Value::Array(EcoVec::from([
+            Value::Str("New Computer Modern".into()),
+            Value::Str(crate::fonts::SYMBOL_FONT.into()),
+        ])),
         Layout,
     );
     prop("font-size", Length, pt(11.0), Layout);
@@ -475,7 +544,12 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("keep-together", Bool, Value::Bool(false), Layout);
     prop(
         "break-before",
-        any_of([Auto, kw(&["page", "column", "odd-page", "even-page"])]),
+        any_of([
+            Auto,
+            kw(&["page", "column", "odd-page", "even-page"]),
+            // A page of a named master (SPEC §7.1): `page(landscape)`.
+            PropertyType::Call(EcoVec::from([n("page")])),
+        ]),
         Value::Auto,
         Layout,
     );
@@ -619,12 +693,27 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     group = GroupId::PAGE;
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
+    // A paper size, a paper size turned (`A4 landscape`), or a width and
+    // a height (D-77-3); `style::value` refuses the other lists.
     prop(
         "page-size",
-        any_of([kw(&["A3", "A4", "A5", "letter", "legal"]), list(Length)]),
+        any_of([
+            kw(&PAPER_SIZES),
+            Length,
+            list(any_of([
+                kw(&["A3", "A4", "A5", "letter", "legal", "landscape", "portrait"]),
+                Length,
+            ])),
+        ]),
         word("A4"),
         Layout,
     );
+    // Two-sided documents mirror their margins on left-hand pages
+    // (D-77-1).
+    prop("sides", kw(&["one", "two"]), word("one"), Layout);
+    // Pads the document with pages of the `blank` master to a multiple of
+    // 2 or 4 pages.
+    prop("page-count-multiple", Int, Value::Int(1), Layout);
     for side in [
         "margin-top",
         "margin-bottom",
@@ -640,9 +729,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
-    prop("header", Template, Value::None, Layout);
-    prop("footer", Template, Value::None, Layout);
-    prop("content", Template, Value::None, Layout);
+    // What a page's header and footer print, and a `blank` page in its
+    // body (D-77-4): text and `page-number()`.
+    let piece = any_of([Str, PropertyType::Call(EcoVec::from([n("page-number")]))]);
+    prop(
+        "content",
+        any_of([PropertyType::None, piece.clone(), list(piece)]),
+        Value::None,
+        Layout,
+    );
 
     // Graphics inherit within a drawing and only repaint (SPEC §10.2).
     group = GroupId::GRAPHICS;
@@ -761,6 +856,37 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     out
 });
 
+/// How a stylesheet writes the words content gives as strings (SPEC §5.4:
+/// content writes a keyword as a string, a stylesheet bare), as each
+/// property's type and the checks of its readers decide: what `folio
+/// promote` writes when it moves a value out of content.
+impl Property {
+    /// Whether a stylesheet accepts the word bare, as a keyword, as this
+    /// property's value or as an item of it: `bold` for `font-weight`,
+    /// `solid` for `border`.
+    pub fn accepts_keyword(&self, word: &str) -> bool {
+        Name::new(word).is_some_and(|word| {
+            super::value::check_property(&super::Declared::Keyword(word), self, false).is_ok()
+        })
+    }
+
+    /// Whether a stylesheet accepts the text as a string, quoted, as this
+    /// property's value or as an item of it: `"Source Serif 4"` for `font`,
+    /// but not `"bold"` for `font-weight`, which takes a keyword.
+    pub fn accepts_string(&self, text: &str) -> bool {
+        let value = super::Declared::Value(crate::eval::Value::Str(text.into()));
+        super::value::check_property(&value, self, false).is_ok()
+    }
+
+    /// Whether a word content gives as a string is written bare in a
+    /// stylesheet: the stylesheet takes it as a keyword and not as a
+    /// string, as content's string becomes a keyword there
+    /// ([`super::coerce`]).
+    pub fn keyword_form(&self, word: &str) -> bool {
+        !self.accepts_string(word) && self.accepts_keyword(word)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -791,5 +917,31 @@ mod tests {
         assert!(Properties::is_office("pptx-placeholder"));
         assert!(!Properties::is_office("docx-"));
         assert!(confusable("columns").unwrap().contains("column-tracks"));
+    }
+
+    #[test]
+    fn keyword_forms_follow_the_types_and_their_checks() {
+        let props = Properties::new(None, std::iter::empty());
+        let get = |name: &str| props.get(props.builtin(name));
+        assert!(get("font-weight").keyword_form("bold"));
+        assert!(!get("font-weight").keyword_form("heavy"));
+        assert!(get("font-style").keyword_form("italic"));
+        assert!(get("align").keyword_form("center"));
+        assert!(get("placement").keyword_form("wrap"));
+        assert!(get("break-before").keyword_form("odd-page"));
+        assert!(get("page-size").keyword_form("A5"));
+        assert!(get("marker-position").keyword_form("hanging"));
+        // Composites: a border's style.
+        for border in ["border", "border-top", "header-rule"] {
+            assert!(get(border).keyword_form("solid"), "{border}");
+            assert!(get(border).keyword_form("dashed"), "{border}");
+            assert!(!get(border).keyword_form("wavy"), "{border}");
+        }
+        // Strings stay strings.
+        assert!(!get("font").keyword_form("Arial"));
+        assert!(!get("numbering").keyword_form("a"));
+        assert!(!get("marker").keyword_form("auto"));
+        assert!(!get("citation-style").keyword_form("apa"));
+        assert!(get("font").accepts_string("Arial"));
     }
 }

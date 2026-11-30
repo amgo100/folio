@@ -4,8 +4,8 @@
 //! with the `folio` binary without errors or warnings, or, for the projects
 //! that show a diagnostic, fails with that diagnostic; the property
 //! reference lists every property of the registry and no other, each in its
-//! group and inheriting as it does (its values, initial value and status in
-//! 0.1 are written by hand and not checked); `cli.md` has a section for
+//! group and inheriting as it does (its values, initial value and status at
+//! present are written by hand and not checked); `cli.md` has a section for
 //! each command and lists the options and arguments its `--help` prints;
 //! and the outputs the guide quotes are those the commands give.
 
@@ -433,7 +433,7 @@ fn documented_commands() -> BTreeMap<String, BTreeSet<String>> {
 #[test]
 fn cli_commands_match_help() {
     let documented = documented_commands();
-    // Every command that 0.1 supports has a section, a command with
+    // Every command Folio supports at present has a section, a command with
     // subcommands one for each of them.
     let mut supported = BTreeSet::new();
     for command in help_commands(&folio_plain(&["--help"])) {

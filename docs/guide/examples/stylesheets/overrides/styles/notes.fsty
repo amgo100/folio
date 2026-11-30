@@ -1,5 +1,5 @@
 $warn: rgb("b02a2a");
 
 doc {
-  font: "Source Serif 4";
+  font: "Source Serif 4", "STIX Two Math";
 }

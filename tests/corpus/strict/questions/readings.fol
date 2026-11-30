@@ -1,0 +1,12 @@
+// Strict: the table's column tracks are a sizing hint, which strict mode
+// allows. Its rows come from a data file, its first row the header.
+#figure(caption: [Readings for a resistor.], class: "data")[
+  #grid(column-tracks: (1fr, 1fr), rows: csv("../data/readings.csv"), header: auto)
+] <fig:readings>
+
+#question(marks: 2)[
+  Use @fig:readings to find the resistance of the resistor.
+  #answer(lines: 3)[
+    The gradient of $V$ against $I$ is $R = qty(4.0, "ohm")$. #mark("M1") #mark("A1")
+  ]
+]

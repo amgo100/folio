@@ -295,6 +295,112 @@ Section
     );
 }
 
+/// A list item's marker, the first glyphs at the start of its first
+/// paragraph that name the item's source, as many bytes as its marker
+/// has, is content of the item's `Lbl`, before its `LBody`; the rest of the
+/// run is the paragraph's, text that names the item's source as text
+/// without a node of its own does included (SPEC §11.1, #603). An item
+/// that starts with a nested list has both markers in its first paragraph,
+/// each in its own item's `Lbl`.
+#[test]
+fn list_markers_are_labels() {
+    let item = |source, marker: &str, children| Tag {
+        text: Some(marker.into()),
+        ..tag(Role::ListItem, source, children)
+    };
+    let structure = tag(
+        Role::Document,
+        1,
+        vec![tag(
+            Role::List(ListKind::Numbered),
+            2,
+            vec![
+                item(3, "1. ", vec![tag(Role::Paragraph, 4, vec![])]),
+                // Its template sets "Question 3" where the marker would be.
+                item(9, "3. ", vec![tag(Role::Paragraph, 10, vec![])]),
+                item(
+                    5,
+                    "2. ",
+                    vec![tag(
+                        Role::List(ListKind::Bulleted),
+                        6,
+                        vec![item(7, "* ", vec![tag(Role::Paragraph, 8, vec![])])],
+                    )],
+                ),
+            ],
+        )],
+    );
+    // "1. One": the marker's three glyphs and "On", text without a node,
+    // name the item (3), the rest the text (14); "2. * Two": the outer
+    // item's marker, the inner's, then the text.
+    let first = run_with("1. One", 0, |range| range);
+    let second = run_with("2. * Two", 0, |range| range);
+    let sourced = |item: FragmentItem, sources: &dyn Fn(usize) -> u64| {
+        let FragmentItem::Text(mut run) = item else {
+            unreachable!()
+        };
+        run.glyphs = run
+            .glyphs
+            .iter()
+            .enumerate()
+            .map(|(i, glyph)| {
+                let mut glyph = glyph.clone();
+                glyph.source.0 = SourceRef(sources(i));
+                glyph
+            })
+            .collect();
+        FragmentItem::Text(run)
+    };
+    let first = sourced(first, &|i| if i < 5 { 3 } else { 14 });
+    let second = sourced(second, &|i| match i {
+        0..3 => 5,
+        3..5 => 7,
+        _ => 18,
+    });
+    let pages = [page(vec![boxed(
+        1,
+        vec![boxed(
+            2,
+            vec![
+                boxed(3, vec![boxed(4, vec![first])]),
+                boxed(9, vec![boxed(10, vec![run("Question 3", 9)])]),
+                boxed(
+                    5,
+                    vec![boxed(6, vec![boxed(7, vec![boxed(8, vec![second])])])],
+                ),
+            ],
+        )],
+    )])];
+    let (tree, _) = tagged(&document(&pages, &structure));
+    assert_eq!(
+        tree,
+        "\
+L Decimal
+  LI
+    Lbl
+      ·
+    LBody
+      P
+        ·
+  LI
+    LBody
+      P
+        ·
+  LI
+    Lbl
+      ·
+    LBody
+      L Disc
+        LI
+          Lbl
+            ·
+          LBody
+            P
+              ·
+"
+    );
+}
+
 /// A heading's level is the number of sections around it, so levels
 /// never skip, and a heading outside any section is `H1`.
 #[test]
@@ -756,14 +862,14 @@ fn hyphens_from_whole_nodes_stay_text() {
 /// around it is tagged as before.
 #[test]
 fn objects_are_empty_frames() {
-    let object = FragmentItem::Object(folio_component::ObjectBox {
-        size: Size::new(Abs::pt(30.0), Abs::pt(32.0)),
-        baseline: Abs::pt(24.0),
-        location: Location {
+    let object = FragmentItem::Object(folio_component::ObjectBox::new(
+        Size::new(Abs::pt(30.0), Abs::pt(32.0)),
+        Abs::pt(24.0),
+        Location {
             source: SourceRef(13),
             instance: 0,
         },
-    });
+    ));
     let plain = [one_page()];
     let mut pages = [one_page()];
     let FragmentItem::Group(body) = &mut pages[0].items.make_mut()[0].1 else {
@@ -1511,11 +1617,11 @@ fn pdf_figure(version: &[u8]) -> folio_component::Image {
 /// A page whose image (of node 5) shows `image`, in a document that
 /// cannot claim PDF/UA-1 for a heading without text, and its structure.
 fn figure_page(image: folio_component::Image) -> (Vec<Fragment>, Tag) {
-    let figure = FragmentItem::Image(ImageBox {
-        size: Size::new(Abs::pt(100.0), Abs::pt(50.0)),
+    let figure = FragmentItem::Image(ImageBox::new(
+        Size::new(Abs::pt(100.0), Abs::pt(50.0)),
         image,
-        location: at(5),
-    });
+        at(5),
+    ));
     let structure = tag(
         Role::Document,
         1,
@@ -1570,4 +1676,76 @@ fn a_figure_is_embedded_when_the_claim_fails() {
     assert!(drawn(&document).is_empty());
     assert_eq!(checked.warnings.len(), 1, "{:?}", checked.warnings);
     assert!(checked.warnings[0].message.contains("heading has no text"));
+}
+
+/// A table and a cell, with `stray` text in the table's box outside its
+/// cell when given.
+fn table_with(stray: Option<&str>) -> (Vec<Fragment>, Tag) {
+    let one = Span2 {
+        rows: 1,
+        columns: 1,
+    };
+    let row = Tag {
+        boxless: true,
+        children: vec![tag(Role::TableCell(one), 3, vec![])],
+        ..Tag::new(Role::TableRow, at(2))
+    };
+    let structure = tag(Role::Document, 1, vec![tag(Role::Table, 2, vec![row])]);
+    let mut items: Vec<FragmentItem> = stray.map(|text| run(text, 2)).into_iter().collect();
+    items.push(boxed(3, vec![run("Cell", 3)]));
+    (vec![page(vec![boxed(1, vec![boxed(2, items)])])], structure)
+}
+
+/// Content that the tagger can only place where PDF does not allow it,
+/// here text of a table outside its cells, which would be a `P` in a
+/// `Table`, is foreseen by the check: the PDF is written tagged without
+/// claiming PDF/UA-1, with a warning at the table, although krilla's
+/// validator does not check where elements stand (#566).
+#[test]
+fn misplaced_elements_do_not_claim_pdf_ua_1() {
+    let (pages, structure) = table_with(None);
+    let clean = document(&pages, &structure);
+    assert!(preflight(&clean).pdf_ua);
+    let written = write(&clean).unwrap();
+    assert!(written.pdf_ua, "{:?}", written.warnings);
+    assert_eq!(tagged(&clean).0, "Table\n  TR\n    TD\n      ·\n");
+
+    let (pages, structure) = table_with(Some("Stray"));
+    let stray = document(&pages, &structure);
+    let checked = preflight(&stray);
+    assert!(!checked.pdf_ua);
+    let written = write(&stray).unwrap();
+    assert!(!written.pdf_ua);
+    assert_eq!(written.warnings, checked.warnings);
+    assert_eq!(written.warnings.len(), 1, "{:?}", written.warnings);
+    assert_eq!(written.warnings[0].source, SourceRef(2));
+    assert!(
+        written.warnings[0]
+            .message
+            .contains("cannot tag this content")
+    );
+    let pdf = text(&written.bytes);
+    assert!(!pdf.contains("pdfuaid:part"));
+    assert!(pdf.contains("/S/TD"));
+}
+
+/// A claim the check did not foresee is still not made: an element where
+/// PDF does not allow it, found only while writing, writes the file again
+/// without the claim.
+#[test]
+fn misplaced_elements_found_while_writing_drop_the_claim() {
+    let (pages, structure) = table_with(Some("Stray"));
+    let stray = document(&pages, &structure);
+    let (clean, _) = table_with(None);
+    let unforeseen = preflight(&document(&clean, &structure));
+    assert!(unforeseen.pdf_ua);
+    let written = write_checked(&stray, &unforeseen).unwrap();
+    assert!(!written.pdf_ua);
+    assert!(
+        written
+            .warnings
+            .iter()
+            .any(|w| w.message.contains("cannot tag this content"))
+    );
+    assert!(!text(&written.bytes).contains("pdfuaid:part"));
 }

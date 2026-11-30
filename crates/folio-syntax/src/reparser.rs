@@ -30,8 +30,10 @@ pub(crate) fn reparse(
     let failure = if root.diagnosis().errors {
         Failure::NotHere
     } else {
+        let indentation = moves_indentation(root, text, &replaced, replacement_len);
+        let edit_end = replaced.start + replacement_len;
         match try_reparse(text, replaced, replacement_len, None, root, 0, style) {
-            Ok(range) if reusable(root, &range) => return range,
+            Ok(range) if reusable(root, text, &range, edit_end, indentation) => return range,
             // The tree is whole and numbered: the full parse is spliced into
             // it as into the old tree.
             Ok(_) => Failure::NotHere,
@@ -84,8 +86,75 @@ pub(crate) const DEPTH_GUARD: usize = 64;
 /// erroneous items at the edges of a range no longer decide anything. They
 /// are kept: a narrower guard, one that looks only at the items near an
 /// edit, would need them again.
-fn reusable(root: &SyntaxNode, range: &Range<usize>) -> bool {
-    !root.diagnosis().errors && !reaches_depth(root, range, 0, 0)
+///
+/// A list, enum or term marker takes its column from the text before it on
+/// its line, or, in a content block whose `[` is on its line, from that
+/// line's indentation (`Parser::current_column`). The markup reparser takes
+/// in a marker after the edit on its line among its own items
+/// (`widen_to_line`); past the `]` or `}` of the block a reparse stayed in,
+/// only a `[` can open a list on the line, whose markers depend on nothing
+/// but its indentation. So a reparse is also parsed in full when the edit,
+/// which ends at `edit_end`, moves the indentation of its line
+/// (`indentation`, [`moves_indentation`]) and a marker follows the range on
+/// that line (#597).
+fn reusable(
+    root: &SyntaxNode,
+    text: &str,
+    range: &Range<usize>,
+    edit_end: usize,
+    indentation: bool,
+) -> bool {
+    !root.diagnosis().errors
+        && !reaches_depth(root, range, 0, 0)
+        && !(indentation
+            && edit_end <= range.end
+            && !text[edit_end..range.end].chars().any(is_newline)
+            && scan_line(root, 0, range.end) == Scan::Marker)
+}
+
+/// Whether replacing `replaced` of the old tree `root` with
+/// `replacement_len` bytes, which the new `text` holds, may change the
+/// indentation of a line: the edit starts in a line's leading spaces and
+/// tabs, or it adds or removes a newline.
+fn moves_indentation(
+    root: &SyntaxNode,
+    text: &str,
+    replaced: &Range<usize>,
+    replacement_len: usize,
+) -> bool {
+    let before = &text[..replaced.start];
+    let line = match before.char_indices().rev().find(|&(_, c)| is_newline(c)) {
+        Some((i, c)) => &before[i + c.len_utf8()..],
+        None => before,
+    };
+    line.chars().all(|c| c == ' ' || c == '\t')
+        || text[replaced.start..replaced.start + replacement_len]
+            .chars()
+            .any(is_newline)
+        || has_newline(root, 0, replaced)
+}
+
+/// Whether the text of `node`, which starts at `offset`, holds a newline in
+/// `range`. Visits only the nodes that overlap the range.
+fn has_newline(node: &SyntaxNode, offset: usize, range: &Range<usize>) -> bool {
+    if !node.is_inner() {
+        let text = node.leaf_text();
+        let from = range.start.saturating_sub(offset).min(text.len());
+        let to = (range.end - offset.min(range.end)).min(text.len());
+        return from < to && text[from..to].chars().any(is_newline);
+    }
+    let mut start = offset;
+    for child in node.children() {
+        let end = start + child.len();
+        if start >= range.end {
+            break;
+        }
+        if end > range.start && has_newline(child, start, range) {
+            return true;
+        }
+        start = end;
+    }
+    false
 }
 
 /// Whether a node overlapping `range` (with `node` starting at `offset`) lies
@@ -297,29 +366,49 @@ fn expand_and_reparse_markup(
             start -= 1;
         }
 
-        // Expand to the right.
-        while end < children.len() && expand(&children[end]) {
-            end += 1;
-        }
-
         // Also take hash.
         if start > 0 && children[start - 1].kind() == SyntaxKind::Hash {
             start -= 1;
         }
 
-        // Never end right after a hash: the expression that follows it was
-        // parsed in code mode, so it cannot be reused on its own. (Not in
-        // typst-syntax v0.15.1, where an edit such as inserting `#` before
-        // `  #f()` leaves a stale `f()` call in the tree.)
-        if end > 0 && end < children.len() && children[end - 1].kind() == SyntaxKind::Hash {
-            end += 1;
-            // Nor before the empty errors that expression ended with, such
-            // as a missing semicolon: the reparse makes them again.
-            while end < children.len()
-                && children[end].kind().is_error()
-                && children[end].is_empty()
-            {
+        loop {
+            let before = end;
+
+            // Expand to the right.
+            while end < children.len() && expand(&children[end]) {
                 end += 1;
+            }
+
+            // Never end right after a hash: the expression that follows it
+            // was parsed in code mode, so it cannot be reused on its own.
+            // (Not in typst-syntax v0.15.1, where an edit such as inserting
+            // `#` before `  #f()` leaves a stale `f()` call in the tree.)
+            if end > 0 && end < children.len() && children[end - 1].kind() == SyntaxKind::Hash {
+                end += 1;
+                // Nor before the empty errors that expression ended with,
+                // such as a missing semicolon: the reparse makes them again.
+                while end < children.len()
+                    && children[end].kind().is_error()
+                    && children[end].is_empty()
+                {
+                    end += 1;
+                }
+            }
+
+            // Never end before the rest of a line that holds an item whose
+            // parse depends on the reparsed text (#597).
+            end = widen_to_line(
+                text,
+                &replaced,
+                replacement_len,
+                children,
+                offset,
+                start,
+                end,
+            );
+
+            if end == before {
+                break;
             }
         }
 
@@ -357,6 +446,7 @@ fn expand_and_reparse_markup(
             &mut at_start,
             &mut nesting,
             top_level,
+            (!top_level).then_some(offset),
         );
 
         if let Some(newborns) = reparsed {
@@ -385,6 +475,110 @@ fn expand_and_reparse_markup(
     }
 
     Err(Failure::NotHere)
+}
+
+/// Where a markup reparse of `children[start..end]`, which start at `offset`,
+/// must end after the edit of `replaced` to `replacement_len` bytes, so that
+/// it leaves alone no item whose parse depends on the edited text (#597).
+///
+/// A list, enum or term marker takes its column from the text before it on
+/// its line, and one in a content block whose `[` is on its line from the
+/// indentation of that line (`Parser::current_column`). So when the edit is
+/// on the line of child `end`, and a marker follows on that line, the
+/// reparse takes in the children up to the end of the line (the first space
+/// or paragraph break that holds a newline). Otherwise it ends at `end`, so
+/// that typing in a long line of text, or before a content block whose
+/// first line has no marker, does not reparse the rest of it.
+fn widen_to_line(
+    text: &str,
+    replaced: &Range<usize>,
+    replacement_len: usize,
+    children: &[SyntaxNode],
+    offset: usize,
+    start: usize,
+    end: usize,
+) -> usize {
+    let prefix_len: usize = children[..start].iter().map(SyntaxNode::len).sum();
+    let prev_len: usize = children[start..end].iter().map(SyntaxNode::len).sum();
+    let range_end = offset + prefix_len + prev_len + replacement_len - replaced.len();
+    let edit_end = replaced.start + replacement_len;
+    if text[edit_end.min(range_end)..range_end]
+        .chars()
+        .any(is_newline)
+    {
+        return end;
+    }
+    let mut sensitive = false;
+    let mut line_end = end;
+    let mut scanning = true;
+    while line_end < children.len() {
+        let child = &children[line_end];
+        match child.kind() {
+            SyntaxKind::Parbreak => break,
+            SyntaxKind::Space if child.leaf_text().chars().any(is_newline) => break,
+            _ if scanning => match scan_line(child, 0, 0) {
+                Scan::Marker => {
+                    sensitive = true;
+                    scanning = false;
+                }
+                Scan::Newline => scanning = false,
+                Scan::Continue => {}
+            },
+            _ => {}
+        }
+        line_end += 1;
+    }
+    if sensitive { line_end } else { end }
+}
+
+/// What [`scan_line`] found.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Scan {
+    /// A list, enum or term marker.
+    Marker,
+    /// A newline, before any marker.
+    Newline,
+    /// Neither: the line goes on after the node.
+    Continue,
+}
+
+/// Reads the leaves of `node`, which starts at `offset`, from byte `from` on
+/// to the end of their line, for a list, enum or term marker: those take
+/// their column from the text before them on their line.
+fn scan_line(node: &SyntaxNode, offset: usize, from: usize) -> Scan {
+    let end = offset + node.len();
+    if end <= from {
+        return Scan::Continue;
+    }
+    if !node.is_inner() {
+        return match node.kind() {
+            SyntaxKind::ListMarker | SyntaxKind::EnumMarker | SyntaxKind::TermMarker
+                if offset >= from =>
+            {
+                Scan::Marker
+            }
+            _ => {
+                let text = node.leaf_text();
+                if text[from.saturating_sub(offset).min(text.len())..]
+                    .chars()
+                    .any(is_newline)
+                {
+                    Scan::Newline
+                } else {
+                    Scan::Continue
+                }
+            }
+        };
+    }
+    let mut start = offset;
+    for child in node.children() {
+        match scan_line(child, start, from) {
+            Scan::Continue => {}
+            found => return found,
+        }
+        start += child.len();
+    }
+    Scan::Continue
 }
 
 /// Reparse a range of top-level stylesheet items, expanding the range
@@ -722,6 +916,76 @@ mod tests {
         test("_a\n\n= b\nc~d~e", Edit::At(9), "x", All);
         // The empty error an embedded expression ends with is made once.
         test("\n#element a}", Edit::At(0), "", All);
+    }
+
+    /// A list, enum or term marker takes its column from the text before it
+    /// on its line, so a reparse whose edit is on that line takes in the
+    /// rest of the line when it holds an item (#597).
+    #[test]
+    fn test_reparse_marker_column() {
+        use Reparse::*;
+        // Text before a content block's `[` does not move its markers.
+        test(
+            "a *b* c #f[- a\n              b]",
+            Edit::At(0),
+            "xxxxx",
+            All,
+        );
+        test(
+            "a #f[- a\n  b]~c~d",
+            Edit::Match("a"),
+            "aa",
+            Incr("aa #f[- a\n  b]"),
+        );
+        // A comment before a marker does.
+        test("/* c */ - one\n     two", Edit::At(4), "\n", All);
+        test(
+            "a~b\n/* c */ - one\n two\n\nx~y~z",
+            Edit::After("/*"),
+            "\n",
+            Incr("b\n/*\n c */ - one\n "),
+        );
+        // The indentation of the line of a `[`.
+        test(
+            "x\n  #f[- a\n  b]\n\ny~z",
+            Edit::Match(" "),
+            "",
+            Incr("x\n #f[- a\n  b]\n\n"),
+        );
+        // A content block whose first line holds no marker is left alone.
+        test(
+            "a~b~c~d~e~f #f[x\n- y]~g",
+            Edit::Match("b"),
+            "bb",
+            Incr("a~bb~c"),
+        );
+        test(
+            "a~b~c~d~e~f #f[- x\n y]~g\n\nz",
+            Edit::Match("b"),
+            "bb",
+            Incr("a~bb~c~d~e~f #f[- x\n y]~g\n\n"),
+        );
+        // An edit to the indentation of a line inside a block, on which a
+        // later `[` opens a list, is parsed in full.
+        test("#g[\n  x] #f[- a\n  b]", Edit::Range(4..5), "", All);
+        test("#{\n  1} #f[- a\n  b]", Edit::Range(4..5), "", All);
+        test("#g[\n x] #f[- a\n  b]", Edit::At(4), " ", All);
+        // So is one that removes a newline before that line's text.
+        test(
+            "x\n\n#g[x\n  y] #f[- a\n  b]\n\nz~w",
+            Edit::Range(7..8),
+            "",
+            All,
+        );
+        // Other edits there are not.
+        test(
+            "x\n\n#g[abc] #f[- a\n b]\n\nmore~text~here",
+            Edit::After("ab"),
+            "z",
+            Incr("abzc"),
+        );
+        // Typing in a line of text without items reparses only around it.
+        test("a~b~c~d~e~f~g~h~i", Edit::Match("e"), "ee", Incr("~d~ee~f"));
     }
 
     /// Edits that make, unmake or change table rows parse as a full parse

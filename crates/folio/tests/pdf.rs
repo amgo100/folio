@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use folio_core::text::TableRole;
+
 use folio::{
     Diagnostic, Fragment, FragmentItem, Name, Point, Severity, SourceRef, Target, Text, TextBlock,
     TextFlow, World,
@@ -24,11 +26,19 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
 }
 
-/// A world with a corpus project: its manifest, every source file, and its
-/// other files, such as images, as data files.
+/// A world with a corpus project: its manifest and lockfile, every source
+/// file, its fonts, and its other files, such as images, as data files.
 fn project(dir: &Path) -> World {
     let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
-    let mut world = World::new(&manifest).unwrap();
+    let lockfile = match fs::read_to_string(dir.join("folio.lock")) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: cannot read folio.lock: {e}", dir.display()),
+    };
+    let mut world = World::builder()
+        .build(&manifest, lockfile.as_deref())
+        .unwrap();
+    world.load_fonts(dir, None).unwrap();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(next) = stack.pop() {
         for entry in fs::read_dir(&next).unwrap() {
@@ -43,7 +53,10 @@ fn project(dir: &Path) -> World {
                         let text = fs::read_to_string(&path).unwrap();
                         world.set_source(&relative, &text).unwrap();
                     }
-                    _ if relative == "folio.toml" || relative.starts_with("out/") => {}
+                    _ if relative == "folio.toml"
+                        || relative == "folio.lock"
+                        || relative.starts_with("fonts/")
+                        || relative.starts_with("out/") => {}
                     _ => world.set_file(&relative, fs::read(&path).unwrap()).unwrap(),
                 }
             }
@@ -93,6 +106,24 @@ fn pdf_variants(world: &World) -> Vec<Option<Name>> {
 /// page's footnotes follow its body, where the page ends (SPEC §7.8): the
 /// text drawn in their boxes, a line at a time, as the page shows them.
 fn expected_text(world: &World, variant: Option<&Name>) -> String {
+    marked_text(world, variant)
+        .chars()
+        .filter(|c| !matches!(*c, MATH_START | MATH_END))
+        .collect()
+}
+
+/// Where the text of a drawn formula starts in [`marked_text`].
+const MATH_START: char = '\u{FDD0}';
+/// Where the text of a drawn formula ends in [`marked_text`].
+const MATH_END: char = '\u{FDD1}';
+
+/// The [`expected_text`] of a build, with the text of each formula drawn,
+/// quantities among them, between [`MATH_START`] and [`MATH_END`],
+/// noncharacters that no text holds:
+/// `tests/pdf/corpus.py` compares that text, and the spaces around it,
+/// without white space, since math layout spaces atoms by gaps, which
+/// `pdftotext` reads as spaces or not by their width (#387).
+fn marked_text(world: &World, variant: Option<&Name>) -> String {
     let text = folio::text(world, Target::Pdf, variant).unwrap().unwrap();
     let pages = folio::pages(world, Target::Pdf, variant).unwrap().unwrap();
     let lines = folio::lines(world, Target::Pdf, variant).unwrap().unwrap();
@@ -116,7 +147,13 @@ fn expected_text(world: &World, variant: Option<&Name>) -> String {
             first_page.entry(at).or_insert(i);
         });
         let mut page_notes = Vec::new();
-        collect_notes(&page.fragment, &notes, Point::zero(), &mut page_notes);
+        collect_notes(
+            &page.fragment,
+            &notes,
+            &maths,
+            Point::zero(),
+            &mut page_notes,
+        );
         // From the top of the footnote area down.
         page_notes.sort_by(|a, b| a.0.total_cmp(&b.0));
         on_page.push(
@@ -133,7 +170,38 @@ fn expected_text(world: &World, variant: Option<&Name>) -> String {
         .iter()
         .map(|page| {
             let mut out = String::new();
-            collect_copies(&page.fragment, &mut out);
+            for (_, item) in page.fragment.items.iter() {
+                if let FragmentItem::Group(group) = item
+                    && !group.artifact
+                {
+                    collect_copies(group, &maths, &mut out);
+                }
+            }
+            out
+        })
+        .collect();
+    // A page's furniture, its header, footer and the text of a blank page:
+    // artifacts drawn after the body, which a reader copies after the
+    // page's notes (SPEC §7.1).
+    let furniture: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| {
+            let mut out = String::new();
+            for (_, item) in page.fragment.items.iter() {
+                if let FragmentItem::Group(group) = item
+                    && group.artifact
+                {
+                    // The header, the footer and a blank page's text,
+                    // each a line of its own.
+                    for (_, part) in group.items.iter() {
+                        if let FragmentItem::Group(part) = part {
+                            marked_runs(part, &maths, &mut out);
+                            out.push('\n');
+                        }
+                    }
+                }
+            }
             out
         })
         .collect();
@@ -151,12 +219,22 @@ fn expected_text(world: &World, variant: Option<&Name>) -> String {
         lines: &lines,
         notes: &on_page,
         copies: &copies,
+        furniture: &furniture,
         page: 0,
         out: String::new(),
     };
     w.block(&text.root);
     w.reach(on_page.len());
     w.out
+}
+
+/// Writes a document's PDF and the text a reader should extract from it,
+/// its formulas marked ([`marked_text`]), to `out` for
+/// `tests/pdf/corpus.py`.
+fn write_out(out: &Path, name: &str, pdf: &[u8], world: &World, variant: Option<&Name>) {
+    fs::create_dir_all(out).unwrap();
+    fs::write(out.join(format!("{name}.pdf")), pdf).unwrap();
+    fs::write(out.join(format!("{name}.txt")), marked_text(world, variant)).unwrap();
 }
 
 /// The text of the boxes of formulas in `fragment`, by formula, calling
@@ -171,8 +249,9 @@ fn collect_maths(
         if let FragmentItem::Group(group) = item {
             let location = (group.location().source, group.location().instance);
             if maths.contains(&location) {
-                let mut text = String::new();
+                let mut text = String::from(MATH_START);
                 runs(group, &mut text);
+                text.push(MATH_END);
                 drawn.entry(location).or_default().push(text);
                 seen(location);
             } else {
@@ -187,6 +266,7 @@ fn collect_maths(
 fn collect_notes(
     fragment: &Fragment,
     notes: &HashSet<Location>,
+    maths: &HashSet<Location>,
     at: Point,
     out: &mut Vec<(f64, String)>,
 ) {
@@ -196,7 +276,7 @@ fn collect_notes(
             let location = (group.location().source, group.location().instance);
             if notes.contains(&location) {
                 let mut found = Vec::new();
-                positioned(group, pos, &mut found);
+                positioned(group, maths, pos, &mut found);
                 let mut text = String::new();
                 let mut y = None;
                 for (line, run) in found {
@@ -209,7 +289,7 @@ fn collect_notes(
                 text.push('\n');
                 out.push((pos.y.to_pt(), text));
             } else {
-                collect_notes(group, notes, pos, out);
+                collect_notes(group, notes, maths, pos, out);
             }
         }
     }
@@ -218,8 +298,14 @@ fn collect_notes(
 /// The glyph runs in `fragment`, at `at`, in drawing order, each with the
 /// line it is on: its baseline in buckets of 4pt, a run within one bucket
 /// of the run before it on that run's line, so that a raised marker is on
-/// the line of the text after it.
-fn positioned(fragment: &Fragment, at: Point, out: &mut Vec<(i64, String)>) {
+/// the line of the text after it. A formula's runs are one, on the line of
+/// its first, between [`MATH_START`] and [`MATH_END`].
+fn positioned(
+    fragment: &Fragment,
+    maths: &HashSet<Location>,
+    at: Point,
+    out: &mut Vec<(i64, String)>,
+) {
     for (pos, item) in fragment.items.iter() {
         let pos = Point::new(at.x + pos.x, at.y + pos.y);
         match item {
@@ -230,23 +316,58 @@ fn positioned(fragment: &Fragment, at: Point, out: &mut Vec<(i64, String)>) {
                     .map_or(y, |(last, _)| if (last - y).abs() <= 1 { *last } else { y });
                 out.push((y, run.text.to_string()));
             }
-            FragmentItem::Group(group) => positioned(group, pos, out),
+            FragmentItem::Group(group)
+                if maths.contains(&(group.location().source, group.location().instance)) =>
+            {
+                let mut inner = out.last().cloned().into_iter().collect::<Vec<_>>();
+                positioned(group, maths, pos, &mut inner);
+                let skip = usize::from(!out.is_empty());
+                if let Some(&(y, _)) = inner.get(skip) {
+                    let mut text = String::from(MATH_START);
+                    for (_, run) in &inner[skip..] {
+                        text.push_str(run);
+                    }
+                    text.push(MATH_END);
+                    out.push((y, text));
+                }
+            }
+            FragmentItem::Group(group) => positioned(group, maths, pos, out),
             _ => {}
         }
     }
 }
 
 /// The text of the boxes in `fragment` that are copies
-/// ([`Fragment::artifact`]), each on a line of its own, in drawing order.
-fn collect_copies(fragment: &Fragment, out: &mut String) {
+/// ([`Fragment::artifact`]), each on a line of its own, in drawing order,
+/// their formulas marked.
+fn collect_copies(fragment: &Fragment, maths: &HashSet<Location>, out: &mut String) {
     for (_, item) in fragment.items.iter() {
         if let FragmentItem::Group(group) = item {
             if group.artifact {
-                runs(group, out);
+                marked_runs(group, maths, out);
                 out.push('\n');
             } else {
-                collect_copies(group, out);
+                collect_copies(group, maths, out);
             }
+        }
+    }
+}
+
+/// The text of the glyph runs in `fragment`, in drawing order, that of
+/// each formula between [`MATH_START`] and [`MATH_END`].
+fn marked_runs(fragment: &Fragment, maths: &HashSet<Location>, out: &mut String) {
+    for (_, item) in fragment.items.iter() {
+        match item {
+            FragmentItem::Text(run) => out.push_str(&run.text),
+            FragmentItem::Group(group)
+                if maths.contains(&(group.location().source, group.location().instance)) =>
+            {
+                out.push(MATH_START);
+                runs(group, out);
+                out.push(MATH_END);
+            }
+            FragmentItem::Group(group) => marked_runs(group, maths, out),
+            _ => {}
         }
     }
 }
@@ -271,16 +392,20 @@ struct Expected<'a> {
     lines: &'a folio::Lines,
     notes: &'a [String],
     copies: &'a [String],
+    /// The furniture of each page, which follows its notes.
+    furniture: &'a [String],
     page: usize,
     out: String,
 }
 
 impl Expected<'_> {
-    /// Writes the notes of the pages before `page`, which the text has
-    /// reached, each followed by the copies the next page starts with.
+    /// Writes the notes and furniture of the pages before `page`, which
+    /// the text has reached, each followed by the copies the next page
+    /// starts with.
     fn reach(&mut self, page: usize) {
         while self.page < page {
             self.out.push_str(&self.notes[self.page]);
+            self.out.push_str(&self.furniture[self.page]);
             self.page += 1;
             if let Some(copies) = self.copies.get(self.page) {
                 self.out.push_str(copies);
@@ -304,9 +429,11 @@ impl Expected<'_> {
             self.out.push('\n');
             return;
         }
-        // A grid's cells are read page by page, as a row broken across
-        // pages is drawn (SPEC §7.4).
-        if block.element.namespace.is_none() && block.element.name.as_str() == "grid" {
+        // A grid's cells, a render template's grid's among them, are read
+        // page by page, as a row broken across pages is drawn: an exam
+        // part's marks before the rest of its body (SPEC §7.4, §11.1;
+        // #610). The structure tree keeps them in cell order.
+        if matches!(block.table, Some(TableRole::Grid { .. })) {
             self.grid(block);
             return;
         }
@@ -321,6 +448,18 @@ impl Expected<'_> {
     /// Writes a grid's cells page by page, each page's in the order of the
     /// cells.
     fn grid(&mut self, block: &TextBlock) {
+        let mut parts = Vec::new();
+        self.grid_parts(block, &mut parts);
+        for (page, text) in parts {
+            self.reach(page);
+            self.out.push_str(&text);
+        }
+    }
+
+    /// The text of a grid's cells, each part with the page it is on, page
+    /// by page and each page's in the order of the cells; a grid in a cell
+    /// in the same way.
+    fn grid_parts(&self, block: &TextBlock, out: &mut Vec<(usize, String)>) {
         let mut parts: Vec<(usize, usize, String)> = Vec::new();
         for (c, child) in block.children.iter().enumerate() {
             let mut cell = Vec::new();
@@ -330,11 +469,9 @@ impl Expected<'_> {
             }
             parts.extend(cell.into_iter().map(|(page, text)| (page, c, text)));
         }
+        // A stable sort, so a cell's parts on one page keep their order.
         parts.sort_by_key(|(page, c, _)| (*page, *c));
-        for (page, _, text) in parts {
-            self.reach(page);
-            self.out.push_str(&text);
-        }
+        out.extend(parts.into_iter().map(|(page, _, text)| (page, text)));
     }
 
     /// The text of a cell's block, each part with the page it is on.
@@ -351,11 +488,27 @@ impl Expected<'_> {
             out.push((page, format!("{}\n", boxes.concat())));
             return;
         }
+        if matches!(block.table, Some(TableRole::Grid { .. })) {
+            self.grid_parts(block, out);
+            return;
+        }
         for child in block.children.iter() {
             match child {
                 TextFlow::Block(child) => self.cell_parts(child, out),
                 TextFlow::Paragraph(index) => self.paragraph_parts(*index, out),
             }
+        }
+    }
+
+    /// A soft hyphen where line `line` of paragraph `index` starts a page
+    /// after a line that ends in a hyphen that the break inserted: a reader
+    /// joins the word's parts across what the page sets in between, its
+    /// notes (#387).
+    fn hyphen_before(&self, index: usize, line: usize) -> &'static str {
+        let lines = &self.lines.paragraphs[index].lines;
+        match line.checked_sub(1).and_then(|l| lines.get(l)) {
+            Some(before) if before.hyphen => "\u{AD}",
+            _ => "",
         }
     }
 
@@ -380,6 +533,7 @@ impl Expected<'_> {
                 && let Some(&next) = self.line_page.get(&(index, l))
                 && next > page
             {
+                line.push_str(self.hyphen_before(index, l));
                 out.push((page, format!("{}\n", line.trim())));
                 line.clear();
                 page = next;
@@ -419,6 +573,7 @@ impl Expected<'_> {
                 && let Some(&page) = self.line_page.get(&(index, l))
                 && page > self.page
             {
+                line.push_str(self.hyphen_before(index, l));
                 self.out.push_str(line.trim());
                 self.out.push('\n');
                 line.clear();
@@ -498,13 +653,7 @@ fn check_pdf(
         "{name} is deterministic"
     );
     if let Some(out) = out {
-        fs::create_dir_all(out).unwrap();
-        fs::write(out.join(format!("{name}.pdf")), &pdf).unwrap();
-        fs::write(
-            out.join(format!("{name}.txt")),
-            expected_text(world, variant),
-        )
-        .unwrap();
+        write_out(out, &name, &pdf, world, variant);
     }
 }
 
@@ -548,6 +697,61 @@ fn metadata_title_as_shown() {
     assert!(diagnostics.is_empty(), "{diagnostics:#?}");
     let text = String::from_utf8_lossy(&pdf);
     assert!(text.contains("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">The \u{201C}ideal\u{201D} gas</rdf:li>"), "{text}");
+}
+
+/// The metadata title of a PDF, from its XMP.
+fn xmp_title(pdf: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(pdf);
+    let start = "<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">";
+    let at = text.find(start)? + start.len();
+    let end = text[at..].find("</rdf:li>")?;
+    Some(text[at..at + end].to_string())
+}
+
+/// A title that is not shown as the document's title part, here because a
+/// render template sets it in its header, reads in the metadata as one
+/// that is: its formulas by their readings, its images by their `alt`
+/// text, its numbers and quotation marks in the document's language and
+/// its references by their resolved text, without its notes (#414).
+#[test]
+fn a_title_that_is_not_shown_reads_as_one_that_is() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"pl\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.shown]\ntargets = [\"pdf\"]\n\n\
+                    [variants.header]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "@variant header { render doc { header: emph(field(title)); body: slot(); } }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Energia $E = m c^2$ i #image(\"a.png\", alt: \"fala\") \
+             #(1.5)#footnote[Przypis.] \"gazu\" z @wstep na https://x.org #emph[d']Arc])\n\n= Wstęp <wstep>\n\nTekst.\n",
+        )
+        .unwrap();
+    world
+        .set_file(
+            "a.png",
+            include_bytes!("../../../tests/corpus/figures/assets/wave.png").to_vec(),
+        )
+        .unwrap();
+    let shown = build_variant(&world, Some(&Name::new("shown").unwrap())).0;
+    let header = build_variant(&world, Some(&Name::new("header").unwrap())).0;
+    let shown = xmp_title(&shown).expect("a title when shown");
+    let header = xmp_title(&header).expect("a title in a header");
+    assert!(shown.contains("Energia E = m"), "{shown}");
+    assert!(shown.contains("fala"), "{shown}");
+    assert!(shown.contains("1,5"), "{shown}");
+    assert!(!shown.contains("Przypis"), "{shown}");
+    assert!(shown.contains("\u{201E}gazu\u{201D}"), "{shown}");
+    assert!(shown.contains("rozdz."), "{shown}");
+    assert!(shown.contains("na https://x.org"), "{shown}");
+    assert!(shown.ends_with("d\u{2019}Arc"), "{shown}");
+    assert_eq!(header, shown);
 }
 
 /// A document without a title is written tagged, but cannot claim
@@ -665,9 +869,7 @@ fn references_are_links() {
     // Plain page numbers need no labels.
     assert!(!text.contains("/PageLabels"));
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
-        fs::create_dir_all(&out).unwrap();
-        fs::write(out.join("navigation.pdf"), &pdf).unwrap();
-        fs::write(out.join("navigation.txt"), expected_text(&world, None)).unwrap();
+        write_out(&out, "navigation", &pdf, &world, None);
     }
 }
 
@@ -729,6 +931,25 @@ fn footnotes_follow_their_page_in_content_order() {
     assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"));
     let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
     assert!(pages.pages.len() >= 2, "the notes continue on another page");
+    // Each anchor's marker is a `Reference`, before its `Note`, and what
+    // is left of the second note on the next page continues its paragraph
+    // in the `Note` (#305).
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  P
+    Reference
+    Note
+      P
+  P
+  P
+    Reference
+    Note
+      P
+  P
+";
+    assert_eq!(tree, expected, "{tree}");
     // The expected text has the first note after the whole first
     // sentence around its anchor, and the continued note's mark.
     let expected = expected_text(&world, None);
@@ -738,9 +959,7 @@ fn footnotes_follow_their_page_in_content_order() {
     assert!(sentence < note, "{flat}");
     assert!(flat.contains("(cont.)"), "{flat}");
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
-        fs::create_dir_all(&out).unwrap();
-        fs::write(out.join("footnotes.pdf"), &pdf).unwrap();
-        fs::write(out.join("footnotes.txt"), expected).unwrap();
+        write_out(&out, "footnotes", &pdf, &world, None);
     }
 }
 
@@ -792,9 +1011,152 @@ fn a_note_in_a_section_follows_the_whole_page() {
     let note = flat.find("The resistivity of constantan").unwrap();
     assert!(last_body < note, "{flat}");
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
-        fs::create_dir_all(&out).unwrap();
-        fs::write(out.join("footnotes-sections.pdf"), &pdf).unwrap();
-        fs::write(out.join("footnotes-sections.txt"), expected).unwrap();
+        write_out(&out, "footnotes-sections", &pdf, &world, None);
+    }
+}
+
+/// A formula after a footnote's anchor on the same line is a `Formula` of
+/// the paragraph, after the anchor's `Reference` and its `Note` (#305).
+#[test]
+fn a_formula_after_an_anchor_is_tagged() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Motion])\n\nThe ball starts from rest.#footnote[Take $g$ as \
+             9.81.] Then $v = u + a t$ gives its speed.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  P
+    Reference
+    Note
+      P
+        Formula alt=\"g\"
+    Formula alt=\"v = u + a t\"
+";
+    assert_eq!(tree, expected, "{tree}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+}
+
+/// The footnotes a loop makes from one source in one paragraph each have
+/// their own `Reference` before their own `Note` (#305).
+#[test]
+fn footnotes_of_a_loop_have_their_own_references() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Motion])\n\nThe ball falls#for i in (1, 2) [ far#footnote[Note \
+             #i.]] and lands.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  P
+    Reference
+    Note
+      P
+    Reference
+    Note
+      P
+";
+    assert_eq!(tree, expected, "{tree}");
+}
+
+/// A footnote anchored in text that an element holds directly, in the `P`
+/// the writer puts that text in, has its `Note` there, right after its
+/// anchor's `Reference` (#305).
+#[test]
+fn a_note_in_text_a_div_holds_follows_its_reference() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Motion])\n\n#element tip() {\n  kind: block\n  body: inline\n}\n\n\
+             #tip[The ball falls.#footnote[Ignore air resistance.] It lands.]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  Div
+    P
+      Reference
+      Note
+        P
+";
+    assert_eq!(tree, expected, "{tree}");
+}
+
+/// A document whose only formulas are quantities, with no letter of the
+/// maths alphabets (#387): its quantities are formulas, whose text is
+/// marked for `tests/pdf/corpus.py` to compare as maths. With
+/// `FOLIO_PDF_OUT` set, the PDF and its expected text go there.
+#[test]
+fn quantities_alone_are_maths_for_the_text_check() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: \"Quantities\")\n\n= Motion\n\nA car starts from rest and reaches \
+             a speed of #qty(18, \"m s^-1\") in #qty(6.0, \"s\") with a uniform \
+             acceleration.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    let problems: Vec<&Diagnostic> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error || d.message.contains("PDF"))
+        .collect();
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let text = folio::text(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(text.maths.len(), 2, "each quantity is a formula");
+    let marked = marked_text(&world, None);
+    assert_eq!(marked.matches(MATH_START).count(), 2, "{marked}");
+    assert_eq!(marked.matches(MATH_END).count(), 2, "{marked}");
+    let expected = expected_text(&world, None);
+    assert!(
+        !expected
+            .chars()
+            .any(|c| ('\u{1D400}'..='\u{1D7FF}').contains(&c)),
+        "no maths letters: {expected}"
+    );
+    if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
+        write_out(&out, "quantities", &pdf, &world, None);
     }
 }
 
@@ -853,4 +1215,657 @@ fn a_heading_of_an_undescribed_image_is_untitled_at_the_heading() {
         .unwrap_or_else(|| panic!("a warning at the heading: {built:#?}"));
     assert!(heading.contains("main.fol:3:1\n"), "{heading}");
     assert!(!String::from_utf8_lossy(&pdf).contains("pdfuaid"));
+}
+
+/// The structure tree of a PDF as krilla writes it, its structure elements
+/// uncompressed: each element on a line of its own, indented by depth, as
+/// its type, with its title (`T`) and its alternate description (`Alt`).
+/// Marked content and annotations are left out.
+fn structure_tree(pdf: &[u8]) -> String {
+    let text = String::from_utf8_lossy(pdf);
+    // Each object's dictionary, by number.
+    let mut objects: HashMap<u32, &str> = HashMap::new();
+    let mut rest: &str = &text;
+    while let Some(at) = rest.find(" 0 obj") {
+        let number = rest[..at]
+            .rsplit(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|n| n.parse().ok());
+        let body = &rest[at + 6..];
+        let end = body.find("endobj").unwrap_or(body.len());
+        if let Some(number) = number {
+            objects.insert(number, &body[..end]);
+        }
+        rest = &body[end..];
+    }
+    // The value of `key` in a dictionary, up to the next key.
+    fn value<'a>(dict: &'a str, key: &str) -> Option<&'a str> {
+        let at = dict.find(key)? + key.len();
+        Some(&dict[at..])
+    }
+    // A string at the start of `s`: literal, unescaped, or hexadecimal
+    // UTF-16 with its byte order mark.
+    fn string(s: &str) -> String {
+        if let Some(hex) = s.strip_prefix("<FEFF") {
+            let hex = &hex[..hex.find('>').unwrap()];
+            let units: Vec<u16> = (0..hex.len())
+                .step_by(4)
+                .map(|i| u16::from_str_radix(&hex[i..i + 4], 16).unwrap())
+                .collect();
+            return String::from_utf16(&units).unwrap();
+        }
+        let mut out = String::new();
+        let mut chars = s.strip_prefix('(').unwrap_or(s).chars();
+        while let Some(c) = chars.next() {
+            match c {
+                '\\' => out.extend(chars.next()),
+                ')' => break,
+                c => out.push(c),
+            }
+        }
+        out
+    }
+    // The objects that `/K` refers to, in order, past the dictionaries of
+    // marked content and annotations it holds.
+    fn kids(dict: &str) -> Vec<u32> {
+        let Some(k) = value(dict, "/K") else {
+            return Vec::new();
+        };
+        let k = k.trim_start();
+        let (list, single) = match k.strip_prefix('[') {
+            Some(list) => (list, false),
+            None => (k, true),
+        };
+        let mut out = Vec::new();
+        let mut tokens: Vec<&str> = Vec::new();
+        let mut depth = 0;
+        let bytes = list.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            if list[i..].starts_with("<<") {
+                depth += 1;
+                i += 2;
+            } else if list[i..].starts_with(">>") {
+                depth -= 1;
+                i += 2;
+                if depth < 0 {
+                    break;
+                }
+            } else if depth == 0 && (bytes[i] == b']' || bytes[i] == b'/') {
+                break;
+            } else if depth == 0 && bytes[i].is_ascii_alphanumeric() {
+                let start = i;
+                while i < bytes.len() && bytes[i].is_ascii_alphanumeric() {
+                    i += 1;
+                }
+                tokens.push(&list[start..i]);
+                if single && tokens.len() == 3 {
+                    break;
+                }
+            } else {
+                i += 1;
+            }
+        }
+        for window in tokens.windows(3) {
+            if window[1] == "0" && window[2] == "R" {
+                out.push(window[0].parse().unwrap());
+            }
+        }
+        out
+    }
+    fn show(objects: &HashMap<u32, &str>, number: u32, depth: usize, out: &mut String) {
+        let dict = objects[&number];
+        let role = value(dict, "/S/")
+            .map(|s| {
+                s.split(|c: char| !c.is_ascii_alphanumeric())
+                    .next()
+                    .unwrap()
+            })
+            .unwrap_or("?");
+        out.push_str(&"  ".repeat(depth));
+        out.push_str(role);
+        // The string after `key`, which is followed by `(` or `<`.
+        let text = |key: &str| {
+            dict.match_indices(key)
+                .map(|(at, _)| &dict[at + key.len()..])
+                .find(|v| v.starts_with('(') || v.starts_with('<'))
+                .map(string)
+        };
+        if let Some(t) = text("/T") {
+            out.push_str(&format!(" \"{t}\""));
+        }
+        if let Some(alt) = text("/Alt") {
+            out.push_str(&format!(" alt=\"{alt}\""));
+        }
+        out.push('\n');
+        for kid in kids(dict) {
+            if objects
+                .get(&kid)
+                .is_some_and(|d| d.contains("/Type/StructElem"))
+            {
+                show(objects, kid, depth + 1, out);
+            }
+        }
+    }
+    let root = objects
+        .values()
+        .find(|d| d.contains("/Type/StructTreeRoot"))
+        .expect("a structure tree");
+    let mut out = String::new();
+    for kid in kids(root) {
+        show(&objects, kid, 0, &mut out);
+    }
+    out
+}
+
+/// A question of the exam component, whose default template sets its
+/// number and body in the cells of a grid, holding a heading, a figure, a
+/// formula, a list, a table with a header row and a part.
+const QUESTION: &str = "#doc(title: [Waves])
+
+#question(marks: 2)[
+  = Waves on a string
+
+  A wave travels along a string.
+
+  #figure[#image(\"wave.svg\", alt: \"A sine wave\", width: 30%)][A wave]
+
+  Its speed is $v = f lambda$.
+
+  - It is transverse.
+  - It carries energy.
+
+  #grid(column-tracks: (1fr, 1fr), header-rows: 1)[
+    | Quantity | Value |
+    | Frequency | 5 Hz |
+  ]
+
+  #part(marks: 2)[
+    Find the wavelength.
+  ]
+]
+";
+
+/// A world with `main` as its entry and a small SVG image, `wave.svg`.
+fn world_with_wave(main: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n";
+    let mut world = World::new(manifest).unwrap();
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><path d="M0 5 Q10 0 20 5 T40 5" fill="none" stroke="black"/></svg>"#;
+    world.set_file("wave.svg", svg.to_vec()).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+/// The content of a render template's grid cells is tagged as it is
+/// outside one, each cell's in its own cell: the question's number and
+/// body, and the part's number, text and marks (#567).
+#[test]
+fn content_in_template_cells_is_tagged_in_its_cell() {
+    let world = world_with_wave(QUESTION);
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let tree = structure_tree(&pdf);
+    let expected = "\
+Document
+  Title
+  Div
+    Div
+      Div
+        Table
+          TR
+            TD
+            TD
+              Sect
+                H1 \"Waves on a string\"
+                P
+                Div
+                  P
+                    Figure alt=\"A sine wave\"
+                  Caption
+                P
+                  Formula alt=\"v = f λ\"
+                L
+                  LI
+                    Lbl
+                    LBody
+                      P
+                  LI
+                    Lbl
+                    LBody
+                      P
+                Table
+                  TR
+                    TH
+                      P
+                    TH
+                      P
+                  TR
+                    TD
+                      P
+                    TD
+                      P
+                Div
+                  Div
+                    Div
+                      Table
+                        TR
+                          TD
+                          TD
+                            P
+                          TD
+                            Div
+                              P
+    Div
+      P
+";
+    assert_eq!(tree, expected, "{tree}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"));
+    assert!(text.contains("/Title(Waves on a string)"), "a bookmark");
+}
+
+/// A question broken across pages keeps its number in the first cell and
+/// its body in the second on every page, and a template grid of two rows
+/// tags each row's cells in their own row (#567).
+#[test]
+fn template_cells_continue_across_pages_and_rows() {
+    let body = "The string vibrates. ".repeat(40);
+    let paragraphs: String = (0..8).map(|i| format!("  {i}. {body}\n\n")).collect();
+    let main = format!(
+        "#doc(title: [Waves])\n\n#element pair() {{\n  kind: block\n  body: blocks\n}}\n\n#question(marks: 1)[\n{paragraphs}  = Last\n\n  The end.\n]\n\n#pair[Inside.]\n"
+    );
+    let mut world = world_with_wave(&main);
+    world
+        .set_source(
+            "pair.fsty",
+            "render pair { body: grid(\"a\", \"b\", \"c\", slot(), columns: 1fr 1fr); }\n",
+        )
+        .unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"pair.fsty\"]\n";
+    world.set_manifest(manifest).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.matches("/Type/Page/").count() >= 2, "several pages");
+    let tree = structure_tree(&pdf);
+    let question = format!(
+        "\
+Document
+  Title
+  Div
+    Div
+      Div
+        Table
+          TR
+            TD
+            TD
+{}              Sect
+                H1 \"Last\"
+                P
+",
+        "              L\n".to_string()
+            + &"                LI\n                  Lbl\n                  LBody\n                    P\n".repeat(8)
+    );
+    assert!(tree.starts_with(&question), "{tree}");
+    let pair = "\
+  Div
+    Table
+      TR
+        TD
+        TD
+      TR
+        TD
+        TD
+          P
+";
+    assert!(tree.ends_with(pair), "{tree}");
+}
+
+/// A template grid whose second row starts on a new page tags that row's
+/// cells in a row of their own (#567): of thirty grids of two rows down
+/// several pages, some break between their rows.
+#[test]
+fn a_template_row_that_starts_a_page_is_its_own_row() {
+    let body = "The string vibrates. ".repeat(12);
+    let pairs = format!("#pair[{body}]\n\n").repeat(30);
+    let main = format!(
+        "#doc(title: [Waves])\n\n#element pair() {{\n  kind: block\n  body: blocks\n}}\n\n{pairs}"
+    );
+    let mut world = world_with_wave(&main);
+    world
+        .set_source(
+            "pair.fsty",
+            "render pair { body: grid(\"a\", \"b\", slot(), \"d\", columns: 1fr 1fr); }\n",
+        )
+        .unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"pair.fsty\"]\n";
+    world.set_manifest(manifest).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    // Some grid's second row starts a page that its first row does not.
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    let texts: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| {
+            let mut text = String::new();
+            runs(&page.fragment, &mut text);
+            text
+        })
+        .collect();
+    assert!(
+        texts
+            .windows(2)
+            .any(|w| w[0].ends_with('b') && w[1].starts_with("The string")),
+        "{texts:#?}"
+    );
+    let tree = structure_tree(&pdf);
+    let pair = "  Div\n    Table\n      TR\n        TD\n        TD\n      TR\n        TD\n          P\n        TD\n";
+    assert_eq!(tree.matches(pair).count(), 30, "{tree}");
+}
+
+/// An exam part broken across pages: its marks cell is drawn on the first
+/// page, before the rest of its body on the next, while the structure tree
+/// reads the body whole and then the marks (#610). With `FOLIO_PDF_OUT`
+/// set, the PDF and its text in drawing order go there, for
+/// `tests/pdf/corpus.py` to check with `pdftotext`.
+#[test]
+fn a_part_broken_across_pages_reads_in_order() {
+    let body = "The string vibrates at its fundamental frequency. ".repeat(14);
+    let main = format!(
+        "#doc(title: [Waves])\n\n#question[\n  A wave travels along a string.\n\n  \
+         #part(marks: 2)[\n    {body}\n\n    Show that the speed is about 3.7.\n  ]\n]\n"
+    );
+    let mut world = world_with_wave(&main);
+    world
+        .set_source(
+            "page.fsty",
+            "page { page-size: 105mm 80mm; margin-top: 10mm; margin-bottom: 10mm; \
+             margin-inner: 10mm; margin-outer: 10mm; }\n",
+        )
+        .unwrap();
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"page.fsty\"]\n";
+    world.set_manifest(manifest).unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let pages = folio::pages(&world, Target::Pdf, None).unwrap().unwrap();
+    assert!(pages.pages.len() >= 2, "the part breaks");
+    // The structure tree, which assistive technology reads, keeps the
+    // order of the cells: the body's paragraphs, both pages of the first,
+    // in its cell, then the marks.
+    let tree = structure_tree(&pdf);
+    let part = "\
+                    Table
+                      TR
+                        TD
+                        TD
+                          P
+                          P
+                        TD
+                          Div
+                            P
+";
+    assert!(tree.ends_with(part), "{tree}");
+    // The content, which `pdftotext` reads, is in drawing order: the marks
+    // on the first page, before what is left of the body on the next.
+    let drawn = folio_pdf::extract_text(&pdf).unwrap().pages;
+    assert!(drawn[0].contains("[2]"), "{drawn:#?}");
+    // The first whole word on the next page, past a hyphenated word's end.
+    let next = drawn[1]
+        .split_whitespace()
+        .skip(1)
+        .find(|w| !w.ends_with('-'))
+        .unwrap_or("");
+    assert!(
+        !next.is_empty() && !drawn[1].starts_with("Show"),
+        "the first paragraph continues: {drawn:#?}"
+    );
+    let flat = expected_text(&world, None)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let marks = flat.find("[2]").unwrap();
+    assert!(flat[marks..].contains(next), "{flat}");
+    if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
+        write_out(&out, "broken-part", &pdf, &world, None);
+    }
+}
+
+/// Footnotes inside an exam question, a list in it, a part and an answer
+/// are `Note` elements where their anchors are, inside the cells of the
+/// templates' grids, never in a row; both variants claim PDF/UA-1 with no
+/// warning. With `FOLIO_PDF_OUT` set, the PDFs go there too, for
+/// `tests/pdf/corpus.py` to check with veraPDF (#566).
+#[test]
+fn footnotes_in_a_question_are_notes_in_its_cells() {
+    let main = "#doc(title: [Waves])
+
+#question[
+  A wave travels.#footnote[Along a string.]
+
+  - It is transverse.#footnote[The string moves across.]
+
+  #part(marks: 1)[Find its speed.#footnote[Use $v = f lambda$.]
+    #answer[$v = 2 \"m/s\"$#footnote[Accept 2.0 m/s.] #mark(\"B1\")]
+  ]
+]
+";
+    let mut world = world_with_wave(main);
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    world.set_manifest(manifest).unwrap();
+    for (variant, notes) in [("exam", 3), ("markscheme", 4)] {
+        let name = Name::new(variant).unwrap();
+        let (pdf, diagnostics) = build_variant(&world, Some(&name));
+        assert!(diagnostics.is_empty(), "{variant}: {diagnostics:#?}");
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"), "{variant}");
+        let tree = structure_tree(&pdf);
+        assert_eq!(tree.matches("Note\n").count(), notes, "{variant}: {tree}");
+        // Every note is in a paragraph, and no row holds anything but
+        // cells.
+        let lines: Vec<&str> = tree.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            let depth = line.len() - line.trim_start().len();
+            let parent = lines[..i]
+                .iter()
+                .rev()
+                .find(|l| l.len() - l.trim_start().len() < depth)
+                .map(|l| l.trim());
+            if line.trim() == "Note" {
+                assert_eq!(parent, Some("P"), "{variant}: {tree}");
+            }
+            if parent == Some("TR") {
+                assert!(matches!(line.trim(), "TD" | "TH"), "{variant}: {tree}");
+            }
+        }
+        if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
+            write_out(
+                &out,
+                &format!("question-notes-{variant}"),
+                &pdf,
+                &world,
+                Some(&name),
+            );
+        }
+    }
+}
+
+/// The issue's example of #618: one formula made by a closure twice,
+/// `f(1)` in an answer that the exam shows as answer space and `f(2)` in a
+/// figure that the exam shows as a placeholder.
+const PLACEHOLDER: &str = "#doc(title: [Lines])
+
+#let f(x) = [$ y = #x $]
+
+#question[
+  #part(marks: 1)[
+    Find the line.
+    #answer[#f(1)]
+  ]
+]
+
+#figure(class: \"shown\")[#f(2)]
+";
+
+/// A world of `main` with the exam and mark scheme variants, whose exam
+/// shows the display formulas of figures of class `shown` as `[formula]`.
+fn placeholder_world(main: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"paper.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "paper.fsty",
+            "@variant exam { figure.shown math { display: placeholder(\"[formula]\"); } }\n",
+        )
+        .unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+/// A display formula that the exam shows as a placeholder is a group of
+/// the placeholder's text, never a `Formula` with the reading of another
+/// instance of its source: here `f(1)`, which the exam shows as answer
+/// space. The leak check finds nothing and the PDF claims PDF/UA-1; the
+/// mark scheme reads both formulas (#618).
+#[test]
+fn a_placeholder_display_is_not_another_instances_formula() {
+    let world = placeholder_world(PLACEHOLDER);
+    let exam = Name::new("exam").unwrap();
+    let (pdf, diagnostics) = build_variant(&world, Some(&exam));
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let leaks = folio::check_leaks(&world, Target::Pdf, Some(&exam), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert!(!tree.contains("Formula"), "{tree}");
+    assert!(tree.ends_with("  Div\n    Div\n      P\n"), "{tree}");
+
+    let markscheme = Name::new("markscheme").unwrap();
+    let (pdf, diagnostics) = build_variant(&world, Some(&markscheme));
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let tree = structure_tree(&pdf);
+    assert!(tree.contains("Formula alt=\"y = 1\""), "{tree}");
+    assert!(tree.contains("Formula alt=\"y = 2\""), "{tree}");
+}
+
+/// A placeholder display with no other instance of its source is a group
+/// of the placeholder's text, so the PDF still claims PDF/UA-1, which a
+/// `Formula` without alternate text would lose (#618).
+#[test]
+fn a_placeholder_display_alone_keeps_pdf_ua_1() {
+    let world = placeholder_world(
+        "#doc(title: [Lines])\n\nThe line is\n\n#figure(class: \"shown\")[$ y = 3 $]\n",
+    );
+    let exam = Name::new("exam").unwrap();
+    let (pdf, diagnostics) = build_variant(&world, Some(&exam));
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert_eq!(
+        tree, "Document\n  Title\n  P\n  Div\n    Div\n      P\n",
+        "{tree}"
+    );
+    let leaks = folio::check_leaks(&world, Target::Pdf, Some(&exam), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:#?}");
+}
+
+/// The number of a list item that holds only a display, which layout sets
+/// beside the display (SPEC §4.5, D-326-1), is the item's `Lbl`, before
+/// its `LBody` and outside the `Formula`, whose alternate description
+/// would hide it from assistive technology (#407). An item with text has
+/// its number, at the start of its text, as its `Lbl` too (#603).
+#[test]
+fn a_number_beside_a_display_is_the_items_label() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Forces])\n\n+ An item with text.\n+ $ F = m a $\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert!(
+        tree.contains("    LI\n      Lbl\n      LBody\n        Formula alt=\"F = m a\"\n"),
+        "{tree}"
+    );
+    assert!(
+        tree.contains("    LI\n      Lbl\n      LBody\n        P\n"),
+        "{tree}"
+    );
+}
+
+/// An equation's number, set at the end of its line, is read after the
+/// `Formula`, in a `P` of its own, not inside it: the formula's alternate
+/// description is a reading of its math tree, which would hide the number
+/// from assistive technology (SPEC §8.2, §11.1, #658). So is a number
+/// beside a display in a list item, after the item's `Lbl` and the formula.
+#[test]
+fn an_equation_number_is_read_after_its_formula() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", "math { numbering: \"(1)\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Forces])\n\n= Newton\n\nThe second law:\n\n$ F = m a $\n\n\
+             + $ p = m v $\n\n$ v &= u + a t <eq:v> \\\n  s &= u t <eq:s> $\n\n\
+             #grid(column-tracks: (1fr, 1fr))[\n  | Law | $ W = F s $ |\n]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert!(
+        tree.contains("    P\n    Formula alt=\"F = m a\"\n    P\n    L\n"),
+        "{tree}"
+    );
+    // In a list item, after the item's `Lbl` and the formula; for a
+    // display numbered by line, every number after the formula, in one
+    // `P`; in a table's cell, in the cell after the formula.
+    assert!(
+        tree.contains(
+            "      LI\n        Lbl\n        LBody\n          Formula alt=\"p = m v\"\n          P\n\
+             \x20   Formula alt=\"v = u + a t; s = u t\"\n    P\n    Table\n"
+        ),
+        "{tree}"
+    );
+    assert!(
+        tree.ends_with("        TD\n          Formula alt=\"W = F s\"\n"),
+        "{tree}"
+    );
+}
+
+/// The markers of an element that is not a list item, set beside a display
+/// that starts it, are read before the formula, in a `P` of their own
+/// outside the `Formula` (#407).
+#[test]
+fn a_marker_beside_a_display_is_read_before_it() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", "law { marker: \"Law:\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#element law() {\n  kind: block\n  body: blocks\n}\n\n\
+             #doc(title: [Forces])\n\n#law[\n  $ F = m a $\n]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let tree = structure_tree(&pdf);
+    assert_eq!(
+        tree, "Document\n  Title\n  Div\n    P\n    Formula alt=\"F = m a\"\n",
+        "{tree}"
+    );
 }

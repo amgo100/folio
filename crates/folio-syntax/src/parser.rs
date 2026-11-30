@@ -90,15 +90,18 @@ fn markup_exprs(p: &mut Parser<'_>, mut at_start: bool, stop_set: SyntaxSet) {
     }
 }
 
-/// Reparses a subsection of markup incrementally.
+/// Reparses a subsection of markup incrementally. `block_start` is where
+/// the markup of the content block it is in starts, `None` at the top level.
 pub(super) fn reparse_markup(
     text: &str,
     range: Range<usize>,
     at_start: &mut bool,
     nesting: &mut usize,
     top_level: bool,
+    block_start: Option<usize>,
 ) -> Option<Vec<SyntaxNode>> {
     let mut p = Parser::new(text, range.start, SyntaxMode::Markup);
+    p.block_start = block_start;
     *at_start |= p.had_newline();
     while !p.end() && p.current_start() < range.end {
         // If not top-level and at a new RightBracket, stop the reparse.
@@ -944,8 +947,15 @@ fn code_expr(p: &mut Parser<'_>) {
 /// Once what it has wrapped is [`MAX_CHAIN_HEIGHT`] tall, the rest of the
 /// chain (`x + x + …`, `f()()…`) is parsed without wrapping and becomes one
 /// error. The tree stays shallow, so the
-/// recursive walks of later stages do not overflow the stack.
+/// recursive walks of later stages do not overflow the stack. A unary prefix
+/// whose operand would be parsed past the depth limit (`not not …`, `--…`)
+/// takes the rest of the prefixes and the operand into one error too.
 fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
+    if !atomic && p.depth >= MAX_DEPTH - 1 && p.at_set(set::UNARY_OP) {
+        // A prefix whose operand would be parsed past the depth limit.
+        unary_chain_error(p, min_prec);
+        return;
+    }
     let Some(p) = &mut p.increase_depth() else {
         return;
     };
@@ -1092,6 +1102,47 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
     }
 }
 
+/// Parses the rest of a unary chain whose operand would be parsed past the
+/// depth limit, as in a long `not not …` or `--…` there (#410): the rest of
+/// the prefixes and the operand become one error, rather than one for each
+/// prefix. The operand takes what the loosest of these prefixes, or the
+/// expression the chain stands in (`min_prec`), would take, so the binary
+/// operators that would bind around the chain are part of the error too.
+/// Prefixes without an operand are the error alone: the parser reports
+/// nothing as expected right after an error.
+fn unary_chain_error(p: &mut Parser<'_>, min_prec: u8) {
+    let m = p.marker();
+    let mut prec = min_prec;
+    while p.at_set(set::UNARY_OP) {
+        prec = prec.min(ast::UnOp::from_kind(p.current()).unwrap().precedence());
+        p.eat();
+    }
+    if p.at_set(set::CODE_EXPR) {
+        unary_chain_operand(p, prec);
+    }
+    p.wrap_error(m, TOO_DEEP);
+}
+
+/// Parses the operand of a unary chain that reached the depth limit
+/// ([`unary_chain_error`]) with [`CHAIN_CODE_DEPTH`] levels of room below the
+/// limit, so that an equation, a content block or an `if` there is parsed in
+/// its own mode and ends where it ends, though it becomes part of the chain's
+/// error. A chain in that operand gets the room again, up to
+/// [`CHAIN_CODE_NESTING`] times, as embedded code in math chains does; past
+/// that, the depth limit's error takes the operand's first token.
+fn unary_chain_operand(p: &mut Parser<'_>, prec: u8) {
+    let depth = p.depth;
+    if p.chain_code >= CHAIN_CODE_NESTING {
+        code_expr_prec(p, false, prec);
+        return;
+    }
+    p.depth = MAX_DEPTH - CHAIN_CODE_DEPTH;
+    p.chain_code += 1;
+    code_expr_prec(p, false, prec);
+    p.chain_code -= 1;
+    p.depth = depth;
+}
+
 /// Parses a primary in a code expression. These are the atoms that unary and
 /// binary operations, functions calls, and field accesses start with / are
 /// composed of.
@@ -1205,11 +1256,14 @@ fn content_block(p: &mut Parser<'_>) {
     let m = p.marker();
     let values = mem::replace(&mut p.style_values, false);
     let in_cell = mem::replace(&mut p.in_cell, false);
+    let block_start = p.block_start;
     p.enter_lexer(SyntaxMode::Markup, false, AtNewline::Continue, |p| {
         p.assert(SyntaxKind::LeftBracket);
+        p.block_start = Some(p.prev_end());
         markup(p, true, true, syntax_set!(RightBracket, End));
         p.expect_closing_delimiter(m, SyntaxKind::RightBracket);
     });
+    p.block_start = block_start;
     p.in_cell = in_cell;
     p.style_values = values;
     p.wrap(m, SyntaxKind::ContentBlock);
@@ -2114,8 +2168,10 @@ struct Parser<'s> {
     memo: MemoArena,
     /// The current expression nesting depth.
     depth: u32,
-    /// How many levels of embedded code in math chains' errors are being
-    /// parsed ([`math_chain_code`]).
+    /// How many levels of embedded code in math chains' errors and operands
+    /// of unary chains' errors are being parsed ([`math_chain_code`],
+    /// [`unary_chain_operand`]); the two share one budget,
+    /// [`CHAIN_CODE_NESTING`].
     chain_code: u32,
     /// Whether the parser is in a stylesheet value or render template, where
     /// a function argument can be several items, braces hold template items
@@ -2128,6 +2184,10 @@ struct Parser<'s> {
     /// Whether the parser is in a cell of a table row, where strong and
     /// emphasized text end at a pipe, as the cell does.
     in_cell: bool,
+    /// Where the markup of the innermost content block being parsed starts,
+    /// just after its `[`; `None` at the top level. A list marker on the
+    /// line of the `[` takes its column from there (`current_column`).
+    block_start: Option<usize>,
 }
 
 /// A single token returned from the lexer with a cached [`SyntaxKind`] and a
@@ -2249,6 +2309,7 @@ impl<'s> Parser<'s> {
             style_values: false,
             split_signs: false,
             in_cell: false,
+            block_start: None,
         }
     }
 
@@ -2312,13 +2373,42 @@ impl<'s> Parser<'s> {
         self.token.newline.is_some()
     }
 
-    /// The number of characters until the most recent newline from the start of
-    /// the current token. Uses a cached value from the newline mode if present.
+    /// The column of the current token, which a list, enum or term marker
+    /// measures its item's continuation lines against (SPEC §4.2): the
+    /// number of characters until the most recent newline. Uses a cached
+    /// value from the newline mode if present.
+    ///
+    /// On the line of the `[` that opens the content block being parsed, the
+    /// `[` stands for a line start at the indentation of its line: the column
+    /// is that indentation (its leading spaces and tabs) plus the characters
+    /// from the `[` to the token. So `#let q() = [+ A` puts `+` at column 0
+    /// and `  + B` on the next line is a sub-item, as at the top level
+    /// (#506), and no text before the `[` on its line other than the
+    /// indentation changes what an item holds (#597).
     fn current_column(&self) -> usize {
-        self.token
-            .newline
-            .and_then(|newline| newline.column)
-            .unwrap_or_else(|| self.lexer.column(self.token.start))
+        if let Some(column) = self.token.newline.and_then(|newline| newline.column) {
+            return column;
+        }
+        let start = self.token.start;
+        if let Some(block_start) = self.block_start
+            && block_start <= start
+        {
+            let between = &self.text[block_start..start];
+            if !between.chars().any(crate::is_newline) {
+                let line = &self.text[..block_start];
+                let line = match line
+                    .char_indices()
+                    .rev()
+                    .find(|&(_, c)| crate::is_newline(c))
+                {
+                    Some((i, c)) => &line[i + c.len_utf8()..],
+                    None => line,
+                };
+                let indent = line.chars().take_while(|&c| c == ' ' || c == '\t').count();
+                return indent + between.chars().count();
+            }
+        }
+        self.lexer.column(start)
     }
 
     /// The current token's text.

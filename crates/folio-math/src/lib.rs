@@ -10,15 +10,21 @@
 //! | Node | OMML |
 //! | --- | --- |
 //! | [`Node::Frac`] | `m:f` |
-//! | [`Node::Attach`] | `m:sSub`, `m:sSup`, `m:sSubSup`; `m:limLow`, `m:limUpp` under an [`Operator`] with limits; `m:sPre` for pre-scripts, around an `m:sSub`, `m:sSup` or `m:sSubSup` when it has scripts after the base too |
+//! | [`Node::Binom`] | `m:f` with `m:type` `noBar`, in an `m:d` with parentheses |
+//! | [`Node::Attach`] | `m:sSub`, `m:sSup`, `m:sSubSup`; `m:limLow`, `m:limUpp` under an [`Operator`] with limits, a relation or a [`Node::Limits`]; `m:sPre` for pre-scripts, around an `m:sSub`, `m:sSup` or `m:sSubSup` when it has scripts after the base too |
+//! | [`Node::Limits`] | its body; it makes the attachments of an [`Attach`] it is the base of `m:limLow` and `m:limUpp` |
 //! | [`Node::Nary`] | `m:nary`, whose `m:e` is the operand that follows it |
 //! | [`Node::Root`] | `m:rad` |
 //! | [`Node::Delimited`] | `m:d` |
-//! | [`Node::Matrix`] | `m:m`, in an `m:d` for its delimiters, with `m:mcJc` for the alignment of each column |
+//! | [`Node::Middle`] | the `m:sepChr` of the `m:d` it stands in, between the `m:e` it separates |
+//! | [`Node::Matrix`] | `m:m`, in an `m:d` for its delimiters, with `m:mcJc` for the alignment of each column; `m:eqArr` for one of one column whose cells hold alignment points (an `aligned` inside a line) |
 //! | [`Node::Cases`] | `m:eqArr` in an `m:d` with an opening brace |
 //! | [`Node::Accent`], [`Node::Vector`] | `m:acc` (or bold `m:r`, as the stylesheet chooses for vectors) |
 //! | [`Node::Decoration`] | `m:bar` (lines), `m:groupChr` with an `m:limLow` or `m:limUpp` (braces) |
 //! | [`Node::Styled`] | `m:sty` and `m:scr` on the runs inside |
+//! | [`Node::Boxed`] | `m:borderBox` |
+//! | [`Node::Cancel`] | `m:borderBox` with every side hidden and `m:strikeBLTR`, `m:strikeTLBR` or both |
+//! | [`Node::Phantom`] | `m:phant` with `m:show` off, and `m:zeroWid` or `m:zeroAsc` and `m:zeroDesc` for a phantom of one dimension |
 //! | [`Node::Operator`] | `m:func` with an upright `m:fName` |
 //! | [`Node::Quantity`] | the nodes [`Quantity::lower`] makes, in the [`NumberFormat`] of its text |
 //! | atoms and text | `m:r` runs; `m:nor` for text; numbers in the [`NumberFormat`] of their text ([`quantity::format_numbers`]) |
@@ -177,9 +183,13 @@ pub struct Row {
 }
 
 impl Row {
-    /// A row of these nodes.
+    /// A row of these nodes. Dots chosen by context ([`Node::dots`]) take
+    /// their form here, from their neighbours in the row.
     pub fn new(nodes: impl IntoIterator<Item = Node>) -> Self {
-        let nodes: EcoVec<Node> = nodes.into_iter().collect();
+        let mut nodes: EcoVec<Node> = nodes.into_iter().collect();
+        if nodes.iter().any(Node::is_auto_dots) {
+            resolve_dots(nodes.make_mut());
+        }
         let depth = nodes
             .iter()
             .map(Node::depth)
@@ -366,6 +376,9 @@ pub enum Node {
     Differential(Span),
     /// A fraction: `(m v - m u) / t`, `frac(a, b)`.
     Frac(Arc<Frac>),
+    /// A binomial coefficient: `binom(n, k)`, `\binom{n}{k}`. Its two
+    /// rows stand one over the other without a rule, in parentheses.
+    Binom(Arc<Binom>),
     /// A base with subscripts, superscripts or primes: `v^2`, `x_i`, `f'`.
     Attach(Arc<Attach>),
     /// An n-ary operator with its limits: `sum_(i=1)^n`, `integral_0^T`.
@@ -388,8 +401,23 @@ pub enum Node {
     Decoration(Arc<Decoration>),
     /// A body in another math alphabet: `bold(x)`, `upright(d)`, `cal(L)`.
     Styled(Arc<Styled>),
-    /// An alignment point: `&`. Only the top level of a line or a case
-    /// holds them.
+    /// A body in a box: `\boxed{E = m c^2}`.
+    Boxed(Arc<Boxed>),
+    /// A body struck through, as a cancelled term: `cancel(x)`.
+    Cancel(Arc<Cancel>),
+    /// A body that takes its space, or part of it, and is not drawn:
+    /// `\phantom{x}`.
+    Phantom(Arc<Phantom>),
+    /// A body whose attachments are limits, set below and above it in
+    /// every style: `limits(arrow.r)^"heat"`, `\overset{a}{x}`.
+    Limits(Arc<Limits>),
+    /// A delimiter at the top level of the body of a [`Node::Delimited`],
+    /// which grows with its delimiters: the bar of `{x mid(|) x > 0}`,
+    /// `\middle|`. Elsewhere it is its symbol at its size.
+    Middle(Atom),
+    /// An alignment point: `&`. Only the top level of a line, a case, or a
+    /// cell of a matrix that LaTeX's `aligned` makes inside a line holds
+    /// them.
     AlignPoint(Span),
     /// A quantity, a unit or a number: `qty(9.81, "m s^-2")`,
     /// `unit("kg")`, `num(6.02e23)`. Semantic, and a leaf: how its number
@@ -403,12 +431,15 @@ impl Node {
     /// Where the node was written.
     pub fn span(&self) -> Span {
         match self {
-            Self::Ident(atom) | Self::Number(atom) | Self::Symbol(atom) | Self::Text(atom) => {
-                atom.span
-            }
+            Self::Ident(atom)
+            | Self::Number(atom)
+            | Self::Symbol(atom)
+            | Self::Text(atom)
+            | Self::Middle(atom) => atom.span,
             Self::Operator(op) => op.span,
             Self::Differential(span) | Self::AlignPoint(span) => *span,
             Self::Frac(frac) => frac.span,
+            Self::Binom(binom) => binom.span,
             Self::Attach(attach) => attach.span,
             Self::Nary(nary) => nary.span,
             Self::Root(root) => root.span,
@@ -419,6 +450,10 @@ impl Node {
             Self::Vector(vector) => vector.span,
             Self::Decoration(decoration) => decoration.span,
             Self::Styled(styled) => styled.span,
+            Self::Boxed(boxed) => boxed.span,
+            Self::Cancel(cancel) => cancel.span,
+            Self::Phantom(phantom) => phantom.span,
+            Self::Limits(limits) => limits.span,
             Self::Quantity(quantity) => quantity.span,
         }
     }
@@ -433,11 +468,13 @@ impl Node {
             | Self::Number(_)
             | Self::Symbol(_)
             | Self::Text(_)
+            | Self::Middle(_)
             | Self::Operator(_)
             | Self::Differential(_)
             | Self::AlignPoint(_)
             | Self::Quantity(_) => vec![],
             Self::Frac(frac) => vec![&frac.num, &frac.den],
+            Self::Binom(binom) => vec![&binom.upper, &binom.lower],
             Self::Attach(attach) => opt(&attach.pre_sub)
                 .into_iter()
                 .chain(opt(&attach.pre_sup))
@@ -459,6 +496,10 @@ impl Node {
                 .chain(opt(&decoration.annotation))
                 .collect(),
             Self::Styled(styled) => vec![&styled.body],
+            Self::Boxed(boxed) => vec![&boxed.body],
+            Self::Cancel(cancel) => vec![&cancel.body],
+            Self::Phantom(phantom) => vec![&phantom.body],
+            Self::Limits(limits) => vec![&limits.body],
         }
     }
 
@@ -506,6 +547,24 @@ impl Node {
     pub fn symbol_text(text: EcoString, span: Span) -> Self {
         let class = text.chars().next().map_or(MathClass::Normal, class);
         Self::Symbol(Atom { text, class, span })
+    }
+
+    /// Dots whose form their row chooses (SPEC §8.1, D-456-2): centred,
+    /// `⋯`, when a binary operator or a relation stands on either side, as
+    /// in `a_1 + dots + a_n`, and low, `…`, otherwise, as in
+    /// `x_1, x_2, dots, x_n`. Native `dots` and LaTeX `\dots` make them;
+    /// [`Row::new`] settles the form, so no row holds them undecided.
+    pub fn dots(span: Span) -> Self {
+        Self::Symbol(Atom {
+            text: "…".into(),
+            class: MathClass::Special,
+            span,
+        })
+    }
+
+    /// Whether it is dots whose form is not chosen yet.
+    fn is_auto_dots(&self) -> bool {
+        matches!(self, Self::Symbol(atom) if atom.class == MathClass::Special && atom.text == "…")
     }
 
     /// A number: its digits.
@@ -626,6 +685,13 @@ impl Node {
                 row(out, &frac.den);
                 out.push(')');
             }
+            Self::Binom(binom) => {
+                out.push_str("binom(");
+                row(out, &binom.upper);
+                out.push_str(", ");
+                row(out, &binom.lower);
+                out.push(')');
+            }
             Self::Attach(attach) => {
                 out.push_str("attach(");
                 row(out, &attach.base);
@@ -722,7 +788,37 @@ impl Node {
                 row(out, &styled.body);
                 out.push(')');
             }
+            Self::Boxed(boxed) => {
+                out.push_str("boxed(");
+                row(out, &boxed.body);
+                out.push(')');
+            }
+            Self::Cancel(cancel) => {
+                out.push_str("cancel(");
+                row(out, &cancel.body);
+                match cancel.stroke {
+                    CancelStroke::Up => {}
+                    CancelStroke::Down => out.push_str(", inverted"),
+                    CancelStroke::Cross => out.push_str(", cross"),
+                }
+                out.push(')');
+            }
+            Self::Phantom(phantom) => {
+                out.push_str(match (phantom.width, phantom.height) {
+                    (true, false) => "hphantom(",
+                    (false, true) => "vphantom(",
+                    _ => "phantom(",
+                });
+                row(out, &phantom.body);
+                out.push(')');
+            }
+            Self::Limits(limits) => {
+                out.push_str("limits(");
+                row(out, &limits.body);
+                out.push(')');
+            }
             Self::AlignPoint(_) => out.push('&'),
+            Self::Middle(atom) => write!(out, "mid({})", atom.text).unwrap(),
             Self::Quantity(quantity) => quantity.write_repr(out),
         }
     }
@@ -732,6 +828,64 @@ fn write_delim(out: &mut String, delim: Option<char>) {
     match delim {
         Some(c) => write!(out, "{c:?}").unwrap(),
         None => out.push_str("none"),
+    }
+}
+
+/// Gives each of the dots chosen by context its form, by its neighbours:
+/// the nodes beside it, past spaces and alignment points, and through the
+/// base of scripts or limits. A sign counts as an operator where an
+/// operand stands before it, so that `-dots` stays low.
+fn resolve_dots(nodes: &mut [Node]) {
+    fn core(node: &Node) -> Option<&Atom> {
+        match node {
+            Node::Symbol(atom) => Some(atom),
+            Node::Attach(attach) => attach.base.nodes().first().and_then(core),
+            Node::Limits(limits) => limits.body.nodes().first().and_then(core),
+            _ => None,
+        }
+    }
+    fn skipped(node: &Node) -> bool {
+        match node {
+            Node::AlignPoint(_) => true,
+            Node::Symbol(atom) => {
+                atom.class == MathClass::Space || atom.text.chars().all(char::is_whitespace)
+            }
+            _ => false,
+        }
+    }
+    let before = |nodes: &[Node], i: usize| (0..i).rev().find(|&j| !skipped(&nodes[j]));
+    let after = |nodes: &[Node], i: usize| (i + 1..nodes.len()).find(|&j| !skipped(&nodes[j]));
+    let operand = |node: &Node| {
+        !matches!(core(node), Some(atom) if matches!(
+            atom.class,
+            MathClass::Binary
+                | MathClass::Relation
+                | MathClass::Vary
+                | MathClass::Opening
+                | MathClass::Punctuation
+                | MathClass::Large
+        ))
+    };
+    for i in 0..nodes.len() {
+        if !nodes[i].is_auto_dots() {
+            continue;
+        }
+        let left = before(nodes, i).is_some_and(|j| match core(&nodes[j]) {
+            Some(atom) if matches!(atom.class, MathClass::Binary | MathClass::Relation) => true,
+            // A sign is binary after an operand, unary elsewhere.
+            Some(atom) if atom.class == MathClass::Vary => {
+                before(nodes, j).is_some_and(|k| operand(&nodes[k]))
+            }
+            _ => false,
+        });
+        let right = after(nodes, i).is_some_and(|j| {
+            matches!(core(&nodes[j]), Some(atom) if matches!(
+                atom.class,
+                MathClass::Binary | MathClass::Relation | MathClass::Vary
+            ))
+        });
+        let span = nodes[i].span();
+        nodes[i] = Node::symbol(if left || right { '⋯' } else { '…' }, span);
     }
 }
 
@@ -756,10 +910,45 @@ fn class_name(class: MathClass) -> &'static str {
     }
 }
 
+/// Whether a character can delimit, as `\left`, `\middle` and `mid` take
+/// it: a bracket, a fence such as `|`, a slash or a vertical arrow.
+pub fn is_delimiter(c: char) -> bool {
+    matches!(
+        c,
+        '(' | ')'
+            | '['
+            | ']'
+            | '{'
+            | '}'
+            | '⟨'
+            | '⟩'
+            | '⌊'
+            | '⌋'
+            | '⌈'
+            | '⌉'
+            | '⟦'
+            | '⟧'
+            | '/'
+            | '\\'
+            | '↑'
+            | '↓'
+            | '↕'
+    ) || matches!(
+        class(c),
+        MathClass::Opening | MathClass::Closing | MathClass::Fence
+    )
+}
+
 /// The Unicode math class of a character (SPEC §8.2), `Normal` for a
-/// character without one.
+/// character without one. The triangle `△` is a shape, ordinary as TeX's
+/// `\triangle`, not the binary operator Unicode classes it as; and the
+/// dots `⋯`, `⋮`, `⋱` and `⋰` are ordinary, as TeX sets `\cdots`, not
+/// relations.
 pub fn class(c: char) -> MathClass {
-    unicode_math_class::class(c).unwrap_or(MathClass::Normal)
+    match c {
+        '△' | '⋯' | '⋮' | '⋱' | '⋰' => MathClass::Normal,
+        c => unicode_math_class::class(c).unwrap_or(MathClass::Normal),
+    }
 }
 
 /// A leaf of the tree: a letter, a number, a symbol or quoted text.
@@ -795,6 +984,19 @@ pub struct Frac {
     pub num: Row,
     /// The denominator, likewise.
     pub den: Row,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A binomial coefficient: two rows, one over the other, without a rule
+/// between them and in parentheses. TeX sets it with the gaps of a stack,
+/// not those of a fraction.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Binom {
+    /// The upper row: `n` of `binom(n, k)`.
+    pub upper: Row,
+    /// The lower row: `k`.
+    pub lower: Row,
     /// Where it was written.
     pub span: Span,
 }
@@ -1001,6 +1203,67 @@ impl DecorationKind {
 pub struct Styled {
     /// The alphabet.
     pub variant: MathVariant,
+    /// The body.
+    pub body: Row,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A body in a box, as a final answer is framed: `\boxed{..}`.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Boxed {
+    /// The body.
+    pub body: Row,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A body struck through, as a term that cancels: `cancel(x)`.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Cancel {
+    /// The body.
+    pub body: Row,
+    /// Which strokes cross it.
+    pub stroke: CancelStroke,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// The strokes of a [`Cancel`].
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum CancelStroke {
+    /// One stroke from the bottom left to the top right, `/`: `cancel(x)`,
+    /// `\cancel{x}`.
+    #[default]
+    Up,
+    /// One stroke from the top left to the bottom right, `\`:
+    /// `cancel(x, inverted: #true)`, `\bcancel{x}`.
+    Down,
+    /// Both strokes, a cross: `cancel(x, cross: #true)`, `\xcancel{x}`.
+    Cross,
+}
+
+/// A body that takes its space and is not drawn: `\phantom{x}` takes its
+/// width and height, `\hphantom{x}` its width alone and `\vphantom{x}` its
+/// height alone, so that what stands beside it is set as if it were there.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Phantom {
+    /// The body, which is measured and not drawn.
+    pub body: Row,
+    /// Whether it takes the body's width.
+    pub width: bool,
+    /// Whether it takes the body's height and depth.
+    pub height: bool,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A body whose attachments are limits: as the base of an [`Attach`], its
+/// subscript goes below it and its superscript above it in every style,
+/// as an operator's limits do in display style. A single arrow under or
+/// over limits grows to their width, as `\xrightarrow{..}` does.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Limits {
     /// The body.
     pub body: Row,
     /// Where it was written.

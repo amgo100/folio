@@ -33,6 +33,7 @@
 
 mod accent;
 mod alphabet;
+mod enclose;
 mod fenced;
 mod font;
 mod fraction;
@@ -44,7 +45,7 @@ mod table;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
-    Abs, Em, FontId, FragmentItem, Glyph, GlyphRun, Paint, Path, Point, Shape, SourceRef,
+    Abs, Em, FontId, FragmentItem, Glyph, GlyphRun, Paint, Path, Point, Shape, SourceRef, Stroke,
 };
 use folio_syntax::Span;
 use unicode_math_class::MathClass;
@@ -639,6 +640,14 @@ impl Ctx {
                 out.extend(self.glyph("d", *span, class, style).map(Into::into));
             }
             Node::Frac(frac) => fraction::layout_frac(self, frac, style, out),
+            Node::Binom(binom) => fraction::layout_binom(self, binom, style, out),
+            Node::Boxed(boxed) => enclose::layout_boxed(self, boxed, style, out),
+            Node::Cancel(cancel) => enclose::layout_cancel(self, cancel, style, class, out),
+            Node::Phantom(phantom) => enclose::layout_phantom(self, phantom, style, out),
+            Node::Limits(limits) => {
+                let fragment = self.layout_row(&limits.body, style, class);
+                out.push(fragment);
+            }
             Node::Attach(attach) => scripts::layout_attach(self, attach, style, class, out),
             Node::Nary(nary) => scripts::layout_nary(self, nary, style, out),
             Node::Root(root) => radical::layout_root(self, root, style, out),
@@ -692,6 +701,14 @@ impl Ctx {
                 out.push(fragment);
             }
             Node::AlignPoint(_) => {}
+            // At its natural size; the delimited body it stands at the top
+            // level of grows it (`fenced`).
+            Node::Middle(atom) => {
+                out.extend(
+                    self.glyph(&atom.text, atom.span, class, style)
+                        .map(Into::into),
+                );
+            }
         }
     }
 
@@ -806,6 +823,26 @@ impl Ctx {
                         }),
                     ));
                 }
+                FrameItem::Line {
+                    dx,
+                    dy,
+                    thickness,
+                    span,
+                } => {
+                    let mut path = Path::new();
+                    path.move_to(Point::zero());
+                    path.line_to(Point::new(Abs::pt(*dx), Abs::pt(*dy)));
+                    out.push((
+                        Point::new(Abs::pt(x), Abs::pt(y)),
+                        FragmentItem::Shape {
+                            shape: Shape::stroked(
+                                path,
+                                Stroke::solid(self.fill.clone(), Abs::pt(*thickness)),
+                            ),
+                            source: source(*span),
+                        },
+                    ));
+                }
                 FrameItem::Rule {
                     width,
                     height,
@@ -837,11 +874,28 @@ pub(crate) struct Prepared {
     pub rclass: MathClass,
     pub lspace: f64,
     pub rspace: f64,
-    /// Whether it is spaced from its neighbours like a word: quoted text.
+    /// Whether it is spaced from its neighbours like a word: quoted text,
+    /// with or without scripts after it (`is_word`).
     spaced: bool,
     /// Whether it brings its own space and takes none from its left
     /// neighbour: the differential.
     explicit: bool,
+}
+
+/// Whether a node is spaced from its neighbours like a word: quoted text,
+/// also with scripts after it, so that `9.81 "m"^2` keeps the space of
+/// `12 "m"`. Text with pre-scripts (`""^degree "C"`, an isotope) is not:
+/// its left side is the pre-script.
+fn is_word(node: &Node) -> bool {
+    match node {
+        Node::Text(_) => true,
+        Node::Attach(attach) => {
+            attach.pre_sub.is_none()
+                && attach.pre_sup.is_none()
+                && matches!(attach.base.nodes(), [base] if is_word(base))
+        }
+        _ => false,
+    }
 }
 
 /// The classes of a node: its own, and those its left and right sides
@@ -856,6 +910,15 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
         Node::Delimited(d) => fenced_classes(d.open.is_some(), d.close.is_some()),
         Node::Matrix(m) => fenced_classes(m.open.is_some(), m.close.is_some()),
         Node::Cases(_) => fenced_classes(true, false),
+        Node::Binom(_) => fenced_classes(true, true),
+        Node::Limits(limits) => match limits.body.nodes() {
+            [one] => classes(one),
+            _ => same(MathClass::Normal),
+        },
+        Node::Cancel(cancel) => match cancel.body.nodes() {
+            [one] => classes(one),
+            _ => same(MathClass::Normal),
+        },
         Node::Attach(attach) => match attach.base.nodes() {
             [base] => classes(base),
             _ => same(MathClass::Normal),
@@ -866,6 +929,7 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
             [first, .., last] => (MathClass::Normal, classes(first).1, classes(last).2),
         },
         Node::AlignPoint(_) => same(MathClass::Space),
+        Node::Middle(_) => same(MathClass::Fence),
         _ => same(MathClass::Normal),
     }
 }
@@ -920,7 +984,7 @@ pub(crate) fn prepare(nodes: &[Node], size: MathSize, closing: bool) -> Vec<Prep
             rclass,
             lspace: 0.0,
             rspace: 0.0,
-            spaced: matches!(node, Node::Text(_)),
+            spaced: is_word(node),
             explicit: matches!(node, Node::Differential(_)),
         };
         if let Some(prev) = out.last_mut() {

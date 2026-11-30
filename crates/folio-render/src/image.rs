@@ -1,6 +1,7 @@
 //! Images in display lists (SPEC §11.1, §12.2): decoded once into pixels
 //! or a vector drawing, and drawn scaled to their boxes. JPEG, PNG, WebP
-//! and GIF (its first frame) are decoded to pixels; SVG is drawn by
+//! and GIF (its first frame) are decoded to pixels, a JPEG's turned as its
+//! Exif orientation says, as the PDF writer shows it; SVG is drawn by
 //! `resvg`, and a PDF figure's first page is converted to SVG first, as
 //! the PDF writer converts it under PDF/UA. Text in SVG is set in the
 //! fonts the font table gives for it ([`Fonts::svg_fonts`]), as the PDF
@@ -11,7 +12,7 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use folio_component::{Image, ImageFormat};
+use folio_component::{Image, ImageFormat, Orientation};
 use tiny_skia as sk;
 
 /// An image ready to draw.
@@ -37,7 +38,7 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
     let bytes: &[u8] = image.bytes();
     match image.format() {
         ImageFormat::Png => pixels(png_rgba(bytes)?),
-        ImageFormat::Jpeg => pixels(jpeg_rgba(bytes)?),
+        ImageFormat::Jpeg => pixels(turned(jpeg_rgba(bytes)?, image.orientation())?),
         ImageFormat::Webp => pixels(webp_rgba(bytes)?),
         ImageFormat::Gif => pixels(gif_rgba(bytes)?),
         ImageFormat::Svg => svg_tree(bytes, fonts).map(Decoded::Vector),
@@ -80,6 +81,40 @@ fn pixels(rgba: Rgba) -> Option<Decoded> {
         *pixel = sk::ColorU8::from_rgba(c[0], c[1], c[2], c[3]).premultiply();
     }
     Some(Decoded::Pixels(pixmap))
+}
+
+/// Pixels turned as `orientation` says, to show them, or `None` when
+/// there are not as many as their size says.
+fn turned(rgba: Rgba, orientation: Orientation) -> Option<Rgba> {
+    let (width, height) = (rgba.width, rgba.height);
+    if orientation == Orientation::Normal {
+        return Some(rgba);
+    }
+    if rgba.data.len() != width as usize * height as usize * 4 {
+        return None;
+    }
+    let shown = if orientation.swaps_sides() {
+        height
+    } else {
+        width
+    };
+    let mut data = vec![0; rgba.data.len()];
+    for (i, pixel) in rgba.data.chunks_exact(4).enumerate() {
+        let (x, y) = (i as u32 % width, i as u32 / width);
+        let (sx, sy) = orientation.pixel(x, y, width, height);
+        let at = (sy as usize * shown as usize + sx as usize) * 4;
+        data[at..at + 4].copy_from_slice(pixel);
+    }
+    let (width, height) = if orientation.swaps_sides() {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    Some(Rgba {
+        width,
+        height,
+        data,
+    })
 }
 
 fn png_rgba(bytes: &[u8]) -> Option<Rgba> {
@@ -336,8 +371,76 @@ fn svg_options(fonts: Option<Arc<usvg::fontdb::Database>>) -> usvg::Options<'sta
     if let Some(fonts) = fonts {
         options.font_family = fonts.family_name(&usvg::fontdb::Family::Serif).to_owned();
         options.fontdb = fonts;
+        options.font_resolver.select_font = Box::new(|font, db| select_font(font, db));
     }
     options
+}
+
+/// A family name folded as font lookup folds it: trimmed and in lower
+/// case.
+fn fold(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+/// The face `usvg` sets a span of text in, as its default selector
+/// chooses it, but with the families a drawing names compared with the
+/// faces' names as font lookup compares them, without regard to case or
+/// the spaces around them (#682): each family folded, which every face
+/// answers to as well (the PDF writer's `SvgFonts` gives the faces those
+/// names), so that the closest weight, style
+/// and stretch is chosen among all the faces of the family however their
+/// names are spelt, then as the drawing writes it; the document's font
+/// follows them all. A copy of the PDF writer's selector, kept alike, so
+/// that the preview shows what the PDF shows.
+fn select_font(font: &usvg::Font, db: &Arc<usvg::fontdb::Database>) -> Option<usvg::fontdb::ID> {
+    // The folded names of the drawing's families, in order.
+    let folded: Vec<String> = font
+        .families()
+        .iter()
+        .map(|family| match family {
+            usvg::FontFamily::Named(name) => fold(name),
+            _ => String::new(),
+        })
+        .collect();
+    let mut families: Vec<usvg::fontdb::Family<'_>> = Vec::new();
+    for (family, folded) in font.families().iter().zip(&folded) {
+        match family {
+            usvg::FontFamily::Serif => families.push(usvg::fontdb::Family::Serif),
+            usvg::FontFamily::SansSerif => families.push(usvg::fontdb::Family::SansSerif),
+            usvg::FontFamily::Cursive => families.push(usvg::fontdb::Family::Cursive),
+            usvg::FontFamily::Fantasy => families.push(usvg::fontdb::Family::Fantasy),
+            usvg::FontFamily::Monospace => families.push(usvg::fontdb::Family::Monospace),
+            usvg::FontFamily::Named(name) => {
+                families.push(usvg::fontdb::Family::Name(folded));
+                if name != folded {
+                    families.push(usvg::fontdb::Family::Name(name));
+                }
+            }
+        }
+    }
+    families.push(usvg::fontdb::Family::Serif);
+    let stretch = match font.stretch() {
+        usvg::FontStretch::UltraCondensed => usvg::fontdb::Stretch::UltraCondensed,
+        usvg::FontStretch::ExtraCondensed => usvg::fontdb::Stretch::ExtraCondensed,
+        usvg::FontStretch::Condensed => usvg::fontdb::Stretch::Condensed,
+        usvg::FontStretch::SemiCondensed => usvg::fontdb::Stretch::SemiCondensed,
+        usvg::FontStretch::Normal => usvg::fontdb::Stretch::Normal,
+        usvg::FontStretch::SemiExpanded => usvg::fontdb::Stretch::SemiExpanded,
+        usvg::FontStretch::Expanded => usvg::fontdb::Stretch::Expanded,
+        usvg::FontStretch::ExtraExpanded => usvg::fontdb::Stretch::ExtraExpanded,
+        usvg::FontStretch::UltraExpanded => usvg::fontdb::Stretch::UltraExpanded,
+    };
+    let style = match font.style() {
+        usvg::FontStyle::Normal => usvg::fontdb::Style::Normal,
+        usvg::FontStyle::Italic => usvg::fontdb::Style::Italic,
+        usvg::FontStyle::Oblique => usvg::fontdb::Style::Oblique,
+    };
+    db.query(&usvg::fontdb::Query {
+        families: &families,
+        weight: usvg::fontdb::Weight(font.weight()),
+        stretch,
+        style,
+    })
 }
 
 #[cfg(test)]
@@ -346,6 +449,35 @@ mod tests {
 
     use super::{Decoded, base64, decode, gif_rgba};
     use folio_component::{Image, ImageFormat};
+
+    /// A JPEG stored on its side, with Exif orientation 6, is decoded
+    /// turned a quarter turn clockwise: its stored top-left pixel is at the
+    /// top right (SPEC §11.1).
+    #[test]
+    fn a_turned_jpeg_is_decoded_turned() {
+        let pixels = |bytes: &[u8]| {
+            let image = Image::new(Arc::from(bytes), ImageFormat::Jpeg);
+            match decode(&image, None) {
+                Some(Decoded::Pixels(pixmap)) => pixmap,
+                other => panic!("{other:?}"),
+            }
+        };
+        let stored = pixels(include_bytes!(
+            "../../../tests/corpus/figures/assets/photo.jpg"
+        ));
+        let turned = pixels(include_bytes!(
+            "../../../tests/corpus/figures/assets/photo-turned.jpg"
+        ));
+        assert_eq!((stored.width(), stored.height()), (160, 120));
+        assert_eq!((turned.width(), turned.height()), (120, 160));
+        for (x, y) in [(0, 0), (159, 0), (0, 119), (37, 81)] {
+            assert_eq!(
+                stored.pixel(x, y),
+                turned.pixel(119 - y, x),
+                "the stored pixel ({x}, {y})"
+            );
+        }
+    }
 
     /// A GIF whose screen is 65535 × 65535 is not decoded, rather than
     /// sizing an allocation of 17 GB.
@@ -395,6 +527,97 @@ mod tests {
         base64(svg, &mut original);
         assert_ne!(embedded, original);
         assert!(super::data_uri(&image, None).unwrap().ends_with(&original));
+    }
+
+    /// A family a drawing names in another case, or with spaces around
+    /// it, is set in the faces of that family, as the PDF writer sets it
+    /// (#682).
+    #[test]
+    fn svg_families_are_matched_without_regard_to_case() {
+        let mut db = usvg::fontdb::Database::new();
+        for family in folio_fonts::bundled() {
+            for font in family.faces().map(<[_]>::to_vec).unwrap_or_default() {
+                let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
+                db.load_font_source(usvg::fontdb::Source::Binary(data));
+            }
+        }
+        db.set_serif_family("Source Serif 4");
+        let options = super::svg_options(Some(Arc::new(folded(db))));
+        let face = |family: &str| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20"><text x="0" y="15" font-family="{family}">F</text></svg>"#
+            );
+            let tree = usvg::Tree::from_data(svg.as_bytes(), &options).unwrap();
+            let usvg::Node::Text(text) = &tree.root().children()[0] else {
+                panic!("the drawing has its text");
+            };
+            let id = text.layouted()[0].positioned_glyphs[0].font;
+            options.fontdb.face(id).unwrap().post_script_name.clone()
+        };
+        assert_eq!(face("'Source Sans 3'"), "SourceSans3-Regular");
+        assert_eq!(face("'source sans 3'"), "SourceSans3-Regular");
+        assert_eq!(face("' SOURCE SANS 3 ', serif"), "SourceSans3-Regular");
+        assert_eq!(face("Nope"), "SourceSerif4-Regular");
+
+        // Faces that spell one family in two ways.
+        let mut db = usvg::fontdb::Database::new();
+        for (font, family) in folio_fonts::bundled()
+            .iter()
+            .flat_map(|family| family.faces().map(<[_]>::to_vec).unwrap_or_default())
+            .filter(|font| font.info().postscript_name.starts_with("NewCM10-"))
+            .filter(|font| font.info().variant.style == folio_fonts::FontStyle::Normal)
+            .map(|font| {
+                let bold = font.info().variant.weight > 400;
+                (font, if bold { "FOO Sans" } else { "Foo Sans" })
+            })
+        {
+            let mut scratch = usvg::fontdb::Database::new();
+            let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(font.data().clone());
+            scratch.load_font_source(usvg::fontdb::Source::Binary(data));
+            let mut info = scratch.faces().next().unwrap().clone();
+            info.families = vec![(family.into(), usvg::fontdb::Language::English_UnitedStates)];
+            db.push_face_info(info);
+        }
+        db.set_serif_family("foo sans");
+        let options = super::svg_options(Some(Arc::new(folded(db))));
+        let face = |family: &str| {
+            let svg = format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="20"><text x="0" y="15" font-weight="bold" font-family="{family}">F</text></svg>"#
+            );
+            let tree = usvg::Tree::from_data(svg.as_bytes(), &options).unwrap();
+            let usvg::Node::Text(text) = &tree.root().children()[0] else {
+                panic!("the drawing has its text");
+            };
+            let id = text.layouted()[0].positioned_glyphs[0].font;
+            options.fontdb.face(id).unwrap().post_script_name.clone()
+        };
+        // Faces that spell one family in two ways are one family: the
+        // closest weight is chosen among them all.
+        assert_eq!(face("FOO Sans"), "NewCM10-Bold");
+        assert_eq!(face("Foo Sans"), "NewCM10-Bold");
+        assert_eq!(face("foo sans"), "NewCM10-Bold");
+    }
+
+    /// A database whose faces also answer to their names folded, as the
+    /// PDF writer's `SvgFonts` gives them.
+    fn folded(db: usvg::fontdb::Database) -> usvg::fontdb::Database {
+        let mut out = usvg::fontdb::Database::new();
+        for face in db.faces() {
+            let mut face = face.clone();
+            let folded: Vec<_> = face
+                .families
+                .iter()
+                .map(|(name, language)| (name.trim().to_lowercase(), *language))
+                .collect();
+            for name in folded {
+                if !face.families.contains(&name) {
+                    face.families.push(name);
+                }
+            }
+            out.push_face_info(face);
+        }
+        out.set_serif_family(db.family_name(&usvg::fontdb::Family::Serif));
+        out
     }
 
     #[test]

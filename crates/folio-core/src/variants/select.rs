@@ -883,13 +883,14 @@ fn replaced(element: &Element, body: Content) -> Element {
     }
     // The fields that built-in elements show other than as content: a code
     // block's text, a formula and its LaTeX source, an image and its
-    // description, a link's address.
+    // description, a link's address, a number a script shows.
     if element.name.namespace.is_none() {
         let shown: &[&str] = match element.name.name.as_str() {
             "raw" => &["text"],
             "math" => &["tree", "tex"],
             "image" => &["path", "alt"],
             "link" => &["dest"],
+            crate::eval::SCRIPT_NUMBER => &["value"],
             _ => &[],
         };
         for key in shown {

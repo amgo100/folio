@@ -91,8 +91,17 @@ pub(crate) fn a_type(name: &str) -> String {
 /// A float result, or an error for one that is not a number, such as
 /// `inf - inf`: it would otherwise become zero silently.
 fn float(v: f64) -> StrResult<V> {
+    finite(v)
+}
+
+/// A float a script can hold, or an error: one that is not a number, or
+/// one too large to be finite (D-595-1).
+pub(crate) fn finite(v: f64) -> StrResult<V> {
     if v.is_nan() {
         return Err("the result is not a number".into());
+    }
+    if v.is_infinite() {
+        return Err("the result is too large".into());
     }
     Ok(V::Float(Scalar::new(v)))
 }
@@ -180,6 +189,25 @@ pub(crate) fn add(lhs: V, rhs: V) -> StrResult<V> {
     })
 }
 
+/// `a + b` as a new value, where `a` may be shared: [`add`], but two
+/// strings are copied into new storage at once. Extending a shared string
+/// would copy it byte by byte (`ecow` clones each item of storage it does
+/// not own), which in a debug build takes seconds for large strings.
+pub(crate) fn add_new(lhs: V, rhs: V) -> StrResult<V> {
+    match (lhs, rhs) {
+        (V::Str(a), V::Str(b)) => Ok(V::Str(concat(&a, &b))),
+        (a, b) => add(a, b),
+    }
+}
+
+/// Two strings joined in new storage, each copied with one `memcpy`.
+pub(crate) fn concat(a: &str, b: &str) -> EcoString {
+    let mut out = EcoString::with_capacity(a.len().saturating_add(b.len()));
+    out.push_str(a);
+    out.push_str(b);
+    out
+}
+
 /// A string or content as content.
 fn into_content(value: V) -> Content {
     match value {
@@ -248,6 +276,24 @@ pub(crate) fn repetitions(value: &V) -> StrResult<usize> {
     }
 }
 
+/// A non-empty string repeated `n` times. `EcoString::repeat` copies the
+/// string once for each repetition, which is slow for a short string
+/// repeated many times; this copies a chunk of about 64 KiB of
+/// repetitions at a time, and allocates the result once.
+fn repeat_str(s: &str, n: usize) -> EcoString {
+    const CHUNK: usize = 64 * 1024;
+    let per = (CHUNK / s.len()).clamp(1, n.max(1));
+    let chunk = s.repeat(per);
+    let mut out = EcoString::with_capacity(s.len().saturating_mul(n));
+    for _ in 0..n / per {
+        out.push_str(&chunk);
+    }
+    for _ in 0..n % per {
+        out.push_str(s);
+    }
+    out
+}
+
 /// `a * b`.
 pub(crate) fn mul(lhs: V, rhs: V) -> StrResult<V> {
     Ok(match (lhs, rhs) {
@@ -270,7 +316,7 @@ pub(crate) fn mul(lhs: V, rhs: V) -> StrResult<V> {
             V::Content(c)
         }
         (V::Str(s), n @ V::Int(_)) | (n @ V::Int(_), V::Str(s)) => {
-            V::Str(s.repeat(repetitions(&n)?))
+            V::Str(repeat_str(&s, repetitions(&n)?))
         }
         (V::Array(a), n @ V::Int(_)) | (n @ V::Int(_), V::Array(a)) => {
             let n = repetitions(&n)?;
@@ -419,7 +465,7 @@ pub(crate) fn compare(lhs: &V, rhs: &V) -> StrResult<Ordering> {
 /// A value's representation for an error message, or the name of its type
 /// when the representation is long.
 pub(crate) fn short_repr(value: &V) -> EcoString {
-    match value.repr_within(80) {
+    match value.repr_within(80, &mut || {}) {
         Ok(repr) => repr,
         Err(_) => a_type(value.type_name()).into(),
     }
@@ -485,6 +531,21 @@ impl From<Content> for V {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_string_repeats_in_chunks_as_it_would_one_at_a_time() {
+        // Shorter than a chunk, and longer.
+        for s in ["a", "ab", "żółw", &"x".repeat(70_000)] {
+            let ns: &[usize] = if s.len() > 1000 {
+                &[1, 2, 3]
+            } else {
+                &[1, 2, 3, 32_767, 65_537, 100_000]
+            };
+            for &n in ns {
+                assert_eq!(repeat_str(s, n), s.repeat(n), "{} × {n}", s.len());
+            }
+        }
+    }
 
     #[test]
     fn operators_on_a_token_reference_point_to_a_scoped_rule() {

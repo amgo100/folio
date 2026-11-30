@@ -1,0 +1,3 @@
+# Font files are bytes: never converted (the corpus is text otherwise, as
+# the root .gitattributes says).
+fonts/*.otf -text

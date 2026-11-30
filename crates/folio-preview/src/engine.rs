@@ -15,15 +15,16 @@
 //! Two guards keep a stream of saves from showing what no save meant. A
 //! file saved in place is truncated and then written: when it is read
 //! while it is still open for writing, or a source reads empty, it is held until the
-//! writer closes it ([`MAX_HOLD`] at most), so that the preview never shows
-//! the file half saved. And once the pages have lagged behind the world for
+//! writer closes it ([`MAX_HOLD`] at most for each save, [`MAX_HOLD_LIMIT`]
+//! for a stream of them), so that the preview never shows the file half
+//! saved. And once the pages have lagged behind the world for
 //! [`MAX_LAG`], changes wait for the running check to send its first pages,
 //! or to finish, [`MAX_DEFER`] at first, so that saves faster than a check
 //! still update the preview.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -34,7 +35,8 @@ use folio::diag::{Files, TextFiles};
 use folio::loader::{self, LoadError, Loader, ProjectErrors};
 use folio::span_map;
 use folio::{
-    BuildMode, Diagnostic, FileId, FontCache, Name, PROJECT_FONT_DIR, Pages, Source, Target, World,
+    BuildMode, Diagnostic, FileId, FontCache, LayoutDiagnostics, Name, PROJECT_FONT_DIR, Pages,
+    Source, Target, World,
 };
 use folio_component::FontId;
 use folio_render::{DisplayList, wire};
@@ -46,9 +48,19 @@ use crate::{Error, Event, Hook, Options, Outputs, OutputsHook, Update};
 /// The longest a stream of file-system events postpones reading them.
 const MAX_DEBOUNCE: Duration = Duration::from_millis(100);
 
+/// The longest wait between two hand-overs of a revision's outputs whose
+/// writing keeps failing, in idle periods: 32 seconds with the default
+/// idle period of one.
+const MAX_RETRY: u32 = 32;
+
 /// The longest a file held as perhaps read in the middle of a save in
-/// place ([`torn`]) waits for its writer to close it.
+/// place ([`torn`]) waits for its writer to close it, from its hold or
+/// from the start of the last save of it since.
 const MAX_HOLD: Duration = Duration::from_millis(500);
+
+/// The longest a held file waits however many saves of it start and end
+/// meanwhile ([`Hold`]), so that saves that never stop for long still show.
+const MAX_HOLD_LIMIT: Duration = Duration::from_secs(2);
 
 /// How long the pages may lag behind the world before changes wait for
 /// the running check's first pages.
@@ -77,7 +89,7 @@ enum Input {
     /// The pages of a check that finished were indexed.
     Indexed(Box<Indexed>),
     /// Outputs were written.
-    Written(u64),
+    Written(Box<Written>),
     /// Stop.
     Stop,
 }
@@ -135,11 +147,18 @@ pub(crate) struct Published {
     pub(crate) banner: Option<String>,
     /// The diagnostics, resolved.
     pub(crate) diagnostics: Arc<Vec<folio::diag::Resolved>>,
+    /// How many of the first diagnostics are those of the check; those
+    /// after them are of the builds not written ([`Outputs::unshown`]).
+    pub(crate) checked: usize,
     /// The fonts that the pages' glyph runs name, by id.
     pub(crate) fonts: Arc<FontTable>,
     /// A number that changes whenever the font ids may name other faces
     /// or other bytes, so that clients drop the glyphs they have.
     pub(crate) font_generation: u64,
+    /// A number that changes whenever the fonts of text in SVG images
+    /// change (SPEC §11.1), so that the server converts figures again and
+    /// clients drop the figures they have (#532).
+    pub(crate) figure_generation: u64,
     /// Where the pages' sources are, for source sync, when any pages are
     /// those of this revision.
     pub(crate) layout: Option<Arc<Layout>>,
@@ -267,6 +286,11 @@ impl FontTable {
             && self.faces.iter().zip(&other.faces).all(|(a, b)| a.0 == b.0)
     }
 
+    /// Whether two tables set the text of SVG images in the same fonts.
+    fn same_svg_fonts(&self, other: &Self) -> bool {
+        self.svg == other.svg
+    }
+
     /// The font with an id, read on first use.
     pub(crate) fn get(&self, id: usize) -> Option<&folio_fonts::Font> {
         let (face, read) = self.faces.get(id)?;
@@ -373,6 +397,18 @@ struct Frame {
     fonts_changed: bool,
 }
 
+/// The outputs of a revision, handed to the outputs hook.
+struct Written {
+    revision: u64,
+    /// The diagnostics of its builds with errors that the check of the
+    /// revision did not give ([`Outputs::unshown`]).
+    unshown: Vec<Diagnostic>,
+    /// The files they point into.
+    files: Arc<dyn Files + Send + Sync>,
+    /// Whether the hook asked for the outputs again ([`Outputs::retry`]).
+    retry: bool,
+}
+
 /// The index of a checked revision's pages ([`Layout::index`]), with the
 /// areas its diagnostics point at.
 struct Indexed {
@@ -443,6 +479,8 @@ pub(crate) fn prepare(root: &Path, options: &Options) -> Result<Pending, Error> 
         publish,
         idle_at: None,
         written: 0,
+        retry_in: None,
+        checked: (0, Arc::default()),
         ids: 0,
         current: Arc::new(AtomicU64::new(0)),
         visible: visible.clone(),
@@ -527,6 +565,14 @@ struct Engine {
     idle_at: Option<Instant>,
     /// The last revision whose outputs were written.
     written: u64,
+    /// How long to wait before the outputs of the revision are handed over
+    /// again, after the hook asked for them ([`Outputs::retry`]): the idle
+    /// period at first, doubling with each attempt up to [`MAX_RETRY`]
+    /// times it. A new revision starts again from the idle period.
+    retry_in: Option<Duration>,
+    /// The last revision checked to the end, with its diagnostics as they
+    /// were sent, unresolved.
+    checked: (u64, Arc<Vec<Diagnostic>>),
     /// The last number given to a page entry ([`PageEntry::id`]).
     ids: u64,
     /// The revision checked next, which check threads read to leave out
@@ -543,7 +589,7 @@ struct Engine {
     /// The files held as perhaps read in the middle of a save in place
     /// ([`torn`]), and when they are read anyway if their writer has not
     /// closed them.
-    held: BTreeMap<PathBuf, Instant>,
+    held: BTreeMap<PathBuf, Hold>,
     /// How long changes may wait for the running check: [`MAX_DEFER`],
     /// doubled each time a check is cancelled for taking longer, up to
     /// [`MAX_DEFER_LIMIT`], until pages are sent.
@@ -574,7 +620,7 @@ impl Engine {
     fn run(mut self) {
         loop {
             // Due before any input already queued is handled.
-            if self.held.values().any(|at| *at <= Instant::now()) {
+            if self.held.values().any(|hold| hold.until <= Instant::now()) {
                 self.release();
             }
             if self.deferred_since.is_some() && !self.lagging_behind() {
@@ -583,7 +629,7 @@ impl Engine {
             if self.dirty {
                 self.check();
             }
-            let release = self.held.values().min().copied();
+            let release = self.held.values().map(|hold| hold.until).min();
             let defer = self.deferred_since.map(|since| since + self.defer_limit);
             let deadline = [self.idle_at, release, defer].into_iter().flatten().min();
             let input = match self.recv(deadline) {
@@ -631,7 +677,23 @@ impl Engine {
             Input::First(first) => self.first(*first),
             Input::Done(done) => self.done(*done),
             Input::Indexed(indexed) => self.indexed(*indexed),
-            Input::Written(revision) => {
+            Input::Written(written) => {
+                let revision = written.revision;
+                // A write that failed is tried again after another quiet
+                // period, unless an edit has made a new revision since,
+                // whose outputs are written in its place.
+                if written.retry
+                    && revision == self.revision
+                    && self.written == revision
+                    && self.writable()
+                {
+                    let idle = self.settings.idle;
+                    let wait = self.retry_in.unwrap_or(idle);
+                    self.idle_at = Instant::now().checked_add(wait);
+                    let longest = idle.saturating_mul(MAX_RETRY);
+                    self.retry_in = Some(wait.saturating_mul(2).min(longest));
+                }
+                self.unshown(*written);
                 self.settings.emit(Event::Written { revision });
             }
             Input::Stop => return false,
@@ -682,7 +744,15 @@ impl Engine {
                     // A new save: guarded again.
                     let file = resolved(path);
                     self.released.remove(&file);
-                    self.open.insert(file);
+                    // A held file opened again after its writer closed it
+                    // is held as long again: else a stream of saves, whose
+                    // batches wait while the pages lag, would let it
+                    // through in the middle of one.
+                    if self.open.insert(file.clone())
+                        && let Some(hold) = self.held.get_mut(&file)
+                    {
+                        hold.extend();
+                    }
                 }
             }
             Change::Written => {}
@@ -756,7 +826,7 @@ impl Engine {
         let due: Vec<PathBuf> = self
             .held
             .iter()
-            .filter(|(_, at)| **at <= now)
+            .filter(|(_, hold)| hold.until <= now)
             .map(|(path, _)| path.clone())
             .collect();
         for path in &due {
@@ -775,7 +845,8 @@ impl Engine {
     /// Takes out of `paths` the files that may be read between the
     /// truncate and the end of the write of a save in place: any file
     /// still open for writing, and the sources that read [`torn`]; and
-    /// holds them until their writers close them, [`MAX_HOLD`] at most.
+    /// holds them until their writers close them, for as long as their
+    /// [`Hold`] lasts.
     /// Returns the files whose hold ran out, which [`Self::recheck`] lets
     /// through as they are, or `None` when nothing is held: no watcher
     /// that reports closes, or no world.
@@ -831,9 +902,8 @@ impl Engine {
                 self.held.remove(&file);
             }
         }
-        let until = Instant::now() + MAX_HOLD;
         for file in held {
-            self.held.entry(file).or_insert(until);
+            self.held.entry(file).or_insert_with(Hold::new);
         }
         // Every file whose hold ran out is read as it is, however the batch
         // reaches it.
@@ -918,12 +988,11 @@ impl Engine {
                 changed.remove(&rel);
                 held.push((file, rel));
             } else {
-                self.held.entry(file).or_insert(Instant::now() + MAX_HOLD);
+                self.held.entry(file).or_insert_with(Hold::new);
                 kept.insert(rel);
             }
         }
         let restored = !held.is_empty();
-        let until = Instant::now() + MAX_HOLD;
         for (file, rel) in held {
             // The loader's warning that the file is not UTF-8 is about a
             // read that is put back.
@@ -933,7 +1002,7 @@ impl Engine {
                 index += 1;
                 index <= warned || warning.message != message
             });
-            self.held.entry(file).or_insert(until);
+            self.held.entry(file).or_insert_with(Hold::new);
         }
         (restored, kept)
     }
@@ -1107,6 +1176,7 @@ impl Engine {
         self.current.store(self.revision, Ordering::Relaxed);
         self.dirty = true;
         self.idle_at = None;
+        self.retry_in = None;
         self.settings.emit(Event::Edited {
             revision: self.revision,
         });
@@ -1264,13 +1334,19 @@ impl Engine {
                 .filter(|layout| layout.revision == revision),
         };
         let font_generation = old.font_generation + u64::from(frame.fonts_changed);
+        let fonts = match frame.pages {
+            Some(_) => frame.fonts,
+            None => old.fonts.clone(),
+        };
+        let figure_generation =
+            old.figure_generation + u64::from(!fonts.same_svg_fonts(&old.fonts));
         // The marks stay, rather than blink, while the pages are indexed,
         // when neither the pages nor the diagnostics changed.
         let unchanged = frame.pages.is_some()
             && count == old.pages.len()
             && lists.is_empty()
             && spans.is_empty()
-            && *old.diagnostics == resolved;
+            && old.diagnostics.get(..old.checked) == Some(&resolved[..]);
         let overlays = match unchanged {
             true => old.overlays.clone(),
             false => Arc::new(Vec::new()),
@@ -1282,19 +1358,18 @@ impl Engine {
             target: frame.target,
             pages,
             banner: frame.banner.clone(),
+            checked: resolved.len(),
             diagnostics: Arc::new(resolved),
-            fonts: if frame.pages.is_some() {
-                frame.fonts
-            } else {
-                old.fonts.clone()
-            },
+            fonts,
             font_generation,
+            figure_generation,
             layout,
             overlays,
             // The first pages of this revision, sent before a check that
             // laid out nothing, are still all that is of it.
             partial: frame.pages.is_none() && old.partial && old.revision == revision,
         }));
+        self.checked = (revision, Arc::new(frame.diagnostics.clone()));
         self.settings.emit(Event::Updated(Arc::new(Update {
             revision,
             pages: count,
@@ -1378,6 +1453,9 @@ impl Engine {
             pages,
             banner: first.banner,
             diagnostics: old.diagnostics.clone(),
+            checked: old.checked,
+            figure_generation: old.figure_generation
+                + u64::from(!first.fonts.same_svg_fonts(&old.fonts)),
             fonts: first.fonts,
             font_generation: old.font_generation + u64::from(first.fonts_changed),
             layout: Some(Arc::new(Layout {
@@ -1425,6 +1503,45 @@ impl Engine {
         });
     }
 
+    /// Adds the diagnostics of the builds that were not written to those
+    /// sent, when the preview did not show them and no edit has overtaken
+    /// the revision: a second update of the revision, with no pages.
+    fn unshown(&mut self, written: Written) {
+        let Written {
+            revision,
+            unshown,
+            files,
+            ..
+        } = written;
+        let old = self.publish.borrow().clone();
+        if unshown.is_empty()
+            || revision != self.revision
+            || old.revision != revision
+            || self.checked.0 != revision
+        {
+            return;
+        }
+        let mut merged = (*self.checked.1).clone();
+        merged.extend(unshown.iter().cloned());
+        // `checked` keeps the check's alone, which the next check's are
+        // compared with.
+        let mut resolved = (*old.diagnostics).clone();
+        resolved.extend(unshown.iter().map(|d| folio::diag::resolve(&*files, d)));
+        // The overlays stay: the diagnostics they index are those before.
+        let mut next = (*old).clone();
+        next.diagnostics = Arc::new(resolved);
+        self.publish.send_replace(Arc::new(next));
+        self.settings.emit(Event::Updated(Arc::new(Update {
+            revision,
+            pages: old.pages.len(),
+            lists: Vec::new(),
+            spans: Vec::new(),
+            banner: old.banner.clone(),
+            diagnostics: merged,
+            files,
+        })));
+    }
+
     /// Whether outputs may be written: not while `folio.toml` or
     /// `folio.lock` has errors or cannot be read, as `folio build` refuses
     /// the project then.
@@ -1445,11 +1562,20 @@ impl Engine {
             return;
         }
         let revision = self.revision;
+        // Handed over again, after a write that failed: the clients have
+        // its diagnostics of the builds not written already.
+        let again = self.written == revision;
         self.written = revision;
         let handle = world.clone();
         let files: Arc<dyn Files + Send + Sync> = Arc::new(world.snapshot());
         let tx = self.tx.clone();
         let current = self.current.clone();
+        // What the check of this revision showed, which the diagnostics of
+        // the builds not written need not show again.
+        let shown = match &self.checked {
+            (checked, diagnostics) if *checked == revision => diagnostics.clone(),
+            _ => Arc::default(),
+        };
         let _ = thread::Builder::new()
             .name("folio-preview-write".into())
             .spawn(move || {
@@ -1467,7 +1593,7 @@ impl Engine {
                 {
                     return;
                 }
-                let outputs = outputs
+                let outputs: Vec<_> = outputs
                     .into_iter()
                     .map(|o| {
                         let path = manifest
@@ -1476,14 +1602,43 @@ impl Engine {
                         (o, path)
                     })
                     .collect();
-                hook(&Outputs {
+                let unshown = unshown(&outputs, &shown);
+                let handed = Outputs {
                     revision,
                     outputs,
+                    unshown: unshown.clone(),
+                    files: files.clone(),
+                    retry: AtomicBool::new(false),
+                };
+                hook(&handed);
+                let _ = tx.send(Input::Written(Box::new(Written {
+                    revision,
+                    unshown: if again { Vec::new() } else { unshown },
                     files,
-                });
-                let _ = tx.send(Input::Written(revision));
+                    retry: handed.retry.load(Ordering::Relaxed),
+                })));
             });
     }
+}
+
+/// The diagnostics of the builds with errors, which are not written, that
+/// `shown` does not hold, each once, in the order of the builds; without
+/// the layout details that `folio build` leaves out (SPEC §7.9).
+fn unshown(outputs: &[(folio::Output, Option<String>)], shown: &[Diagnostic]) -> Vec<Diagnostic> {
+    let mut seen: HashSet<&Diagnostic> = shown.iter().collect();
+    let mut unshown: Vec<Diagnostic> = Vec::new();
+    let failed = outputs
+        .iter()
+        .filter_map(|(output, _)| output.result.as_ref().ok())
+        .filter(|compiled| compiled.has_errors());
+    for compiled in failed {
+        for diagnostic in &compiled.diagnostics {
+            if LayoutDiagnostics::Serious.shows(diagnostic) && seen.insert(diagnostic) {
+                unshown.push(diagnostic.clone());
+            }
+        }
+    }
+    unshown
 }
 
 /// A build the preview shows: a variant, a version of a shuffled paper
@@ -1643,7 +1798,10 @@ fn check(
         .diagnostics
         .iter()
         .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR));
-    diagnostics.extend(checked.diagnostics.iter().cloned());
+    // The diagnostics of plain `folio check`: layout's details only on
+    // request (SPEC §7.9, §12.2).
+    let shown = |diagnostic: &&Diagnostic| LayoutDiagnostics::Serious.shows(diagnostic);
+    diagnostics.extend(checked.diagnostics.iter().filter(shown).cloned());
     // The variant's other versions, whose diagnostics are shown with these,
     // as `folio check` merges them (SPEC §6.4): an error only one version
     // gives is seen whichever is previewed. They are checked in parallel,
@@ -1661,7 +1819,7 @@ fn check(
         .collect();
     let merge_others = |diagnostics: &mut Vec<Diagnostic>| -> Option<()> {
         for output in folio::check_versioned_builds(world, others.iter().cloned()) {
-            for diagnostic in output.result.ok()?.diagnostics.iter() {
+            for diagnostic in output.result.ok()?.diagnostics.iter().filter(shown) {
                 if !diagnostics.contains(diagnostic) {
                     diagnostics.push(diagnostic.clone());
                 }
@@ -1815,7 +1973,7 @@ fn entry(pages: &Pages, index: usize) -> PageEntry {
             _ => None,
         })
         .collect();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     images.retain(|image| seen.insert(*image));
     // Without images, the two encodings are the same.
     let whole = OnceLock::new();
@@ -1888,6 +2046,32 @@ impl Files for Layered {
     }
 }
 
+/// How long a file is held ([`Engine::hold`]).
+#[derive(Debug, Clone, Copy)]
+struct Hold {
+    /// When it is read as it is if its writer has not closed it.
+    until: Instant,
+    /// The latest `until` becomes, however many saves start meanwhile.
+    limit: Instant,
+}
+
+impl Hold {
+    /// A hold that starts now.
+    fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            until: now + MAX_HOLD,
+            limit: now + MAX_HOLD_LIMIT,
+        }
+    }
+
+    /// Held [`MAX_HOLD`] from now, as a new save of the file starts, but
+    /// not past its limit.
+    fn extend(&mut self) {
+        self.until = self.until.max((Instant::now() + MAX_HOLD).min(self.limit));
+    }
+}
+
 /// What [`Engine::recheck`] needs from before the loader reads a batch:
 /// the files whose hold ran out, which are read as they are
 /// ([`Engine::hold`]).
@@ -1956,7 +2140,38 @@ fn error(message: String) -> Diagnostic {
 
 #[cfg(test)]
 mod tests {
-    use super::{location, resolved, torn};
+    use std::time::{Duration, Instant};
+
+    use super::{Hold, MAX_HOLD, MAX_HOLD_LIMIT, location, resolved, torn};
+
+    #[test]
+    fn a_new_save_holds_a_file_as_long_again_within_the_limit() {
+        let ms = Duration::from_millis;
+        let start = Instant::now();
+        // Held as long again from the start of a new save.
+        let mut hold = Hold {
+            until: start + ms(100),
+            limit: start + MAX_HOLD_LIMIT,
+        };
+        hold.extend();
+        assert!(hold.until >= start + MAX_HOLD);
+        // Never past the limit, however many saves start.
+        let mut hold = Hold {
+            until: start + ms(100),
+            limit: start + ms(300),
+        };
+        hold.extend();
+        assert_eq!(hold.until, start + ms(300));
+        // Never sooner than it was, as long after now as this test may
+        // wait for the scheduler.
+        let later = start + Duration::from_secs(60);
+        let mut hold = Hold {
+            until: later,
+            limit: later + MAX_HOLD_LIMIT,
+        };
+        hold.extend();
+        assert_eq!(hold.until, later);
+    }
 
     #[cfg(unix)]
     #[test]

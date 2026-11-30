@@ -204,9 +204,8 @@ impl Lines<String> {
         Some((prefix, suffix))
     }
 
-    /// Edit the source file by replacing the given range.
-    ///
-    /// Returns the range in the new source that was ultimately reparsed.
+    /// Edit the text by replacing the given range, and update the line
+    /// starts from the start of the range on.
     ///
     /// The method panics if the `replace` range is out of bounds.
     #[track_caller]
@@ -220,12 +219,28 @@ impl Lines<String> {
         // Update the text itself.
         inner.text.replace_range(replace.clone(), with);
 
-        // Remove invalidated line starts.
-        inner.lines.truncate(line + 1);
-
-        // Handle adjoining of \r and \n.
-        if inner.text[..start_byte].ends_with('\r') && with.starts_with('\n') {
-            inner.lines.pop();
+        // Keep the line starts before the edit (line 0 always starts at 0).
+        // Whether a line starts at the edit itself depends on the new text:
+        // the character before it must end a line, and a `\r` does not when
+        // a `\n` now follows it (the pair ends the line after the `\n`).
+        let keep = if inner.lines[line].byte_idx < start_byte {
+            line + 1
+        } else {
+            line.max(1)
+        };
+        inner.lines.truncate(keep);
+        if start_byte > 0 {
+            let (before, after) = inner.text.split_at(start_byte);
+            let ends_line = before
+                .chars()
+                .next_back()
+                .is_some_and(|c| is_newline(c) && !(c == '\r' && after.starts_with('\n')));
+            if ends_line {
+                inner.lines.push(Line {
+                    byte_idx: start_byte,
+                    utf16_idx: start_utf16,
+                });
+            }
         }
 
         // Recalculate the line starts after the edit.
@@ -425,6 +440,16 @@ mod tests {
 
         // Test appending with adjoining \r and \n.
         test("abc\ndef\r", 8..8, "\nghi", "abc\ndef\r\nghi");
+
+        // Test inserting between the \r and \n of a pair (#598).
+        test("a\r\nb", 2..2, "\n", "a\r\n\nb");
+        test("a\r\nb", 2..2, "x", "a\rx\nb");
+        test("a\r\nb", 2..2, "", "a\r\nb");
+        test("\r\n", 1..1, "\r", "\r\r\n");
+
+        // Test joining a \r and a \n by removing what stands between them.
+        test("a\rx\nb", 2..3, "", "a\r\nb");
+        test("a\r\n\nb", 2..3, "", "a\r\nb");
 
         // Test removing everything.
         test(TEST, 0..21, "", "");

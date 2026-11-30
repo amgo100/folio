@@ -83,6 +83,11 @@ impl Vm<'_> {
             match expr {
                 ast::Expr::Space(_) => continue,
                 ast::Expr::Linebreak(linebreak) => {
+                    if nodes.is_empty()
+                        && let Some(label) = &label
+                    {
+                        return Err(label_alone(label.span).into());
+                    }
                     let row = self.row_of(std::mem::take(&mut nodes), linebreak.span())?;
                     lines.push(Line {
                         row,
@@ -115,6 +120,11 @@ impl Vm<'_> {
             let before = nodes.len();
             self.math_expr(expr, Level::Line, &mut nodes)?;
             fold_pre_scripts(&mut nodes, before);
+        }
+        if nodes.is_empty()
+            && let Some(label) = &label
+        {
+            return Err(label_alone(label.span).into());
         }
         if !nodes.is_empty() || label.is_some() {
             let row = self.row_of(nodes, span)?;
@@ -159,6 +169,9 @@ impl Vm<'_> {
             };
             let mut eval_error = EvalError::new(body.span(), message)
                 .with_sub_range(tex_sub_range(text, error.range));
+            if !error.too_deep {
+                eval_error = eval_error.with_code(error.code);
+            }
             for hint in error.hints {
                 eval_error = eval_error.with_hint(hint);
             }
@@ -182,6 +195,11 @@ impl Vm<'_> {
         block: bool,
         span: Span,
     ) -> EvalResult<Content> {
+        // Only the lines of a display are numbered and referred to
+        // (D-700-1).
+        if !block && let Some(label) = formula.labels().next() {
+            return Err(inline_formula_label(label.span).into());
+        }
         let content = self.builtin("math", [("block", Value::Bool(block))], span)?;
         let Some(element) = content.as_element() else {
             return Ok(content);
@@ -292,7 +310,7 @@ impl Vm<'_> {
                 out.push(math::Node::AlignPoint(span));
             }
             ast::Expr::Linebreak(_) => {
-                return Err(EvalError::new(
+                return Err(misplaced(
                     span,
                     "a line break can only be at the top level of an equation",
                 )
@@ -390,6 +408,7 @@ impl Vm<'_> {
                 span,
             })),
             Some(MathItem::Differential) => out.push(math::Node::Differential(span)),
+            Some(MathItem::Dots) => out.push(math::Node::dots(span)),
             Some(MathItem::Func(_)) => return Err(not_called(name, span).into()),
             None => return Err(unknown_name(name, span).into()),
         }
@@ -477,10 +496,11 @@ impl Vm<'_> {
                     self.math_expr(expr, Level::Nested, &mut body)?
                 }
                 ast::MathArgItem::Arg(arg) => {
-                    bail!(
+                    return Err(arguments(
                         arg.span(),
-                        "only a function can take named or spread arguments"
+                        "only a function can take named or spread arguments",
                     )
+                    .into());
                 }
                 ast::MathArgItem::Comma(c, node) | ast::MathArgItem::Semicolon(c, node) => {
                     body.push(math::Node::symbol(c, node.span()))
@@ -571,6 +591,14 @@ impl Vm<'_> {
         let mut delim: Option<(ast::Expr<'_>, Span)> = None;
         let mut pm: Option<ast::Expr<'_>> = None;
         let mut digits: Option<ast::Expr<'_>> = None;
+        let mut flags: Vec<(&'static str, ast::Expr<'_>)> = Vec::new();
+        let flag_names: &[&'static str] = match func {
+            MathFunc::Cancel => &["inverted", "cross"],
+            MathFunc::Op => &["limits"],
+            _ => &[],
+        };
+        let mut mass: Option<(ast::Expr<'_>, Span)> = None;
+        let mut atomic: Option<(ast::Expr<'_>, Span)> = None;
         let numeric = matches!(func, MathFunc::Quantity | MathFunc::Num);
         for item in args.arg_items() {
             match item.arg {
@@ -586,23 +614,51 @@ impl Vm<'_> {
                 ast::Arg::Named(named) if numeric && named.name().get() == "digits" => {
                     digits = Some(named.expr());
                 }
-                ast::Arg::Named(named) => bail!(
-                    named.span(),
-                    "`{name}` has no argument `{}`",
-                    named.name().get()
-                ),
+                ast::Arg::Named(named)
+                    if let Some(&flag) = flag_names.iter().find(|&&n| n == named.name().get()) =>
+                {
+                    flags.push((flag, named.expr()));
+                }
+                ast::Arg::Named(named)
+                    if func == MathFunc::Nuclide && named.name().get() == "a" =>
+                {
+                    mass = Some((named.expr(), named.span()));
+                }
+                ast::Arg::Named(named)
+                    if func == MathFunc::Nuclide && named.name().get() == "z" =>
+                {
+                    atomic = Some((named.expr(), named.span()));
+                }
+                // A duplicate argument, which the parser has reported.
+                ast::Arg::Named(named) if named.name().get().is_empty() => {
+                    return Err(Stop::Reported);
+                }
+                ast::Arg::Named(named) => {
+                    return Err(arguments(
+                        named.span(),
+                        eco_format!("`{name}` has no argument `{}`", named.name().get()),
+                    )
+                    .into());
+                }
                 ast::Arg::Spread(spread) => {
-                    bail!(spread.span(), "arguments cannot be spread in an equation")
+                    return Err(arguments(
+                        spread.span(),
+                        "arguments cannot be spread in an equation",
+                    )
+                    .into());
                 }
             }
         }
         if func != MathFunc::Matrix
             && let Some(&(expr, _)) = pos.iter().find(|(_, semicolon)| *semicolon)
         {
-            bail!(
+            return Err(arguments(
                 expr.span(),
-                "a semicolon separates the rows of `mat(..)`, not the arguments of `{name}`"
-            );
+                eco_format!(
+                    "a semicolon separates the rows of `mat(..)`, not the arguments of `{name}`"
+                ),
+            )
+            .into());
         }
         let exprs: Vec<ast::Expr<'_>> = pos.iter().map(|&(expr, _)| expr).collect();
         Ok(match func {
@@ -645,10 +701,114 @@ impl Vm<'_> {
                 };
                 math::Node::Quantity(Arc::new(quantity(value, pm, unit, digits, span)?))
             }
+            MathFunc::Nuclide => {
+                let (symbol, mass_pos, atomic_pos) = match exprs.as_slice() {
+                    [symbol] => (*symbol, None, None),
+                    [symbol, a] => (*symbol, Some(*a), None),
+                    [symbol, a, z] => (*symbol, Some(*a), Some(*z)),
+                    _ => {
+                        return Err(arity(
+                            name,
+                            span,
+                            "a symbol, and a mass number and an atomic number",
+                        )
+                        .into());
+                    }
+                };
+                for (pos, named, what) in [
+                    (mass_pos, mass, "mass number `a`"),
+                    (atomic_pos, atomic, "atomic number `z`"),
+                ] {
+                    if let (Some(_), Some((_, at))) = (pos, named) {
+                        bail!(at, "the {what} is given twice");
+                    }
+                }
+                let mass = mass_pos.or(mass.map(|(expr, _)| expr));
+                let atomic = atomic_pos.or(atomic.map(|(expr, _)| expr));
+                self.nuclide(symbol, mass, atomic, span)?
+            }
             MathFunc::Frac => {
                 let [num, den] =
                     self.math_args::<2>(name, &exprs, span, "a numerator and a denominator")?;
                 math::Node::Frac(Arc::new(math::Frac { num, den, span }))
+            }
+            MathFunc::Binom => {
+                let [upper, lower] =
+                    self.math_args::<2>(name, &exprs, span, "an upper and a lower row")?;
+                math::Node::Binom(Arc::new(math::Binom { upper, lower, span }))
+            }
+            MathFunc::Cancel => {
+                let [body] = self.math_args::<1>(name, &exprs, span, "a body")?;
+                let (mut inverted, mut cross) = (false, false);
+                for (flag, expr) in flags {
+                    let value = self.math_flag(expr)?;
+                    match flag {
+                        "inverted" => inverted = value,
+                        _ => cross = value,
+                    }
+                }
+                let stroke = match (cross, inverted) {
+                    (true, _) => math::CancelStroke::Cross,
+                    (false, true) => math::CancelStroke::Down,
+                    (false, false) => math::CancelStroke::Up,
+                };
+                math::Node::Cancel(Arc::new(math::Cancel { body, stroke, span }))
+            }
+            MathFunc::Mid => {
+                let [body] = self.math_args::<1>(name, &exprs, span, "a delimiter")?;
+                match body.nodes() {
+                    [math::Node::Symbol(atom)]
+                        if atom.text.chars().count() == 1
+                            && atom.text.chars().all(math::is_delimiter) =>
+                    {
+                        math::Node::Middle(Atom {
+                            text: atom.text.clone(),
+                            class: MathClass::Fence,
+                            span,
+                        })
+                    }
+                    _ => {
+                        return Err(arguments(span, "`mid` takes one delimiter")
+                            .with_hint("as in `{x mid(|) x > 0}`")
+                            .into());
+                    }
+                }
+            }
+            MathFunc::Limits => {
+                let [body] = self.math_args::<1>(name, &exprs, span, "a body")?;
+                math::Node::Limits(Arc::new(math::Limits { body, span }))
+            }
+            MathFunc::Lr => {
+                let [body] =
+                    self.math_args::<1>(name, &exprs, span, "a body between delimiters")?;
+                lr(body, span)?
+            }
+            MathFunc::Op => {
+                let &[expr] = exprs.as_slice() else {
+                    return Err(arity(name, span, "the operator's name").into());
+                };
+                let value = self.math_arg_value(expr)?;
+                let Value::Str(text) = value else {
+                    return Err(
+                        arguments(expr.span(), "expected the operator's name in quotes")
+                            .with_hint("as in `op(\"argmax\")`")
+                            .into(),
+                    );
+                };
+                if text.is_empty() || !text.chars().all(char::is_alphabetic) {
+                    return Err(
+                        arguments(expr.span(), "an operator's name is made of letters").into(),
+                    );
+                }
+                let mut limits = false;
+                for (_, expr) in flags {
+                    limits = self.math_flag(expr)?;
+                }
+                math::Node::Operator(math::Operator {
+                    name: text,
+                    limits,
+                    span,
+                })
             }
             MathFunc::Sqrt => {
                 let [radicand] = self.math_args::<1>(name, &exprs, span, "a radicand")?;
@@ -697,7 +857,7 @@ impl Vm<'_> {
                 let [base, accent] =
                     self.math_args::<2>(name, &exprs, span, "a base and an accent")?;
                 let accent = combining(&accent).ok_or_else(|| {
-                    EvalError::new(exprs[1].span(), "this is not an accent")
+                    arguments(exprs[1].span(), "this is not an accent")
                         .with_hint("an accent is one character, as in `accent(x, \"~\")` or `accent(x, arrow.r)`")
                 })?;
                 math::Node::Accent(Arc::new(math::Accent { base, accent, span }))
@@ -767,7 +927,7 @@ impl Vm<'_> {
                 }
                 let width = rows[0].len();
                 if let Some(i) = rows.iter().position(|row| row.len() != width) {
-                    return Err(EvalError::new(
+                    return Err(arguments(
                         row_spans[i],
                         eco_format!(
                             "this row has {}, but the first has {}",
@@ -787,6 +947,100 @@ impl Vm<'_> {
                 }))
             }
         })
+    }
+
+    /// The value of a named argument that is `#true` or `#false`.
+    fn math_flag(&mut self, expr: ast::Expr<'_>) -> EvalResult<bool> {
+        match self.math_arg_value(expr)? {
+            Value::Bool(value) => Ok(value),
+            _ => Err(arguments(expr.span(), "expected `#true` or `#false`")
+                .with_hint("in an equation, a boolean is code: `cancel(x, cross: #true)`")
+                .into()),
+        }
+    }
+
+    /// The node of `nuclide(..)` (SPEC §8.1, D-475-1): its symbol, upright,
+    /// with the mass number and the atomic number as pre-scripts, as
+    /// `""_92^235 "U"` makes it. A particle (`alpha`, `beta`, `n`, `p`,
+    /// `e`) has its usual symbol and numbers, which arguments override.
+    fn nuclide(
+        &mut self,
+        symbol: ast::Expr<'_>,
+        mass: Option<ast::Expr<'_>>,
+        atomic: Option<ast::Expr<'_>>,
+        span: Span,
+    ) -> EvalResult<math::Node> {
+        let value = match self.value_in_math(symbol)? {
+            Some(value) => value,
+            None => self.math_arg_value(symbol)?,
+        };
+        let Value::Str(text) = value else {
+            return Err(
+                EvalError::new(symbol.span(), "expected the symbol in quotes")
+                    .with_hint("as in `nuclide(\"U\", 235, 92)` or `nuclide(\"alpha\")`")
+                    .into(),
+            );
+        };
+        let (shown, numbers): (EcoString, Option<(i64, i64)>) = match text.as_str() {
+            "alpha" => ("α".into(), Some((4, 2))),
+            "beta" => ("β".into(), Some((0, -1))),
+            "n" => ("n".into(), Some((1, 0))),
+            "p" => ("p".into(), Some((1, 1))),
+            "e" => ("e".into(), Some((0, -1))),
+            _ if !text.is_empty() && text.chars().all(char::is_alphabetic) => (text.clone(), None),
+            _ => bail!(symbol.span(), "a nuclide's symbol is made of letters"),
+        };
+        // A number given as an argument keeps the argument's span; a
+        // particle's own number has the call's.
+        let mut number =
+            |expr: Option<ast::Expr<'_>>, default: Option<i64>, what: &str, min: i64| {
+                let Some(expr) = expr else {
+                    return Ok(default.map(|n| (n, span)));
+                };
+                match self.value_in_math(expr)? {
+                    Some(Value::Int(n)) if n >= min => Ok(Some((n, expr.span()))),
+                    _ => Err(Stop::from(EvalError::new(
+                        expr.span(),
+                        eco_format!("expected {what}"),
+                    ))),
+                }
+            };
+        let mass = number(
+            mass,
+            numbers.map(|(a, _)| a),
+            "a mass number: an integer of 0 or more",
+            0,
+        )?;
+        let atomic = number(
+            atomic,
+            numbers.map(|(_, z)| z),
+            "an atomic number: an integer",
+            i64::MIN,
+        )?;
+        if mass.is_none() {
+            return Err(EvalError::new(span, "`nuclide` takes a mass number")
+                .with_hint("as in `nuclide(\"C\", 14)`; a particle's numbers are known: `nuclide(\"alpha\")`")
+                .into());
+        }
+        let script = |(n, at): (i64, Span)| {
+            let mut nodes = Vec::with_capacity(2);
+            if n < 0 {
+                nodes.push(math::Node::symbol('−', at));
+            }
+            nodes.push(math::Node::number(n.unsigned_abs().to_string().into(), at));
+            Row::new(nodes)
+        };
+        // A symbol shown as written keeps the span of its argument.
+        let at = if shown == text { symbol.span() } else { span };
+        Ok(math::Node::Attach(Arc::new(math::Attach {
+            base: Row::new([math::Node::text(shown, at)]),
+            sub: None,
+            sup: None,
+            primes: 0,
+            pre_sub: atomic.map(script),
+            pre_sup: mass.map(script),
+            span,
+        })))
     }
 
     /// The number an argument of `qty` or `num` gives: a decimal literal as
@@ -887,7 +1141,7 @@ impl Vm<'_> {
             _ => None,
         };
         pair.ok_or_else(|| {
-            EvalError::new(
+            arguments(
                 span,
                 eco_format!(
                     "expected an opening delimiter or `none`, found {}",
@@ -956,8 +1210,14 @@ impl Vm<'_> {
                                 self.splice(formula, level, span, out)?
                             }
                         }
+                        // A number a script showed is that number here.
+                        Node::Element(element)
+                            if let Some(number) = super::content::script_number(element) =>
+                        {
+                            number_nodes(&number, element.span, out);
+                        }
                         _ => {
-                            return Err(EvalError::new(
+                            return Err(misplaced(
                                 span,
                                 "this content cannot be placed in an equation",
                             )
@@ -973,11 +1233,16 @@ impl Vm<'_> {
                     }
                 }
             }
-            other => bail!(
-                span,
-                "{} cannot be placed in an equation",
-                a_type(other.type_name())
-            ),
+            other => {
+                return Err(misplaced(
+                    span,
+                    eco_format!(
+                        "{} cannot be placed in an equation",
+                        a_type(other.type_name())
+                    ),
+                )
+                .into());
+            }
         }
         Ok(())
     }
@@ -994,7 +1259,7 @@ impl Vm<'_> {
             return Ok(());
         }
         let Some(row) = formula.as_row() else {
-            return Err(EvalError::new(
+            return Err(misplaced(
                 span,
                 "a formula of several lines or with a label cannot be placed in another",
             )
@@ -1035,6 +1300,7 @@ fn too_large(span: Span) -> EvalError {
         span,
         eco_format!("a formula holds more than {MAX_FORMULA_NODES} nodes"),
     )
+    .with_code("math-too-large")
     .with_hint("a formula placed in another counts as often as it is placed")
 }
 
@@ -1460,9 +1726,68 @@ fn cells(n: usize) -> EcoString {
     }
 }
 
+/// The node of `lr(..)`: its body between the delimiters it starts and
+/// ends with, which grow with it, or the body itself where it is one body
+/// between delimiters already.
+fn lr(body: Row, span: Span) -> EvalResult<math::Node> {
+    let delimiter = |node: &math::Node| match node {
+        math::Node::Symbol(atom)
+            if matches!(
+                atom.class,
+                MathClass::Opening | MathClass::Closing | MathClass::Fence
+            ) =>
+        {
+            let mut chars = atom.text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => Some(c),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    if let [node @ math::Node::Delimited(_)] = body.nodes() {
+        return Ok(node.clone());
+    }
+    // A pair of brackets at either end, which the body has already paired,
+    // gives its outer delimiter: `lr((a)(b))` grows the first `(` and the
+    // last `)`.
+    let mut nodes: Vec<math::Node> = Vec::with_capacity(body.nodes().len() + 4);
+    let count = body.nodes().len();
+    for (i, node) in body.nodes().iter().enumerate() {
+        match node {
+            math::Node::Delimited(delimited) if i == 0 || i + 1 == count => {
+                let symbol = |c: Option<char>| c.map(|c| math::Node::symbol(c, delimited.span));
+                nodes.extend(symbol(delimited.open));
+                nodes.extend(delimited.body.nodes().iter().cloned());
+                nodes.extend(symbol(delimited.close));
+            }
+            node => nodes.push(node.clone()),
+        }
+    }
+    let nodes = nodes.as_slice();
+    let open = nodes.first().and_then(delimiter);
+    let close = match nodes {
+        [_, .., last] => delimiter(last),
+        _ => None,
+    };
+    if open.is_none() && close.is_none() {
+        return Err(arguments(span, "`lr` takes a body between delimiters")
+            .with_hint("as in `lr([0, 1))` or `lr(\\{ x)`")
+            .into());
+    }
+    let start = usize::from(open.is_some());
+    let end = nodes.len() - usize::from(close.is_some());
+    Ok(math::Node::Delimited(Arc::new(math::Delimited {
+        open,
+        body: Row::new(nodes[start..end].iter().cloned()),
+        close,
+        span,
+    })))
+}
+
 /// The error of an alignment point where none can stand.
 fn misplaced_align_point(span: Span) -> EvalError {
-    EvalError::new(
+    misplaced(
         span,
         "an alignment point can only be at the top level of a line or a case",
     )
@@ -1518,7 +1843,7 @@ fn fold_pre_scripts(out: &mut Vec<math::Node>, before: usize) {
 /// infinity.
 fn float(value: f64, span: Span, out: &mut Vec<math::Node>) -> EvalResult<()> {
     if value.is_nan() {
-        bail!(span, "NaN cannot be placed in an equation");
+        return Err(misplaced(span, "NaN cannot be placed in an equation").into());
     }
     match Number::from_float(value) {
         Some(number) => number_nodes(&number, span, out),
@@ -1572,12 +1897,38 @@ fn is_combining(c: char) -> bool {
 
 /// The error of a function of math called with the wrong arguments.
 fn arity(name: &str, span: Span, what: &str) -> EvalError {
-    EvalError::new(span, eco_format!("`{name}` takes {what}"))
+    arguments(span, eco_format!("`{name}` takes {what}"))
+}
+
+/// An error in the arguments of a function of math: their number, a named
+/// argument it does not have, or a value it cannot take.
+fn arguments(span: Span, message: impl Into<EcoString>) -> EvalError {
+    EvalError::new(span, message).with_code("math-arguments")
+}
+
+/// The error of a label on an inline formula, inside it or after it in
+/// markup: only the lines of a display are numbered and referred to
+/// (SPEC §8.1, D-700-1).
+pub(super) fn inline_formula_label(span: Span) -> EvalError {
+    misplaced(span, "a label on an inline formula labels nothing")
+        .with_hint(
+            "to number the formula and refer to it, make it a display: `$ a <x> $`, or `$:tex a \\label{x} $` with a space before the closing `$`",
+        )
+        .with_hint("or label an element around it, such as a figure or a paragraph")
+}
+
+/// An error of something placed where an equation cannot hold it: an
+/// alignment point, a line break or a label off the top level of a line,
+/// a label on an inline formula or on a line of nothing else, or a value
+/// that is not math.
+fn misplaced(span: Span, message: impl Into<EcoString>) -> EvalError {
+    EvalError::new(span, message).with_code("math-misplaced")
 }
 
 /// The error of a name that is neither bound nor a name of math.
 fn unknown_name(name: &str, span: Span) -> EvalError {
-    let mut error = EvalError::new(span, eco_format!("unknown name `{name}` in an equation"));
+    let mut error = EvalError::new(span, eco_format!("unknown name `{name}` in an equation"))
+        .with_code("math-unknown-name");
     let letters: Vec<String> = name.chars().map(String::from).collect();
     if name.chars().all(char::is_alphabetic) && letters.len() <= 4 {
         error = error.with_hint(eco_format!(
@@ -1592,15 +1943,18 @@ fn unknown_name(name: &str, span: Span) -> EvalError {
 
 /// The error of a function of math named without its arguments.
 fn not_called(name: &str, span: Span) -> EvalError {
-    EvalError::new(span, eco_format!("`{name}` is a function")).with_hint(eco_format!(
-        "call it with its arguments in parentheses: `{name}(..)`"
-    ))
+    EvalError::new(span, eco_format!("`{name}` is a function"))
+        .with_code("math-not-called")
+        .with_hint(eco_format!(
+            "call it with its arguments in parentheses: `{name}(..)`"
+        ))
 }
 
 /// The error of a dotted name that is not a symbol.
 fn unknown_symbol(name: &str, span: Span) -> EvalError {
     let base = name.split('.').next().unwrap_or(name);
-    let error = EvalError::new(span, eco_format!("unknown symbol `{name}`"));
+    let error =
+        EvalError::new(span, eco_format!("unknown symbol `{name}`")).with_code("math-unknown-name");
     if folio_math::is_symbol_base(base) {
         error.with_hint(eco_format!("`{base}` has no variant with these modifiers"))
     } else {
@@ -1608,8 +1962,19 @@ fn unknown_symbol(name: &str, span: Span) -> EvalError {
     }
 }
 
+/// The error of a label on a line that holds nothing else, which names
+/// nothing: `$<x>$` was more likely meant as comparisons or brackets.
+fn label_alone(span: Span) -> EvalError {
+    misplaced(
+        span,
+        "a label names the line it ends, and this line holds nothing else",
+    )
+    .with_hint("for less-than and greater-than, write spaces: `< x >`")
+    .with_hint("for angle brackets, write `angle.l x angle.r`")
+}
+
 /// The error of a label that does not end a line.
 fn label_not_at_end(span: Span) -> EvalError {
-    EvalError::new(span, "a label in an equation ends a line")
+    misplaced(span, "a label in an equation ends a line")
         .with_hint("write it before the line break `\\` or the closing `$`")
 }

@@ -423,8 +423,9 @@ fn pinned_faces_are_preferred_to_system_faces() {
 }
 
 #[test]
-fn falls_back_along_the_chain_by_script() {
-    // Source Serif 4 has no Hebrew; New Computer Modern has.
+fn falls_back_along_the_chain_per_character() {
+    // Source Serif 4 has no Hebrew; New Computer Modern has. Only the
+    // Hebrew letters and the space between them take the fallback.
     let text = "Shalom, שלום עולם, said the ball.\n";
     let chain = "doc { font: \"Source Serif 4\", \"New Computer Modern\"; }\n";
     let world = world(chain, text);
@@ -450,8 +451,8 @@ fn falls_back_along_the_chain_by_script() {
         runs,
         [
             ("Shalom, ", serif),
-            ("שלום עולם, ", modern),
-            ("said the ball.", serif)
+            ("שלום עולם", modern),
+            (", said the ball.", serif)
         ]
     );
 }
@@ -576,21 +577,93 @@ fn a_chain_with_no_available_family_is_an_error() {
 }
 
 #[test]
-fn leading_spaces_join_the_first_run() {
+fn leading_spaces_join_the_text_after_them() {
     let world = world("", "Text.\n");
     let fonts = folio::fonts(&world).unwrap();
     let serif = fonts.select("Source Serif 4", FontVariant::NORMAL).unwrap();
     let modern = fonts
         .select("New Computer Modern", FontVariant::NORMAL)
         .unwrap();
-    // Source Serif 4 lacks the Hebrew, so the run is split by character.
+    // Source Serif 4 lacks the Hebrew: the leading space joins it, and the
+    // space between two faces takes the earlier of the chain.
     let text = " \u{5e9} x";
     let runs: Vec<_> = fonts
         .resolve(&[serif, modern], text)
         .into_iter()
         .map(|r| (&text[r.range], r.face))
         .collect();
-    assert_eq!(runs, [(" \u{5e9} ", Some(modern)), ("x", Some(serif))]);
+    assert_eq!(runs, [(" \u{5e9}", Some(modern)), (" x", Some(serif))]);
+}
+
+#[test]
+fn common_symbols_build_under_the_default_font() {
+    // No `font`: the initial chain ends with a symbol face (#576).
+    let text = "If $x$ is small, A ≤ B, f′ ≈ 2 and a → b × c.\n";
+    let world = world("", text);
+    let compiled = compile(&world);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert!(compiled.output.is_some());
+
+    let fonts = folio::fonts(&world).unwrap();
+    let modern = fonts
+        .select("New Computer Modern", FontVariant::NORMAL)
+        .unwrap();
+    let symbols = fonts.select("STIX Two Math", FontVariant::NORMAL).unwrap();
+    let text = "A ≤ B, f′ ≈ 2 and a → b × c.";
+    let runs: Vec<(&str, usize)> = fonts
+        .resolve(&[modern, symbols], text)
+        .into_iter()
+        .map(|run| (&text[run.range], run.face.unwrap()))
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            ("A ", modern),
+            ("≤", symbols),
+            (" B, f", modern),
+            ("′ ≈", symbols),
+            // New Computer Modern has `→` and `×`.
+            (" 2 and a → b × c.", modern),
+        ]
+    );
+}
+
+#[test]
+fn one_symbol_leaves_the_paragraph_in_the_first_font() {
+    // A symbol the first face lacks changes the face of that symbol only,
+    // not of the paragraph around it (#576).
+    let text = "Tick the box ☢ if the statement about forces is true.\n";
+    let world = world(
+        "doc { font: \"Source Serif 4\", \"STIX Two Math\"; }\n",
+        text,
+    );
+    let compiled = compile(&world);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    let fonts = folio::fonts(&world).unwrap();
+    let serif = fonts.select("Source Serif 4", FontVariant::NORMAL).unwrap();
+    let symbols = fonts.select("STIX Two Math", FontVariant::NORMAL).unwrap();
+    let text = text.trim_end();
+    let runs: Vec<(&str, usize)> = fonts
+        .resolve(&[serif, symbols], text)
+        .into_iter()
+        .map(|run| (&text[run.range], run.face.unwrap()))
+        .collect();
+    assert_eq!(
+        runs,
+        [
+            ("Tick the box ", serif),
+            ("☢", symbols),
+            (" if the statement about forces is true.", serif)
+        ]
+    );
 }
 
 /// A system font of a family no bundled font has, so that text asks for it
@@ -721,7 +794,7 @@ fn a_build_that_is_not_laid_out_checks_fonts_but_not_shaping_settings() {
     world
         .set_source(
             "styles/main.fsty",
-            "doc { font: \"Source Serif 4\"; lang: \"xx\"; hyphenate: true; }\n",
+            "doc { font: \"Source Serif 4\"; lang: \"yo\"; hyphenate: true; }\n",
         )
         .unwrap();
     world.set_source("main.fol", "Code `漢` here.\n").unwrap();
@@ -739,7 +812,7 @@ fn a_build_that_is_not_laid_out_checks_fonts_but_not_shaping_settings() {
             (Severity::Error, missing.into()),
             (
                 Severity::Warning,
-                "there are no hyphenation patterns for the language `xx`".into()
+                "there are no hyphenation patterns for the language `yo`".into()
             ),
         ]
     );

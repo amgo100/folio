@@ -40,10 +40,14 @@
 //!   dropped at a page break; a block broken across pages is sliced.
 //! - **Regions**: the page builder breaks each paragraph into lines at the
 //!   width of the region it starts in, through the line-break cache, and a
-//!   paragraph that continues on the next page keeps those breaks. The
-//!   height left for the flow can shrink as a page is filled, as footnotes
-//!   will make it; [`Regions`] holds test hooks that vary a page's width
-//!   and reserve space at its foot.
+//!   paragraph that continues on the next page keeps those breaks. Each
+//!   page is laid out in the body of its master ([`PageMaster::region`]):
+//!   the flow is built once for each body size the masters have, with its
+//!   tables, measured spaces and `min-height` sized in that body, and a
+//!   page starts at the same leaf of its master's flow. The height left
+//!   for the flow can shrink as a page is filled, as footnotes make it;
+//!   [`Regions`] holds test hooks that choose a page's master, vary its
+//!   width and reserve space at its foot.
 //! - **Breaking**: strictly forward, each page at its cheapest break, where
 //!   a break costs how empty it leaves the page plus the penalties of the
 //!   widow, orphan and keep constraints it goes against ([`WIDOW`],
@@ -76,8 +80,10 @@
 //! interface settles.
 
 mod cache;
+mod container;
 mod flow;
 mod footnote;
+mod furniture;
 mod grid;
 pub mod linebreak;
 mod master;
@@ -87,9 +93,8 @@ mod paragraph;
 mod set;
 
 use std::collections::{HashMap, HashSet};
-use std::hash::BuildHasherDefault;
 use std::ops::Range;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use ecow::{EcoVec, eco_format};
@@ -99,10 +104,9 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, Stats};
 pub use self::flow::{KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
-pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Rules, Sides};
+pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Region, Rules, Sides};
 use self::math::maths;
-pub use self::math::{Display, LaidMath, MATH_FONT, Maths, Number};
-pub(crate) use self::math::{math_face, math_settings};
+pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::page::{
     FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
     SizeBlock, SizeObject, SpaceHeight, pages, pages_through, paginate,
@@ -116,11 +120,15 @@ pub use self::paragraph::{
 /// hooks' types are all in this module.
 pub use crate::text::TextObject;
 
+pub use crate::fonts::MATH_FONT;
+
+pub(crate) use crate::style::builtin;
+
 use crate::db::{Build, Db, Project};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, fonts};
 use crate::pipeline::step_styled;
-use crate::style::{ComputedStyle, PropId, Properties};
+use crate::style::{ComputedStyle, Properties};
 use crate::text::{Text, TextBlock, TextFlow, TextParagraph, TextSource, text};
 
 /// How long total fit may take for a paragraph on the editor's typing path
@@ -156,7 +164,8 @@ pub struct Lines {
 /// The paragraphs of a build broken into lines of the body's width, or
 /// `None` when the document could not be styled. Reports overfull and
 /// underfull lines, except for a layout pass of the page-number fixpoint
-/// ([`Build::is_pass`]).
+/// ([`Build::is_pass`]) and where the masters' bodies differ in width,
+/// where [`pages()`] reports each at the width of the body it is placed in.
 #[salsa::tracked(returns(ref))]
 pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     let text = text(db, build).as_ref()?;
@@ -166,6 +175,139 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     let maths = maths(db, build).unwrap_or_default();
 
     let width = PageMaster::of(&styled.page, props).body.size.width;
+    let broken = lines_at(
+        text,
+        props,
+        fonts,
+        maths,
+        db.layout_cache(),
+        width,
+        &mut || db.unwind_if_revision_cancelled(),
+    );
+    // A layout pass of the page-number fixpoint reports nothing: the build
+    // reports its own lines (`crate::pipeline::settle`). Where the masters'
+    // bodies differ in width, the page builder reports each paragraph,
+    // grid and display at the width of the body it is laid out in (#690).
+    if !build.is_pass(db) && !masters_vary(styled, props) {
+        report_broken(
+            db,
+            build.project(db),
+            props,
+            text,
+            &broken,
+            &|_| true,
+            &|_| true,
+        );
+    }
+    Some(broken.lines)
+}
+
+/// Whether the masters of a build's pages have bodies of more than one
+/// width (SPEC §7.1).
+pub(super) fn masters_vary(styled: &crate::style::Styled, props: &Properties) -> bool {
+    let width = PageMaster::of(&styled.page, props).body.size.width;
+    styled
+        .masters
+        .iter()
+        .any(|m| PageMaster::of(&m.page, props).body.size.width != width)
+}
+
+/// Reports what lines broke at a width: overfull and underfull lines of the
+/// paragraphs `paragraph` takes, by index into the build's text, and
+/// overfull grids and displays whose element instances `block` takes;
+/// never the content that spaces measure, which is not shown (SPEC §6.3).
+pub(super) fn report_broken(
+    db: &dyn Db,
+    project: Project,
+    props: &Properties,
+    text: &Text,
+    broken: &Broken,
+    paragraph: &dyn Fn(usize) -> bool,
+    block: &dyn Fn(Location) -> bool,
+) {
+    let Broken {
+        lines,
+        objects,
+        display_widths,
+    } = broken;
+    // The content that spaces measure is not shown (SPEC §6.3).
+    let (measured, measured_blocks) = measured_content(text);
+    for (i, (p, layout)) in text.paragraphs.iter().zip(&lines.paragraphs).enumerate() {
+        if !measured.contains(&i) && paragraph(i) {
+            report_lines(db, project, props, p, layout, &objects[i]);
+        }
+    }
+    // A grid whose tracks need more than its width is overfull (SPEC
+    // §7.4, §7.9).
+    for grid in &lines.grids {
+        if grid.overflow > Abs::zero()
+            && !measured_blocks.contains(&grid.location)
+            && block(grid.location)
+        {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    grid.span,
+                    eco_format!(
+                        "this grid is overfull: its columns are {:.1}pt wider than its space",
+                        grid.overflow.to_pt()
+                    ),
+                )
+                .with_code(codes::OVERFULL_LINE)
+                .with_hint(
+                    "narrow its fixed `column-tracks`, or let its text break with \
+                     `hyphenate: true`",
+                ),
+            );
+        }
+    }
+    // A display wider than its block is an overfull line (SPEC §7.9).
+    for &(i, content) in display_widths {
+        let location = text.maths[i].location;
+        if measured_blocks.contains(&location) || !block(location) {
+            continue;
+        }
+        let maths = &lines.maths;
+        let Some(display) = maths.display(i) else {
+            continue;
+        };
+        // The markers set beside it take the start of its first line.
+        let lead = text.maths[i]
+            .lead
+            .and_then(|p| lines.paragraphs.get(p)?.lines.first().map(|l| l.width))
+            .unwrap_or_default();
+        let overflow = math::display_overflow(display, content, lead);
+        if overflow.to_pt() > 0.1 {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    text.maths[i].span,
+                    eco_format!(
+                        "this display is overfull: {:.1}pt wider than its space",
+                        overflow.to_pt()
+                    ),
+                )
+                .with_code(codes::OVERFULL_LINE)
+                .with_hint("break it into lines with `\\`, or align its lines at `&`"),
+            );
+        }
+    }
+}
+
+/// The paragraphs of a build's text broken into lines of a body `width`
+/// wide ([`Lines`]), with its grids laid out at that width, and what the
+/// reports of [`lines`] read: each paragraph's objects as it was broken
+/// with them, and the widths of the blocks of displays. `check` runs
+/// between paragraphs and may unwind.
+pub(super) fn lines_at(
+    text: &Text,
+    props: &Properties,
+    fonts: &Fonts,
+    maths: Maths,
+    cache: &Cache,
+    width: Abs,
+    check: &mut dyn FnMut(),
+) -> Broken {
     let mut metrics = FaceMetrics::new(fonts);
     let inputs: Vec<ParagraphInput<'_>> = text
         .paragraphs
@@ -179,7 +321,6 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // Grids are laid out from the measures of their cells' paragraphs:
     // their images at their natural widths, or at none where their width
     // is a ratio of their lines' (SPEC §7.4).
-    let cache = db.layout_cache();
     let measure = |i: usize| {
         let paragraph = &text.paragraphs[i];
         let input = &inputs[i];
@@ -191,8 +332,9 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         objects.resize(paragraph.objects.len(), ObjectMetrics::default());
         for (object, metrics) in paragraph.objects.iter().zip(&mut objects) {
             if let Some(image) = &object.image {
-                *metrics = match image.width {
-                    Value::Ratio(_) | Value::Number(_) => ObjectMetrics::default(),
+                *metrics = match &image.width {
+                    // Sized by their lines, as `math::image_size` reads them.
+                    Value::Ratio(_) | Value::Number(_) | Value::Int(_) => ObjectMetrics::default(),
                     _ => {
                         math::laid_image(image, object.location, Abs::pt(1e6), Abs::zero()).metrics
                     }
@@ -281,11 +423,8 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         .map(|(input, slot)| (input, &slot[..]))
         .collect();
     // An edit stops the query between paragraphs (SPEC §2.3).
-    let paragraphs: EcoVec<Arc<ParagraphLayout>> = db
-        .layout_cache()
-        .layout_all_checked(&jobs, &mut || db.unwind_if_revision_cancelled())
-        .into_iter()
-        .collect();
+    let paragraphs: EcoVec<Arc<ParagraphLayout>> =
+        cache.layout_all_checked(&jobs, check).into_iter().collect();
 
     let lines = Lines {
         width,
@@ -294,71 +433,23 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         maths,
         grids: grids.into_iter().collect(),
     };
-    // A layout pass of the page-number fixpoint reports nothing: the build
-    // reports its own lines (`crate::pipeline::settle`).
-    if build.is_pass(db) {
-        return Some(lines);
+    let objects = jobs.into_iter().map(|(input, _)| input.objects).collect();
+    Broken {
+        lines,
+        objects,
+        display_widths,
     }
-    // The content that spaces measure is not shown (SPEC §6.3).
-    let (measured, measured_blocks) = measured_content(text);
-    for (i, (paragraph, layout)) in text.paragraphs.iter().zip(&lines.paragraphs).enumerate() {
-        if !measured.contains(&i) {
-            let objects = &jobs[i].0.objects;
-            report_lines(db, build.project(db), props, paragraph, layout, objects);
-        }
-    }
-    // A grid whose tracks need more than its width is overfull (SPEC
-    // §7.4, §7.9).
-    for grid in &lines.grids {
-        if grid.overflow > Abs::zero() && !measured_blocks.contains(&grid.location) {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    grid.span,
-                    eco_format!(
-                        "this grid is overfull: its columns are {:.1}pt wider than its space",
-                        grid.overflow.to_pt()
-                    ),
-                )
-                .with_code(codes::OVERFULL_LINE)
-                .with_hint(
-                    "narrow its fixed `column-tracks`, or let its text break with \
-                     `hyphenate: true`",
-                ),
-            );
-        }
-    }
-    // A display wider than its block is an overfull line (SPEC §7.9).
-    for (i, content) in display_widths {
-        if measured_blocks.contains(&text.maths[i].location) {
-            continue;
-        }
-        let maths = &lines.maths;
-        let Some(display) = maths.display(i) else {
-            continue;
-        };
-        // The markers set beside it take the start of its first line.
-        let lead = text.maths[i]
-            .lead
-            .and_then(|p| lines.paragraphs.get(p)?.lines.first().map(|l| l.width))
-            .unwrap_or_default();
-        let overflow = math::display_overflow(display, content, lead);
-        if overflow.to_pt() > 0.1 {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    text.maths[i].span,
-                    eco_format!(
-                        "this display is overfull: {:.1}pt wider than its space",
-                        overflow.to_pt()
-                    ),
-                )
-                .with_code(codes::OVERFULL_LINE)
-                .with_hint("break it into lines with `\\`, or align its lines at `&`"),
-            );
-        }
-    }
-    Some(lines)
+}
+
+/// What [`lines_at`] gives.
+pub(super) struct Broken {
+    /// The lines.
+    pub lines: Lines,
+    /// The sizes of each paragraph's objects, as it was broken with them.
+    pub objects: Vec<EcoVec<ObjectMetrics>>,
+    /// The width of the content of each display's block, by its index
+    /// into the build's formulas.
+    pub display_widths: Vec<(usize, Abs)>,
 }
 
 /// The paragraphs of the content that spaces measure (SPEC §6.3), by index
@@ -503,34 +594,6 @@ fn paragraph_style(style: &ComputedStyle, props: &Properties) -> ParagraphStyle 
 }
 
 use self::master::length;
-
-/// The id of a built-in property, as [`Properties::builtin`] finds it, from
-/// a table made once. Every registry registers the built-in properties
-/// first and in one order, so their ids are the same in all of them; an id
-/// whose property in `props` has another name is looked up in `props`
-/// instead. Layout, the text stage and font
-/// selection look built-in properties up by name for every block, paragraph
-/// and segment, some 500,000 times per edit of the reference document, and
-/// a hash of the name costs less than the registry's search (#409).
-pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
-    type Ids = HashMap<String, PropId, BuildHasherDefault<flow::Fx>>;
-    static IDS: LazyLock<Ids> = LazyLock::new(|| {
-        Properties::new(None, std::iter::empty())
-            .iter()
-            .map(|(id, property)| (property.name.to_string(), id))
-            .collect()
-    });
-    // Every registry holds every built-in property, so `id` is in range.
-    match IDS.get(name) {
-        Some(&id) if is_named(props.get(id), name) => id,
-        _ => props.builtin(name),
-    }
-}
-
-/// Whether a property is the built-in one of a name.
-fn is_named(property: &crate::style::Property, name: &str) -> bool {
-    property.name.namespace.is_none() && property.name.name.as_str() == name
-}
 
 /// The codes of the layout diagnostics (SPEC §7.9,
 /// `docs/diagnostics-json.md`).
@@ -721,24 +784,4 @@ fn narrow(
     let bytes = crate::span_map::text_range(file, source.span, source.within(part))?;
     let sub = SubRange::new(bytes.start - node.start, bytes.end - node.start)?;
     Some(DiagSpan::from_span(source.span, Some(sub)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The table of [`builtin`] holds for a registry with more than the
-    /// built-in properties: those come after them.
-    #[test]
-    fn builtin_ids_are_the_same_in_every_registry() {
-        let names = ["docx-custom", "pptx-custom"].map(|n| Name::new(n).expect("a name"));
-        let props = Properties::new(None, names);
-        let plain = Properties::new(None, std::iter::empty());
-        assert!(props.iter().count() > plain.iter().count());
-        for (id, property) in plain.iter() {
-            let name = property.name.name.as_str();
-            assert_eq!(builtin(&props, name), id, "{name}");
-            assert_eq!(props.builtin(name), id, "{name}");
-        }
-    }
 }

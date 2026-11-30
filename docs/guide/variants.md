@@ -173,6 +173,10 @@ order. A seed is a string or a number.
 - `folio build --versions B` builds version B only.
 - `#in-variant` content inside a `#shuffle` moves with the question before
   it, so a mark-scheme note stays with its question.
+- Write content for some variants inside a `#shuffle` with `#in-variant`,
+  not `#if variant == ..`: a question that only the mark scheme has would
+  change how many questions it shuffles, and so their order. Folio warns
+  about it (`variant-shuffle-differs`) and points at the question.
 - `folio watch` previews the first version; `--versions B` previews
   another.
 
@@ -191,16 +195,18 @@ mode = "strict"
 ```
 
 When the check finds a leak, it says which variant leaks, quotes the text,
-and points at the hidden content it comes from. In the `leaks` example
+and points at the hidden words it comes from. Where those words are
+written somewhere else, such as in a `#let` that an answer uses, it also
+points at the hidden answer. In the `leaks` example
 without its allowlist, the paper's subject and a note for the marker share
 six words:
 
 ```text
-error[leak-text]: text that variant `exam` does not show is in its PDF: “the equations of uniformly accelerated”
-  ┌─ main.fol:6:5
+error[leak-text]: text that variant `exam` does not show is in its PDF: “the equations of uniformly accelerated motion.”
+  ┌─ main.fol:7:65
   │
-6 │     $v = sqrt(2 g s) = 20$ m/s #mark("M1") #mark("A1")
-  │     ^^^^^^^^^^^^^^^^^^^^^^
+7 │     #markscheme-note[Award the marks only for working that uses the equations of uniformly accelerated motion.]
+  │                                                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   │
   = hint: if this text may appear, add it to `[leaks] allow` in folio.toml
 
@@ -221,10 +227,6 @@ allow = ["the equations of uniformly accelerated motion"]
 ```
 
 The phrases are compared by their letters and digits alone, without case,
-spaces or punctuation.
-
-In 0.1, a leak is reported at the first piece of the hidden element, which
-may be a line or two before the words it quotes; here the words are in the
-`#markscheme-note` on the next line. The 30-letter search can also run a
-letter or two past an allowed phrase into the text around it, so give the
-whole phrase the error quotes, or a little more.
+spaces or punctuation. A phrase that covers the words an error quotes
+silences it. A long quote ends in an ellipsis; then allow the whole
+passage it starts.

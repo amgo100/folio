@@ -24,7 +24,7 @@
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{FontId, Location, QualifiedName, SourceRef, Target};
+use folio_component::{ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
 use folio_core::db::{Build, Bytes, Db, build_output, source_file};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
@@ -183,9 +183,10 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         .as_ref()
         .map(|l| l.grids.iter().cloned().collect())
         .unwrap_or_default();
-    let structure = structure(&text.root, text, &grids);
+    let structure = structure(&text.root, text, &grids, resolution(db, build));
+    // A field that is not shown reads as a shown one would (#414).
     let plain = |field: &str| match root.field(field) {
-        Some(Value::Content(content)) => Some(content.plain_text()),
+        Some(Value::Content(content)) => Some(field_reading(db, build, content)),
         Some(Value::Str(text)) => Some(text.clone()),
         _ => None,
     };
@@ -236,6 +237,70 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
     })
 }
 
+/// The text of a field of the document's root that the text stage has
+/// not set, as a shown block of it would read ([`Content::reading`]): its
+/// formulas by their readings, its images by their `alt` text, its
+/// references, citations and totals by the text Resolve gave them, and its
+/// numbers and quotation marks as the document's language writes them,
+/// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
+fn field_reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
+    let default = folio_text::Lang::new(build.project(db).manifest(db).project.lang.v.as_str())
+        .unwrap_or_else(folio_text::Lang::english);
+    let (lang, number) = match step_styled(db, build) {
+        Some(styled) => {
+            let props = &styled.properties;
+            let style = &styled.root.style;
+            let lang = match style.value(props, props.builtin("lang")) {
+                Some(folio_component::Value::Str(tag)) => {
+                    folio_text::Lang::new(tag).unwrap_or(default)
+                }
+                _ => default,
+            };
+            let marker = style.value(props, props.builtin("decimal-marker"));
+            let number = folio_core::locale::number_format(&lang, marker);
+            (lang, number)
+        }
+        None => {
+            let number = folio_core::locale::number_format(&default, None);
+            (default, number)
+        }
+    };
+    let resolution = resolution(db, build);
+    // As the text stage shows them: what Resolve gave them, or `??`.
+    let shown = |element: &Element| {
+        let builtin =
+            |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
+        let unresolved = || EcoString::from(folio_core::resolve::UNRESOLVED);
+        if builtin("cite") {
+            return Some(
+                resolution
+                    .and_then(|r| r.citation(element.location))
+                    .map_or_else(unresolved, |c| c.text.clone()),
+            );
+        }
+        if builtin("ref") {
+            return Some(
+                resolution
+                    .and_then(|r| r.reference(element.location))
+                    .map_or_else(unresolved, |r| r.text.clone()),
+            );
+        }
+        match resolution
+            .and_then(|r| r.query(element.location))
+            .map(|q| &q.result)
+        {
+            Some(folio_core::resolve::QueryResult::Total(text)) => Some(text.clone()),
+            _ => builtin("total").then(unresolved),
+        }
+    };
+    let reader = folio_core::eval::Reader {
+        number,
+        quotes: lang.quotes(),
+        shown: &shown,
+    };
+    content.reading(&reader)
+}
+
 /// Notes where the text of a block's paragraphs came from: each source
 /// node with the innermost element instance it is in.
 fn block_provenance(block: &TextBlock, text: &Text, out: &mut Vec<Provenance>) {
@@ -276,6 +341,10 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
                     source: source_ref(*span),
                     location,
                 }),
+                // What the reading leaves out (#414): an element that is
+                // not inline, such as a note, which shows only its anchor,
+                // or a display.
+                Node::Element(element) if element.kind != ElementKind::Inline => {}
                 Node::Element(element) => {
                     out.push(Provenance {
                         source: source_ref(element.span),
@@ -287,7 +356,7 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
                         }
                     }
                 }
-                Node::Slot(slot) => walk(&slot.body, location, out),
+                // The reading leaves slots out, as the text stage does.
                 _ => {}
             }
         }
@@ -305,7 +374,7 @@ fn field_provenance(root: &Element, field: &str, out: &mut Vec<Provenance>) {
 /// The fonts text in a build's SVG images is set in, for the PDF writer
 /// and for `folio-render` (SPEC §11.1): none when no SVG image of it has
 /// text, as only such a document needs them. Warns of the colour fonts
-/// that are left out.
+/// with bitmap or SVG glyphs that are left out.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFonts {
     let Some(text) = text(db, build).as_ref() else {
@@ -333,8 +402,8 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             diag::report(
                 db,
                 Diagnostic::warning(at, "text in this SVG image cannot be drawn").with_hint(
-                    "the project pins no font that can set it: colour fonts are left out, and so are \
-                     fonts that cannot be read",
+                    "the project pins no font that can set it: colour fonts with bitmap or SVG \
+                     glyphs are left out, and so are fonts that cannot be read",
                 ),
             );
             continue;
@@ -353,7 +422,8 @@ pub(crate) fn build_svg_fonts(db: &dyn Db, build: Build<'_>) -> folio_pdf::SvgFo
             Diagnostic::warning(at, message).with_hint(
                 "SVG text is set in the families it names that the project pins, else in \
                  the first family of the document's `font`, and falls back to faces that \
-                 have its characters; colour fonts and fonts that cannot be read are left out",
+                 have its characters; colour fonts with bitmap or SVG glyphs and fonts that \
+                 cannot be read are left out",
             ),
         );
     }
@@ -433,60 +503,84 @@ struct SvgFontsKey<'db> {
 fn svg_fonts<'db>(db: &'db dyn Db, key: SvgFontsKey<'db>) -> folio_pdf::SvgFonts {
     let fonts = fonts(db, key.project(db));
     let families = key.families(db);
-    let rank = |face: &folio_core::fonts::Face| {
-        families
-            .iter()
-            .position(|family| family.eq_ignore_ascii_case(&face.family))
-            .unwrap_or(families.len())
-    };
-    let mut pinned: Vec<&folio_core::fonts::Face> = fonts
+    // Family names compared as font lookup compares them.
+    let fold = |name: &str| name.trim().to_lowercase();
+    let mut pinned: Vec<(&folio_core::fonts::Face, folio_fonts::Font)> = fonts
         .faces()
         .iter()
         .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
+        .filter_map(|face| Some((face, face.font()?)))
         .collect();
-    // A stable sort keeps the order of the faces of each family.
-    pinned.sort_by_key(|face| rank(face));
-    // The family as the faces name it, which `usvg` matches exactly.
+    // A face ranks by the first family of the document's `font` that is
+    // any of its names, so that fallback tries them in that order. A
+    // stable sort keeps the order of the faces of each family.
+    let wanted: Vec<String> = families.iter().map(|family| fold(family)).collect();
+    pinned.sort_by_cached_key(|(_, font)| {
+        let names: Vec<String> = font.info().families.iter().map(|name| fold(name)).collect();
+        wanted
+            .iter()
+            .position(|family| names.contains(family))
+            .unwrap_or(wanted.len())
+    });
+    // The family as the first face that answers to it spells it, so that
+    // spellings that differ in case give equal fonts; the font database
+    // knows the face by that name too.
     let family = families.first().map(|family| {
+        let wanted = fold(family);
         pinned
             .iter()
-            .find(|face| face.family.eq_ignore_ascii_case(family))
-            .map_or(family, |face| &face.family)
+            .flat_map(|(_, font)| font.info().families.iter())
+            .find(|name| fold(name) == wanted)
+            .unwrap_or(family)
             .clone()
     });
-    let faces = pinned.into_iter().filter_map(|face| {
-        let name = eco_format!("{} {:?}", face.postscript_name, face.origin);
-        Some((name, face.font()?))
+    let faces = pinned.into_iter().map(|(face, font)| {
+        (
+            eco_format!("{} {:?}", face.postscript_name, face.origin),
+            font,
+        )
     });
     folio_pdf::SvgFonts::new(faces, family.as_deref())
 }
 
 /// Warns, at each SVG image with text, of the colour fonts that its text
-/// would be set in but is not, as colour fonts are left out of SVG text
+/// would be set in but is not, as colour fonts with bitmap or SVG glyphs
+/// (`CBDT`, `sbix`, `SVG `; [`folio_pdf::is_bitmap_or_svg_colour`]) are
+/// left out of SVG text
 /// (SPEC §11.1): the families of the document's `font` and those the
-/// drawing names, of which the project pins only colour faces.
+/// drawing names that only colour faces of the project answer to, by any
+/// of their names, each as it is first written.
 fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
     let fonts = fonts(db, build.project(db));
-    let pinned = || {
-        fonts
-            .faces()
-            .iter()
-            .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
-    };
-    // The families every pinned face of which is a colour face.
-    let mut colour: Vec<EcoString> = Vec::new();
-    for face in pinned() {
-        let family = &face.family;
-        if colour.iter().any(|f| f.eq_ignore_ascii_case(family)) {
-            continue;
-        }
-        let only_colour = pinned()
-            .filter(|other| other.family.eq_ignore_ascii_case(family))
-            .all(|other| other.font().is_some_and(|font| folio_pdf::is_colour(&font)));
-        if only_colour {
-            colour.push(family.clone());
-        }
-    }
+    // Family names compared as font lookup compares them.
+    let fold = |name: &str| name.trim().to_lowercase();
+    // Every name each readable pinned face answers to, folded, and whether
+    // it is a colour face. A face that cannot be read sets no text, as
+    // `svg_fonts` leaves it out.
+    let pinned: Vec<(Vec<String>, bool)> = fonts
+        .faces()
+        .iter()
+        .filter(|face| face.pin != folio_core::fonts::Pin::Unpinned)
+        .filter_map(|face| face.font())
+        .map(|font| {
+            let names = font.info().families.iter().map(|name| fold(name)).collect();
+            (names, folio_pdf::is_bitmap_or_svg_colour(&font))
+        })
+        .collect();
+    // The names that only colour faces answer to.
+    let mut colour: Vec<&str> = pinned
+        .iter()
+        .filter(|(_, is_colour)| *is_colour)
+        .flat_map(|(names, _)| names.iter().map(String::as_str))
+        .filter(|name| {
+            pinned
+                .iter()
+                .filter(|(names, _)| names.iter().any(|n| n == name))
+                .all(|(_, is_colour)| *is_colour)
+        })
+        .collect();
+    colour.sort_unstable();
+    colour.dedup();
     if colour.is_empty() {
         return;
     }
@@ -496,25 +590,38 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
             continue;
         };
         let named_in_svg = svg_image_families(db, SvgImage::new(db, image.loaded.image.clone()));
-        for family in &colour {
-            let named = families
-                .iter()
-                .map(EcoString::as_str)
-                .chain(named_in_svg.iter().map(String::as_str))
-                .any(|f| f.eq_ignore_ascii_case(family));
-            if named {
-                let message = eco_format!(
-                    "the text of this SVG image is not set in `{family}`, a colour font"
-                );
-                diag::report(
-                    db,
-                    Diagnostic::warning(DiagSpan::from(span(source_ref(object.span))), message)
-                        .with_hint(
-                            "Folio does not draw colour fonts in SVG images yet; \
-                         the text falls back to the project's other fonts",
-                        ),
-                );
+        // Each colour family named, as the document or the drawing first
+        // writes it, unless every face that answers to it has been warned
+        // of already (by another of its names).
+        let mut warned: Vec<usize> = Vec::new();
+        let named = families
+            .iter()
+            .map(EcoString::as_str)
+            .chain(named_in_svg.iter().map(String::as_str));
+        for family in named {
+            let folded = fold(family);
+            if colour.binary_search(&folded.as_str()).is_err() {
+                continue;
             }
+            let faces: Vec<usize> = (0..pinned.len())
+                .filter(|&i| pinned[i].0.contains(&folded))
+                .collect();
+            if faces.iter().all(|i| warned.contains(i)) {
+                continue;
+            }
+            warned.extend(faces);
+            let message = eco_format!(
+                "the text of this SVG image is not set in `{family}`, a colour font with \
+                 bitmap or SVG glyphs"
+            );
+            diag::report(
+                db,
+                Diagnostic::warning(DiagSpan::from(span(source_ref(object.span))), message)
+                    .with_hint(
+                        "Folio does not draw bitmap or SVG colour glyphs in SVG images yet; \
+                         the text falls back to the project's other fonts",
+                    ),
+            );
         }
     }
 }
@@ -620,7 +727,9 @@ fn document_span(db: &dyn Db, build: Build<'_>, root: Span) -> DiagSpan {
 /// for each label the build shows, at the element it names (an equation's
 /// line goes to its equation), and a link for each reference, over the
 /// text Resolve gave it, to its label's destination. A reference that does
-/// not resolve goes nowhere.
+/// not resolve goes nowhere, and so does one to an element whose content
+/// the variant replaces, whose label has no destination, as its name
+/// reaches no output (SPEC §6.4, D-606-1).
 ///
 /// Every page is labelled with its plain number, for which the writer
 /// writes no labels.
@@ -628,6 +737,7 @@ fn navigation(resolution: &Resolution) -> Navigation {
     let mut destinations: Vec<Destination> = resolution
         .labels
         .iter()
+        .filter(|labelled| !labelled.replaced)
         .map(|labelled| Destination {
             name: labelled.label.clone(),
             location: labelled.target.location,
@@ -638,7 +748,14 @@ fn navigation(resolution: &Resolution) -> Navigation {
         .iter()
         .map(|reference| Link {
             source: reference.location.source,
-            destination: reference.target.map(|_| reference.label.clone()),
+            destination: reference
+                .target
+                .filter(|_| {
+                    resolution
+                        .label(&reference.label)
+                        .is_some_and(|labelled| !labelled.replaced)
+                })
+                .map(|_| reference.label.clone()),
             text: reference.text.clone(),
         })
         .collect();
@@ -663,7 +780,7 @@ fn entry_links(
     let mut named: std::collections::HashMap<Location, EcoString> = resolution
         .labels
         .iter()
-        .filter(|l| l.target.line.is_none())
+        .filter(|l| l.target.line.is_none() && !l.replaced)
         .map(|l| (l.target.location, l.label.clone()))
         .collect();
     for query in &resolution.queries {
@@ -696,14 +813,32 @@ fn entry_links(
 /// the role of its element or part (SPEC §11.1), and a node for every
 /// inline formula, whose chunks are boxes too, and every image. A formula's
 /// text is its alternate description, a reading of its math tree
-/// ([`formula_alt`]). An image's is its `alt` text.
+/// ([`formula_alt`]). An image's is its `alt` text. A display that shows no
+/// formula of its own, as one whose formula a placeholder replaced, is a
+/// group of the text it shows (SPEC §6.3).
 ///
 /// A grid is a table (SPEC §7.4, §11.1): a `TR` for each of its rows, as
 /// `grids` place its cells, holding the cells that start in it, `TH` in
 /// its header rows and `TD` in the others. A render template's header is
 /// a group, and so are its rows and their cells (SPEC §5.3).
-pub(crate) fn structure(block: &TextBlock, text: &Text, grids: &[GridLayout]) -> Tag {
-    let s = Structure { text, grids };
+///
+/// A list item's text is its marker as Resolve gives it (`1. `), which the
+/// text stage sets at the start of its first paragraph: the PDF writer
+/// tags the first glyphs of the item that show it as its `Lbl` (SPEC
+/// §11.1). Where a render template places the item's number instead, the
+/// marker is not set and the item has no `Lbl`, unless the template's own
+/// text starts with the marker's.
+pub(crate) fn structure(
+    block: &TextBlock,
+    text: &Text,
+    grids: &[GridLayout],
+    resolution: Option<&Resolution>,
+) -> Tag {
+    let s = Structure {
+        text,
+        grids,
+        resolution,
+    };
     s.of(block, false)
 }
 
@@ -711,6 +846,8 @@ pub(crate) fn structure(block: &TextBlock, text: &Text, grids: &[GridLayout]) ->
 struct Structure<'a> {
     text: &'a Text,
     grids: &'a [GridLayout],
+    /// What Resolve gave the build: the markers of list items.
+    resolution: Option<&'a Resolution>,
 }
 
 impl Structure<'_> {
@@ -787,7 +924,24 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
     let mut tag = Tag::new(role, located(block.span, block.location));
     match role {
         Role::Heading => tag.text = block_text(block, text),
-        Role::Formula => tag.text = display_math(block, text).and_then(formula_alt),
+        // A space shows no formula, though it shares its location with the
+        // display measured for it (#564).
+        Role::Formula if !is_space(block, text) => match display_math(block, text) {
+            Some(math) => tag.text = formula_alt(math),
+            // A display whose formula a placeholder replaced shows the
+            // placeholder's text, not a formula: it is a group, its text in
+            // a paragraph, read as the text it shows (SPEC §6.3, §11.1). It
+            // never takes another instance's reading (#618).
+            None => tag.role = Role::Group,
+        },
+        // Its marker, set at the start of its first paragraph.
+        Role::ListItem => {
+            tag.text = s
+                .resolution
+                .and_then(|r| r.marker(block.location))
+                .filter(|m| m.part.is_none())
+                .map(|m| m.text.clone());
+        }
         _ => {}
     }
     // A render template's row sets its cells side by side: it is layout,
@@ -845,12 +999,30 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
 
 /// The formula of a display, a block of a `math` element: that of its
 /// instance, so that each instance of a formula made in a loop or by a
-/// closure reads as evaluation made it.
+/// closure reads as evaluation made it; by its span alone only for a block
+/// without a location. `None` for a display whose formula a placeholder
+/// replaced.
 fn display_math<'a>(block: &TextBlock, text: &'a Text) -> Option<&'a TextMath> {
+    let at = |m: &&TextMath| m.span == block.span;
+    if block.location == Location::DETACHED {
+        return text.maths.iter().find(at);
+    }
+    // A block with a location reads only its own instance's formula: one
+    // of the same span may be another instance, shown elsewhere or
+    // measured for a space, whose reading this variant need not show
+    // (#618).
     text.maths
         .iter()
-        .find(|m| m.span == block.span && m.location == block.location)
-        .or_else(|| text.maths.iter().find(|m| m.span == block.span))
+        .filter(at)
+        .find(|m| m.location == block.location)
+}
+
+/// Whether `block` is one whose content `hidden` or `answer-space` left out
+/// (SPEC §6.3).
+fn is_space(block: &TextBlock, text: &Text) -> bool {
+    text.spaces
+        .iter()
+        .any(|s| s.location == block.location && s.part == block.part)
 }
 
 /// The alternate description of a formula: a reading of its evaluated
@@ -948,7 +1120,9 @@ fn role(element: &QualifiedName, part: Option<&str>) -> Role {
 /// space, objects (U+FFFC) left out, and `None` if nothing is left.
 fn clean(text: EcoString) -> Option<EcoString> {
     let words: Vec<&str> = text
-        .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
+        // A narrow no-break space joins the parts of a number (`12 345`,
+        // `1 × 10²¹`; SPEC §4.4) and stays.
+        .split(|c: char| (c.is_whitespace() && c != '\u{202F}') || c == '\u{FFFC}')
         .filter(|w| !w.is_empty())
         .collect();
     (!words.is_empty()).then(|| words.join(" ").into())

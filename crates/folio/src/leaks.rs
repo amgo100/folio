@@ -19,7 +19,8 @@
 //!   punctuation (`leak-text`). A sequence that the variant also shows, as
 //!   when an answer repeats the question's words, is not a leak, and
 //!   neither is one within a phrase of the project's allowlist (`[leaks]
-//!   allow`).
+//!   allow`), a match of letters taken as the whole words it holds
+//!   (D-549-1).
 //!
 //! What a variant does not show is what Select leaves out of its document
 //! tree or replaces ([`folio_core::variants::select`]), and what the
@@ -33,20 +34,24 @@
 //! Only PDF is checked: the Office targets and live clients have no writer
 //! yet, and their checks come with them (SPEC §15).
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{ElementKind, FragmentItem, Location, SourceRef, Target};
-use folio_core::db::{Build, Db};
+use folio_core::db::{Build, Db, Project};
 use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::fonts;
 use folio_core::layout::pages;
 use folio_core::model::document;
 use folio_core::pipeline::selected_root;
-use folio_core::span_map::{source_ref, span};
+use folio_core::resolve::replaces;
+use folio_core::span_map::{source_ref, span, text_range};
+use folio_core::style::{NodeName, PropId, Properties, Styled, StyledNode};
 use folio_pdf::{Document, Extracted, Provenance, Tag};
-use folio_syntax::Span;
+use folio_syntax::{DiagSpan, Source, Span, SubRange, SyntaxKind};
 
 use crate::pipeline::{FontTable, emit, pdf_input};
 
@@ -99,6 +104,7 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
                 .iter()
                 .map(|phrase| normalise(&phrase.v))
                 .collect();
+            found.files = Some((db, build.project(db)));
             search(&hidden, &extracted, &allow, &mut found);
         }
         // The build reports why it cannot be written; say that its text
@@ -123,17 +129,159 @@ pub(crate) struct Hidden {
     /// The text nodes (and other nodes that give text, such as a `raw`
     /// element) of which the variant shows no instance.
     sources: HashSet<SourceRef>,
+    /// The instances the variant shows whose fields shown other than as
+    /// content (a formula's tree, a code block's text, an image) a
+    /// placeholder, `hidden` or `answer-space` left out
+    /// ([`replaced_field_names`]): their element is kept, as a space or a
+    /// placeholder, but nothing drawn from those fields may reach the
+    /// output (#564). A code block's glyphs name its own node, as a
+    /// placeholder's do, so only the text search finds them.
+    emptied: HashSet<Location>,
     /// The text of what the variant does not show, in passages: each
     /// hidden element instance whole, and each run of hidden text in
-    /// content shown, with the node it starts at.
-    passages: Vec<(Span, EcoString)>,
+    /// content shown.
+    passages: Vec<Passage>,
     /// The text of what the variant shows.
     shown: String,
+    /// The nodes the variant shows: its elements and text nodes. The nodes
+    /// inside a formula are never among them.
+    shown_sources: HashSet<SourceRef>,
+    /// The text of each text node the variant shows: one for each instance
+    /// whose text differs, as in a loop.
+    shown_texts: HashMap<SourceRef, Vec<EcoString>>,
+    /// The shown elements whose text is worked out from the numbering
+    /// group's common tree, which other variants' content is in: `#total`
+    /// and components' aggregates. What they draw is not counted as shown.
+    common: HashSet<SourceRef>,
+    /// The instances the variant keeps but whose content it replaces,
+    /// shown as `hidden`, `answer-space` or a placeholder (SPEC §6.3):
+    /// their label's name, which may tell what they held, reaches no
+    /// output, so no named destination may stand at one (D-606-1).
+    replaced: HashSet<Location>,
+    /// The labels of the instances of [`Hidden::replaced`], which no
+    /// destination or link may name.
+    replaced_labels: HashSet<EcoString>,
+    /// Whether the tree walked is the variant's own document tree, the
+    /// only one whose fields Select left out of the variant's (another
+    /// variant may give an element a field that this one never had).
+    own: bool,
+}
+
+/// A passage of hidden text ([`Hidden::passages`]).
+#[derive(Debug, Clone)]
+struct Passage {
+    /// The node the passage starts at, or for a node with no span (text
+    /// with no node, a paragraph), the innermost element around it that has
+    /// one.
+    at: Span,
+    /// The passage's text.
+    text: EcoString,
+    /// Where the nodes its text comes from start in it, in order: each
+    /// text node, or for text with no node and the fields an element shows
+    /// other than as content, the innermost element with a span. A leak is
+    /// reported at the node of the first word it quotes (#548), narrowed to
+    /// the words where the node is a text node (#678).
+    marks: Vec<Mark>,
+}
+
+/// Where the text of a node starts in a passage ([`Passage::marks`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Mark {
+    /// The byte the node's text starts at in the passage.
+    start: usize,
+    /// For a text node, the byte its text ends at; `None` for an element,
+    /// whose text in the passage is not the text of its node.
+    end: Option<usize>,
+    /// The node.
+    node: Span,
+    /// The outermost element instance around the node that the variant
+    /// does not show, which hides it; detached for hidden text in content
+    /// the variant shows.
+    instance: Span,
+}
+
+impl Passage {
+    /// The mark of the node that the byte `offset` of the text comes from.
+    fn mark_at(&self, offset: usize) -> Mark {
+        let i = self.marks.partition_point(|m| m.start <= offset);
+        match i.checked_sub(1) {
+            Some(i) => self.marks[i],
+            None => Mark {
+                start: 0,
+                end: None,
+                node: self.at,
+                instance: Span::detached(),
+            },
+        }
+    }
+}
+
+/// Hidden text as it is written, with the node each part comes from
+/// ([`Passage::marks`]).
+struct Writing {
+    text: String,
+    marks: Vec<Mark>,
+    /// The hidden instance being written ([`Mark::instance`]).
+    instance: Span,
+}
+
+impl Default for Writing {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            marks: Vec::new(),
+            instance: Span::detached(),
+        }
+    }
+}
+
+impl Writing {
+    /// Notes that the text written next comes from the element `node`.
+    fn mark(&mut self, node: Span) {
+        let mark = Mark {
+            start: self.text.len(),
+            end: None,
+            node,
+            instance: self.instance,
+        };
+        let same =
+            |last: &Mark| last.end.is_none() && (last.node, last.instance) == (node, mark.instance);
+        if node.is_detached() || self.marks.last().is_some_and(same) {
+            return;
+        }
+        self.marks.push(mark);
+    }
+
+    /// Writes the text of the text node `node`, or of text with no node
+    /// within the element `within`.
+    fn text(&mut self, node: Span, within: Span, text: &str) {
+        if node.is_detached() {
+            self.mark(within);
+        } else {
+            self.marks.push(Mark {
+                start: self.text.len(),
+                end: Some(self.text.len() + text.len()),
+                node,
+                instance: self.instance,
+            });
+        }
+        self.text.push_str(text);
+    }
+
+    /// The passage of what was written, starting at `at`, if it holds
+    /// anything but spaces.
+    fn passage(self, at: Span) -> Option<Passage> {
+        (!self.text.trim().is_empty()).then(|| Passage {
+            at,
+            text: self.text.into(),
+            marks: self.marks,
+        })
+    }
 }
 
 /// The hidden passages already noted, which another variant's tree may
-/// hold again: an element instance, or a run of text by its first node and
-/// its text.
+/// hold again: an element instance, or a run of text by the span it is
+/// placed at ([`Hidden::passages`]) and its text.
 type Seen = HashSet<(Location, Span, EcoString)>;
 
 /// What a variant shows: the element instances and the nodes of its
@@ -142,9 +290,35 @@ type Seen = HashSet<(Location, Span, EcoString)>;
 struct Kept {
     locations: HashSet<Location>,
     sources: HashSet<SourceRef>,
-    /// The fields a built-in element shows other than as content
-    /// ([`shown_fields`]) that the selected tree keeps, by instance.
+    /// The text of each text node, as [`Hidden::shown_texts`].
+    texts: HashMap<SourceRef, HashSet<EcoString>>,
+    /// The fields Select leaves out of an element it empties
+    /// ([`replaced_field_names`]) that the selected tree keeps, by
+    /// instance.
     fields: HashSet<(Location, &'static str)>,
+}
+
+impl Kept {
+    /// Notes a node the variant shows. Text with no node (a placeholder's,
+    /// or text a script joins with `+`) all shares
+    /// [`SourceRef::DETACHED`], which is never counted as shown: such text
+    /// is told shown or hidden by its text alone ([`Kept::texts`], #631).
+    fn source(&mut self, source: SourceRef) {
+        if !source.is_detached() {
+            self.sources.insert(source);
+        }
+    }
+
+    /// Whether a text node of `source` with the text `text` is one the
+    /// variant does not show: its node is not shown, or is shown only with
+    /// other text. Text with no node is judged by its text alone.
+    fn hides(&self, source: SourceRef, text: &EcoString) -> bool {
+        let other = |texts: &HashSet<EcoString>| !texts.contains(text);
+        if source.is_detached() {
+            return self.texts.get(&source).is_none_or(other);
+        }
+        !self.sources.contains(&source) || self.texts.get(&source).is_some_and(other)
+    }
 }
 
 impl Hidden {
@@ -162,7 +336,7 @@ impl Hidden {
         };
         let mut seen = HashSet::new();
         let mut walk = |root: &Element, hidden: &mut Hidden| {
-            hidden.element(root, &kept, &mut seen);
+            hidden.element(root, root.span, &kept, &mut seen);
         };
         // What Select leaves out of the variant's own tree.
         let project = build.project(db);
@@ -170,7 +344,9 @@ impl Hidden {
         if let Some(doc) =
             document(db, project, build.variant(db).clone(), version.clone()).as_ref()
         {
+            hidden.own = true;
             walk(&doc.root, &mut hidden);
+            hidden.own = false;
         }
         // What the other variants show.
         let manifest = project.manifest(db);
@@ -191,74 +367,150 @@ impl Hidden {
                 walk(root, &mut hidden);
             }
         }
+        // Moved, not copied: nothing reads the set once the trees are
+        // walked.
+        hidden.shown_sources = kept.sources;
+        hidden.shown_texts = kept
+            .texts
+            .iter()
+            .map(|(&source, texts)| {
+                // In a fixed order, as an instance's glyphs follow one by
+                // its place.
+                let mut texts: Vec<EcoString> = texts.iter().cloned().collect();
+                texts.sort();
+                (source, texts)
+            })
+            .collect();
+        let host = folio_core::db::component_host(db, project).as_ref();
+        let aggregate = |element: &Element| match &element.name.namespace {
+            None => element.name.name.as_str() == "total",
+            Some(namespace) => host.is_some_and(|host| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+                    .is_some_and(|c| c.aggregate_decl(element.name.name.as_str()).is_some())
+            }),
+        };
+        common(shown, &aggregate, &mut hidden.common);
+        if let Some(selected) = folio_core::pipeline::select(db, build).as_ref() {
+            replaced(&selected.styled, &mut hidden.replaced);
+        }
+        // From the document tree, where a replaced formula still has the
+        // labels of its lines.
+        if !hidden.replaced.is_empty()
+            && let Some(doc) =
+                document(db, project, build.variant(db).clone(), version.clone()).as_ref()
+        {
+            labels(&doc.root, &hidden.replaced, &mut hidden.replaced_labels);
+        }
         Some(hidden)
     }
 
     /// Whether the variant shows everything.
     fn is_empty(&self) -> bool {
-        self.locations.is_empty() && self.sources.is_empty() && self.passages.is_empty()
+        self.locations.is_empty()
+            && self.replaced.is_empty()
+            && self.sources.is_empty()
+            && self.emptied.is_empty()
+            && self.passages.is_empty()
     }
 
     /// Notes what of an element the variant does not show; `seen` holds the
     /// hidden nodes already noted, which another variant's tree may hold
-    /// again.
-    fn element(&mut self, element: &Element, kept: &Kept, seen: &mut Seen) {
+    /// again. `within` is the span of the innermost element around it that
+    /// has one, which stands for an element with none, such as a paragraph.
+    fn element(&mut self, element: &Element, within: Span, kept: &Kept, seen: &mut Seen) {
+        let within = if element.span.is_detached() {
+            within
+        } else {
+            element.span
+        };
         if element.location != Location::DETACHED && !kept.locations.contains(&element.location) {
             if seen.insert((element.location, element.span, EcoString::new())) {
                 self.locations.insert(element.location);
-                let mut text = String::new();
-                self.all(element, kept, &mut text);
-                if !text.trim().is_empty() {
-                    self.passages.push((element.span, text.into()));
-                }
+                // An element with no span of its own names no instance:
+                // `within` is a shown element's.
+                let mut writing = Writing {
+                    instance: element.span,
+                    ..Writing::default()
+                };
+                self.all(element, within, kept, &mut writing);
+                self.passages.extend(writing.passage(within));
             }
             return;
         }
         // Fields that a placeholder, `hidden` or `answer-space` left out of
         // a shown element, such as a formula's.
+        let dropped = |field: &'static str| {
+            element.field(field).is_some() && !kept.fields.contains(&(element.location, field))
+        };
+        if self.own
+            && element.location != Location::DETACHED
+            && replaced_field_names(element).iter().any(|&f| dropped(f))
+        {
+            self.emptied.insert(element.location);
+        }
         let mut removed = String::new();
         for &field in shown_field_names(element) {
-            if element.field(field).is_some() && !kept.fields.contains(&(element.location, field)) {
+            if dropped(field) {
                 shown_field(element.field(field), &mut removed);
             }
         }
         if !removed.trim().is_empty() {
             let removed: EcoString = removed.into();
             if seen.insert((element.location, element.span, removed.clone())) {
-                self.passages.push((element.span, removed));
+                self.passages.push(Passage {
+                    at: within,
+                    text: removed,
+                    marks: vec![Mark {
+                        start: 0,
+                        end: None,
+                        node: within,
+                        instance: Span::detached(),
+                    }],
+                });
             }
         }
         for content in contents(element) {
-            self.content(content, kept, seen);
+            self.content(content, within, kept, seen);
         }
     }
 
     /// Notes the hidden nodes of content of a shown element: runs of hidden
-    /// text and hidden elements, each run a passage.
-    fn content(&mut self, content: &Content, kept: &Kept, seen: &mut Seen) {
-        let mut run: Option<(Span, String)> = None;
-        fn flush(run: &mut Option<(Span, String)>, hidden: &mut Hidden, seen: &mut Seen) {
-            if let Some((at, text)) = run.take()
-                && !text.trim().is_empty()
+    /// text and hidden elements, each run a passage. `within` is the span of
+    /// the innermost element around it that has one, where a run that
+    /// starts at text with no node is placed (#631).
+    fn content(&mut self, content: &Content, within: Span, kept: &Kept, seen: &mut Seen) {
+        let mut run: Option<(Span, Writing)> = None;
+        fn flush(run: &mut Option<(Span, Writing)>, hidden: &mut Hidden, seen: &mut Seen) {
+            if let Some((at, writing)) = run.take()
+                && let Some(passage) = writing.passage(at)
             {
                 // Runs that start at one node, as in a loop, differ by text.
-                let text: EcoString = text.into();
-                if seen.insert((Location::DETACHED, at, text.clone())) {
-                    hidden.passages.push((at, text));
+                if seen.insert((Location::DETACHED, at, passage.text.clone())) {
+                    hidden.passages.push(passage);
                 }
             }
         }
         for node in content.nodes() {
             match node {
-                Node::Text { text, span } if !kept.sources.contains(&source_ref(*span)) => {
-                    self.sources.insert(source_ref(*span));
-                    run.get_or_insert_with(|| (*span, String::new()))
-                        .1
-                        .push_str(text);
+                // Hidden text: of a node the variant does not show, or of
+                // one it shows only with other text, as a loop's iteration
+                // it leaves out, or text with no node that the variant does
+                // not show (#631). Only the first is a hidden node: the
+                // second's shown instances name the same, and the third
+                // names none.
+                Node::Text { text, span } if kept.hides(source_ref(*span), text) => {
+                    let source = source_ref(*span);
+                    if !source.is_detached() && !kept.sources.contains(&source) {
+                        self.sources.insert(source);
+                    }
+                    let at = if span.is_detached() { within } else { *span };
+                    let (_, writing) = run.get_or_insert_with(|| (at, Writing::default()));
+                    writing.text(*span, within, text);
                 }
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => {
-                    if let Some((_, text)) = &mut run {
-                        text.push(' ');
+                    if let Some((_, writing)) = &mut run {
+                        writing.text.push(' ');
                     }
                 }
                 // A quotation mark is no letter, and splits no word.
@@ -271,16 +523,23 @@ impl Hidden {
                         && !kept.locations.contains(&element.location) =>
                 {
                     self.locations.insert(element.location);
-                    let (_, text) = run.get_or_insert_with(|| (element.span, String::new()));
-                    self.all(element, kept, text);
+                    let at = if element.span.is_detached() {
+                        within
+                    } else {
+                        element.span
+                    };
+                    let (_, writing) = run.get_or_insert_with(|| (at, Writing::default()));
+                    writing.instance = element.span;
+                    self.all(element, within, kept, writing);
+                    writing.instance = Span::detached();
                 }
                 Node::Element(element) => {
                     flush(&mut run, self, seen);
-                    self.element(element, kept, seen);
+                    self.element(element, within, kept, seen);
                 }
                 Node::Slot(slot) => {
                     flush(&mut run, self, seen);
-                    self.content(&slot.body, kept, seen);
+                    self.content(&slot.body, within, kept, seen);
                 }
                 Node::Rule(_) => flush(&mut run, self, seen),
                 Node::Text { .. } => flush(&mut run, self, seen),
@@ -289,51 +548,112 @@ impl Hidden {
         flush(&mut run, self, seen);
     }
 
-    /// Notes everything of a hidden element, and writes its text.
-    fn all(&mut self, element: &Element, kept: &Kept, text: &mut String) {
+    /// Notes everything of a hidden element, and writes its text. `within`
+    /// is the span of the innermost element around it that has one.
+    fn all(&mut self, element: &Element, within: Span, kept: &Kept, writing: &mut Writing) {
+        let within = if element.span.is_detached() {
+            within
+        } else {
+            element.span
+        };
         if element.location != Location::DETACHED && !kept.locations.contains(&element.location) {
             self.locations.insert(element.location);
         }
         let own = source_ref(element.span);
-        if !kept.sources.contains(&own) {
+        if !own.is_detached() && !kept.sources.contains(&own) {
             self.sources.insert(own);
         }
         let gap = apart(element);
         if gap {
-            text.push(' ');
+            writing.text.push(' ');
         }
-        shown_fields(element, text);
+        writing.mark(within);
+        shown_fields(element, &mut writing.text);
         for content in contents(element) {
-            self.all_content(content, kept, text);
+            self.all_content(content, within, kept, writing);
         }
         if gap {
-            text.push(' ');
+            writing.text.push(' ');
         }
     }
 
-    fn all_content(&mut self, content: &Content, kept: &Kept, text: &mut String) {
+    fn all_content(&mut self, content: &Content, within: Span, kept: &Kept, writing: &mut Writing) {
         for node in content.nodes() {
             match node {
                 Node::Text { text: t, span } => {
-                    if !kept.sources.contains(&source_ref(*span)) {
-                        self.sources.insert(source_ref(*span));
+                    let source = source_ref(*span);
+                    if !source.is_detached() && !kept.sources.contains(&source) {
+                        self.sources.insert(source);
                     }
-                    text.push_str(t);
+                    writing.text(*span, within, t);
                 }
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => text.push(' '),
-                Node::Element(element) => self.all(element, kept, text),
-                Node::Slot(slot) => self.all_content(&slot.body, kept, text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => writing.text.push(' '),
+                Node::Element(element) => self.all(element, within, kept, writing),
+                Node::Slot(slot) => self.all_content(&slot.body, within, kept, writing),
                 Node::Quote { .. } | Node::Rule(_) => {}
             }
         }
     }
 }
 
+/// Notes the element instances of a selected styled tree whose content,
+/// or a part of it, the variant replaces ([`Hidden::replaced`]).
+fn replaced(styled: &Styled, out: &mut HashSet<Location>) {
+    fn walk(node: &StyledNode, props: &Properties, display: PropId, out: &mut HashSet<Location>) {
+        if matches!(node.name, NodeName::Element(_)) && replaces(node, props, display) {
+            out.insert(node.location);
+        }
+        for child in &node.children {
+            walk(child, props, display, out);
+        }
+    }
+    let props = &styled.properties;
+    walk(&styled.root, props, props.builtin("display"), out);
+    out.remove(&Location::DETACHED);
+}
+
+/// Notes the labels of the instances `of` in a tree and of everything
+/// inside them, an equation's lines included: none of them has a
+/// destination in the variant.
+fn labels(element: &Element, of: &HashSet<Location>, out: &mut HashSet<EcoString>) {
+    fn walk(element: &Element, of: &HashSet<Location>, inside: bool, out: &mut HashSet<EcoString>) {
+        let inside = inside || of.contains(&element.location);
+        if inside {
+            if let Some(label) = &element.label {
+                out.insert(label.clone());
+            }
+            if let Some(Value::Math(formula)) = element.field("tree") {
+                for line in formula.lines() {
+                    if let Some(label) = &line.label {
+                        out.insert(label.name.clone());
+                    }
+                }
+            }
+        }
+        for content in contents(element) {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(child) => walk(child, of, inside, out),
+                    Node::Slot(slot) => {
+                        for node in slot.body.nodes() {
+                            if let Node::Element(child) = node {
+                                walk(child, of, inside, out);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    walk(element, of, false, out);
+}
+
 /// Notes what a variant's selected tree shows, and writes its text.
 fn keep(element: &Element, kept: &mut Kept, text: &mut String) {
     kept.locations.insert(element.location);
-    kept.sources.insert(source_ref(element.span));
-    for &field in shown_field_names(element) {
+    kept.source(source_ref(element.span));
+    for &field in replaced_field_names(element) {
         if element.field(field).is_some() {
             kept.fields.insert((element.location, field));
         }
@@ -355,7 +675,11 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
     for node in content.nodes() {
         match node {
             Node::Text { text: t, span } => {
-                kept.sources.insert(source_ref(*span));
+                kept.source(source_ref(*span));
+                kept.texts
+                    .entry(source_ref(*span))
+                    .or_default()
+                    .insert(t.clone());
                 text.push_str(t);
             }
             Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => text.push(' '),
@@ -363,6 +687,26 @@ fn keep_content(content: &Content, kept: &mut Kept, text: &mut String) {
             Node::Slot(slot) => keep_content(&slot.body, kept, text),
             Node::Quote { .. } | Node::Rule(_) => {}
         }
+    }
+}
+
+/// Notes the elements of a tree that `aggregate` says take their text from
+/// the common tree ([`Hidden::common`]).
+fn common(element: &Element, aggregate: &dyn Fn(&Element) -> bool, out: &mut HashSet<SourceRef>) {
+    if aggregate(element) {
+        out.insert(source_ref(element.span));
+    }
+    fn walk(content: &Content, aggregate: &dyn Fn(&Element) -> bool, out: &mut HashSet<SourceRef>) {
+        for node in content.nodes() {
+            match node {
+                Node::Element(inner) => common(inner, aggregate, out),
+                Node::Slot(slot) => walk(&slot.body, aggregate, out),
+                _ => {}
+            }
+        }
+    }
+    for inner in contents(element) {
+        walk(inner, aggregate, out);
     }
 }
 
@@ -391,10 +735,11 @@ fn contents(element: &Element) -> Vec<&Content> {
     out
 }
 
-/// The fields a built-in element shows other than as content, as Select
-/// replaces them ([`folio_core::variants::select`]): a code block's text, a
-/// formula's tree and LaTeX source, an image's description, a link's
-/// address.
+/// The fields a built-in element shows other than as content whose text
+/// the search looks for: a code block's text, a formula's tree and LaTeX
+/// source, an image's description, a link's address. Select leaves them
+/// out with the rest of [`replaced_field_names`]
+/// ([`folio_core::variants::select`]).
 fn shown_field_names(element: &Element) -> &'static [&'static str] {
     if element.name.namespace.is_some() {
         return &[];
@@ -405,6 +750,22 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
         "image" => &["alt"],
         "link" => &["dest"],
         _ => &[],
+    }
+}
+
+/// The fields a built-in element shows other than as content that Select
+/// leaves out with its content ([`shown_field_names`], an image's file, and
+/// the value of a number a script shows, whose text its body holds for the
+/// search), by which an element kept as a space or a placeholder is
+/// emptied.
+fn replaced_field_names(element: &Element) -> &'static [&'static str] {
+    if element.name.namespace.is_some() {
+        return &[];
+    }
+    match element.name.name.as_str() {
+        "image" => &["path", "alt"],
+        "script-number" => &["value"],
+        _ => shown_field_names(element),
     }
 }
 
@@ -444,13 +805,20 @@ fn shown_field(value: Option<&Value>, text: &mut String) {
 }
 
 /// The leaks found, as diagnostics, one for each hidden node.
-struct Found {
+struct Found<'a> {
     variant: EcoString,
     reported: HashSet<(Span, &'static str, EcoString)>,
     diagnostics: EcoVec<Diagnostic>,
+    /// The text of the pages that provenance traces to what the variant
+    /// shows ([`shows`]), which the text search counts as shown.
+    drawn: String,
+    /// The project whose sources a `leak-text` error is narrowed in to
+    /// the words it quotes; with none, it is not (#678). Its sources are
+    /// read only when an error is reported.
+    files: Option<(&'a dyn Db, Project)>,
 }
 
-impl Found {
+impl<'a> Found<'a> {
     fn new(variant: Option<&str>) -> Self {
         Self {
             variant: match variant {
@@ -459,6 +827,8 @@ impl Found {
             },
             reported: HashSet::new(),
             diagnostics: EcoVec::new(),
+            drawn: String::new(),
+            files: None,
         }
     }
 
@@ -478,25 +848,122 @@ impl Found {
         );
     }
 
-    /// Reports that the text `words` of the hidden node `at` is in the PDF.
-    fn text(&mut self, at: Span, words: &str) {
-        if !self.reported.insert((at, LEAK_TEXT, words.into())) {
+    /// Reports that the bytes `quote` of a hidden passage, the words
+    /// `words`, are in the PDF; `cut` says whether the quote leaves words
+    /// out ([`quoted`]). The error is at the node of the first letter or
+    /// digit quoted (#548), narrowed to the quoted words in it where the
+    /// node's source is its text (#678), with the hidden instance that
+    /// hides it as a related span where that is elsewhere.
+    fn text(&mut self, passage: &Passage, quote: Range<usize>, words: &str, cut: bool) {
+        let mark = passage.mark_at(quote.start);
+        if !self.reported.insert((mark.node, LEAK_TEXT, words.into())) {
             return;
         }
+        let at = self.narrow(passage, mark, quote);
         let message = eco_format!(
             "text that {} does not show is in its PDF: \u{201c}{words}\u{201d}",
             self.variant
         );
-        self.diagnostics.push(
-            Diagnostic::error(at, message)
-                .with_code(LEAK_TEXT)
-                .with_hint("if this text may appear, add it to `[leaks] allow` in folio.toml"),
-        );
+        let mut diagnostic = Diagnostic::error(at, message)
+            .with_code(LEAK_TEXT)
+            .with_hint(if cut {
+                "if this text may appear, add the whole passage it quotes the start of to \
+                 `[leaks] allow` in folio.toml"
+            } else {
+                "if this text may appear, add it to `[leaks] allow` in folio.toml"
+            });
+        if self.elsewhere(mark.instance, mark.node) {
+            diagnostic = diagnostic.with_related(
+                mark.instance,
+                eco_format!("{} does not show this, which holds the text", self.variant),
+            );
+        }
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// The bytes `quote` of a passage as a span: those of the text node of
+    /// `mark` that the quote starts in, up to the node's end, where the
+    /// node's source is its text ([`folio_core::span_map::text_range`]);
+    /// else the node of `mark` whole.
+    fn narrow(&self, passage: &Passage, mark: Mark, quote: Range<usize>) -> DiagSpan {
+        let whole = DiagSpan::from(mark.node);
+        let Some(end) = mark.end else {
+            return whole;
+        };
+        let Some(source) = self.source(mark.node) else {
+            return whole;
+        };
+        let to = quote.end.min(end);
+        let Some(mut part) = passage.text.get(quote.start..to) else {
+            return whole;
+        };
+        // A quote that runs on past the node ends at its last letter or
+        // digit in it.
+        if to < quote.end {
+            part = part.trim_end_matches(|c: char| !c.is_alphanumeric());
+        }
+        let part = quote.start - mark.start..quote.start - mark.start + part.len();
+        let narrowed = (|| {
+            let node = source.find(mark.node)?.range();
+            let bytes = text_range(&source, mark.node, part)?;
+            if bytes == node {
+                return None;
+            }
+            let sub = SubRange::new(bytes.start - node.start, bytes.end - node.start)?;
+            Some(DiagSpan::from_span(mark.node, Some(sub)))
+        })();
+        narrowed.unwrap_or(whole)
+    }
+
+    /// Whether the hidden instance `instance` is elsewhere than `node`,
+    /// as where the node is in a `#let` that the instance uses: its source
+    /// does not hold the node's. An instance made in a closure, as by a
+    /// helper that wraps its argument in an answer, is not named: its span
+    /// is the helper's, the same for every answer it makes, and the text
+    /// is where the helper is called.
+    fn elsewhere(&self, instance: Span, node: Span) -> bool {
+        if instance.is_detached() || instance == node {
+            return false;
+        }
+        let Some(outer) = self.source(instance) else {
+            return false;
+        };
+        let Some(made) = outer.find(instance) else {
+            return false;
+        };
+        let mut up = made.parent();
+        while let Some(parent) = up {
+            if parent.kind() == SyntaxKind::Closure {
+                return false;
+            }
+            up = parent.parent();
+        }
+        if instance.id() != node.id() {
+            return true;
+        }
+        let Some(inner) = outer.find(node) else {
+            return false;
+        };
+        let (outer, inner) = (made.range(), inner.range());
+        !(outer.start <= inner.start && inner.end <= outer.end)
+    }
+
+    /// The source of the file that `span` points into, when the project is
+    /// known and has it.
+    fn source(&self, span: Span) -> Option<Source> {
+        let (db, project) = self.files?;
+        let id = span.id()?;
+        project
+            .sources(db)
+            .values()
+            .map(|file| file.source(db))
+            .find(|source| source.id() == id)
+            .cloned()
     }
 }
 
 /// Checks the provenance of everything the PDF writer is given.
-fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
+fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found<'_>) {
     let instance = |location: Location| -> Option<Span> {
         (location != Location::DETACHED && hidden.locations.contains(&location))
             .then(|| span(location.source))
@@ -504,18 +971,56 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
     let node = |source: SourceRef| -> Option<Span> {
         (!source.is_detached() && hidden.sources.contains(&source)).then(|| span(source))
     };
+    // What is drawn from the fields of an instance that a space or a
+    // placeholder emptied (#564): the glyphs in its box, or of its
+    // instance, that come from a node the variant does not show, as a
+    // formula's do (a placeholder's text stands for the element, and a
+    // marker set in its box for the item it numbers, both shown), its
+    // images and its alternate description.
+    let emptied = |location: Location| -> Option<Span> {
+        (location != Location::DETACHED && hidden.emptied.contains(&location))
+            .then(|| span(location.source))
+    };
+    let shown = |source: SourceRef| hidden.shown_sources.contains(&source);
+    let follow = RefCell::new(Follow::default());
+    let shows = |glyph: &folio_component::Glyph, text: &str| {
+        shows(hidden, &mut follow.borrow_mut(), glyph, text)
+    };
+    let check = Check {
+        shown: &shown,
+        shows: &shows,
+        instance: &instance,
+        node: &node,
+        emptied: &emptied,
+    };
     for page in &document.pages {
-        fragment(page, &instance, &node, found);
+        fragment(page, &check, None, false, found);
+        // Pages are apart: no run of shown text crosses from one to the
+        // next.
+        found.drawn.push(GAP);
     }
-    tag(document.structure, &instance, found);
+    tag(document.structure, &check, found);
     for destination in &document.navigation.destinations {
         if let Some(at) = instance(destination.location) {
             found.provenance(at, "a named destination");
+        } else if hidden.replaced.contains(&destination.location)
+            || hidden.replaced_labels.contains(&destination.name)
+        {
+            found.provenance(
+                span(destination.location.source),
+                "the name of a named destination",
+            );
         }
     }
     for link in &document.navigation.links {
         if let Some(at) = node(link.source) {
             found.provenance(at, "a link");
+        } else if link
+            .destination
+            .as_ref()
+            .is_some_and(|name| hidden.replaced_labels.contains(name))
+        {
+            found.provenance(span(link.source), "the destination of a link");
         }
     }
     for Provenance { source, location } in &document.info.provenance {
@@ -525,28 +1030,107 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found) {
     }
 }
 
+/// What [`provenance`] asks of each item: whether an instance, a source
+/// node or an emptied instance is hidden, and where to report it.
+struct Check<'a> {
+    shown: &'a dyn Fn(SourceRef) -> bool,
+    /// The text a glyph draws that the variant shows ([`shows`]).
+    shows: &'a dyn Fn(&folio_component::Glyph, &str) -> Option<EcoString>,
+    instance: &'a dyn Fn(Location) -> Option<Span>,
+    node: &'a dyn Fn(SourceRef) -> Option<Span>,
+    emptied: &'a dyn Fn(Location) -> Option<Span>,
+}
+
+/// Checks a fragment and what it holds; `inside` is the emptied instance
+/// whose box holds it, if any, and `in_hidden` whether a hidden box holds
+/// it.
 fn fragment(
     fragment: &folio_component::Fragment,
-    instance: &impl Fn(Location) -> Option<Span>,
-    node: &impl Fn(SourceRef) -> Option<Span>,
-    found: &mut Found,
+    check: &Check<'_>,
+    inside: Option<Location>,
+    in_hidden: bool,
+    found: &mut Found<'_>,
 ) {
+    let Check {
+        shown,
+        shows,
+        instance,
+        node,
+        emptied,
+    } = check;
+    // A hidden box's text is not shown, whatever its glyphs name.
+    let mut in_hidden = in_hidden;
     if let Some(at) = instance(fragment.location()) {
         found.provenance(at, "a box on a page");
+        in_hidden = true;
     }
-    for (_, item) in &fragment.items {
+    let inside = emptied(fragment.location())
+        .map(|_| fragment.location())
+        .or(inside);
+    // The baseline of the last run: the runs of one line, split by style
+    // or font, join without a space, as a word may run across them.
+    let mut baseline = None;
+    for (at, item) in &fragment.items {
         match item {
-            FragmentItem::Group(inner) => self::fragment(inner, instance, node, found),
+            FragmentItem::Group(inner) => {
+                self::fragment(inner, check, inside, in_hidden, found);
+                // What follows a box starts a word of its own.
+                baseline = None;
+            }
             FragmentItem::Text(run) => {
+                if baseline != Some(at.y) {
+                    found.drawn.push(' ');
+                }
+                baseline = Some(at.y);
+                let mut clusters: HashSet<&Range<u32>> = HashSet::new();
                 for (i, glyph) in run.glyphs.iter().enumerate() {
-                    let at = instance(run.instance(i)).or_else(|| node(glyph.source.0));
-                    if let Some(at) = at {
-                        found.provenance(at, "the text of a page");
+                    // The glyphs of one cluster share its text, which counts
+                    // once, as the PDF's text does, in whatever order they
+                    // stand.
+                    let repeated = !clusters.insert(&glyph.range);
+                    let text = if repeated {
+                        ""
+                    } else {
+                        run.text
+                            .get(glyph.range.start as usize..glyph.range.end as usize)
+                            .unwrap_or_default()
+                    };
+                    let at = instance(run.instance(i))
+                        .or_else(|| node(glyph.source.0))
+                        .or_else(|| {
+                            let of = emptied(run.instance(i))
+                                .map(|_| run.instance(i))
+                                .or(inside)?;
+                            let source = glyph.source.0;
+                            (!source.is_detached() && !shown(source)).then(|| span(of.source))
+                        });
+                    let shown = match at {
+                        Some(at) => {
+                            found.provenance(at, "the text of a page");
+                            None
+                        }
+                        None if !in_hidden
+                            && inside.is_none()
+                            && emptied(run.instance(i)).is_none() =>
+                        {
+                            shows(glyph, text)
+                        }
+                        None => None,
+                    };
+                    match shown {
+                        Some(text) => found.drawn.push_str(&text),
+                        // What is not shown splits the shown text around it.
+                        None => found.drawn.push(GAP),
                     }
                 }
             }
             FragmentItem::Shape { source, .. } => {
-                if let Some(at) = node(*source) {
+                // A formula's rules, as its glyphs.
+                let at = node(*source).or_else(|| {
+                    let of = inside?;
+                    (!source.is_detached() && !shown(*source)).then(|| span(of.source))
+                });
+                if let Some(at) = at {
                     found.provenance(at, "a shape on a page");
                 }
             }
@@ -556,99 +1140,556 @@ fn fragment(
                 }
             }
             FragmentItem::Image(image) => {
-                if let Some(at) = instance(image.location) {
+                if let Some(at) = instance(image.location).or_else(|| emptied(image.location)) {
                     found.provenance(at, "an image");
+                }
+            }
+            // A kind of item added to the interface later must be checked
+            // here before any stage makes it: the check never passes what
+            // it cannot see.
+            _ => unreachable!("the leak check does not know this kind of item"),
+        }
+    }
+}
+
+fn tag(tag: &Tag, check: &Check<'_>, found: &mut Found<'_>) {
+    let location = Location {
+        source: tag.source,
+        instance: tag.instance,
+    };
+    let described = matches!(tag.role, folio_pdf::Role::Figure | folio_pdf::Role::Formula)
+        && tag.text.is_some();
+    if let Some(at) = (check.instance)(location) {
+        let what = match tag.role {
+            folio_pdf::Role::Heading => "a bookmark and a structure element",
+            _ if described => "an alternate description",
+            _ => "a structure element",
+        };
+        found.provenance(at, what);
+    } else if described && let Some(at) = (check.emptied)(location) {
+        found.provenance(at, "an alternate description");
+    }
+    for child in &tag.children {
+        self::tag(child, check, found);
+    }
+}
+
+/// What splits the text a variant shows where something it does not show,
+/// or a page break, stands between: no run of shown text crosses it.
+const GAP: char = '\u{0}';
+
+/// The parts of the texts of a shown text node with several texts (a
+/// loop's) that the bytes a glyph names hold, compared as [`fold`] gives
+/// them, by node and bytes: worked out once for each, as the glyphs of the
+/// loop's instances name the same.
+type Parts = HashMap<(SourceRef, Range<u32>), HashMap<String, Vec<usize>>>;
+
+/// What [`shows`] follows from glyph to glyph: the parts of the nodes'
+/// texts it has worked out, and the texts of the node the last glyph came
+/// from that its glyphs so far match, so that an instance's glyphs follow
+/// one text, and letters of different texts at the same places do not
+/// make a text the variant never shows.
+#[derive(Default)]
+struct Follow {
+    parts: Parts,
+    current: Option<(SourceRef, Vec<usize>)>,
+}
+
+/// The text a glyph draws that the variant shows, which the text search
+/// counts as shown (SPEC §6.4), given that provenance traced it to nothing
+/// hidden:
+///
+/// - for a glyph from a text node the variant shows, its text where it is
+///   the bytes it names of one of that node's texts, or for a glyph that
+///   runs across two nodes, the part of the first;
+/// - for a glyph from another node the variant shows, such as the element
+///   of a reference, a list item's marker or a template's words, its text,
+///   which the variant generates;
+/// - for any other glyph, none, unless it draws no letter or digit: a
+///   space stands as a space, and a mark as nothing.
+fn shows(
+    hidden: &Hidden,
+    follow: &mut Follow,
+    glyph: &folio_component::Glyph,
+    text: &str,
+) -> Option<EcoString> {
+    // A space or a mark holds no letter or digit of anything hidden: a
+    // space parts words, and a mark, as in `1(a)` or `Newton's`, does not.
+    if !text.chars().any(char::is_alphanumeric) {
+        let space = !text.is_empty() && text.chars().all(char::is_whitespace);
+        return Some(if space { " " } else { "" }.into());
+    }
+    let (source, range) = &glyph.source;
+    let current = follow.current.take();
+    if source.is_detached() || hidden.common.contains(source) {
+        return None;
+    }
+    let Some(texts) = hidden.shown_texts.get(source) else {
+        return hidden.shown_sources.contains(source).then(|| text.into());
+    };
+    fn bytes<'a>(t: &'a str, range: &Range<u32>) -> Option<&'a str> {
+        t.get(range.start as usize..range.end as usize)
+    }
+    // The part of a text that the glyph names, as [`fold`] gives it; a
+    // range past the node's text stands for the whole node.
+    let part = |t: &EcoString| fold(bytes(t, range).unwrap_or(t));
+    // Most nodes have one text: compared directly, with nothing kept, and
+    // first as bytes.
+    if let [t] = texts.as_slice() {
+        if bytes(t, range) == Some(text) {
+            return Some(text.into());
+        }
+        let part = part(t);
+        let drawn = fold(text);
+        return if drawn == part {
+            Some(text.into())
+        } else {
+            // A glyph that runs across two nodes, as a ligature, names the
+            // part of the first; the rest is the next node's, which may be
+            // hidden.
+            (!part.is_empty() && drawn.starts_with(&part)).then(|| part.into())
+        };
+    }
+    // A node with several texts, as a loop's: the texts whose part the
+    // glyph draws, among those the instance's glyphs so far match. A glyph
+    // that names the node's first bytes starts an instance.
+    let parts = follow
+        .parts
+        .entry((*source, range.clone()))
+        .or_insert_with(|| {
+            let mut parts: HashMap<String, Vec<usize>> = HashMap::new();
+            for (i, t) in texts.iter().enumerate() {
+                parts.entry(part(t)).or_default().push(i);
+            }
+            parts
+        });
+    let drawn = fold(text);
+    let (shown, matching): (EcoString, Vec<usize>) = match parts.get(&drawn) {
+        Some(matching) => (text.into(), matching.clone()),
+        None => {
+            // A ligature into the next node: its longest part here.
+            let mut first: Vec<(&String, &Vec<usize>)> = parts
+                .iter()
+                .filter(|(p, _)| !p.is_empty() && drawn.starts_with(p.as_str()))
+                .collect();
+            first.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(b.0)));
+            let (p, matching) = first.first()?;
+            (p.as_str().into(), (*matching).clone())
+        }
+    };
+    let matching: Vec<usize> = match current {
+        Some((of, before)) if of == *source && range.start > 0 => matching
+            .into_iter()
+            .filter(|i| before.contains(i))
+            .collect(),
+        _ => matching,
+    };
+    if matching.is_empty() {
+        return None;
+    }
+    follow.current = Some((*source, matching));
+    Some(shown)
+}
+
+/// Text as [`normalise`] gives it, with case folded so that a capital that
+/// is two letters in lower case (`ß` set in capitals as `SS`) compares
+/// equal.
+fn fold(text: &str) -> String {
+    normalise(&text.to_uppercase())
+}
+
+/// Searches the text of a PDF for the text the variant does not show.
+/// `allow` holds text that may appear, normalised ([`normalise`]).
+fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut Found<'_>) {
+    // Each hidden passage: its words as written, and as compared (words
+    // with no letter or digit left out), its compared characters, and
+    // where each word starts in them.
+    struct Searched<'a> {
+        of: &'a Passage,
+        written: Vec<&'a str>,
+        /// Where each written word starts in the passage's text, by byte.
+        offsets: Vec<usize>,
+        compared: Vec<String>,
+        starts: Vec<usize>,
+        all: Vec<char>,
+    }
+    let passages: Vec<Searched<'_>> = hidden
+        .passages
+        .iter()
+        .map(|passage| {
+            let (offsets, written): (Vec<usize>, Vec<&str>) = words_at(&passage.text)
+                .filter(|(_, w)| w.chars().any(char::is_alphanumeric))
+                .unzip();
+            let compared: Vec<String> = written.iter().map(|w| normalise(w)).collect();
+            let mut starts = Vec::with_capacity(compared.len());
+            let mut all: Vec<char> = Vec::new();
+            for word in &compared {
+                starts.push(all.len());
+                all.extend(word.chars());
+            }
+            Searched {
+                of: passage,
+                written,
+                offsets,
+                compared,
+                starts,
+                all,
+            }
+        })
+        .collect();
+    // The windows of the passages, which the output's and the shown text's
+    // are looked up among: the passages are short, and the texts long.
+    let mut char_windows = Windows::default();
+    let mut word_windows = Windows::default();
+    for p in &passages {
+        for w in p.all.windows(CHARS) {
+            char_windows.add(w);
+        }
+        let hashes: Vec<u64> = p.compared.iter().map(|w| word_hash(w)).collect();
+        for (w, h) in p.compared.windows(WORDS).zip(hashes.windows(WORDS)) {
+            word_windows.add_hashed(w, h);
+        }
+    }
+    // Which of them the output holds: its characters, with text of
+    // different pages and strings kept apart, and its runs of six words.
+    let mut output = Matched::default();
+    // The output's parts as compared, with where their words start and
+    // end, in which a match is looked for as whole words (D-549-1).
+    let mut compared: Vec<OutputPart> = Vec::new();
+    for part in extracted.pages.iter().chain(&extracted.strings) {
+        let words = words(part);
+        let mut text = String::new();
+        let mut bounds = vec![0];
+        for word in &words {
+            text.push_str(word);
+            bounds.push(text.len());
+        }
+        let chars: Vec<char> = text.chars().collect();
+        char_windows.scan(&chars, &mut output.chars);
+        compared.push(OutputPart { text, bounds });
+        word_windows.scan_words(&words, &mut output.words);
+    }
+    // Which of them the variant shows, which is no leak wherever it
+    // appears: its nodes' text, and the text of its pages that provenance
+    // traces to what it shows, which holds the text it generates
+    // (references, markers, template words, outline and bibliography
+    // entries) where it stands among the rest (#570). Its parts apart, as
+    // the output's are.
+    let mut shown = Matched::default();
+    for part in hidden.shown.split(GAP).chain(found.drawn.split(GAP)) {
+        if !output.chars.is_empty() {
+            let chars: Vec<char> = normalise(part).chars().collect();
+            char_windows.scan(&chars, &mut shown.chars);
+        }
+        if !output.words.is_empty() {
+            word_windows.scan_words(&words(part), &mut shown.words);
+        }
+    }
+    let allowed = |text: &str| allow.iter().any(|a| a.contains(text));
+
+    // Whether the output holds a text, starting at the start of a word of
+    // its own where `left`, and ending at the end of one where `right`:
+    // worked out once for each, as passages repeat.
+    let mut held: HashMap<(String, bool, bool), bool> = HashMap::new();
+    let mut holds = |text: String, left: bool, right: bool| -> bool {
+        *held
+            .entry((text, left, right))
+            .or_insert_with_key(|(text, left, right)| {
+                compared.iter().any(|part| part.holds(text, *left, *right))
+            })
+    };
+
+    for p in &passages {
+        // Where the word `k` ends in the compared characters.
+        let end = |k: usize| p.starts.get(k + 1).copied().unwrap_or(p.all.len());
+        let text = |from: usize, to: usize| -> String { p.all[from..to].iter().collect() };
+        // The words that hold the characters `from..to`, as the first and
+        // the last word's index.
+        let edges = |from: usize, to: usize| {
+            let first = p.starts.partition_point(|&s| s <= from).saturating_sub(1);
+            let last = p.starts.partition_point(|&s| s < to).saturating_sub(1);
+            (first, last)
+        };
+        // The words `a..=b` less those at the edges that `drop` says, where
+        // what is left still holds a match: whole words, at least `CHARS`
+        // letters and digits.
+        let trim = |a: usize, b: usize, drop: (bool, bool)| -> Option<(usize, usize)> {
+            let a = a + usize::from(drop.0);
+            let b = b.checked_sub(usize::from(drop.1))?;
+            (a <= b && end(b) - p.starts[a] >= CHARS).then_some((a, b))
+        };
+        // A match of the characters `from..to` as whole words (D-549-1):
+        // the words that hold it, less a word at either edge that the
+        // output does not hold whole there, as when the letter before an
+        // allowed phrase happens to match, or a word ends another of the
+        // output's, as long as what is left is a match itself.
+        let mut whole = |from: usize, to: usize| -> (usize, usize) {
+            let (first, last) = edges(from, to);
+            // Where no word can be left out, as in a run of text without
+            // spaces, the output need not be looked through.
+            if trim(first, last, (true, false)).is_none()
+                && trim(first, last, (false, true)).is_none()
+            {
+                return (first, last);
+            }
+            let left = !holds(text(p.starts[first], to), true, false);
+            let right = !holds(text(from, end(last)), false, true);
+            [(left, right), (left, false), (false, right)]
+                .into_iter()
+                .find_map(|drop| trim(first, last, drop))
+                .unwrap_or((first, last))
+        };
+        let words = |(a, b): (usize, usize)| text(p.starts[a], end(b));
+        // Whether the characters `from..to` are a leak: the output holds
+        // them, the variant does not show them, and no allowed phrase
+        // holds them as whole words ([`whole`]). Where no phrase holds any
+        // of the words they can be taken as, the output is not looked
+        // through again.
+        let mut leaks = |from: usize, to: usize| -> bool {
+            let key = text(from, to);
+            if !output.chars.contains(&key) || shown.chars.contains(&key) {
+                return false;
+            }
+            let (first, last) = edges(from, to);
+            let mut could = [(false, false), (true, false), (false, true), (true, true)]
+                .into_iter()
+                .filter_map(|drop| trim(first, last, drop));
+            if !could.any(|range| allowed(&words(range))) {
+                return true;
+            }
+            !allowed(&words(whole(from, to)))
+        };
+        // Any 30 letters and digits in a row, taken as whole words, quoted
+        // with the matches that follow it without a break, so that a
+        // phrase that covers the words quoted allows each of them: from
+        // the first word any of them starts at to the last any ends at,
+        // which only those that touch the first or the last word they
+        // touch together can widen.
+        let mut run: Option<(usize, usize)> = None;
+        for i in 0..p.all.len().saturating_sub(CHARS - 1) {
+            if leaks(i, i + CHARS) {
+                run.get_or_insert((i, i)).1 = i;
+            } else if run.is_some() {
+                break;
+            }
+        }
+        let hit = run.map(|(i, j)| {
+            let window = |k: usize| (k, k + CHARS);
+            let (first, _) = edges(i, i + CHARS);
+            let (_, last) = edges(j, j + CHARS);
+            let a = (i..=j)
+                .map(window)
+                .take_while(|&(f, t)| edges(f, t).0 == first)
+                .map(|(f, t)| whole(f, t).0)
+                .min()
+                .unwrap_or(first);
+            let b = (i..=j)
+                .rev()
+                .map(window)
+                .take_while(|&(f, t)| edges(f, t).1 == last)
+                .map(|(f, t)| whole(f, t).1)
+                .max()
+                .unwrap_or(last);
+            (a, b)
+        });
+        // Any six whole words in a row, quoted in the same way, and with
+        // a match of letters that shares words with them, as one.
+        let six = |i: usize| {
+            let w = &p.compared[i..i + WORDS];
+            let key = w.join(" ");
+            output.words.contains(&key) && !shown.words.contains(&key) && !allowed(&w.concat())
+        };
+        let count = p.compared.len().saturating_sub(WORDS - 1);
+        let words_hit = (0..count).find(|&i| six(i)).map(|i| {
+            let last = (i..count).take_while(|&j| six(j)).last().unwrap_or(i);
+            (i, last + WORDS - 1)
+        });
+        let (hit, words_hit) = match (hit, words_hit) {
+            (Some((a, b)), Some((c, d))) if a <= d && c <= b => (Some((a.min(c), b.max(d))), None),
+            other => other,
+        };
+        // Each at the node of the first letter or digit it quotes (#548),
+        // narrowed to the words it quotes, up to the last quoted (#678).
+        for (a, b) in hit.into_iter().chain(words_hit) {
+            let words = &p.written[a..=b];
+            let quoted_words = &words[..words.len().min(QUOTED)];
+            let first = quoted_words[0].find(char::is_alphanumeric).unwrap_or(0);
+            let last = quoted_words[quoted_words.len() - 1];
+            let end = last
+                .char_indices()
+                .rfind(|(_, c)| c.is_alphanumeric())
+                .map_or(last.len(), |(i, c)| i + c.len_utf8());
+            let quote = p.offsets[a] + first..p.offsets[a + quoted_words.len() - 1] + end;
+            found.text(p.of, quote, &quoted(words), words.len() > QUOTED);
+        }
+    }
+}
+
+/// How many words of a match an error quotes at most.
+const QUOTED: usize = 12;
+
+/// The words an error quotes: those of the match, up to [`QUOTED`], with an
+/// ellipsis where there are more.
+fn quoted(words: &[&str]) -> String {
+    let mut quote = words[..words.len().min(QUOTED)].join(" ");
+    if words.len() > QUOTED {
+        quote.push_str(" \u{2026}");
+    }
+    quote
+}
+
+/// A part of the output as the text search compares it: its letters and
+/// digits, and where its words start and end in them, by byte.
+struct OutputPart {
+    text: String,
+    /// In order, as they are written.
+    bounds: Vec<usize>,
+}
+
+impl OutputPart {
+    /// Whether the part holds `text`, starting at the start of a word
+    /// where `left`, and ending at the end of one where `right`.
+    fn holds(&self, text: &str, left: bool, right: bool) -> bool {
+        let mut from = 0;
+        while let Some(at) = self.text[from..].find(text) {
+            let start = from + at;
+            let bound = |at: usize| self.bounds.binary_search(&at).is_ok();
+            if (!left || bound(start)) && (!right || bound(start + text.len())) {
+                return true;
+            }
+            // Matches may overlap: look again from the next character.
+            from = start + self.text[start..].chars().next().map_or(1, char::len_utf8);
+        }
+        false
+    }
+}
+
+/// The words of a text split at whitespace, as [`str::split_whitespace`]
+/// gives them, each with the byte it starts at.
+fn words_at(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut rest = text.char_indices().peekable();
+    std::iter::from_fn(move || {
+        while rest.next_if(|(_, c)| c.is_whitespace()).is_some() {}
+        let (start, _) = rest.next()?;
+        let mut end = text.len();
+        while let Some(&(i, c)) = rest.peek() {
+            if c.is_whitespace() {
+                end = i;
+                break;
+            }
+            rest.next();
+        }
+        Some((start, &text[start..end]))
+    })
+}
+
+/// The windows of hidden passages found in a text: runs of characters,
+/// and runs of words joined by spaces.
+#[derive(Default)]
+struct Matched {
+    chars: HashSet<String>,
+    words: HashSet<String>,
+}
+
+/// The windows of the hidden passages, by a hash that a text's windows are
+/// rolled into one character or word at a time, so that a long text is
+/// looked through without hashing each of its windows whole. A hash is
+/// only a lead: a window is found where its characters or words are equal.
+#[derive(Default)]
+struct Windows {
+    chars: HashMap<u64, Vec<String>>,
+    words: HashMap<u64, Vec<Vec<String>>>,
+}
+
+/// The base of the rolling hashes.
+const BASE: u64 = 0x100_0000_01b3;
+
+impl Windows {
+    /// Adds a window of `CHARS` characters.
+    fn add(&mut self, window: &[char]) {
+        let key: String = window.iter().collect();
+        let list = self.chars.entry(roll(window)).or_default();
+        if !list.contains(&key) {
+            list.push(key);
+        }
+    }
+
+    /// Adds a window of `WORDS` words, with their hashes.
+    fn add_hashed(&mut self, window: &[String], hashes: &[u64]) {
+        let list = self.words.entry(roll_hashes(hashes)).or_default();
+        if !list.iter().any(|w| w == window) {
+            list.push(window.to_vec());
+        }
+    }
+
+    /// Notes the windows of characters that `text` holds.
+    fn scan(&self, text: &[char], seen: &mut HashSet<String>) {
+        if self.chars.is_empty() || text.len() < CHARS {
+            return;
+        }
+        let top = BASE.wrapping_pow(CHARS as u32 - 1);
+        let mut hash = roll(&text[..CHARS]);
+        for i in 0..=text.len() - CHARS {
+            if i > 0 {
+                hash = hash
+                    .wrapping_sub(u64::from(text[i - 1]).wrapping_mul(top))
+                    .wrapping_mul(BASE)
+                    .wrapping_add(u64::from(text[i + CHARS - 1]));
+            }
+            if let Some(list) = self.chars.get(&hash) {
+                let window = &text[i..i + CHARS];
+                for key in list {
+                    if key.chars().eq(window.iter().copied()) {
+                        seen.insert(key.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Notes the windows of words that `text`, a text's words, holds.
+    fn scan_words(&self, text: &[String], seen: &mut HashSet<String>) {
+        if self.words.is_empty() || text.len() < WORDS {
+            return;
+        }
+        let hashes: Vec<u64> = text.iter().map(|w| word_hash(w)).collect();
+        let top = BASE.wrapping_pow(WORDS as u32 - 1);
+        let mut hash = roll_hashes(&hashes[..WORDS]);
+        for i in 0..=text.len() - WORDS {
+            if i > 0 {
+                hash = hash
+                    .wrapping_sub(hashes[i - 1].wrapping_mul(top))
+                    .wrapping_mul(BASE)
+                    .wrapping_add(hashes[i + WORDS - 1]);
+            }
+            if let Some(list) = self.words.get(&hash) {
+                let window = &text[i..i + WORDS];
+                if list.iter().any(|w| w == window) {
+                    seen.insert(window.join(" "));
                 }
             }
         }
     }
 }
 
-fn tag(tag: &Tag, instance: &impl Fn(Location) -> Option<Span>, found: &mut Found) {
-    let location = Location {
-        source: tag.source,
-        instance: tag.instance,
-    };
-    if let Some(at) = instance(location) {
-        let what = match tag.role {
-            folio_pdf::Role::Heading => "a bookmark and a structure element",
-            folio_pdf::Role::Figure | folio_pdf::Role::Formula if tag.text.is_some() => {
-                "an alternate description"
-            }
-            _ => "a structure element",
-        };
-        found.provenance(at, what);
-    }
-    for child in &tag.children {
-        self::tag(child, instance, found);
-    }
+/// The polynomial hash of a window of characters.
+fn roll(window: &[char]) -> u64 {
+    roll_hashes(&window.iter().map(|&c| u64::from(c)).collect::<Vec<_>>())
 }
 
-/// Searches the text of a PDF for the text the variant does not show.
-/// `allow` holds text that may appear, normalised ([`normalise`]).
-fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut Found) {
-    // The output's text: its characters, with text of different pages and
-    // strings kept apart, and its runs of six words.
-    let mut chars: Vec<char> = Vec::new();
-    let mut grams: HashSet<String> = HashSet::new();
-    for part in extracted.pages.iter().chain(&extracted.strings) {
-        chars.extend(normalise(part).chars());
-        chars.push('\u{0}');
-        grams.extend(six_words(&words(part)));
-    }
-    let windows: HashSet<&[char]> = chars.windows(CHARS).collect();
-    // What the variant shows, which is no leak wherever it appears.
-    let shown_chars: Vec<char> = normalise(&hidden.shown).chars().collect();
-    let shown_windows: HashSet<&[char]> = shown_chars.windows(CHARS).collect();
-    let shown_grams: HashSet<String> = six_words(&words(&hidden.shown)).collect();
-    let allowed = |text: &str| allow.iter().any(|a| a.contains(text));
+/// The polynomial hash of a sequence of values.
+fn roll_hashes(values: &[u64]) -> u64 {
+    values
+        .iter()
+        .fold(0u64, |hash, &v| hash.wrapping_mul(BASE).wrapping_add(v))
+}
 
-    for (at, passage) in &hidden.passages {
-        // The words of the passage as written, and as compared; words with
-        // no letter or digit are left out.
-        let written: Vec<&str> = passage
-            .split_whitespace()
-            .filter(|w| w.chars().any(char::is_alphanumeric))
-            .collect();
-        let compared: Vec<String> = written.iter().map(|w| normalise(w)).collect();
-        // Where each word starts in the passage's compared characters.
-        let mut starts = Vec::with_capacity(compared.len());
-        let mut all: Vec<char> = Vec::new();
-        for word in &compared {
-            starts.push(all.len());
-            all.extend(word.chars());
-        }
-        // The written words that hold the characters `from..to`.
-        let quote = |from: usize, to: usize| -> String {
-            let first = starts.partition_point(|&s| s <= from).saturating_sub(1);
-            let last = starts.partition_point(|&s| s < to).saturating_sub(1);
-            written[first..=last.max(first)].join(" ")
-        };
-        // Any 30 letters and digits in a row.
-        let mut hit = all
-            .windows(CHARS)
-            .enumerate()
-            .find(|(_, w)| {
-                windows.contains(w)
-                    && !shown_windows.contains(w)
-                    && !allowed(&w.iter().collect::<String>())
-            })
-            .map(|(i, _)| quote(i, i + CHARS));
-        // Any six whole words in a row.
-        if hit.is_none() {
-            hit = compared
-                .windows(WORDS)
-                .enumerate()
-                .find(|(_, w)| {
-                    let gram = w.join(" ");
-                    grams.contains(&gram) && !shown_grams.contains(&gram) && !allowed(&w.concat())
-                })
-                .map(|(i, _)| written[i..i + WORDS].join(" "));
-        }
-        if let Some(words) = hit {
-            found.text(*at, &words);
-        }
-    }
+/// A word's hash, the same in every run (FNV-1a), as a rolling hash's
+/// values must be.
+fn word_hash(word: &str) -> u64 {
+    word.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, b| {
+        (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
 }
 
 /// The words of a text as the text search compares them: split at
@@ -662,6 +1703,7 @@ fn words(text: &str) -> Vec<String> {
 }
 
 /// The runs of six words in a row of words, each joined by spaces.
+#[cfg(test)]
 fn six_words(words: &[String]) -> impl Iterator<Item = String> + '_ {
     words.windows(WORDS).map(|w| w.join(" "))
 }
@@ -849,6 +1891,80 @@ mod tests {
     }
 
     #[test]
+    fn a_destination_at_an_answer_shown_as_answer_space_is_caught() {
+        // #606, D-606-1: the label of an element whose content the variant
+        // replaces reaches no output.
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "figure.answer { display: answer-space; }\n\
+                 @variant markscheme { figure.answer { display: block; } }\n",
+            )
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                &format!("A ball is dropped.\n\n#figure(class: \"answer\")[{ANSWER}.] <ans>\n"),
+            )
+            .unwrap();
+        let db = world.db();
+        let build = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, build).unwrap();
+        let answer = figure(selected_root(db, build).unwrap()).unwrap();
+        assert!(hidden.replaced.contains(&answer));
+        let input = pdf_input(db, build).clone().unwrap();
+        let pages = pages(db, build).as_ref().unwrap();
+        let fonts = FontTable(fonts(db, build.project(db)));
+        let check = |navigation: &folio_pdf::Navigation| {
+            let mut document = input.document(pages, &fonts);
+            document.navigation = navigation;
+            let mut found = Found::new(Some("exam"));
+            provenance(&hidden, &document, &mut found);
+            found
+                .diagnostics
+                .iter()
+                .map(|d| d.message.clone())
+                .collect::<Vec<_>>()
+        };
+        // The build itself writes none.
+        assert_eq!(
+            check(input.document(pages, &fonts).navigation),
+            Vec::<EcoString>::new()
+        );
+        let navigation = folio_pdf::Navigation {
+            destinations: vec![folio_pdf::Destination {
+                name: "ans".into(),
+                location: answer,
+            }],
+            ..folio_pdf::Navigation::default()
+        };
+        let found = check(&navigation);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("the name of a named destination"),
+            "{found:?}"
+        );
+        // Nor may a link name it.
+        let navigation = folio_pdf::Navigation {
+            links: vec![folio_pdf::Link {
+                source: SourceRef::DETACHED,
+                destination: Some("ans".into()),
+                text: "Figure 1".into(),
+            }],
+            ..folio_pdf::Navigation::default()
+        };
+        let found = check(&navigation);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("the destination of a link"), "{found:?}");
+    }
+
+    #[test]
     fn a_hidden_answer_in_the_metadata_is_caught() {
         exam(|db, build, hidden, answer, mut input| {
             input.info.subject = Some(ANSWER.into());
@@ -890,6 +2006,177 @@ mod tests {
     }
 
     #[test]
+    fn hidden_text_drawn_on_a_page_is_not_counted_as_shown() {
+        // #570: the text of the pages counts as shown only where
+        // provenance traces it to what the variant shows. The mark
+        // scheme's page, which draws the hidden answer, in the exam.
+        exam(|db, build, hidden, _, input| {
+            let world_pages = pages(db, build).as_ref().unwrap();
+            let markscheme = Build::new(
+                db,
+                build.project(db),
+                Target::Pdf,
+                Some(Name::new("markscheme").unwrap()),
+            );
+            let theirs = pages(db, markscheme).as_ref().unwrap();
+            let fonts = FontTable(fonts(db, build.project(db)));
+            let mut document = input.document(world_pages, &fonts);
+            document.pages[0] = &theirs.pages[0].fragment;
+            let mut found = Found::new(Some("exam"));
+            provenance(hidden, &document, &mut found);
+            assert!(!normalise(&found.drawn).contains("nineteenpointsix"));
+            let written = folio_pdf::write(&document).unwrap();
+            let extracted = folio_pdf::extract_text(&written.bytes).unwrap();
+            search(hidden, &extracted, &[], &mut found);
+            let codes: Vec<_> = found
+                .diagnostics
+                .iter()
+                .filter_map(|d| d.code.as_deref())
+                .collect();
+            assert!(
+                codes.contains(&LEAK) && codes.contains(&LEAK_TEXT),
+                "{codes:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn a_glyph_shows_only_the_bytes_of_its_node() {
+        let (text, element, other) = (SourceRef(7), SourceRef(8), SourceRef(9));
+        let mut hidden = Hidden::default();
+        hidden.shown_texts.insert(
+            text,
+            ["Find the time.".into(), "Straße".into()]
+                .into_iter()
+                .collect(),
+        );
+        hidden.shown_sources.extend([text, element]);
+        let glyph = |source: SourceRef, range: Range<u32>| folio_component::Glyph {
+            id: 0,
+            x_advance: folio_component::Em::new(0.0),
+            x_offset: folio_component::Em::new(0.0),
+            y_offset: folio_component::Em::new(0.0),
+            range: 0..1,
+            source: (source, range),
+        };
+        // Each glyph on its own: the first of an instance.
+        let shows = |source, range, drawn: &str| {
+            shows(
+                &hidden,
+                &mut Follow::default(),
+                &glyph(source, range),
+                drawn,
+            )
+            .map(|t| t.to_string())
+        };
+        // A ligature, the same letters in capitals, and a capital that is
+        // two letters.
+        assert_eq!(shows(text, 0..2, "fi").as_deref(), Some("fi"));
+        assert_eq!(shows(text, 0..4, "FIND").as_deref(), Some("FIND"));
+        assert_eq!(shows(text, 4..7, "SSE").as_deref(), Some("SSE"));
+        // Another text than the node's, as a loop's hidden iteration.
+        assert_eq!(shows(text, 0..4, "safe"), None);
+        // A ligature into the next node keeps only this node's part.
+        assert_eq!(shows(text, 3..4, "dx").as_deref(), Some("d"));
+        // A hyphen a break inserts.
+        assert_eq!(shows(text, 4..4, "-").as_deref(), Some(""));
+        assert_eq!(shows(text, 4..5, " ").as_deref(), Some(" "));
+        // Generated text of a shown element, and none of a node the
+        // variant does not show or of no node.
+        assert_eq!(
+            shows(element, 0..0, "Question 1").as_deref(),
+            Some("Question 1")
+        );
+        assert_eq!(shows(other, 0..0, "Question 1"), None);
+        assert_eq!(shows(SourceRef::DETACHED, 0..0, "Question 1"), None);
+        assert_eq!(
+            shows(SourceRef::DETACHED, 0..0, "\u{a0}").as_deref(),
+            Some(" ")
+        );
+    }
+
+    #[test]
+    fn an_instances_glyphs_follow_one_text() {
+        // A loop shows "cat" and "dog" from one node; "cog", made of their
+        // letters at the same places, is not shown.
+        let node = SourceRef(7);
+        let mut hidden = Hidden::default();
+        hidden
+            .shown_texts
+            .insert(node, vec!["cat".into(), "dog".into()]);
+        hidden.shown_sources.insert(node);
+        let glyph = |at: u32| folio_component::Glyph {
+            id: 0,
+            x_advance: folio_component::Em::new(0.0),
+            x_offset: folio_component::Em::new(0.0),
+            y_offset: folio_component::Em::new(0.0),
+            range: 0..1,
+            source: (node, at..at + 1),
+        };
+        let mut follow = Follow::default();
+        let mut drawn = |text: &str| -> Vec<Option<EcoString>> {
+            text.char_indices()
+                .map(|(i, c)| shows(&hidden, &mut follow, &glyph(i as u32), &c.to_string()))
+                .collect()
+        };
+        assert!(drawn("cat").iter().all(Option::is_some));
+        assert!(drawn("dog").iter().all(Option::is_some));
+        let cog = drawn("cog");
+        assert!(cog[0].is_some() && cog[1].is_none(), "{cog:?}");
+    }
+
+    #[test]
+    fn a_text_shown_only_in_another_iteration_is_a_passage() {
+        // The exam shows the loop's first text from the node, and leaves
+        // out the second, which is searched for.
+        let found = passages(
+            "",
+            "#for a in (\"public words\", \"the secret worked answer to part b\") {\n  \
+             if variant == \"markscheme\" or a == \"public words\" [#a ]\n}\n",
+        );
+        assert!(
+            found.iter().any(|p| p.contains("secret worked answer")),
+            "{found:?}"
+        );
+        assert!(!found.iter().any(|p| p.contains("public")), "{found:?}");
+    }
+
+    #[test]
+    fn an_aggregate_is_not_counted_as_shown() {
+        // Its value comes from the numbering group's common tree, which
+        // other variants' content is in.
+        let mut world = World::new(MANIFEST).unwrap();
+        world.set_source("paper.fsty", "").unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "Total: #exam.total-marks().\n\n#question(marks: 2)[Why?\n  \
+                 #answer(lines: 2)[Because.]]\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let total = named(selected_root(db, exam).unwrap(), "total-marks").unwrap();
+        assert!(hidden.common.contains(&total.source));
+        let glyph = folio_component::Glyph {
+            id: 0,
+            x_advance: folio_component::Em::new(0.0),
+            x_offset: folio_component::Em::new(0.0),
+            y_offset: folio_component::Em::new(0.0),
+            range: 0..1,
+            source: (total.source, 0..1),
+        };
+        assert_eq!(shows(&hidden, &mut Follow::default(), &glyph, "2"), None);
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
+    #[test]
     fn a_box_of_hidden_content_is_caught() {
         exam(|db, build, hidden, answer, _| {
             let pages = pages(db, build).as_ref().unwrap();
@@ -910,12 +2197,279 @@ mod tests {
         });
     }
 
+    /// The location of the first element named `name` in an element's
+    /// tree.
+    fn named(element: &Element, name: &str) -> Option<Location> {
+        if element.name.name.as_str() == name {
+            return Some(element.location);
+        }
+        contents(element).into_iter().find_map(|content| {
+            content.nodes().iter().find_map(|node| match node {
+                Node::Element(inner) => named(inner, name),
+                _ => None,
+            })
+        })
+    }
+
+    #[test]
+    fn a_formula_whose_element_is_a_space_is_caught() {
+        // #564: the exam keeps the formula's element as answer space, so
+        // the instance is shown, but its formula is not.
+        // Native math, and LaTeX math, whose nodes name its body.
+        let mut last = None;
+        for formula in ["$ a = 42 $", "$:tex a = 42 $"] {
+            let mut world = World::new(MANIFEST).unwrap();
+            world
+                .set_source(
+                    "paper.fsty",
+                    "math { display: answer-space; }\n\
+                     @variant markscheme { math { display: auto; } }\n",
+                )
+                .unwrap();
+            world
+                .set_source("main.fol", &format!("Before.\n\n{formula}\n\nAfter.\n"))
+                .unwrap();
+            let db = world.db();
+            let exam = Build::new(
+                db,
+                world.project(),
+                Target::Pdf,
+                Some(Name::new("exam").unwrap()),
+            );
+            let markscheme = Build::new(
+                db,
+                world.project(),
+                Target::Pdf,
+                Some(Name::new("markscheme").unwrap()),
+            );
+            let hidden = Hidden::of(db, exam).unwrap();
+            let math = named(selected_root(db, exam).unwrap(), "math").unwrap();
+            assert!(!hidden.locations.contains(&math));
+            assert!(hidden.emptied.contains(&math));
+            // What the exam writes names nothing hidden.
+            let input = pdf_input(db, exam).clone().unwrap();
+            assert_eq!(
+                by_provenance(db, exam, &hidden, &input),
+                Vec::<EcoString>::new()
+            );
+            // The mark scheme's page, which draws the formula, in the exam.
+            let fonts = FontTable(fonts(db, world.project()));
+            let theirs = pages(db, markscheme).as_ref().unwrap();
+            let ours = pages(db, exam).as_ref().unwrap();
+            let mut document = input.document(ours, &fonts);
+            document.pages[0] = &theirs.pages[0].fragment;
+            let mut found = Found::new(Some("exam"));
+            provenance(&hidden, &document, &mut found);
+            let messages: Vec<&str> = found
+                .diagnostics
+                .iter()
+                .map(|d| d.message.as_str())
+                .collect();
+            assert_eq!(messages.len(), 1, "{messages:?}");
+            assert!(messages[0].contains("the text of a page"), "{messages:?}");
+            // Its alternate description.
+            let mut input = input;
+            let mut tag = Tag::new(Role::Formula, math);
+            tag.text = Some("a equals 42".into());
+            input.structure.children.push(tag);
+            let found = by_provenance(db, exam, &hidden, &input);
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].contains("an alternate description"), "{found:?}");
+            last = Some(world);
+        }
+        // A placeholder's text, which comes from no node, is no leak.
+        let mut world = last.unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "math { display: placeholder(\"[formula]\"); }\n\
+                 @variant markscheme { math { display: auto; } }\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
+    /// A fragment with its glyph runs left out, at every depth.
+    fn without_text(fragment: &folio_component::Fragment) -> folio_component::Fragment {
+        let mut out = fragment.clone();
+        out.items = fragment
+            .items
+            .iter()
+            .filter(|(_, item)| !matches!(item, FragmentItem::Text(_)))
+            .map(|(at, item)| match item {
+                FragmentItem::Group(inner) => (*at, FragmentItem::Group(without_text(inner))),
+                other => (*at, other.clone()),
+            })
+            .collect();
+        out
+    }
+
+    #[test]
+    fn a_formula_rule_in_a_space_is_caught() {
+        // A fraction's bar, drawn where answer space stands, without its
+        // glyphs.
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "math { display: answer-space; }\n\
+                 @variant markscheme { math { display: auto; } }\n",
+            )
+            .unwrap();
+        world
+            .set_source("main.fol", "Before.\n\n$ a = 1/2 $\n\nAfter.\n")
+            .unwrap();
+        let db = world.db();
+        let build = |name: &str| {
+            Build::new(
+                db,
+                world.project(),
+                Target::Pdf,
+                Some(Name::new(name).unwrap()),
+            )
+        };
+        let (exam, markscheme) = (build("exam"), build("markscheme"));
+        let hidden = Hidden::of(db, exam).unwrap();
+        let input = pdf_input(db, exam).clone().unwrap();
+        let fonts = FontTable(fonts(db, world.project()));
+        let theirs = without_text(&pages(db, markscheme).as_ref().unwrap().pages[0].fragment);
+        let mut document = input.document(pages(db, exam).as_ref().unwrap(), &fonts);
+        document.pages[0] = &theirs;
+        let mut found = Found::new(Some("exam"));
+        provenance(&hidden, &document, &mut found);
+        let messages: Vec<&str> = found
+            .diagnostics
+            .iter()
+            .map(|d| d.message.as_str())
+            .collect();
+        assert_eq!(messages.len(), 1, "{messages:?}");
+        assert!(messages[0].contains("a shape on a page"), "{messages:?}");
+    }
+
+    #[test]
+    fn placeholder_code_and_links_are_no_leak() {
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "raw, link { display: placeholder(\"[left out]\"); }\n\
+                 @variant markscheme { raw, link { display: auto; } }\n",
+            )
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "Before https://example.org today.\n\n\
+                 ```\nlet x = 42;\n```\n\nAfter.\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let root = selected_root(db, exam).unwrap();
+        for name in ["raw", "link"] {
+            let at = named(root, name).unwrap_or_else(|| panic!("no {name}"));
+            assert!(hidden.emptied.contains(&at), "{name}");
+        }
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
+    #[test]
+    fn a_script_number_a_placeholder_replaces_is_emptied() {
+        // Select leaves out the number's `value` with its body (#655), so the
+        // check knows the instance as emptied. Were Select to keep the
+        // value, the selected tree would keep it too, and it would not be.
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "script-number { display: placeholder(\"[n]\"); }\n\
+                 @variant markscheme { script-number { display: auto; } }\n",
+            )
+            .unwrap();
+        world
+            .set_source("main.fol", "The answer is #(7319) units.\n")
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let number = named(selected_root(db, exam).unwrap(), "script-number").unwrap();
+        assert!(hidden.emptied.contains(&number));
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
+    #[test]
+    fn an_image_whose_file_a_placeholder_left_out_is_emptied() {
+        // Without an `alt`, Select leaves out only its file. (An image is
+        // inline, so a space leaves it out whole.)
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "image { display: placeholder(\"[image]\"); }\n\
+                 @variant markscheme { image { display: auto; } }\n",
+            )
+            .unwrap();
+        world
+            .set_file(
+                "wave.svg",
+                b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\">\
+                  <rect width=\"20\" height=\"10\"/></svg>"
+                    .to_vec(),
+            )
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                "Before.\n\n#figure[#image(\"wave.svg\")]\n\nAfter.\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let image = named(selected_root(db, exam).unwrap(), "image").unwrap();
+        assert!(hidden.emptied.contains(&image));
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
     /// A hidden passage as [`search`] reads it, against output text.
     fn searched(passages: &[&str], shown: &str, output: &str) -> Vec<EcoString> {
+        allowing(passages, shown, output, &[])
+    }
+
+    /// As [`searched`], with an allowlist.
+    fn allowing(passages: &[&str], shown: &str, output: &str, allow: &[&str]) -> Vec<EcoString> {
+        let allow: Vec<String> = allow.iter().map(|a| normalise(a)).collect();
         let hidden = Hidden {
             passages: passages
                 .iter()
-                .map(|p| (Span::detached(), EcoString::from(*p)))
+                .map(|p| Passage {
+                    at: Span::detached(),
+                    text: EcoString::from(*p),
+                    marks: Vec::new(),
+                })
                 .collect(),
             shown: shown.into(),
             ..Hidden::default()
@@ -925,12 +2479,191 @@ mod tests {
             strings: Vec::new(),
         };
         let mut found = Found::new(Some("exam"));
-        search(&hidden, &extracted, &[], &mut found);
+        search(&hidden, &extracted, &allow, &mut found);
         found
             .diagnostics
             .iter()
             .map(|d| d.message.clone())
             .collect()
+    }
+
+    #[test]
+    fn words_are_split_as_split_whitespace_splits_them() {
+        for text in ["", "  ", "one", " one  two\tthree\n", "é ü\u{a0}x  ", "a"] {
+            let words: Vec<&str> = words_at(text).map(|(_, w)| w).collect();
+            assert_eq!(
+                words,
+                text.split_whitespace().collect::<Vec<_>>(),
+                "{text:?}"
+            );
+            for (at, word) in words_at(text) {
+                assert_eq!(&text[at..at + word.len()], word, "{text:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_letter_matched_before_an_allowed_phrase_is_no_leak() {
+        // #549, D-549-1: the `s` of `uses` and of `physics` match, but
+        // the output holds neither word whole there.
+        let note = "Award the marks only for working that uses the equations of uniformly accelerated motion.";
+        let subject = "Year 12 physics: the equations of uniformly accelerated motion";
+        let phrase = "the equations of uniformly accelerated motion";
+        assert_eq!(
+            allowing(&[note], "", subject, &[phrase]),
+            Vec::<EcoString>::new()
+        );
+        // Without the allowlist, the error quotes the words that match
+        // whole, which the phrase covers.
+        let found = searched(&[note], "", subject);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("\u{201c}the equations of uniformly accelerated"),
+            "{found:?}"
+        );
+        // A phrase that leaves out a word the output holds whole allows
+        // nothing.
+        let found = allowing(
+            &[note],
+            "",
+            subject,
+            &["equations of uniformly accelerated motion"],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("\u{201c}the equations"), "{found:?}");
+        // Where the output holds the word before the phrase whole, it is
+        // part of the match, and the phrase does not cover it.
+        let found = allowing(
+            &[note],
+            "",
+            "A ball that uses the equations of uniformly accelerated motion",
+            &[phrase],
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].contains("that uses the equations"), "{found:?}");
+        // A match inside one long word keeps it.
+        let found = searched(
+            &["pneumonoultramicroscopicsilicovolcanoconiosis"],
+            "",
+            "xpneumonoultramicroscopicsilicovolcanoconiosisx",
+        );
+        assert_eq!(found.len(), 1, "{found:?}");
+    }
+
+    #[test]
+    fn allowing_the_words_an_error_quotes_silences_it() {
+        // The quote holds every match that follows the first without a
+        // break, so allowing it allows each of them.
+        let note = "Award the marks only for working that uses the equations of uniformly accelerated motion.";
+        for subject in [
+            "Topic 3: the equations of uniformly accelerated motion",
+            "Year 12 physics: the equations of uniformly accelerated motion",
+            "the equations of uniformly accelerated motion and more",
+        ] {
+            let found = searched(&[note], "", subject);
+            assert_eq!(found.len(), 1, "{subject}: {found:?}");
+            let quote = found[0]
+                .split('\u{201c}')
+                .nth(1)
+                .and_then(|q| q.strip_suffix('\u{201d}'))
+                .unwrap();
+            assert_eq!(
+                quote, "the equations of uniformly accelerated motion.",
+                "{subject}"
+            );
+            assert_eq!(
+                allowing(&[note], "", subject, &[quote]),
+                Vec::<EcoString>::new(),
+                "{subject}"
+            );
+        }
+    }
+
+    #[test]
+    fn edge_words_left_out_leave_a_match_of_their_own() {
+        // Thirty letters of two long words around a short one, neither
+        // long word whole in the output: a phrase that holds the short
+        // word does not allow them.
+        let hidden = "internationalisation of electroencephalogram";
+        let output = "ationalisation of electroencephal";
+        let found = allowing(&[hidden], "", output, &["the equations of motion"]);
+        assert_eq!(found.len(), 1, "{found:?}");
+        // A word held only inside a longer one is not held whole.
+        let note = "Award the marks only for working that uses the equations of uniformly accelerated motion.";
+        let subject = "Year 12 focuses: the equations of uniformly accelerated motion";
+        assert_eq!(
+            allowing(
+                &[note],
+                "",
+                subject,
+                &["the equations of uniformly accelerated motion"]
+            ),
+            Vec::<EcoString>::new()
+        );
+    }
+
+    #[test]
+    fn a_long_leak_is_quoted_in_part() {
+        let answer =
+            "one two three four five six seven eight nine ten eleven twelve thirteen fourteen";
+        let hidden = Hidden {
+            passages: vec![Passage {
+                at: Span::detached(),
+                text: answer.into(),
+                marks: Vec::new(),
+            }],
+            ..Hidden::default()
+        };
+        let extracted = Extracted {
+            pages: vec![answer.into()],
+            strings: Vec::new(),
+        };
+        let mut cut = Found::new(Some("exam"));
+        search(&hidden, &extracted, &[], &mut cut);
+        assert!(
+            cut.diagnostics[0].hints[0].contains("whole passage"),
+            "{:?}",
+            cut.diagnostics
+        );
+        let found = searched(&[answer], "", answer);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("\u{201c}one two three four five six seven eight nine ten eleven twelve \u{2026}\u{201d}"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_match_of_letters_and_six_words_apart_are_each_reported() {
+        let hidden = "Electromagnetic induction explains generators well. Then we go up to it now.";
+        let output =
+            "Electromagnetic induction explains generators well, and so we go up to it now.";
+        let found = searched(&[hidden], "", output);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found[0].contains("\u{201c}Electromagnetic induction"),
+            "{found:?}"
+        );
+        assert!(
+            found[1].contains("\u{201c}we go up to it now.\u{201d}"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn one_edge_word_is_left_out_where_both_cannot_be() {
+        // Twenty-eight letters between a letter of `xa` and one of `bob`,
+        // neither whole in the output: without `xa`, `bob` keeps the match
+        // at 30 letters, which the phrase holds.
+        let middle = "abcdefghijklmnopqrstuvwxyzab";
+        let hidden = format!("xa {middle} bob");
+        let output = format!("za {middle} bobw");
+        let phrase = format!("{middle} bob");
+        assert_eq!(
+            allowing(&[&hidden], "", &output, &[&phrase]),
+            Vec::<EcoString>::new()
+        );
+        assert_eq!(allowing(&[&hidden], "", &output, &[]).len(), 1);
     }
 
     #[test]
@@ -992,7 +2725,7 @@ mod tests {
             Some(Name::new("exam").unwrap()),
         );
         let hidden = Hidden::of(db, build).unwrap();
-        let text: Vec<&str> = hidden.passages.iter().map(|(_, t)| t.as_str()).collect();
+        let text: Vec<&str> = hidden.passages.iter().map(|p| p.text.as_str()).collect();
         assert!(text.iter().any(|t| t.contains("alpha")), "{text:?}");
         assert!(text.iter().any(|t| t.contains("one two")), "{text:?}");
     }
@@ -1010,7 +2743,7 @@ mod tests {
             Some(Name::new("exam").unwrap()),
         );
         let hidden = Hidden::of(db, build).unwrap();
-        hidden.passages.into_iter().map(|(_, text)| text).collect()
+        hidden.passages.into_iter().map(|p| p.text).collect()
     }
 
     #[test]

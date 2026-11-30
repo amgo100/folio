@@ -59,16 +59,13 @@ fn a_reference_is_reported_and_maths_is_laid_out() {
 
 #[test]
 fn lists_the_warnings_for_what_is_not_supported() {
-    let style = "page:first { margin-top: 1cm; header: \"Ignored\"; }\n\
-                 page:nth(2) { margin-top: 1cm; }\n\
+    let style = "page:nth(2) { margin-top: 1cm; }\n\
                  page[size] { margin-top: 1cm; }\n\
                  page:has(heading) { margin-top: 1cm; }\n\
                  figure { side: outer; }\n\
                  enum-item { marker-position: hanging 8mm; }\n\
-                 page:left { margin-top: 1cm; }\n\
-                 page.landscape { margin-top: 1cm; }\n\
                  paragraph { width: 50%; grid-snap: false; }\n\
-                 page { baseline-grid: 12pt; header: \"Exam\"; footer: none; }\n\
+                 page { baseline-grid: 12pt; }\n\
                  figure { placement: top; }\n\
                  figure.here { placement: here; }\n\
                  strong { template: \"bold\"; }\n";
@@ -87,19 +84,8 @@ fn lists_the_warnings_for_what_is_not_supported() {
         |prop: &str| format!("`{prop}` is not implemented yet, so this declaration has no effect");
     let expected = [
         warning(
-            "`page:first` cannot match yet: pages are not told apart by position, so the rule is ignored",
-            ":first",
-        ),
-        warning(
-            "`page:left` cannot match yet: pages are not told apart by position, so the rule is ignored",
-            ":left",
-        ),
-        warning(
-            "`page.landscape` cannot match yet: there are no named page masters, so the rule is ignored",
-            "page.landscape",
-        ),
-        warning(
-            "`page:nth(2)` cannot match yet: pages are not told apart by position, so the rule is ignored",
+            "`page:nth(2)` cannot match: pages are told apart only as the first and by their \
+             side, `page:first`, `page:left` and `page:right`, so the rule is ignored",
             ":nth(2)",
         ),
         warning(
@@ -115,15 +101,14 @@ fn lists_the_warnings_for_what_is_not_supported() {
             &not_implemented("marker-position"),
             "marker-position: hanging 8mm;",
         ),
-        // The `header` of the ignored `page:first` rule is not reported.
-        // Only images read `width`: at the element, once per kind.
+        // Only images read `width`: at a rule that names the element, at
+        // the declaration (#580).
         warning(
-            "`width` is not implemented yet for `paragraph`, so it has no effect",
-            "See",
+            "`width` is not implemented yet for `paragraph`, so this declaration has no effect",
+            "width: 50%;",
         ),
         warning(&not_implemented("grid-snap"), "grid-snap: false;"),
         warning(&not_implemented("baseline-grid"), "baseline-grid: 12pt;"),
-        warning(&not_implemented("header"), "header: \"Exam\";"),
         warning(&not_implemented("placement"), "placement: top;"),
     ];
     let mut got = located(&world, &compiled);
@@ -204,8 +189,8 @@ fn display_maths_and_page_rules_of_other_targets() {
 
 #[test]
 fn hints_and_overrides_in_content_warn_as_declarations_do() {
-    // The same warnings as a stylesheet's declarations, at the element,
-    // and none for an initial value or another target's field.
+    // The same warnings as a stylesheet's declarations, at the field or
+    // the `override` entry (#372), and none for an initial value or another target's field.
     let world = world(
         "",
         "#figure(placement: top)[]\n\n\
@@ -218,10 +203,10 @@ fn hints_and_overrides_in_content_warn_as_declarations_do() {
     assert_eq!(
         located(&world, &compiled),
         [
-            warning(&not_implemented("placement"), "figure(placement: top)[]"),
+            warning(&not_implemented("placement"), "placement: top"),
             warning(
                 &not_implemented("marker-position"),
-                "heading(override: (marker-position: \"hanging\", space-before: 2pt))[Forces]"
+                "marker-position: \"hanging\""
             ),
         ]
     );

@@ -221,6 +221,30 @@ fn auto_answer_space_is_as_tall_as_the_answer_shown() {
     assert!((ratio - 1.5).abs() < 1e-6, "{ratio}");
 }
 
+/// An integer `answer-scale` scales as the same number written as a float
+/// does (#569).
+#[test]
+fn an_integer_answer_scale_scales() {
+    let text = "Before.\n\n#figure(class: \"s\")[One\n\nTwo\n\nThree]\n\nAfter.\n";
+    let height = |scale: &str| {
+        let world = world(
+            &format!("figure.s {{ display: answer-space; answer-scale: {scale}; }}\n"),
+            SHOWN,
+            text,
+        );
+        assert!(diagnostics(&world, "exam").is_empty(), "{scale}");
+        pages(&world, "exam").spaces[0].height.to_pt()
+    };
+    let one = height("1");
+    assert!(one > 0.0);
+    // A scale of 0 is an error at the declaration since D-640-1.
+    for (int, float) in [("2", "2.0"), ("3", "3.0"), ("4", "4.0")] {
+        let (a, b) = (height(int), height(float));
+        assert!((a - b).abs() < 1e-6, "{int}: {a} against {float}: {b}");
+    }
+    assert!((height("2") / one - 2.0).abs() < 1e-6);
+}
+
 #[test]
 fn hidden_content_keeps_its_height() {
     let text = format!(
@@ -728,4 +752,59 @@ fn shared_numbers_do_not_count_measured_content_twice() {
     assert!(!markscheme.contains("Figure 5"), "{markscheme}");
     let exam = measured_text(&world, "exam").join(" | ");
     assert!(exam.contains("See Figure 3."), "{exam}");
+}
+
+#[test]
+fn a_formula_left_out_keeps_its_height() {
+    // #564: answer space on a display formula is blank space as tall as
+    // the formula, which the mark scheme shows.
+    for display in ["answer-space", "hidden"] {
+        let world = world(
+            &format!("math {{ display: {display}; }}\n"),
+            "math { display: auto; }\n",
+            "Before.\n\n$ a = \"ZTOP\" + sum_(i=1)^n x_i^2 / 2 $\n\nAfter.\n",
+        );
+        let exam = pages(&world, "exam");
+        let markscheme = pages(&world, "markscheme");
+        assert!(shown(&markscheme).contains("ZTOP"));
+        assert!(
+            !shown(&exam).contains("ZTOP"),
+            "{display}: {}",
+            shown(&exam)
+        );
+        assert_same(
+            find(&exam, "After"),
+            find(&markscheme, "After"),
+            &format!("the paragraph after a formula with `{display}`"),
+        );
+        assert_eq!(exam.spaces.len(), 1, "{display}");
+        assert!(exam.spaces[0].height > Abs::pt(11.0), "{display}");
+    }
+}
+
+/// A full-page box inside hidden content is clamped as the shown one is,
+/// inside the padding and borders of the blocks around the hidden block,
+/// so that the paper and the mark scheme break alike (#577).
+#[test]
+fn a_full_page_box_in_hidden_content_is_clamped_as_shown() {
+    let text = "Before.\n\n#figure(class: \"o\")[#figure(class: \"h\")[\
+                #figure(class: \"w\")[]]]\n\nAfter.\n";
+    let world = world(
+        "figure.w { min-height: 250mm; padding: 6pt; }\n\
+         figure.o { border: 2pt solid #000000; padding: 5pt; }\n\
+         figure.h { display: hidden; }\n",
+        "figure.h { display: block; }\n",
+        text,
+    );
+    let exam = pages(&world, "exam");
+    let markscheme = pages(&world, "markscheme");
+    assert_eq!(exam.pages.len(), markscheme.pages.len());
+    assert_same(find(&exam, "After"), find(&markscheme, "After"), "After");
+    for variant in ["exam", "markscheme"] {
+        let found = diagnostics(&world, variant);
+        assert!(
+            found.iter().all(|d| !d.contains("does not fit on a page")),
+            "{variant}: {found:?}"
+        );
+    }
 }

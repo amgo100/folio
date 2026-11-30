@@ -685,3 +685,44 @@ error: label `<a>` is used twice
         "doc\n  section(level: 1)\n    heading(level: 1, body: [\"A\"]) <a>\n"
     );
 }
+
+/// After the `[` of a content block, an item's indented lines are its own,
+/// as at the start of a line, so the item-label rules of D-348-1 see them
+/// (SPEC §4.2, #506).
+#[test]
+fn items_after_a_bracket_take_their_indented_lines() {
+    // A function that returns a list: the part is a sub-item, labelled.
+    assert_eq!(
+        tree("#let q() = [+ Question\n  + Part <p>\n]\n#q()\n"),
+        tree("+ Question\n  + Part <p>\n"),
+    );
+    assert_eq!(
+        tree("#let q() = [+ Question\n  + Part <p>\n]\n#q()\n"),
+        "\
+doc
+  enum
+    enum-item
+      paragraph(body: [\"Question\"])
+      enum
+        enum-item <p>
+          paragraph(body: [\"Part\"])
+"
+    );
+    // A label on a line of its own after a sub-item labels nothing, as at
+    // the top level; it does not label the sub-item.
+    let alone = messages("#[+ A\n  + B\n  <c>\n]\n");
+    assert_eq!(alone, messages("+ A\n  + B\n  <c>\n"));
+    assert_eq!(
+        alone,
+        ["error: a label on a line of its own in an item labels nothing"]
+    );
+    // The label ending the first line labels the item; one ending a later
+    // line of text is the error that says so.
+    let later = messages("#[+ A <x>\n  more <c>\n]\n");
+    assert_eq!(later, messages("+ A <x>\n  more <c>\n"));
+    assert_eq!(
+        later,
+        ["error: only a label that ends an item's first line labels it"]
+    );
+    assert!(errors("#[+ A <x>\n  more <c>\n]\n").contains("the item has its label already"));
+}

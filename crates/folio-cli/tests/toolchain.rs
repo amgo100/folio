@@ -255,7 +255,11 @@ fn a_pin_that_is_not_installed_fails_the_build() {
         "{text}"
     );
     assert!(text.contains("folio.toml:4"), "{text}");
-    assert!(text.contains("`folio toolchain install 78.0.0`"), "{text}");
+    // Releases are paused (D-75-6): the hint leads with `--compiler
+    // current` and sends nobody to an install that is always refused.
+    assert!(text.contains("`--compiler current`"), "{text}");
+    assert!(text.contains("releases are paused"), "{text}");
+    assert!(!text.contains("toolchain install"), "{text}");
     assert!(!dir.path().join("out").exists());
 }
 
@@ -945,8 +949,8 @@ fn watch_fails_on_a_pin_that_is_not_installed() {
         )),
         "{text}"
     );
-    assert!(text.contains("`folio toolchain install 78.0.0`"), "{text}");
     assert!(text.contains("`--compiler current`"), "{text}");
+    assert!(!text.contains("toolchain install"), "{text}");
     assert!(output.stdout.is_empty());
 }
 

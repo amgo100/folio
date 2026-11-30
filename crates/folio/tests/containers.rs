@@ -1,0 +1,487 @@
+//! Layout containers (SPEC §3.3) through the whole pipeline, with a
+//! prototype column container: the component `cols`, whose property
+//! `count` opens a column set on any element and whose element `cols.set`
+//! holds blocks. Columns are as wide as the region allows with `gap`
+//! between them; each takes the child flow where the one before ended, as
+//! tall as the region; the set breaks where its last column is full. It is
+//! what multicol will be as a component, kept to the interface a component
+//! sees (`folio-component`). The tests check that a set breaks across
+//! pages, that incremental layout gives what a fresh build gives (the M3
+//! exit criterion), and that a container that places nothing on a fresh
+//! page cannot stop layout.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use ecow::EcoVec;
+use folio::{Diagnostic, Page, Pages, Registry, Severity, World};
+use folio_component::{
+    Abs, Body, ChildFlow, Component, ComponentManifest, ComponentName, ContainerDecl,
+    ContainerResult, ContainerState, ContentKind, Declarations, ElementKind, ElementSchema,
+    FlowPosition, Fragment, LayoutContainer, LayoutCx, Name, Point, PropertyDecl, PropertyType,
+    Regions, Size, Target, Value,
+};
+
+/// The most columns a set has.
+const MAX_COLUMNS: i64 = 16;
+
+/// The gap between columns where `cols.gap` gives none.
+const GAP: Abs = Abs::pt(12.0);
+
+/// The component: register it in a world's registry to lay out columns.
+/// With `broken` set, its container places nothing in any region, as a
+/// faulty component might.
+#[derive(Default)]
+struct Columns {
+    set: ColumnSet,
+}
+
+/// The column set container.
+#[derive(Default)]
+struct ColumnSet {
+    broken: Arc<AtomicBool>,
+}
+
+fn name(text: &str) -> Name {
+    Name::new(text).expect("a valid name")
+}
+
+impl Component for Columns {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("cols").expect("a valid component name"),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut set = ElementSchema::new(name("set"), ElementKind::Block);
+        set.body = Body::Content(ContentKind::Blocks);
+        let mut declarations = Declarations::new();
+        declarations.elements = EcoVec::from([set]);
+        declarations.properties = EcoVec::from([
+            PropertyDecl::new(name("count"), PropertyType::Int, Value::Int(1)),
+            PropertyDecl::new(name("gap"), PropertyType::Length, Value::Length(GAP)),
+        ]);
+        declarations.containers =
+            EcoVec::from([ContainerDecl::new(name("columns"), name("count"))]);
+        declarations
+    }
+
+    fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
+        (name == "columns").then_some(&self.set as &dyn LayoutContainer)
+    }
+}
+
+impl LayoutContainer for ColumnSet {
+    fn layout(
+        &self,
+        flow: &ChildFlow,
+        regions: &Regions,
+        resume: Option<&ContainerState>,
+        cx: &mut dyn LayoutCx,
+    ) -> ContainerResult {
+        if self.broken.load(Ordering::SeqCst) {
+            return ContainerResult::NoFit;
+        }
+        let count = match flow.trigger {
+            Value::Int(n) => n.clamp(1, MAX_COLUMNS),
+            _ => 1,
+        };
+        let gap = match cx.value(flow, "gap") {
+            Some(Value::Length(gap)) => gap.max(Abs::zero()),
+            _ => GAP,
+        };
+        let width = regions.size.width;
+        let column = ((width - gap * (count - 1) as f64) / count as f64).max(Abs::zero());
+        let at = resume.and_then(|r| r.positions.first().cloned());
+        let fill = |cx: &mut dyn LayoutCx, height: Abs| {
+            fill(
+                cx,
+                flow,
+                at.clone(),
+                (count, column, gap, width),
+                height,
+                regions.must_progress,
+            )
+        };
+        let Some((fragment, next)) = fill(cx, regions.size.height) else {
+            return ContainerResult::NoFit;
+        };
+        if let Some(next) = next {
+            return ContainerResult::Break {
+                fragment,
+                resume: ContainerState::new(EcoVec::from([next]), EcoVec::new()),
+            };
+        }
+        // A set that ends in the region is balanced: its columns as short
+        // as they can be while they still hold it all.
+        let (mut low, mut high, mut best) = (Abs::zero(), fragment.size.height, fragment);
+        while (high - low).to_pt() > 1.0 && count > 1 {
+            let mid = (low + high) / 2.0;
+            match fill(cx, mid) {
+                Some((fragment, None)) => {
+                    high = mid;
+                    best = fragment;
+                }
+                _ => low = mid,
+            }
+        }
+        ContainerResult::Done(best)
+    }
+}
+
+/// Fills `count` columns `column` wide and `gap` apart, in a region
+/// `width` wide, each `height` tall, from `at`: the set's fragment and
+/// where the flow continues, or `None` when not even the first column
+/// takes anything.
+fn fill(
+    cx: &mut dyn LayoutCx,
+    flow: &ChildFlow,
+    mut at: Option<FlowPosition>,
+    (count, column, gap, width): (i64, Abs, Abs, Abs),
+    height: Abs,
+    must: bool,
+) -> Option<(Fragment, Option<FlowPosition>)> {
+    let mut fragment = Fragment::new(Size::new(width, Abs::zero())).with_location(flow.location);
+    let mut tallest = Abs::zero();
+    for i in 0..count {
+        let piece = cx.flow_into(flow, at.as_ref(), Size::new(column, height), must && i == 0);
+        if piece.empty {
+            if i == 0 {
+                return None;
+            }
+            break;
+        }
+        if i == 0 {
+            fragment.first_baseline = piece.fragment.first_baseline;
+            fragment.last_baseline = piece.fragment.last_baseline;
+        }
+        tallest = tallest.max(piece.fragment.size.height);
+        let x = (column + gap) * i as f64;
+        fragment.push_fragment(Point::new(x, Abs::zero()), piece.fragment);
+        at = piece.next;
+        if at.is_none() {
+            break;
+        }
+    }
+    fragment.size.height = tallest;
+    Some((fragment, at))
+}
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                        [components]\ncols = { version = \"0.0.0\" }\n";
+
+/// A5 with 15mm margins: a body of 118mm by 180mm, and sets of two
+/// columns 12pt apart.
+const SHEET: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
+                     margin-inner: 15mm; margin-outer: 15mm; }\n\
+                     doc { font: \"Source Serif 4\"; font-size: 11pt; }\n\
+                     .two { cols.count: 2; }\n";
+
+const WORDS: &[&str] = &[
+    "force",
+    "energy",
+    "momentum",
+    "the",
+    "of",
+    "a",
+    "field",
+    "charge",
+    "is",
+    "and",
+    "wave",
+    "particle",
+    "mass",
+    "velocity",
+    "in",
+    "acceleration",
+];
+
+/// `words` words of prose, different for each seed.
+fn prose(seed: usize, words: usize) -> String {
+    (0..words)
+        .map(|i| WORDS[(seed * 7 + i * 3 + i / 5) % WORDS.len()])
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A paragraph before a column set of `paragraphs` paragraphs, and one
+/// after it.
+fn document(paragraphs: usize, class: &str) -> String {
+    let mut out = format!(
+        "Before the set. {}\n\n#cols.set(class: \"{class}\")[\n",
+        prose(0, 40)
+    );
+    for p in 0..paragraphs {
+        out.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 60)));
+    }
+    out.push_str("]\n\nAfter the set. ");
+    out.push_str(&prose(99, 30));
+    out.push('\n');
+    out
+}
+
+fn world_with(main: &str, broken: bool) -> World {
+    let mut registry = Registry::new();
+    let columns = Columns::default();
+    columns.set.broken.store(broken, Ordering::SeqCst);
+    registry.register(columns).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(MANIFEST, None)
+        .unwrap();
+    world.set_source("main.fsty", SHEET).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world
+}
+
+fn world(main: &str) -> World {
+    world_with(main, false)
+}
+
+fn pages(world: &World) -> Pages {
+    folio::pages(world, Target::Pdf, None).unwrap().unwrap()
+}
+
+fn diagnostics(world: &World) -> Vec<Diagnostic> {
+    folio::compile(world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+fn pdf(world: &World) -> Vec<u8> {
+    let compiled = folio::compile(world, Target::Pdf, None).unwrap();
+    compiled.output.expect("a PDF").to_vec()
+}
+
+/// The glyph runs of a fragment and its descendants, with their origins on
+/// the page.
+fn runs(fragment: &Fragment, at: Point, out: &mut Vec<(Point, String)>) {
+    for (pos, item) in &fragment.items {
+        let p = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            folio::FragmentItem::Group(group) => runs(group, p, out),
+            folio::FragmentItem::Text(run) => out.push((p, run.text.to_string())),
+            _ => {}
+        }
+    }
+}
+
+fn page_runs(page: &Page) -> Vec<(Point, String)> {
+    let mut out = Vec::new();
+    runs(&page.fragment, Point::zero(), &mut out);
+    out
+}
+
+/// The text of a page's runs, in drawing order.
+fn page_text(page: &Page) -> String {
+    page_runs(page)
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The leftmost x of the runs of a page that hold `needle`.
+fn x_of(page: &Page, needle: &str) -> Option<Abs> {
+    page_runs(page)
+        .into_iter()
+        .filter(|(_, t)| t.contains(needle))
+        .map(|(p, _)| p.x)
+        .reduce(Abs::min)
+}
+
+fn overflows(diags: &[Diagnostic]) -> Vec<String> {
+    diags
+        .iter()
+        .filter(|d| d.severity == Severity::Warning && d.code.as_deref() == Some("page-overflow"))
+        .map(|d| d.message.to_string())
+        .collect()
+}
+
+#[test]
+fn a_column_set_sets_its_content_side_by_side() {
+    let world = world(&document(2, "two"));
+    let pages = pages(&world);
+    assert_eq!(pages.pages.len(), 1);
+    let page = &pages.pages[0];
+    // The paragraph before the set spans the body; the set's text is in
+    // two columns, the second a column and a gap to the right.
+    let left = x_of(page, "Before the set.").unwrap();
+    assert_eq!(x_of(page, "Paragraph 0"), Some(left));
+    let column = (Abs::mm(118.0) - Abs::pt(12.0)) / 2.0;
+    let right = left + column + Abs::pt(12.0);
+    let runs = page_runs(page);
+    assert!(
+        runs.iter().any(|(p, _)| (p.x - right).to_pt().abs() < 0.5),
+        "{runs:?}"
+    );
+    // No line of the set reaches into the gap.
+    assert!(
+        runs.iter()
+            .all(|(p, _)| p.x < left + column || p.x >= right - Abs::pt(0.5))
+    );
+    // The set is balanced: the text after it follows on the page, below
+    // both columns.
+    let after = runs
+        .iter()
+        .find(|(_, t)| t.contains("After the set."))
+        .unwrap();
+    let lowest = runs
+        .iter()
+        .filter(|(p, _)| (p.x - right).to_pt().abs() < 0.5)
+        .map(|(p, _)| p.y)
+        .reduce(Abs::max)
+        .unwrap();
+    assert!(lowest < after.0.y);
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn a_set_of_one_column_is_not_opened() {
+    let plain = world(&document(4, "one"));
+    let first = &pages(&plain).pages[0];
+    let left = x_of(first, "Paragraph 0").unwrap();
+    let right = x_of(first, "Paragraph 1").unwrap();
+    assert_eq!(left, right);
+}
+
+#[test]
+fn a_long_set_breaks_across_pages() {
+    let world = world(&document(40, "two"));
+    let pages = pages(&world);
+    assert!(pages.pages.len() >= 3, "{} pages", pages.pages.len());
+    // Every paragraph is set once, in order, and the text after the set
+    // follows it.
+    let all: String = pages.pages.iter().map(page_text).collect();
+    let mut at = 0;
+    for p in 0..40 {
+        let needle = format!("Paragraph {p}:");
+        let found = all[at..]
+            .find(&needle)
+            .unwrap_or_else(|| panic!("{needle} missing or out of order"));
+        at += found + needle.len();
+        assert!(!all[at..].contains(&needle), "{needle} set twice");
+    }
+    assert!(all[at..].contains("After the set."));
+    // A page in the middle of the set has both columns.
+    let middle = &pages.pages[1];
+    let xs: Vec<Abs> = page_runs(middle).iter().map(|(p, _)| p.x).collect();
+    let half = Abs::mm(15.0) + Abs::mm(59.0);
+    assert!(xs.iter().any(|x| *x < half) && xs.iter().any(|x| *x > half));
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
+/// An edit inside a set, before it and after it gives, incrementally,
+/// what a fresh build gives (SPEC §2.3, the M3 exit criterion), and an
+/// edit after the set leaves the pages before it to the cache.
+#[test]
+fn incremental_layout_of_a_set_matches_a_fresh_build() {
+    let source = document(40, "two");
+    let mut world = world(&source);
+    let before = pages(&world);
+    let edits = [
+        (
+            "Paragraph 3:",
+            "Paragraph three, much longer than before it was:",
+        ),
+        ("Paragraph 25:", "P25:"),
+        (
+            "Before the set.",
+            "Before the column set, a sentence longer.",
+        ),
+        ("After the set.", "After the set, edited."),
+    ];
+    let mut text = source.clone();
+    for (from, to) in edits {
+        let start = text.find(from).unwrap();
+        world
+            .edit_source("main.fol", start..start + from.len(), to)
+            .unwrap();
+        text.replace_range(start..start + from.len(), to);
+        let fresh = self::world(&text);
+        assert_eq!(pages(&world).hashes, pages(&fresh).hashes, "after {from:?}");
+        assert_eq!(pdf(&world), pdf(&fresh), "after {from:?}");
+    }
+    // Back to the start: the pages are those of the first build.
+    world.set_source("main.fol", &source).unwrap();
+    assert_eq!(pages(&world).hashes, before.hashes);
+    // An edit after the set changes only the last page.
+    let edited = source.replace("After the set.", "After the set, changed.");
+    world.set_source("main.fol", &edited).unwrap();
+    let after = pages(&world);
+    assert_eq!(after.changed(&before), vec![after.pages.len() - 1]);
+}
+
+/// A container that places nothing even on a fresh page is a conformance
+/// failure: the core sets the content as one column with a warning, and
+/// layout ends.
+#[test]
+fn a_container_that_never_fits_cannot_stop_layout() {
+    let world = world_with(&document(40, "two"), true);
+    let pages = pages(&world);
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert!(all.contains("Paragraph 39:") && all.contains("After the set."));
+    let warnings = overflows(&diagnostics(&world));
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("`cols.columns` placed nothing")),
+        "{warnings:?}"
+    );
+    // One column: the set's paragraphs start where the body does.
+    let body = x_of(&pages.pages[0], "Before the set.").unwrap();
+    for page in &pages.pages {
+        for (at, text) in page_runs(page) {
+            if text.starts_with("Paragraph") {
+                assert_eq!(at.x, body, "{text}");
+            }
+        }
+    }
+}
+
+/// A footnote anchored in a column is set at the foot of the column's
+/// region, below the column's text (D-84-1).
+#[test]
+fn a_footnote_in_a_column_is_set() {
+    let main =
+        document(4, "two").replace("Paragraph 1:", "Paragraph 1#footnote[A note in a column.]:");
+    let world = world(&main);
+    let pages = pages(&world);
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert!(all.contains("A note in a column."), "{all}");
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
+/// A set inside a table cell, whose flow is read whole, keeps all its
+/// content, and a set after a paragraph with a footnote leaves the note
+/// its space on the page.
+#[test]
+fn a_set_in_a_cell_or_below_a_note_keeps_its_content() {
+    let set = format!(
+        "#cols.set(class: \"two\")[\n{}\n\nThe last words of the set.\n]",
+        prose(5, 80)
+    );
+    let main = format!(
+        "#grid(column-tracks: (1fr, 1fr))[\n#cell[{set}]\n#cell[Beside it.]\n]\n\n\
+         A note#footnote[The text of the note.] before a set.\n\n{set}\n"
+    );
+    let world = world(&main);
+    let pages = pages(&world);
+    let all: String = pages.pages.iter().map(page_text).collect();
+    assert_eq!(
+        all.matches("The last words of the set.").count(),
+        2,
+        "{all}"
+    );
+    assert!(all.contains("The text of the note."), "{all}");
+    assert!(
+        overflows(&diagnostics(&world)).is_empty(),
+        "{:?}",
+        overflows(&diagnostics(&world))
+    );
+}

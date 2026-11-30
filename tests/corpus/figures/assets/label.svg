@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A label whose text is set in a COLR v1 font, Folio Colour
+     (fonts/FolioColour.ttf, written by colour-font.py): its glyphs turn and
+     skew their layers by the platform-independent trigonometry of Folio's
+     patched ttf-parser (SPEC §2.4, #531). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="80" viewBox="0 0 240 80">
+  <rect x="2" y="2" width="236" height="76" rx="8" fill="#ffffff" stroke="#000000" stroke-width="2"/>
+  <text x="24" y="58" font-family="Folio Colour" font-size="48">COLR</text>
+</svg>
