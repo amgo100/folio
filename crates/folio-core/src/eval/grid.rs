@@ -69,7 +69,9 @@ impl Vm<'_> {
         self.enter();
         self.rows = true;
         let line = std::mem::replace(&mut self.header_line, header.map(|(_, span)| span));
+        let nested = std::mem::replace(&mut self.nested_rows, false);
         let result = self.markup(block.body());
+        self.nested_rows = nested;
         self.header_line = line;
         self.rows = false;
         self.exit();
@@ -86,6 +88,16 @@ impl Vm<'_> {
             if self.header_line == Some(row.span()) {
                 self.step(row.span())?;
                 continue;
+            }
+            // In a loop or condition, a `|---|` line would mark header rows
+            // that depend on what the script makes.
+            if self.nested_rows && row.is_separator() {
+                return Err(EvalError::new(
+                    row.span(),
+                    "a `|---|` line marks header rows only directly in a grid's body",
+                )
+                .with_hint("write the header row and the line before the loop or condition")
+                .into());
             }
             let cells = self.nest(|vm| vm.table_row(row))?;
             self.alloc(NODE_BYTES * cells.len() as u64, row.span())?;

@@ -125,6 +125,14 @@ pub(crate) struct Vm<'a> {
     /// make cells (SPEC §7.4). [`Vm::markup_labelled`] takes it, so the
     /// markup nested in it is not.
     pub(super) rows: bool,
+    /// Whether the loop or condition evaluated next stands directly in a
+    /// grid's body, so that its bodies are that body's markup, where pipe
+    /// rows make cells (SPEC §7.4, D-596-1). The loop or condition takes it
+    /// before it evaluates anything else.
+    row_bodies: bool,
+    /// Whether the markup where pipe rows make cells is the body of such a
+    /// loop or condition, where a `|---|` line cannot mark header rows.
+    pub(super) nested_rows: bool,
     /// The labels of the body of the list, enum or term item whose markup
     /// is evaluated next ([`ItemBody`]): the one that ends its first line,
     /// which labels the item (SPEC §4.2, D-348-1), and those below it.
@@ -230,6 +238,8 @@ impl<'a> Vm<'a> {
             math_depth: 0,
             origin: Origin::ROOT,
             rows: false,
+            row_bodies: false,
+            nested_rows: false,
             item_body: None,
             item_label_taken: FirstLabel::Unreached,
             header_line: None,
@@ -707,6 +717,16 @@ impl<'a> Vm<'a> {
                     after_run = true;
                     self.nest(|vm| vm.row_run(&run.0))
                 }
+                // A loop or condition directly in a grid's body: its bodies
+                // are the grid's body too (D-596-1).
+                ast::Expr::ForLoop(_) | ast::Expr::WhileLoop(_) | ast::Expr::Conditional(_)
+                    if rows =>
+                {
+                    self.row_bodies = true;
+                    let result = self.markup_expr(expr);
+                    self.row_bodies = false;
+                    result
+                }
                 _ => self.markup_expr(expr),
             };
             let content = match evaluated {
@@ -970,9 +990,14 @@ impl<'a> Vm<'a> {
             // Pipe rows make cells only in a grid's body, where
             // `markup_labelled` evaluates them (SPEC §7.4).
             ast::Expr::TableRow(_) => {
-                return Err(EvalError::new(span, "a pipe row makes cells only in a grid's body")
-                    .with_hint("put it in `#grid(..)[..]`, or write `\\|` for a pipe at the start of a line")
-                    .into());
+                return Err(
+                    EvalError::new(span, "a pipe row makes cells only in a grid's body")
+                        .with_hint(
+                            "put it in `#grid(..)[..]`, directly or in a `#for`, `#while` or `#if` \
+                         there, or write `\\|` for a pipe at the start of a line",
+                        )
+                        .into(),
+                );
             }
             // Native math becomes a formula of the math tree (SPEC §8.1).
             ast::Expr::Equation(eq) => {
@@ -1191,10 +1216,11 @@ impl<'a> Vm<'a> {
                 Ok(Value::None)
             }
             ast::Expr::Conditional(cond) => {
+                let rows = std::mem::take(&mut self.row_bodies);
                 if self.condition(cond.condition())? {
-                    self.expr(cond.if_body())
+                    self.branch_body(cond.if_body(), rows)
                 } else if let Some(body) = cond.else_body() {
-                    self.expr(body)
+                    self.branch_body(body, rows)
                 } else {
                     Ok(Value::None)
                 }
@@ -2273,6 +2299,7 @@ impl<'a> Vm<'a> {
     }
 
     fn while_loop(&mut self, while_loop: ast::WhileLoop<'_>) -> EvalResult<Value> {
+        let rows = std::mem::take(&mut self.row_bodies);
         let mut output = Value::None;
         let body = while_loop.body();
         let span = while_loop.span();
@@ -2289,7 +2316,7 @@ impl<'a> Vm<'a> {
                 index,
                 item: index,
             });
-            let value = self.expr(body);
+            let value = self.branch_body(body, rows);
             self.origin = outer;
             index += 1;
             output = self.join(output, value?, body.span())?;
@@ -2298,6 +2325,35 @@ impl<'a> Vm<'a> {
             }
         }
         Ok(output)
+    }
+
+    /// Evaluates the body of a loop or condition. In a grid's body
+    /// (`rows`), a content block is that body's markup, where pipe rows
+    /// make cells, and an `else if` is a condition there too (SPEC §7.4,
+    /// D-596-1).
+    fn branch_body(&mut self, body: ast::Expr<'_>, rows: bool) -> EvalResult<Value> {
+        if !rows {
+            return self.expr(body);
+        }
+        match body {
+            ast::Expr::ContentBlock(block) => {
+                self.enter();
+                self.rows = true;
+                let nested = std::mem::replace(&mut self.nested_rows, true);
+                let result = self.markup(block.body());
+                self.nested_rows = nested;
+                self.rows = false;
+                self.exit();
+                result.map(Value::Content)
+            }
+            ast::Expr::Conditional(_) => {
+                self.row_bodies = true;
+                let result = self.expr(body);
+                self.row_bodies = false;
+                result
+            }
+            _ => self.expr(body),
+        }
     }
 
     /// Handles a `break`, `continue` or `return` at the end of a loop body:
@@ -2318,6 +2374,7 @@ impl<'a> Vm<'a> {
     }
 
     fn for_loop(&mut self, for_loop: ast::ForLoop<'_>) -> EvalResult<Value> {
+        let rows = std::mem::take(&mut self.row_bodies);
         let iterable = self.expr(for_loop.iterable())?;
         let items: Array = match iterable {
             Value::Array(items) => items,
@@ -2349,7 +2406,7 @@ impl<'a> Vm<'a> {
             self.enter();
             let result = self
                 .pattern(for_loop.pattern(), item, true)
-                .and_then(|()| self.expr(body));
+                .and_then(|()| self.branch_body(body, rows));
             self.exit();
             self.origin = outer;
             output = self.join(output, result?, body.span())?;
