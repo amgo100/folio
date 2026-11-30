@@ -46,7 +46,6 @@ use crate::diag::{self, Diagnostic};
 use crate::locate::Location;
 use crate::pipeline::step_styled;
 use crate::project::{FormattingMode, LockedFont};
-use crate::style::Styled;
 use crate::style::{ComputedStyle, Properties};
 use crate::text::{CollectedParagraph, collect_text};
 
@@ -758,7 +757,7 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
                 if fonts.select(family, request.variant).is_none()
                     && unknown.insert(family.to_lowercase())
                 {
-                    report_unknown(db, build, styled, fonts, family, span, location);
+                    report_unknown(db, build, fonts, family, span, location);
                 }
             }
             if chain.is_empty() {
@@ -860,27 +859,24 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
     }
 }
 
-/// The source node whose text a byte of a paragraph's text is, if any.
-/// The sources are in order and do not overlap.
-fn source_span(paragraph: &CollectedParagraph, at: usize) -> Option<Span> {
+/// The source whose text a byte of a paragraph's text is, if any. The
+/// sources are in order and do not overlap.
+fn source_at(paragraph: &CollectedParagraph, at: usize) -> Option<&crate::text::TextSource> {
     let sources = &paragraph.sources;
     let i = sources.partition_point(|s| s.range.end <= at);
-    sources
-        .get(i)
-        .filter(|s| s.range.contains(&at))
-        .map(|s| s.span)
+    sources.get(i).filter(|s| s.range.contains(&at))
+}
+
+/// The source node whose text a byte of a paragraph's text is, if any.
+fn source_span(paragraph: &CollectedParagraph, at: usize) -> Option<Span> {
+    source_at(paragraph, at).map(|s| s.span)
 }
 
 /// Where to report a problem with a segment of a paragraph: the source of
 /// its first character that has a glyph, else of its first character, else
 /// the element whose content the paragraph is.
 fn segment_span(paragraph: &CollectedParagraph, text: &str, range: Range<usize>) -> Span {
-    text[range.clone()]
-        .char_indices()
-        .find(|&(_, c)| !ignorable(c))
-        .and_then(|(i, _)| source_span(paragraph, range.start + i))
-        .or_else(|| source_span(paragraph, range.start))
-        .unwrap_or(paragraph.span)
+    segment_place(paragraph, text, range).0
 }
 
 /// [`segment_span`], with the location of the element whose text it is.
@@ -889,16 +885,11 @@ fn segment_place(
     text: &str,
     range: Range<usize>,
 ) -> (Span, Location) {
-    let source = |at: usize| {
-        let sources = &paragraph.sources;
-        let i = sources.partition_point(|s| s.range.end <= at);
-        sources.get(i).filter(|s| s.range.contains(&at))
-    };
     let found = text[range.clone()]
         .char_indices()
         .find(|&(_, c)| !ignorable(c))
-        .and_then(|(i, _)| source(range.start + i))
-        .or_else(|| source(range.start));
+        .and_then(|(i, _)| source_at(paragraph, range.start + i))
+        .or_else(|| source_at(paragraph, range.start));
     match found {
         // Text of the paragraph's own element has no location of its own.
         Some(source) if source.location != Location::DETACHED => (source.span, source.location),
@@ -930,7 +921,6 @@ fn report_no_chain(db: &dyn Db, request: &Request, span: Span) {
 fn report_unknown(
     db: &dyn Db,
     build: Build<'_>,
-    styled: &Styled,
     fonts: &Fonts,
     family: &str,
     span: Span,
@@ -943,8 +933,7 @@ fn report_unknown(
     // sheet compiled ahead of time), and the first declaration of a rule
     // that applies to the build and names it stands in: never one of
     // another variant's or target's rules.
-    let declared = styled
-        .font_declaration(location)
+    let declared = crate::style::font_declaration(db, build, location)
         .and_then(|declaration| family_in(db, build, declaration, family))
         .or_else(|| family_declaration(db, build, family));
     let mut diagnostic = match declared {

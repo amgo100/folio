@@ -135,6 +135,15 @@ fn an_unknown_family_skips_a_declaration_left_out() {
         "{text}"
     );
     assert!(text.contains("a.fsty:1:13"), "{text}");
+    // Also where another rule names the family first: the font is the
+    // parent's, and so is the declaration.
+    let text = rendered_styles(
+        "heading { font: \"Foo\"; }\n",
+        "doc { font: \"Foo\"; }\nstrong { font: 12pt; }\n",
+        "Some *bold* text.\n",
+    );
+    assert!(text.contains("b.fsty:1:13"), "{text}");
+    assert!(!text.contains("a.fsty"), "{text}");
 }
 
 /// Where the warning falls back to a declaration naming the family, it is

@@ -57,13 +57,6 @@ pub struct Styled {
     /// scoped rule warned that it has no effect, which the text stage does
     /// not warn of again (SPEC §5.2).
     pub width_reported: BTreeSet<QualifiedName>,
-    /// The `font` declarations that set an element's own computed `font`,
-    /// with the element's location, in document order: the declaration the
-    /// cascade chose among its rules, scoped rules and local overrides.
-    /// An element without one inherits its parent's `font`
-    /// ([`Styled::font_declaration`]). Step styling does not add to them
-    /// yet: a `:step` rule's `font` is not recorded.
-    pub font_declarations: EcoVec<(Location, Span)>,
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -191,39 +184,6 @@ impl StyledNode {
 }
 
 impl Styled {
-    /// The span of the `font` declaration that set the computed `font` of
-    /// the element at `location`: its own ([`Styled::font_declarations`]),
-    /// or that of the nearest element around it with one. `None` where the
-    /// font is the initial one, or the element is not in the tree.
-    pub fn font_declaration(&self, location: Location) -> Option<Span> {
-        fn path(node: &StyledNode, location: Location, out: &mut Vec<Location>) -> bool {
-            out.push(node.location);
-            if node.location == location
-                || node.children.iter().any(|child| path(child, location, out))
-            {
-                return true;
-            }
-            out.pop();
-            false
-        }
-        let mut chain = Vec::new();
-        if !path(&self.root, location, &mut chain) {
-            return None;
-        }
-        // The depth of each element on the path; the deepest declaration
-        // wins.
-        let depths: HashMap<Location, usize> = chain
-            .iter()
-            .enumerate()
-            .map(|(depth, at)| (*at, depth))
-            .collect();
-        self.font_declarations
-            .iter()
-            .filter_map(|(at, span)| depths.get(at).map(|depth| (*depth, *span)))
-            .max_by_key(|(depth, _)| *depth)
-            .map(|(_, span)| span)
-    }
-
     /// The computed value of a property of a node, by the property's name,
     /// for tests and debugging.
     pub fn value<'a>(
@@ -294,7 +254,7 @@ fn match_node<'db>(db: &'db dyn Db, key: MatchKey<'db>) -> EcoVec<u32> {
 /// built.
 #[salsa::tracked(returns(ref))]
 pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
-    style_build(db, build, false).map(|(styled, _)| styled)
+    style_build(db, build, false, false).map(|(styled, ..)| styled)
 }
 
 /// The column each block of a grid starts in, counted from 1, by its
@@ -309,19 +269,82 @@ pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
     if styles(db, build).is_none() {
         return EcoVec::new();
     }
-    style_build(db, build, true)
-        .map(|(_, columns)| columns)
+    style_build(db, build, true, false)
+        .map(|(_, columns, _)| columns)
         .unwrap_or_default()
 }
+
+/// The `font` declarations that set an element's own computed `font`, with
+/// the element's location, in document order: the declaration the cascade
+/// chose among its rules, scoped rules and local overrides, where its value
+/// fits (#788). An element without one inherits its parent's `font`. The
+/// build is styled again to find them, so that styles do not carry the
+/// spans of declarations and the builds that never ask do not pay for them.
+/// Step styling does not add to them yet: a `:step` rule's `font` is not
+/// recorded. Empty when the document could not be built.
+#[salsa::tracked(returns(ref))]
+pub fn font_declarations(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, Span)> {
+    if styles(db, build).is_none() {
+        return EcoVec::new();
+    }
+    style_build(db, build, false, true)
+        .map(|(.., fonts)| fonts)
+        .unwrap_or_default()
+}
+
+/// The span of the `font` declaration that set the computed `font` of the
+/// element at `location` ([`font_declarations`]): its own, or that of the
+/// nearest element around it with one; for a footnote's note, which
+/// inherits from the document rather than from its anchor (SPEC §7.8),
+/// that of the document. `None` where the font is the initial one, or the
+/// element is not in the build's styled tree.
+pub fn font_declaration(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Span> {
+    fn path<'a>(node: &'a StyledNode, location: Location, out: &mut Vec<&'a StyledNode>) -> bool {
+        out.push(node);
+        if node.location == location || node.children.iter().any(|child| path(child, location, out))
+        {
+            return true;
+        }
+        out.pop();
+        false
+    }
+    let styled = styles(db, build).as_ref()?;
+    let mut chain = Vec::new();
+    if !path(&styled.root, location, &mut chain) {
+        return None;
+    }
+    // Below a footnote, the document stands for what is around the anchor.
+    let footnote = |node: &&StyledNode| {
+        matches!(&node.name, NodeName::Element(name)
+            if name.namespace.is_none() && name.name.as_str() == "footnote")
+    };
+    if let Some(i) = chain.iter().rposition(footnote) {
+        chain.drain(1..=i);
+    }
+    // The depth of each element on the path; the deepest declaration
+    // wins.
+    let depths: HashMap<Location, usize> = chain
+        .iter()
+        .enumerate()
+        .map(|(depth, node)| (node.location, depth))
+        .collect();
+    font_declarations(db, build)
+        .iter()
+        .filter_map(|(at, span)| depths.get(at).map(|depth| (*depth, *span)))
+        .max_by_key(|(depth, _)| *depth)
+        .map(|(_, span)| span)
+}
+
+/// What [`style_build`] gives: the styles, the columns of grids' blocks
+/// and the `font` declarations recorded.
+type StyleBuild = (Styled, EcoVec<(Location, u32)>, EcoVec<(Location, Span)>);
 
 /// Styles a build's document ([`styles`]), placing the blocks of every
 /// grid in columns when `columns`, as well as where a rule tests them,
 /// with the columns of the blocks placed ([`cell_columns`]).
-fn style_build(
-    db: &dyn Db,
-    build: Build<'_>,
-    columns: bool,
-) -> Option<(Styled, EcoVec<(Location, u32)>)> {
+/// When `fonts`, it records the `font` declarations that set elements'
+/// fonts ([`font_declarations`]).
+fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Option<StyleBuild> {
     let project = build.project(db);
     // The rules first, so that their errors are reported even when the
     // document cannot be built.
@@ -346,6 +369,7 @@ fn style_build(
         styler: Styler::new(&cascade.properties),
         memo: HashMap::new(),
         font_declarations: EcoVec::new(),
+        record_fonts: fonts,
         scoped: Vec::new(),
         scoped_needs: Needs::default(),
         scoped_chain: Vec::new(),
@@ -442,14 +466,13 @@ fn style_build(
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
-        font_declarations: walker.font_declarations,
     };
     let columns = walker
         .columns_in_order
         .iter()
         .map(|location| (*location, walker.cell_columns[location]))
         .collect();
-    Some((styled, columns))
+    Some((styled, columns, walker.font_declarations))
 }
 
 /// A child of a node: an element of its body, or a part.
@@ -566,8 +589,9 @@ struct Walker<'a> {
     /// Computed styles by parent style and declarations, with the `font`
     /// declaration among them that the style takes, if any.
     memo: HashMap<MemoKey, (ComputedStyle, Option<Span>)>,
-    /// [`Styled::font_declarations`].
+    /// [`font_declarations`], recorded when `record_fonts`.
     font_declarations: EcoVec<(Location, Span)>,
+    record_fonts: bool,
     /// The scoped rules in effect: those of the elements being walked.
     scoped: Vec<Rule>,
     /// What the scoped rules of the document need to see.
@@ -1047,10 +1071,9 @@ impl<'a> Walker<'a> {
         self.compute_with_font(parent, matched, local).0
     }
 
-    /// [`Self::compute`], with the `font` declaration the style takes: the
-    /// last among the declarations, as a later one replaces an earlier one.
-    /// A last one whose value does not fit, which the style leaves out, is
-    /// still the one named: it is where the font is set wrong.
+    /// [`Self::compute`], with the `font` declaration the style takes, where
+    /// the walk records them ([`font_declarations`]): the last among the
+    /// declarations, as a later one replaces an earlier one.
     fn compute_with_font(
         &mut self,
         parent: Option<&ComputedStyle>,
@@ -1071,8 +1094,17 @@ impl<'a> Walker<'a> {
         let style = self
             .styler
             .compute(parent, all().map(|d| (d.prop, &d.value)));
-        let font = cascade.properties.builtin("font");
-        let declared = all().filter(|d| d.prop == font).map(|d| d.span).next_back();
+        // The last `font` declaration sets the font where its value fits;
+        // one that does not leaves the parent's (`Styler::fits`).
+        let declared = if self.record_fonts {
+            let font = cascade.properties.builtin("font");
+            all()
+                .rfind(|d| d.prop == font)
+                .filter(|d| self.styler.fits(font, &d.value))
+                .map(|d| d.span)
+        } else {
+            None
+        };
         self.memo.insert(key, (style.clone(), declared));
         (style, declared)
     }
