@@ -876,6 +876,12 @@ fn build_pages(
         now,
         containers,
     };
+    // The document's language, which furniture functions print words in.
+    let lang: EcoString = match text.root.style.value(props, super::builtin(props, "lang")) {
+        Some(Value::Str(lang)) => lang.clone(),
+        Some(Value::Keyword(lang)) => lang.as_str().into(),
+        _ => EcoString::new(),
+    };
     // The last running mark of each element set on the pages so far, in
     // the order the elements first set one (SPEC §7.8): the furniture part
     // of the flow state.
@@ -1109,7 +1115,7 @@ fn build_pages(
             let (fragment, hash) = furnished(
                 dress(&body, root, &page_master),
                 hash,
-                &view_of(pages.len() + 1, &carried, &[]),
+                &view_of(pages.len() + 1, &carried, &[]).with_lang(lang.clone()),
                 &page_master,
                 style,
                 true,
@@ -1178,7 +1184,27 @@ fn build_pages(
             .iter()
             .map(|(_, m)| m.clone())
             .collect();
-        let view = view_of(pages.len() + 1, &carried, &set);
+        // Whether the page is the last with content, and the elements it
+        // breaks: those the leaf it ends in, or the last it places and the
+        // first of the next page, are in (SPEC §3.2, §7.8).
+        let next = state.item + out.next.item;
+        let last = next >= flow.items.len() && out.queue.is_empty();
+        let open: EcoVec<Location> = match (ends_inside, flow.items.get(next)) {
+            (true, Some(item)) => item.stack.iter().map(|(_, l)| *l).collect(),
+            (false, Some(item)) if next > state.item => {
+                let before = &flow.items[next - 1].stack;
+                item.stack
+                    .iter()
+                    .map(|(_, l)| *l)
+                    .filter(|l| before.iter().any(|(_, b)| b == l))
+                    .collect()
+            }
+            _ => EcoVec::new(),
+        };
+        let view = view_of(pages.len() + 1, &carried, &set)
+            .with_last(last)
+            .with_lang(lang.clone())
+            .with_open(open);
         let (fragment, hash) = furnished(
             fragment,
             page_hash(out.hash, &page_master),
@@ -1250,7 +1276,9 @@ fn build_pages(
         let (fragment, hash) = furnished(
             dress(&body, root, &page_master),
             hash,
-            &view_of(pages.len() + 1, &carried, &[]),
+            &view_of(pages.len() + 1, &carried, &[])
+                .with_last(true)
+                .with_lang(lang.clone()),
             &page_master,
             style,
             true,

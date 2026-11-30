@@ -16,6 +16,8 @@
 //! - **Templates** ([`templates`]): `markscheme-box` for answers, `badge`
 //!   for mark codes and `markscheme-table` for questions and parts, and the
 //!   default templates that set a question's trailer and a part's marks.
+//! - **Page furniture** ([`furniture`]): `turn-over()` and
+//!   `continuation-note()`, which a page's header or footer calls.
 //! - **A default stylesheet** (`src/exam.fsty`): questions and parts
 //!   numbered, answers shown as answer space and mark codes and notes
 //!   hidden, except in the variant `markscheme`, which shows them (SPEC
@@ -27,13 +29,14 @@
 #![forbid(unsafe_code)]
 
 pub mod elements;
+pub mod furniture;
 pub mod marks;
 pub mod templates;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
     AggregateDecl, Component, ComponentManifest, ComponentName, Declarations, InstanceTree,
-    LintDiagnostic, LintReads, Name, Target, Value,
+    LintDiagnostic, LintReads, Name, PageView, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -74,6 +77,10 @@ impl Component for Exam {
         let mut declarations = Declarations::new();
         declarations.elements = elements::schemas();
         declarations.locale_strings = elements::locale_strings();
+        declarations
+            .locale_strings
+            .extend(furniture::locale_strings());
+        declarations.furniture = furniture::declarations();
         declarations.templates = templates::templates();
         declarations.stylesheet = Some(stylesheet());
         declarations.aggregates = EcoVec::from([
@@ -86,6 +93,10 @@ impl Component for Exam {
 
     fn lint(&self, view: &InstanceTree) -> EcoVec<LintDiagnostic> {
         marks::lint(view)
+    }
+
+    fn furniture(&self, function: &str, page: &PageView) -> Option<EcoString> {
+        furniture::furniture(function, page)
     }
 
     fn aggregate(&self, name: &str, view: &InstanceTree) -> Option<Value> {
