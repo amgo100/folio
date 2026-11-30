@@ -254,3 +254,60 @@ fn mark_text_and_names() {
         "{diagnostics:?}"
     );
 }
+
+/// A second component that declares `topic-line` too.
+struct Rival;
+
+impl Component for Rival {
+    fn manifest(&self) -> ComponentManifest {
+        ComponentManifest::new(
+            ComponentName::new("rival").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [folio_component::Target::Pdf],
+        )
+    }
+
+    fn declarations(&self) -> Declarations {
+        let mut declarations = Declarations::new();
+        declarations.furniture = EcoVec::from([FurnitureDecl::new(name("topic-line"))]);
+        declarations
+    }
+
+    fn furniture(&self, _: &str, _: &PageView) -> Option<EcoString> {
+        Some("Rival".into())
+    }
+}
+
+/// Where two components declare a furniture function, the first
+/// registered gives it, with one warning naming both.
+#[test]
+fn a_furniture_clash_is_reported() {
+    let mut registry = Registry::new();
+    registry.register(Topics).unwrap();
+    registry.register(Rival).unwrap();
+    let manifest = format!(
+        "{MANIFEST}\n[components]\ntopics = {{ version = \"0.0.0\" }}\n\
+         rival = {{ version = \"0.0.0\" }}\n"
+    );
+    let mut world = World::builder()
+        .components(registry)
+        .build(&manifest, None)
+        .unwrap();
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{PAGE}page footer {{ content: topic-line(); }}\n"),
+        )
+        .unwrap();
+    world.set_source("main.fol", "Text.\n").unwrap();
+    assert!(furniture(&pages(&world).pages[0]).starts_with("Sheet 1"));
+    let diagnostics = folio::compile(&world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics;
+    let clashes: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.message.contains("declared by the components"))
+        .collect();
+    assert_eq!(clashes.len(), 1, "{diagnostics:?}");
+    assert!(clashes[0].message.contains("`topics`") && clashes[0].message.contains("`rival`"));
+}

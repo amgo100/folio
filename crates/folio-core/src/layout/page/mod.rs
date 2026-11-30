@@ -587,6 +587,9 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         furniture_text(db, key).as_ref()
     };
     let host = component_host(db, project);
+    if !quiet {
+        report_furniture_clashes(db, host.as_ref(), text.root.span);
+    }
     let containers = Containers::new(host.as_ref(), props);
     let input = Input {
         text,
@@ -1564,6 +1567,37 @@ fn report_page_size(
 }
 
 /// Reports what a page relaxed or could not fit.
+/// Reports each page-furniture function that two components in use
+/// declare (SPEC §3.2): `content` calls it unqualified, so the first
+/// registered gives it, and the clash is a warning, once per build.
+fn report_furniture_clashes(db: &dyn Db, host: Option<&ComponentHost>, span: Span) {
+    let mut seen: Vec<(&Name, &folio_component::ComponentName)> = Vec::new();
+    for component in host.into_iter().flat_map(ComponentHost::components) {
+        for decl in &component.declarations.furniture {
+            match seen.iter().find(|(name, _)| **name == decl.name) {
+                Some((_, first)) => diag::report(
+                    db,
+                    Diagnostic::warning(
+                        span,
+                        eco_format!(
+                            "the page-furniture function `{}` is declared by the components \
+                             `{first}` and `{}`; `{}()` in `content` calls `{first}`'s, \
+                             registered first",
+                            decl.name,
+                            component.name(),
+                            decl.name,
+                        ),
+                    )
+                    .with_hint(
+                        "a qualified call, such as `exam.turn-over()`, is not supported yet",
+                    ),
+                ),
+                None => seen.push((&decl.name, component.name())),
+            }
+        }
+    }
+}
+
 fn report(db: &dyn Db, out: &PageOut) {
     for constraint in &out.relaxed {
         let (span, code, message, hint) = match *constraint {
