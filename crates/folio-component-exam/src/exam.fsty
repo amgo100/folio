@@ -7,6 +7,9 @@
 question { numbering: "1"; space-before: 1.5em; space-after: 0.5em; }
 part { numbering: "(a)"; space-before: 0.5em; space-after: 0.5em; }
 part part { numbering: "(i)"; }
+// A question sets a running mark (SPEC §7.8), its number, which
+// `continuation-note()` prints.
+question { running-mark: true; }
 
 // A question's and a part's number stand beside their text, in the grid
 // their template makes inside a stack (a table in the question is a grid

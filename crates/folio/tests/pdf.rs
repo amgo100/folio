@@ -181,8 +181,8 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         })
         .collect();
     // A page's furniture, its header, footer and the text of a blank page:
-    // artifacts drawn after the body, which a reader copies after the
-    // page's notes (SPEC §7.1).
+    // artifacts drawn after the body's text, which a reader copies before
+    // the page's notes (SPEC §7.1).
     let furniture: Vec<String> = pages
         .pages
         .iter()
@@ -392,20 +392,22 @@ struct Expected<'a> {
     lines: &'a folio::Lines,
     notes: &'a [String],
     copies: &'a [String],
-    /// The furniture of each page, which follows its notes.
+    /// The furniture of each page, which comes before its notes.
     furniture: &'a [String],
     page: usize,
     out: String,
 }
 
 impl Expected<'_> {
-    /// Writes the notes and furniture of the pages before `page`, which
+    /// Writes the furniture and notes of the pages before `page`, which
     /// the text has reached, each followed by the copies the next page
     /// starts with.
     fn reach(&mut self, page: usize) {
         while self.page < page {
-            self.out.push_str(&self.notes[self.page]);
+            // The writer draws the furniture, artifacts, before the notes
+            // it tags where their anchors are.
             self.out.push_str(&self.furniture[self.page]);
+            self.out.push_str(&self.notes[self.page]);
             self.page += 1;
             if let Some(copies) = self.copies.get(self.page) {
                 self.out.push_str(copies);

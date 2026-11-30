@@ -491,6 +491,7 @@ fn with_measured(
     };
     TextBlock {
         table: table.clone(),
+        number: block.number.clone(),
         children: children
             .iter()
             .map(|child| match child {

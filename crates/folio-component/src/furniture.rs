@@ -52,6 +52,10 @@ pub struct Mark {
     /// Whether it is set on the page; else it is the last of its element
     /// set on a page before, carried into this one.
     pub here: bool,
+    /// The element's number, as its counters' values joined by `.` (`3`,
+    /// `2.1`), without its numbering pattern; `None` for an element
+    /// without one.
+    pub number: Option<EcoString>,
 }
 
 impl Mark {
@@ -62,7 +66,14 @@ impl Mark {
             text,
             location,
             here,
+            number: None,
         }
+    }
+
+    /// The same mark, of an element with `number`.
+    pub fn with_number(mut self, number: Option<EcoString>) -> Self {
+        self.number = number;
+        self
     }
 
     /// Whether it is a mark of the element `name`: its qualified name
@@ -89,6 +100,15 @@ pub struct PageView {
     /// The marks it reads: for each element, the last set before the page
     /// (carried in), then those set on it, in document order.
     pub marks: EcoVec<Mark>,
+    /// Whether it is the last page with content: nothing of the flow and
+    /// no note is left for a page after it.
+    pub last: bool,
+    /// The document's language, as a BCP 47 tag (`en-GB`, `pl`), for the
+    /// words a function prints.
+    pub lang: EcoString,
+    /// The element instances that the page breaks: they start on it or
+    /// before it and continue on the next page.
+    pub open: EcoVec<Location>,
 }
 
 impl PageView {
@@ -98,7 +118,34 @@ impl PageView {
             number,
             left,
             marks,
+            last: false,
+            lang: EcoString::new(),
+            open: EcoVec::new(),
         }
+    }
+
+    /// The same view, of the last page with content or not.
+    pub fn with_last(mut self, last: bool) -> Self {
+        self.last = last;
+        self
+    }
+
+    /// The same view, of a document in language `lang`.
+    pub fn with_lang(mut self, lang: impl Into<EcoString>) -> Self {
+        self.lang = lang.into();
+        self
+    }
+
+    /// The same view, with the element instances the page breaks.
+    pub fn with_open(mut self, open: EcoVec<Location>) -> Self {
+        self.open = open;
+        self
+    }
+
+    /// Whether the page breaks the element instance of `mark`: it
+    /// continues on the next page.
+    pub fn continues(&self, mark: &Mark) -> bool {
+        self.open.contains(&mark.location)
     }
 
     /// The first mark of element `name` set on the page, or the last set

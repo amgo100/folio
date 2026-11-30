@@ -24,3 +24,12 @@ question math { numbering: none; }
 // and a part with parts, still break between their parts.
 part > stack > grid { row-breakable: false; }
 part:has(part) > stack > grid { row-breakable: true; }
+
+// The page furniture of an exam (SPEC §13.1): a note where a question
+// continues on the next page, and *Turn over* on every right-hand page
+// but the last, at the foot of the page.
+page footer {
+  content: continuation-note() "\u{2003}" turn-over();
+  font: "Source Sans 3"; font-size: 9pt; font-weight: 700; align: end;
+}
+

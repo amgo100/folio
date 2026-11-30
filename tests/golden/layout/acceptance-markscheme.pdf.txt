@@ -305,6 +305,9 @@ page 1 595.28 × 841.89, 30 line(s)
         box (0.00, 427.39) 481.89 × 14.58 main.fol:18:2 baselines 11.96..11.96
           text (325.72, 11.96) STIXTwoText-Bold 11.00 w 156.17 31 glyph(s) "(Total for Question 1: 6 marks)"
     shape (0.00, 645.13) M(0.00, 0.00) L(160.63, 0.00) stroke #000000ff 0.50 Butt Miter
+  box (0.00, 0.00) 595.28 × 841.89 artifact
+    box (56.69, 804.74) 481.89 × 11.93
+      text (443.82, 9.00) SourceSans3-Bold 9.00 w 38.07 9 glyph(s) "Turn over"
 page 2 595.28 × 841.89, 25 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 11.96..486.57
     box (0.00, 0.00) 481.89 × 489.19 main.fol:1:2 baselines 11.96..486.57
@@ -534,6 +537,9 @@ page 2 595.28 × 841.89, 25 line(s)
                     text (12.72, 7.77) STIXTwoMath-Regular 11.00 w 11.18 2 glyph(s) "kg"
                   text (406.98, 30.11) STIXTwoText-Regular 11.00 w 52.23 10 glyph(s) " and moves"
                   text (0.00, 48.26) STIXTwoText-Regular 11.00 w 99.36 23 glyph(s) "at a constant velocity."
+  box (0.00, 0.00) 595.28 × 841.89 artifact
+    box (56.69, 804.74) 481.89 × 11.93
+      text (331.61, 9.00) SourceSans3-Bold 9.00 w 150.28 37 glyph(s) "Question 3 continues on the next page"
 page 3 595.28 × 841.89, 22 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 205.37..639.02
     box (0.00, 0.00) 481.89 × 641.64 main.fol:1:2 baselines 205.37..639.02
@@ -774,6 +780,9 @@ page 3 595.28 × 841.89, 22 line(s)
                     text (48.91, 8.81) STIXTwoMath-Regular 11.00 w 8.55 1 glyph(s) "Ω"
                     text (59.29, 8.81) STIXTwoMath-Regular 11.00 w 9.37 1 glyph(s) "m"
                   text (302.36, 31.07) STIXTwoText-Regular 11.00 w 2.69 1 glyph(s) "."
+  box (0.00, 0.00) 595.28 × 841.89 artifact
+    box (56.69, 804.74) 481.89 × 11.93
+      text (284.54, 9.00) SourceSans3-Bold 9.00 w 197.35 47 glyph(s) "Question 4 continues on the next page\u{2003}Turn over"
 page 4 595.28 × 841.89, 23 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 11.96..661.86
     box (0.00, 0.00) 481.89 × 664.48 main.fol:1:2 baselines 11.96..661.86
@@ -1052,6 +1061,9 @@ page 4 595.28 × 841.89, 23 line(s)
                       image (0.00, 0.00) 252.57 × 202.05 PNG 67bad26ac140c95f main.fol:157:12
                   box (0.00, 216.90) 459.21 × 14.57 main.fol:157:4 baselines 11.96..11.96
                     text (128.45, 11.96) STIXTwoText-Italic 11.00 w 202.31 47 glyph(s) "Figure\u{a0}2: The trace on the oscilloscope screen."
+  box (0.00, 0.00) 595.28 × 841.89 artifact
+    box (56.69, 804.74) 481.89 × 11.93
+      text (331.61, 9.00) SourceSans3-Bold 9.00 w 150.28 37 glyph(s) "Question 5 continues on the next page"
 page 5 595.28 × 841.89, 36 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 11.96..681.75
     box (0.00, 0.00) 481.89 × 692.85 main.fol:1:2 baselines 11.96..681.75
@@ -1345,6 +1357,9 @@ page 5 595.28 × 841.89, 36 line(s)
                                 text (391.10, 11.96) STIXTwoText-Regular 11.00 w 28.40 6 glyph(s) " and a"
                                 text (0.00, 30.11) STIXTwoText-Regular 11.00 w 203.72 45 glyph(s) "constant phase difference between the slits. "
                                 text (203.72, 30.11) STIXTwoText-Regular 9.35 w 10.41 2 glyph(s) "B1"
+  box (0.00, 0.00) 595.28 × 841.89 artifact
+    box (56.69, 804.74) 481.89 × 11.93
+      text (284.54, 9.00) SourceSans3-Bold 9.00 w 197.35 47 glyph(s) "Question 6 continues on the next page\u{2003}Turn over"
 page 6 595.28 × 841.89, 30 line(s)
   box (56.69, 62.36) 481.89 × 717.17 main.fol:1:2 baselines 11.96..689.03
     box (0.00, 0.00) 481.89 × 691.65 main.fol:1:2 baselines 11.96..689.03

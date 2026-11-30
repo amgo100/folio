@@ -217,6 +217,7 @@ pub(super) fn cell_specs(grid: &TextBlock) -> Vec<CellSpec> {
         .map(|child| match child {
             TextFlow::Block(TextBlock {
                 table: Some(TableRole::Cell(spec)),
+                number: None,
                 ..
             }) => *spec,
             _ => CellSpec {

@@ -276,6 +276,10 @@ pub struct TextBlock {
     /// a cell, with the fields layout reads; `None` for any other block
     /// and for parts.
     pub table: Option<TableRole>,
+    /// The element's number, as its counters' values joined by `.` (`3`,
+    /// `2.1`), without its numbering pattern; `None` for an element without
+    /// a number and for parts. Its running mark carries it (SPEC §7.8).
+    pub number: Option<EcoString>,
 }
 
 /// What a block is in a table (SPEC §7.4).
@@ -811,6 +815,21 @@ impl Collector<'_> {
         } else {
             None
         };
+        let number = if part.is_none() {
+            self.resolution
+                .number(crate::resolve::Target::element(element.location))
+                .map(|number| {
+                    number
+                        .values
+                        .iter()
+                        .map(|v| v.to_string())
+                        .collect::<Vec<_>>()
+                        .join(".")
+                        .into()
+                })
+        } else {
+            None
+        };
         self.blocks.push(TextBlock {
             style: style.clone(),
             span: element.span,
@@ -819,6 +838,7 @@ impl Collector<'_> {
             table,
             part,
             children: EcoVec::new(),
+            number,
         });
     }
 
@@ -1008,6 +1028,7 @@ impl Collector<'_> {
                 part: Name::new(HEADER_PART),
                 children: EcoVec::new(),
                 table: None,
+                number: None,
             });
             self.pieces(element, node, &header.items, &header.style);
             self.close();
@@ -1314,6 +1335,7 @@ impl Collector<'_> {
             part: Name::new(block.kind.part()),
             children: EcoVec::new(),
             table,
+            number: None,
         });
         self.pieces(element, node, &block.children, &block.style);
         self.close();
