@@ -21,7 +21,7 @@ use super::selector::{
 };
 use super::template::{Compile, TEMPLATE_PARTS, Template};
 use super::value::{Declared, TokenDef, Tokens, Values, ValuesCx, check_property, coerce, compute};
-use crate::component::{ComponentHost, Reason};
+use crate::component::{ComponentHost, ComponentText, Reason};
 use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval;
@@ -320,13 +320,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     }
     let mut step_rules = Vec::new();
     // The default stylesheet of a component, by its namespace (#386).
-    let sheet_of = |namespace: &Option<Name>| {
-        let namespace = namespace.as_ref()?;
-        let (component, sheet) = host?
-            .stylesheets()
-            .find(|(c, _)| c.manifest.namespace() == *namespace)?;
-        Some((component.name().clone(), sheet.source.clone()?))
-    };
+    let sheet_of = |namespace: &Option<Name>| ComponentText::sheet(host?, namespace.as_ref()?);
     for pending in &gather.rules {
         let rule = pending
             .node
@@ -393,11 +387,13 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         let values = Values::new(cx.values, path);
         cx.applies.set(true);
         *cx.own.borrow_mut() = namespace;
-        *cx.sheet.borrow_mut() = None;
+        *cx.sheet.borrow_mut() = Some(ComponentText::Template(component_template.clone()));
+        let values = values.in_sheet(cx.sheet.borrow().clone());
         let compiled = cx.compile_template(&values, render, (Origin::ComponentDefault, 0), true);
         templates.extend(compiled.map(Arc::new));
     }
     *cx.own.borrow_mut() = None;
+    *cx.sheet.borrow_mut() = None;
     cx.applies.set(true);
 
     let mut needs = Needs::default();
@@ -1033,7 +1029,7 @@ pub(super) struct Compiler<'a> {
     pub(super) own: RefCell<Option<Name>>,
     /// The component and the parsed default stylesheet whose rules are
     /// being compiled, which what is reported about them names (#386).
-    pub(super) sheet: RefCell<Option<(ComponentName, Source)>>,
+    pub(super) sheet: RefCell<Option<ComponentText>>,
     /// The properties of groups no target reads that have been reported:
     /// each is reported once ([`by_group`]).
     pub(super) reported: RefCell<BTreeSet<QualifiedName>>,
@@ -2041,9 +2037,7 @@ impl<'a> Compiler<'a> {
     /// default stylesheet when it is about one (#386).
     fn report(&self, diagnostic: Diagnostic) {
         let diagnostic = match &*self.sheet.borrow() {
-            Some((component, source)) => {
-                crate::component::in_default_sheet(component, source, diagnostic)
-            }
+            Some(text) => text.locate(diagnostic),
             None => diagnostic,
         };
         diag::report(self.db, diagnostic);
