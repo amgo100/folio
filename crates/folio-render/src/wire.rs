@@ -35,7 +35,12 @@
 //! whether the bytes were left out (`1`) because the receiver already has
 //! the image, by that hash and the format byte ([`Images`]). A sender leaves them out only for an image it
 //! sent whole on the same channel before ([`encode_with`]); a decoder of a
-//! version before them reads such an item as an empty image.
+//! version before them reads such an item as an empty image. A last byte
+//! came after them the same way: the image's orientation as its Exif value,
+//! 1 to 8 (`Image::orientation`), so that a client that decodes the file
+//! itself, such as a browser, need not read Exif data to turn the image as
+//! the PDF writer does; a decoder takes it from the bytes itself and checks
+//! that the two agree.
 //! Every other change raises [`VERSION`], and a decoder rejects a version
 //! it does not know. Version 2 widened a span's instance from 32 to 64
 //! bits, a key of the instance's origin (SPEC §2.3).
@@ -152,6 +157,7 @@ pub fn encode_with(list: &DisplayList, known: impl Fn(&Image) -> bool) -> Vec<u8
                 body.buf
                     .extend_from_slice(&image.image.content_hash().to_le_bytes());
                 body.buf.push(u8::from(left_out));
+                body.buf.push(image.image.orientation().exif() as u8);
                 TAG_IMAGE
             }
             Command::Unknown(unknown) => unknown.tag,
@@ -617,6 +623,14 @@ impl<'a> Reader<'a> {
             }
             None => Image::new(Arc::from(bytes), format),
         };
+        // Its orientation, unless an encoder before it wrote the item: it
+        // must be the one the image's bytes give.
+        if named.is_some()
+            && self.remaining() >= 1
+            && u16::from(self.u8()?) != image.orientation().exif()
+        {
+            return Err(DecodeError::Invalid);
+        }
         Ok(ImageItem { rect, image })
     }
 

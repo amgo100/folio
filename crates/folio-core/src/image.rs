@@ -6,7 +6,10 @@
 //! - **Natural size**: a raster image is as large as its pixels at 96 per
 //!   inch (a CSS pixel, ¾ pt), an SVG drawing as its `width` and `height`
 //!   (or its `viewBox`) in CSS pixels, a PDF page as its crop box,
-//!   turned as the page is. Layout scales it from there (SPEC §7.2).
+//!   turned as the page is. A JPEG photograph is turned as its Exif
+//!   orientation says ([`folio_component::Orientation`]), so one a phone
+//!   stored sideways is as wide as it is shown. Layout scales it from
+//!   there (SPEC §7.2, §11.1).
 //!
 //! Each file is read once per content: [`load_image`] is a query on the
 //! file, so an edit elsewhere reads no image again.
@@ -90,7 +93,12 @@ pub fn read_image(bytes: Arc<[u8]>) -> Result<LoadedImage, EcoString> {
                 ));
             }
             decodes(format, &bytes).map_err(|e| broken(&e))?;
-            (size.width as f64 * PIXEL, size.height as f64 * PIXEL)
+            let (width, height) = (size.width as f64 * PIXEL, size.height as f64 * PIXEL);
+            let image = Image::new(bytes.clone(), format);
+            // The size shown: the stored one's sides swapped for a quarter
+            // turn, a swap that is its own inverse.
+            let shown = image.orientation().stored_size(width, height);
+            return finish(image, shown, false);
         }
         ImageFormat::Svg => {
             let tree = usvg::Tree::from_data(&bytes, &svg_options()).map_err(|e| broken(&e))?;
@@ -116,9 +124,14 @@ pub fn read_image(bytes: Arc<[u8]>) -> Result<LoadedImage, EcoString> {
             (width, height)
         }
     };
-    natural_size_fits(format, width, height)?;
+    finish(Image::new(bytes, format), (width, height), text)
+}
+
+/// An image read, with its natural size in points, checked.
+fn finish(image: Image, (width, height): (f64, f64), text: bool) -> Result<LoadedImage, EcoString> {
+    natural_size_fits(image.format(), width, height)?;
     Ok(LoadedImage {
-        image: Image::new(bytes, format),
+        image,
         size: Size::new(Abs::pt(width), Abs::pt(height)),
         text,
     })

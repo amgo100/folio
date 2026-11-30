@@ -1,6 +1,7 @@
 //! Images in display lists (SPEC §11.1, §12.2): decoded once into pixels
 //! or a vector drawing, and drawn scaled to their boxes. JPEG, PNG, WebP
-//! and GIF (its first frame) are decoded to pixels; SVG is drawn by
+//! and GIF (its first frame) are decoded to pixels, a JPEG's turned as its
+//! Exif orientation says, as the PDF writer shows it; SVG is drawn by
 //! `resvg`, and a PDF figure's first page is converted to SVG first, as
 //! the PDF writer converts it under PDF/UA. Text in SVG is set in the
 //! fonts the font table gives for it ([`Fonts::svg_fonts`]), as the PDF
@@ -11,7 +12,7 @@
 use std::fmt::Write;
 use std::sync::Arc;
 
-use folio_component::{Image, ImageFormat};
+use folio_component::{Image, ImageFormat, Orientation};
 use tiny_skia as sk;
 
 /// An image ready to draw.
@@ -37,7 +38,7 @@ pub(crate) fn decode(image: &Image, fonts: Option<Arc<usvg::fontdb::Database>>) 
     let bytes: &[u8] = image.bytes();
     match image.format() {
         ImageFormat::Png => pixels(png_rgba(bytes)?),
-        ImageFormat::Jpeg => pixels(jpeg_rgba(bytes)?),
+        ImageFormat::Jpeg => pixels(turned(jpeg_rgba(bytes)?, image.orientation())),
         ImageFormat::Webp => pixels(webp_rgba(bytes)?),
         ImageFormat::Gif => pixels(gif_rgba(bytes)?),
         ImageFormat::Svg => svg_tree(bytes, fonts).map(Decoded::Vector),
@@ -80,6 +81,37 @@ fn pixels(rgba: Rgba) -> Option<Decoded> {
         *pixel = sk::ColorU8::from_rgba(c[0], c[1], c[2], c[3]).premultiply();
     }
     Some(Decoded::Pixels(pixmap))
+}
+
+/// Pixels turned as `orientation` says, to show them.
+fn turned(rgba: Rgba, orientation: Orientation) -> Rgba {
+    let (width, height) = (rgba.width, rgba.height);
+    if orientation == Orientation::Normal || rgba.data.len() != width as usize * height as usize * 4
+    {
+        return rgba;
+    }
+    let shown = if orientation.swaps_sides() {
+        height
+    } else {
+        width
+    };
+    let mut data = vec![0; rgba.data.len()];
+    for (i, pixel) in rgba.data.chunks_exact(4).enumerate() {
+        let (x, y) = (i as u32 % width, i as u32 / width);
+        let (sx, sy) = orientation.pixel(x, y, width, height);
+        let at = (sy as usize * shown as usize + sx as usize) * 4;
+        data[at..at + 4].copy_from_slice(pixel);
+    }
+    let (width, height) = if orientation.swaps_sides() {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    Rgba {
+        width,
+        height,
+        data,
+    }
 }
 
 fn png_rgba(bytes: &[u8]) -> Option<Rgba> {
@@ -414,6 +446,35 @@ mod tests {
 
     use super::{Decoded, base64, decode, gif_rgba};
     use folio_component::{Image, ImageFormat};
+
+    /// A JPEG stored on its side, with Exif orientation 6, is decoded
+    /// turned a quarter turn clockwise: its stored top-left pixel is at the
+    /// top right (SPEC §11.1).
+    #[test]
+    fn a_turned_jpeg_is_decoded_turned() {
+        let pixels = |bytes: &[u8]| {
+            let image = Image::new(Arc::from(bytes), ImageFormat::Jpeg);
+            match decode(&image, None) {
+                Some(Decoded::Pixels(pixmap)) => pixmap,
+                other => panic!("{other:?}"),
+            }
+        };
+        let stored = pixels(include_bytes!(
+            "../../../tests/corpus/figures/assets/photo.jpg"
+        ));
+        let turned = pixels(include_bytes!(
+            "../../../tests/corpus/figures/assets/photo-turned.jpg"
+        ));
+        assert_eq!((stored.width(), stored.height()), (160, 120));
+        assert_eq!((turned.width(), turned.height()), (120, 160));
+        for (x, y) in [(0, 0), (159, 0), (0, 119), (37, 81)] {
+            assert_eq!(
+                stored.pixel(x, y),
+                turned.pixel(119 - y, x),
+                "the stored pixel ({x}, {y})"
+            );
+        }
+    }
 
     /// A GIF whose screen is 65535 × 65535 is not decoded, rather than
     /// sizing an allocation of 17 GB.
