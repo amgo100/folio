@@ -419,7 +419,8 @@ fn a_figure_whose_table_is_repaired_is_embedded() {
     // and rectangles), so a form in the output is its embedded page.
     assert!(!String::from_utf8_lossy(&input[1..]).contains("/Form"));
     assert!(
-        String::from_utf8_lossy(&pdf).contains("/Subtype/Form"),
-        "the page as a form XObject"
+        String::from_utf8_lossy(&pdf).contains("/Subtype/Form")
+            && String::from_utf8_lossy(&pdf).contains("/ShadingType 2"),
+        "the page as a form XObject, with its shadings"
     );
 }
