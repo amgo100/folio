@@ -841,16 +841,20 @@ impl Tokens {
         // A token's definition is the build's whichever rule uses it, and
         // its value is kept for every rule: its errors are reported.
         let inner = Values {
+            db: cx.db,
+            project: cx.project,
+            tokens: cx.tokens,
             file: def.file.clone(),
             applies: true,
-            ..*cx
+            // The definition's errors name the sheet it is in.
+            sheet: cx.sheet_of(&def.file),
         };
         let result = inner.items([decl.values().collect()].into(), decl.to_untyped().span());
         self.active.borrow_mut().pop();
         let value = match result {
             Ok(value) => Some(value),
             Err(Fail::Error(error)) => {
-                diag::report(cx.db, error.into());
+                inner.report_diagnostic(error.into());
                 None
             }
             Err(Fail::Reported) => None,
@@ -949,6 +953,9 @@ pub(super) struct Values<'a> {
     /// stylesheets define, so an unknown token there is not reported
     /// (SPEC §5.1, #389); its other errors are.
     pub(super) applies: bool,
+    /// The component and the parsed default stylesheet whose values are
+    /// evaluated, which what is reported about them names (#386).
+    pub(super) sheet: Option<(folio_component::ComponentName, folio_syntax::Source)>,
 }
 
 impl<'a> Values<'a> {
@@ -959,7 +966,50 @@ impl<'a> Values<'a> {
             tokens: cx.tokens,
             file,
             applies: true,
+            sheet: None,
         }
+    }
+
+    /// The same, for the values of a component's default stylesheet.
+    pub(super) fn in_sheet(
+        mut self,
+        sheet: Option<(folio_component::ComponentName, folio_syntax::Source)>,
+    ) -> Self {
+        self.sheet = sheet;
+        self
+    }
+
+    /// Reports a diagnostic, naming the component and the place in its
+    /// default stylesheet when it is about one (#386).
+    fn report_diagnostic(&self, diagnostic: diag::Diagnostic) {
+        let diagnostic = match &self.sheet {
+            Some((component, source)) => {
+                crate::component::in_default_sheet(component, source, diagnostic)
+            }
+            None => diagnostic,
+        };
+        diag::report(self.db, diagnostic);
+    }
+
+    /// The component and the parsed default stylesheet at `file`: this
+    /// one's, or that of the component whose sheet the cascade gives the
+    /// path `folio-component-<namespace>.fsty`.
+    fn sheet_of(
+        &self,
+        file: &ProjectPath,
+    ) -> Option<(folio_component::ComponentName, folio_syntax::Source)> {
+        if *file == self.file {
+            return self.sheet.clone();
+        }
+        let namespace = file
+            .as_str()
+            .strip_prefix("folio-component-")?
+            .strip_suffix(".fsty")?;
+        let host = crate::db::component_host(self.db, self.project).as_ref()?;
+        let (component, sheet) = host
+            .stylesheets()
+            .find(|(c, _)| c.manifest.namespace().as_str() == namespace)?;
+        Some((component.name().clone(), sheet.source.clone()?))
     }
 
     /// The same, for a rule that applies to the build or not.
@@ -1000,7 +1050,7 @@ impl<'a> Values<'a> {
         match result {
             Ok(value) => Some(value),
             Err(Fail::Error(error)) => {
-                diag::report(self.db, error.into());
+                self.report_diagnostic(error.into());
                 None
             }
             Err(Fail::Reported) => None,
