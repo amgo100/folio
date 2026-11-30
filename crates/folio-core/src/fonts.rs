@@ -983,16 +983,47 @@ fn family_in(db: &dyn Db, build: Build<'_>, declaration: Span, family: &str) -> 
 }
 
 /// Where a `font` declaration of a rule that applies to the build names
-/// `family`, as a string: the first, lowest priority first.
+/// `family`, as a string: the first, lowest priority first. Each file is
+/// walked once.
 fn family_declaration(db: &dyn Db, build: Build<'_>, family: &str) -> Option<Span> {
+    fn collect(
+        node: &folio_syntax::SyntaxNode,
+        wanted: &HashSet<Span>,
+        out: &mut HashMap<Span, folio_syntax::SyntaxNode>,
+    ) {
+        if wanted.contains(&node.span()) {
+            out.insert(node.span(), node.clone());
+            return;
+        }
+        for child in node.children() {
+            collect(child, wanted, out);
+        }
+    }
     let cascade = crate::style::cascade(db, build);
     let font = cascade.properties.builtin("font");
-    cascade
+    let spans: Vec<Span> = cascade
         .rules
         .iter()
         .flat_map(|rule| &rule.declarations)
-        .filter(|decl| decl.prop == font)
-        .find_map(|decl| family_in(db, build, decl.span, family))
+        .filter(|decl| decl.prop == font && !decl.span.is_detached())
+        .map(|decl| decl.span)
+        .collect();
+    if spans.is_empty() {
+        return None;
+    }
+    let wanted: HashSet<Span> = spans.iter().copied().collect();
+    let ids: HashSet<_> = spans.iter().filter_map(|span| span.id()).collect();
+    let mut nodes = HashMap::new();
+    for file in crate::db::build_files(db, build) {
+        let source = file.source(db);
+        if ids.contains(&source.id()) {
+            collect(source.root(), &wanted, &mut nodes);
+        }
+    }
+    spans
+        .iter()
+        .filter_map(|span| nodes.get(span))
+        .find_map(|node| find(node, family, true))
 }
 
 /// The string naming `family` in a `font` declaration under `node`, or in

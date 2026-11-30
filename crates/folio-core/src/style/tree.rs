@@ -254,7 +254,19 @@ fn match_node<'db>(db: &'db dyn Db, key: MatchKey<'db>) -> EcoVec<u32> {
 /// built.
 #[salsa::tracked(returns(ref))]
 pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
-    style_build(db, build, false, false).map(|(styled, ..)| styled)
+    style_pass(db, build)
+        .as_ref()
+        .map(|(styled, _)| styled.clone())
+}
+
+/// The styles of a build's document with the `font` declarations that set
+/// elements' fonts ([`font_declarations`]), recorded in the same walk.
+/// [`styles`] and [`font_declarations`] each take their part, so that a
+/// change to the spans of declarations alone does not reach the stages
+/// that read styles.
+#[salsa::tracked(returns(ref))]
+fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location, Span)>)> {
+    style_build(db, build, false, true).map(|(styled, _, fonts)| (styled, fonts))
 }
 
 /// The column each block of a grid starts in, counted from 1, by its
@@ -278,26 +290,22 @@ pub fn cell_columns(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, u32)> {
 /// the element's location, in document order: the declaration the cascade
 /// chose among its rules, scoped rules and local overrides, where its value
 /// fits (#788). An element without one inherits its parent's `font`. The
-/// build is styled again to find them, so that styles do not carry the
-/// spans of declarations and the builds that never ask do not pay for them.
-/// Step styling does not add to them yet: a `:step` rule's `font` is not
-/// recorded. Empty when the document could not be built.
+/// declarations of parts are not recorded: a part's text is credited to
+/// its element. Step styling does not add to them yet: a `:step` rule's
+/// `font` is not recorded. Empty when the document could not be built.
 #[salsa::tracked(returns(ref))]
 pub fn font_declarations(db: &dyn Db, build: Build<'_>) -> EcoVec<(Location, Span)> {
-    if styles(db, build).is_none() {
-        return EcoVec::new();
-    }
-    style_build(db, build, false, true)
-        .map(|(.., fonts)| fonts)
+    style_pass(db, build)
+        .as_ref()
+        .map(|(_, fonts)| fonts.clone())
         .unwrap_or_default()
 }
 
 /// The span of the `font` declaration that set the computed `font` of the
 /// element at `location` ([`font_declarations`]): its own, or that of the
-/// nearest element around it with one; for a footnote's note, which
-/// inherits from the document rather than from its anchor (SPEC §7.8),
-/// that of the document. `None` where the font is the initial one, or the
-/// element is not in the build's styled tree.
+/// nearest element around it with one. `None` where the font is the
+/// initial one, the element is not in the build's styled tree, or it is
+/// inside a footnote's note, whose font the path to it does not give.
 pub fn font_declaration(db: &dyn Db, build: Build<'_>, location: Location) -> Option<Span> {
     fn path<'a>(node: &'a StyledNode, location: Location, out: &mut Vec<&'a StyledNode>) -> bool {
         out.push(node);
@@ -308,18 +316,23 @@ pub fn font_declaration(db: &dyn Db, build: Build<'_>, location: Location) -> Op
         out.pop();
         false
     }
+    if location == Location::DETACHED {
+        return None;
+    }
     let styled = styles(db, build).as_ref()?;
     let mut chain = Vec::new();
     if !path(&styled.root, location, &mut chain) {
         return None;
     }
-    // Below a footnote, the document stands for what is around the anchor.
+    // A footnote's note takes its font from the document, or from the
+    // anchor in another language (SPEC §7.8), which the path does not
+    // follow: text below a footnote is credited to no declaration.
     let footnote = |node: &&StyledNode| {
         matches!(&node.name, NodeName::Element(name)
             if name.namespace.is_none() && name.name.as_str() == "footnote")
     };
-    if let Some(i) = chain.iter().rposition(footnote) {
-        chain.drain(1..=i);
+    if chain[..chain.len() - 1].iter().any(footnote) {
+        return None;
     }
     // The depth of each element on the path; the deepest declaration
     // wins.
