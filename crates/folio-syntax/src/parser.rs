@@ -947,7 +947,9 @@ fn code_expr(p: &mut Parser<'_>) {
 /// Once what it has wrapped is [`MAX_CHAIN_HEIGHT`] tall, the rest of the
 /// chain (`x + x + …`, `f()()…`) is parsed without wrapping and becomes one
 /// error. The tree stays shallow, so the
-/// recursive walks of later stages do not overflow the stack.
+/// recursive walks of later stages do not overflow the stack. A unary prefix
+/// whose operand would be parsed past the depth limit (`not not …`, `--…`)
+/// takes the rest of the prefixes and the operand into one error too.
 fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
     let Some(p) = &mut p.increase_depth() else {
         return;
@@ -968,7 +970,14 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
             while p.at_set(set::UNARY_OP) {
                 p.eat();
             }
-            code_expr_prec(p, atomic, 0);
+            // The operand is one token, or a bracketed group, which the
+            // depth limit's error takes; a delimiter or the end is left to
+            // the enclosing expression.
+            if p.at_set(set::CODE_EXPR) {
+                code_expr_prec(p, atomic, 0);
+            } else {
+                p.expected("expression");
+            }
         } else if !atomic {
             let op = ast::UnOp::from_kind(p.current()).unwrap();
             p.eat();

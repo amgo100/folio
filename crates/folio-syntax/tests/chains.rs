@@ -481,8 +481,23 @@ fn long_unary_chains_give_one_error() {
 
 #[test]
 fn unary_chains_within_the_limit_parse() {
-    for prefix in ["not ", "-", "not -"] {
+    for prefix in ["not ", "-", "+", "- ", "not -"] {
         let text = format!("#({}x)\n", prefix.repeat(100));
         assert_eq!(check(text), Vec::<String>::new(), "{prefix:?}");
     }
+}
+
+#[test]
+fn a_unary_chain_without_an_operand_leaves_the_delimiter() {
+    small_stack(|| {
+        // The prefixes past the limit and the missing operand are one error,
+        // and the closing delimiter and what follows parse as usual.
+        for (open, close) in [("#(", ")"), ("#(", ", 1)"), ("#{", "}"), ("#f[#(", ")]")] {
+            for prefix in ["-", "not "] {
+                let text = format!("{open}{}{close}\n#b\n", prefix.repeat(300));
+                let errors = check(text);
+                assert_eq!(errors, [DEEP], "{open:?} {prefix:?}");
+            }
+        }
+    });
 }
