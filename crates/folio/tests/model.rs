@@ -726,3 +726,18 @@ doc
     );
     assert!(errors("#[+ A <x>\n  more <c>\n]\n").contains("the item has its label already"));
 }
+
+/// A label given twice inside the slots of an element is reported as any
+/// label given twice is (#736).
+#[test]
+fn labels_in_slots_are_checked() {
+    let found = messages(
+        "#example[\n  #statement[#strong[A] <twice>]\n  #solution[#strong[B] <twice>]\n]\n",
+    );
+    assert!(
+        found
+            .iter()
+            .any(|m| m.contains("label `<twice>` is used twice")),
+        "{found:?}"
+    );
+}
