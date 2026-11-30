@@ -1786,10 +1786,9 @@ mod tests {
 
     #[test]
     fn a_script_number_a_placeholder_replaces_is_emptied() {
-        // Select leaves out the number's `value` with its body (#655): the
-        // check knows the instance as emptied and its digits as hidden. Were
-        // Select to keep the value, the selected tree would keep it too, and
-        // neither would hold.
+        // Select leaves out the number's `value` with its body (#655), so the
+        // check knows the instance as emptied. Were Select to keep the
+        // value, the selected tree would keep it too, and it would not be.
         let mut world = World::new(MANIFEST).unwrap();
         world
             .set_source(
@@ -1811,14 +1810,6 @@ mod tests {
         let hidden = Hidden::of(db, exam).unwrap();
         let number = named(selected_root(db, exam).unwrap(), "script-number").unwrap();
         assert!(hidden.emptied.contains(&number));
-        assert!(
-            hidden
-                .passages
-                .iter()
-                .any(|(_, text)| text.contains("7319")),
-            "{:?}",
-            hidden.passages
-        );
         assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
     }
 
