@@ -14,8 +14,9 @@ use super::{Ctx, MathSize, Style};
 use crate::{Attach, Nary, Node, Row};
 
 /// Lays out a base with attachments. Limits go below and above an
-/// operator with limits in display style, and a relation; else scripts go
-/// beside the base, primes first in the superscript.
+/// operator with limits in display style, a relation, and a body marked
+/// as having limits; else scripts go beside the base, primes first in the
+/// superscript. A single arrow under or over limits grows to their width.
 pub(crate) fn layout_attach(
     ctx: &mut Ctx,
     attach: &Attach,
@@ -26,9 +27,9 @@ pub(crate) fn layout_attach(
     let limits = match attach.base.nodes() {
         [Node::Operator(op)] => op.limits && style.size == MathSize::Display,
         [Node::Symbol(atom)] => atom.class == MathClass::Relation,
+        [Node::Limits(_)] => true,
         _ => false,
     };
-    let base = ctx.layout_row(&attach.base, style, class);
 
     // Primes, then the superscript, as one superscript.
     let primes = primes(ctx, attach.primes, attach.span, style.sup());
@@ -40,6 +41,27 @@ pub(crate) fn layout_attach(
         .sub
         .as_ref()
         .map(|row| layout_script(ctx, row, style.sub()));
+
+    let base = match limits.then(|| arrow(&attach.base)).flatten() {
+        Some(atom) => {
+            let reach = sup
+                .iter()
+                .chain(&sub)
+                .map(MathFragment::width)
+                .fold(0.0, f64::max);
+            let target = reach + 2.0 * ARROW_PADDING * ctx.font_size(style);
+            let stretch = Stretch {
+                axis: Axis::X,
+                target,
+                short_fall: 0.0,
+            };
+            match ctx.stretched(&atom.text, atom.span, class, style, stretch) {
+                Some(glyph) => glyph.into(),
+                None => ctx.layout_row(&attach.base, style, class),
+            }
+        }
+        None => ctx.layout_row(&attach.base, style, class),
+    };
 
     let (t, tr, b, br) = if limits {
         (sup, primes, sub, None)
@@ -69,6 +91,32 @@ pub(crate) fn layout_attach(
         [t, tr, b, br],
         [tl, bl],
     ));
+}
+
+/// How far an arrow under or over limits reaches beyond them at each end,
+/// in ems.
+const ARROW_PADDING: f64 = 0.3;
+
+/// The arrow a base of limits is, if it is one: a relation that is an
+/// arrow, alone or as the body of a [`Node::Limits`].
+fn arrow(base: &Row) -> Option<&crate::Atom> {
+    match base.nodes() {
+        [Node::Symbol(atom)] => {
+            let mut chars = atom.text.chars();
+            let is_arrow = matches!(
+                (chars.next(), chars.next()),
+                (
+                    Some(
+                        '\u{2190}'..='\u{21FF}' | '\u{27F0}'..='\u{27FF}' | '\u{2900}'..='\u{297F}',
+                    ),
+                    None,
+                )
+            );
+            is_arrow.then_some(atom)
+        }
+        [Node::Limits(limits)] => arrow(&limits.body),
+        _ => None,
+    }
 }
 
 /// Lays out an n-ary operator with its limits: below and above it in

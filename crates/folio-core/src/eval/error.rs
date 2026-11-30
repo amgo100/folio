@@ -22,6 +22,9 @@ pub struct EvalError {
     pub related: EcoVec<(DiagSpan, EcoString)>,
     /// The calls and imports it happened in, innermost first.
     pub trace: EcoVec<Tracepoint>,
+    /// The check that reported it, for the errors that have a code: those
+    /// of equations (`math-unknown-name`, `tex-unknown-command`, …).
+    pub code: Option<EcoString>,
 }
 
 impl EvalError {
@@ -34,7 +37,15 @@ impl EvalError {
             hints: EcoVec::new(),
             related: EcoVec::new(),
             trace: EcoVec::new(),
+            code: None,
         }
+    }
+
+    /// Gives the error a code, which diagnostics carry
+    /// (`docs/diagnostics-json.md`).
+    pub fn with_code(mut self, code: impl Into<EcoString>) -> Self {
+        self.code = Some(code.into());
+        self
     }
 
     /// Whether it or a call in its trace has a detached span: one that
@@ -97,6 +108,9 @@ impl From<EvalError> for Diagnostic {
         }
         for point in error.trace {
             diag = diag.with_related(point.span, point.message);
+        }
+        if let Some(code) = error.code {
+            diag = diag.with_code(code);
         }
         diag
     }

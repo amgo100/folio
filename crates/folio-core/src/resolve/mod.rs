@@ -170,6 +170,12 @@ pub struct Labelled {
     pub element: QualifiedName,
     /// Where the label's element (or line) was made.
     pub span: Span,
+    /// Whether the variant replaces the element's content, showing it as
+    /// `hidden`, `answer-space` or a placeholder (SPEC §6.3): a reference
+    /// to it shows its text, but the label's name reaches no output, so
+    /// the element has no named destination and the reference no link
+    /// (§6.4, D-606-1).
+    pub replaced: bool,
 }
 
 /// A cross-reference, resolved.
@@ -578,6 +584,9 @@ pub fn resolve_tree(db: &dyn Db, build: Build<'_>, styled: &Styled) -> Resolutio
     let mut walk = Walk::new(db, build, &styled.properties);
     walk.shared = shared(db, build, &mut walk);
     walk.out.footnotes_per_page = page_resets(db, build, styled);
+    if walk.out.footnotes_per_page {
+        shared_per_page(db, build, &mut walk);
+    }
     walk.element(root, &styled.root);
     // Numbers and labels are looked up as references resolve.
     // Citations first: a supplement shows a citation's text (#495).
@@ -700,6 +709,49 @@ fn page_resets(db: &dyn Db, build: Build<'_>, styled: &Styled) -> bool {
     footnotes
 }
 
+/// Warns that footnotes numbered per page are not shared with the build's
+/// numbering group, though it names `footnote` among its shared counters:
+/// the pages of each variant differ, so per-page numbering wins, and each
+/// variant numbers its footnotes by its own pages (#606). The common tree,
+/// which shared counters count, is on no page.
+fn shared_per_page(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) {
+    let project = build.project(db);
+    let Some(group) = build
+        .variant(db)
+        .as_ref()
+        .and_then(|v| project.manifest(db).numbering_group(v.as_str()))
+    else {
+        return;
+    };
+    // By the manifest, not by what the group could share: a variant that
+    // cannot be styled leaves the build sharing nothing, but footnotes are
+    // still numbered per page. `footnote` is a built-in counter, its own
+    // key.
+    let Some(name) = group.shared_counters.iter().find(|name| {
+        walk.counter_key(&name.v.to_string())
+            .is_ok_and(|k| k == "footnote")
+    }) else {
+        return;
+    };
+    let message = eco_format!(
+        "footnotes are numbered per page, so numbering group `{}` does not share them: \
+         each variant numbers them by its own pages",
+        group.name.v
+    );
+    let reset = page_reset_span(db, build);
+    let diagnostic = if reset.is_detached() {
+        Diagnostic::warning(name.span, message)
+    } else {
+        Diagnostic::warning(reset, message).with_related(name.span, "shared here")
+    };
+    diag::report(
+        db,
+        diagnostic.with_hint(
+            "leave `footnote` out of `shared-counters`, or number footnotes through the document",
+        ),
+    );
+}
+
 /// Where the `counter-reset` that applies to `page` is declared: the last
 /// rule that matches the page and declares it, as the style stage matches
 /// them.
@@ -735,6 +787,7 @@ struct Ids {
     lang: PropId,
     decimal_marker: PropId,
     title_stop: PropId,
+    display: PropId,
 }
 
 impl Ids {
@@ -747,6 +800,7 @@ impl Ids {
             lang: props.builtin("lang"),
             decimal_marker: props.builtin("decimal-marker"),
             title_stop: props.builtin("title-stop"),
+            display: props.builtin("display"),
         }
     }
 }
@@ -1249,7 +1303,7 @@ impl Walk<'_> {
         let counted = self.counted(&element.name);
         let mut numbered = false;
         if is_builtin(&element.name, "math") {
-            numbered = self.equation(element, style);
+            numbered = self.equation(element, node);
         } else if is_builtin(&element.name, "enum-item") {
             let next = match element.field("number") {
                 Some(Value::Int(n)) => u64::try_from(*n).unwrap_or(0),
@@ -1291,7 +1345,12 @@ impl Walk<'_> {
         if let Some(label) = &element.label
             && self.seen.insert(label.clone())
         {
-            self.label(label.clone(), Target::element(element.location), element);
+            self.label(
+                label.clone(),
+                Target::element(element.location),
+                element,
+                node,
+            );
         }
         if numbered || element.label.is_some() {
             self.styles.insert(element.location, style.clone());
@@ -1554,7 +1613,15 @@ impl Walk<'_> {
                     self.warn_group_unavailable(group.is_some() && common.is_none(), q.span);
                     let tree = common.map_or(root, |c| &c.root);
                     let (sum, wrong) = query::sum(query::instances(tree, &q.target), field);
-                    if let Some(element) = wrong {
+                    // A field the element does not have is 0 everywhere,
+                    // which is more likely a slip than meant (#606).
+                    let project = self.build.project(self.db);
+                    if let Some(name) = QualifiedName::new(&q.target)
+                        && let Some(schema) = schema(self.db, project, &name)
+                        && !query::has_field(schema, field)
+                    {
+                        self.report(query::unknown_field(q.span, &name, schema, field));
+                    } else if let Some(element) = wrong {
                         self.report(query::not_a_number(q.span, field, element));
                     }
                     QueryResult::Total(query::format(sum, *marker))
@@ -1584,18 +1651,21 @@ impl Walk<'_> {
         }
     }
 
-    fn label(&mut self, label: EcoString, target: Target, element: &Element) {
+    fn label(&mut self, label: EcoString, target: Target, element: &Element, node: &StyledNode) {
+        let replaced = replaces(node, self.props, self.ids.display);
         self.out.labels.push(Labelled {
             label,
             target,
             element: element.name.clone(),
             span: element.span,
+            replaced,
         });
     }
 
     /// Numbers a display equation: once, or on each line that has a label.
     /// Returns whether it was numbered.
-    fn equation(&mut self, element: &Element, style: &ComputedStyle) -> bool {
+    fn equation(&mut self, element: &Element, node: &StyledNode) -> bool {
+        let style = &node.style;
         if element.kind != ElementKind::Block {
             return false;
         }
@@ -1637,7 +1707,7 @@ impl Walk<'_> {
                 number,
             });
             if self.seen.insert(label.clone()) {
-                self.label(label, target, element);
+                self.label(label, target, element, node);
             }
         }
         true
@@ -2274,6 +2344,24 @@ fn shows_nothing(content: &Content) -> bool {
             }
         }
         _ => false,
+    })
+}
+
+/// Whether the variant replaces the content of the element of a styled
+/// node, or of one of its parts, as Select does (SPEC §6.3): `hidden`,
+/// `answer-space` and a placeholder of a text. Its label's name then
+/// reaches no output (D-606-1). `display` is the property's id.
+pub fn replaces(node: &StyledNode, props: &Properties, display: PropId) -> bool {
+    let own = match node.style.value(props, display) {
+        Some(StyleValue::Keyword(mode)) => matches!(mode.as_str(), "hidden" | "answer-space"),
+        Some(StyleValue::Call(name, args)) => {
+            name.as_str() == "placeholder" && matches!(&args[..], [StyleValue::Str(_)])
+        }
+        _ => false,
+    };
+    // Its parts, and theirs: a part is the element's however deep.
+    own || node.children.iter().any(|child| {
+        matches!(child.name, crate::style::NodeName::Part(_)) && replaces(child, props, display)
     })
 }
 
