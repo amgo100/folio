@@ -388,3 +388,39 @@ fn a_large_image_drawn_over_and_over() {
     cannot_be_read(&message, "PDF");
     assert!(message.contains("more work"), "{message}");
 }
+
+/// A PDF figure whose cross-reference table the reader must repair (an
+/// object directly after another's `endobj`, a damaged colour space) is
+/// embedded as a form XObject without a panic in krilla's writer (#415):
+/// the repair happens before the embedding, so every object reads the
+/// same throughout it. Its damaged parts are left out of the figure.
+#[test]
+fn a_figure_whose_table_is_repaired_is_embedded() {
+    // The fuzz input: a flag byte, then the file.
+    let input = include_bytes!("../../../fuzz/regressions/image/calgray-broken-dictionary");
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\n";
+    let mut world = World::new(manifest).unwrap();
+    // Without a title, so that the figure is embedded, not converted.
+    world
+        .set_source("main.fol", "#image(\"broken.pdf\", alt: \"x\")\n")
+        .unwrap();
+    world.set_file("broken.pdf", input[1..].to_vec()).unwrap();
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    assert!(checked.diagnostics.is_empty(), "{:#?}", checked.diagnostics);
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:#?}",
+        compiled.diagnostics
+    );
+    let pdf = compiled.output.clone().expect("a PDF");
+    // The figure has no form XObjects of its own (its page draws shadings
+    // and rectangles), so a form in the output is its embedded page.
+    assert!(!String::from_utf8_lossy(&input[1..]).contains("/Form"));
+    assert!(
+        String::from_utf8_lossy(&pdf).contains("/Subtype/Form")
+            && String::from_utf8_lossy(&pdf).contains("/ShadingType 2"),
+        "the page as a form XObject, with its shadings"
+    );
+}
