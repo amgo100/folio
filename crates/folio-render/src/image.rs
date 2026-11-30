@@ -525,12 +525,14 @@ mod tests {
         let mut gif = Vec::new();
         {
             let mut encoder = gif::Encoder::new(&mut gif, 4, 4, &[255, 0, 0, 0, 0, 0]).unwrap();
-            let mut frame = gif::Frame::default();
-            frame.left = 2;
-            frame.top = 2;
-            frame.width = 2;
-            frame.height = 2;
-            frame.buffer = std::borrow::Cow::Borrowed(&[0, 0, 0, 0]);
+            let frame = gif::Frame {
+                left: 2,
+                top: 2,
+                width: 2,
+                height: 2,
+                buffer: std::borrow::Cow::Borrowed(&[0, 0, 0, 0]),
+                ..gif::Frame::default()
+            };
             encoder.write_frame(&frame).unwrap();
         }
         let mut href = String::from("data:image/gif;base64,");
