@@ -217,8 +217,26 @@ pub(super) fn check(
     let computed = coerce(compute(value, Abs::pt(10.0))?, ty, content);
     if ty.accepts(&computed) {
         Ok(computed)
+    } else if content
+        && let Value::Str(text) = &computed
+        && takes_keywords(ty)
+    {
+        // Content writes a keyword as a string (SPEC §4.2): this one is not
+        // one of the type's.
+        Err(eco_format!(
+            "expected {ty}, found \"{text}\", which is not one of its keywords"
+        ))
     } else {
         Err(eco_format!("expected {ty}, found {}", describe(&computed)))
+    }
+}
+
+/// Whether a type takes keywords, which content writes as strings.
+fn takes_keywords(ty: &PropertyType) -> bool {
+    match ty {
+        PropertyType::Keyword(_) => true,
+        PropertyType::AnyOf(types) => types.iter().any(takes_keywords),
+        _ => false,
     }
 }
 

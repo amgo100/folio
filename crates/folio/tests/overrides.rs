@@ -716,3 +716,40 @@ fn styled_field_errors_point_at_the_field() {
         assert_eq!(text, at, "{main:?}");
     }
 }
+
+/// A diagnostic of an override names the property and where it was
+/// written once each: an entry of `override`, a field of `styled`, or a
+/// hint, whose field is the property (#550).
+#[test]
+fn override_diagnostics_name_the_property_once() {
+    for (main, expected) in [
+        (
+            "Read #styled(color: rgb(\"d62728\"))[this].\n",
+            "a raw colour for `color` in `styled`",
+        ),
+        (
+            "Read #figure(override: (fill: rgb(\"d62728\")))[].\n",
+            "a raw colour for `fill` in `override`",
+        ),
+        (
+            "Read #styled(font-size: \"big\")[this].\n",
+            "wrong value for `font-size` in `styled`: expected length, found string",
+        ),
+        (
+            "Read #figure(override: (font-size: \"big\"))[].\n",
+            "wrong value for `font-size` in `override`: expected length, found string",
+        ),
+        // Content writes a keyword as a string: the message says which.
+        (
+            "#figure(placement: \"nowhere\")[]\n",
+            "wrong value for `placement`: expected auto | here | top | bottom | page | wrap | \
+             margin, found \"nowhere\", which is not one of its keywords",
+        ),
+    ] {
+        let found = diagnostics(&world(main, &[]));
+        assert!(
+            found.iter().any(|(_, _, message)| message == expected),
+            "{main:?}: {found:?}"
+        );
+    }
+}

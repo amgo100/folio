@@ -1175,6 +1175,17 @@ impl<'a> Walker<'a> {
         applies: bool,
     ) -> Option<Decl> {
         let span = element.span;
+        // Where the declaration was written, for messages: an entry of
+        // `override`, a field of `styled`, or a hint, whose field is the
+        // property and so is not named twice (#550).
+        let field = key.split_once('@').map_or(key, |(field, _)| field);
+        let place = if field == "override" {
+            eco_format!(" in `{key}`")
+        } else if is_styled(&element.name) {
+            EcoString::from(" in `styled`")
+        } else {
+            EcoString::new()
+        };
         let prop = self.compiler.property_named(name, at)?;
         let property = self.cascade.properties.get(prop);
         let declared = self.resolve_tokens(value, span, at, applies)?;
@@ -1183,7 +1194,7 @@ impl<'a> Walker<'a> {
                 self.db,
                 Diagnostic::warning(
                     at(),
-                    eco_format!("a raw colour for `{}` in `{key}`", property.name),
+                    eco_format!("a raw colour for `{}`{place}", property.name),
                 )
                 .with_code(OVERRIDE_LITERAL)
                 .with_hint(
@@ -1196,7 +1207,7 @@ impl<'a> Walker<'a> {
                 self.db,
                 Diagnostic::error(
                     at(),
-                    eco_format!("wrong value for `{}` in `{key}`: {message}", property.name),
+                    eco_format!("wrong value for `{}`{place}: {message}", property.name),
                 ),
             );
             return None;
@@ -1207,7 +1218,7 @@ impl<'a> Walker<'a> {
         {
             let mut diagnostic = Diagnostic::error(
                 at(),
-                eco_format!("wrong value for `show-only` in `{key}`: {message}"),
+                eco_format!("wrong value for `show-only`{place}: {message}"),
             );
             if let Some(hint) = hint {
                 diagnostic = diagnostic.with_hint(hint);
