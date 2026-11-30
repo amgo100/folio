@@ -239,6 +239,28 @@ pub(super) fn check_property(
     Ok(computed)
 }
 
+/// Checks the length of a template's `space(..)` (SPEC §5.3): a length
+/// within the limit of lengths that is not negative at any font size.
+pub(super) fn check_space(value: &Declared) -> Result<Value, EcoString> {
+    let computed = check(value, &PropertyType::Length, false)?;
+    match signs(value, &computed) {
+        Some((abs, em)) if abs < 0.0 || em < 0.0 => {
+            Err("a space must not be negative, whatever the size of the font".into())
+        }
+        _ => Ok(computed),
+    }
+}
+
+/// Checks the border of a template's `rule(..)` (SPEC §5.3), as
+/// `border-top` takes it.
+pub(super) fn check_rule(value: &Declared) -> Result<Value, EcoString> {
+    let computed = check(value, &PropertyType::Any, false)?;
+    match border("border-top", value, &computed, false) {
+        Some(message) => Err(message),
+        None => Ok(computed),
+    }
+}
+
 /// The border styles layout draws (`layout::master::stroke`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
@@ -253,6 +275,35 @@ fn signs(declared: &Declared, computed: &Value) -> Option<(f64, f64)> {
             _ => None,
         },
     }
+}
+
+/// The signs of each length of a value that is a length or a list of
+/// them, as [`signs`] gives them: the items as written where the value
+/// is a list.
+fn lengths<'a>(
+    declared: &'a Declared,
+    computed: &'a Value,
+) -> impl Iterator<Item = (f64, f64)> + 'a {
+    let items: &[Value] = match computed {
+        Value::Array(items) => items,
+        single => std::slice::from_ref(single),
+    };
+    items.iter().enumerate().filter_map(move |(i, item)| {
+        let written = match declared {
+            Declared::List(list) => list.get(i).cloned(),
+            // Content writes a list as an array.
+            Declared::Value(eval::Value::Array(list)) => list.get(i).cloned().map(Declared::Value),
+            single if items.len() == 1 => Some(single.clone()),
+            _ => None,
+        };
+        match written {
+            Some(written) => signs(&written, item),
+            None => match item {
+                Value::Length(l) => Some((l.to_pt(), 0.0)),
+                _ => None,
+            },
+        }
+    })
 }
 
 /// What is wrong with a value of the built-in property `name` that its
@@ -296,6 +347,47 @@ fn out_of_range(
                 "`padding` takes one to four lengths, not {}",
                 items.len()
             )),
+            _ if lengths(declared, computed).any(|(abs, em)| abs < 0.0 || em < 0.0) => {
+                Some("padding must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        "min-height" => match signs(declared, computed) {
+            Some((abs, em)) if abs < 0.0 || em < 0.0 => {
+                Some("`min-height` must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        "rule-spacing" => match signs(declared, computed) {
+            Some((abs, em)) if abs < 0.0 || em < 0.0 || (abs == 0.0 && em == 0.0) => Some(
+                "`rule-spacing` must be positive, whatever the size of the font: ruled lines \
+                 need room to write on"
+                    .into(),
+            ),
+            _ => None,
+        },
+        "rule-lines" => match computed {
+            Value::Int(n) if *n < 0 => Some(eco_format!(
+                "`rule-lines` counts lines and must not be negative, not {n}"
+            )),
+            _ => None,
+        },
+        "lang" => match computed {
+            Value::Str(tag) if folio_text::Lang::new(tag).is_none() => Some(eco_format!(
+                "`{tag}` is not a language tag: write a BCP 47 tag, such as `en`, `pl` or `en-GB`"
+            )),
+            _ => None,
+        },
+        "features" => match computed {
+            Value::Array(items) => items.iter().find_map(|item| match item {
+                Value::Str(text) if folio_text::Feature::parse(text).is_none() => {
+                    Some(eco_format!(
+                        "`{text}` is not an OpenType feature setting: write a tag of up to \
+                         four characters, such as `smcp`, `-liga` or `ss01=2`"
+                    ))
+                }
+                _ => None,
+            }),
             _ => None,
         },
         "border" | "border-top" | "border-right" | "border-bottom" | "border-left"
