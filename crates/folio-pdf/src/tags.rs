@@ -15,8 +15,10 @@
 //! The tree written follows the input with five kinds of elements added: a
 //! `P` around text that a node holds directly where PDF expects no text
 //! (in a `Sect` or `Div`), the `LBody` of a list item, around all it
-//! holds but its label, the `Lbl` of a list item whose markers layout sets
-//! beside a display that starts it (SPEC §4.5, D-326-1), and a `Link`
+//! holds but its label, the `Lbl` of a list item, around its markers:
+//! the glyphs at the start of its first paragraph that name the item's
+//! source, or the box layout sets them in beside a display that starts it
+//! (SPEC §4.5, D-326-1), and a `Link`
 //! around the text of each link, with its annotations (one for each page it
 //! is on) first, as PDF/UA-1 asks (§7.18.5), and a `Reference` around the
 //! marker of each footnote's anchor, in the text around it, with the
@@ -120,8 +122,8 @@ struct Out<'a> {
     text: Option<usize>,
     /// The `LBody` of a list item.
     body: Option<usize>,
-    /// The `Lbl` of a list item whose markers are set beside a display, or
-    /// for a display outside a list item, the `P` of its lead.
+    /// The `Lbl` of a list item, around its markers, or for a display
+    /// outside a list item, the `P` of its lead.
     label: Option<usize>,
     /// How many sections it is in, itself included.
     sections: u16,
@@ -146,7 +148,7 @@ enum Kind<'a> {
     Text,
     /// The body of a list item.
     ListBody,
-    /// The label of a list item, its markers set beside a display.
+    /// The label of a list item, around its markers.
     ListLabel,
     /// A link: its annotations and the content they cover.
     Link,
@@ -370,6 +372,32 @@ impl<'a> Tagger<'a> {
         kids.insert(at, Kid::Node(text));
         self.nodes[formula].label = Some(text);
         text
+    }
+
+    /// The list items around `node` whose markers its text may start
+    /// with, by their sources: each list item but a term list's, whose
+    /// term is its label. The text stage sets an item's marker at the
+    /// start of its first paragraph, with the item's source (SPEC §4.5).
+    pub(crate) fn marked_items(&self, node: usize) -> Vec<(SourceRef, usize)> {
+        let mut items = Vec::new();
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if let Kind::Input(tag) = self.nodes[n].kind
+                && tag.role == Role::ListItem
+                && !tag.children.iter().any(|c| c.role == Role::Label)
+            {
+                items.push((tag.source, n));
+            }
+            at = self.nodes[n].parent;
+        }
+        items
+    }
+
+    /// Adds content of the marker of the list item `item`, from
+    /// [`Self::marked_items`], to the item's `Lbl` (SPEC §11.1).
+    pub(crate) fn marker(&mut self, item: usize, id: Identifier) {
+        let label = self.list_label(item);
+        self.content(label, id, None, None);
     }
 
     /// The `Lbl` of the list item `item`, opened before its `LBody`.

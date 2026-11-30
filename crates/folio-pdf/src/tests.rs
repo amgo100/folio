@@ -295,6 +295,103 @@ Section
     );
 }
 
+/// A list item's marker, the glyphs at the start of its first paragraph
+/// that name the item's source, is content of the item's `Lbl`, before its
+/// `LBody`; the rest of the run is the paragraph's (SPEC §11.1, #603). An
+/// item that starts with a nested list has both markers in its first
+/// paragraph, each in its own item's `Lbl`.
+#[test]
+fn list_markers_are_labels() {
+    let structure = tag(
+        Role::Document,
+        1,
+        vec![tag(
+            Role::List(ListKind::Numbered),
+            2,
+            vec![
+                tag(Role::ListItem, 3, vec![tag(Role::Paragraph, 4, vec![])]),
+                tag(
+                    Role::ListItem,
+                    5,
+                    vec![tag(
+                        Role::List(ListKind::Bulleted),
+                        6,
+                        vec![tag(
+                            Role::ListItem,
+                            7,
+                            vec![tag(Role::Paragraph, 8, vec![])],
+                        )],
+                    )],
+                ),
+            ],
+        )],
+    );
+    // "1. One": the marker's three glyphs name the item (3), the rest
+    // the text (14); "2. * Two": the outer item's marker, the inner's,
+    // then the text.
+    let first = run_with("1. One", 0, |range| range);
+    let second = run_with("2. * Two", 0, |range| range);
+    let sourced = |item: FragmentItem, sources: &dyn Fn(usize) -> u64| {
+        let FragmentItem::Text(mut run) = item else {
+            unreachable!()
+        };
+        run.glyphs = run
+            .glyphs
+            .iter()
+            .enumerate()
+            .map(|(i, glyph)| {
+                let mut glyph = glyph.clone();
+                glyph.source.0 = SourceRef(sources(i));
+                glyph
+            })
+            .collect();
+        FragmentItem::Text(run)
+    };
+    let first = sourced(first, &|i| if i < 3 { 3 } else { 14 });
+    let second = sourced(second, &|i| match i {
+        0..3 => 5,
+        3..5 => 7,
+        _ => 18,
+    });
+    let pages = [page(vec![boxed(
+        1,
+        vec![boxed(
+            2,
+            vec![
+                boxed(3, vec![boxed(4, vec![first])]),
+                boxed(
+                    5,
+                    vec![boxed(6, vec![boxed(7, vec![boxed(8, vec![second])])])],
+                ),
+            ],
+        )],
+    )])];
+    let (tree, _) = tagged(&document(&pages, &structure));
+    assert_eq!(
+        tree,
+        "\
+L Decimal
+  LI
+    Lbl
+      ·
+    LBody
+      P
+        ·
+  LI
+    Lbl
+      ·
+    LBody
+      L Disc
+        LI
+          Lbl
+            ·
+          LBody
+            P
+              ·
+"
+    );
+}
+
 /// A heading's level is the number of sections around it, so levels
 /// never skip, and a heading outside any section is `H1`.
 #[test]
