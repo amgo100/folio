@@ -250,4 +250,33 @@ fn a_cell_a_scoped_rule_hides_takes_no_column() {
         .map(|m| m.text.clone())
         .collect();
     assert_eq!(texts, ["b"]);
+    // The stylesheet's rule styles the same cell.
+    let styled = folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+    let red = folio_component::Value::Color(folio_component::Color::rgb(0xd6, 0x27, 0x28));
+    let cells: Vec<bool> = styled
+        .nodes()
+        .into_iter()
+        .filter(
+            |n| matches!(&n.name, folio::style::NodeName::Element(q) if q.to_string() == "cell"),
+        )
+        .map(|n| styled.value(n, "color") == Some(&red))
+        .collect();
+    assert_eq!(cells, [false, true, false]);
+
+    // A rule in the cell's own content hides it in the same way.
+    world
+        .set_source(
+            "main.fol",
+            "#grid(column-tracks: (1fr, 1fr))[\n  \
+             #cell[#rule cell { display: none; }\n a] #cell[b] #cell[c]\n]\n",
+        )
+        .unwrap();
+    let queried = query::run(&world, &build, &query).unwrap();
+    let texts: Vec<String> = queried
+        .matches
+        .unwrap()
+        .iter()
+        .map(|m| m.text.clone())
+        .collect();
+    assert_eq!(texts, ["b"]);
 }
