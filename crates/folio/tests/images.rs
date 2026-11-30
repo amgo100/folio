@@ -150,7 +150,17 @@ fn an_integer_width_is_a_number() {
     let close = |a: f64, b: f64| (a - b).abs() < 0.02;
     assert!(close(sizes[0].1, line), "{sizes:?}");
     assert_eq!(sizes[0], sizes[1]);
-    assert!(close(sizes[2].1, 0.0), "{sizes:?}");
+    // A width of 0 is an error at the hint (D-640-1), which is left out: the
+    // image keeps its natural size rather than vanishing.
+    assert!(close(sizes[2].1, 180.0), "{sizes:?}");
+    let compiled = folio::compile(&world, folio::Target::Pdf, None).unwrap();
+    assert!(
+        compiled.diagnostics.iter().any(|d| d
+            .message
+            .contains("a `width` given as a number of line widths must be above 0, not 0")),
+        "{:?}",
+        compiled.diagnostics
+    );
 }
 
 fn world_with_wide_image() -> World {

@@ -261,6 +261,22 @@ pub(super) fn check_rule(value: &Declared) -> Result<Value, EcoString> {
     }
 }
 
+/// Checks the `width` of a template's `image(..)` (SPEC §5.3) as the
+/// property takes it.
+pub(super) fn check_width(value: &Declared) -> Result<Value, EcoString> {
+    let ty = PropertyType::AnyOf(EcoVec::from([
+        PropertyType::Auto,
+        PropertyType::Length,
+        PropertyType::Ratio,
+        PropertyType::Number,
+    ]));
+    let computed = check(value, &ty, false)?;
+    match out_of_range("width", value, &computed, false) {
+        Some(message) => Err(message),
+        None => Ok(computed),
+    }
+}
+
 /// The border styles layout draws (`layout::master::stroke`).
 const BORDER_STYLES: [&str; 5] = ["solid", "dashed", "dotted", "none", "hidden"];
 
@@ -364,6 +380,27 @@ fn out_of_range(
                  need room to write on"
                     .into(),
             ),
+            _ => None,
+        },
+        // SPEC §6.3, D-640-1: a scale of the answer's height.
+        "answer-scale" => match number(computed) {
+            Some(n) if !(n > 0.0 && n <= 100.0) => Some(eco_format!(
+                "`answer-scale` is above 0 and at most 100, not {n}"
+            )),
+            _ => None,
+        },
+        // D-640-1: a number of line widths or a ratio of the width
+        // available; zero or less lays the image out with no width.
+        "width" => match computed {
+            Value::Int(_) | Value::Number(_) => match number(computed) {
+                Some(n) if n <= 0.0 => Some(eco_format!(
+                    "a `width` given as a number of line widths must be above 0, not {n}"
+                )),
+                _ => None,
+            },
+            Value::Ratio(r) if r.get() <= 0.0 => {
+                Some("a `width` given as a ratio must be above 0%".into())
+            }
             _ => None,
         },
         "rule-lines" => match computed {

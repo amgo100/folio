@@ -128,6 +128,31 @@ fn values_that_would_draw_garbage_are_errors() {
             "paragraph { features: \"smcp\", \"ss01=x\"; }",
             "`ss01=x` is not an OpenType feature setting",
         ),
+        // SPEC §6.3, D-640-1.
+        (
+            "paragraph { answer-scale: -2; }",
+            "`answer-scale` is above 0 and at most 100, not -2",
+        ),
+        (
+            "paragraph { answer-scale: 0; }",
+            "`answer-scale` is above 0 and at most 100, not 0",
+        ),
+        (
+            "paragraph { answer-scale: 500; }",
+            "`answer-scale` is above 0 and at most 100, not 500",
+        ),
+        (
+            "image { width: 0; }",
+            "a `width` given as a number of line widths must be above 0, not 0",
+        ),
+        (
+            "image { width: -1.5; }",
+            "a `width` given as a number of line widths must be above 0, not -1.5",
+        ),
+        (
+            "image { width: 0%; }",
+            "a `width` given as a ratio must be above 0%",
+        ),
     ] {
         let errors = errors(style);
         assert!(
@@ -158,6 +183,9 @@ fn values_readers_can_use_are_accepted() {
         "paragraph { min-height: 2em; rule-lines: 3; rule-spacing: 1.5em; }",
         "paragraph { lang: \"en-GB\"; features: \"smcp\", \"-liga\", \"ss01=2\"; }",
         "paragraph { features: none; lang: auto; }",
+        "paragraph { answer-scale: 0.5; } figure { answer-scale: 100; }",
+        "image { width: 0.5; } figure image { width: 50%; } .wide { width: 2; }",
+        "image { width: auto; } .small { width: 3cm; }",
     ] {
         assert_eq!(errors(style), Vec::<String>::new(), "{style}");
     }
