@@ -286,6 +286,26 @@ display \binom{n}{k} + \tbinom{n}{2} = \boxed{E = m c^2} + \frac{\cancel{a} b}{\
     text 212.35 8.15 at 8.64pt: "heat" 73+0.586 70+0.545 66+0.544 85+0.381
     text 218.71 22.90 at 8.64pt: "Δ" 357+0.583
     text 233.45 15.96 at 12.00pt: "𝐵" 1179+0.632
+display \left\{ x \middle| \frac{x}{2} > 0 \right\} \quad \sum_{\substack{i < n \\ i \neq j}} a_i
+  size 91.49 x 38.39, baselines 15.21
+    text 0.00 15.22 at 12.00pt: "{" 1699+0.391
+    text 4.69 15.21 at 12.00pt: "𝑥" 1226+0.570
+    text 11.53 15.20 at 12.00pt: "|" 1714+0.423
+    text 17.81 8.25 at 12.00pt: "𝑥" 1226+0.570
+    text 17.87 23.61 at 12.00pt: "2" 19+0.560
+    rule 17.81 11.39
+    text 29.18 15.21 at 12.00pt: ">" 31+0.500
+    text 38.51 15.21 at 12.00pt: "0" 17+0.560
+    text 45.23 15.22 at 12.00pt: "}" 1729+0.391
+    text 63.93 16.75 at 12.00pt: "∑" 1584+1.280
+    text 66.62 28.24 at 6.96pt: "𝑖" 1211+0.334
+    text 68.94 28.24 at 6.96pt: "<" 29+0.500
+    text 72.42 28.24 at 6.96pt: "𝑛" 1216+0.600
+    text 67.54 36.89 at 6.96pt: "𝑖" 1211+0.334
+    text 69.87 36.89 at 6.96pt: "≠" 813+0.500
+    text 73.35 36.89 at 6.96pt: "𝑗" 1212+0.334
+    text 81.29 15.21 at 12.00pt: "𝑎" 1204+0.569
+    text 88.11 19.41 at 8.64pt: "𝑖" 1211+0.334
 display -a \le b \ne c \cdot d \times e \pm f \to g \Rightarrow h
   size 155.62 x 11.59, baselines 9.00
     text 0.00 9.00 at 12.00pt: "−" 754+0.500

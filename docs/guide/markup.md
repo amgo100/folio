@@ -16,8 +16,9 @@ direction of its velocity changes. This is the *key idea* of the topic.
 The examples on this page are the projects in
 [`examples/markup`](examples/markup/): [`basics`](examples/markup/basics/),
 [`maths`](examples/markup/maths/), [`figures`](examples/markup/figures/),
-[`citations`](examples/markup/citations/) and
-[`scripting`](examples/markup/scripting/). The markup follows
+[`citations`](examples/markup/citations/),
+[`scripting`](examples/markup/scripting/) and
+[`tables`](examples/markup/tables/). The markup follows
 [Typst](https://typst.app)'s where Folio has no reason to differ. The full
 rules are in [SPEC §4.2](../SPEC.md#42-content-markup).
 
@@ -317,6 +318,41 @@ file of the project. Here each row of a CSV file becomes a list item:
   - A length of #qty(row.at(0), "m") gave a period of #qty(row.at(1), "s").
 ]
 ```
+
+A loop or a condition can make the rows of a table. Written directly in a
+grid's body, the rows in its body are the table's rows, one for each time
+round the loop:
+
+```fol
+#let rows = csv("results.csv").slice(1)
+#grid(column-tracks: 2)[
+  | Length / m | Period / s |
+  |---|---|
+  #for row in rows [
+    | #row.at(0) | #row.at(1) |
+  ]
+]
+```
+
+The header row and its `|---|` line come before the loop. `#in-variant`
+in a grid's body gives a row to one variant only, such as a row that only
+the mark scheme shows:
+
+```fol
+#grid(column-tracks: (auto, 1fr, auto))[
+  | Question | Answer | Marks |
+  |---|---|---|
+  | 1(a) | Measure the length. | 1 |
+  #in-variant("markscheme")[
+    | 1(b) | Time ten swings and divide by ten. | 2 |
+  ]
+]
+```
+
+The question paper leaves the row out, and the rows below it move up
+without a gap. `#cell`s work there as rows do, and `#except-variant` gives
+a row to every variant but one. [SPEC §7.4](../SPEC.md#74-tables) has the
+details.
 
 Scripts cannot read the clock, the network or files outside the project,
 so a project builds the same way on every computer. The date scripts see

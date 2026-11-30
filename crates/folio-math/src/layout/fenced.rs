@@ -9,8 +9,9 @@ use unicode_math_class::MathClass;
 
 use super::font::Constant;
 use super::fragment::{Axis, MathFragment, Stretch};
-use super::{Ctx, DELIM_SHORT_FALL, Style};
-use crate::Delimited;
+use super::{Ctx, DELIM_SHORT_FALL, Style, prepare};
+use crate::quantity::format_numbers;
+use crate::{Delimited, Node};
 
 /// Lays out a body between delimiters, which grow to enclose it as far
 /// above and below the math axis as it reaches.
@@ -20,15 +21,42 @@ pub(crate) fn layout_delimited(
     style: Style,
     out: &mut Vec<MathFragment>,
 ) {
-    let body = ctx.layout_fragments(delimited.body.nodes(), style, delimited.close.is_some());
-    let target = body
+    // The body is laid out node by node, so that the middle delimiters at
+    // its top level can grow to the outer ones' height once it is known.
+    let closing = delimited.close.is_some();
+    let nodes = format_numbers(delimited.body.nodes(), &ctx.number);
+    let prepared = prepare(&nodes, style.size, closing);
+    let mut laid = ctx.layout_prepared(&nodes, &prepared, style);
+    let target = laid
         .iter()
+        .flatten()
         .map(|f| {
             let size = f.font_size().unwrap_or_else(|| ctx.font_size(style));
             let axis = ctx.font.constant(Constant::AxisHeight) * size;
             2.0 * (f.ascent() - axis).max(f.descent() + axis)
         })
         .fold(0.0, f64::max);
+    for p in &prepared {
+        let Node::Middle(atom) = &nodes[p.index] else {
+            continue;
+        };
+        let short_fall = DELIM_SHORT_FALL * ctx.font_size(style);
+        let stretch = Stretch {
+            axis: Axis::Y,
+            target,
+            short_fall,
+        };
+        for fragment in &mut laid[p.index] {
+            // A glyph the font has, laid out at its natural size, which
+            // grows; one it lacks was reported already.
+            if let MathFragment::Glyph(_) = fragment
+                && let Some(glyph) = ctx.stretched(&atom.text, atom.span, p.class, style, stretch)
+            {
+                *fragment = glyph.into();
+            }
+        }
+    }
+    let body: Vec<MathFragment> = laid.into_iter().flatten().collect();
     push_delimiter(
         ctx,
         delimited.open,

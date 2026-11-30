@@ -701,6 +701,14 @@ impl Ctx {
                 out.push(fragment);
             }
             Node::AlignPoint(_) => {}
+            // At its natural size; the delimited body it stands at the top
+            // level of grows it (`fenced`).
+            Node::Middle(atom) => {
+                out.extend(
+                    self.glyph(&atom.text, atom.span, class, style)
+                        .map(Into::into),
+                );
+            }
         }
     }
 
@@ -921,6 +929,7 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
             [first, .., last] => (MathClass::Normal, classes(first).1, classes(last).2),
         },
         Node::AlignPoint(_) => same(MathClass::Space),
+        Node::Middle(_) => same(MathClass::Fence),
         _ => same(MathClass::Normal),
     }
 }

@@ -774,10 +774,17 @@ fn content_formatting(db: &dyn Db, file: SourceFile) -> EcoVec<Formatting> {
                     && let Some(callee) = callee_name(call.callee())
                 {
                     out.push(Formatting::Call(callee.clone(), node.span()));
+                    let mut named = Vec::new();
                     for arg in call.args().items() {
-                        let ast::Arg::Named(named) = arg else {
-                            continue;
-                        };
+                        match arg {
+                            ast::Arg::Named(arg) => named.push(arg),
+                            // A dictionary spread into the call gives its
+                            // pairs as named arguments, as written (#591).
+                            ast::Arg::Spread(spread) => spread_pairs(spread.expr(), &mut named),
+                            ast::Arg::Pos(_) => {}
+                        }
+                    }
+                    for named in named {
                         let field = named.name().get().clone();
                         // A sizing hint is allowed as the instance's own
                         // size; limited to a variant or target, it is
@@ -805,6 +812,26 @@ fn content_formatting(db: &dyn Db, file: SourceFile) -> EcoVec<Formatting> {
     let mut out = EcoVec::new();
     walk(file.source(db).root(), &mut out);
     out
+}
+
+/// The named pairs of a dictionary literal spread into a call
+/// (`..(override: ov)`), and of the literals spread into it in turn. A
+/// spread of anything else, such as a variable, is not seen, as a
+/// variable holding an element is not (SPEC §5.5).
+fn spread_pairs<'a>(expr: Expr<'a>, out: &mut Vec<ast::Named<'a>>) {
+    match expr {
+        Expr::Dict(dict) => {
+            for item in dict.items() {
+                match item {
+                    ast::DictItem::Named(named) => out.push(named),
+                    ast::DictItem::Spread(spread) => spread_pairs(spread.expr(), out),
+                    ast::DictItem::Keyed(_) => {}
+                }
+            }
+        }
+        Expr::Parenthesized(inner) => spread_pairs(inner.expr(), out),
+        _ => {}
+    }
 }
 
 /// A callee as written, when it may name an element: `figure`,

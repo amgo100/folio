@@ -18,6 +18,9 @@ mod date;
 
 pub use self::date::{DATE_FIELDS, DATE_FORMS, PatternError, date_form, date_pattern};
 
+mod iso639;
+
+pub(crate) use self::iso639::unknown_language;
 use folio_component::{Registered, Value};
 use folio_math::NumberFormat;
 use folio_text::Lang;
