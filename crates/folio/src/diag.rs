@@ -53,7 +53,7 @@ pub trait Files {
 
     /// How many bytes come before the text in the file on disk, which the
     /// text leaves out: the three of a byte order mark, which the loader
-    /// strips (SPEC §12.1). By default none.
+    /// and the data readers leave out (SPEC §4.4, §12.1). By default none.
     fn text_start(&self, id: FileId) -> usize {
         let _ = id;
         0
