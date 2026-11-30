@@ -80,7 +80,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `break-before` | `auto`, `page`, `odd-page`, `even-page`, `column`, or `page(name)`: a new page of the master `page.name` defines, for as long as the element lasts | `auto` | no | yes; `column` falls where `auto` would, with a warning |
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `trailer` | A render template set after the block | `none` | no | warns |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; a ratio or number above 0 | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0 | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |

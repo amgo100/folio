@@ -153,6 +153,14 @@ fn values_that_would_draw_garbage_are_errors() {
             "image { width: 0%; }",
             "a `width` given as a ratio must be above 0%",
         ),
+        (
+            "image { width: -2cm; }",
+            "a `width` given as a length must be positive",
+        ),
+        (
+            "image { width: 0pt; }",
+            "a `width` given as a length must be positive",
+        ),
     ] {
         let errors = errors(style);
         assert!(

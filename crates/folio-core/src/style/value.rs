@@ -28,6 +28,7 @@ use super::rules::Origin;
 use crate::db::{Db, Project};
 use crate::diag;
 use crate::eval::{self, Arg, Args, EvalError, Func, ops};
+use crate::layout::MAX_ANSWER_SCALE;
 use crate::project::ProjectPath;
 
 /// A value as a stylesheet declares it, before it is computed for an
@@ -264,17 +265,7 @@ pub(super) fn check_rule(value: &Declared) -> Result<Value, EcoString> {
 /// Checks the `width` of a template's `image(..)` (SPEC §5.3) as the
 /// property takes it.
 pub(super) fn check_width(value: &Declared) -> Result<Value, EcoString> {
-    let ty = PropertyType::AnyOf(EcoVec::from([
-        PropertyType::Auto,
-        PropertyType::Length,
-        PropertyType::Ratio,
-        PropertyType::Number,
-    ]));
-    let computed = check(value, &ty, false)?;
-    match out_of_range("width", value, &computed, false) {
-        Some(message) => Err(message),
-        None => Ok(computed),
-    }
+    check_property(value, super::props::builtin_property("width"), false)
 }
 
 /// A warning about a value its property's readers can use, but not as
@@ -397,8 +388,8 @@ fn out_of_range(
         },
         // SPEC §6.3, D-640-1: a scale of the answer's height.
         "answer-scale" => match number(computed) {
-            Some(n) if !(n > 0.0 && n <= 100.0) => Some(eco_format!(
-                "`answer-scale` is above 0 and at most 100, not {n}"
+            Some(n) if !(n > 0.0 && n <= MAX_ANSWER_SCALE) => Some(eco_format!(
+                "`answer-scale` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
             )),
             _ => None,
         },
@@ -414,6 +405,14 @@ fn out_of_range(
             Value::Ratio(r) if r.get() <= 0.0 => {
                 Some("a `width` given as a ratio must be above 0%".into())
             }
+            // A length too: no part negative and one not zero.
+            Value::Length(_) => match signs(declared, computed) {
+                Some((abs, em)) if abs < 0.0 || em < 0.0 || (abs == 0.0 && em == 0.0) => Some(
+                    "a `width` given as a length must be positive, whatever the size of the font"
+                        .into(),
+                ),
+                _ => None,
+            },
             _ => None,
         },
         "rule-lines" => match computed {
