@@ -619,6 +619,11 @@ pub fn resolve_tree(db: &dyn Db, build: Build<'_>, styled: &Styled) -> Resolutio
         shared_per_page(db, build, &mut walk);
     }
     walk.element(root, &styled.root);
+    // A numbering group that shares footnotes numbers them on its common
+    // tree, in document order, in every variant alike (D-80-8).
+    if walk.out.footnotes_in_floats && shares_footnotes(db, build, &mut walk) {
+        walk.out.footnotes_in_floats = false;
+    }
     // Numbers and labels are looked up as references resolve.
     // Citations first: a supplement shows a citation's text (#495).
     walk.citations(&styled.root.style);
@@ -745,6 +750,22 @@ fn page_resets(db: &dyn Db, build: Build<'_>, styled: &Styled) -> bool {
 /// the pages of each variant differ, so per-page numbering wins, and each
 /// variant numbers its footnotes by its own pages (#606). The common tree,
 /// which shared counters count, is on no page.
+/// Whether the build's numbering group shares the counter `footnote`, by
+/// the manifest.
+fn shares_footnotes(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) -> bool {
+    let project = build.project(db);
+    build
+        .variant(db)
+        .as_ref()
+        .and_then(|v| project.manifest(db).numbering_group(v.as_str()))
+        .is_some_and(|group| {
+            group.shared_counters.iter().any(|name| {
+                walk.counter_key(&name.v.to_string())
+                    .is_ok_and(|k| k == "footnote")
+            })
+        })
+}
+
 fn shared_per_page(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) {
     let project = build.project(db);
     let Some(group) = build
@@ -941,8 +962,11 @@ struct Walk<'a> {
     measured_labels: Vec<Labelled>,
     /// The elements of components' aggregates (D-72-1), by qualified name.
     aggregates: HashSet<QualifiedName>,
-    /// How many floats the walk is in (D-80-8).
+    /// How many floats that may leave the flow the walk is in (D-80-8).
     in_float: usize,
+    /// How many cells, footnotes and floats the walk is in, where a float
+    /// stays in the flow.
+    held: usize,
     /// Whether the walk is in a reference's supplement, whose footnotes are
     /// left out (SPEC §7.8, D-350-1).
     in_supplement: bool,
@@ -1081,6 +1105,7 @@ impl<'a> Walk<'a> {
             aggregates: aggregate_elements(db, build),
             in_supplement: false,
             in_float: 0,
+            held: 0,
             left_out_labels: HashMap::new(),
             written_empty: None,
         }
@@ -1169,13 +1194,24 @@ impl Walk<'_> {
             let pattern = self.pattern(&node.style);
             self.lists.push((0, pattern));
         }
-        // A float that may leave the flow: its notes go where it is placed.
-        let float = element.kind == ElementKind::Float
-            && !matches!(
-                node.style.value(self.props, self.props.builtin("placement")),
-                Some(StyleValue::Keyword(k)) if matches!(k.as_str(), "here" | "wrap" | "margin")
-            );
+        // A float that may leave the flow, as layout lets it (SPEC §7.5):
+        // one of the document's own flow, not in a cell, a footnote, another
+        // float or measured content, placed `auto`, `top`, `bottom` or
+        // `page`. Its notes go where it is placed.
+        let kept = is_builtin(&element.name, "cell") || is_builtin(&element.name, "footnote");
+        let leaves = match node
+            .style
+            .value(self.props, self.props.builtin("placement"))
+        {
+            None | Some(StyleValue::Auto) => true,
+            Some(StyleValue::Keyword(k)) => matches!(k.as_str(), "top" | "bottom" | "page"),
+            Some(_) => false,
+        };
+        let float =
+            element.kind == ElementKind::Float && self.held == 0 && !self.measuring && leaves;
+        let holds = kept || element.kind == ElementKind::Float;
         self.in_float += usize::from(float);
+        self.held += usize::from(holds);
         for (child, child_node) in styled_children(element, node) {
             match child {
                 Child::Element(child) => self.element(child, child_node),
@@ -1195,6 +1231,7 @@ impl Walk<'_> {
             }
         }
         self.in_float -= usize::from(float);
+        self.held -= usize::from(holds);
         self.measured(element.location, None);
         if list {
             self.lists.pop();

@@ -752,7 +752,7 @@ pub(super) fn break_page<'a>(
         let before = floats.len();
         if floats.anchors_at(run, k + 1) {
             let left = height - reserved - floats.top - floats.bottom;
-            let noted = notes.place(left - y, k <= must).height;
+            let noted = notes.place(left - y, false).height;
             floats.anchor(run, k + 1, y, height - reserved - noted);
         }
         floats.notes_since(before, notes, k);

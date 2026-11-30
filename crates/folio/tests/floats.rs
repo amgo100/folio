@@ -227,3 +227,39 @@ fn placement_is_deterministic_across_worlds() {
     assert_eq!(a.hashes, b.hashes);
     assert!(a.pages.len() > 2);
 }
+
+#[test]
+fn a_numbering_group_that_shares_footnotes_keeps_their_document_order() {
+    // D-80-8: footnotes in floats are numbered by pages, except where a
+    // numbering group shares them, whose variants number them alike on
+    // the group's common tree, in document order.
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"main.fsty\"]\n\n\
+                    [variants.exam]\ntargets = [\"pdf\"]\n\n\
+                    [variants.markscheme]\ntargets = [\"pdf\"]\n\n\
+                    [numbering-groups.paper]\nvariants = [\"exam\", \"markscheme\"]\n\
+                    shared-counters = [\"footnote\"]\n";
+    let text = format!(
+        "{}\n\n#figure(class: \"tall\")[][Caption tall#footnote[Note of the figure.]]\n\n\
+         Body text#footnote[Note of the body.] after it.\n\n{}\n",
+        prose("Opening", 110),
+        prose("Following", 30)
+    );
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("main.fsty", PAGE).unwrap();
+    world.set_source("main.fol", &text).unwrap();
+    let variant = folio::Name::new("exam").unwrap();
+    let pages = folio::pages(&world, Target::Pdf, Some(&variant))
+        .unwrap()
+        .unwrap();
+    let all = runs(&pages);
+    let marker = |note: &str| {
+        let i = all
+            .iter()
+            .position(|(.., text)| text.contains(note))
+            .unwrap();
+        all[i - 1].2.clone()
+    };
+    assert!(marker("Note of the figure").starts_with('1'));
+    assert!(marker("Note of the body").starts_with('2'));
+}
