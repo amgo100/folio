@@ -17,7 +17,7 @@
 //! the pinned version previews and writes the outputs. This version runs
 //! the command when it is the pinned one, or with `--compiler current`.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -28,7 +28,7 @@ use folio::{Date, Diagnostic, FileRead, Manifest, World};
 use folio_preview::{Event, Options, Outputs, Preview};
 use semver::Version;
 
-use super::build::{Written, build_name_text, declares, error, print, write};
+use super::build::{Written, build_name_text, declares, error, print, try_write};
 use super::{Color, FAILURE, parse_date, project, toolchain};
 
 /// The arguments of `folio watch`.
@@ -94,11 +94,7 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     // for `folio build`. A manifest with errors is the preview's to report.
     if let Ok(text) = std::fs::read_to_string(root.join(project::MANIFEST))
         && let Ok(manifest) = Manifest::parse(&text, World::MANIFEST)
-        && let Err(error) = declares(
-            &manifest,
-            args.variant.as_slice(),
-            args.version.as_slice(),
-        )
+        && let Err(error) = declares(&manifest, args.variant.as_slice(), args.version.as_slice())
     {
         print(&TextFiles::new(), &[error], color);
         return ExitCode::from(FAILURE);
@@ -109,7 +105,7 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     let stopped = Mutex::new(false);
     // The revision whose outputs were last handed over, with the builds
     // whose outputs could not be written.
-    let failed: Mutex<Option<(u64, HashSet<String>)>> = Mutex::new(None);
+    let failed: Mutex<Option<(u64, HashMap<String, String>)>> = Mutex::new(None);
 
     let shown: Arc<Mutex<Option<Shown>>> = Arc::default();
     let mut options = Options::new(&root)
@@ -344,18 +340,18 @@ fn name(output: &folio::Output) -> String {
 
 /// Writes the outputs of a quiet revision, as `folio build` does: only
 /// those of builds without errors; it says which it did not write. Returns
-/// the builds whose outputs could not be written, by name.
+/// the builds, by name, whose outputs could not be written for a reason
+/// that may pass without an edit, such as a full disk, with the error.
 ///
-/// `again` holds the builds whose outputs failed to be written when the
-/// same revision was handed over before: only those are written, and an
-/// error that repeats is not printed again.
+/// `again` holds those of the same revision handed over before: only they
+/// are written, and an error that repeats is not printed again.
 fn write_outputs(
     root: &Path,
     outputs: &Outputs,
-    again: Option<&HashSet<String>>,
+    again: Option<&HashMap<String, String>>,
     color: bool,
-) -> HashSet<String> {
-    let mut failed = HashSet::new();
+) -> HashMap<String, String> {
+    let mut failed = HashMap::new();
     // No output replaces a file that any of the builds reads.
     let read: Vec<FileRead> = outputs
         .outputs
@@ -368,10 +364,10 @@ fn write_outputs(
             continue;
         };
         let build = name(output);
-        if again.is_some_and(|names| !names.contains(&build)) {
+        if again.is_some_and(|names| !names.contains_key(&build)) {
             continue;
         }
-        match write(root, path.as_deref(), compiled, &read) {
+        match try_write(root, path.as_deref(), compiled, &read) {
             Ok(Written::File(path)) => errln!("wrote {path}"),
             // Said as `folio build` says it: the build's errors are shown
             // with the preview's diagnostics, or printed just before
@@ -383,13 +379,20 @@ fn write_outputs(
                 );
             }
             Ok(Written::Nothing) => {}
-            Err(message) => {
-                if again.is_none() {
-                    let error = error(message)
-                        .with_hint("it is written again once the project has been quiet a second");
+            Err(e) => {
+                let before = again.and_then(|names| names.get(&build));
+                if before != Some(&e.message) {
+                    let mut error = error(e.message.clone());
+                    if e.may_pass {
+                        error = error.with_hint(
+                            "it is written again after each quiet second until it can be",
+                        );
+                    }
                     print(&*outputs.files, &[error], color);
                 }
-                failed.insert(build);
+                if e.may_pass {
+                    failed.insert(build, e.message);
+                }
             }
         }
     }

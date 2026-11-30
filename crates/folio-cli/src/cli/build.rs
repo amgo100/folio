@@ -226,7 +226,8 @@ fn run(
     // A diagnostic of a file that several builds read is shown once, with
     // every build that reports it (D-601-1): `owners` holds them for each
     // diagnostic, in the same order; those before compiling have none.
-    let mut owners: Vec<Vec<BuildKey>> = vec![Vec::new(); diagnostics.len()];
+    let before = diagnostics.len();
+    let mut owners: Vec<Vec<BuildKey>> = vec![Vec::new(); before];
     let mut seen: HashMap<Diagnostic, usize> = diagnostics
         .iter()
         .enumerate()
@@ -257,6 +258,9 @@ fn run(
         };
         for diagnostic in &found {
             match seen.get(diagnostic) {
+                // One of the command's own, found before compiling: it
+                // stays a diagnostic of no build.
+                Some(&n) if n < before => {}
                 Some(&n) => {
                     if !owners[n].contains(&key) {
                         owners[n].push(key.clone());
@@ -500,24 +504,52 @@ pub(super) fn write(
     compiled: &Compiled,
     read: &[FileRead],
 ) -> Result<Written, String> {
+    try_write(root, path, compiled, read).map_err(|e| e.message)
+}
+
+/// Why [`try_write`] did not write an output.
+pub(super) struct WriteError {
+    /// What went wrong, as [`write`] says it.
+    pub(super) message: String,
+    /// Whether writing again may succeed without an edit of the project:
+    /// the file system refused it (a full disk, a file another program
+    /// holds, a folder where a file goes). An output path that is not in
+    /// the project, or that names a file a build reads, waits for an edit.
+    pub(super) may_pass: bool,
+}
+
+/// [`write`], saying whether an error may pass without an edit.
+pub(super) fn try_write(
+    root: &Path,
+    path: Option<&str>,
+    compiled: &Compiled,
+    read: &[FileRead],
+) -> Result<Written, WriteError> {
     let (Some(path), Some(bytes)) = (path, &compiled.output) else {
         return Ok(Written::Nothing);
     };
     let Some(path) = ProjectPath::new(path) else {
-        return Err(format!(
-            "the output path `{path}` is not a path in the project"
-        ));
+        return Err(WriteError {
+            message: format!("the output path `{path}` is not a path in the project"),
+            may_pass: false,
+        });
     };
-    let message = |e: io::Error| format!("cannot write `{path}`: {e}");
-    refuse_read(root, &path, read).map_err(message)?;
-    let path = path.as_str().to_owned();
+    let shown = path.as_str().to_owned();
+    let message = |may_pass: bool| {
+        let path = &shown;
+        move |e: io::Error| WriteError {
+            message: format!("cannot write `{path}`: {e}"),
+            may_pass,
+        }
+    };
+    refuse_read(root, &path, read).map_err(message(false))?;
     if compiled.has_errors() {
-        return Ok(Written::Skipped(path));
+        return Ok(Written::Skipped(path.as_str().to_owned()));
     }
-    let (root, file) = resolve(root, &path, true).map_err(message)?;
+    let (root, file) = resolve(root, path.as_str(), true).map_err(message(true))?;
     // Directories created on the way hold no file a build read.
-    replace(&root, &file, bytes, None).map_err(message)?;
-    Ok(Written::File(path))
+    replace(&root, &file, bytes, None).map_err(message(true))?;
+    Ok(Written::File(path.as_str().to_owned()))
 }
 
 /// Finds what would stop [`write`] from placing a build's output at `path`
@@ -931,12 +963,14 @@ impl Report {
             Some(document) => {
                 document
                     .diagnostics
-                    .extend(diagnostics.iter().enumerate().map(|(n, d)| Entry {
-                        diagnostic: diag::resolve_in_file(files, d),
-                        builds: owners
-                            .get(n)
-                            .map(|keys| keys.iter().map(BuildName::from).collect())
-                            .unwrap_or_default(),
+                    .extend(diagnostics.iter().enumerate().map(|(n, d)| {
+                        Entry {
+                            diagnostic: diag::resolve_in_file(files, d),
+                            builds: owners
+                                .get(n)
+                                .map(|keys| keys.iter().map(BuildName::from).collect())
+                                .unwrap_or_default(),
+                        }
                     }));
             }
             None => print(files, diagnostics, self.color),

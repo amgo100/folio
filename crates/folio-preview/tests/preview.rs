@@ -725,13 +725,15 @@ fn outputs_are_handed_over_again_while_writing_fails() {
     let sink = handed.clone();
     let idle = Duration::from_millis(200);
     let (_preview, events) = start(dir.path(), |o| {
-        o.watch(false).idle(idle).on_outputs(move |outputs: &Outputs| {
-            let mut handed = sink.lock().unwrap();
-            handed.push((outputs.revision, Instant::now()));
-            if handed.len() < 3 {
-                outputs.retry();
-            }
-        })
+        o.watch(false)
+            .idle(idle)
+            .on_outputs(move |outputs: &Outputs| {
+                let mut handed = sink.lock().unwrap();
+                handed.push((outputs.revision, Instant::now()));
+                if handed.len() < 3 {
+                    outputs.retry();
+                }
+            })
     });
     let first = updated(&events, |u| u.pages > 0);
     let mut written = 0;

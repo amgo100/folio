@@ -1546,6 +1546,9 @@ impl Engine {
             return;
         }
         let revision = self.revision;
+        // Handed over again, after a write that failed: the clients have
+        // its diagnostics of the builds not written already.
+        let again = self.written == revision;
         self.written = revision;
         let handle = world.clone();
         let files: Arc<dyn Files + Send + Sync> = Arc::new(world.snapshot());
@@ -1594,7 +1597,7 @@ impl Engine {
                 hook(&handed);
                 let _ = tx.send(Input::Written(Box::new(Written {
                     revision,
-                    unshown,
+                    unshown: if again { Vec::new() } else { unshown },
                     files,
                     retry: handed.retry.load(Ordering::Relaxed),
                 })));

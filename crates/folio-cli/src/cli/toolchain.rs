@@ -482,10 +482,14 @@ fn cannot_run(binary: &Path, version: &Version, why: &std::io::Error, color: boo
         "cannot run Folio {version} at `{}`: {why}",
         binary.display()
     ))
-    .with_hint(format!(
-        "`folio toolchain install {version}` installs it, after removing `{}`",
-        binary.parent().unwrap_or(binary).display()
-    ));
+    .with_hint(match toolchain::can_install() {
+        true => format!(
+            "`folio toolchain install {version}` installs it, after removing `{}`",
+            binary.parent().unwrap_or(binary).display()
+        ),
+        // Releases are paused (D-75-6): nothing can be installed.
+        false => "`--compiler current` builds with this version instead".into(),
+    });
     print(&TextFiles::new(), &[error], color);
     ExitCode::from(FAILURE)
 }
@@ -559,11 +563,18 @@ fn check_pin(
                 toolchains.binary(&pinned.v).display(),
                 pinned.v
             ))
-            .with_hint(format!(
-                "remove that directory and run `folio toolchain install {}`, or unset \
-                 {DISPATCHED} if it was not set by Folio",
-                pinned.v
-            )),
+            .with_hint(match installable {
+                true => format!(
+                    "remove that directory and run `folio toolchain install {}`, or unset \
+                     {DISPATCHED} if it was not set by Folio",
+                    pinned.v
+                ),
+                // Releases are paused (D-75-6): nothing can be installed.
+                false => format!(
+                    "remove that directory and build with `--compiler current`, or unset \
+                     {DISPATCHED} if it was not set by Folio"
+                ),
+            }),
         (_, None) => error
             .with_hint("there is no toolchain cache to find it in")
             .with_hint("set FOLIO_CACHE_DIR to the directory that holds `toolchains`"),
@@ -682,10 +693,19 @@ mod tests {
         // hint leads with `--compiler current` and suggests no install.
         let paused = checked_with("99.0.0", false, false, "0.0.0", false).unwrap();
         assert!(paused.is_error());
-        assert!(paused.hints[0].contains("`--compiler current`"), "{paused:?}");
-        assert!(paused.hints[1].contains("releases are paused"), "{paused:?}");
         assert!(
-            paused.hints.iter().all(|h| !h.contains("toolchain install")),
+            paused.hints[0].contains("`--compiler current`"),
+            "{paused:?}"
+        );
+        assert!(
+            paused.hints[1].contains("releases are paused"),
+            "{paused:?}"
+        );
+        assert!(
+            paused
+                .hints
+                .iter()
+                .all(|h| !h.contains("toolchain install")),
             "{paused:?}"
         );
 

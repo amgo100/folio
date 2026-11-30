@@ -941,7 +941,10 @@ fn formats_the_corpus_without_changing_its_outputs() {
 fn formatting_leaves_files_with_syntax_errors() {
     let broken = "= Forces\n#box(  \n";
     let dir = project(&[
-        ("folio.toml", &format!("{MANIFEST}styles = [\"style.fsty\"]\n")),
+        (
+            "folio.toml",
+            &format!("{MANIFEST}styles = [\"style.fsty\"]\n"),
+        ),
         ("main.fol", "#include \"part.fol\"   \n"),
         ("part.fol", broken),
         ("style.fsty", "a{b:c}"),
@@ -977,7 +980,10 @@ fn formatting_leaves_files_no_build_reads() {
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     let text = stderr(&output);
     assert!(text.contains("main.fol is not formatted"), "{text}");
-    assert!(!text.contains("orphan.fol") && !text.contains("stray.fsty"), "{text}");
+    assert!(
+        !text.contains("orphan.fol") && !text.contains("stray.fsty"),
+        "{text}"
+    );
     let output = folio(dir.path(), &["fmt", "--color", "never"]);
     assert!(output.status.success(), "{}", stderr(&output));
     let read = |path| fs::read_to_string(dir.path().join(path)).unwrap();

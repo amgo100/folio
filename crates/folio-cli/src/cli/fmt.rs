@@ -38,6 +38,10 @@ use super::{FAILURE, toolchain};
 /// formatted.
 const UNFORMATTED: &str = "unformatted";
 
+/// The code of the error that a long-lived world reports for a query that
+/// panicked.
+const INTERNAL_ERROR: &str = "internal-error";
+
 /// Runs `folio fmt`.
 pub(crate) fn fmt(args: &FmtArgs) -> ExitCode {
     let mut report = Report::fmt(args.color, args.diagnostics);
@@ -64,7 +68,9 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         Ok(loader) => loader,
         Err(e) => return fail(e.to_string()),
     };
-    let mut world = match loader.world(World::builder()) {
+    // A world that turns a panic of the checks below into an error, so
+    // that formatting, which needs no build, still runs.
+    let mut world = match loader.world(World::builder().long_lived(true)) {
         Ok(world) => world,
         Err(LoadError::Project(errors)) => {
             report.diagnostics(&errors.files, &errors.diagnostics);
@@ -87,20 +93,29 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         return fail(e.to_string());
     }
     // The sources the builds read, under every path they name them by: a
-    // file no build reads is left alone, as `folio check` leaves it.
-    let mut read: HashSet<String> = HashSet::new();
+    // file no build reads is left alone, as `folio check` leaves it
+    // (D-601-2). A check that did not finish, as when the compiler failed,
+    // may not have read them all: then every source is formatted.
+    let mut read: Option<HashSet<String>> = Some(HashSet::new());
     for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
-        let Ok(checked) = output.result else {
-            return fail("the check of the project's builds was cancelled".into());
-        };
-        read.extend(
-            checked
-                .files
+        let finished = output.result.ok().filter(|checked| {
+            !checked
+                .diagnostics
                 .iter()
-                .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
-                .map(|f| f.path.as_str().to_owned()),
-        );
+                .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR))
+        });
+        match (finished, &mut read) {
+            (Some(checked), Some(read)) => read.extend(
+                checked
+                    .files
+                    .iter()
+                    .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
+                    .map(|f| f.path.as_str().to_owned()),
+            ),
+            _ => read = None,
+        }
     }
+    let read_by_builds = |path: &str| read.as_ref().is_none_or(|read| read.contains(path));
     // A source the loader could not take is not formatted. A build that
     // names it reports why; this command reports no build's diagnostics,
     // so it says so itself. An output is no source of the project: nothing
@@ -108,7 +123,7 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     for (path, why) in world
         .unreadable_sources()
         .filter(|(_, why)| !matches!(why, folio::Unreadable::Output(_)))
-        .filter(|(path, _)| read.contains(path.as_str()))
+        .filter(|(path, _)| read_by_builds(path.as_str()))
     {
         let mut warning = Diagnostic::warning(
             DiagSpan::detached(),
@@ -128,7 +143,7 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     let mut paths: Vec<String> = world
         .source_paths()
         .map(|p| p.as_str().to_owned())
-        .filter(|p| read.contains(p))
+        .filter(|p| read_by_builds(p))
         .collect();
     paths.sort();
     let mut formatted = Vec::new();
