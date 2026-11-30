@@ -886,7 +886,7 @@ fn formats_the_corpus_without_changing_its_outputs() {
 fn formatting_leaves_files_with_syntax_errors() {
     let broken = "= Forces\n#box(  \n";
     let dir = project(&[
-        ("folio.toml", MANIFEST),
+        ("folio.toml", &format!("{MANIFEST}styles = [\"style.fsty\"]\n")),
         ("main.fol", "#include \"part.fol\"   \n"),
         ("part.fol", broken),
         ("style.fsty", "a{b:c}"),
@@ -902,6 +902,33 @@ fn formatting_leaves_files_with_syntax_errors() {
     assert_eq!(read("part.fol"), broken);
     assert_eq!(read("main.fol"), "#include \"part.fol\"\n");
     assert_eq!(read("style.fsty"), "a {\n  b: c\n}\n");
+}
+
+#[test]
+fn formatting_leaves_files_no_build_reads() {
+    // D-601-2: `folio fmt` formats the files a build reads, as `folio
+    // check` checks them; a draft no build reads is left alone, even one
+    // with syntax errors.
+    let draft = "text #nosuch(\n";
+    let stray = "a{b:c}";
+    let dir = project(&[
+        ("folio.toml", MANIFEST),
+        ("main.fol", "= Forces  \n"),
+        ("orphan.fol", draft),
+        ("stray.fsty", stray),
+    ]);
+    assert!(folio(dir.path(), &["check"]).status.success());
+    let output = folio(dir.path(), &["fmt", "--check", "--color", "never"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stderr(&output);
+    assert!(text.contains("main.fol is not formatted"), "{text}");
+    assert!(!text.contains("orphan.fol") && !text.contains("stray.fsty"), "{text}");
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let read = |path| fs::read_to_string(dir.path().join(path)).unwrap();
+    assert_eq!(read("main.fol"), "= Forces\n");
+    assert_eq!(read("orphan.fol"), draft);
+    assert_eq!(read("stray.fsty"), stray);
 }
 
 #[cfg(unix)]
@@ -934,7 +961,10 @@ fn formatting_formats_a_linked_file_once() {
 #[test]
 fn formatting_keeps_byte_order_marks_and_permissions() {
     let dir = project(&[
-        ("folio.toml", MANIFEST),
+        (
+            "folio.toml",
+            &format!("{MANIFEST}styles = [\"style.fsty\", \"locked.fsty\"]\n"),
+        ),
         ("main.fol", "\u{FEFF}= Forces  \n"),
         ("style.fsty", "a{b:c}"),
         ("locked.fsty", "a{b:c}"),

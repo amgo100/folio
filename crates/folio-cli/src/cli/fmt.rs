@@ -1,8 +1,11 @@
 //! `folio fmt` (SPEC §12.1): formats the `.fol` and `.fsty` files of a
 //! project canonically ([`folio_syntax::fmt`]).
 //!
-//! It reads the project's files as `folio build` does, so it formats the
-//! sources that a build reads, and rewrites each one that formatting
+//! It reads the project's files as `folio build` does and checks every
+//! build, in every version, to find the sources they read: it formats
+//! those, as `folio check` reports on them, and leaves alone a `.fol` or
+//! `.fsty` file that no build reads, such as a draft (D-601-2). It
+//! rewrites each source that formatting
 //! changes, through a temporary file that takes the file's permissions and
 //! keeps its byte order mark; a read-only file is an error. Like `folio
 //! build`, it runs the compiler version that `folio.toml` pins (SPEC §2.4).
@@ -22,7 +25,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use folio::loader::{LoadError, Loader};
-use folio::{Diagnostic, Fix, World};
+use folio::{Diagnostic, FileKind, Fix, World};
 use folio_syntax::fmt::{self, FormatError};
 use folio_syntax::{DiagSpan, FileId, SyntaxNode};
 
@@ -83,12 +86,29 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     if let Err(e) = loader.load(&mut world, &mut diagnostics) {
         return fail(e.to_string());
     }
+    // The sources the builds read, under every path they name them by: a
+    // file no build reads is left alone, as `folio check` leaves it.
+    let mut read: HashSet<String> = HashSet::new();
+    for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
+        let Ok(checked) = output.result else {
+            return fail("the check of the project's builds was cancelled".into());
+        };
+        read.extend(
+            checked
+                .files
+                .iter()
+                .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
+                .map(|f| f.path.as_str().to_owned()),
+        );
+    }
     // A source the loader could not take is not formatted. A build that
-    // names it reports why; this command runs none, so it says so itself.
-    // An output is no source of the project: nothing to say of it.
+    // names it reports why; this command reports no build's diagnostics,
+    // so it says so itself. An output is no source of the project: nothing
+    // to say of it.
     for (path, why) in world
         .unreadable_sources()
         .filter(|(_, why)| !matches!(why, folio::Unreadable::Output(_)))
+        .filter(|(path, _)| read.contains(path.as_str()))
     {
         let mut warning = Diagnostic::warning(
             DiagSpan::detached(),
@@ -108,6 +128,7 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     let mut paths: Vec<String> = world
         .source_paths()
         .map(|p| p.as_str().to_owned())
+        .filter(|p| read.contains(p))
         .collect();
     paths.sort();
     let mut formatted = Vec::new();

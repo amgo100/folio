@@ -143,7 +143,7 @@ Rewrites the project's `.fol` and `.fsty` files in the canonical layout. It chan
 | `--color <WHEN>` | `auto`, `always` or `never` |
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 
-- It formats the files a build reads, and prints `formatted <file>` for each one it changes.
+- It formats the files a build reads, and prints `formatted <file>` for each one it changes. A file that no build reads, such as a draft that nothing includes, is left alone, as `folio check` leaves it.
 - A file with syntax errors is left alone, and its errors are reported.
 
 ## `folio new`
