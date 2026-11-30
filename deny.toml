@@ -10,12 +10,19 @@ all-features = true
 unmaintained = "all"
 yanked = "deny"
 ignore = [
-    # D-47-1 = A: krilla-svg, which draws SVG images in PDF (SPEC §11.1),
-    # turns on krilla's `simple-text` and usvg's `text` features, which pull
-    # in these two crates. Folio never runs them: it shapes its own text and
-    # gives SVG drawings no fonts. Drop both when krilla allows it: #294.
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser, unused text path of krilla-svg (#294)" },
-    { id = "RUSTSEC-2026-0206", reason = "rustybuzz, unused text path of krilla-svg (#294)" },
+    # D-47-1 = A: rustybuzz is unmaintained. krilla-svg 0.8.1, which draws
+    # SVG images in PDF (SPEC §11.1), needs usvg 0.47, whose `text` feature
+    # shapes the text of SVG drawings with rustybuzz in the faces the
+    # project pins (#293), and it turns on krilla's `simple-text`, which
+    # Folio does not use and which needs rustybuzz too. usvg 0.48 and later
+    # shape with harfrust and read fonts with skrifa instead; drop this
+    # when a krilla-svg release depends on one of them and leaves
+    # `simple-text` off: #294. (ttf-parser, RUSTSEC-2026-0192, comes in
+    # the same way, but Folio builds its own patched copy of it from
+    # third_party/ (#531), which cargo-deny does not match against the
+    # advisory database; third_party/README.md asks for such advisories to
+    # be checked by hand.)
+    { id = "RUSTSEC-2026-0206", reason = "rustybuzz, shapes SVG text in krilla-svg's usvg 0.47 (#294)" },
     # D-61-1 = A: hayagriva, which sets citations and bibliographies (SPEC
     # §4.5), needs these whatever its features. Folio reads BibTeX and
     # CSL-JSON, never hayagriva's YAML, and uses only its bundled style
