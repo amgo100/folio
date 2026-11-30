@@ -538,11 +538,7 @@ fn unary_chains_in_their_own_operands_stay_bounded() {
             ")".repeat(40 * levels),
         );
         let errors = check(text);
-        assert!(
-            !errors.is_empty() && errors.len() <= 20,
-            "{} errors: {errors:?}",
-            errors.len()
-        );
+        assert_eq!(errors, [DEEP], "{} errors", errors.len());
     });
 }
 
@@ -588,4 +584,41 @@ fn the_operand_of_a_cut_chain_takes_what_its_loosest_prefix_takes() {
             stack.extend(node.children());
         }
     });
+}
+
+#[test]
+fn reparsing_near_a_cut_unary_chain_matches_a_full_parse() {
+    // Edits in a content-block operand of a cut chain, at its first prefix
+    // and after it: the incremental tree is the fresh one.
+    for depth in [0, 200, 254, 255] {
+        for n in [100, 300] {
+            let text = format!(
+                "#{}{}[a b] and [c]{}\nd\n",
+                "(".repeat(depth + 1),
+                "-".repeat(n),
+                ")".repeat(depth + 1)
+            );
+            for (target, with) in [
+                ("a b", "#[x]"),
+                ("a b", "it's $y"),
+                ("c]", "#{1 + 2}"),
+                ("---", "+"),
+                ("d\n", "e "),
+            ] {
+                let mut source = Source::detached(text.clone());
+                let at = text.find(target).unwrap();
+                source.edit(at..at + 1, with);
+                let fresh = Source::detached(source.text().to_string());
+                assert_eq!(
+                    errors(&source),
+                    errors(&fresh),
+                    "{n} in {depth}, {target:?} → {with:?}"
+                );
+                assert!(
+                    source.root().spanless_eq(fresh.root()),
+                    "{n} in {depth}, {target:?} → {with:?}"
+                );
+            }
+        }
+    }
 }
