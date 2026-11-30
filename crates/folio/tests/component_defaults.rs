@@ -217,6 +217,29 @@ fn component_tokens_of_the_same_name_do_not_clash() {
         "{:?}",
         compiled.diagnostics
     );
+    // Cycles are found as each sheet sees its names: `exam`'s `$a` is
+    // `$b`, its own 1pt, though `plot`'s `$b` names `$a`.
+    let world = project(
+        "$a: $b;\n$b: 1pt;\nitem { space-before: $a; }\n",
+        "$b: $a;\n",
+        "",
+    );
+    assert_eq!(
+        get(&styles(&world, "exam"), "exam.item", "space-before"),
+        pt(1.0)
+    );
+    // A cycle among a component's own definitions is reported, though
+    // another component defines both names.
+    let world = project("$a: $b;\n$b: $a;\n", "$a: 1pt;\n$b: 2pt;\n", "");
+    let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("defined in terms of itself")),
+        "{:?}",
+        compiled.diagnostics
+    );
     // The project's own stylesheets see a component's definition, as
     // before: the build's definition of the name.
     let world = project(EXAM, "", "paragraph { indent: $gap; }\n");

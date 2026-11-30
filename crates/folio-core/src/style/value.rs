@@ -665,10 +665,12 @@ pub(super) struct Tokens {
     own: HashMap<(ProjectPath, EcoString), TokenDef>,
     /// The values of the definitions used, by their stylesheet and name.
     values: RefCell<HashMap<(ProjectPath, EcoString), Option<Declared>>>,
-    /// The tokens being evaluated, to find cycles.
-    active: RefCell<Vec<EcoString>>,
-    /// The tokens defined in terms of themselves, sorted ([`Self::cycles`]).
-    cyclic: Vec<EcoString>,
+    /// The definitions being evaluated, by stylesheet and name, to find
+    /// cycles.
+    active: RefCell<Vec<(ProjectPath, EcoString)>>,
+    /// The definitions in terms of themselves, by stylesheet and name,
+    /// sorted ([`Self::cycles`]).
+    cyclic: Vec<(ProjectPath, EcoString)>,
 }
 
 impl Tokens {
@@ -696,17 +698,17 @@ impl Tokens {
         // it where it is defined, so a use of it says nothing more. Most
         // tables have no token that names another, and are not searched.
         this.cyclic = this.cycles();
-        for name in &this.cyclic {
-            let file = this.defs[name].file.clone();
-            this.values.borrow_mut().insert((file, name.clone()), None);
+        for key in &this.cyclic {
+            this.values.borrow_mut().insert(key.clone(), None);
         }
         this
     }
 
-    /// The tokens defined in terms of themselves, directly or through
-    /// others (`$d: $e; $e: $d;`), sorted by name. Found from the names
-    /// their definitions write, without evaluating them.
-    fn cycles(&self) -> Vec<EcoString> {
+    /// The definitions in terms of themselves, directly or through others
+    /// (`$d: $e; $e: $d;`), by stylesheet and name, sorted. Found from the
+    /// names their definitions write, each resolved as that definition's
+    /// stylesheet sees it ([`Self::resolve`]), without evaluating them.
+    fn cycles(&self) -> Vec<(ProjectPath, EcoString)> {
         fn names(node: &SyntaxNode, out: &mut Vec<EcoString>) {
             if let Some(token) = node.cast::<ast::TokenName<'_>>() {
                 out.push(token.get().into());
@@ -715,40 +717,58 @@ impl Tokens {
                 names(child, out);
             }
         }
-        let uses: HashMap<&EcoString, Vec<EcoString>> = self
+        type Key = (ProjectPath, EcoString);
+        // Every definition that a stylesheet can see: the build's, and
+        // each component's own.
+        let mut nodes: HashMap<Key, &TokenDef> = HashMap::new();
+        for (name, def) in self
             .defs
             .iter()
-            .map(|(name, def)| {
-                let mut out = Vec::new();
+            .chain(self.own.iter().map(|((_, n), d)| (n, d)))
+        {
+            nodes.insert((def.file.clone(), name.clone()), def);
+        }
+        let uses: HashMap<&Key, Vec<Key>> = nodes
+            .iter()
+            .map(|(key, def)| {
+                let mut written = Vec::new();
                 // The definition's values, not its own name.
                 if let Some(decl) = def.node.cast::<ast::TokenDecl<'_>>() {
                     for value in decl.values() {
-                        names(value.to_untyped(), &mut out);
+                        names(value.to_untyped(), &mut written);
                     }
                 }
-                (name, out)
+                let scope = (def.origin == Origin::ComponentDefault).then_some(&def.file);
+                let targets = written
+                    .iter()
+                    .filter_map(|n| {
+                        self.resolve(scope, n)
+                            .map(|target| (target.file.clone(), n.clone()))
+                    })
+                    .collect();
+                (key, targets)
             })
             .collect();
-        // A token is in a cycle when it reaches itself; each search visits
-        // a token once, so this is quadratic at worst.
-        let mut out: Vec<EcoString> = uses
+        // A definition is in a cycle when it reaches itself; each search
+        // visits a definition once, so this is quadratic at worst.
+        let mut out: Vec<Key> = uses
             .keys()
             .filter(|&&start| {
                 let mut seen = std::collections::HashSet::new();
-                let mut stack: Vec<&EcoString> = uses[start].iter().collect();
-                while let Some(name) = stack.pop() {
-                    if name == start {
+                let mut stack: Vec<&Key> = uses[start].iter().collect();
+                while let Some(key) = stack.pop() {
+                    if key == start {
                         return true;
                     }
-                    if seen.insert(name)
-                        && let Some(next) = uses.get(name)
+                    if seen.insert(key)
+                        && let Some(next) = uses.get(key)
                     {
                         stack.extend(next.iter());
                     }
                 }
                 false
             })
-            .map(|&name| name.clone())
+            .map(|&key| key.clone())
             .collect();
         out.sort();
         out
@@ -757,8 +777,11 @@ impl Tokens {
     /// Reports each token defined in terms of itself where it is defined,
     /// whether or not a rule uses it (SPEC §5.1, #591).
     pub(super) fn report_cycles(&self, db: &dyn Db) {
-        for name in &self.cyclic {
-            let def = &self.defs[name];
+        for (file, name) in &self.cyclic {
+            let def = self
+                .resolve(Some(file), name)
+                .filter(|def| def.file == *file)
+                .unwrap_or(&self.defs[name]);
             diag::report(
                 db,
                 EvalError::new(
@@ -778,15 +801,20 @@ impl Tokens {
     /// [`Self::get`], with an unknown token named as `prefix` writes it:
     /// `$` in a stylesheet, `tok.` in content (SPEC §5.4).
     fn get_as(&self, cx: &Values<'_>, name: &str, span: Span, prefix: &str) -> VResult<Declared> {
-        let Some(def) = self.def(&cx.file, name) else {
+        let scope = is_component_sheet(cx, &cx.file).then_some(&cx.file);
+        let Some(def) = self.resolve(scope, name) else {
             // A rule that does not apply leaves the value out quietly: the
             // token may be defined where the rule applies.
             if !cx.applies {
                 return Err(Fail::Reported);
             }
             let mut error = EvalError::new(span, eco_format!("unknown token `{prefix}{name}`"));
-            // Another component's definition of the name is no suggestion.
-            if let Some(close) = closest(name, self.defs.keys().filter(|k| k.as_str() != name)) {
+            // Only a name the stylesheet can see is a suggestion.
+            let seen = self
+                .defs
+                .keys()
+                .filter(|k| k.as_str() != name && self.resolve(scope, k).is_some());
+            if let Some(close) = closest(name, seen) {
                 error = error.with_hint(eco_format!("did you mean `{prefix}{close}`?"));
             }
             return Err(error.into());
@@ -795,13 +823,13 @@ impl Tokens {
         if let Some(value) = self.values.borrow().get(&key) {
             return value.clone().ok_or(Fail::Reported);
         }
-        if self.active.borrow().iter().any(|n| n == name) {
+        if self.active.borrow().contains(&key) {
             return bail(
                 span,
                 eco_format!("token `${name}` is defined in terms of itself"),
             );
         }
-        self.active.borrow_mut().push(name.into());
+        self.active.borrow_mut().push(key.clone());
         let decl = def
             .node
             .cast::<ast::TokenDecl<'_>>()
@@ -827,25 +855,40 @@ impl Tokens {
         value.ok_or(Fail::Reported)
     }
 
-    /// The definition that `$name` means in the stylesheet `file`. In a
-    /// component's default sheet, the project's definition if it has one
-    /// (a project re-themes a component), else the component's own:
-    /// another component's definition of the same name never reaches it
-    /// (SPEC §5.1, D-385-1). Elsewhere, the build's.
-    fn def(&self, file: &ProjectPath, name: &str) -> Option<&TokenDef> {
+    /// The definition that `$name` means in a stylesheet: in the default
+    /// sheet `component` of a component, the project's definition if it
+    /// has one (a project re-themes a component), else the component's
+    /// own, as another component's definition of the same name never
+    /// reaches it (SPEC §5.1, D-385-1); elsewhere (`None`), the build's.
+    fn resolve(&self, component: Option<&ProjectPath>, name: &str) -> Option<&TokenDef> {
         let def = self.defs.get(name)?;
-        if !is_component_sheet(file) || def.origin > Origin::ComponentDefault {
-            return Some(def);
+        match component {
+            Some(file) if def.origin <= Origin::ComponentDefault => {
+                self.own.get(&(file.clone(), EcoString::from(name)))
+            }
+            _ => Some(def),
         }
-        self.own.get(&(file.clone(), EcoString::from(name)))
     }
 }
 
-/// Whether a stylesheet is a component's default sheet, or holds its
-/// templates: the cascade gives each the path `folio-component-<namespace>.fsty`.
-fn is_component_sheet(file: &ProjectPath) -> bool {
-    let path = file.as_str();
-    !path.contains('/') && path.starts_with("folio-component-") && path.ends_with(".fsty")
+/// Whether a stylesheet is the default sheet, or holds the templates, of
+/// a component in use: the cascade gives each the path
+/// `folio-component-<namespace>.fsty`, which no other stylesheet the
+/// build reads has unless a project names one so for a namespace in use.
+fn is_component_sheet(cx: &Values<'_>, file: &ProjectPath) -> bool {
+    let Some(namespace) = file
+        .as_str()
+        .strip_prefix("folio-component-")
+        .and_then(|rest| rest.strip_suffix(".fsty"))
+    else {
+        return false;
+    };
+    crate::db::component_host(cx.db, cx.project)
+        .as_ref()
+        .is_some_and(|host| {
+            host.components()
+                .any(|c| c.manifest.namespace().as_str() == namespace)
+        })
 }
 
 /// The name among `names` closest to `name`, if one is close.
