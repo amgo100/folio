@@ -31,7 +31,6 @@ exports.activate = (context) => {
         command: 'folio.preview',
         arguments: [],
       });
-      previewRunning = true;
       // Where the editor runs on another machine than the language server
       // (VS Code Remote, Codespaces), the preview's port is forwarded and
       // reached through another address, which the preview must be told
@@ -49,6 +48,7 @@ exports.activate = (context) => {
       } else {
         await vscode.env.openExternal(external);
       }
+      previewRunning = true;
       const editor = vscode.window.activeTextEditor;
       if (editor) reveal(editor);
     } catch (e) {
