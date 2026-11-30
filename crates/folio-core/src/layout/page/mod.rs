@@ -53,6 +53,7 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, Fragment, FragmentItem, Location, Name, Point, Size, Value};
 use folio_syntax::Span;
 
+use self::cache::RunPage;
 use super::cache::Cache;
 use super::codes;
 use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
@@ -282,6 +283,48 @@ pub(super) struct State {
     /// When the page starts inside a band of a grid (SPEC §7.4), where
     /// each of its cells continues; else empty.
     band: EcoVec<CellAt>,
+}
+
+/// The layout part of the flow state coming into a page (SPEC §2.3): what
+/// decides its breaks. It is where the page starts in its flow and the
+/// notes carried over to it; it is `Eq`, hashes stably and holds positions
+/// and shared notes, never fragments, so that it keys the page cache with
+/// the size of the master's body and the region's width, and two runs that
+/// reach equal states break the rest alike.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct LayoutPart {
+    /// Where the page starts.
+    state: State,
+    /// The notes carried over to it (SPEC §7.8).
+    queue: EcoVec<Carried>,
+}
+
+/// The furniture part of the flow state of a page (SPEC §2.3): what
+/// dresses it but never moves a break. Its number, counted from 1, says
+/// whether it is the first and its side; the name of the master its leaf
+/// asks for chooses its master's style. Pages whose furniture part alone
+/// differs from a run before are found in the page cache and dressed
+/// again: their masters place their bodies and print their headers and
+/// footers.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+struct Furniture {
+    /// The page's number, counted from 1.
+    number: usize,
+    /// The name of the master its leaf asks for: `None` for the default
+    /// master.
+    master: Option<EcoString>,
+}
+
+impl Furniture {
+    /// Whether the page is the first.
+    fn first(&self) -> bool {
+        self.number == 1
+    }
+
+    /// Whether it is a left-hand page: an even one.
+    fn left(&self) -> bool {
+        self.number.is_multiple_of(2)
+    }
 }
 
 /// Where a cell of a band continues on the next page: where in its flow,
@@ -806,11 +849,12 @@ fn build_pages(
         _ => 1,
     };
     let mut memo: HashMap<(Option<EcoString>, bool, bool), PageMaster> = HashMap::new();
-    let mut master_of = |page: usize, name: Option<&EcoString>| -> PageMaster {
+    let mut master_of = |furniture: &Furniture| -> PageMaster {
         if let Some(f) = regions.master {
-            return f(page);
+            return f(furniture.number - 1);
         }
-        let (first, left) = (page == 0, page % 2 == 1);
+        let (first, left) = (furniture.first(), furniture.left());
+        let name = furniture.master.as_ref();
         *memo.entry((name.cloned(), first, left)).or_insert_with(|| {
             let style = styled.master(name.map(|n| n.as_str()), first, left);
             let master = PageMaster::of(&style.page, props);
@@ -822,8 +866,16 @@ fn build_pages(
         })
     };
     let blank_name: EcoString = "blank".into();
-    let master_style = |page: usize, name: Option<&EcoString>| {
-        styled.master(name.map(|n| n.as_str()), page == 0, page % 2 == 1)
+    let master_style = |furniture: &Furniture| {
+        styled.master(
+            furniture.master.as_deref(),
+            furniture.first(),
+            furniture.left(),
+        )
+    };
+    let furniture = |page: usize, master: Option<&EcoString>| Furniture {
+        number: page + 1,
+        master: master.cloned(),
     };
 
     // The page and its body are boxes of the document.
@@ -841,12 +893,29 @@ fn build_pages(
     };
     let mut pages = EcoVec::new();
     let mut hashes = EcoVec::new();
-    let mut state = State::START;
+    let mut layout = LayoutPart {
+        state: State::START,
+        queue: EcoVec::new(),
+    };
     // The flow `state` stands in.
     let mut current = 0;
-    let mut queue: EcoVec<Carried> = EcoVec::new();
     let mut complete = true;
+    // The pages of earlier runs, by body: a page found there is followed
+    // by the page after it in that run, tried first (SPEC §2.3).
+    let previous = cache.runs();
+    let runs: HashMap<*const PageOut, (usize, usize)> = previous
+        .iter()
+        .enumerate()
+        .flat_map(|(r, run)| {
+            run.iter()
+                .enumerate()
+                .map(move |(p, (_, out))| (Arc::as_ptr(out), (r, p)))
+        })
+        .collect();
+    let mut follow: Option<RunPage> = None;
+    let mut run: Vec<RunPage> = Vec::new();
     loop {
+        let LayoutPart { state, queue } = &mut layout;
         // The master the leaf the page starts at asks for: the last
         // leaf's for pages of notes after the end of the flow.
         let name = {
@@ -857,7 +926,7 @@ fn build_pages(
                 .and_then(|item| item.master())
                 .cloned()
         };
-        let mut page_master = master_of(pages.len(), name.as_ref());
+        let mut page_master = master_of(&furniture(pages.len(), name.as_ref()));
         // A page starts in the flow of its master's body; a band that
         // continues keeps the flow it started in, as a paragraph keeps
         // its breaks.
@@ -865,7 +934,10 @@ fn build_pages(
             let at = flow_for(&mut flows, page_master.body.size, &mut *check);
             if at != current {
                 let item = flows[current].1.leaf_in(state.item, &flows[at].1);
-                state = State { item, ..state };
+                *state = State {
+                    item,
+                    ..state.clone()
+                };
                 current = at;
             }
         }
@@ -885,15 +957,16 @@ fn build_pages(
         }
         // `break-before: odd-page` and `even-page` pad with a page of the
         // `blank` master.
-        if state != State::START
+        if *state != State::START
             && state.line == 0
             && state.band.is_empty()
             && let Some(odd) = flow.boundary(state.item).parity
             && (pages.len() % 2 == 0) != odd
         {
-            let page_master = master_of(pages.len(), Some(&blank_name));
+            let blank = furniture(pages.len(), Some(&blank_name));
+            let page_master = master_of(&blank);
             let body = Fragment::new(page_master.body.size);
-            let style = master_style(pages.len(), Some(&blank_name));
+            let style = master_style(&blank);
             let hash = page_hash(content_hash(&body), &page_master);
             let (fragment, hash) = furnished(
                 dress(&body, root, &page_master),
@@ -913,7 +986,8 @@ fn build_pages(
             // flow.
             continue;
         }
-        page_master = master_of(pages.len(), name.as_ref());
+        let dressing = furniture(pages.len(), name.as_ref());
+        page_master = master_of(&dressing);
         let body = flows[current].0.width;
         let width = regions
             .width
@@ -940,7 +1014,11 @@ fn build_pages(
             body,
             reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
         };
-        let out = cache.page(&page);
+        let (key, out) = cache.page(&page, follow.as_ref());
+        follow = runs
+            .get(&Arc::as_ptr(&out))
+            .and_then(|&(r, p)| previous[r].get(p + 1).cloned());
+        run.push((key, out.clone()));
         let fragment = dress(&out.fragment, root, &page_master);
         let rebroken: Vec<(usize, &ParagraphLayout)> = out
             .rebroken
@@ -948,7 +1026,7 @@ fn build_pages(
             .map(|(k, layout)| (paragraph(state.item + k), &**layout))
             .collect();
         notes(&out, &rebroken);
-        let style = master_style(pages.len(), name.as_ref());
+        let style = master_style(&dressing);
         let (fragment, hash) = furnished(
             fragment,
             page_hash(out.hash, &page_master),
@@ -976,18 +1054,19 @@ fn build_pages(
             lines,
             master: page_master,
         });
-        state = State {
+        *state = State {
             item: state.item + out.next.item,
             ..out.next.clone()
         };
-        queue = out.queue.clone();
+        *queue = out.queue.clone();
     }
     // `page-count-multiple` pads the document with pages of the `blank`
     // master.
     while complete && !pages.len().is_multiple_of(multiple) {
-        let page_master = master_of(pages.len(), Some(&blank_name));
+        let blank = furniture(pages.len(), Some(&blank_name));
+        let page_master = master_of(&blank);
         let body = Fragment::new(page_master.body.size);
-        let style = master_style(pages.len(), Some(&blank_name));
+        let style = master_style(&blank);
         let hash = page_hash(content_hash(&body), &page_master);
         let (fragment, hash) = furnished(
             dress(&body, root, &page_master),
@@ -1004,6 +1083,7 @@ fn build_pages(
             master: page_master,
         });
     }
+    cache.record(run);
     sweep(now);
     let pages = Pages {
         master,

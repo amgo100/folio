@@ -31,6 +31,10 @@ use crate::hash::Fx;
 #[derive(Default)]
 pub struct PageCache {
     entries: Mutex<HashMap<PageKey, Vec<Entry>>>,
+    /// The pages of the last few runs of the page builder, in order: a run
+    /// that finds a page of one follows it, trying that run's next page
+    /// first (the convergence short-circuit; SPEC §2.3).
+    runs: Mutex<Vec<Arc<[RunPage]>>>,
     /// The paragraphs and blocks of recent flows, shared so that the same
     /// one in the next flow is the same `Arc`.
     pub(super) shared: Shared,
@@ -43,6 +47,12 @@ pub struct PageCache {
 /// What a page is found by: its body's size, its region's width, whether it is
 /// the first page, and a fingerprint of the leaf and line it starts at.
 pub(super) type PageKey = (Size, Abs, bool, u64);
+
+/// A page of a run of the page builder: what it was found by, and its body.
+pub(super) type RunPage = (PageKey, Arc<PageOut>);
+
+/// How many runs of the page builder the cache remembers to follow.
+const RUNS: usize = 4;
 
 /// What each line a page's builder read reserves at the page's foot, by
 /// its leaf counted from the page's first and its line.
@@ -104,9 +114,36 @@ impl PageCache {
         }
     }
 
-    /// A page's body: memoised, or made now.
-    pub(super) fn page(&self, page: &PageRequest<'_>) -> Arc<PageOut> {
+    /// The runs to follow, newest last.
+    pub(super) fn runs(&self) -> Vec<Arc<[RunPage]>> {
+        lock(&self.runs).clone()
+    }
+
+    /// Remembers a run of the page builder, to follow.
+    pub(super) fn record(&self, run: Vec<RunPage>) {
+        let mut runs = lock(&self.runs);
+        runs.push(run.into());
+        let n = runs.len().saturating_sub(RUNS);
+        runs.drain(..n);
+    }
+
+    /// A page's body: memoised, or made now; with what it is found by.
+    /// `follow` is the page an earlier run made after the page before this
+    /// one, which is tried first: once a run reaches a state an earlier
+    /// run had, with the same flow after it, its pages are those of the
+    /// earlier run, found without a key's fingerprint.
+    pub(super) fn page(&self, page: &PageRequest<'_>, follow: Option<&RunPage>) -> RunPage {
         let (flow, state, now) = (page.flow, &page.state, page.caches.now);
+        if let Some((key, out)) = follow
+            && page.reserve.is_none()
+            && key.0 == page.region
+            && key.1 == page.width
+            && key.2 == (*state == State::START)
+            && let Some(hit) = self.find_out(key, out, page)
+        {
+            self.hits.fetch_add(1, Ordering::Relaxed);
+            return (*key, hit);
+        }
         let mut start = Fx::default();
         // A page of notes carried over past the end of the flow starts at
         // no leaf.
@@ -129,7 +166,7 @@ impl PageCache {
         );
         if let Some(hit) = self.find(&key, page) {
             self.hits.fetch_add(1, Ordering::Relaxed);
-            return hit;
+            return (key, hit);
         }
         self.misses.fetch_add(1, Ordering::Relaxed);
         let (out, run, read) = layout_page(page);
@@ -158,7 +195,7 @@ impl PageCache {
             used: now,
         };
         lock(&self.entries).entry(key).or_default().push(entry);
-        out
+        (key, out)
     }
 
     /// The page asked for, if the cache has it. The reserve hook is called
@@ -198,6 +235,23 @@ impl PageCache {
             .iter_mut()
             .find(|e| Arc::ptr_eq(&e.out, &out))?;
         Some(take(entry))
+    }
+
+    /// The page `out` under `key`, if the cache has it and it is the page
+    /// asked for.
+    fn find_out(
+        &self,
+        key: &PageKey,
+        out: &Arc<PageOut>,
+        page: &PageRequest<'_>,
+    ) -> Option<Arc<PageOut>> {
+        let mut entries = lock(&self.entries);
+        let entry = entries
+            .get_mut(key)?
+            .iter_mut()
+            .find(|e| Arc::ptr_eq(&e.out, out) && e.reserves.is_none() && e.matches(page))?;
+        entry.used = entry.used.max(page.caches.now);
+        Some(entry.out.clone())
     }
 
     /// How often the cache had a page since it was made.

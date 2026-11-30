@@ -329,3 +329,42 @@ fn a_page_inserted_earlier_only_dresses_the_mirrored_pages_after_it_again() {
         );
     }
 }
+
+#[test]
+fn an_edit_on_page_3_of_100_breaks_only_its_page_again() {
+    // A hundred sections, each a heading and a paragraph on a page of its
+    // own.
+    let mut main = String::new();
+    for s in 0..100 {
+        main.push_str(&format!("= Section {s}\n\n"));
+        for w in 0..12 {
+            main.push_str(&format!("Sentence {w} of section {s} says little. "));
+        }
+        main.push_str("\n\n");
+    }
+    let (mut world, _) = counted(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}heading {{ break-before: page; }}\n"),
+        )
+        .unwrap();
+    let before = pages(&world);
+    assert_eq!(before.pages.len(), 100);
+    // Words added to the third section's paragraph: its page gains a line,
+    // and no break moves on any other page.
+    let at = find(&main, "Sentence 11 of section 2 says little. ").end;
+    world
+        .edit_source(
+            "main.fol",
+            at..at,
+            "And a few words more on the third page. ",
+        )
+        .unwrap();
+    let after = pages(&world);
+    assert_eq!(after.pages.len(), 100);
+    let changed: Vec<usize> = (0..100)
+        .filter(|&i| body_items(&before.pages[i]) != body_items(&after.pages[i]))
+        .collect();
+    assert_eq!(changed, vec![2], "pages broken again");
+}
