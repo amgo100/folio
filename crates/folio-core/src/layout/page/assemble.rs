@@ -292,6 +292,19 @@ pub(super) fn lay(
                 }
                 continue;
             }
+        } else if let Some(laid) = &leaf.container {
+            // A layout container's part, from the left of its element's
+            // content box (SPEC §3.3).
+            let stack = &run.flow.items[leaf.item].stack;
+            let x = stack
+                .last()
+                .map_or(Abs::zero(), |(block, _)| block.content().0);
+            let fragment = &laid.fragment;
+            if fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero() {
+                asm.baseline(y + fragment.first_baseline);
+                asm.baseline(y + fragment.last_baseline);
+            }
+            asm.add(Point::new(x, y), FragmentItem::Group(fragment.clone()));
         } else if let Some((paragraph, line)) = &leaf.line {
             let baseline = y + paragraph.layout.lines[*line].ascent;
             let mut runs = Vec::new();

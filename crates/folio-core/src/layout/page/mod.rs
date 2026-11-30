@@ -58,19 +58,22 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, Fragment, FragmentItem, Location, Name, Point, Size, Value};
+use folio_component::{
+    Abs, ContainerState, Fragment, FragmentItem, Location, Name, Point, Size, Value,
+};
 use folio_syntax::Span;
 
 use self::cache::RunPage;
 use super::cache::Cache;
 use super::codes;
+use super::container::Containers;
 use super::flow::{Caches, CellOrigins, Constraint, Flow, Origin, Sizes, Walk};
 use super::footnote::Carried;
 use super::furniture::{Furnish, Furnisher};
 use super::master::PageMaster;
 use super::paragraph::{ObjectMetrics, ParagraphLayout};
 use super::{Lines, lines, report_lines};
-use crate::db::{Build, Db};
+use crate::db::{Build, Db, component_host};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, fonts};
 use crate::hash::Fx;
@@ -81,6 +84,7 @@ use crate::text::{FurnitureKey, SpaceKind, Text, TextBlock, TextObject, furnitur
 
 mod assemble;
 mod cache;
+mod container;
 mod run;
 
 pub use self::cache::{PageCache, PageStats};
@@ -301,6 +305,9 @@ pub(super) struct State {
     /// When the page starts inside a band of a grid (SPEC §7.4), where
     /// each of its cells continues; else empty.
     band: EcoVec<CellAt>,
+    /// When the page starts inside a layout container that broke on the
+    /// page before (SPEC §3.3), where it continues.
+    container: Option<ContainerState>,
 }
 
 /// The layout part of the flow state coming into a page (SPEC §2.3): what
@@ -397,6 +404,7 @@ impl State {
         line: 0,
         width: Abs::zero(),
         band: EcoVec::new(),
+        container: None,
     };
 
     /// The end of a flow of `len` leaves.
@@ -443,6 +451,9 @@ struct PageOut {
     queue: EcoVec<Carried>,
     /// The source of a footnote that overflows the page, and by how much.
     note_overflow: Option<(Span, Abs)>,
+    /// What went wrong with the layout containers on the page (SPEC
+    /// §3.3): each container's element and what to report.
+    containers: EcoVec<(Span, EcoString)>,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -570,6 +581,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         );
         furniture_text(db, key).as_ref()
     };
+    let containers = Containers::new(component_host(db, project).as_ref(), props);
     let input = Input {
         text,
         lines,
@@ -578,6 +590,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         master,
         styled,
         furnish: Some(&furnish),
+        containers: &containers,
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -706,6 +719,7 @@ pub fn pages_through(db: &dyn Db, build: Build<'_>, last: usize) -> Option<First
         master,
         styled,
         furnish: Some(&furnish),
+        containers: &Containers::new(component_host(db, build.project(db)).as_ref(), props),
     };
     let page_refs = resolution(db, build)
         .map(|r| r.pages.clone())
@@ -748,6 +762,7 @@ pub fn paginate(
         styled,
         // Test hooks lay out the flow; furniture is drawn by the queries.
         furnish: None,
+        containers: &Containers::default(),
     };
     build_pages(
         &input,
@@ -791,6 +806,8 @@ struct Input<'a> {
     styled: &'a Styled,
     /// The text of the furniture of pages, where they print any.
     furnish: Option<&'a Furnish<'a>>,
+    /// The layout containers of the components in use (SPEC §3.3).
+    containers: &'a Containers,
 }
 
 /// What a page reports: the page, and the paragraphs, by index into the
@@ -820,6 +837,7 @@ fn build_pages(
         master,
         styled,
         furnish,
+        containers,
     } = *input;
     // The first pages are laid out on the clock of the `pages` call before
     // them, and forget nothing, so that they do not age the pages that only
@@ -839,6 +857,7 @@ fn build_pages(
         cache: layout_cache,
         shared: &cache.shared,
         now,
+        containers,
     };
     let furnisher = furnish.map(|furnish| Furnisher {
         furnish,
@@ -1027,10 +1046,10 @@ fn build_pages(
                 .cloned()
         };
         let mut page_master = master_of(&furniture(pages.len(), name.as_ref()));
-        // A page starts in the flow of its master's body; a band that
-        // continues keeps the flow it started in, as a paragraph keeps
-        // its breaks.
-        if state.band.is_empty() {
+        // A page starts in the flow of its master's body; a band or a
+        // layout container that continues keeps the flow it started in, as
+        // a paragraph keeps its breaks.
+        if state.band.is_empty() && state.container.is_none() {
             let at = flow_for(&mut flows, &mut brokens, page_master.body.size, &mut *check);
             if at != current {
                 let item = flows[current].1.leaf_in(state.item, &flows[at].1);
@@ -1056,6 +1075,7 @@ fn build_pages(
         if *state != State::START
             && state.line == 0
             && state.band.is_empty()
+            && state.container.is_none()
             && let Some(odd) = flow.boundary(state.item).parity
             && (pages.len() % 2 == 0) != odd
         {
@@ -1148,7 +1168,8 @@ fn build_pages(
         // The leaves the page read, but for the one the next page starts
         // at, unless it starts inside it.
         let end = state.item + out.next.item;
-        let end = if out.next.line > 0 || !out.next.band.is_empty() {
+        let end = if out.next.line > 0 || !out.next.band.is_empty() || out.next.container.is_some()
+        {
             end + 1
         } else {
             end
@@ -1276,6 +1297,16 @@ fn place(
                         }
                         blocks(&item.leaf, seen, into);
                     }
+                }
+            }
+            super::flow::Leaf::Container(leaf) => {
+                for item in &leaf.flow.items {
+                    for (_, location) in &item.stack {
+                        if seen.1.insert(*location) {
+                            into.1.insert(*location);
+                        }
+                    }
+                    blocks(&item.leaf, seen, into);
                 }
             }
             _ => {}
@@ -1551,6 +1582,12 @@ fn report(db: &dyn Db, out: &PageOut) {
             )
             .with_code(codes::PAGE_OVERFLOW)
             .with_hint("make it smaller, or the page's margins"),
+        );
+    }
+    for (span, message) in &out.containers {
+        diag::report(
+            db,
+            Diagnostic::warning(*span, message.clone()).with_code(codes::PAGE_OVERFLOW),
         );
     }
     if let Some((span, by)) = out.note_overflow {
