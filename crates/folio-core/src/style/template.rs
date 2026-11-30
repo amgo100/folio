@@ -1438,8 +1438,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
         // A template's cells flow row by row across the grid's columns: as
         // many tracks as its computed `column-tracks` give, or one. A cell
         // that `display: none` hides by the rules that do not test its
-        // column takes no column, as in a grid of the document (SPEC §7.4);
-        // a cell hidden by its column keeps its column and is left out.
+        // column (nor those of the cells before it) takes no column, as in
+        // a grid of the document (SPEC §7.4), and is left out; a cell
+        // hidden by a column keeps its column and is left out.
         let columns: Vec<u32> = match layout {
             Layout::Grid => {
                 let count = super::tree::column_count(&style, self.restyle.props())
@@ -1468,6 +1469,12 @@ impl<R: Restyle> Expander<'_, '_, R> {
             .filter_map(|(i, cell)| match layout {
                 Layout::Row => Some(self.row_cell(cell, cx, &style)),
                 Layout::Grid => {
+                    // A cell the probe hid stays hidden, though rules that
+                    // see the columns of the cells before it might show it
+                    // again: it has no column to be shown in.
+                    if columns[i] == 0 {
+                        return None;
+                    }
                     let (cell_style, cell_cx) =
                         self.restyle
                             .restyle_cell(cx, &style, columns[i], &columns[..i]);

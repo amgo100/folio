@@ -1057,4 +1057,14 @@ fn template_grid_cells_are_siblings() {
         ),
         [pt(0.0), pt(5.0)]
     );
+    // A cell hidden without columns stays hidden, though a rule that sees
+    // the column of the cell before it shows it.
+    assert_eq!(
+        template_cell_texts(
+            grid,
+            "cell + cell { display: none; }\n\
+             cell:nth-col(1) + cell { display: block; }\n"
+        ),
+        [pt(0.0)]
+    );
 }
