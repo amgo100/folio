@@ -40,6 +40,10 @@ version = "1.1.0"
 [dependencies.fontdb]
 version = "0.23.0"
 
+# Folio: gif, to place a GIF's first frame on its screen (FOLIO.md).
+[dependencies.gif]
+version = "0.14.1"
+
 [dependencies.krilla]
 version = "0.8.2"
 features = ["raster-images"]
