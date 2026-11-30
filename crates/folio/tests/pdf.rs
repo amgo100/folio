@@ -100,12 +100,13 @@ fn expected_text(world: &World, variant: Option<&Name>) -> String {
 }
 
 /// Where the text of a drawn formula starts in [`marked_text`].
-const MATH_START: char = '\u{E000}';
+const MATH_START: char = '\u{FDD0}';
 /// Where the text of a drawn formula ends in [`marked_text`].
-const MATH_END: char = '\u{E001}';
+const MATH_END: char = '\u{FDD1}';
 
 /// The [`expected_text`] of a build, with the text of each formula drawn,
-/// quantities among them, between [`MATH_START`] and [`MATH_END`]:
+/// quantities among them, between [`MATH_START`] and [`MATH_END`],
+/// noncharacters that no text holds:
 /// `tests/pdf/corpus.py` compares that text, and the spaces around it,
 /// without white space, since math layout spaces atoms by gaps, which
 /// `pdftotext` reads as spaces or not by their width (#387).

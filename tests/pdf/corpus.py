@@ -22,7 +22,7 @@ hyphen where a page breaks inside a word, so its parts join across the notes
 between them as in the extracted text.
 
 The text of each formula drawn, quantities among them, stands between
-U+E000 and U+E001 in the expected text. It is compared without white space,
+the noncharacters U+FDD0 and U+FDD1 in the expected text. It is compared without white space,
 inside it and next to it: `pdftotext` puts a space between glyphs by the
 gap between them, and math layout spaces a formula's atoms by gaps, not by
 space characters. The rest of the text is compared with its spaces.
@@ -41,8 +41,8 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SHY = "\u00ad"  # soft hyphen
-MATH_START = "\ue000"  # where a formula's text starts in the expected text
-MATH_END = "\ue001"  # and where it ends
+MATH_START = "\ufdd0"  # where a formula's text starts in the expected text
+MATH_END = "\ufdd1"  # and where it ends
 
 
 def build(out):
@@ -109,6 +109,7 @@ def pattern(expected):
             maths = c == MATH_START
             gap = ""
         elif c.isspace():
+            # Next to a formula (gap "") any white space may stand.
             gap = "" if maths or gap == "" else " "
         else:
             if maths and gap is None:
@@ -116,11 +117,12 @@ def pattern(expected):
             if gap is not None:
                 out.append(r"\s*" if gap == "" else r"\s+")
             out.append(re.escape(c))
-            # After a formula's last character, any white space may follow.
+            # The white space after it decides the next gap.
             gap = None
     if gap == "":
         out.append(r"\s*")
     return re.compile("".join(out))
+
 
 def difference(marked, extracted):
     """Where the extracted text stops matching the marked expected text:
@@ -166,7 +168,7 @@ def main():
             with open(os.path.join(out, f"{name}.txt"), encoding="utf-8") as f:
                 # A soft hyphen ends a line whose word continues after
                 # what the page sets in between.
-                marked = normalise(re.sub(SHY + r"\s*", "", f.read()))
+                marked = normalise(re.sub(SHY + r"\n\s*", "", f.read()))
             extracted = extract(pdftotext_cmd, pdf)
             same = pattern(marked).fullmatch(extracted) is not None
             ok = compliant and same
