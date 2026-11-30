@@ -137,6 +137,37 @@ fn an_unknown_family_skips_a_declaration_left_out() {
     assert!(text.contains("a.fsty:1:13"), "{text}");
 }
 
+/// Where the warning falls back to a declaration naming the family, it is
+/// one of a rule that applies to the build, not another variant's (#788).
+#[test]
+fn an_unknown_family_skips_another_variants_rule() {
+    let manifest = format!(
+        "{MANIFEST}styles = [\"a.fsty\", \"b.fsty\"]\n\n\
+         [variants.exam]\ntargets = [\"pdf\"]\n\n\
+         [variants.markscheme]\ntargets = [\"pdf\"]\n"
+    );
+    let mut world = World::new(&manifest).unwrap();
+    world
+        .set_source(
+            "a.fsty",
+            "@variant markscheme { strong { font: \"Foo\"; } }\ndoc { font: \"Foo\"; }\n",
+        )
+        .unwrap();
+    world
+        .set_source("b.fsty", "strong { font: 12pt; }\n")
+        .unwrap();
+    world.set_source("main.fol", "Some *bold* text.\n").unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, Some(&exam)).unwrap();
+    let text = diag::render(&world, &compiled.diagnostics, false);
+    assert!(
+        text.contains("the font family `Foo` is not available"),
+        "{text}"
+    );
+    assert!(text.contains("a.fsty:2:13"), "{text}");
+    assert!(!text.contains("a.fsty:1:"), "{text}");
+}
+
 /// A scoped rule in content and a local override name the family where
 /// they set it (#788).
 #[test]

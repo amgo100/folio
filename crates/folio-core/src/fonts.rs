@@ -940,8 +940,9 @@ fn report_unknown(
     // the text beside it (#600, #788). Where that declaration does not name
     // the family, the text's font came another way the record does not
     // follow (a part's or a note's style, a value the style left out, a
-    // sheet compiled ahead of time), and the first declaration of the
-    // build's stylesheets that names it stands in.
+    // sheet compiled ahead of time), and the first declaration of a rule
+    // that applies to the build and names it stands in: never one of
+    // another variant's or target's rules.
     let declared = styled
         .font_declaration(location)
         .and_then(|declaration| family_in(db, build, declaration, family))
@@ -992,13 +993,17 @@ fn family_in(db: &dyn Db, build: Build<'_>, declaration: Span, family: &str) -> 
         })
 }
 
-/// Where a `font` declaration of the build's stylesheets names `family`, as
-/// a string: the first, in the order the build reads its files.
+/// Where a `font` declaration of a rule that applies to the build names
+/// `family`, as a string: the first, lowest priority first.
 fn family_declaration(db: &dyn Db, build: Build<'_>, family: &str) -> Option<Span> {
-    crate::db::build_files(db, build)
+    let cascade = crate::style::cascade(db, build);
+    let font = cascade.properties.builtin("font");
+    cascade
+        .rules
         .iter()
-        .filter(|file| file.path(db).extension() == Some("fsty"))
-        .find_map(|file| find(file.source(db).root(), family, false))
+        .flat_map(|rule| &rule.declarations)
+        .filter(|decl| decl.prop == font)
+        .find_map(|decl| family_in(db, build, decl.span, family))
 }
 
 /// The string naming `family` in a `font` declaration under `node`, or in
