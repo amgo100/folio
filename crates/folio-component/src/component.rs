@@ -3,6 +3,7 @@
 use ecow::{EcoString, EcoVec};
 
 use crate::aggregate::{AggregateDecl, LintReads};
+use crate::container::{ContainerDecl, LayoutContainer};
 use crate::element::{ElementSchema, LocaleString};
 use crate::instance::InstanceTree;
 use crate::lint::LintDiagnostic;
@@ -53,6 +54,14 @@ pub trait Component: Send + Sync {
     /// a component without aggregates keeps the default.
     fn aggregate(&self, name: &str, view: &InstanceTree) -> Option<Value> {
         let _ = (name, view);
+        None
+    }
+
+    /// One of the component's layout containers (SPEC §3.3), named as
+    /// [`Declarations::containers`] declares it. `None` for a name it does
+    /// not know; a component without containers keeps the default.
+    fn layout_container(&self, name: &str) -> Option<&dyn LayoutContainer> {
+        let _ = name;
         None
     }
 }
@@ -126,6 +135,9 @@ pub struct Declarations {
     pub aggregates: EcoVec<AggregateDecl>,
     /// The fields its lints read (SPEC §3.5); every field when not set.
     pub lint_reads: LintReads,
+    /// The component's layout containers (SPEC §3.3), each with the
+    /// property that opens it.
+    pub containers: EcoVec<ContainerDecl>,
 }
 
 impl Declarations {

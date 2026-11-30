@@ -1,12 +1,14 @@
 //! `folio fmt` (SPEC §12.1): formats the `.fol` and `.fsty` files of a
 //! project canonically ([`folio_syntax::fmt`]).
 //!
-//! It reads the project's files as `folio build` does and checks every
-//! build, in every version, to find the sources they read: it formats
+//! It reads the project's files as `folio build` does and evaluates every
+//! variant, in every version, to find the sources the builds read
+//! (`folio::sources_read`), without styling or laying them out: it formats
 //! those, as `folio check` reports on them, and leaves alone a `.fol` or
-//! `.fsty` file that no build reads, such as a draft (D-601-2). A build
-//! with errors may not have read every file it names; when such a build
-//! leaves a source unread, a warning says so. It rewrites each source
+//! `.fsty` file that no build reads, such as a draft (D-601-2). Sources
+//! are found from the text, past errors of evaluation; when a source does
+//! not parse, or the compiler fails on a build, and a source is left
+//! unread, a warning says so. A failure of the compiler is an error. It rewrites each source
 //! that formatting changes, through a temporary file that takes the file's permissions and
 //! keeps its byte order mark; a read-only file is an error. Like `folio
 //! build`, it runs the compiler version that `folio.toml` pins (SPEC §2.4).
@@ -39,10 +41,6 @@ use super::{FAILURE, toolchain};
 /// formatted.
 const UNFORMATTED: &str = "unformatted";
 
-/// The code of the error that a long-lived world reports for a query that
-/// panicked.
-const INTERNAL_ERROR: &str = "internal-error";
-
 /// Runs `folio fmt`.
 pub(crate) fn fmt(args: &FmtArgs) -> ExitCode {
     let mut report = Report::fmt(args.color, args.diagnostics);
@@ -69,8 +67,8 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         Ok(loader) => loader,
         Err(e) => return fail(e.to_string()),
     };
-    // A world that turns a panic of the checks below into an error, so
-    // that formatting, which needs no build, still runs.
+    // A world that turns a panic of the evaluations below into an error,
+    // so that formatting, which needs no build, still runs.
     let mut world = match loader.world(World::builder().long_lived(true)) {
         Ok(world) => world,
         Err(LoadError::Project(errors)) => {
@@ -95,37 +93,52 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     }
     // The sources the builds read, under every path they name them by: a
     // file no build reads is left alone, as `folio check` leaves it
-    // (D-601-2). A build with errors may not have read every file it
-    // names, as an error inside code skips the rest of it: that is said
-    // below, once, when it leaves a source unformatted.
+    // (D-601-2). Sources are named literally and found from the sources'
+    // text, past errors of evaluation. A syntax error can hide an include,
+    // as an unclosed raw block does, and a failure of the compiler leaves
+    // the list unknown: that is said below, once, when it leaves a source
+    // unformatted.
     let mut read: HashSet<String> = HashSet::new();
     let mut incomplete = false;
-    for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
-        // A check that panicked answers with every source to watch, not
-        // with the files it read.
-        let Some(checked) = output.result.ok().filter(|checked| {
-            !checked
-                .diagnostics
-                .iter()
-                .any(|d| d.code.as_deref() == Some(INTERNAL_ERROR))
-        }) else {
-            incomplete = true;
+    // Evaluation does not depend on the target: each variant and version
+    // once (#731). Finding the files needs no styling or layout.
+    let mut seen = HashSet::new();
+    for build in world.versioned_builds() {
+        if !seen.insert((build.variant.clone(), build.version.clone())) {
             continue;
-        };
-        incomplete |= checked.has_errors();
-        read.extend(
-            checked
-                .files
-                .iter()
-                .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
-                .map(|f| f.path.as_str().to_owned()),
-        );
+        }
+        match folio::sources_read(&world, &build) {
+            Ok((files, _)) => {
+                read.extend(
+                    files
+                        .iter()
+                        .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
+                        .map(|f| f.path.as_str().to_owned()),
+                );
+            }
+            // A query that panicked read files it does not say; the error
+            // says the compiler failed.
+            Err(folio::Failed::Internal(error)) => {
+                incomplete = true;
+                // Builds that waited on one panic report it alike.
+                if !diagnostics.contains(&error) {
+                    diagnostics.push(error);
+                }
+            }
+            Err(folio::Failed::Cancelled) => incomplete = true,
+        }
     }
     // The overrides sheet, which the cascade reads without listing it
     // among a build's files, and which `folio promote` writes to.
     if let Some(sheet) = &world.manifest().formatting.overrides_sheet {
         read.insert(sheet.v.as_str().to_owned());
     }
+    // A source that does not parse may hide what it names.
+    incomplete |= read.iter().any(|path| {
+        world
+            .source(path)
+            .is_some_and(|source| !source.root().errors_and_warnings().0.is_empty())
+    });
     // Each file once, however many links in the project lead to it.
     let unread: HashSet<_> = world
         .source_paths()
@@ -141,14 +154,14 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
             Diagnostic::warning(
                 DiagSpan::detached(),
                 format!(
-                    "a build has errors, so it may not have read every file it names: {} \
-                     file(s) that no build read are left as they are",
+                    "a source does not parse, or the compiler failed, so the files the builds \
+                     read are not all known: {} file(s) that no build read are left as they are",
                     unread.len()
                 ),
             )
             .with_hint(
-                "once `folio check` reports no errors, `folio fmt` formats every file the builds \
-                 read; a draft that nothing includes stays as it is",
+                "once the sources parse, `folio fmt` finds every file they include; a draft \
+                 that nothing includes stays as it is",
             ),
         );
     }

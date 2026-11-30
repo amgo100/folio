@@ -53,6 +53,7 @@ use folio_syntax::Span;
 use folio_text::{Glyph, ItemKind, Shaped};
 
 use super::cache::Cache;
+use super::container::{ContainerLeaf, Containers};
 use super::grid::{GridLayout, Measurer, Place, bands, total};
 use super::master::{BlockBox, BreakBefore, MAX_RULE_LINES, Rules, Sides, length, stroke};
 use super::math::{Display, Lead, Maths, display_content, laid_image};
@@ -498,6 +499,9 @@ pub(super) enum Leaf {
     /// A band of a grid (SPEC §7.4): a row, or rows that a cell spans,
     /// with its cells side by side.
     Band(Arc<Band>),
+    /// The content of an element that opens a layout container (SPEC
+    /// §3.3), which the container lays out region by region.
+    Container(Arc<ContainerLeaf>),
 }
 
 /// A band of a grid (SPEC §7.4): one row, or the rows that cells spanning
@@ -556,6 +560,7 @@ impl Leaf {
             Self::Empty => 0u8.hash(&mut hasher),
             Self::Box(object) => object.hash(&mut hasher),
             Self::Band(band) => band.hash.hash(&mut hasher),
+            Self::Container(leaf) => leaf.hash.hash(&mut hasher),
         }
         hasher.finish()
     }
@@ -850,7 +855,12 @@ impl Flow {
     ) -> Self {
         let check = RefCell::new(check);
         let check = || (*check.borrow_mut())();
-        let Caches { cache, shared, now } = caches;
+        let Caches {
+            cache,
+            shared,
+            now,
+            containers,
+        } = caches;
         let grids: HashMap<Location, GridLayout> =
             grids.iter().map(|g| (g.location, g.clone())).collect();
         let displays = text
@@ -875,6 +885,7 @@ impl Flow {
             cache,
             shared,
             now,
+            containers,
             layouts,
             slots,
             props,
@@ -1072,6 +1083,8 @@ pub(super) struct Caches<'a> {
     pub shared: &'a Shared,
     /// The page cache's clock, for `shared`.
     pub now: u64,
+    /// The layout containers of the components in use (SPEC §3.3).
+    pub containers: &'a Containers,
 }
 
 impl Shared {
@@ -1162,6 +1175,7 @@ fn leaf_height(leaf: &Leaf) -> Abs {
         Leaf::Empty => Abs::zero(),
         Leaf::Box(object) => object.size.height,
         Leaf::Band(band) => band.height,
+        Leaf::Container(leaf) => leaf.height,
     }
 }
 
@@ -1242,6 +1256,11 @@ fn blank_notes(leaf: &Leaf, out: &mut EcoVec<Arc<Note>>) {
                 for item in &cell.flow.items {
                     blank_notes(&item.leaf, out);
                 }
+            }
+        }
+        Leaf::Container(leaf) => {
+            for item in &leaf.flow.items {
+                blank_notes(&item.leaf, out);
             }
         }
         Leaf::Empty => {}
@@ -1473,6 +1492,8 @@ struct Builder<'a> {
     shared: &'a Shared,
     /// The page cache's clock, for [`Shared`].
     now: u64,
+    /// The layout containers of the components in use (SPEC §3.3).
+    containers: &'a Containers,
     layouts: &'a [Arc<ParagraphLayout>],
     slots: &'a [LineSlot],
     props: &'a Properties,
@@ -1587,6 +1608,7 @@ impl Builder<'_> {
             cache: self.cache,
             shared: self.shared,
             now: self.now,
+            containers: self.containers,
             check: self.check,
             layouts: self.layouts,
             slots: self.slots,
@@ -1644,7 +1666,21 @@ impl Builder<'_> {
         if let Some(layout) = grid {
             self.grid(block, &boxed, layout);
         }
-        for child in block.children.iter().filter(|_| grid.is_none()) {
+        // An element that opens a layout container is one leaf, its
+        // content a flow of its own (SPEC §3.3).
+        // A block without children keeps its own leaf: a display, sized
+        // content or a `min-height` box.
+        let container = match (grid, space.as_ref()) {
+            (None, None) if !block.children.is_empty() => {
+                self.containers.find(&block.style, self.props)
+            }
+            _ => None,
+        };
+        let opens = container.is_some();
+        if let Some((index, trigger)) = container {
+            self.container(block, &boxed, index, trigger);
+        }
+        for child in block.children.iter().filter(|_| grid.is_none() && !opens) {
             match child {
                 TextFlow::Paragraph(i) => self.paragraph(*i),
                 TextFlow::Block(b) => {
@@ -1852,6 +1888,7 @@ impl Builder<'_> {
             cache: self.cache,
             shared: self.shared,
             now: self.now,
+            containers: self.containers,
             check: self.check,
             layouts: self.layouts,
             slots: self.slots,
@@ -1907,6 +1944,91 @@ impl Builder<'_> {
             flow.fill(fill);
         }
         (flow, builder.cells)
+    }
+
+    /// The leaf of `block`, whose box is `boxed`, that container `index`
+    /// lays out (SPEC §3.3): the block's content as a flow of its own,
+    /// built as a cell's is, its outermost box the block's content box.
+    fn container(&mut self, block: &TextBlock, boxed: &BlockBox, index: usize, trigger: Value) {
+        let (x, width) = boxed.content();
+        let mut builder = Builder {
+            sizes: self.sizes,
+            displays: self.displays.clone(),
+            text: self.text,
+            cache: self.cache,
+            shared: self.shared,
+            now: self.now,
+            containers: self.containers,
+            check: self.check,
+            layouts: self.layouts,
+            slots: self.slots,
+            props: self.props,
+            fonts: self.fonts,
+            width: self.width,
+            body: self.body,
+            height: self.height,
+            outer: self.open_insets(),
+            metrics: FaceMetrics::new(self.fonts),
+            stack: EcoVec::new(),
+            pending: Vec::new(),
+            prev: None,
+            items: Vec::new(),
+            origins: Vec::new(),
+            in_note: self.in_note,
+            in_cell: self.in_cell,
+            fills: Vec::new(),
+            grids: self.grids,
+            cells: Vec::new(),
+            spaces: self.spaces,
+            space_at: self.space_at,
+        };
+        let content = self
+            .shared
+            .block(Arc::new(plain_box(block.span, x, width)), self.now);
+        builder.stack.push((content.clone(), Location::DETACHED));
+        builder
+            .pending
+            .push(Event::Open(content.clone(), Location::DETACHED));
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) => builder.paragraph(*i),
+                TextFlow::Block(b) => {
+                    let child = content.child(&b.style, self.props, b.span);
+                    let child = self.shared.block(child, self.now);
+                    builder.block(b, child);
+                }
+            }
+        }
+        if builder.items.is_empty() {
+            builder.leaf(Leaf::Empty, Origin::Empty);
+        }
+        builder.stack.pop();
+        builder.pending.push(Event::Close(content));
+        let end = builder.boundary(None);
+        // Its origins are left out, as a note's are: the pages' line lists
+        // do not reach into containers yet.
+        let mut flow = Flow {
+            items: builder.items,
+            end,
+            origins: Vec::new(),
+            cells: Vec::new(),
+            spaces: EcoVec::new(),
+        };
+        for fill in &builder.fills {
+            flow.fill(fill);
+        }
+        let height = flow_height(&flow);
+        let leaf = ContainerLeaf::new(
+            index,
+            trigger,
+            block.location,
+            block.span,
+            block.style.clone(),
+            flow,
+            (x, width, self.width),
+            height,
+        );
+        self.leaf(Leaf::Container(Arc::new(leaf)), Origin::Empty);
     }
 
     /// The content of the block of a display, as wide as the block's
@@ -2111,6 +2233,7 @@ impl Builder<'_> {
             cache: self.cache,
             shared: self.shared,
             now: self.now,
+            containers: self.containers,
             check: self.check,
             layouts: self.layouts,
             slots: self.slots,
@@ -2398,7 +2521,7 @@ impl Builder<'_> {
     fn leaf(&mut self, leaf: Leaf, origin: Origin) {
         let before = self.boundary(Some(&leaf));
         let mut inside = Boundary::default();
-        if let Leaf::Paragraph(_) | Leaf::Band(_) = leaf {
+        if let Leaf::Paragraph(_) | Leaf::Band(_) | Leaf::Container(_) = leaf {
             for (b, _) in &self.stack {
                 breaking(b, &mut inside);
             }

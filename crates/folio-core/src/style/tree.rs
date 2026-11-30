@@ -1175,6 +1175,25 @@ impl<'a> Walker<'a> {
         applies: bool,
     ) -> Option<Decl> {
         let span = element.span;
+        // Where the declaration was written, for messages, worked out only
+        // when there is one: an entry of `override`, a field of `styled`,
+        // or a hint, whose field is the property and so is not named twice
+        // (#550). A scoped key keeps its scope: `override@exam`, or `for
+        // `@exam`` after a hint or a field of `styled`.
+        let place = || -> EcoString {
+            let (field, scope) = match key.split_once('@') {
+                Some((field, scope)) => (field, Some(scope)),
+                None => (key, None),
+            };
+            let scope = scope.map_or(EcoString::new(), |s| eco_format!(" for `@{s}`"));
+            if field == "override" {
+                eco_format!(" in `{key}`")
+            } else if is_styled(&element.name) {
+                eco_format!(" in `styled`{scope}")
+            } else {
+                scope
+            }
+        };
         let prop = self.compiler.property_named(name, at)?;
         let property = self.cascade.properties.get(prop);
         let declared = self.resolve_tokens(value, span, at, applies)?;
@@ -1183,7 +1202,7 @@ impl<'a> Walker<'a> {
                 self.db,
                 Diagnostic::warning(
                     at(),
-                    eco_format!("a raw colour for `{}` in `{key}`", property.name),
+                    eco_format!("a raw colour for `{}`{}", property.name, place()),
                 )
                 .with_code(OVERRIDE_LITERAL)
                 .with_hint(
@@ -1198,7 +1217,7 @@ impl<'a> Walker<'a> {
                     self.db,
                     Diagnostic::error(
                         at(),
-                        eco_format!("wrong value for `{}` in `{key}`: {message}", property.name),
+                        eco_format!("wrong value for `{}`{}: {message}", property.name, place()),
                     ),
                 );
                 return None;
@@ -1213,7 +1232,7 @@ impl<'a> Walker<'a> {
         {
             let mut diagnostic = Diagnostic::error(
                 at(),
-                eco_format!("wrong value for `show-only` in `{key}`: {message}"),
+                eco_format!("wrong value for `show-only`{}: {message}", place()),
             );
             if let Some(hint) = hint {
                 diagnostic = diagnostic.with_hint(hint);
