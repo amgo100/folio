@@ -4,11 +4,10 @@
 //! It reads the project's files as `folio build` does and checks every
 //! build, in every version, to find the sources they read: it formats
 //! those, as `folio check` reports on them, and leaves alone a `.fol` or
-//! `.fsty` file that no build reads, such as a draft (D-601-2), unless a
-//! build stopped early, at a limit of evaluation, and so may not have
-//! read every file. It
-//! rewrites each source that formatting
-//! changes, through a temporary file that takes the file's permissions and
+//! `.fsty` file that no build reads, such as a draft (D-601-2). A build
+//! with errors may not have read every file it names; when such a build
+//! leaves a source unread, a warning says so. It rewrites each source
+//! that formatting changes, through a temporary file that takes the file's permissions and
 //! keeps its byte order mark; a read-only file is an error. Like `folio
 //! build`, it runs the compiler version that `folio.toml` pins (SPEC §2.4).
 //! A file with syntax errors is left as it is and its errors are reported;
@@ -92,34 +91,47 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
     }
     // The sources the builds read, under every path they name them by: a
     // file no build reads is left alone, as `folio check` leaves it
-    // (D-601-2). Compilation goes on past most errors, so a build with
-    // errors still reads its files. One that stopped early may not have
-    // read them all: evaluation past its step, memory or call limit, or a
-    // check that did not finish, as when the compiler failed. Then every
-    // source is formatted.
-    let mut read: Option<HashSet<String>> = Some(HashSet::new());
+    // (D-601-2). A build with errors may not have read every file it
+    // names, as an error inside code skips the rest of it: that is said
+    // below, once, when it leaves a source unformatted.
+    let mut read: HashSet<String> = HashSet::new();
+    let mut incomplete = false;
     for output in folio::check_versioned_builds(&world, world.versioned_builds()) {
-        let finished = output
-            .result
-            .ok()
-            .filter(|checked| !checked.diagnostics.iter().any(stopped_early));
-        match (finished, &mut read) {
-            (Some(checked), Some(read)) => read.extend(
-                checked
-                    .files
-                    .iter()
-                    .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
-                    .map(|f| f.path.as_str().to_owned()),
-            ),
-            _ => read = None,
-        }
+        let Ok(checked) = output.result else {
+            incomplete = true;
+            continue;
+        };
+        incomplete |= checked.has_errors();
+        read.extend(
+            checked
+                .files
+                .iter()
+                .filter(|f| matches!(f.kind, FileKind::Content | FileKind::Stylesheet))
+                .map(|f| f.path.as_str().to_owned()),
+        );
     }
     // The overrides sheet, which the cascade reads without listing it
     // among a build's files, and which `folio promote` writes to.
-    if let (Some(read), Some(sheet)) = (&mut read, &world.manifest().formatting.overrides_sheet) {
+    if let Some(sheet) = &world.manifest().formatting.overrides_sheet {
         read.insert(sheet.v.as_str().to_owned());
     }
-    let read_by_builds = |path: &str| read.as_ref().is_none_or(|read| read.contains(path));
+    let unread = world
+        .source_paths()
+        .filter(|p| !read.contains(p.as_str()))
+        .count();
+    if incomplete && unread > 0 {
+        diagnostics.push(
+            Diagnostic::warning(
+                DiagSpan::detached(),
+                format!(
+                    "a build has errors, so it may not have read every file it names: {unread} \
+                     source(s) that no build read are left as they are"
+                ),
+            )
+            .with_hint("fix the errors `folio check` reports and run `folio fmt` again"),
+        );
+    }
+    let read_by_builds = |path: &str| read.contains(path);
     // A source the loader could not take is not formatted. A build that
     // names it reports why; this command reports no build's diagnostics,
     // so it says so itself. An output is no source of the project: nothing
@@ -228,18 +240,6 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
         report.formatted(path);
     }
     diagnostics.iter().any(Diagnostic::is_error)
-}
-
-/// Whether a diagnostic says that its build stopped before it read every
-/// file: evaluation past one of its limits, which it does not recover
-/// from, or a query that panicked. The limits' errors have no code yet, so
-/// they are known by their messages (`eval::vm`).
-fn stopped_early(diagnostic: &Diagnostic) -> bool {
-    const INTERNAL_ERROR: &str = "internal-error";
-    diagnostic.is_error()
-        && (diagnostic.code.as_deref() == Some(INTERNAL_ERROR)
-            || diagnostic.message.starts_with("evaluation exceeded the ")
-            || diagnostic.message.starts_with("evaluation made more than "))
 }
 
 /// The error for a file that formatting would change the meaning of

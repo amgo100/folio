@@ -993,37 +993,34 @@ fn formatting_leaves_files_no_build_reads() {
 }
 
 #[test]
-fn formatting_with_errors_still_leaves_drafts() {
-    // A build with errors still reads its files, so drafts stay alone;
-    // one that stops at a limit of evaluation may not have read them all,
-    // and then every source is formatted.
+fn formatting_with_errors_leaves_drafts_with_a_warning() {
+    // D-601-2 holds while a build has errors: drafts stay alone, and a
+    // warning says that a build with errors may not have read every file.
+    // Files that code names after an error are still read: the element
+    // declarations are collected from every file the entry file reaches.
     let draft = "text #nosuch(\n";
-    let files = |main: &'static str| {
-        project(&[
-            ("folio.toml", MANIFEST),
-            ("main.fol", main),
-            ("part.fol", "#f(x:1)\n"),
-            ("orphan.fol", draft),
-        ])
-    };
-    let read =
-        |dir: &tempfile::TempDir, path: &str| fs::read_to_string(dir.path().join(path)).unwrap();
-
-    let dir = files("#nowhere\n#include \"part.fol\"\n");
-    let output = folio(dir.path(), &["fmt", "--color", "never"]);
-    assert!(output.status.success(), "{}", stderr(&output));
-    assert_eq!(read(&dir, "part.fol"), "#f(x: 1)\n");
-    assert_eq!(read(&dir, "orphan.fol"), draft);
-
-    let dir = files("#while true {}\n#include \"part.fol\"\n");
+    let dir = project(&[
+        ("folio.toml", MANIFEST),
+        (
+            "main.fol",
+            "#nowhere\n#include \"a.fol\"\n#{ nosuch(); include \"b.fol\" }\n",
+        ),
+        ("a.fol", "#f(x:1)\n"),
+        ("b.fol", "#f(x:1)\n"),
+        ("orphan.fol", draft),
+    ]);
+    let read = |path: &str| fs::read_to_string(dir.path().join(path)).unwrap();
     let output = folio(dir.path(), &["fmt", "--color", "never"]);
     let text = stderr(&output);
-    assert_eq!(read(&dir, "part.fol"), "#f(x: 1)\n", "{text}");
-    // The draft is a source of the project too, now: its errors are
-    // reported and it is left as it is.
-    assert_eq!(output.status.code(), Some(1), "{text}");
-    assert!(text.contains("leaves orphan.fol as it is"), "{text}");
-    assert_eq!(read(&dir, "orphan.fol"), draft);
+    assert!(output.status.success(), "{text}");
+    assert_eq!(read("a.fol"), "#f(x: 1)\n", "{text}");
+    assert_eq!(read("b.fol"), "#f(x: 1)\n", "{text}");
+    assert_eq!(read("orphan.fol"), draft);
+    assert!(
+        text.contains("a build has errors, so it may not have read every file"),
+        "{text}"
+    );
+    assert!(text.contains("1 source(s)"), "{text}");
 }
 
 #[test]
