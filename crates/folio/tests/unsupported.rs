@@ -205,8 +205,8 @@ fn display_maths_and_page_rules_of_other_targets() {
 
 #[test]
 fn hints_and_overrides_in_content_warn_as_declarations_do() {
-    // The same warnings as a stylesheet's declarations, at the element,
-    // and none for an initial value or another target's field.
+    // The same warnings as a stylesheet's declarations, at the field or
+    // the `override` entry (#372), and none for an initial value or another target's field.
     let world = world(
         "",
         "#figure(placement: top)[]\n\n\
@@ -219,10 +219,10 @@ fn hints_and_overrides_in_content_warn_as_declarations_do() {
     assert_eq!(
         located(&world, &compiled),
         [
-            warning(&not_implemented("placement"), "figure(placement: top)[]"),
+            warning(&not_implemented("placement"), "placement: top"),
             warning(
                 &not_implemented("marker-position"),
-                "heading(override: (marker-position: \"hanging\", space-before: 2pt))[Forces]"
+                "marker-position: \"hanging\""
             ),
         ]
     );
