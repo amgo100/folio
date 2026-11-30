@@ -1164,6 +1164,13 @@ pub(super) fn expand<R: Restyle>(
     let header = template.header.as_ref().map(|items| {
         let part = NodeName::Part(Name::new(HEADER_PART).expect("an identifier"));
         let (style, cx) = ex.restyle.restyle(part, cx, style, EcoVec::new());
+        // A header that `display: none` hides holds nothing.
+        if displays_none(&style, ex.restyle.props()) {
+            return Arranged {
+                items: EcoVec::new(),
+                style,
+            };
+        }
         let at = At {
             cx,
             block: style.clone(),
@@ -1286,6 +1293,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     Inline::Badge => part_name("badge"),
                 };
                 let (style, cx) = self.restyle.restyle(name, at.cx, &at.inline, EcoVec::new());
+                if displays_none(&style, self.restyle.props()) {
+                    return;
+                }
                 let inner = At {
                     cx,
                     block: at.block.clone(),
@@ -1304,6 +1314,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 let (style, cx) =
                     self.restyle
                         .restyle(part_name("box"), at.cx, &at.block, EcoVec::new());
+                if displays_none(&style, self.restyle.props()) {
+                    return;
+                }
                 let children = self.items(items, &at.with(cx, &style));
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Box,
@@ -1329,6 +1342,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
                 let (style, _) = self
                     .restyle
                     .restyle(part_name("rule"), at.cx, &at.block, extra);
+                if displays_none(&style, self.restyle.props()) {
+                    return;
+                }
                 out.push(Piece::Block(Block {
                     kind: BlockKind::Rule,
                     style,
@@ -1435,6 +1451,9 @@ impl<R: Restyle> Expander<'_, '_, R> {
             Layout::Stack => EcoVec::new(),
         };
         let (style, cx) = self.restyle.restyle(name, at.cx, &at.block, extra);
+        if displays_none(&style, self.restyle.props()) {
+            return None;
+        }
         // A template's cells flow row by row across the grid's columns: as
         // many tracks as its computed `column-tracks` give, or one. A cell
         // that `display: none` hides by the rules that do not test its
@@ -1552,6 +1571,14 @@ impl<R: Restyle> Expander<'_, '_, R> {
         }
         if let [Item::Inline(Inline::Badge, items)] = inner[..] {
             let (style, badge_cx) = self.restyle.restyle(part_name("badge"), cx, row, extra);
+            // A hidden badge leaves its cell, which keeps its column, empty.
+            if displays_none(&style, self.restyle.props()) {
+                return Piece::Block(Block {
+                    kind: BlockKind::Cell,
+                    style: self.restyle.plain(row, EcoVec::new()),
+                    children: EcoVec::new(),
+                });
+            }
             let at = At {
                 cx: badge_cx,
                 block: style.clone(),

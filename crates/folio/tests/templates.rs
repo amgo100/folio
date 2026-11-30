@@ -1068,3 +1068,95 @@ fn template_grid_cells_are_siblings() {
         [pt(0.0)]
     );
 }
+
+/// The expansion of the example's template under `rules`, written out:
+/// blocks as their kind around what they hold, text as itself, slots and
+/// fields by name; the header, if any, first after `H:`.
+fn expansion_shape(template: &str, rules: &str) -> String {
+    fn write(pieces: &[folio::style::Piece], out: &mut String) {
+        for piece in pieces {
+            match piece {
+                folio::style::Piece::Text { text, .. } => out.push_str(text),
+                folio::style::Piece::Slot { name, .. } => out.push_str(&format!("slot({name})")),
+                folio::style::Piece::Field { name, .. } => out.push_str(&format!("field({name})")),
+                folio::style::Piece::Block(block) => {
+                    out.push_str(&format!("{:?}[", block.kind));
+                    write(&block.children, out);
+                    out.push(']');
+                }
+                _ => out.push('?'),
+            }
+        }
+    }
+    let style = format!("{TEMPLATES}\n{template}\nexample {{ template: shape; }}\n{rules}");
+    let content = format!("{CONTENT}\n#example[#statement[A] #solution[B]]\n");
+    let world = world(&style, &content);
+    let styled = styles(&world);
+    let example = styled
+        .nodes()
+        .into_iter()
+        .filter(|n| matches!(&n.name, NodeName::Element(e) if e.to_string() == "project.example"))
+        .last()
+        .unwrap();
+    let expansion = example.template.as_ref().unwrap();
+    let mut out = String::new();
+    if let Some(header) = &expansion.header {
+        out.push_str("H:");
+        write(&header.items, &mut out);
+        out.push(' ');
+    }
+    write(expansion.body.as_ref().unwrap(), &mut out);
+    out
+}
+
+/// What a template makes is left out, with what it holds, where it
+/// computes `display: none`: a header, a box, a rule, a row, a stack or a
+/// grid, `strong`, `emph` and a badge; a badge alone in a row's cell
+/// leaves the cell empty (SPEC §5.3, #741).
+#[test]
+fn template_nodes_hidden_by_display_none_are_left_out() {
+    let template = "render example as shape {\n  \
+                    header: \"Head\";\n  \
+                    body: box(\"a\") rule() stack(\"b\") grid(\"c\", columns: 1) \
+                    strong(\"d\") emph(\"e\") row(badge(\"f\"), \"g\");\n}";
+    let shape = |rules: &str| expansion_shape(template, rules);
+    assert_eq!(
+        shape(""),
+        "H:Head Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]deRow[Cell[f]Cell[g]]"
+    );
+    assert_eq!(
+        shape("example > header { display: none; }\n"),
+        "Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]deRow[Cell[f]Cell[g]]"
+    );
+    assert_eq!(
+        shape(
+            "example > box, example > rule, example > stack, example grid, \
+             example strong, example emph { display: none; }\n"
+        ),
+        "H:Head Row[Cell[f]Cell[g]]"
+    );
+    assert_eq!(
+        shape("example badge { display: none; }\n"),
+        "H:Head Box[a]Rule[]Box[Box[b]]Grid[Cell[c]]deRow[Cell[]Cell[g]]"
+    );
+}
+
+/// A slot that a hidden node of a template holds is not placed, so the
+/// variant leaves the part out (SPEC §5.3, #741).
+#[test]
+fn slots_in_hidden_template_nodes_are_not_placed() {
+    let template = "render example as shape { body: box(slot(statement)) slot(solution); }";
+    let style = format!(
+        "{TEMPLATES}\n{template}\nexample {{ template: shape; }}\n\
+         example > box {{ display: none; }}\n"
+    );
+    let content = format!("{CONTENT}\n#example[#statement[Hidden words] #solution[Shown words]]\n");
+    let world = world(&style, &content);
+    let shown: Vec<String> = text(&world)
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect();
+    assert!(shown.iter().any(|t| t == "Shown words"), "{shown:?}");
+    assert!(!shown.iter().any(|t| t == "Hidden words"), "{shown:?}");
+}
