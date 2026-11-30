@@ -77,11 +77,11 @@ pub fn compute(value: &Declared, font_size: Abs) -> Result<Value, EcoString> {
     })
 }
 
-/// How deeply a property value from content may nest lists, dictionaries
-/// and keyword calls, as [`eval::Value::depth`] counts it: a list of calls
-/// with arguments, such as the `column-tracks` hint `(minmax(2cm, 1fr),
-/// 1fr)`, nests two deep. No property reads a deeper value.
-const MAX_NESTING: u32 = 2;
+/// How deeply a property value may nest lists, dictionaries and keyword
+/// calls, as [`eval::Value::depth`] counts it: a list of `repeat(..)` of
+/// `minmax(..)`, such as the `column-tracks` value `(repeat(2, minmax(2cm,
+/// 1fr)), 1fr)`, nests three deep, the deepest value a property reads.
+const MAX_NESTING: u32 = 3;
 
 /// A value of the evaluator as plain data.
 fn plain(value: &eval::Value, font_size: Abs) -> Result<Value, EcoString> {

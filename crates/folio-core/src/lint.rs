@@ -417,38 +417,38 @@ fn diagnostic(
 /// first whether a list or dictionary holds content, and skips it when it
 /// does not, so such a value costs a walk of its distinct parts only. A
 /// finder remembers what it found by the address of each list's and
-/// dictionary's storage, so it is used while the values it looked at are
-/// borrowed, and dropped after: shared storage never changes in place.
+/// dictionary's storage, and keeps a copy of each, which shares that
+/// storage, so that no address it remembers is freed and reused while it
+/// lives: shared storage never changes in place.
 #[derive(Debug, Default)]
 pub struct ContentFinder {
     known: HashMap<(usize, usize), bool>,
+    /// The values remembered, which keep their storage alive.
+    kept: Vec<Value>,
 }
 
 impl ContentFinder {
     /// Whether a value is or holds content or a formula.
     pub fn holds(&mut self, value: &Value) -> bool {
-        match value {
-            Value::Content(_) | Value::Math(_) => true,
-            Value::Array(items) | Value::Call(_, items) => {
-                let key = (items.storage(), items.len());
-                if let Some(&known) = self.known.get(&key) {
-                    return known;
-                }
-                let found = items.as_slice().iter().any(|item| self.holds(item));
-                self.known.insert(key, found);
-                found
-            }
-            Value::Dict(dict) => {
-                let key = (dict.storage(), dict.len());
-                if let Some(&known) = self.known.get(&key) {
-                    return known;
-                }
-                let found = dict.iter().any(|(_, item)| self.holds(item));
-                self.known.insert(key, found);
-                found
-            }
-            _ => false,
+        let key = match value {
+            Value::Content(_) | Value::Math(_) => return true,
+            Value::Array(items) | Value::Call(_, items) => (items.storage(), items.len()),
+            Value::Dict(dict) => (dict.storage(), dict.len()),
+            _ => return false,
+        };
+        if let Some(&known) = self.known.get(&key) {
+            return known;
         }
+        let found = match value {
+            Value::Array(items) | Value::Call(_, items) => {
+                items.as_slice().iter().any(|item| self.holds(item))
+            }
+            Value::Dict(dict) => dict.iter().any(|(_, item)| self.holds(item)),
+            _ => false,
+        };
+        self.known.insert(key, found);
+        self.kept.push(value.clone());
+        found
     }
 }
 

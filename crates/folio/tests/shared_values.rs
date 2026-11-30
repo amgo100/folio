@@ -85,3 +85,30 @@ fn the_leak_check_walks_shared_values_quickly() {
         start.elapsed()
     );
 }
+
+/// The deepest value a property reads, a list of `repeat(..)` of
+/// `minmax(..)` tracks, is within the limit, from content and from a
+/// stylesheet alike.
+#[test]
+fn the_deepest_track_list_is_accepted() {
+    let (errors, _) = build(
+        "#grid(column-tracks: (repeat(2, minmax(2cm, 1fr)), 1fr))[#cell[a] #cell[b] #cell[c]]\n",
+    );
+    assert_eq!(errors, Vec::<String>::new());
+    let manifest = format!("{MANIFEST}styles = [\"main.fsty\"]\n");
+    let mut world = World::new(&manifest).unwrap();
+    world
+        .set_source("main.fsty", "grid { column-tracks: repeat(2, minmax(2cm, 1fr)), 1fr; }\n")
+        .unwrap();
+    world
+        .set_source("main.fol", "#grid[#cell[a] #cell[b] #cell[c]]\n")
+        .unwrap();
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors, Vec::<String>::new());
+}
