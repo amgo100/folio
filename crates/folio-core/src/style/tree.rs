@@ -285,7 +285,7 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
         variant: build.variant(db).clone(),
         target: build.target(db),
         expansions: HashMap::new(),
-        unknown_templates: std::collections::HashSet::new(),
+        unknown_templates: HashSet::new(),
         cell_columns: HashMap::new(),
         probe_hidden: HashSet::new(),
         dropped: false,
@@ -503,7 +503,7 @@ struct Walker<'a> {
     expansions: HashMap<ExpansionKey<'a>, Arc<Expansion>>,
     /// The templates asked for by a name no template of the element has,
     /// reported once each: element and name.
-    unknown_templates: std::collections::HashSet<(QualifiedName, EcoString)>,
+    unknown_templates: HashSet<(QualifiedName, EcoString)>,
     /// The column each block of a grid starts in, counted from 1, by its
     /// location: what `:nth-col(n)` tests (SPEC §5.1, §7.4).
     cell_columns: HashMap<Location, u32>,
