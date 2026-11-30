@@ -605,9 +605,20 @@ impl Server<'_> {
     }
 
     /// Starts the preview of the project, unless it runs already, and
-    /// answers its address.
+    /// answers its address. An `externalUri` in the argument is the address
+    /// through which the editor reaches the preview when it forwards the
+    /// port (`vscode.env.asExternalUri`), which the preview then accepts as
+    /// well as its local ones (D-397-1).
     fn start_preview(&mut self, argument: Option<&serde_json::Value>) -> Result<String, String> {
+        let external = match argument.and_then(|a| a.get("externalUri")) {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(uri)) => Some(uri.as_str()),
+            Some(_) => return Err("`externalUri` is not a string".into()),
+        };
         if let Some(preview) = &self.preview {
+            if let Some(uri) = external {
+                preview.accept_external(uri).map_err(|e| e.to_string())?;
+            }
             return Ok(preview.url());
         }
         let Some(project) = &self.project else {
@@ -635,6 +646,9 @@ impl Server<'_> {
         });
         let preview = folio_preview::Preview::start(options)
             .map_err(|e| format!("cannot start the preview: {e}"))?;
+        if let Some(uri) = external {
+            preview.accept_external(uri).map_err(|e| e.to_string())?;
+        }
         let url = preview.url();
         self.log(
             lsp::MessageType::INFO,

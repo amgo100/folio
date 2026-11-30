@@ -39,10 +39,14 @@
 //! that carries an `Origin` header must come from the preview's own origin
 //! (`http://127.0.0.1:<port>` or `http://localhost:<port>`); one without
 //! is a program, not a page in a browser, and is let through on its token
-//! alone. A request that fails any of these is answered with `403` and the
-//! connection closed. The token is never logged by the server; the URL
-//! that [`Preview::url`] gives holds it, for the person who started the
-//! preview.
+//! alone. An editor that reaches the preview through a forwarded port (VS
+//! Code Remote, a Codespace) names another host and origin: it hands the
+//! address it uses to [`Preview::accept_external`], and that host and
+//! origin are accepted too, for this preview only, while every other host
+//! stays refused (D-397-1). A request that fails any of these is answered
+//! with `403` and the connection closed. The token is never logged by the
+//! server; the URL that [`Preview::url`] gives holds it, for the person who
+//! started the preview.
 //!
 //! The viewer may be shown in a frame. Editors show the preview beside the
 //! source in an `<iframe>` (VS Code's Simple Browser, which the extension
@@ -599,6 +603,20 @@ impl Preview {
         format!("http://{}/?token={}", self.addr, self.token)
     }
 
+    /// Accepts an external address of the preview, as well as its local
+    /// ones, until it stops: the `http` or `https` URI through which an
+    /// editor that forwards the port reaches it (VS Code Remote, a
+    /// Codespace), as `vscode.env.asExternalUri` gives it for [`Self::url`].
+    /// Requests whose `Host` header names that address, and websockets
+    /// opened from a page of its origin, pass those checks; they still need
+    /// the session token. Any other host stays refused (D-397-1). Fails when
+    /// the URI is not an absolute `http` or `https` address with a host, or
+    /// when eight external addresses are accepted already.
+    pub fn accept_external(&self, uri: &str) -> Result<(), Error> {
+        let external = http::External::parse(uri).map_err(Error)?;
+        http::accept_external(self.addr.port(), external).map_err(Error)
+    }
+
     /// Tells the preview that the files or directories at these paths were
     /// created, changed, removed or renamed, as a file-system event would.
     pub fn changed<P: AsRef<Path>>(&self, paths: impl IntoIterator<Item = P>) {
@@ -656,7 +674,10 @@ impl Preview {
         let mut threads = self.threads.drain(..);
         let engine = threads.next().map(JoinHandle::join);
         let rest: Vec<_> = threads.collect();
+        // While the server still holds the port, so that the addresses of
+        // another server that binds it later are left alone.
         if let Some(server) = self.server.take() {
+            http::forget_external(self.addr.port());
             server.stop();
         }
         for thread in rest {
@@ -679,7 +700,10 @@ impl Preview {
 
     fn shut_down(&mut self) {
         self.engine.stop();
+        // While the server still holds the port, so that the addresses of
+        // another server that binds it later are left alone.
         if let Some(server) = self.server.take() {
+            http::forget_external(self.addr.port());
             server.stop();
         }
         for thread in self.threads.drain(..) {
