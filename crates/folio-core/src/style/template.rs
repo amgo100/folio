@@ -812,17 +812,12 @@ impl Compile<'_> {
     /// Whether the core or a component in use gives a word for `key`, in
     /// some language.
     fn known_word(&self, key: &Name) -> bool {
-        crate::locale::word(&folio_text::Lang::english(), key.as_str())
-            .is_some()
+        crate::locale::word(&folio_text::Lang::english(), key.as_str()).is_some()
             || crate::db::component_host(self.db, self.values.project)
                 .as_ref()
                 .is_some_and(|host| {
-                    host.components().any(|c| {
-                        c.declarations
-                            .locale_strings
-                            .iter()
-                            .any(|s| s.key == *key)
-                    })
+                    host.components()
+                        .any(|c| c.declarations.locale_strings.iter().any(|s| s.key == *key))
                 })
     }
 
