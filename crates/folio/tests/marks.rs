@@ -32,7 +32,7 @@ impl Component for Topics {
         ComponentManifest::new(
             ComponentName::new("topics").unwrap(),
             semver::Version::new(0, 0, 0),
-            [folio_component::Target::Pdf],
+            [Target::Pdf],
         )
     }
 
@@ -263,7 +263,7 @@ impl Component for Rival {
         ComponentManifest::new(
             ComponentName::new("rival").unwrap(),
             semver::Version::new(0, 0, 0),
-            [folio_component::Target::Pdf],
+            [Target::Pdf],
         )
     }
 
