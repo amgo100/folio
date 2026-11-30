@@ -116,7 +116,7 @@ enum Item {
     Term,
     /// A word by its key (`word(total-for)`), in the language of the text:
     /// the element's component's, else the core's (SPEC §4.5, §5.3).
-    Word(Name),
+    Word(Name, Span),
     /// The content of the body (`slot()`), a slot or a content field, as
     /// blocks.
     Slot(Name),
@@ -340,6 +340,28 @@ impl Compile<'_> {
                 "this template has no parts",
                 Some("write `body: ..;`"),
             );
+            return None;
+        }
+        // A word is looked up where expansion looks: the element's
+        // component, then the core.
+        let mut words = Vec::new();
+        for items in header.iter().chain(&body) {
+            collect_words(items, &mut words);
+        }
+        for (key, at) in words {
+            if !self.known_word(&element, &key) {
+                self.error(
+                    at,
+                    eco_format!(
+                        "no word `{key}` for `{element}`: neither its component nor the core \
+                         gives one"
+                    ),
+                    Some("a component gives its words in its locale strings (SPEC §4.5)"),
+                );
+                ok = false;
+            }
+        }
+        if !ok {
             return None;
         }
         let mut reads = EcoVec::new();
@@ -620,15 +642,9 @@ impl Compile<'_> {
                 let Some(key) = self.ident(expr, "word") else {
                     return false;
                 };
-                if !self.known_word(&key) {
-                    self.error(
-                        expr.span(),
-                        eco_format!("no word `{key}` is given by the core or a component in use"),
-                        Some("a component gives its words in its locale strings (SPEC §4.5)"),
-                    );
-                    return false;
-                }
-                Item::Word(key)
+                // Checked against the element once the template is
+                // compiled ([`Self::template`]).
+                Item::Word(key, expr.span())
             }
             "counter" | "term" => {
                 if !positional.is_empty() {
@@ -809,16 +825,22 @@ impl Compile<'_> {
         found
     }
 
-    /// Whether the core or a component in use gives a word for `key`, in
-    /// some language.
-    fn known_word(&self, key: &Name) -> bool {
+    /// Whether the core, or the component of `element`, gives a word for
+    /// `key` in some language: what expansion can find.
+    fn known_word(&self, element: &QualifiedName, key: &Name) -> bool {
         crate::locale::word(&folio_text::Lang::english(), key.as_str()).is_some()
-            || crate::db::component_host(self.db, self.values.project)
-                .as_ref()
-                .is_some_and(|host| {
-                    host.components()
-                        .any(|c| c.declarations.locale_strings.iter().any(|s| s.key == *key))
-                })
+            || element.namespace.is_some()
+                && crate::db::component_host(self.db, self.values.project)
+                    .as_ref()
+                    .and_then(|host| host.element(element).ok())
+                    .is_some_and(|resolved| {
+                        resolved
+                            .component
+                            .declarations
+                            .locale_strings
+                            .iter()
+                            .any(|s| s.key == *key)
+                    })
     }
 
     /// Checks that the element has a field of this name.
@@ -946,6 +968,28 @@ fn text_of(value: &Declared) -> Option<EcoString> {
     }
 }
 
+/// Collects the words items show, with where each is written.
+fn collect_words(items: &[Item], out: &mut Vec<(Name, Span)>) {
+    for item in items {
+        match item {
+            Item::Word(key, at) => out.push((key.clone(), *at)),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                collect_words(inner, out);
+            }
+            Item::Layout(_, cells, _, _) => {
+                for cell in cells {
+                    collect_words(cell, out);
+                }
+            }
+            Item::If(_, then, otherwise) => {
+                collect_words(then, out);
+                collect_words(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
 /// Collects the fields items read, and raises the Office class to what
 /// they use.
 fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
@@ -976,7 +1020,7 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
             Item::Text(_)
             | Item::Counter
             | Item::Term
-            | Item::Word(_)
+            | Item::Word(..)
             | Item::Slot(_)
             | Item::Rule(..)
             | Item::Space(..)
@@ -1380,7 +1424,7 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     });
                 }
             }
-            Item::Word(key) => {
+            Item::Word(key, _) => {
                 if let Some(text) = self.restyle.word(self.name, key, &at.inline) {
                     out.push(Piece::Text {
                         text,

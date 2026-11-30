@@ -1249,4 +1249,19 @@ fn word_shows_a_word_in_the_language_of_the_text() {
             .any(|d| d.message.contains("no word `nonsense`")),
         "{diagnostics:?}"
     );
+    // A word another component gives is not the element's.
+    let style = format!(
+        "{TEMPLATES}\nrender example as words {{ body: word(total-for); }}\n\
+         example {{ template: words; }}\n"
+    );
+    let other = crate::world(&style, &content);
+    let diagnostics = folio::compile(&other, Target::Pdf, exam().as_ref())
+        .unwrap()
+        .diagnostics;
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.message.contains("no word `total-for`")),
+        "{diagnostics:?}"
+    );
 }

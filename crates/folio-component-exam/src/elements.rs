@@ -67,9 +67,10 @@ pub fn schemas() -> EcoVec<ElementSchema> {
     EcoVec::from([question, part, answer, mark, note])
 }
 
-/// The words of the exam's reference keys (SPEC §4.5), and of its
-/// templates, in English and Polish. The Polish words are abbreviations that do not inflect, as the
-/// core's are, so a reference reads right in any case of its sentence.
+/// The words of the exam's reference keys (SPEC §4.5), in English and
+/// Polish, and the words of its templates. The Polish reference words are
+/// abbreviations that do not inflect, as the core's are, so a reference
+/// reads right in any case of its sentence.
 pub fn locale_strings() -> EcoVec<LocaleString> {
     EcoVec::from([
         LocaleString::new("en", name(QUESTION), "Question"),

@@ -1634,7 +1634,8 @@ impl<'a> Restyle for Walker<'a> {
             Some(_) => {
                 let host = crate::db::component_host(self.db, project).as_ref()?;
                 let component = host.element(element).ok()?.component;
-                crate::locale::component_word(component, &lang, key.as_str())?
+                crate::locale::component_word(component, &lang, key.as_str())
+                    .or_else(|| crate::locale::word(&lang, key.as_str()))?
             }
             None => crate::locale::word(&lang, key.as_str())?,
         };
