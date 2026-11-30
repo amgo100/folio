@@ -420,6 +420,15 @@ fn list(item: PropertyType) -> PropertyType {
     PropertyType::List(Box::new(item))
 }
 
+/// A built-in property by its name, for the checks that read its type.
+/// Panics if there is none: for names the code knows.
+pub(super) fn builtin_property(name: &str) -> &'static Property {
+    BUILTINS
+        .iter()
+        .find(|p| p.name.namespace.is_none() && p.name.name.as_str() == name)
+        .expect("a built-in property")
+}
+
 /// The built-in properties of SPEC §5.2, group by group.
 static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     use Effect::{Layout, Paint};

@@ -125,6 +125,14 @@ pub(crate) struct Vm<'a> {
     /// make cells (SPEC §7.4). [`Vm::markup_labelled`] takes it, so the
     /// markup nested in it is not.
     pub(super) rows: bool,
+    /// Whether the loop or condition evaluated next stands directly in a
+    /// grid's body, so that its bodies are that body's markup, where pipe
+    /// rows make cells (SPEC §7.4, D-596-1). The loop or condition takes it
+    /// before it evaluates anything else.
+    row_bodies: bool,
+    /// Whether the markup where pipe rows make cells is the body of such a
+    /// loop or condition, where a `|---|` line cannot mark header rows.
+    pub(super) nested_rows: bool,
     /// The labels of the body of the list, enum or term item whose markup
     /// is evaluated next ([`ItemBody`]): the one that ends its first line,
     /// which labels the item (SPEC §4.2, D-348-1), and those below it.
@@ -230,6 +238,8 @@ impl<'a> Vm<'a> {
             math_depth: 0,
             origin: Origin::ROOT,
             rows: false,
+            row_bodies: false,
+            nested_rows: false,
             item_body: None,
             item_label_taken: FirstLabel::Unreached,
             header_line: None,
@@ -772,6 +782,27 @@ impl<'a> Vm<'a> {
                     after_run = true;
                     self.nest(|vm| vm.row_run(&run.0))
                 }
+                // A loop or condition directly in a grid's body: its bodies
+                // are the grid's body too (D-596-1).
+                // Content for some variants there is chosen here, as a
+                // condition on `variant` is, so that its rows and cells are
+                // the grid's in the variants it names (D-596-2).
+                ast::Expr::FuncCall(call)
+                    if rows
+                        && is_variant_call(call)
+                        && self.scopes.get(&callee_name(call)).is_none()
+                        && !self.poisoned.contains(&callee_name(call)) =>
+                {
+                    self.nest(|vm| vm.variant_rows(call))
+                }
+                ast::Expr::ForLoop(_) | ast::Expr::WhileLoop(_) | ast::Expr::Conditional(_)
+                    if rows =>
+                {
+                    self.row_bodies = true;
+                    let result = self.markup_expr(expr);
+                    self.row_bodies = false;
+                    result
+                }
                 _ => self.markup_expr(expr),
             };
             let content = match evaluated {
@@ -1035,9 +1066,15 @@ impl<'a> Vm<'a> {
             // Pipe rows make cells only in a grid's body, where
             // `markup_labelled` evaluates them (SPEC §7.4).
             ast::Expr::TableRow(_) => {
-                return Err(EvalError::new(span, "a pipe row makes cells only in a grid's body")
-                    .with_hint("put it in `#grid(..)[..]`, or write `\\|` for a pipe at the start of a line")
-                    .into());
+                return Err(
+                    EvalError::new(span, "a pipe row makes cells only in a grid's body")
+                        .with_hint(
+                            "put it in `#grid(..)[..]`, directly or in the `[..]` body of a `#for`, \
+                         `#while`, `#if` or `#in-variant` there, or write `\\|` for a pipe at the \
+                         start of a line",
+                        )
+                        .into(),
+                );
             }
             // Native math becomes a formula of the math tree (SPEC §8.1).
             ast::Expr::Equation(eq) => {
@@ -1256,10 +1293,11 @@ impl<'a> Vm<'a> {
                 Ok(Value::None)
             }
             ast::Expr::Conditional(cond) => {
+                let rows = std::mem::take(&mut self.row_bodies);
                 if self.condition(cond.condition())? {
-                    self.expr(cond.if_body())
+                    self.branch_body(cond.if_body(), rows)
                 } else if let Some(body) = cond.else_body() {
-                    self.expr(body)
+                    self.branch_body(body, rows)
                 } else {
                     Ok(Value::None)
                 }
@@ -2338,6 +2376,7 @@ impl<'a> Vm<'a> {
     }
 
     fn while_loop(&mut self, while_loop: ast::WhileLoop<'_>) -> EvalResult<Value> {
+        let rows = std::mem::take(&mut self.row_bodies);
         let mut output = Value::None;
         let body = while_loop.body();
         let span = while_loop.span();
@@ -2354,7 +2393,7 @@ impl<'a> Vm<'a> {
                 index,
                 item: index,
             });
-            let value = self.expr(body);
+            let value = self.branch_body(body, rows);
             self.origin = outer;
             index += 1;
             output = self.join(output, value?, body.span())?;
@@ -2363,6 +2402,126 @@ impl<'a> Vm<'a> {
             }
         }
         Ok(output)
+    }
+
+    /// Evaluates the body of a loop or condition. In a grid's body
+    /// (`rows`), a content block is that body's markup, where pipe rows
+    /// make cells, and an `else if` is a condition there too (SPEC §7.4,
+    /// D-596-1).
+    fn branch_body(&mut self, body: ast::Expr<'_>, rows: bool) -> EvalResult<Value> {
+        if !rows {
+            return self.expr(body);
+        }
+        match body {
+            ast::Expr::ContentBlock(block) => {
+                self.enter();
+                self.rows = true;
+                let nested = std::mem::replace(&mut self.nested_rows, true);
+                let result = self.markup(block.body());
+                self.nested_rows = nested;
+                self.rows = false;
+                self.exit();
+                result.map(Value::Content)
+            }
+            ast::Expr::Conditional(_) => {
+                self.row_bodies = true;
+                let result = self.expr(body);
+                self.row_bodies = false;
+                result
+            }
+            _ => self.expr(body),
+        }
+    }
+
+    /// `#in-variant(name)[..]` or `#except-variant(name)[..]` standing
+    /// directly in a grid's body (SPEC §7.4, D-596-2): its body, as the
+    /// grid's body, in the variants it is shown in, and nothing in the
+    /// others. It reads `variant`, as `#if variant == name` does, so the
+    /// file is evaluated per variant. The name must be a declared variant,
+    /// and the call takes only the name and the body, since there is no
+    /// element left to give fields to.
+    fn variant_rows(&mut self, call: ast::FuncCall<'_>) -> EvalResult<Content> {
+        let span = call.span();
+        self.step(span)?;
+        let ast::Expr::Ident(callee) = call.callee() else {
+            unreachable!("checked by `is_variant_call`");
+        };
+        let element = callee.get().as_str();
+        let usage = || {
+            EvalError::new(
+                span,
+                eco_format!(
+                    "in a grid's body, `#{element}` takes only a variant and its rows or cells"
+                ),
+            )
+            .with_hint(eco_format!("write `#{element}(\"markscheme\")[| a | b |]`"))
+        };
+        let mut name = None;
+        let mut body = None;
+        for arg in call.args().items() {
+            match arg {
+                ast::Arg::Pos(ast::Expr::ContentBlock(block)) if body.is_none() => {
+                    body = Some(block);
+                }
+                ast::Arg::Pos(expr) if name.is_none() => name = Some(expr),
+                ast::Arg::Named(named)
+                    if name.is_none()
+                        && named.scope().is_none()
+                        && named.name().get().as_str() == "variant" =>
+                {
+                    name = Some(named.expr());
+                }
+                ast::Arg::Named(named)
+                    if body.is_none()
+                        && named.scope().is_none()
+                        && named.name().get().as_str() == "body" =>
+                {
+                    match named.expr() {
+                        ast::Expr::ContentBlock(block) => body = Some(block),
+                        _ => return Err(usage().into()),
+                    }
+                }
+                _ => return Err(usage().into()),
+            }
+        }
+        let (Some(name_expr), Some(body)) = (name, body) else {
+            return Err(usage().into());
+        };
+        let name = match self.expr(name_expr)? {
+            Value::Str(name) => name,
+            other => bail!(
+                name_expr.span(),
+                "expected a string, found {}",
+                a_type(other.type_name())
+            ),
+        };
+        let manifest = self.project.manifest(self.db);
+        if manifest.variant(&name).is_none() {
+            let declared: Vec<String> = manifest
+                .variants
+                .iter()
+                .map(|v| format!("`{}`", v.name.v))
+                .collect();
+            return Err(EvalError::new(
+                name_expr.span(),
+                eco_format!("no variant `{name}` is declared"),
+            )
+            .with_hint(if declared.is_empty() {
+                eco_format!("declare it as `[variants.{name}]` in folio.toml")
+            } else {
+                eco_format!("the declared variants are {}", declared.join(", "))
+            })
+            .into());
+        }
+        let current = self.variant()?;
+        let is_current = matches!(&current, Value::Str(v) if *v == name);
+        if is_current != (element == "in-variant") {
+            return Ok(Content::new());
+        }
+        match self.branch_body(ast::Expr::ContentBlock(body), true)? {
+            Value::Content(content) => Ok(content),
+            _ => Ok(Content::new()),
+        }
     }
 
     /// Handles a `break`, `continue` or `return` at the end of a loop body:
@@ -2383,6 +2542,7 @@ impl<'a> Vm<'a> {
     }
 
     fn for_loop(&mut self, for_loop: ast::ForLoop<'_>) -> EvalResult<Value> {
+        let rows = std::mem::take(&mut self.row_bodies);
         let iterable = self.expr(for_loop.iterable())?;
         let items: Array = match iterable {
             Value::Array(items) => items,
@@ -2414,7 +2574,7 @@ impl<'a> Vm<'a> {
             self.enter();
             let result = self
                 .pattern(for_loop.pattern(), item, true)
-                .and_then(|()| self.expr(body));
+                .and_then(|()| self.branch_body(body, rows));
             self.exit();
             self.origin = outer;
             output = self.join(output, result?, body.span())?;
@@ -2904,6 +3064,21 @@ fn field(target: Value, name: &str, span: Span) -> EvalResult<Value> {
             _ => bail!(span, "a date has no field `{name}`"),
         },
         v => bail!(span, "{} has no fields", a_type(v.type_name())),
+    }
+}
+
+/// Whether a call names `#in-variant` or `#except-variant`, which a grid's
+/// body resolves itself ([`Vm::variant_rows`]).
+fn is_variant_call(call: ast::FuncCall<'_>) -> bool {
+    matches!(call.callee(), ast::Expr::Ident(ident)
+        if matches!(ident.get().as_str(), "in-variant" | "except-variant"))
+}
+
+/// The name a call's callee is, for [`is_variant_call`].
+fn callee_name(call: ast::FuncCall<'_>) -> EcoString {
+    match call.callee() {
+        ast::Expr::Ident(ident) => ident.get().clone(),
+        _ => EcoString::new(),
     }
 }
 

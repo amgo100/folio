@@ -28,6 +28,7 @@ use super::rules::Origin;
 use crate::db::{Db, Project};
 use crate::diag;
 use crate::eval::{self, Arg, Args, EvalError, Func, ops};
+use crate::layout::MAX_ANSWER_SCALE;
 use crate::project::ProjectPath;
 
 /// A value as a stylesheet declares it, before it is computed for an
@@ -261,6 +262,12 @@ pub(super) fn check_rule(value: &Declared) -> Result<Value, EcoString> {
     }
 }
 
+/// Checks the `width` of a template's `image(..)` (SPEC §5.3) as the
+/// property takes it.
+pub(super) fn check_width(value: &Declared) -> Result<Value, EcoString> {
+    check_property(value, super::props::builtin_property("width"), false)
+}
+
 /// A warning about a value its property's readers can use, but not as
 /// written: a `lang` whose language is not an ISO 639 code (D-591-1).
 pub(super) fn warning(property: &Property, computed: &Value) -> Option<EcoString> {
@@ -377,6 +384,35 @@ fn out_of_range(
                  need room to write on"
                     .into(),
             ),
+            _ => None,
+        },
+        // SPEC §6.3, D-640-1: a scale of the answer's height.
+        "answer-scale" => match number(computed) {
+            Some(n) if !(n > 0.0 && n <= MAX_ANSWER_SCALE) => Some(eco_format!(
+                "`answer-scale` is above 0 and at most {MAX_ANSWER_SCALE}, not {n}"
+            )),
+            _ => None,
+        },
+        // D-640-1: a number of line widths or a ratio of the width
+        // available; zero or less lays the image out with no width.
+        "width" => match computed {
+            Value::Int(_) | Value::Number(_) => match number(computed) {
+                Some(n) if n <= 0.0 => Some(eco_format!(
+                    "a `width` given as a number of line widths must be above 0, not {n}"
+                )),
+                _ => None,
+            },
+            Value::Ratio(r) if r.get() <= 0.0 => {
+                Some("a `width` given as a ratio must be above 0%".into())
+            }
+            // A length too: no part negative and one not zero.
+            Value::Length(_) => match signs(declared, computed) {
+                Some((abs, em)) if abs < 0.0 || em < 0.0 || (abs == 0.0 && em == 0.0) => Some(
+                    "a `width` given as a length must be positive, whatever the size of the font"
+                        .into(),
+                ),
+                _ => None,
+            },
             _ => None,
         },
         "rule-lines" => match computed {
