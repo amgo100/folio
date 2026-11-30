@@ -495,7 +495,8 @@ fn contents(element: &Element) -> Vec<&Content> {
 
 /// The fields a built-in element shows other than as content whose text
 /// the search looks for: a code block's text, a formula's tree and LaTeX
-/// source, an image's description, a link's address. Select leaves them
+/// source, an image's description, a link's address, a number a script
+/// shows (SPEC §4.4). Select leaves them
 /// out with the rest of [`replaced_field_names`]
 /// ([`folio_core::variants::select`]).
 fn shown_field_names(element: &Element) -> &'static [&'static str] {
@@ -507,6 +508,7 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
         "math" => &["tree", "tex"],
         "image" => &["alt"],
         "link" => &["dest"],
+        "script-number" => &["value"],
         _ => &[],
     }
 }
@@ -1778,6 +1780,44 @@ mod tests {
             let at = named(root, name).unwrap_or_else(|| panic!("no {name}"));
             assert!(hidden.emptied.contains(&at), "{name}");
         }
+        assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
+    }
+
+    #[test]
+    fn a_script_number_a_placeholder_replaces_is_emptied() {
+        // Select leaves out the number's `value` with its body (#655): the
+        // check knows the instance as emptied and its digits as hidden. Were
+        // Select to keep the value, the selected tree would keep it too, and
+        // neither would hold.
+        let mut world = World::new(MANIFEST).unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "script-number { display: placeholder(\"[n]\"); }\n\
+                 @variant markscheme { script-number { display: auto; } }\n",
+            )
+            .unwrap();
+        world
+            .set_source("main.fol", "The answer is #(7319) units.\n")
+            .unwrap();
+        let db = world.db();
+        let exam = Build::new(
+            db,
+            world.project(),
+            Target::Pdf,
+            Some(Name::new("exam").unwrap()),
+        );
+        let hidden = Hidden::of(db, exam).unwrap();
+        let number = named(selected_root(db, exam).unwrap(), "script-number").unwrap();
+        assert!(hidden.emptied.contains(&number));
+        assert!(
+            hidden
+                .passages
+                .iter()
+                .any(|(_, text)| text.contains("7319")),
+            "{:?}",
+            hidden.passages
+        );
         assert!(leaks(db, exam).is_empty(), "{:?}", leaks(db, exam));
     }
 
