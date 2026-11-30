@@ -463,12 +463,15 @@ fn a_release_without_this_platform_has_no_binary() {
         &toolchains,
     ));
 
-    // Another answer is a failed download.
+    // Another answer is a failed download, which keeps the channel file
+    // verified before it.
     let https = Https(&channel, 500);
     assert!(matches!(
         toolchain::install(&version, &https.channel(), &https, &toolchains),
         Err(InstallError::Download { .. })
     ));
+    let keys = [key().verifying_key()];
+    assert!(toolchains.channel_info(&keys).is_some());
 
     // A binary whose signature is missing is still a failed download, which
     // keeps the channel file verified before it.

@@ -139,7 +139,7 @@ fn install(args: &InstallArgs) -> ExitCode {
         Err(e @ InstallError::NoBinary { .. }) => {
             let source = format!(
                 "check the version; if it was released for other platforms, build it from \
-                 source at its tag `v{version}`: {}#build-from-source",
+                 source at its tag `v{version}`, as the README's Install section says: {}#install",
                 env!("CARGO_PKG_REPOSITORY")
             );
             let mut hints = vec![source.as_str()];
