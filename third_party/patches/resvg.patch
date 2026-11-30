@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-27 06:27:20.564927331 +0000
++++ b/Cargo.toml	2026-11-30 20:55:50.843561880 +0000
 @@ -73,6 +73,11 @@
  name = "minimal"
  path = "examples/minimal.rs"
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  optional = true
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-27 06:27:20.564830300 +0000
-@@ -0,0 +1,25 @@
++++ b/FOLIO.md	2026-11-30 20:55:50.842642428 +0000
+@@ -0,0 +1,31 @@
 +# resvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `resvg` 0.47.0
@@ -37,6 +37,12 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +- `src/filter/component_transfer.rs`: the `gamma` function with
 +  `libm::powf`.
 +- `src/filter/iir_blur.rs`: the blur's post-scale with `libm::pow`.
++- `src/image.rs`: the decoding of the rasters a drawing embeds (the
++  `raster-images` feature, which Folio's page images use since #766)
++  follows Folio's own decoders for plain images (`folio-render`): every
++  format within the same pixel limit, GIF within the same memory limit
++  rather than gif's default of 50 MB, and a GIF's first frame placed at its
++  offset on a canvas the size of its screen rather than stretched over it.
 +- `Cargo.toml`: depends on `libm`.
 +
 +The whole change is `third_party/patches/resvg.patch` in Folio's repository;
@@ -44,7 +50,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
 --- a/src/filter/color_matrix.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/color_matrix.rs	2026-11-27 06:27:20.565428800 +0000
++++ b/src/filter/color_matrix.rs	2026-11-30 20:55:50.843365264 +0000
 @@ -53,8 +53,9 @@
          }
          ColorMatrix::HueRotate(angle) => {
@@ -59,7 +65,7 @@ diff -ruN a/src/filter/color_matrix.rs b/src/filter/color_matrix.rs
                  0.715 - 0.715 * a1 - 0.715 * a2,
 diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
 --- a/src/filter/component_transfer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/component_transfer.rs	2026-11-27 06:27:20.565454291 +0000
++++ b/src/filter/component_transfer.rs	2026-11-30 20:55:50.843131255 +0000
 @@ -65,7 +65,7 @@
              amplitude,
              exponent,
@@ -71,7 +77,7 @@ diff -ruN a/src/filter/component_transfer.rs b/src/filter/component_transfer.rs
      (f32_bound(0.0, c, 1.0) * 255.0) as u8
 diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
 --- a/src/filter/iir_blur.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/iir_blur.rs	2026-11-27 06:27:20.565560377 +0000
++++ b/src/filter/iir_blur.rs	2026-11-30 20:55:50.843153957 +0000
 @@ -135,8 +135,11 @@
          (1.0, 1.0)
      };
@@ -88,7 +94,7 @@ diff -ruN a/src/filter/iir_blur.rs b/src/filter/iir_blur.rs
  
 diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
 --- a/src/filter/lighting.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/filter/lighting.rs	2026-11-27 06:27:20.565587147 +0000
++++ b/src/filter/lighting.rs	2026-11-30 20:55:50.843248124 +0000
 @@ -197,7 +197,7 @@
              if fe.specular_exponent().approx_eq_ulps(&1.0, 4) {
                  n_dot_h
@@ -139,3 +145,127 @@ diff -ruN a/src/filter/lighting.rs b/src/filter/lighting.rs
              let compute = |x| (f32_bound(0.0, x as f32 * factor, 255.0) + 0.5) as u8;
  
              Color::new_rgb(
+diff -ruN a/src/image.rs b/src/image.rs
+--- a/src/image.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/image.rs	2026-11-30 20:55:50.843411260 +0000
+@@ -59,6 +59,27 @@
+     use std::io::Cursor;
+     use usvg::ImageRendering;
+ 
++    // Folio: the most pixels a raster is decoded with, as Folio's own
++    // decoders for plain images (`folio_render`'s `MAX_PIXELS`): a larger
++    // one is not drawn (Folio's SPEC §14.3, #766).
++    const MAX_PIXELS: u64 = 8_192 * 8_192;
++
++    // Folio: whether a raster of a size may be decoded.
++    fn fits(width: u32, height: u32) -> bool {
++        u64::from(width) * u64::from(height) <= MAX_PIXELS
++    }
++
++    // Folio: the size a PNG file's header gives.
++    fn png_size(data: &[u8]) -> Option<(u32, u32)> {
++        if data.get(..8)? != b"\x89PNG\r\n\x1a\n" || data.get(12..16)? != b"IHDR" {
++            return None;
++        }
++        let word = |at: usize| -> Option<u32> {
++            Some(u32::from_be_bytes(data.get(at..at + 4)?.try_into().ok()?))
++        };
++        Some((word(16)?, word(20)?))
++    }
++
+     fn decode_raster(image: &usvg::ImageKind) -> Option<tiny_skia::Pixmap> {
+         match image {
+             usvg::ImageKind::SVG(_) => None,
+@@ -78,6 +99,11 @@
+     }
+ 
+     fn decode_png(data: &[u8]) -> Option<tiny_skia::Pixmap> {
++        // Folio: within `MAX_PIXELS`.
++        let (width, height) = png_size(data)?;
++        if !fits(width, height) {
++            return None;
++        }
+         tiny_skia::Pixmap::decode_png(data).ok()
+     }
+ 
+@@ -89,6 +115,11 @@
+         let options = DecoderOptions::default().jpeg_set_out_colorspace(ColorSpace::RGBA);
+         let mut decoder = zune_jpeg::JpegDecoder::new_with_options(cursor, options);
+         decoder.decode_headers().ok()?;
++        // Folio: within `MAX_PIXELS`.
++        let (width, height) = decoder.dimensions()?;
++        if !fits(width as u32, height as u32) {
++            return None;
++        }
+         let output_cs = decoder.output_colorspace()?;
+ 
+         let img_data = {
+@@ -105,25 +136,59 @@
+         tiny_skia::Pixmap::from_vec(img_data, size)
+     }
+ 
++    // Folio: as Folio decodes a plain GIF: within `MAX_PIXELS` (its memory
++    // limit too, not gif's default of 50 MB), and the first frame placed at
++    // its offset on a transparent canvas the size of the image's screen,
++    // which is the size usvg gives the image, not stretched over it (#766).
+     fn decode_gif(data: &[u8]) -> Option<tiny_skia::Pixmap> {
+         let mut decoder = gif::DecodeOptions::new();
+         decoder.set_color_output(gif::ColorOutput::RGBA);
++        decoder.set_memory_limit(gif::MemoryLimit::Bytes(std::num::NonZeroU64::new(
++            MAX_PIXELS * 4,
++        )?));
+         let mut decoder = decoder.read_info(data).ok()?;
+-        let first_frame = decoder.read_next_frame().ok()??;
++        let (width, height) = (u32::from(decoder.width()), u32::from(decoder.height()));
++        if !fits(width, height) {
++            return None;
++        }
++        let frame = decoder.read_next_frame().ok()??;
+ 
+-        let size = tiny_skia::IntSize::from_wh(
+-            u32::from(first_frame.width),
+-            u32::from(first_frame.height),
+-        )?;
+-
+-        let (w, h) = size.dimensions();
+-        let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
+-        rgba_to_pixmap(&first_frame.buffer, &mut pixmap);
++        let (w, h) = (width as usize, height as usize);
++        let mut canvas = vec![0; w * h * 4];
++        let (fw, fh) = (usize::from(frame.width), usize::from(frame.height));
++        let (left, top) = (usize::from(frame.left), usize::from(frame.top));
++        for row in 0..fh {
++            let y = top + row;
++            if y >= h {
++                break;
++            }
++            for col in 0..fw {
++                let x = left + col;
++                if x >= w {
++                    break;
++                }
++                let from = (row * fw + col) * 4;
++                let to = (y * w + x) * 4;
++                if let (Some(src), Some(dst)) =
++                    (frame.buffer.get(from..from + 4), canvas.get_mut(to..to + 4))
++                {
++                    dst.copy_from_slice(src);
++                }
++            }
++        }
++
++        let mut pixmap = tiny_skia::Pixmap::new(width, height)?;
++        rgba_to_pixmap(&canvas, &mut pixmap);
+         Some(pixmap)
+     }
+ 
+     fn decode_webp(data: &[u8]) -> Option<tiny_skia::Pixmap> {
+         let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(data)).ok()?;
++        // Folio: within `MAX_PIXELS`.
++        let (width, height) = decoder.dimensions();
++        if !fits(width, height) {
++            return None;
++        }
+         let mut first_frame = vec![0; decoder.output_buffer_size()?];
+         decoder.read_image(&mut first_frame).ok()?;
+ 
