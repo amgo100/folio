@@ -1,0 +1,9 @@
+// Id rules for single labelled elements (SPEC §5.4, §5.5), which the
+// strict questions may not style themselves.
+#{fig:circuit} {
+  keep-with-next: true;
+}
+
+#{q:series} {
+  space-before: 6pt;
+}
