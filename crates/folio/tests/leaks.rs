@@ -61,11 +61,11 @@ fn hidden_text_in_the_metadata_is_caught() {
     assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
     assert!(found[0].is_error());
     assert!(found[0].message.contains("nineteen point six"), "{found:?}");
-    // At the hidden answer.
+    // At the hidden answer's words (#548).
     let main = world.source("main.fol").unwrap();
     let location = folio::diag::resolve(&world, &found[0]).location.unwrap();
     assert!(
-        main.text()[location.bytes.clone()].starts_with("figure(class"),
+        main.text()[location.bytes.clone()].starts_with(ANSWER),
         "{location:?}"
     );
     // The mark scheme shows it.
@@ -502,5 +502,36 @@ fn hidden_text_with_no_node_is_searched_when_the_variant_shows_none() {
     ));
     let found = leaks(&world, "exam");
     assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert_eq!(leaks(&world, "markscheme"), []);
+}
+
+#[test]
+fn leaked_text_is_reported_at_the_words_it_quotes() {
+    // #548: the subject shares six words with a note inside an answer that
+    // starts with a formula; the error points at the note's text, not at
+    // the start of the answer.
+    let world = generated(
+        "#doc(title: [Free fall], subject: \"Topic 3: the equations of uniformly accelerated motion\")\n\n\
+         #question(marks: 2)[\n\
+         \x20 A ball falls from rest through 20 m. Find its speed when it lands.\n\
+         \x20 #answer(lines: 3)[\n\
+         \x20   $v = sqrt(2 g s) = 20$ m/s #mark(\"M1\") #mark(\"A1\")\n\
+         \x20   #markscheme-note[Award the marks only for working that uses the equations of uniformly accelerated motion.]\n\
+         \x20 ]\n\
+         ]\n",
+    );
+    let found = leaks(&world, "exam");
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert!(
+        found[0]
+            .message
+            .contains("the equations of uniformly accelerated"),
+        "{found:?}"
+    );
+    let main = world.source("main.fol").unwrap();
+    let location = folio::diag::resolve(&world, &found[0]).location.unwrap();
+    let at = &main.text()[location.bytes.clone()];
+    assert!(at.starts_with("Award the marks"), "{at:?}");
+    assert_eq!(location.start.line, 7, "{location:?}");
     assert_eq!(leaks(&world, "markscheme"), []);
 }
