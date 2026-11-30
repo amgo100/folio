@@ -1101,10 +1101,10 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
     for part in extracted.pages.iter().chain(&extracted.strings) {
         let words = words(part);
         let mut text = String::new();
-        let mut bounds = HashSet::from([0]);
+        let mut bounds = vec![0];
         for word in &words {
             text.push_str(word);
-            bounds.insert(text.len());
+            bounds.push(text.len());
         }
         let chars: Vec<char> = text.chars().collect();
         char_windows.scan(&chars, &mut output.chars);
@@ -1167,9 +1167,19 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
         // output's, as long as what is left is a match itself.
         let mut whole = |from: usize, to: usize| -> (usize, usize) {
             let (first, last) = edges(from, to);
-            let drop_left = !holds(text(p.starts[first], to), true, false);
-            let drop_right = !holds(text(from, end(last)), false, true);
-            trim(first, last, (drop_left, drop_right)).unwrap_or((first, last))
+            // Where no word can be left out, as in a run of text without
+            // spaces, the output need not be looked through.
+            if trim(first, last, (true, false)).is_none()
+                && trim(first, last, (false, true)).is_none()
+            {
+                return (first, last);
+            }
+            let left = !holds(text(p.starts[first], to), true, false);
+            let right = !holds(text(from, end(last)), false, true);
+            [(left, right), (left, false), (false, right)]
+                .into_iter()
+                .find_map(|drop| trim(first, last, drop))
+                .unwrap_or((first, last))
         };
         let words = |(a, b): (usize, usize)| text(p.starts[a], end(b));
         // Whether the characters `from..to` are a leak: the output holds
@@ -1224,32 +1234,48 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
                 .unwrap_or(last);
             (a, b)
         });
-        let mut hit = hit.map(|(a, b)| (a, p.written[a..=b].join(" ")));
-        // Any six whole words in a row, quoted in the same way.
-        if hit.is_none() {
-            let leaks = |i: usize| {
-                let w = &p.compared[i..i + WORDS];
-                let key = w.join(" ");
-                output.words.contains(&key) && !shown.words.contains(&key) && !allowed(&w.concat())
-            };
-            let count = p.compared.len().saturating_sub(WORDS - 1);
-            if let Some(i) = (0..count).find(|&i| leaks(i)) {
-                let last = (i..count).take_while(|&j| leaks(j)).last().unwrap_or(i);
-                hit = Some((i, p.written[i..last + WORDS].join(" ")));
-            }
-        }
-        // At the node of the first word quoted (#548).
-        if let Some((first, words)) = hit {
-            found.text(p.of.node_at(p.offsets[first]), &words);
+        // Any six whole words in a row, quoted in the same way, and with
+        // a match of letters that shares words with them, as one.
+        let six = |i: usize| {
+            let w = &p.compared[i..i + WORDS];
+            let key = w.join(" ");
+            output.words.contains(&key) && !shown.words.contains(&key) && !allowed(&w.concat())
+        };
+        let count = p.compared.len().saturating_sub(WORDS - 1);
+        let words_hit = (0..count).find(|&i| six(i)).map(|i| {
+            let last = (i..count).take_while(|&j| six(j)).last().unwrap_or(i);
+            (i, last + WORDS - 1)
+        });
+        let (hit, words_hit) = match (hit, words_hit) {
+            (Some((a, b)), Some((c, d))) if a <= d && c <= b => (Some((a.min(c), b.max(d))), None),
+            other => other,
+        };
+        // Each at the node of the first word it quotes (#548).
+        for (a, b) in hit.into_iter().chain(words_hit) {
+            found.text(p.of.node_at(p.offsets[a]), &quoted(&p.written[a..=b]));
         }
     }
+}
+
+/// How many words of a match an error quotes at most.
+const QUOTED: usize = 12;
+
+/// The words an error quotes: those of the match, up to [`QUOTED`], with an
+/// ellipsis where there are more.
+fn quoted(words: &[&str]) -> String {
+    let mut quote = words[..words.len().min(QUOTED)].join(" ");
+    if words.len() > QUOTED {
+        quote.push_str(" \u{2026}");
+    }
+    quote
 }
 
 /// A part of the output as the text search compares it: its letters and
 /// digits, and where its words start and end in them, by byte.
 struct OutputPart {
     text: String,
-    bounds: HashSet<usize>,
+    /// In order, as they are written.
+    bounds: Vec<usize>,
 }
 
 impl OutputPart {
@@ -1259,9 +1285,8 @@ impl OutputPart {
         let mut from = 0;
         while let Some(at) = self.text[from..].find(text) {
             let start = from + at;
-            if (!left || self.bounds.contains(&start))
-                && (!right || self.bounds.contains(&(start + text.len())))
-            {
+            let bound = |at: usize| self.bounds.binary_search(&at).is_ok();
+            if (!left || bound(start)) && (!right || bound(start + text.len())) {
                 return true;
             }
             // Matches may overlap: look again from the next character.
@@ -2233,6 +2258,51 @@ mod tests {
             ),
             Vec::<EcoString>::new()
         );
+    }
+
+    #[test]
+    fn a_long_leak_is_quoted_in_part() {
+        let answer =
+            "one two three four five six seven eight nine ten eleven twelve thirteen fourteen";
+        let found = searched(&[answer], "", answer);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].contains("\u{201c}one two three four five six seven eight nine ten eleven twelve \u{2026}\u{201d}"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn a_match_of_letters_and_six_words_apart_are_each_reported() {
+        let hidden = "Electromagnetic induction explains generators well. Then we go up to it now.";
+        let output =
+            "Electromagnetic induction explains generators well, and so we go up to it now.";
+        let found = searched(&[hidden], "", output);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(
+            found[0].contains("\u{201c}Electromagnetic induction"),
+            "{found:?}"
+        );
+        assert!(
+            found[1].contains("\u{201c}we go up to it now.\u{201d}"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn one_edge_word_is_left_out_where_both_cannot_be() {
+        // Twenty-eight letters between a letter of `xa` and one of `bob`,
+        // neither whole in the output: without `xa`, `bob` keeps the match
+        // at 30 letters, which the phrase holds.
+        let middle = "abcdefghijklmnopqrstuvwxyzab";
+        let hidden = format!("xa {middle} bob");
+        let output = format!("za {middle} bobw");
+        let phrase = format!("{middle} bob");
+        assert_eq!(
+            allowing(&[&hidden], "", &output, &[&phrase]),
+            Vec::<EcoString>::new()
+        );
+        assert_eq!(allowing(&[&hidden], "", &output, &[]).len(), 1);
     }
 
     #[test]
