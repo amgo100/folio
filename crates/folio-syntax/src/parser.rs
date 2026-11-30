@@ -956,28 +956,25 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
     };
 
     let m = p.marker();
-    // Where the rest of a chain past the limit starts, once it is parsed
-    // flat. The whole chain then becomes one error, which stands where the
-    // expression stands, if anything follows there.
-    let mut chain_error = None;
     if p.at_set(set::UNARY_OP) {
         if !atomic && p.depth >= MAX_DEPTH {
             // The operand would be parsed past the depth limit, as in a long
-            // `not not …` or `--…` there: take the rest of the prefixes and
-            // the operand flat, rather than give an error for each operator
-            // (#410).
-            chain_error = Some((m, TOO_DEEP));
+            // `not not …` or `--…` there: the rest of the prefixes and the
+            // operand become one error, rather than one for each operator
+            // (#410). Looser operators after it are left to the enclosing
+            // expression.
+            let mut prec = 0;
             while p.at_set(set::UNARY_OP) {
+                prec = ast::UnOp::from_kind(p.current()).unwrap().precedence();
                 p.eat();
             }
-            // The operand is one token, or a bracketed group, which the
-            // depth limit's error takes; a delimiter or the end is left to
-            // the enclosing expression.
             if p.at_set(set::CODE_EXPR) {
-                code_expr_prec(p, atomic, 0);
+                unary_chain_operand(p, prec);
             } else {
                 p.expected("expression");
             }
+            p.wrap_error(m, TOO_DEEP);
+            return;
         } else if !atomic {
             let op = ast::UnOp::from_kind(p.current()).unwrap();
             p.eat();
@@ -999,6 +996,10 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
         }
     }
 
+    // Where the rest of a chain past the limit starts, once it is parsed
+    // flat. The whole chain then becomes one error, which stands where the
+    // expression stands, if anything follows there.
+    let mut chain_error = None;
     let wrap =
         |p: &mut Parser<'_>, kind: SyntaxKind, chain_error: &mut Option<(Marker, &'static str)>| {
             if chain_error.is_some() {
@@ -1112,6 +1113,26 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
     {
         p.wrap_error(m, message);
     }
+}
+
+/// Parses the operand of a unary chain that reached the depth limit
+/// ([`code_expr_prec`]) with [`CHAIN_CODE_DEPTH`] levels of room below the
+/// limit, so that an equation, a content block or an `if` there is parsed in
+/// its own mode and ends where it ends, though it becomes part of the chain's
+/// error. A chain in that operand gets the room again, up to
+/// [`CHAIN_CODE_NESTING`] times, as embedded code in math chains does; past
+/// that, the depth limit's error takes the operand's first token.
+fn unary_chain_operand(p: &mut Parser<'_>, prec: u8) {
+    let depth = p.depth;
+    if p.chain_code >= CHAIN_CODE_NESTING {
+        code_expr_prec(p, false, prec);
+        return;
+    }
+    p.depth = MAX_DEPTH - CHAIN_CODE_DEPTH;
+    p.chain_code += 1;
+    code_expr_prec(p, false, prec);
+    p.chain_code -= 1;
+    p.depth = depth;
 }
 
 /// Parses a primary in a code expression. These are the atoms that unary and

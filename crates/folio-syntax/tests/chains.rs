@@ -501,3 +501,47 @@ fn a_unary_chain_without_an_operand_leaves_the_delimiter() {
         }
     });
 }
+
+#[test]
+fn the_operand_of_a_unary_chain_is_parsed_in_its_own_mode() {
+    small_stack(|| {
+        // An equation, a content block or an `if` as the operand ends where
+        // it ends, inside the chain's one error; what follows parses.
+        for (open, operand, close) in [
+            ("#(", "$a + b$", ")"),
+            ("#(", "[it's \"x]", ")"),
+            ("#{ ", "if a { b } else { c }", " }"),
+            ("#(", "x == $a$", " and y)"),
+        ] {
+            for n in [300, 301, 3000] {
+                let text = format!(
+                    "{open}{}{operand}{close}\n= Heading\nmore #b\n",
+                    "-".repeat(n)
+                );
+                assert_eq!(check(text.clone()), [DEEP], "{operand:?} × {n}");
+                let text = text.replace('-', "not ");
+                assert_eq!(check(text), [DEEP], "not {operand:?} × {n}");
+            }
+        }
+    });
+}
+
+#[test]
+fn unary_chains_in_their_own_operands_stay_bounded() {
+    small_stack(|| {
+        // Each operand opens brackets past the room it is given and starts
+        // another chain there: the parser's calls stay bounded.
+        let levels = 12;
+        let text = format!(
+            "#({}x{})\n#b\n",
+            format!("{}{}", "-".repeat(300), "(".repeat(40)).repeat(levels),
+            ")".repeat(40 * levels),
+        );
+        let errors = check(text);
+        assert!(
+            !errors.is_empty() && errors.len() <= 20,
+            "{} errors: {errors:?}",
+            errors.len()
+        );
+    });
+}
