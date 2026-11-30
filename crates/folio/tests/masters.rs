@@ -159,7 +159,7 @@ fn pages_keep_their_masters_and_mirrored_ones_move_the_body() {
     // Left-hand pages, the second, fourth and so on, are mirrored.
     let master = plain.master;
     let side = |page: usize| {
-        if page % 2 == 1 {
+        if !page.is_multiple_of(2) {
             master.mirrored()
         } else {
             master
@@ -290,7 +290,13 @@ fn a_paragraph_moves_between_masters_of_other_widths() {
     let plain = pages(&world);
     let narrow = smaller(plain.master, Abs::mm(30.0));
     // Narrow and full pages alternate.
-    let master = |page: usize| if page % 2 == 0 { narrow } else { plain.master };
+    let master = |page: usize| {
+        if page.is_multiple_of(2) {
+            narrow
+        } else {
+            plain.master
+        }
+    };
     let mixed = paginate(
         &world,
         Regions {
