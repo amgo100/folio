@@ -992,6 +992,25 @@ fn formatting_leaves_files_no_build_reads() {
     assert_eq!(read("stray.fsty"), stray);
 }
 
+#[test]
+fn formatting_formats_the_overrides_sheet() {
+    // The cascade reads the overrides sheet without listing it among a
+    // build's files; `folio promote` writes to it, and `folio fmt` keeps
+    // it formatted.
+    let dir = project(&[
+        (
+            "folio.toml",
+            &format!("{MANIFEST}\n[formatting]\noverrides-sheet = \"overrides.fsty\"\n"),
+        ),
+        ("main.fol", "= Forces\n"),
+        ("overrides.fsty", "a{b:c}"),
+    ]);
+    let output = folio(dir.path(), &["fmt", "--color", "never"]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let text = fs::read_to_string(dir.path().join("overrides.fsty")).unwrap();
+    assert_eq!(text, "a {\n  b: c\n}\n");
+}
+
 #[cfg(unix)]
 #[test]
 fn formatting_formats_a_linked_file_once() {

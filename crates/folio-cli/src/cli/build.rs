@@ -226,8 +226,7 @@ fn run(
     // A diagnostic of a file that several builds read is shown once, with
     // every build that reports it (D-601-1): `owners` holds them for each
     // diagnostic, in the same order; those before compiling have none.
-    let before = diagnostics.len();
-    let mut owners: Vec<Vec<BuildKey>> = vec![Vec::new(); before];
+    let mut owners: Vec<Vec<BuildKey>> = vec![Vec::new(); diagnostics.len()];
     let mut seen: HashMap<Diagnostic, usize> = diagnostics
         .iter()
         .enumerate()
@@ -258,9 +257,6 @@ fn run(
         };
         for diagnostic in &found {
             match seen.get(diagnostic) {
-                // One of the command's own, found before compiling: it
-                // stays a diagnostic of no build.
-                Some(&n) if n < before => {}
                 Some(&n) => {
                     if !owners[n].contains(&key) {
                         owners[n].push(key.clone());

@@ -115,6 +115,11 @@ fn run(args: &FmtArgs, report: &mut Report) -> bool {
             _ => read = None,
         }
     }
+    // The overrides sheet, which the cascade reads without listing it
+    // among a build's files, and which `folio promote` writes to.
+    if let (Some(read), Some(sheet)) = (&mut read, &world.manifest().formatting.overrides_sheet) {
+        read.insert(sheet.v.as_str().to_owned());
+    }
     let read_by_builds = |path: &str| read.as_ref().is_none_or(|read| read.contains(path));
     // A source the loader could not take is not formatted. A build that
     // names it reports why; this command reports no build's diagnostics,

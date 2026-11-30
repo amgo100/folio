@@ -810,7 +810,13 @@ fn source_form(value: &eval::Value) -> String {
     let plain = |v: f64| shortest(v, v, |x| x);
     match value {
         V::Length(Length { abs, em }) => match (abs.is_zero(), em.is_zero()) {
-            (false, false) => format!("{}pt + {}em", plain(abs.to_pt()), plain(em.get())),
+            (false, false) => {
+                let (sign, em) = match em.get() < 0.0 {
+                    true => ('-', -em.get()),
+                    false => ('+', em.get()),
+                };
+                format!("{}pt {sign} {}em", plain(abs.to_pt()), plain(em))
+            }
             (true, false) => format!("{}em", plain(em.get())),
             _ => format!("{}pt", plain(abs.to_pt())),
         },
@@ -876,7 +882,7 @@ mod tests {
             abs: Abs::pt(12.0),
             em: Em::new(-0.5),
         });
-        assert_eq!(source_form(&length), "12pt + -0.5em");
+        assert_eq!(source_form(&length), "12pt - 0.5em");
         assert_eq!(source_form(&V::Length(Length::abs(Abs::pt(0.0)))), "0pt");
         let duration = V::Duration(Duration(Scalar::new(250.0 / 1000.0)));
         assert_eq!(source_form(&duration), "0.25s");
