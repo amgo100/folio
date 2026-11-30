@@ -186,13 +186,19 @@ The leak check makes sure that what a variant hides, such as the answers in
 the exam, is nowhere in that variant's PDF: not in the text, the
 bookmarks, the metadata or the descriptions of images.
 
-Run it with `folio check --leaks`. A project in strict mode runs it on
-every build without asking, and does not write a PDF that leaks:
+A project whose numbering group has two or more variants, such as a paper
+and its mark scheme, runs it on every `folio build` and `folio check`
+without asking, and does not write a PDF that leaks. So does every build
+with `--ci`, and every build of a project in strict mode:
 
 ```toml
 [formatting]
 mode = "strict"
 ```
+
+Any other project runs it with `folio check --leaks`, or on every build
+with `check = true` under `[leaks]` in `folio.toml`; `check = false` turns
+it off for a numbering group ([the manifest reference](cli.md#leaks)).
 
 When the check finds a leak, it says which variant leaks, quotes the text,
 and points at the hidden words it comes from. Where those words are
