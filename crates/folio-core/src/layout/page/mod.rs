@@ -795,7 +795,9 @@ struct Input<'a> {
 type Notes<'a> = dyn FnMut(&PageOut, &[(usize, &ParagraphLayout)]) + 'a;
 
 /// Builds the pages, through the page with index `last` when it is given,
-/// calling `check` before each, which may unwind, and `notes` with each
+/// calling `check` before each page, before each block of the flows it
+/// builds and between the paragraphs it breaks, which may unwind, and
+/// `notes` with each
 /// page and the paragraphs, by index, whose lines it reports; with whether
 /// the pages are all the build's.
 fn build_pages(

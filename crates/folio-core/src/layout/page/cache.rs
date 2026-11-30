@@ -106,12 +106,13 @@ impl PageCache {
         self.clock.load(Ordering::Relaxed)
     }
 
-    /// Forgets the pages that no call has asked for in a while: every
-    /// fourth call, counted from the last that forgot, so that a call that
-    /// a cancellation cut short does not skip it.
+    /// Forgets the pages that no call has asked for in a while: at the
+    /// first call to end past each multiple of four calls, so that a call
+    /// that a cancellation cut short at one does not skip it, and builds
+    /// that run in parallel sweep at the same points whichever ends first.
     pub(super) fn sweep(&self, now: u64) {
         let last = self.swept.load(Ordering::Relaxed);
-        if now >= last + 4
+        if now / 4 > last / 4
             && self
                 .swept
                 .compare_exchange(last, now, Ordering::Relaxed, Ordering::Relaxed)
@@ -330,18 +331,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sweeps_count_from_the_last_sweep() {
+    fn a_sweep_cut_short_is_made_by_the_next_call() {
         let cache = PageCache::new();
         let swept = |cache: &PageCache| cache.swept.load(Ordering::Relaxed);
         cache.sweep(3);
         assert_eq!(swept(&cache), 0);
+        // The call at 4 was cut short before it swept: the next sweeps.
         cache.sweep(5);
         assert_eq!(swept(&cache), 5);
-        // A call that a cancellation cut short at 8 does not make the next
-        // wait for a multiple of four.
         cache.sweep(7);
         assert_eq!(swept(&cache), 5);
-        cache.sweep(9);
-        assert_eq!(swept(&cache), 9);
+        cache.sweep(8);
+        assert_eq!(swept(&cache), 8);
     }
 }
