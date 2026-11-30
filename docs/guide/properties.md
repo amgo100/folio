@@ -125,6 +125,14 @@ Applies to elements with render templates.
 | --- | --- | --- | --- | --- |
 | `template` | `auto` (the element's default render template), `none`, or a template's name | `auto` | no | yes |
 
+## Extent
+
+Applies to blocks, and to containers such as column sets. A block widened with `extend` is laid out in the body together with a page's margin column on that side (`margin-column`, under Page).
+
+| Property | Values | Initial | Inherited | At present |
+| --- | --- | --- | --- | --- |
+| `extend` | `none`; `outer`, `inner` or `both`: the body together with the margin column on that side. On a two-sided document `outer` and `inner` mirror between left and right pages; on a one-sided one `outer` is the right and `inner` the left. `both` widens each side that has a margin column | `none` | no | warns: margin columns are not laid out yet |
+
 ## Placement
 
 Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and `header-rule` to tables.

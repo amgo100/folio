@@ -1,6 +1,6 @@
 diff -ruN a/Cargo.toml b/Cargo.toml
 --- a/Cargo.toml	2006-07-24 01:21:28.000000000 +0000
-+++ b/Cargo.toml	2026-11-30 20:18:02.106835709 +0000
++++ b/Cargo.toml	2026-11-30 20:18:47.460944899 +0000
 @@ -63,6 +63,11 @@
      "memmap-fonts",
  ]
@@ -15,8 +15,8 @@ diff -ruN a/Cargo.toml b/Cargo.toml
  
 diff -ruN a/FOLIO.md b/FOLIO.md
 --- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
-+++ b/FOLIO.md	2026-11-30 20:18:02.103850175 +0000
-@@ -0,0 +1,48 @@
++++ b/FOLIO.md	2026-11-30 20:18:47.457655142 +0000
+@@ -0,0 +1,59 @@
 +# usvg 0.47.0, patched for Folio
 +
 +This is the crates.io release of `usvg` 0.47.0
@@ -43,7 +43,7 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  limits on COLR glyphs, as fonts are files Folio does not trust (Folio's
 +  SPEC §14.3, #531). A glyph may spend 1 MiB (`GLYPH_BUDGET`: the bytes
 +  of the outlines it builds and of the path data it writes, and 64 for each
-+  element), and the COLR glyphs of one drawing may add 200,000 nodes
++  element and, since #730, each transform), and the COLR glyphs of one drawing may add 200,000 nodes
 +  (`MAX_COLR_NODES`), after which no more are painted; a glyph past either
 +  is drawn with its plain outline. An SVG image nested in a drawing
 +  draws its COLR glyphs with their outlines (`Options::folio_no_colr`), so
@@ -52,9 +52,20 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +  `bdat`) and no SVG glyphs: the bitmaps would escape the limits on
 +  figures' rasters, and SVG glyphs were parsed with options that load the
 +  files they name. Such glyphs are drawn with their outlines.
++- `src/text/flatten.rs`, `src/text/colr.rs`, `src/text/mod.rs`,
++  `src/parser/converter.rs`: COLR glyphs are
++  painted with the colour of their text's fill as the foreground colour
++  (black for a gradient or pattern fill, or none), not always black, and
++  painted again for another colour only when they use the foreground: a
++  glyph is first painted with a sentinel foreground (`colr::SENTINEL`), and
++  that drawing serves every colour unless a paint or stop came back in the
++  sentinel's colour (#730). The painting of one drawing's COLR glyphs may
++  spend 16 MiB (`MAX_COLR_PAINTED`), so that neither many colours nor many
++  glyphs past their budget can paint without end; past it, glyphs are
++  drawn with their outlines.
 +- `src/parser/folio_exif.rs`, `src/parser/image.rs`,
-+  `src/parser/filter.rs`, `src/parser/mod.rs`, `src/writer.rs`: a JPEG image the drawing
-+  embeds (`<image>`, `feImage`) is turned or mirrored as its Exif
++  `src/parser/filter.rs`, `src/parser/mod.rs`, `src/writer.rs`: a JPEG
++  image the drawing embeds (`<image>`, `feImage`) is turned or mirrored as its Exif
 +  `Orientation` says, as browsers show it: it is fitted to its box at the
 +  size turned, and drawn at its stored size inside a group whose transform
 +  turns it (#708, D-708-1). `src/writer.rs` writes such a JPEG with its
@@ -67,18 +78,35 @@ diff -ruN a/FOLIO.md b/FOLIO.md
 +the patch, and `third_party/README.md` says how to move to a new release.
 diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 --- a/src/parser/converter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/converter.rs	2026-11-30 20:18:02.104728747 +0000
-@@ -59,6 +59,9 @@
++++ b/src/parser/converter.rs	2026-11-30 20:18:47.458531675 +0000
+@@ -52,13 +52,25 @@
+     #[cfg(feature = "text")]
+     cache_outline: HashMap<(ID, GlyphId), Option<tiny_skia_path::Path>>,
+     #[cfg(feature = "text")]
+-    cache_colr: HashMap<(ID, GlyphId), Option<Tree>>,
++    // Folio: glyphs painted with `colr::SENTINEL` as their foreground, and
++    // whether they use the foreground; those that do are painted again in
++    // each colour, kept in `cache_colr_coloured` (`fontdb_colr`).
++    cache_colr: HashMap<(ID, GlyphId), (Option<Tree>, bool)>,
++    #[cfg(feature = "text")]
++    cache_colr_coloured: HashMap<(ID, GlyphId, [u8; 4]), Option<Tree>>,
+     #[cfg(feature = "text")]
+     cache_svg: HashMap<(ID, GlyphId), Option<Node>>,
+     #[cfg(feature = "text")]
      cache_raster: HashMap<(ID, GlyphId), Option<BitmapImage>>,
      #[cfg(feature = "text")]
      cache_has_opsz: HashMap<ID, bool>,
 +    // Folio: the nodes of the COLR glyphs drawn so far (`charge_colr_nodes`).
 +    #[cfg(feature = "text")]
 +    colr_nodes: usize,
++    // Folio: what painting COLR glyphs has spent so far, each glyph and
++    // foreground colour once (`fontdb_colr`).
++    #[cfg(feature = "text")]
++    colr_painted: usize,
  
      pub clip_paths: HashMap<String, Arc<ClipPath>>,
      pub masks: HashMap<String, Arc<Mask>>,
-@@ -93,7 +96,33 @@
+@@ -93,7 +105,41 @@
      };
  }
  
@@ -87,6 +115,14 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
 +// §14.3, #531).
 +#[cfg(feature = "text")]
 +const MAX_COLR_NODES: usize = 200_000;
++
++// Folio: the most the COLR glyphs of one drawing may spend being painted
++// (`text::colr::GLYPH_BUDGET` for each): each glyph once, and again in
++// each colour for a glyph that uses the foreground, so that neither many
++// glyphs past their budget nor many colours can paint without end (Folio's
++// SPEC §14.3, #730). Past it, glyphs are drawn with their outlines.
++#[cfg(feature = "text")]
++const MAX_COLR_PAINTED: usize = 16 << 20;
 +
  impl Cache {
 +    // Folio: whether the drawing's COLR glyphs have not yet reached
@@ -112,16 +148,86 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
      pub(crate) fn new(#[cfg(feature = "text")] fontdb: Arc<Database>) -> Self {
          Self {
              #[cfg(feature = "text")]
-@@ -109,6 +138,8 @@
+@@ -104,11 +150,17 @@
+             #[cfg(feature = "text")]
+             cache_colr: HashMap::new(),
+             #[cfg(feature = "text")]
++            cache_colr_coloured: HashMap::new(),
++            #[cfg(feature = "text")]
+             cache_svg: HashMap::new(),
+             #[cfg(feature = "text")]
              cache_raster: HashMap::new(),
              #[cfg(feature = "text")]
              cache_has_opsz: HashMap::new(),
 +            #[cfg(feature = "text")]
 +            colr_nodes: 0,
++            #[cfg(feature = "text")]
++            colr_painted: 0,
  
              clip_paths: HashMap::new(),
              masks: HashMap::new(),
-@@ -395,6 +426,11 @@
+@@ -205,7 +257,59 @@
+     }
+ 
+     font_lookup!(fontdb_outline, cache_outline, outline, tiny_skia_path::Path);
+-    font_lookup!(fontdb_colr, cache_colr, colr, Tree);
++    // Folio: a COLR glyph painted in the foreground colour of its text
++    // (`[r, g, b, a]`), which its layers may use. A glyph is first painted
++    // with `colr::SENTINEL` as its foreground, and that drawing serves every
++    // colour unless the glyph uses the foreground; one that does is painted
++    // again in each colour. Every painting counts against the drawing's
++    // `MAX_COLR_PAINTED`, past which no more is painted.
++    #[cfg(feature = "text")]
++    pub(crate) fn fontdb_colr(
++        &mut self,
++        font: ID,
++        glyph: GlyphId,
++        foreground: [u8; 4],
++    ) -> Option<Tree> {
++        let uses_foreground = match self.cache_colr.get(&(font, glyph)) {
++            Some((tree, false)) => return tree.clone(),
++            Some((_, true)) => true,
++            None => false,
++        };
++        if !uses_foreground {
++            if self.colr_painted >= MAX_COLR_PAINTED {
++                return None;
++            }
++            let (mut spent, mut saw) = (0, false);
++            let tree = self.fontdb.colr(
++                font,
++                glyph,
++                crate::text::colr::SENTINEL,
++                &mut spent,
++                &mut saw,
++            );
++            self.colr_painted = self.colr_painted.saturating_add(spent);
++            // A glyph that is not drawn in colour is not drawn in any.
++            let saw = saw && tree.is_some();
++            // The sentinel's drawing is kept only when it serves every colour.
++            let kept = if saw { None } else { tree.clone() };
++            self.cache_colr.insert((font, glyph), (kept, saw));
++            if !saw {
++                return tree;
++            }
++        }
++        let key = (font, glyph, foreground);
++        if let Some(tree) = self.cache_colr_coloured.get(&key) {
++            return tree.clone();
++        }
++        if self.colr_painted >= MAX_COLR_PAINTED {
++            return None;
++        }
++        let (mut spent, mut saw) = (0, false);
++        let tree = self.fontdb.colr(font, glyph, foreground, &mut spent, &mut saw);
++        self.colr_painted = self.colr_painted.saturating_add(spent);
++        self.cache_colr_coloured.insert(key, tree.clone());
++        tree
++    }
+     font_lookup!(fontdb_svg, cache_svg, svg, Node);
+     font_lookup!(fontdb_raster, cache_raster, raster, BitmapImage);
+ 
+@@ -395,6 +499,11 @@
          #[cfg(feature = "text")]
          opt.fontdb.clone(),
      );
@@ -135,7 +241,7 @@ diff -ruN a/src/parser/converter.rs b/src/parser/converter.rs
          if let Some(tag) = node.tag_name() {
 diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
 --- a/src/parser/filter.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/filter.rs	2026-11-30 20:18:02.105029367 +0000
++++ b/src/parser/filter.rs	2026-11-30 20:18:47.459009233 +0000
 @@ -858,7 +858,8 @@
          log::warn!("The 'feImage' element lacks the 'xlink:href' attribute. Skipped.");
      })?;
@@ -148,7 +254,7 @@ diff -ruN a/src/parser/filter.rs b/src/parser/filter.rs
  
 diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 --- a/src/parser/folio_exif.rs	1970-01-01 00:00:00.000000000 +0000
-+++ b/src/parser/folio_exif.rs	2026-11-30 20:18:02.104796489 +0000
++++ b/src/parser/folio_exif.rs	2026-11-30 20:18:47.458603304 +0000
 @@ -0,0 +1,150 @@
 +// Folio: the Exif orientation of a JPEG image, so that an image an SVG
 +// drawing embeds is shown turned as browsers show it (Folio's SPEC §11.1,
@@ -302,7 +408,7 @@ diff -ruN a/src/parser/folio_exif.rs b/src/parser/folio_exif.rs
 +}
 diff -ruN a/src/parser/image.rs b/src/parser/image.rs
 --- a/src/parser/image.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/image.rs	2026-11-30 20:18:02.104852079 +0000
++++ b/src/parser/image.rs	2026-11-30 20:18:47.458659168 +0000
 @@ -155,7 +155,9 @@
          String::new()
      };
@@ -382,7 +488,7 @@ diff -ruN a/src/parser/image.rs b/src/parser/image.rs
      g.calculate_bounding_boxes();
 diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
 --- a/src/parser/marker.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/marker.rs	2026-11-30 20:18:02.104964573 +0000
++++ b/src/parser/marker.rs	2026-11-30 20:18:47.458857001 +0000
 @@ -419,7 +419,8 @@
      }
  
@@ -395,7 +501,7 @@ diff -ruN a/src/parser/marker.rs b/src/parser/marker.rs
  
 diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
 --- a/src/parser/mod.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/mod.rs	2026-11-30 20:18:02.105100726 +0000
++++ b/src/parser/mod.rs	2026-11-30 20:18:47.459084948 +0000
 @@ -4,6 +4,8 @@
  mod clippath;
  mod converter;
@@ -417,7 +523,7 @@ diff -ruN a/src/parser/mod.rs b/src/parser/mod.rs
  
 diff -ruN a/src/parser/options.rs b/src/parser/options.rs
 --- a/src/parser/options.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/options.rs	2026-11-30 20:18:02.105254583 +0000
++++ b/src/parser/options.rs	2026-11-30 20:18:47.459205649 +0000
 @@ -98,6 +98,11 @@
      /// A CSS stylesheet that should be injected into the SVG. Can be used to overwrite
      /// certain attributes.
@@ -440,7 +546,7 @@ diff -ruN a/src/parser/options.rs b/src/parser/options.rs
  }
 diff -ruN a/src/parser/units.rs b/src/parser/units.rs
 --- a/src/parser/units.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/parser/units.rs	2026-11-30 20:18:02.105317045 +0000
++++ b/src/parser/units.rs	2026-11-30 20:18:47.459292208 +0000
 @@ -54,7 +54,9 @@
                      | AId::Y1
                      | AId::Y2 => convert_percent(length, view_box.height()),
@@ -479,7 +585,7 @@ diff -ruN a/src/parser/units.rs b/src/parser/units.rs
  }
 diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 --- a/src/text/colr.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/colr.rs	2026-11-30 20:18:02.106348474 +0000
++++ b/src/text/colr.rs	2026-11-30 20:18:47.460386090 +0000
 @@ -80,6 +80,12 @@
      }
  }
@@ -493,15 +599,32 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  // NOTE: This is only a best-effort translation of COLR into SVG.
  pub(crate) struct GlyphPainter<'a> {
      pub(crate) face: &'a ttf_parser::Face<'a>,
-@@ -91,11 +97,23 @@
+@@ -91,11 +97,41 @@
      pub(crate) transform: ttf_parser::Transform,
      pub(crate) outline_transform: ttf_parser::Transform,
      pub(crate) transforms_stack: Vec<ttf_parser::Transform>,
 +    // Folio: what the glyph has written so far, against `GLYPH_BUDGET`.
 +    pub(crate) spent: usize,
++    // Folio: whether a paint or a gradient stop came in `SENTINEL`'s red,
++    // green and blue, which a glyph painted with it as its foreground uses
++    // where it uses the foreground (`Cache::fontdb_colr`).
++    pub(crate) saw_sentinel: bool,
  }
  
++// Folio: the foreground colour a glyph is first painted with, to learn
++// whether it uses the foreground at all. A palette colour of the same red,
++// green and blue only costs a glyph painted again in each colour.
++pub(crate) const SENTINEL: [u8; 4] = [1, 2, 3, 255];
++
  impl<'a> GlyphPainter<'a> {
++    // Folio: notes a colour of `SENTINEL`'s red, green and blue; its alpha
++    // may have been scaled by the paint's.
++    fn note(&mut self, color: ttf_parser::RgbaColor) {
++        if [color.red, color.green, color.blue] == SENTINEL[..3] {
++            self.saw_sentinel = true;
++        }
++    }
++
 +    // Folio: counts `bytes` against `GLYPH_BUDGET`; false once it is spent.
 +    fn charge(&mut self, bytes: usize) -> bool {
 +        self.spent = self.spent.saturating_add(bytes);
@@ -514,10 +637,19 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
 +            if !self.charge(64) {
 +                break;
 +            }
++            self.note(stop.color);
              self.svg.start_element("stop");
              self.svg.write_attribute("offset", &stop.stop_offset);
              self.svg.write_color_attribute("stop-color", stop.color);
-@@ -185,7 +203,9 @@
+@@ -106,6 +142,7 @@
+     }
+ 
+     fn paint_solid(&mut self, color: ttf_parser::RgbaColor) {
++        self.note(color);
+         self.svg.start_element("path");
+         self.svg.write_color_attribute("fill", color);
+         let opacity = f32::from(color.alpha) / 255.0;
+@@ -185,7 +222,9 @@
      }
  
      fn paint_sweep_gradient(&mut self, _: ttf_parser::colr::SweepGradient<'a>) {
@@ -528,7 +660,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
      }
  }
  
-@@ -250,18 +270,28 @@
+@@ -250,18 +289,28 @@
  impl<'a> ttf_parser::colr::Painter<'a> for GlyphPainter<'a> {
      fn outline_glyph(&mut self, glyph_id: ttf_parser::GlyphId) {
          self.path_buf.clear();
@@ -557,7 +689,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
          self.svg.start_element("g");
  
          use ttf_parser::colr::CompositeMode;
-@@ -285,7 +315,8 @@
+@@ -285,7 +334,8 @@
              CompositeMode::Color => "color",
              CompositeMode::Luminosity => "luminosity",
              _ => {
@@ -567,7 +699,14 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
                  "normal"
              }
          };
-@@ -305,6 +336,10 @@
+@@ -300,11 +350,17 @@
+     }
+ 
+     fn push_transform(&mut self, transform: ttf_parser::Transform) {
++        // Folio: counts against the glyph's budget, as every paint does.
++        self.charge(64);
+         self.transforms_stack.push(self.transform);
+         self.transform = ttf_parser::Transform::combine(self.transform, transform);
      }
  
      fn paint(&mut self, paint: ttf_parser::colr::Paint<'a>) {
@@ -578,7 +717,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
          match paint {
              ttf_parser::colr::Paint::Solid(color) => self.paint_solid(color),
              ttf_parser::colr::Paint::LinearGradient(lg) => self.paint_linear_gradient(lg),
-@@ -320,7 +355,13 @@
+@@ -320,7 +376,13 @@
      }
  
      fn push_clip(&mut self) {
@@ -593,7 +732,7 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
      }
  
      fn pop_clip(&mut self) {
-@@ -338,6 +379,8 @@
+@@ -338,6 +400,8 @@
              x_min, y_min, x_max, y_min, x_max, y_max, x_min, y_max
          );
  
@@ -604,8 +743,8 @@ diff -ruN a/src/text/colr.rs b/src/text/colr.rs
  }
 diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 --- a/src/text/flatten.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/text/flatten.rs	2026-11-30 20:18:02.106278801 +0000
-@@ -45,6 +45,31 @@
++++ b/src/text/flatten.rs	2026-11-30 20:18:47.460306277 +0000
+@@ -45,6 +45,46 @@
      }
  }
  
@@ -634,11 +773,32 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 +        .sum::<usize>()
 +}
 +
++// Folio: the colour a span's fill paints in, with its opacity as alpha;
++// black when the fill is a gradient or a pattern, or there is none.
++fn foreground(span: &crate::text::layout::Span) -> [u8; 4] {
++    match span.fill.as_ref() {
++        Some(fill) => match fill.paint() {
++            crate::Paint::Color(c) => {
++                let alpha = (fill.opacity().get() * 255.0).round() as u8;
++                [c.red, c.green, c.blue, alpha]
++            }
++            _ => [0, 0, 0, 255],
++        },
++        None => [0, 0, 0, 255],
++    }
++}
++
  pub(crate) fn flatten(text: &mut Text, cache: &mut Cache) -> Option<(Group, NonZeroRect)> {
      let mut new_children = vec![];
  
-@@ -77,7 +102,14 @@
+@@ -75,9 +115,20 @@
+         // We can't use the cache here since the outline depends on variation values.
+         let has_explicit_variations = !span.variations.is_empty();
  
++        // Folio: the foreground colour of COLR glyphs, which their layers may
++        // use: the span's fill when it is a colour, else black, as before.
++        let foreground = foreground(span);
++
          for glyph in &span.positioned_glyphs {
              // A (best-effort conversion of a) COLR glyph.
 -            if let Some(tree) = cache.fontdb_colr(glyph.font, glyph.id) {
@@ -646,14 +806,33 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
 +            // `MAX_COLR_NODES`; past it, glyphs are drawn with their outlines.
 +            if let Some(tree) = cache
 +                .colr_nodes_left()
-+                .then(|| cache.fontdb_colr(glyph.font, glyph.id))
++                .then(|| cache.fontdb_colr(glyph.font, glyph.id, foreground))
 +                .flatten()
 +                .filter(|tree| cache.charge_colr_nodes(count_nodes(tree.root())))
 +            {
                  let mut group = Group {
                      transform: glyph.colr_transform(),
                      ..Group::empty()
-@@ -311,6 +343,11 @@
+@@ -219,7 +270,17 @@
+     fn has_opsz_axis(&self, id: ID) -> bool;
+     fn raster(&self, id: ID, glyph_id: GlyphId) -> Option<BitmapImage>;
+     fn svg(&self, id: ID, glyph_id: GlyphId) -> Option<Node>;
+-    fn colr(&self, id: ID, glyph_id: GlyphId) -> Option<Tree>;
++    // Folio: `spent` is set to what painting the glyph spent against
++    // `GLYPH_BUDGET`, for the drawing's budget, and `saw_sentinel` to whether
++    // a colour of `colr::SENTINEL` was painted (`Cache::fontdb_colr`).
++    fn colr(
++        &self,
++        id: ID,
++        glyph_id: GlyphId,
++        foreground: [u8; 4],
++        spent: &mut usize,
++        saw_sentinel: &mut bool,
++    ) -> Option<Tree>;
+ }
+ 
+ #[derive(Clone)]
+@@ -311,6 +372,11 @@
      }
  
      fn raster(&self, id: ID, glyph_id: GlyphId) -> Option<BitmapImage> {
@@ -665,7 +844,7 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
          self.with_face_data(id, |data, face_index| -> Option<BitmapImage> {
              let font = ttf_parser::Face::parse(data, face_index).ok()?;
              let image = font.glyph_raster_image(glyph_id, u16::MAX)?;
-@@ -347,6 +384,12 @@
+@@ -347,6 +413,12 @@
      }
  
      fn svg(&self, id: ID, glyph_id: GlyphId) -> Option<Node> {
@@ -678,18 +857,45 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
          // TODO: Technically not 100% accurate because the SVG format in a OTF font
          // is actually a subset/superset of a normal SVG, but it seems to work fine
          // for Twitter Color Emoji, so might as well use what we already have.
-@@ -401,6 +444,7 @@
+@@ -375,7 +447,14 @@
+         })?
+     }
+ 
+-    fn colr(&self, id: ID, glyph_id: GlyphId) -> Option<Tree> {
++    fn colr(
++        &self,
++        id: ID,
++        glyph_id: GlyphId,
++        foreground: [u8; 4],
++        spent: &mut usize,
++        saw_sentinel: &mut bool,
++    ) -> Option<Tree> {
+         self.with_face_data(id, |data, face_index| -> Option<Tree> {
+             let face = ttf_parser::Face::parse(data, face_index).ok()?;
+ 
+@@ -401,14 +480,23 @@
                  transform: ttf_parser::Transform::default(),
                  outline_transform: ttf_parser::Transform::default(),
                  transforms_stack: vec![ttf_parser::Transform::default()],
 +                spent: 0,
++                saw_sentinel: false,
              };
  
-             face.paint_color_glyph(
-@@ -409,6 +453,10 @@
-                 RgbaColor::new(0, 0, 0, 255),
-                 &mut glyph_painter,
-             )?;
+-            face.paint_color_glyph(
+-                glyph_id,
+-                0,
+-                RgbaColor::new(0, 0, 0, 255),
+-                &mut glyph_painter,
+-            )?;
++            // Folio: the text's foreground colour, not always black.
++            let [r, g, b, a] = foreground;
++            let painted =
++                face.paint_color_glyph(glyph_id, 0, RgbaColor::new(r, g, b, a), &mut glyph_painter);
++            // Folio: what the glyph spent counts for the drawing, painted
++            // or not.
++            *spent = glyph_painter.spent;
++            *saw_sentinel = glyph_painter.saw_sentinel;
++            painted?;
 +            // Folio: a glyph past its budget is drawn with its outline.
 +            if glyph_painter.spent > crate::text::colr::GLYPH_BUDGET {
 +                return None;
@@ -697,9 +903,22 @@ diff -ruN a/src/text/flatten.rs b/src/text/flatten.rs
              svg.end_element();
  
              Tree::from_data(svg.end_document().as_bytes(), &Options::default()).ok()
+diff -ruN a/src/text/mod.rs b/src/text/mod.rs
+--- a/src/text/mod.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/text/mod.rs	2026-11-30 20:18:47.460215768 +0000
+@@ -11,7 +11,8 @@
+ 
+ pub(crate) mod flatten;
+ 
+-mod colr;
++// Folio: visible to the parser's cache, for `colr::SENTINEL`.
++pub(crate) mod colr;
+ /// Provides access to the layout of a text node.
+ pub mod layout;
+ 
 diff -ruN a/src/writer.rs b/src/writer.rs
 --- a/src/writer.rs	2006-07-24 01:21:28.000000000 +0000
-+++ b/src/writer.rs	2026-11-30 20:18:02.104487079 +0000
++++ b/src/writer.rs	2026-11-30 20:18:47.458287459 +0000
 @@ -1089,8 +1089,18 @@
  
      fn write_image_data(&mut self, kind: &ImageKind) {

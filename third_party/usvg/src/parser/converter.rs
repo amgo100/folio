@@ -52,7 +52,12 @@ pub struct Cache {
     #[cfg(feature = "text")]
     cache_outline: HashMap<(ID, GlyphId), Option<tiny_skia_path::Path>>,
     #[cfg(feature = "text")]
-    cache_colr: HashMap<(ID, GlyphId), Option<Tree>>,
+    // Folio: glyphs painted with `colr::SENTINEL` as their foreground, and
+    // whether they use the foreground; those that do are painted again in
+    // each colour, kept in `cache_colr_coloured` (`fontdb_colr`).
+    cache_colr: HashMap<(ID, GlyphId), (Option<Tree>, bool)>,
+    #[cfg(feature = "text")]
+    cache_colr_coloured: HashMap<(ID, GlyphId, [u8; 4]), Option<Tree>>,
     #[cfg(feature = "text")]
     cache_svg: HashMap<(ID, GlyphId), Option<Node>>,
     #[cfg(feature = "text")]
@@ -62,6 +67,10 @@ pub struct Cache {
     // Folio: the nodes of the COLR glyphs drawn so far (`charge_colr_nodes`).
     #[cfg(feature = "text")]
     colr_nodes: usize,
+    // Folio: what painting COLR glyphs has spent so far, each glyph and
+    // foreground colour once (`fontdb_colr`).
+    #[cfg(feature = "text")]
+    colr_painted: usize,
 
     pub clip_paths: HashMap<String, Arc<ClipPath>>,
     pub masks: HashMap<String, Arc<Mask>>,
@@ -102,6 +111,14 @@ macro_rules! font_lookup {
 #[cfg(feature = "text")]
 const MAX_COLR_NODES: usize = 200_000;
 
+// Folio: the most the COLR glyphs of one drawing may spend being painted
+// (`text::colr::GLYPH_BUDGET` for each): each glyph once, and again in
+// each colour for a glyph that uses the foreground, so that neither many
+// glyphs past their budget nor many colours can paint without end (Folio's
+// SPEC §14.3, #730). Past it, glyphs are drawn with their outlines.
+#[cfg(feature = "text")]
+const MAX_COLR_PAINTED: usize = 16 << 20;
+
 impl Cache {
     // Folio: whether the drawing's COLR glyphs have not yet reached
     // `MAX_COLR_NODES`, so that no glyph is painted once they have.
@@ -133,6 +150,8 @@ impl Cache {
             #[cfg(feature = "text")]
             cache_colr: HashMap::new(),
             #[cfg(feature = "text")]
+            cache_colr_coloured: HashMap::new(),
+            #[cfg(feature = "text")]
             cache_svg: HashMap::new(),
             #[cfg(feature = "text")]
             cache_raster: HashMap::new(),
@@ -140,6 +159,8 @@ impl Cache {
             cache_has_opsz: HashMap::new(),
             #[cfg(feature = "text")]
             colr_nodes: 0,
+            #[cfg(feature = "text")]
+            colr_painted: 0,
 
             clip_paths: HashMap::new(),
             masks: HashMap::new(),
@@ -236,7 +257,59 @@ impl Cache {
     }
 
     font_lookup!(fontdb_outline, cache_outline, outline, tiny_skia_path::Path);
-    font_lookup!(fontdb_colr, cache_colr, colr, Tree);
+    // Folio: a COLR glyph painted in the foreground colour of its text
+    // (`[r, g, b, a]`), which its layers may use. A glyph is first painted
+    // with `colr::SENTINEL` as its foreground, and that drawing serves every
+    // colour unless the glyph uses the foreground; one that does is painted
+    // again in each colour. Every painting counts against the drawing's
+    // `MAX_COLR_PAINTED`, past which no more is painted.
+    #[cfg(feature = "text")]
+    pub(crate) fn fontdb_colr(
+        &mut self,
+        font: ID,
+        glyph: GlyphId,
+        foreground: [u8; 4],
+    ) -> Option<Tree> {
+        let uses_foreground = match self.cache_colr.get(&(font, glyph)) {
+            Some((tree, false)) => return tree.clone(),
+            Some((_, true)) => true,
+            None => false,
+        };
+        if !uses_foreground {
+            if self.colr_painted >= MAX_COLR_PAINTED {
+                return None;
+            }
+            let (mut spent, mut saw) = (0, false);
+            let tree = self.fontdb.colr(
+                font,
+                glyph,
+                crate::text::colr::SENTINEL,
+                &mut spent,
+                &mut saw,
+            );
+            self.colr_painted = self.colr_painted.saturating_add(spent);
+            // A glyph that is not drawn in colour is not drawn in any.
+            let saw = saw && tree.is_some();
+            // The sentinel's drawing is kept only when it serves every colour.
+            let kept = if saw { None } else { tree.clone() };
+            self.cache_colr.insert((font, glyph), (kept, saw));
+            if !saw {
+                return tree;
+            }
+        }
+        let key = (font, glyph, foreground);
+        if let Some(tree) = self.cache_colr_coloured.get(&key) {
+            return tree.clone();
+        }
+        if self.colr_painted >= MAX_COLR_PAINTED {
+            return None;
+        }
+        let (mut spent, mut saw) = (0, false);
+        let tree = self.fontdb.colr(font, glyph, foreground, &mut spent, &mut saw);
+        self.colr_painted = self.colr_painted.saturating_add(spent);
+        self.cache_colr_coloured.insert(key, tree.clone());
+        tree
+    }
     font_lookup!(fontdb_svg, cache_svg, svg, Node);
     font_lookup!(fontdb_raster, cache_raster, raster, BitmapImage);
 

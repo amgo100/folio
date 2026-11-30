@@ -1332,3 +1332,35 @@ fn page_breaks_in_nested_cells() {
     assert_eq!(page_of(&pages_e, "First."), Some(0));
     assert_eq!(page_of(&pages_e, "Second."), Some(1));
 }
+
+/// A block that `display: none` hides by the rules that do not test
+/// columns takes no column and stays hidden, though a rule that sees the
+/// column of the block before it would show it again: it has no column to
+/// be shown in (SPEC §7.4, #753).
+#[test]
+fn a_block_hidden_without_columns_stays_hidden() {
+    let shown = |style: &str, text: &str| -> Vec<String> {
+        let world = world(style, text);
+        let pages = pages(&world);
+        page_runs(&pages.pages[0])
+            .into_iter()
+            .map(|(_, t)| t)
+            .collect()
+    };
+    let has = |runs: &[String], text: &str| runs.iter().any(|t| t.starts_with(text));
+    let runs = shown(
+        "cell + cell { display: none; }\n\
+         cell:nth-col(1) + cell { display: block; }\n",
+        "#grid(column-tracks: 2)[\n  #cell[Alpha] #cell[Beta] #cell[Gamma]\n]\n",
+    );
+    assert!(has(&runs, "Alpha"), "{runs:?}");
+    assert!(!has(&runs, "Beta") && !has(&runs, "Gamma"), "{runs:?}");
+    // Nor does a rule on its own column show it: it has none.
+    let runs = shown(
+        "cell + cell { display: none; }\n\
+         cell:nth-col(2) { display: block; }\n",
+        "#grid(column-tracks: 2)[\n  #cell[Alpha] #cell[Beta]\n]\n",
+    );
+    assert!(has(&runs, "Alpha"), "{runs:?}");
+    assert!(!has(&runs, "Beta"), "{runs:?}");
+}
