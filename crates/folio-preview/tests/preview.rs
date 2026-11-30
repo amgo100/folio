@@ -367,6 +367,20 @@ fn external_addresses_are_accepted_once_the_editor_names_them() {
         101
     );
 
+    // A page served over https, as a Codespace serves it, opens its
+    // websocket over TLS too: browsers refuse `ws://` from it.
+    let (status, script) = get(
+        &preview,
+        &format!("/viewer.js?token={token}"),
+        &[("Host", codespace)],
+    );
+    assert_eq!(status, ok);
+    assert!(
+        String::from_utf8(script)
+            .unwrap()
+            .contains(r#"${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws"#)
+    );
+
     // The token still guards every request.
     assert_eq!(get(&preview, "/", &[("Host", codespace)]).0, forbidden);
     let wrong: String = token.chars().rev().collect();

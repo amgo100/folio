@@ -1091,7 +1091,7 @@ function showDiagnostics(marked) {
 let incoming = null;
 
 function connect() {
-  const ws = new WebSocket(`ws://${location.host}/ws?token=${encodeURIComponent(token)}`);
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws?token=${encodeURIComponent(token)}`);
   ws.binaryType = "arraybuffer";
   socket = ws;
   ws.onmessage = (event) => {
