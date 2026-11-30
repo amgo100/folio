@@ -40,10 +40,14 @@
 //!   dropped at a page break; a block broken across pages is sliced.
 //! - **Regions**: the page builder breaks each paragraph into lines at the
 //!   width of the region it starts in, through the line-break cache, and a
-//!   paragraph that continues on the next page keeps those breaks. The
-//!   height left for the flow can shrink as a page is filled, as footnotes
-//!   will make it; [`Regions`] holds test hooks that vary a page's width
-//!   and reserve space at its foot.
+//!   paragraph that continues on the next page keeps those breaks. Each
+//!   page is laid out in the body of its master ([`PageMaster::region`]):
+//!   the flow is built once for each body size the masters have, with its
+//!   tables, measured spaces and `min-height` sized in that body, and a
+//!   page starts at the same leaf of its master's flow. The height left
+//!   for the flow can shrink as a page is filled, as footnotes make it;
+//!   [`Regions`] holds test hooks that choose a page's master, vary its
+//!   width and reserve space at its foot.
 //! - **Breaking**: strictly forward, each page at its cheapest break, where
 //!   a break costs how empty it leaves the page plus the penalties of the
 //!   widow, orphan and keep constraints it goes against ([`WIDOW`],
@@ -172,7 +176,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
         lines,
         objects,
         display_widths,
-    } = break_lines(
+    } = lines_at(
         text,
         props,
         fonts,
@@ -253,7 +257,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 /// reports of [`lines`] read: each paragraph's objects as it was broken
 /// with them, and the widths of the blocks of displays. `check` runs
 /// between paragraphs and may unwind.
-pub(super) fn break_lines(
+pub(super) fn lines_at(
     text: &Text,
     props: &Properties,
     fonts: &Fonts,
@@ -377,10 +381,8 @@ pub(super) fn break_lines(
         .map(|(input, slot)| (input, &slot[..]))
         .collect();
     // An edit stops the query between paragraphs (SPEC §2.3).
-    let paragraphs: EcoVec<Arc<ParagraphLayout>> = cache
-        .layout_all_checked(&jobs, check)
-        .into_iter()
-        .collect();
+    let paragraphs: EcoVec<Arc<ParagraphLayout>> =
+        cache.layout_all_checked(&jobs, check).into_iter().collect();
 
     let lines = Lines {
         width,
@@ -397,7 +399,7 @@ pub(super) fn break_lines(
     }
 }
 
-/// What [`break_lines`] gives.
+/// What [`lines_at`] gives.
 pub(super) struct Broken {
     /// The lines.
     pub lines: Lines,

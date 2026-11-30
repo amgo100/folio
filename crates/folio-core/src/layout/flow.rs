@@ -384,6 +384,14 @@ impl ParagraphInfo {
     /// through the line-break cache, with the hyphens its new lines need,
     /// and shared with the flows that break it at that width too. The
     /// second value says whether it was broken again.
+    ///
+    /// Blocks are as much narrower as their body because their padding and
+    /// borders are lengths; what depends on the body's width (tables, and
+    /// images sized by a ratio) is laid out in a flow of that width
+    /// instead (SPEC §7.1), whose cells keep their flow when a row
+    /// continues. So this serves a paragraph that continues onto a page of
+    /// another width, at the width it started at, and the region widths
+    /// that the test hooks give.
     pub(super) fn at_width(
         self: &Arc<Self>,
         body: Abs,
@@ -883,6 +891,33 @@ impl Flow {
         kept.reverse();
         flow.spaces = kept.into_iter().collect();
         flow
+    }
+
+    /// Where leaf `item` of this flow stands in `other`, a flow of the same
+    /// text built for a body of another size (SPEC §7.1): the leaf of the
+    /// same paragraph, or the leaf of the same innermost block counted in
+    /// order, or its last where `other` holds fewer, as the content that
+    /// a hidden block measures may (§6.3). The end of the flow stands at
+    /// the end of `other`.
+    pub(super) fn leaf_in(&self, item: usize, other: &Flow) -> usize {
+        if item >= self.items.len() {
+            return other.items.len();
+        }
+        let key =
+            |flow: &Flow, i: usize| (flow.origins[i], flow.items[i].stack.last().map(|(_, l)| *l));
+        let wanted = key(self, item);
+        let nth = (0..item).filter(|&i| key(self, i) == wanted).count();
+        let mut last = None;
+        for (n, i) in (0..other.items.len())
+            .filter(|&i| key(other, i) == wanted)
+            .enumerate()
+        {
+            if n == nth {
+                return i;
+            }
+            last = Some(i);
+        }
+        last.unwrap_or(item.min(other.items.len()))
     }
 
     /// The boundary before leaf `i`, or after the last for `i == len`.

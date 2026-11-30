@@ -247,6 +247,8 @@ pub struct Page {
     pub fragment: Fragment,
     /// The lines on the page, in order.
     pub lines: EcoVec<LineRef>,
+    /// Its master (SPEC §7.1).
+    pub master: PageMaster,
 }
 
 /// A line of a build's text.
@@ -375,8 +377,9 @@ struct PageOut {
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
-/// what will make them vary: masters per page, floats and footnotes
-/// (SPEC §7.1, §7.8). Without hooks, every page's body is the master's.
+/// what will make them vary: masters chosen by rules and names, floats
+/// and footnotes (SPEC §7.1, §7.8). Without hooks, every page has the
+/// document's master and its body.
 #[derive(Copy, Clone, Default)]
 pub struct Regions<'a> {
     /// The width of the body of each page, by the page's index, where it
@@ -384,6 +387,12 @@ pub struct Regions<'a> {
     /// body is, and a paragraph that starts on the page is broken at its
     /// width.
     pub width: Option<&'a dyn Fn(usize) -> Abs>,
+    /// The master of each page, by the page's index, where it is not the
+    /// document's, as masters chosen by rules and by name will give
+    /// (SPEC §7.1). Tables, measured spaces and `min-height` are laid out
+    /// in the body of each page's master, and a paragraph that starts on
+    /// a page is broken at its width.
+    pub master: Option<&'a dyn Fn(usize) -> PageMaster>,
     /// The space a line reserves at the foot of the page it is placed on,
     /// as a footnote will: the body's height left for the flow shrinks by
     /// it as the page is filled, and a line that does not fit with what it
@@ -413,6 +422,7 @@ impl Debug for Regions<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.debug_struct("Regions")
             .field("width", &self.width.is_some())
+            .field("master", &self.master.is_some())
             .field("reserve", &self.reserve.is_some())
             .field("object", &self.object.is_some())
             .field("block", &self.block.is_some())
@@ -422,7 +432,7 @@ impl Debug for Regions<'_> {
 
 /// The pages of a build, or `None` when the document could not be styled.
 /// Reports constraints that a page break had to relax, and content that
-/// does not fit on a page. Every region is the master's body, so every
+/// does not fit on a page. Every page has the document's master, so every
 /// paragraph is broken as [`lines`] broke it, which reports its lines;
 /// the page builder reports the lines of paragraphs that a region breaks
 /// at another width, which only the test hooks of [`paginate`] make, and
@@ -628,40 +638,67 @@ fn build_pages(
         shared: &cache.shared,
         now,
     };
-    let body = master.body.size.width;
-    let flow = Flow::new(
-        text,
-        caches,
-        &lines.paragraphs,
-        &lines.slots,
-        props,
-        fonts,
-        body,
-        master.body.size.height,
-        Sizes {
-            inline: regions.object,
-            block: regions.block,
-            maths: &lines.maths,
-        },
-        &lines.grids,
-    );
-    // The paragraph at the end of `path` in the band at leaf `item`.
-    let cell_paragraph = |item: usize, path: &[(usize, usize)]| {
-        cell_origin(&flow.cells, item, path).unwrap_or(usize::MAX)
+    let sizes = Sizes {
+        inline: regions.object,
+        block: regions.block,
+        maths: &lines.maths,
     };
-    let paragraph = |item: usize| match flow.origins[item] {
-        Origin::Paragraph(p) => p,
-        Origin::Empty => usize::MAX,
-    };
-    let reserve = regions.reserve.map(|f| {
-        move |item: usize, line: usize| {
-            f(LineRef {
-                paragraph: paragraph(item),
-                line,
-            })
+    // The flow of the text in a body of each size its pages' masters have,
+    // the default master's first: tables, measured spaces and `min-height`
+    // laid out in that body (SPEC §7.1). Lines broken at another width are
+    // kept with their flow.
+    let mut flows: Vec<(Size, Flow)> = vec![(
+        master.body.size,
+        Flow::new(
+            text,
+            caches,
+            &lines.paragraphs,
+            &lines.slots,
+            props,
+            fonts,
+            master.body.size.width,
+            master.body.size.height,
+            sizes,
+            &lines.grids,
+        ),
+    )];
+    let flow_for = |flows: &mut Vec<(Size, Flow)>, size: Size, check: &mut dyn FnMut()| -> usize {
+        if let Some(at) = flows.iter().position(|(s, _)| *s == size) {
+            return at;
         }
-    });
-    let reserve = reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs);
+        let other;
+        let at_width = if size.width == master.body.size.width {
+            lines
+        } else {
+            other = super::lines_at(
+                text,
+                props,
+                fonts,
+                lines.maths.clone(),
+                layout_cache,
+                size.width,
+                check,
+            )
+            .lines;
+            &other
+        };
+        let flow = Flow::new(
+            text,
+            caches,
+            &at_width.paragraphs,
+            &at_width.slots,
+            props,
+            fonts,
+            size.width,
+            size.height,
+            sizes,
+            &at_width.grids,
+        );
+        flows.push((size, flow));
+        flows.len() - 1
+    };
+    // The master of each page.
+    let master_of = |page: usize| regions.master.map_or(master, |f| f(page));
 
     // The page and its body are boxes of the document.
     let root = text.root.location;
@@ -679,9 +716,27 @@ fn build_pages(
     let mut pages = EcoVec::new();
     let mut hashes = EcoVec::new();
     let mut state = State::START;
+    // The flow `state` stands in.
+    let mut current = 0;
     let mut queue: EcoVec<Carried> = EcoVec::new();
     let mut complete = true;
-    while state.item < flow.items.len() || !queue.is_empty() {
+    loop {
+        let mut page_master = master_of(pages.len());
+        // A page starts in the flow of its master's body; a band that
+        // continues keeps the flow it started in, as a paragraph keeps
+        // its breaks.
+        if state.band.is_empty() {
+            let at = flow_for(&mut flows, page_master.body.size, &mut *check);
+            if at != current {
+                let item = flows[current].1.leaf_in(state.item, &flows[at].1);
+                state = State { item, ..state };
+                current = at;
+            }
+        }
+        let flow = &flows[current].1;
+        if state.item >= flow.items.len() && queue.is_empty() {
+            break;
+        }
         if last.is_some_and(|last| pages.len() > last) {
             complete = false;
             break;
@@ -692,29 +747,51 @@ fn build_pages(
             sweep(now);
             std::panic::resume_unwind(cancelled);
         }
-        // `break-before: odd-page` and `even-page` pad with a blank page.
+        // `break-before: odd-page` and `even-page` pad with a blank page,
+        // of the master of its place.
         if state != State::START
             && state.line == 0
             && state.band.is_empty()
             && let Some(odd) = flow.boundary(state.item).parity
             && (pages.len() % 2 == 0) != odd
         {
-            let fragment = blank(&master);
+            let fragment = blank(&page_master);
             hashes.push(keyed(content_hash(&fragment)));
             pages.push(Page {
                 fragment: dress(&fragment, root),
                 lines: EcoVec::new(),
+                master: page_master,
             });
+            // The page after it may have another master, and so another
+            // flow.
+            continue;
         }
-        let width = regions.width.map_or(body, |f| f(pages.len()));
+        page_master = master_of(pages.len());
+        let body = flows[current].0.width;
+        let width = regions
+            .width
+            .map_or(page_master.body.size.width, |f| f(pages.len()));
+        let paragraph = |item: usize| match flow.origins[item] {
+            Origin::Paragraph(p) => p,
+            Origin::Empty => usize::MAX,
+        };
+        let reserve = regions.reserve.map(|f| {
+            move |item: usize, line: usize| {
+                f(LineRef {
+                    paragraph: paragraph(item),
+                    line,
+                })
+            }
+        });
         let page = PageRequest {
-            flow: &flow,
+            flow,
             caches,
-            master,
+            master: page_master,
             state: state.clone(),
             queue: &queue,
             width,
-            reserve,
+            body,
+            reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
         };
         let (out, fragment) = cache.page(&page, root);
         let rebroken: Vec<(usize, &ParagraphLayout)> = out
@@ -730,12 +807,18 @@ fn build_pages(
             .map(|(k, line, cell)| LineRef {
                 paragraph: match cell {
                     None => paragraph(state.item + k),
-                    Some(path) => cell_paragraph(state.item + k, path),
+                    Some(path) => {
+                        cell_origin(&flow.cells, state.item + k, path).unwrap_or(usize::MAX)
+                    }
                 },
                 line: *line,
             })
             .collect();
-        pages.push(Page { fragment, lines });
+        pages.push(Page {
+            fragment,
+            lines,
+            master: page_master,
+        });
         state = State {
             item: state.item + out.next.item,
             ..out.next.clone()
@@ -748,7 +831,7 @@ fn build_pages(
         pages,
         hashes,
         page_refs: PageNumbers::default(),
-        spaces: flow.spaces.clone(),
+        spaces: flows[0].1.spaces.clone(),
     };
     (pages, complete)
 }
