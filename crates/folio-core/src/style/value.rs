@@ -220,12 +220,13 @@ pub(super) fn check(
         Ok(computed)
     } else if content
         && let Value::Str(text) = &computed
+        && Name::new(text).is_some()
         && takes_keywords(ty)
     {
         // Content writes a keyword as a string (SPEC §4.2): this one is not
         // one of the type's.
         Err(eco_format!(
-            "expected {ty}, found \"{text}\", which is not one of its keywords"
+            "expected {ty}, found {text:?}, which is not one of its keywords"
         ))
     } else {
         Err(eco_format!("expected {ty}, found {}", describe(&computed)))
@@ -235,8 +236,9 @@ pub(super) fn check(
 /// Whether a type takes keywords, which content writes as strings.
 fn takes_keywords(ty: &PropertyType) -> bool {
     match ty {
-        PropertyType::Keyword(_) => true,
+        PropertyType::Keyword(_) | PropertyType::Auto | PropertyType::None => true,
         PropertyType::AnyOf(types) => types.iter().any(takes_keywords),
+        PropertyType::List(item) => takes_keywords(item),
         _ => false,
     }
 }
