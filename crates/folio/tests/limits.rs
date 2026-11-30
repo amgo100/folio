@@ -54,7 +54,6 @@ fn values_that_are_not_finite_are_errors() {
             "page-size",
             "length",
         ),
-        ("paragraph { widows: 1e308 * 10; }", "widows", "number"),
         // Not a number, which a length would make zero.
         (
             "paragraph { indent: -1e308pt * 10 + 1e308em * 10; }",
@@ -75,6 +74,16 @@ fn values_that_are_not_finite_are_errors() {
         );
         assert!(sheet.contains(&error.2), "{sheet}: points at {:?}", error.2);
     }
+    // A float that overflows is an error where it does, in a stylesheet as
+    // in a script (D-595-1).
+    let sheet = "paragraph { widows: 1e308 * 10; }";
+    let diags = diagnostics(&build(sheet));
+    let error = diags
+        .iter()
+        .find(|(severity, ..)| *severity == Severity::Error)
+        .unwrap_or_else(|| panic!("{sheet}: no error in {diags:?}"));
+    assert_eq!(error.1, "the result is too large", "{sheet}");
+    assert!(sheet.contains(&error.2), "{sheet}: points at {:?}", error.2);
 }
 
 #[test]

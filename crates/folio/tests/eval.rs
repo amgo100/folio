@@ -279,13 +279,7 @@ fn edge_cases_of_operators_and_places() {
         ["error: the result is not a number"]
     );
     // And so is one too large to be finite, as for integers (D-595-1).
-    for overflow in [
-        "#calc.exp(1000)",
-        "#(1e308 * 10)",
-        "#float(\"1e400\")",
-        "#float(\"inf\")",
-        "#calc.pow(10.0, 400)",
-    ] {
+    for overflow in ["#calc.exp(1000)", "#(1e308 * 10)", "#calc.pow(10.0, 400)"] {
         assert_eq!(
             messages(overflow),
             ["error: the result is too large"],
@@ -297,10 +291,14 @@ fn edge_cases_of_operators_and_places() {
         ["error: the result is too large"]
     );
     assert_eq!(messages("#(1e400)"), ["error: the number is too large"]);
-    assert_eq!(
-        messages("#float(\"nan\")"),
-        ["error: the result is not a number"]
-    );
+    // A string that spells such a number is worded as the data readers
+    // word it.
+    for (string, written) in [("1e400", "1e400"), ("inf", "inf"), (" nan", "nan")] {
+        assert_eq!(
+            messages(&format!("#float(\"{string}\")")),
+            [format!("error: `{written}` is not a number Folio can hold")]
+        );
+    }
 }
 
 #[test]

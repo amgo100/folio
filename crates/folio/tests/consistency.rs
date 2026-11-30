@@ -155,3 +155,47 @@ fn every_reader_rejects_a_key_given_twice() {
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
 }
+
+#[test]
+fn floats_stay_finite_wherever_they_come_from() {
+    // Rounding a float too large to scale keeps it.
+    assert_eq!(
+        text("#(calc.round(1e300, digits: 10) == 1e300) #calc.round(2.5, digits: 300)\n"),
+        "true 2.5"
+    );
+    // A literal with a unit, and a string, are checked as a plain literal
+    // is.
+    assert_eq!(
+        errors("#let l = 1e400pt\n", &[]),
+        ["the number is too large"]
+    );
+    assert_eq!(
+        errors("#float(\"inf\")\n", &[]),
+        ["`inf` is not a number Folio can hold"]
+    );
+    // A TOML integer too large for an integer is a float only in decimal.
+    let errors = errors(
+        "#toml(\"d.toml\")\n",
+        &[("d.toml", "x = 0x99999999999999999\n")],
+    );
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("`0x99999999999999999` is too large for an integer (line 1"),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn the_call_limit_ends_evaluation_like_the_other_limits() {
+    // Once the limit on distinct calls is reached, the file's later
+    // constructs do not evaluate on: the error is reported once.
+    let main = "#let f(x) = x\n\
+                #for i in range(600000) { let _ = f(i) }\n\
+                #f(-1) #f(-2) #f(-3)\n";
+    let errors = errors(main, &[]);
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].starts_with("evaluation made more than 524288 different calls"),
+        "{errors:?}"
+    );
+}

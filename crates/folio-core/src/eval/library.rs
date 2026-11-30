@@ -401,8 +401,11 @@ fn float(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
             Value::Int(i) => i as f64,
             Value::Float(f) => f.get(),
             Value::Ratio(r) => r.get(),
-            Value::Str(s) => match s.trim().parse() {
-                Ok(f) => f,
+            Value::Str(s) => match s.trim().parse::<f64>() {
+                Ok(f) if f.is_finite() => f,
+                // `inf`, `nan` and `1e400` parse, but a script holds only
+                // finite floats, as the data readers read them (D-595-1).
+                Ok(_) => bail!(span, "`{}` is not a number Folio can hold", s.trim()),
                 Err(_) => bail!(span, "{s:?} is not a number"),
             },
             v => bail!(span, "cannot convert {} to a float", a_type(v.type_name())),
@@ -1072,8 +1075,17 @@ fn from_toml(
             let digits = i.as_str().replace('_', "");
             match i64::from_str_radix(&digits, i.radix()) {
                 Ok(v) => Value::Int(v),
-                // Too large for an integer: a float, as in JSON.
-                Err(_) => finite(i.as_str(), digits.parse().ok())?,
+                // Too large for an integer: a float, as in JSON, if it is
+                // decimal. A hexadecimal, octal or binary one has no float
+                // that its digits spell.
+                Err(_) if i.radix() == 10 => finite(i.as_str(), digits.parse().ok())?,
+                Err(_) => {
+                    return Err(DataError::new(
+                        text,
+                        eco_format!("`{}` is too large for an integer", &text[range.clone()]),
+                        range,
+                    ));
+                }
             }
         }
         DeValue::Float(f) => finite(f.as_str(), f.as_str().replace('_', "").parse().ok())?,
@@ -1604,7 +1616,13 @@ fn calc_round(_: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
         Some(digits) => {
             let x = as_f64(&num(args, "value")?);
             let factor = libm::pow(10.0, digits.clamp(-300, 300) as f64);
-            real((x * factor).round() / factor, span)
+            let scaled = x * factor;
+            // A float too large to scale has no digits at that place: it
+            // is rounded already.
+            if !scaled.is_finite() && x.is_finite() {
+                return real(x, span);
+            }
+            real(scaled.round() / factor, span)
         }
     }
 }
@@ -1832,13 +1850,16 @@ pub(crate) fn call_method(
         Value::Date(date) if name == "display" => Value::Str(eco_format!("{date}")),
         Value::Length(length) if length.em.is_zero() => {
             let pt = length.abs.to_pt();
-            float_value(match name {
-                "pt" => pt,
-                "mm" => pt * 25.4 / 72.0,
-                "cm" => pt * 2.54 / 72.0,
-                "inches" => pt / 72.0,
-                _ => bail!(span, "a length has no method `{name}`"),
-            })
+            real(
+                match name {
+                    "pt" => pt,
+                    "mm" => pt * 25.4 / 72.0,
+                    "cm" => pt * 2.54 / 72.0,
+                    "inches" => pt / 72.0,
+                    _ => bail!(span, "a length has no method `{name}`"),
+                },
+                span,
+            )?
         }
         v => bail!(span, "{} has no method `{name}`", a_type(v.type_name())),
     };

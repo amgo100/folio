@@ -150,6 +150,10 @@ const MARKER: &str = "[error]";
 /// memory limit divided by this, 524,288 calls by default (D-595-1).
 const CALL: u64 = 1024;
 
+/// The bytes an entry of a memo's set of calls ([`Calls`]) counts against
+/// the memory limit: at least what it takes.
+const CALL_ENTRY: u64 = 64;
+
 /// Whether an element is an error marker.
 fn is_marker(element: &super::content::Element) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == "error"
@@ -408,14 +412,24 @@ impl<'a> Vm<'a> {
         }
         self.calls.insert(key, memo.own);
         let mut added = memo.own;
+        let mut new = 1u64;
         for (&call, &cost) in memo.calls.iter() {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.calls.entry(call) {
                 entry.insert(cost);
                 added = added.plus(cost);
+                new += 1;
             }
         }
         self.calls_cost = self.calls_cost.plus(added);
-        let limit = (self.limits.memory / CALL).max(1);
+        // Looking through the set takes a step per call in it, and this
+        // evaluation's memo keeps the calls it adds; both are this
+        // evaluation's own cost, not the calls'.
+        let merging = Cost {
+            steps: memo.calls.len() as u64,
+            bytes: new.saturating_mul(CALL_ENTRY),
+        };
+        self.charge(added.plus(merging), span)?;
+        let limit = self.call_limit();
         if self.calls.len() as u64 > limit {
             return Err(EvalError::new(
                 span,
@@ -427,7 +441,12 @@ impl<'a> Vm<'a> {
             )
             .into());
         }
-        self.charge(added, span)
+        Ok(())
+    }
+
+    /// The most distinct calls and imports an evaluation may make.
+    fn call_limit(&self) -> u64 {
+        (self.limits.memory / CALL).max(1)
     }
 
     /// Counts what a call or import cost against the limits.
@@ -771,7 +790,9 @@ impl<'a> Vm<'a> {
     /// import would have bound are poisoned, so their uses fail without
     /// errors of their own.
     fn recover_from(&mut self, stop: Stop, expr: ast::Expr<'_>) -> EvalResult<Content> {
-        let exhausted = self.cost.steps > self.limits.steps || self.cost.bytes > self.limits.memory;
+        let exhausted = self.cost.steps > self.limits.steps
+            || self.cost.bytes > self.limits.memory
+            || self.calls.len() as u64 > self.call_limit();
         if !self.recover || exhausted {
             return Err(stop);
         }
@@ -1114,6 +1135,9 @@ impl<'a> Vm<'a> {
                 .at(span),
             ast::Expr::Numeric(v) => {
                 let (value, unit) = v.get();
+                if !value.is_finite() {
+                    bail!(span, "the number is too large");
+                }
                 Ok(numeric(value, unit))
             }
             ast::Expr::Str(s) => {
@@ -2011,23 +2035,23 @@ impl<'a> Vm<'a> {
                 _ => shared,
             }
         };
-        let (memo, call) = if closure.has_sink() {
-            let call = call_key(&("call", &closure, &args, &self.mode));
-            (self.exact(key, depth, |depth| lookup(&args, depth)), call)
+        // A call is counted once whatever its arguments' spans, which
+        // only its errors can show.
+        let anywhere = args.without_spans();
+        let call = call_key(&("call", &closure, &anywhere, &self.mode));
+        let memo = if closure.has_sink() {
+            self.exact(key, depth, |depth| lookup(&args, depth))
         } else {
-            let anywhere = args.without_spans();
-            let call = call_key(&("call", &closure, &anywhere, &self.mode));
             let memo = self.exact(key, depth, |depth| lookup(&anywhere, depth));
             // Only errors can show the spans the key left out: those of the
             // call, and those that files it imported recovered from.
             let detached = matches!(&memo.outcome, Err(Stop::Error(error)) if error.has_detached_span())
                 || memo.recovered.iter().any(EvalError::has_detached_span);
-            let memo = if detached {
+            if detached {
                 self.exact(key, depth, |depth| lookup(&args, depth))
             } else {
                 memo
-            };
-            (memo, call)
+            }
         };
         self.take_on(&memo.recovered);
         self.count_calls(call, memo, span)?;
