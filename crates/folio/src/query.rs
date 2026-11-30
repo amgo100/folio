@@ -733,7 +733,7 @@ impl Walk<'_> {
                     .map(|(k, v)| (k.to_string(), self.json(v)))
                     .collect(),
             ),
-            other => J::String(other.repr().to_string()),
+            other => J::String(source_form(other)),
         }
     }
 
@@ -797,6 +797,45 @@ impl Walk<'_> {
             .and_then(|source| source.text().get(location.bytes).map(str::to_owned))
             .unwrap_or_default()
     }
+}
+
+/// A value that JSON has no type for, as source code writes it: a whole
+/// number with a unit without a decimal point (`12pt`, `60%`, `2fr`, as
+/// `folio fmt` keeps them), any other number as the shortest that reads
+/// back the same (`0.5em`); a colour, a date or a label as
+/// [`eval::Value::repr`] writes it.
+fn source_form(value: &eval::Value) -> String {
+    use eval::Value as V;
+    match value {
+        V::Length(Length { abs, em }) => match (abs.is_zero(), em.is_zero()) {
+            (false, false) => format!("{}pt + {}em", number(abs.to_pt()), number(em.get())),
+            (true, false) => format!("{}em", number(em.get())),
+            _ => format!("{}pt", number(abs.to_pt())),
+        },
+        V::Ratio(v) => format!("{}%", number(v.get() * 100.0)),
+        V::Fraction(v) => format!("{}fr", number(v.get())),
+        V::Angle(v) => format!("{}deg", number(v.to_deg())),
+        V::Duration(v) => format!("{}s", number(v.seconds())),
+        other => other.repr().to_string(),
+    }
+}
+
+/// A number before a unit: `12`, not `12.0`, for a whole number that an
+/// integer literal writes exactly; otherwise as a float literal (`0.25`,
+/// `1e30`, `inf`).
+fn number(v: f64) -> String {
+    // 2^53: every whole number up to it is exact in both.
+    const EXACT: f64 = 9_007_199_254_740_992.0;
+    if v.is_finite() && v.fract() == 0.0 && v.abs() <= EXACT {
+        // A cast of a whole number in range is exact; `-0.0` is `0`.
+        #[allow(clippy::cast_possible_truncation)]
+        let whole = v as i64;
+        return whole.to_string();
+    }
+    if v.is_infinite() {
+        return if v > 0.0 { "inf".into() } else { "-inf".into() };
+    }
+    format!("{v:?}")
 }
 
 #[cfg(test)]
