@@ -495,8 +495,7 @@ fn contents(element: &Element) -> Vec<&Content> {
 
 /// The fields a built-in element shows other than as content whose text
 /// the search looks for: a code block's text, a formula's tree and LaTeX
-/// source, an image's description, a link's address, a number a script
-/// shows (SPEC §4.4). Select leaves them
+/// source, an image's description, a link's address. Select leaves them
 /// out with the rest of [`replaced_field_names`]
 /// ([`folio_core::variants::select`]).
 fn shown_field_names(element: &Element) -> &'static [&'static str] {
@@ -508,20 +507,22 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
         "math" => &["tree", "tex"],
         "image" => &["alt"],
         "link" => &["dest"],
-        "script-number" => &["value"],
         _ => &[],
     }
 }
 
 /// The fields a built-in element shows other than as content that Select
-/// leaves out with its content ([`shown_field_names`], and an image's file),
-/// by which an element kept as a space or a placeholder is emptied.
+/// leaves out with its content ([`shown_field_names`], an image's file, and
+/// the value of a number a script shows, whose text its body holds for the
+/// search), by which an element kept as a space or a placeholder is
+/// emptied.
 fn replaced_field_names(element: &Element) -> &'static [&'static str] {
     if element.name.namespace.is_some() {
         return &[];
     }
     match element.name.name.as_str() {
         "image" => &["path", "alt"],
+        "script-number" => &["value"],
         _ => shown_field_names(element),
     }
 }
