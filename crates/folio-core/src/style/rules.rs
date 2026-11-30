@@ -284,6 +284,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
 
     let properties = Arc::new(Properties::new(host, gather.office.iter().cloned()));
     let tokens = Tokens::new(gather.tokens.iter().cloned());
+    tokens.report_cycles(db);
     let parts = part_names(host);
     let cx = Compiler {
         db,
@@ -1342,6 +1343,20 @@ impl<'a> Compiler<'a> {
                     diag::report(self.db, diagnostic);
                     continue;
                 }
+                if property.name.namespace.is_none()
+                    && property.name.name.as_str() == "show-only"
+                    && let Some((message, hint)) = self.check_show_only(&value)
+                {
+                    let mut diagnostic = Diagnostic::error(
+                        span,
+                        eco_format!("wrong value for `show-only`: {message}"),
+                    );
+                    if let Some(hint) = hint {
+                        diagnostic = diagnostic.with_hint(hint);
+                    }
+                    diag::report(self.db, diagnostic);
+                    continue;
+                }
                 if let Some(message) = check_placeholder(property, &value) {
                     diag::report(
                         self.db,
@@ -1569,7 +1584,11 @@ impl<'a> Compiler<'a> {
             match part {
                 SimpleSelector::Class(class) => out.classes.push(class.name().get().clone()),
                 SimpleSelector::Id(id) => out.label = Some(id.label().into()),
-                SimpleSelector::Attr(attr) => out.attrs.push(self.attr(values, attr)?),
+                SimpleSelector::Attr(attr) => {
+                    let test = self.attr(values, attr)?;
+                    self.lint_attr_field(out.name.as_ref(), &test.field, attr.field().span());
+                    out.attrs.push(test);
+                }
                 SimpleSelector::Pseudo(pseudo) => {
                     let name = pseudo.name();
                     let span = pseudo.span();
@@ -1854,6 +1873,114 @@ impl<'a> Compiler<'a> {
             applies,
         }
         .template(render, element, priority)
+    }
+
+    /// What is wrong with a `show-only` value, with a hint: each name must
+    /// be an element or a part of one (a slot or content field) of the
+    /// elements in use (SPEC §6.2, #591). A name that is neither would
+    /// keep nothing of the element, which then shows nothing at all. Any
+    /// element's part is allowed, since `show-only` keeps what elements at
+    /// any depth hold.
+    pub(super) fn check_show_only(
+        &self,
+        value: &Declared,
+    ) -> Option<(EcoString, Option<EcoString>)> {
+        let items: Vec<Declared> = match value {
+            Declared::List(items) => items.iter().cloned().collect(),
+            // Content writes a list as an array.
+            Declared::Value(eval::Value::Array(items)) => {
+                items.iter().cloned().map(Declared::Value).collect()
+            }
+            single => vec![single.clone()],
+        };
+        let elements: Vec<EcoString> = builtins()
+            .iter()
+            .map(|b| EcoString::from(b.schema.name.as_str()))
+            .chain(
+                self.host
+                    .into_iter()
+                    .flat_map(|h| h.components())
+                    .flat_map(|c| {
+                        let namespace = c.manifest.namespace();
+                        c.declarations.elements.iter().flat_map(move |e| {
+                            [
+                                EcoString::from(e.name.as_str()),
+                                eco_format!("{namespace}.{}", e.name),
+                            ]
+                        })
+                    }),
+            )
+            .collect();
+        for item in &items {
+            let name: EcoString = match item {
+                Declared::Keyword(word) => word.as_str().into(),
+                Declared::Value(eval::Value::Str(text)) => text.clone(),
+                _ => continue,
+            };
+            let known = elements.contains(&name)
+                || Name::new(&name).is_some_and(|n| self.parts.contains(&n));
+            if known {
+                continue;
+            }
+            let names = elements
+                .iter()
+                .cloned()
+                .chain(self.parts.iter().map(|p| EcoString::from(p.as_str())))
+                .collect::<Vec<_>>();
+            let hint = super::value::closest(&name, names.iter())
+                .map(|close| eco_format!("did you mean `{close}`?"));
+            return Some((
+                eco_format!(
+                    "`{name}` is neither an element nor a part of one, so the element \
+                     would show nothing"
+                ),
+                hint,
+            ));
+        }
+        None
+    }
+
+    /// Warns that an attribute test reads a field that the element of its
+    /// compound does not have, so it matches nothing (SPEC §5.1, #591):
+    /// neither a field of its schema, its body or a slot, nor a field every
+    /// element takes. A compound without an element's name is not judged.
+    fn lint_attr_field(&self, name: Option<&NodeName>, field: &EcoString, span: Span) {
+        let Some(NodeName::Element(element)) = name else {
+            return;
+        };
+        let Some(schema) = crate::model::schema(self.db, self.values.project, element) else {
+            return;
+        };
+        let mut known: Vec<EcoString> = schema
+            .fields
+            .iter()
+            .map(|f| f.name.as_str().into())
+            .collect();
+        if let Body::Slots(slots) = &schema.body {
+            known.extend(slots.iter().map(|s| s.name.as_str().into()));
+        }
+        if schema.body != Body::None {
+            known.push(folio_component::BODY.into());
+        }
+        known.extend(
+            folio_component::UNIVERSAL_FIELDS
+                .iter()
+                .chain(folio_component::LAYOUT_HINTS)
+                .map(|&f| EcoString::from(f)),
+        );
+        if known.contains(field) {
+            return;
+        }
+        let mut diagnostic = Diagnostic::warning(
+            span,
+            eco_format!("`{element}` has no field `{field}`, so this test matches nothing"),
+        );
+        if field.as_str() == "label" {
+            diagnostic = diagnostic.with_hint("select an element by its label with `#name`");
+        } else if let Some(close) = super::value::closest(field, known.iter()) {
+            diagnostic = diagnostic.with_hint(eco_format!("did you mean `{close}`?"));
+        }
+        diag::report(self.db, diagnostic);
     }
 
     fn attr(&self, values: &Values<'_>, attr: ast::AttrSelector<'_>) -> Option<AttrTest> {

@@ -575,10 +575,83 @@ impl Tokens {
         // A stable sort keeps source order within an origin, so a later
         // definition replaces an earlier one as the map is built.
         defs.sort_by_key(|(_, def)| def.origin);
-        Self {
+        let this = Self {
             defs: defs.into_iter().collect(),
             values: RefCell::default(),
             active: RefCell::default(),
+        };
+        // A token in a cycle has no value: [`Self::report_cycles`] reports
+        // it where it is defined, so a use of it says nothing more.
+        for name in this.cycles() {
+            this.values.borrow_mut().insert(name, None);
+        }
+        this
+    }
+
+    /// The tokens defined in terms of themselves, directly or through
+    /// others (`$d: $e; $e: $d;`), sorted by name. Found from the names
+    /// their definitions write, without evaluating them.
+    fn cycles(&self) -> Vec<EcoString> {
+        fn names(node: &SyntaxNode, out: &mut Vec<EcoString>) {
+            if let Some(token) = node.cast::<ast::TokenName<'_>>() {
+                out.push(token.get().into());
+            }
+            for child in node.children() {
+                names(child, out);
+            }
+        }
+        let uses: HashMap<&EcoString, Vec<EcoString>> = self
+            .defs
+            .iter()
+            .map(|(name, def)| {
+                let mut out = Vec::new();
+                // The definition's values, not its own name.
+                if let Some(decl) = def.node.cast::<ast::TokenDecl<'_>>() {
+                    for value in decl.values() {
+                        names(value.to_untyped(), &mut out);
+                    }
+                }
+                (name, out)
+            })
+            .collect();
+        // A token is in a cycle when it reaches itself; each search visits
+        // a token once, so this is quadratic at worst.
+        let mut out: Vec<EcoString> = uses
+            .keys()
+            .filter(|&&start| {
+                let mut seen = std::collections::HashSet::new();
+                let mut stack: Vec<&EcoString> = uses[start].iter().collect();
+                while let Some(name) = stack.pop() {
+                    if name == start {
+                        return true;
+                    }
+                    if seen.insert(name)
+                        && let Some(next) = uses.get(name)
+                    {
+                        stack.extend(next.iter());
+                    }
+                }
+                false
+            })
+            .map(|&name| name.clone())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Reports each token defined in terms of itself where it is defined,
+    /// whether or not a rule uses it (SPEC §5.1, #591).
+    pub(super) fn report_cycles(&self, db: &dyn Db) {
+        for name in self.cycles() {
+            let def = &self.defs[&name];
+            diag::report(
+                db,
+                EvalError::new(
+                    def.node.span(),
+                    eco_format!("token `${name}` is defined in terms of itself"),
+                )
+                .into(),
+            );
         }
     }
 
@@ -639,7 +712,10 @@ impl Tokens {
 }
 
 /// The name among `names` closest to `name`, if one is close.
-fn closest<'a>(name: &str, names: impl Iterator<Item = &'a EcoString>) -> Option<&'a EcoString> {
+pub(super) fn closest<'a>(
+    name: &str,
+    names: impl Iterator<Item = &'a EcoString>,
+) -> Option<&'a EcoString> {
     names
         .map(|n| (distance(name, n), n))
         .filter(|(d, _)| *d <= 2)

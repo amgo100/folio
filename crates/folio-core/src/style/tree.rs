@@ -1201,6 +1201,20 @@ impl<'a> Walker<'a> {
             );
             return None;
         }
+        if property.name.namespace.is_none()
+            && property.name.name.as_str() == "show-only"
+            && let Some((message, hint)) = self.compiler.check_show_only(&declared)
+        {
+            let mut diagnostic = Diagnostic::error(
+                at(),
+                eco_format!("wrong value for `show-only` in `{key}`: {message}"),
+            );
+            if let Some(hint) = hint {
+                diagnostic = diagnostic.with_hint(hint);
+            }
+            diag::report(self.db, diagnostic);
+            return None;
+        }
         // Reported only where the element is in the build (SPEC §7.9).
         if applies
             && !self
