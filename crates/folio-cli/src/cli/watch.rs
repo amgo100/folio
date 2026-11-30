@@ -7,13 +7,17 @@
 //! unchanged for a second, it writes the outputs of every build without
 //! errors, as `folio build` does; of those it does not write, it prints
 //! first the diagnostics the preview did not show, such as another
-//! variant's or the leak check's, and counts them.
+//! variant's or the leak check's, and counts them. An output that cannot
+//! be written, on a full disk or while another program holds the file, is
+//! written again after each further quiet second until it is, or until an
+//! edit makes a new revision.
 //!
 //! When the project pins another compiler version, `folio` hands the
 //! command to it before this runs (SPEC §2.4, `toolchain::dispatch`), so
 //! the pinned version previews and writes the outputs. This version runs
 //! the command when it is the pinned one, or with `--compiler current`.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
@@ -103,6 +107,9 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
     // checked and written, since quiet revisions write on threads that may
     // overlap.
     let stopped = Mutex::new(false);
+    // The revision whose outputs were last handed over, with the builds
+    // whose outputs could not be written.
+    let failed: Mutex<Option<(u64, HashSet<String>)>> = Mutex::new(None);
 
     let shown: Arc<Mutex<Option<Shown>>> = Arc::default();
     let mut options = Options::new(&root)
@@ -126,9 +133,20 @@ pub(crate) fn watch(args: &WatchArgs) -> ExitCode {
                 }
                 if !current && pin_changed(&root, pin.as_ref(), color) {
                     *stopped = true;
-                } else {
-                    write_outputs(&root, outputs, color);
+                    return;
                 }
+                // The outputs of the revision that failed to be written,
+                // tried again after each quiet period while they fail.
+                let mut failed = failed.lock().unwrap_or_else(|e| e.into_inner());
+                let again = failed
+                    .as_ref()
+                    .filter(|(revision, _)| *revision == outputs.revision)
+                    .map(|(_, names)| names);
+                let names = write_outputs(&root, outputs, again, color);
+                if !names.is_empty() {
+                    outputs.retry();
+                }
+                *failed = Some((outputs.revision, names));
             }
         });
     if let Some(variant) = &args.variant {
@@ -325,8 +343,19 @@ fn name(output: &folio::Output) -> String {
 }
 
 /// Writes the outputs of a quiet revision, as `folio build` does: only
-/// those of builds without errors; it says which it did not write.
-fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
+/// those of builds without errors; it says which it did not write. Returns
+/// the builds whose outputs could not be written, by name.
+///
+/// `again` holds the builds whose outputs failed to be written when the
+/// same revision was handed over before: only those are written, and an
+/// error that repeats is not printed again.
+fn write_outputs(
+    root: &Path,
+    outputs: &Outputs,
+    again: Option<&HashSet<String>>,
+    color: bool,
+) -> HashSet<String> {
+    let mut failed = HashSet::new();
     // No output replaces a file that any of the builds reads.
     let read: Vec<FileRead> = outputs
         .outputs
@@ -338,6 +367,10 @@ fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
         let Ok(compiled) = &output.result else {
             continue;
         };
+        let build = name(output);
+        if again.is_some_and(|names| !names.contains(&build)) {
+            continue;
+        }
         match write(root, path.as_deref(), compiled, &read) {
             Ok(Written::File(path)) => errln!("wrote {path}"),
             // Said as `folio build` says it: the build's errors are shown
@@ -350,7 +383,15 @@ fn write_outputs(root: &Path, outputs: &Outputs, color: bool) {
                 );
             }
             Ok(Written::Nothing) => {}
-            Err(message) => print(&*outputs.files, &[error(message)], color),
+            Err(message) => {
+                if again.is_none() {
+                    let error = error(message)
+                        .with_hint("it is written again once the project has been quiet a second");
+                    print(&*outputs.files, &[error], color);
+                }
+                failed.insert(build);
+            }
         }
     }
+    failed
 }

@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -400,6 +400,8 @@ struct Written {
     unshown: Vec<Diagnostic>,
     /// The files they point into.
     files: Arc<dyn Files + Send + Sync>,
+    /// Whether the hook asked for the outputs again ([`Outputs::retry`]).
+    retry: bool,
 }
 
 /// The index of a checked revision's pages ([`Layout::index`]), with the
@@ -666,6 +668,16 @@ impl Engine {
             Input::Indexed(indexed) => self.indexed(*indexed),
             Input::Written(written) => {
                 let revision = written.revision;
+                // A write that failed is tried again after another quiet
+                // period, unless an edit has made a new revision since,
+                // whose outputs are written in its place.
+                if written.retry
+                    && revision == self.revision
+                    && self.written == revision
+                    && self.writable()
+                {
+                    self.idle_at = Some(Instant::now() + self.settings.idle);
+                }
                 self.unshown(*written);
                 self.settings.emit(Event::Written { revision });
             }
@@ -1483,6 +1495,7 @@ impl Engine {
             revision,
             unshown,
             files,
+            ..
         } = written;
         let old = self.publish.borrow().clone();
         if unshown.is_empty()
@@ -1571,16 +1584,19 @@ impl Engine {
                     })
                     .collect();
                 let unshown = unshown(&outputs, &shown);
-                hook(&Outputs {
+                let handed = Outputs {
                     revision,
                     outputs,
                     unshown: unshown.clone(),
                     files: files.clone(),
-                });
+                    retry: AtomicBool::new(false),
+                };
+                hook(&handed);
                 let _ = tx.send(Input::Written(Box::new(Written {
                     revision,
                     unshown,
                     files,
+                    retry: handed.retry.load(Ordering::Relaxed),
                 })));
             });
     }

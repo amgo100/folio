@@ -716,6 +716,51 @@ fn outputs_are_written_once_the_project_is_quiet() {
 }
 
 #[test]
+fn outputs_are_handed_over_again_while_writing_fails() {
+    // A hook whose write failed asks for the outputs again (#601): they
+    // are handed over after each quiet period, for the same revision,
+    // until it stops asking.
+    let dir = project("exam");
+    let handed: Arc<Mutex<Vec<(u64, Instant)>>> = Arc::default();
+    let sink = handed.clone();
+    let idle = Duration::from_millis(200);
+    let (_preview, events) = start(dir.path(), |o| {
+        o.watch(false).idle(idle).on_outputs(move |outputs: &Outputs| {
+            let mut handed = sink.lock().unwrap();
+            handed.push((outputs.revision, Instant::now()));
+            if handed.len() < 3 {
+                outputs.retry();
+            }
+        })
+    });
+    let first = updated(&events, |u| u.pages > 0);
+    let mut written = 0;
+    let deadline = Instant::now() + TIMEOUT;
+    while written < 3 {
+        match events.recv_deadline(deadline) {
+            Ok(Event::Written { revision }) => {
+                assert_eq!(revision, first.revision);
+                written += 1;
+            }
+            Ok(_) => {}
+            Err(_) => panic!("handed over {written} time(s), not 3"),
+        }
+    }
+    // No fourth time once the hook stops asking.
+    let quiet = Instant::now() + idle * 5;
+    while let Ok(event) = events.recv_deadline(quiet) {
+        assert!(!matches!(event, Event::Written { .. }), "{event:?}");
+    }
+    let handed = handed.lock().unwrap();
+    assert_eq!(handed.len(), 3);
+    assert!(handed.iter().all(|(r, _)| *r == first.revision));
+    // Each after a further quiet period.
+    for pair in handed.windows(2) {
+        assert!(pair[1].1 - pair[0].1 >= idle, "{handed:?}");
+    }
+}
+
+#[test]
 fn nothing_is_written_while_the_manifest_has_errors() {
     let dir = project("exam");
     let written: Arc<Mutex<Vec<u64>>> = Arc::default();

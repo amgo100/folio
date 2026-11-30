@@ -129,6 +129,8 @@ wrote out/main-answers.pdf
 - Open the printed address, token included, in a browser. The preview only answers on your own computer (127.0.0.1) and only with the token.
 - Diagnostics appear on standard error whenever they change.
 - After a second without changes, it writes the outputs of every build without errors, as `folio build` does. For a build it does not write, it first prints the errors the preview did not show, such as another variant's or, in strict mode, the leak check's, and counts them in a new summary line; the preview lists them too.
+- A file it cannot write, on a full disk or while another program holds it open, is reported once and written again after each further second until it is written or you change the project.
+- A variant or version the manifest does not declare is an error, as for `folio build`: nothing is previewed or written.
 - Ctrl-C stops it.
 
 ## `folio fmt`
