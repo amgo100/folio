@@ -17,12 +17,15 @@ end of a line, or on a line of its own (where Poppler puts the actual text of
 a hyphen that a break inserted), joins the lines around it; a hyphen after a
 letter at the end of a line joins it to the next without a space (the line
 broke at an explicit hyphen); any other run of white space, including line
-and page breaks, is one space.
+and page breaks, is one space. The expected text ends a line with a soft
+hyphen where a page breaks inside a word, so its parts join across the notes
+between them as in the extracted text.
 
-In a document with formulas, quantities among them (the test writes an
-empty `<name>.maths` beside its text), text is compared without white
-space: `pdftotext` puts a space between glyphs by the gap between them, and
-math layout spaces a formula's atoms by gaps, not by space characters.
+The text of each formula drawn, quantities among them, stands between
+U+E000 and U+E001 in the expected text. It is compared without white space,
+inside it and next to it: `pdftotext` puts a space between glyphs by the
+gap between them, and math layout spaces a formula's atoms by gaps, not by
+space characters. The rest of the text is compared with its spaces.
 """
 
 import argparse
@@ -38,6 +41,8 @@ import xml.etree.ElementTree as ET
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SHY = "\u00ad"  # soft hyphen
+MATH_START = "\ue000"  # where a formula's text starts in the expected text
+MATH_END = "\ue001"  # and where it ends
 
 
 def build(out):
@@ -87,8 +92,48 @@ def extract(command, path):
     return normalise(out.replace(SHY, ""))
 
 
-def bare(text):
-    return "".join(text.split())
+def unmarked(text):
+    return text.replace(MATH_START, "").replace(MATH_END, "")
+
+
+def pattern(expected):
+    """A regular expression for the extracted text of the normalised,
+    marked `expected`: white space as it is, but any or none inside a
+    formula and next to one. No two white-space items stand side by side,
+    so a text that does not match fails in linear time."""
+    out = []
+    gap = None  # the white space before the next character: None, " " or ""
+    maths = False
+    for c in expected:
+        if c in (MATH_START, MATH_END):
+            maths = c == MATH_START
+            gap = ""
+        elif c.isspace():
+            gap = "" if maths or gap == "" else " "
+        else:
+            if maths and gap is None:
+                gap = "" if out else None
+            if gap is not None:
+                out.append(r"\s*" if gap == "" else r"\s+")
+            out.append(re.escape(c))
+            # After a formula's last character, any white space may follow.
+            gap = None
+    if gap == "":
+        out.append(r"\s*")
+    return re.compile("".join(out))
+
+def difference(marked, extracted):
+    """Where the extracted text stops matching the marked expected text:
+    the end of the longest start of `marked` that matches a start of
+    `extracted`, and the end of what it matches there."""
+    lo, hi = 0, len(marked)
+    while lo < hi:
+        k = (lo + hi + 1) // 2
+        if pattern(marked[:k]).match(extracted):
+            lo = k
+        else:
+            hi = k - 1
+    return lo, pattern(marked[:lo]).match(extracted).end()
 
 
 def normalise(text):
@@ -119,11 +164,11 @@ def main():
             pdf = os.path.join(out, f"{name}.pdf")
             compliant, failed = verapdf(verapdf_cmd, pdf)
             with open(os.path.join(out, f"{name}.txt"), encoding="utf-8") as f:
-                expected = normalise(f.read())
+                # A soft hyphen ends a line whose word continues after
+                # what the page sets in between.
+                marked = normalise(re.sub(SHY + r"\s*", "", f.read()))
             extracted = extract(pdftotext_cmd, pdf)
-            if os.path.exists(os.path.join(out, f"{name}.maths")):
-                expected, extracted = bare(expected), bare(extracted)
-            same = extracted == expected
+            same = pattern(marked).fullmatch(extracted) is not None
             ok = compliant and same
             failures += not ok
             status = "ok  " if ok else "FAIL"
@@ -131,10 +176,11 @@ def main():
             text = "text round-trips" if same else "text DIFFERS"
             print(f"{status} {name}: {ua}; {text}")
             if not same:
-                at = next((i for i, (a, b) in enumerate(zip(expected, extracted))
-                           if a != b), min(len(expected), len(extracted)))
+                at, to = difference(marked, extracted)
+                expected = unmarked(marked)
+                at = len(unmarked(marked[:at]))
                 print(f"     expected: ...{expected[max(0, at - 40):at + 40]!r}")
-                print(f"     extracted: ...{extracted[max(0, at - 40):at + 40]!r}")
+                print(f"     extracted: ...{extracted[max(0, to - 40):to + 40]!r}")
     sys.exit(1 if failures else 0)
 
 
