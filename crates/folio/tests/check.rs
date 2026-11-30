@@ -6,6 +6,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use folio::loader::Loader;
 use folio::{Name, Target, World};
 
 const MANIFEST: &str =
@@ -16,45 +17,18 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
 }
 
-/// A world with a corpus project, read as the loader reads it: its
-/// manifest and lockfile, every source file, the fonts of its font
-/// directory, and its other files, such as images, as data files.
+/// A world with a corpus project, read by the loader as `folio build`
+/// reads it: its manifest and lockfile, its sources, its other files, such
+/// as images, as data files, and the fonts of its font directory. Hidden
+/// files and the builds' outputs are left out, as the loader leaves them
+/// out; no font cache is read, so a test never sees the machine's.
 fn project(dir: &Path) -> World {
-    let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
-    let lockfile = match fs::read_to_string(dir.join("folio.lock")) {
-        Ok(text) => Some(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => panic!("{}: cannot read folio.lock: {e}", dir.display()),
-    };
-    let mut world = World::builder()
-        .build(&manifest, lockfile.as_deref())
-        .unwrap();
+    let mut loader = Loader::new(dir).unwrap();
+    let mut world = loader.world(World::builder()).unwrap();
+    let mut warnings = Vec::new();
+    loader.load(&mut world, &mut warnings).unwrap();
+    assert!(warnings.is_empty(), "{}: {warnings:?}", dir.display());
     world.load_fonts(dir, None).unwrap();
-    let mut stack = vec![dir.to_path_buf()];
-    while let Some(next) = stack.pop() {
-        for entry in fs::read_dir(&next).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                let relative = path.strip_prefix(dir).unwrap().to_str().unwrap();
-                let relative = relative.replace('\\', "/");
-                match path.extension().and_then(|e| e.to_str()) {
-                    Some("fol" | "fsty") => {
-                        let text = fs::read_to_string(&path).unwrap();
-                        world.set_source(&relative, &text).unwrap();
-                    }
-                    // The manifest, the lockfile and the fonts are read
-                    // above; `out/` is what a build writes.
-                    _ if relative == "folio.toml"
-                        || relative == "folio.lock"
-                        || relative.starts_with("fonts/")
-                        || relative.starts_with("out/") => {}
-                    _ => world.set_file(&relative, fs::read(&path).unwrap()).unwrap(),
-                }
-            }
-        }
-    }
     world
 }
 
