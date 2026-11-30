@@ -892,11 +892,11 @@ fn build_pages(
             && (pages.len() % 2 == 0) != odd
         {
             let page_master = master_of(pages.len(), Some(&blank_name));
-            let fragment = blank(&page_master);
+            let body = Fragment::new(page_master.body.size);
             let style = master_style(pages.len(), Some(&blank_name));
-            let hash = content_hash(&fragment);
+            let hash = page_hash(content_hash(&body), &page_master);
             let (fragment, hash) = furnished(
-                dress(&fragment, root),
+                dress(&body, root, &page_master),
                 hash,
                 pages.len() + 1,
                 &page_master,
@@ -933,14 +933,15 @@ fn build_pages(
         let page = PageRequest {
             flow,
             caches,
-            master: page_master,
+            region: page_master.body.size,
             state: state.clone(),
             queue: &queue,
             width,
             body,
             reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
         };
-        let (out, fragment) = cache.page(&page, root);
+        let out = cache.page(&page);
+        let fragment = dress(&out.fragment, root, &page_master);
         let rebroken: Vec<(usize, &ParagraphLayout)> = out
             .rebroken
             .iter()
@@ -950,7 +951,7 @@ fn build_pages(
         let style = master_style(pages.len(), name.as_ref());
         let (fragment, hash) = furnished(
             fragment,
-            out.hash,
+            page_hash(out.hash, &page_master),
             pages.len() + 1,
             &page_master,
             style,
@@ -985,11 +986,11 @@ fn build_pages(
     // master.
     while complete && !pages.len().is_multiple_of(multiple) {
         let page_master = master_of(pages.len(), Some(&blank_name));
-        let fragment = blank(&page_master);
+        let body = Fragment::new(page_master.body.size);
         let style = master_style(pages.len(), Some(&blank_name));
-        let hash = content_hash(&fragment);
+        let hash = page_hash(content_hash(&body), &page_master);
         let (fragment, hash) = furnished(
-            dress(&fragment, root),
+            dress(&body, root, &page_master),
             hash,
             pages.len() + 1,
             &page_master,
@@ -1092,25 +1093,28 @@ fn content_hash(fragment: &Fragment) -> u64 {
     hasher.finish()
 }
 
-/// A page and its body as boxes of the document's root, `root`. Pages come
-/// from the cache whatever document they were made for, so they are
-/// dressed afterwards; the cache keeps a page as it was last dressed.
-fn dress(page: &Fragment, root: Location) -> Fragment {
-    let mut page = page.clone().with_location(root);
-    for (_, item) in page.items.make_mut() {
-        if let FragmentItem::Group(body) = item {
-            body.source = root.source;
-            body.instance = root.instance;
-        }
-    }
+/// A page of a master with `body` in its body region, the page and its
+/// body as boxes of the document's root, `root`. The cache keeps bodies
+/// whatever document and master they were made for, so pages are dressed
+/// afterwards: a page whose master only places its body elsewhere, as a
+/// mirrored master does, is dressed again, not broken again (SPEC §2.3).
+fn dress(body: &Fragment, root: Location, master: &PageMaster) -> Fragment {
+    let mut body = body.clone();
+    body.source = root.source;
+    body.instance = root.instance;
+    let mut page = Fragment::new(master.size).with_location(root);
+    page.push_fragment(master.body.origin, body);
     page
 }
 
-/// A page without content.
-fn blank(master: &PageMaster) -> Fragment {
-    let mut page = Fragment::new(master.size);
-    page.push_fragment(master.body.origin, Fragment::new(master.body.size));
-    page
+/// The content hash of a page from that of its body: where its master
+/// places the body, and the page's size.
+fn page_hash(body: u64, master: &PageMaster) -> u64 {
+    let mut hasher = Fx::default();
+    hasher.write_u64(body);
+    master.size.hash(&mut hasher);
+    master.body.origin.hash(&mut hasher);
+    hasher.finish()
 }
 
 /// Reports a page size outside PDF's limits (SPEC §11.1), at the

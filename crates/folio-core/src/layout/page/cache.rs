@@ -7,24 +7,25 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ecow::EcoVec;
-use folio_component::{Abs, Fragment, Location};
+use folio_component::{Abs, Size};
 
 use super::super::flow::{Boundary, Item, Shared};
 use super::super::footnote::Carried;
-use super::super::master::PageMaster;
 use super::run::{PageRequest, layout_page};
-use super::{MAX_AGE, PageOut, State, dress};
+use super::{MAX_AGE, PageOut, State};
 use crate::hash::Fx;
 
-/// Pages broken and assembled, memoised.
+/// The bodies of pages broken and assembled, memoised.
 ///
-/// The key is what decides a page: the master, the width of the page's
-/// region, the state coming into the page (whether it is the first page,
+/// The key is what decides a page: the size of its master's body (not
+/// where the master places it, so a page whose master is mirrored is found
+/// and only dressed again; SPEC §2.3), the width of the page's region, the
+/// layout part of the flow state coming into the page (whether it is the first page,
 /// whose leading spaces are kept, and where in the flow it starts: at a
 /// leaf, or at a line of a paragraph broken at a width), and the leaves
 /// and boundaries its builder read, from its first leaf to the boundary
 /// after the last line it considered, with what those lines reserve at the
-/// page's foot. Pages are found by their master, region width, first-page
+/// page's foot. Pages are found by their body size, region width, first-page
 /// flag, first leaf and line, then checked against the rest of the key.
 /// Shared by every handle of the database.
 #[derive(Default)]
@@ -39,9 +40,9 @@ pub struct PageCache {
     misses: AtomicU64,
 }
 
-/// What a page is found by: its master, its region's width, whether it is
+/// What a page is found by: its body's size, its region's width, whether it is
 /// the first page, and a fingerprint of the leaf and line it starts at.
-pub(super) type PageKey = (PageMaster, Abs, bool, u64);
+pub(super) type PageKey = (Size, Abs, bool, u64);
 
 /// What each line a page's builder read reserves at the page's foot, by
 /// its leaf counted from the page's first and its line.
@@ -61,8 +62,6 @@ pub(super) struct Entry {
     /// reserved space.
     reserves: Option<Reserves>,
     out: Arc<PageOut>,
-    /// The page as last dressed, and the root it was dressed for.
-    dressed: (Location, Fragment),
     /// The clock when it was last asked for.
     used: u64,
 }
@@ -105,9 +104,8 @@ impl PageCache {
         }
     }
 
-    /// A page: memoised, or made now; with its fragment dressed as a box
-    /// of `root`.
-    pub(super) fn page(&self, page: &PageRequest<'_>, root: Location) -> (Arc<PageOut>, Fragment) {
+    /// A page's body: memoised, or made now.
+    pub(super) fn page(&self, page: &PageRequest<'_>) -> Arc<PageOut> {
         let (flow, state, now) = (page.flow, &page.state, page.caches.now);
         let mut start = Fx::default();
         // A page of notes carried over past the end of the flow starts at
@@ -124,19 +122,18 @@ impl PageCache {
         // page of another width.
         page.body.hash(&mut start);
         let key = (
-            page.master,
+            page.region,
             page.width,
             *state == State::START,
             start.finish(),
         );
-        if let Some(hit) = self.find(&key, page, root) {
+        if let Some(hit) = self.find(&key, page) {
             self.hits.fetch_add(1, Ordering::Relaxed);
             return hit;
         }
         self.misses.fetch_add(1, Ordering::Relaxed);
         let (out, run, read) = layout_page(page);
         let out = Arc::new(out);
-        let dressed = dress(&out.fragment, root);
         let n = flow.items.len();
         let stop = run.leaves.get(read).map_or(n, |leaf| leaf.item + 1);
         let reserves = page.reserve.map(|f| {
@@ -158,31 +155,22 @@ impl PageCache {
             end: run.leaves.get(read).is_none().then(|| flow.end.clone()),
             reserves,
             out: out.clone(),
-            dressed: (root, dressed.clone()),
             used: now,
         };
         lock(&self.entries).entry(key).or_default().push(entry);
-        (out, dressed)
+        out
     }
 
-    /// The page asked for, if the cache has it, dressed as a box of
-    /// `root`. The reserve hook is called without the cache locked, so
-    /// that it may build pages with the same cache.
-    fn find(
-        &self,
-        key: &PageKey,
-        page: &PageRequest<'_>,
-        root: Location,
-    ) -> Option<(Arc<PageOut>, Fragment)> {
+    /// The page asked for, if the cache has it. The reserve hook is called
+    /// without the cache locked, so that it may build pages with the same
+    /// cache.
+    fn find(&self, key: &PageKey, page: &PageRequest<'_>) -> Option<Arc<PageOut>> {
         let now = page.caches.now;
         let take = |entry: &mut Entry| {
             // The first pages are laid out on the clock of the last call of
             // `pages`, which a call since may have passed.
             entry.used = entry.used.max(now);
-            if entry.dressed.0 != root {
-                entry.dressed = (root, dress(&entry.out.fragment, root));
-            }
-            (entry.out.clone(), entry.dressed.1.clone())
+            entry.out.clone()
         };
         let Some(f) = page.reserve else {
             let mut entries = lock(&self.entries);

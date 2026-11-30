@@ -270,3 +270,62 @@ fn a_comment_edit_does_not_restyle_fields_written_in_calls() {
     let counts = counts.lock().unwrap();
     assert_eq!(counts.get("styles"), None, "{counts:?}");
 }
+
+#[test]
+fn a_page_inserted_earlier_only_dresses_the_mirrored_pages_after_it_again() {
+    // A two-sided document whose sections each start a page: a section
+    // inserted at the start moves every page after it to the other side,
+    // where the master is mirrored but its body as wide (SPEC §2.3).
+    let main = document(6);
+    let (mut world, _) = counted(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page {{ sides: two; margin-inner: 25mm; }}\n\
+                 heading {{ break-before: page; }}\n"
+            ),
+        )
+        .unwrap();
+    let before = pages(&world);
+    assert!(before.pages.len() >= 6, "{} pages", before.pages.len());
+    world
+        .edit_source("main.fol", 0..0, "= Preface\n\nA short preface.\n\n")
+        .unwrap();
+    let after = pages(&world);
+    assert_eq!(after.pages.len(), before.pages.len() + 1);
+    // Every page but the first, whose leading spaces were kept, is the page
+    // it was, on the other side: its body is shared, placed elsewhere.
+    for (i, old) in before.pages.iter().enumerate().skip(1) {
+        let new = &after.pages[i + 1];
+        assert_ne!(new.master.inner_right, old.master.inner_right, "page {i}");
+        assert_eq!(new.master.body.size, old.master.body.size, "page {i}");
+        assert_eq!(
+            body_items(new),
+            body_items(old),
+            "page {i} was broken again"
+        );
+        // Its lines are those it had, of paragraphs two later: the
+        // inserted heading and paragraph come before them.
+        let shifted: Vec<(usize, usize)> = old
+            .lines
+            .iter()
+            .map(|l| (l.paragraph + 2, l.line))
+            .collect();
+        let lines: Vec<(usize, usize)> = new.lines.iter().map(|l| (l.paragraph, l.line)).collect();
+        assert_eq!(lines, shifted, "page {i}");
+        let origin = |p: &Page| {
+            p.fragment
+                .items
+                .iter()
+                .find_map(|(pos, item)| matches!(item, FragmentItem::Group(_)).then_some(*pos))
+                .unwrap()
+        };
+        assert_ne!(origin(new), origin(old), "page {i} kept its place");
+        assert_ne!(
+            after.hashes[i + 1],
+            before.hashes[i],
+            "page {i} kept its hash"
+        );
+    }
+}
