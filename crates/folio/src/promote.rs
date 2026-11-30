@@ -658,8 +658,15 @@ fn call_rules(world: &World, args: &[LinkedNode<'_>]) -> Result<Moved, PromoteEr
         }
     }
     // Unscoped declarations first, as the cascade ranks them below the
-    // scoped ones (SPEC §5.4).
-    moved.blocks.sort_by_key(|(scope, ..)| scope.is_some());
+    // scoped ones, and a target's after a variant's, as a target scope
+    // ranks above a variant scope (SPEC §5.4, D-592-1): in one sheet the
+    // later block wins.
+    moved.blocks.sort_by_key(|(scope, ..)| {
+        (
+            scope.is_some(),
+            scope.as_ref().is_some_and(|s| s.starts_with("target ")),
+        )
+    });
     Ok(moved)
 }
 
