@@ -12,12 +12,17 @@
 //! or the calls of a closure make from one source. A group that matches
 //! no child, such as a page's body region, belongs to the node around it.
 //!
-//! The tree written follows the input with three kinds of elements added: a
+//! The tree written follows the input with four kinds of elements added: a
 //! `P` around text that a node holds directly where PDF expects no text
 //! (in a `Sect` or `Div`), the `LBody` of a list item, around all it
-//! holds but its label, and a `Link` around the text of each link, with
-//! its annotations (one for each page it is on) first, as PDF/UA-1 asks
-//! (§7.18.5). A heading is `H1` to `H6` by the sections around
+//! holds but its label, the `Lbl` of a list item whose markers layout sets
+//! beside a display that starts it (SPEC §4.5, D-326-1), and a `Link`
+//! around the text of each link, with its annotations (one for each page it
+//! is on) first, as PDF/UA-1 asks (§7.18.5). Such markers are drawn in a
+//! box without a source inside the display's: the tagger takes that box for
+//! the item's `Lbl`, before its `LBody`, so that the number is not part of
+//! the `Formula` (#407), or, outside a list item, for a `P` before the
+//! display. A heading is `H1` to `H6` by the sections around
 //! it, so levels never skip, as PDF/UA-1 asks (§7.4.2), whatever levels
 //! the source wrote.
 
@@ -98,6 +103,9 @@ struct Out<'a> {
     text: Option<usize>,
     /// The `LBody` of a list item.
     body: Option<usize>,
+    /// The `Lbl` of a list item whose markers are set beside a display, or
+    /// for a display outside a list item, the `P` of its lead.
+    label: Option<usize>,
     /// How many sections it is in, itself included.
     sections: u16,
     /// For a heading with text, where its first box is: its page and top.
@@ -121,6 +129,8 @@ enum Kind<'a> {
     Text,
     /// The body of a list item.
     ListBody,
+    /// The label of a list item, its markers set beside a display.
+    ListLabel,
     /// A link: its annotations and the content they cover.
     Link,
 }
@@ -175,6 +185,7 @@ impl<'a> Tagger<'a> {
             entered: vec![None; children.len()],
             text: None,
             body: None,
+            label: None,
             sections,
             top: None,
             parent,
@@ -198,6 +209,15 @@ impl<'a> Tagger<'a> {
     /// The node a group of the element instance at `location` within a
     /// box of `node` is a box of, with its top at `y` on the page.
     pub(crate) fn enter(&mut self, node: usize, location: Location, y: Abs) -> usize {
+        // A box without a source in a display's is its lead: the markers of
+        // the element it starts (SPEC §4.5, D-326-1). Math layout draws only
+        // glyphs and shapes, so it is the only such box there.
+        if location == Location::DETACHED
+            && let Kind::Input(tag) = self.nodes[node].kind
+            && tag.role == Role::Formula
+        {
+            return self.lead(node);
+        }
         let out = &self.nodes[node];
         let children = out.children;
         // A box continues the node last entered at the top of a page, and
@@ -271,6 +291,57 @@ impl<'a> Tagger<'a> {
             },
         };
         self.open(node, index, moves, y)
+    }
+
+    /// The node the lead of the display `formula` is content of, read
+    /// before the formula: the `Lbl` of the list item around it, before
+    /// the item's `LBody`, or a `P` before the display in the node around
+    /// it, such as an exam part's.
+    fn lead(&mut self, formula: usize) -> usize {
+        let Some(parent) = self.nodes[formula].parent else {
+            return formula;
+        };
+        let item = match self.nodes[parent].kind {
+            Kind::ListBody => self.nodes[parent].parent,
+            _ => Some(parent),
+        };
+        if let Some(item) = item
+            && matches!(self.nodes[item].kind, Kind::Input(tag) if tag.role == Role::ListItem)
+        {
+            return self.list_label(item);
+        }
+        // The `P` of a display's lead, kept as the formula's own label.
+        if let Some(text) = self.nodes[formula].label {
+            return text;
+        }
+        let sections = self.nodes[parent].sections;
+        let text = self.push(Kind::Text, &[], sections, Some(parent));
+        let kids = &mut self.nodes[parent].kids;
+        let at = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if *n == formula))
+            .unwrap_or(kids.len());
+        kids.insert(at, Kid::Node(text));
+        self.nodes[formula].label = Some(text);
+        text
+    }
+
+    /// The `Lbl` of the list item `item`, opened before its `LBody`.
+    fn list_label(&mut self, item: usize) -> usize {
+        if let Some(label) = self.nodes[item].label {
+            return label;
+        }
+        let sections = self.nodes[item].sections;
+        let label = self.push(Kind::ListLabel, &[], sections, Some(item));
+        let body = self.nodes[item].body;
+        let kids = &mut self.nodes[item].kids;
+        let at = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if Some(*n) == body))
+            .unwrap_or(kids.len());
+        kids.insert(at, Kid::Node(label));
+        self.nodes[item].label = Some(label);
+        label
     }
 
     /// The node of a cell of the row `row`: the one entered before, as the
@@ -450,7 +521,7 @@ impl<'a> Tagger<'a> {
     /// allows text there, else into a `P` of its own.
     fn text_target(&mut self, node: usize) -> usize {
         let holds_text = match self.nodes[node].kind {
-            Kind::Text => true,
+            Kind::Text | Kind::ListLabel => true,
             Kind::Input(tag) => matches!(
                 tag.role,
                 Role::Title
@@ -588,7 +659,7 @@ enum Place {
 /// What a node written is, for [`check`].
 fn place(kind: &Kind<'_>) -> Place {
     match kind {
-        Kind::ListBody => Place::ItemPart,
+        Kind::ListBody | Kind::ListLabel => Place::ItemPart,
         Kind::Top | Kind::Text | Kind::Link => Place::Other,
         Kind::Input(tag) => match tag.role {
             Role::Table => Place::Table,
@@ -680,6 +751,7 @@ fn group(
         Kind::Top => KTag::Div.into(),
         Kind::Text => KTag::P.into(),
         Kind::ListBody => KTag::LBody.into(),
+        Kind::ListLabel => KTag::Lbl.into(),
         Kind::Link => KTag::Link.into(),
         Kind::Input(tag) => match tag.role {
             Role::Document | Role::Group => KTag::Div.into(),

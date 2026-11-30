@@ -13,7 +13,9 @@ use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, FontId, FragmentItem, ImageBox, Location, Point, Size, Value};
+use folio_component::{
+    Abs, FontId, Fragment, FragmentItem, ImageBox, Location, Point, Size, Value,
+};
 use folio_math::layout::{
     DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
 };
@@ -525,10 +527,11 @@ pub(super) struct Lead {
 /// The content of the block of a display, `width` wide: the formula
 /// centred, and its numbers at the end of the lines they number, or below
 /// it, one after another, where they do not fit beside it. A `lead` starts
-/// the first line, where a text item's marker would, and the formula keeps
-/// clear of it. Its items are positioned from the block's content box, and
-/// its height is that of the formula with its numbers. The baselines are
-/// those of its first and last lines, from its top.
+/// the first line, where a text item's marker would, in a box without a
+/// source, and the formula keeps clear of it. Its items are positioned
+/// from the block's content box, and its height is that of the formula
+/// with its numbers. The baselines are those of its first and last lines,
+/// from its top.
 pub(super) fn display_content(
     display: &Display,
     width: Abs,
@@ -606,12 +609,21 @@ pub(super) fn display_content(
         .unwrap_or_default()
         .max(Abs::zero());
     let mut items = EcoVec::with_capacity(math.items.len());
-    // The lead first, as it is read first.
+    // The lead first, as it is read first, in a box of its own that no node
+    // makes, so that the PDF writer tags it as the label of the item around
+    // the display, not as part of the formula (SPEC §11.1, #407).
     if let Some(lead) = lead {
         let lx = if rtl { width - lead_width } else { Abs::zero() };
+        let mut group = Fragment::new(Size::new(lead.width, lead.ascent + lead.descent));
+        group.first_baseline = lead.ascent;
+        group.last_baseline = lead.ascent;
         for (pos, item) in &lead.items {
-            items.push((Point::new(pos.x + lx, pos.y + first + above), item.clone()));
+            group.push(Point::new(pos.x, pos.y + lead.ascent), item.clone());
         }
+        items.push((
+            Point::new(lx, first + above - lead.ascent),
+            FragmentItem::Group(group),
+        ));
     }
     for (pos, item) in &math.items {
         items.push((Point::new(pos.x + x, pos.y + above), item.clone()));

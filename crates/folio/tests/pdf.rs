@@ -1392,3 +1392,55 @@ fn a_placeholder_display_alone_keeps_pdf_ua_1() {
     let leaks = folio::check_leaks(&world, Target::Pdf, Some(&exam), None).unwrap();
     assert!(leaks.is_empty(), "{leaks:#?}");
 }
+
+/// The number of a list item that holds only a display, which layout sets
+/// beside the display (SPEC §4.5, D-326-1), is the item's `Lbl`, before
+/// its `LBody` and outside the `Formula`, whose alternate description
+/// would hide it from assistive technology (#407). An item with text keeps
+/// its number in its text.
+#[test]
+fn a_number_beside_a_display_is_the_items_label() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Forces])\n\n+ An item with text.\n+ $ F = m a $\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert!(
+        tree.contains("    LI\n      Lbl\n      LBody\n        Formula alt=\"F = m a\"\n"),
+        "{tree}"
+    );
+}
+
+/// The markers of an element that is not a list item, set beside a display
+/// that starts it, are read before the formula, in a `P` of their own
+/// outside the `Formula` (#407).
+#[test]
+fn a_marker_beside_a_display_is_read_before_it() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    styles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source("styles/main.fsty", "law { marker: \"Law:\"; }\n")
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#element law() {\n  kind: block\n  body: blocks\n}\n\n\
+             #doc(title: [Forces])\n\n#law[\n  $ F = m a $\n]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let tree = structure_tree(&pdf);
+    assert_eq!(
+        tree, "Document\n  Title\n  Div\n    P\n    Formula alt=\"F = m a\"\n",
+        "{tree}"
+    );
+}
