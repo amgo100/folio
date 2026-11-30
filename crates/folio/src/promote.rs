@@ -55,6 +55,8 @@ pub struct Promotion {
     /// looks for among the rules that could win over it. `None` for a
     /// scoped rule, which styles what is inside the element.
     pub target: Option<RuleTarget>,
+    /// The class the promotion gives the element, for `--class`.
+    pub class: Option<EcoString>,
 }
 
 /// The element an id or class rule is written for.
@@ -96,10 +98,18 @@ pub enum PromoteError {
     /// The class is not a class name.
     BadClass(EcoString),
     /// Moving it would change what the builds show: the builds, as
-    /// `variant/version/target`, whose pages differ or that would have
-    /// errors, and the rules that would win over the moved declarations,
-    /// as `property (path:line)`.
+    /// `variant/version/target`, whose pages differ, and the rules that
+    /// would win over the moved declarations, as `property (path:line)`.
     Changed(Vec<EcoString>, Vec<EcoString>),
+    /// Moving it would give builds errors they did not have: the builds,
+    /// and the messages of the new errors.
+    NewErrors(Vec<EcoString>, Vec<EcoString>),
+    /// The element is made in a loop or by a function, so the label an id
+    /// rule needs would be given to every element it makes.
+    Repeated,
+    /// Other elements already have the class, so its rule would style
+    /// them too: the class, and the builds whose pages would differ.
+    ClassInUse(EcoString, Vec<EcoString>),
     /// The project is strict and its overrides sheet may hold no id
     /// rules (`allow-overrides-sheet = false`).
     IdRulesForbidden,
@@ -155,6 +165,29 @@ impl Display for PromoteError {
                  {}; nothing was changed",
                 builds.join(", "),
                 winners.join(", ")
+            ),
+            Self::NewErrors(builds, errors) => write!(
+                f,
+                "moving it would give {} {}: {}; nothing was changed",
+                builds.join(", "),
+                if errors.len() == 1 {
+                    "an error"
+                } else {
+                    "errors"
+                },
+                errors.join("; ")
+            ),
+            Self::Repeated => f.write_str(
+                "the element is made in a loop or by a function, so the label an id rule \
+                 needs would be given to every element it makes: promote to a class with \
+                 `--class`; nothing was changed",
+            ),
+            Self::ClassInUse(name, builds) => write!(
+                f,
+                "moving it would change the output of {}: other elements already have the \
+                 class `{name}`, and its rule would style them too: choose another class \
+                 name; nothing was changed",
+                builds.join(", ")
             ),
             Self::IdRulesForbidden => f.write_str(
                 "strict mode allows no id rules in the overrides sheet \
@@ -365,6 +398,11 @@ fn promote_found(
                 .into();
             match &owner {
                 Some(call) => {
+                    // A label written in a loop or a function is the
+                    // project's problem already; a new one would be ours.
+                    if label_written(world, call).is_none() && is_repeated(call) {
+                        return Err(PromoteError::Repeated);
+                    }
                     let (label, generated, arg) = label_of(world, call, &mut content, reserved);
                     added = arg;
                     (
@@ -423,7 +461,14 @@ fn promote_found(
         .map(|s| s.text().to_owned())
         .unwrap_or_default();
     let mut styles = Edits::new();
-    styles.insert(sheet_text.len(), append(&sheet_text, &rule));
+    // The sheet's line ending, or the content file's for a sheet without
+    // lines yet, so that no file mixes the two.
+    let crlf = if sheet_text.contains('\n') {
+        sheet_text.contains("\r\n")
+    } else {
+        text.contains("\r\n")
+    };
+    styles.insert(sheet_text.len(), append(&sheet_text, &rule, crlf));
 
     let mut files = vec![(EcoString::from(path), content)];
     if sheet.as_str() == path {
@@ -451,12 +496,35 @@ fn promote_found(
         }
         _ => None,
     };
+    // A class the element has already is not one the promotion gives it.
+    let class = match (to, &owner) {
+        (PromoteTo::Class { name, .. }, Some(call)) if written_classes(call).contains(name) => None,
+        (PromoteTo::Class { name, .. }, _) => Some(name.clone()),
+        (PromoteTo::Id, _) => None,
+    };
     Ok(Promotion {
         files,
         label,
         rule,
         target,
+        class,
     })
+}
+
+/// Whether a call stands in the body of a loop or a function, which may
+/// make its element more than once.
+fn is_repeated(call: &LinkedNode<'_>) -> bool {
+    let mut node = call.parent();
+    while let Some(n) = node {
+        if matches!(
+            n.kind(),
+            SyntaxKind::ForLoop | SyntaxKind::WhileLoop | SyntaxKind::Closure
+        ) {
+            return true;
+        }
+        node = n.parent();
+    }
+    false
 }
 
 impl Found<'_> {
@@ -786,8 +854,11 @@ fn label_of(
     }
 }
 
-/// A label no element of the project has, and not one of `reserved`: the
-/// element's name and the first free number, `figure:1`.
+/// A label that no element of the project has, that no stylesheet rule
+/// names (`#{figure:1}`, which would start to style the element), that no
+/// reference names (`@figure:1`, which would start to resolve) and that is
+/// not one of `reserved`: the element's name and the first free number,
+/// `figure:1`.
 fn fresh_label(world: &World, call: &LinkedNode<'_>, reserved: &[EcoString]) -> EcoString {
     let short = call
         .get()
@@ -800,19 +871,25 @@ fn fresh_label(world: &World, call: &LinkedNode<'_>, reserved: &[EcoString]) -> 
         .unwrap_or_else(|| "element".into());
     let taken: Vec<String> = world
         .source_paths()
-        .filter(|p| p.as_str().ends_with(".fol"))
+        .filter(|p| p.as_str().ends_with(".fol") || p.as_str().ends_with(".fsty"))
         .filter_map(|p| world.source(p.as_str()))
         .map(|s| s.text().to_owned())
         .collect();
     (1..)
         .map(|n| eco_format!("{short}:{n}"))
         .find(|label| {
-            let written = format!("<{label}>");
-            let quoted = format!("\"{label}\"");
+            // A reference that names it too: the label would make it
+            // resolve.
+            let forms = [
+                format!("<{label}>"),
+                format!("\"{label}\""),
+                format!("#{{{label}}}"),
+                format!("@{label}"),
+            ];
             !reserved.contains(label)
                 && !taken
                     .iter()
-                    .any(|t| t.contains(&written) || t.contains(&quoted))
+                    .any(|t| forms.iter().any(|form| t.contains(form)))
         })
         .expect("a free number")
 }
@@ -1026,6 +1103,45 @@ fn rewrite_args(
         })
         .collect();
     let kept: Vec<&LinkedNode<'_>> = inside.iter().filter(|i| !is_moved(i)).collect();
+    // A comment between the arguments is not the override's: where each
+    // moved argument has lines of its own, those lines go and the
+    // comments stay.
+    let has_comment = args
+        .children()
+        .any(|c| matches!(c.kind(), SyntaxKind::LineComment | SyntaxKind::BlockComment));
+    let own: Option<Vec<std::ops::Range<usize>>> = has_comment
+        .then(|| {
+            inside
+                .iter()
+                .filter(|i| is_moved(i))
+                .map(|i| {
+                    let last = inside.last().is_some_and(|l| l.range() == i.range());
+                    own_lines(text, i.range(), last)
+                })
+                .collect()
+        })
+        .flatten();
+    if let Some(ranges) = own {
+        for range in ranges {
+            edits.delete(range);
+        }
+        if let Some(added) = added {
+            match kept.last() {
+                None => edits.insert(open.range().end, eco_format!("{added}, ")),
+                Some(last) => {
+                    let end = last.range().end;
+                    match text[end..close.range().start].trim_start().starts_with(',') {
+                        true => {
+                            let comma = end + text[end..].find(',').map_or(0, |i| i + 1);
+                            edits.insert(comma, eco_format!(" {added},"));
+                        }
+                        false => edits.insert(end, eco_format!(", {added}")),
+                    }
+                }
+            }
+        }
+        return;
+    }
     if kept.is_empty() {
         let has_block = args.range().end > close.range().end;
         match added {
@@ -1038,19 +1154,39 @@ fn rewrite_args(
     // Each moved argument goes with what separates it from the next one,
     // or, after the last one kept, from the previous one.
     let last_kept = kept.last().map(|k| k.range().end).unwrap_or(0);
+    // The comments between the arguments, which stay.
+    let comments: Vec<LinkedNode<'_>> = args
+        .children()
+        .filter(|c| matches!(c.kind(), SyntaxKind::LineComment | SyntaxKind::BlockComment))
+        .collect();
     for (i, item) in inside.iter().enumerate() {
         if !is_moved(item) {
             continue;
         }
         let range = if item.range().start > last_kept {
-            // After the last one kept: from the end of the argument before.
-            let previous = inside[i - 1].range().end;
-            previous..item.range().end
+            // After the last one kept: from the end of the argument before,
+            // or of the last comment before it, past the end of its line.
+            let mut start = inside[i - 1].range().end;
+            if let Some(comment) = comments
+                .iter()
+                .rfind(|c| c.range().start >= start && c.range().end <= item.range().start)
+            {
+                start = comment.range().end;
+                if comment.kind() == SyntaxKind::LineComment {
+                    start += text[start..].find('\n').map_or(0, |i| i + 1);
+                }
+            }
+            start..item.range().end
         } else {
+            // Up to the next argument, or to the first comment before it.
             let next = inside
                 .get(i + 1)
                 .map_or(item.range().end, |n| n.range().start);
-            item.range().start..next
+            let end = comments
+                .iter()
+                .find(|c| c.range().start >= item.range().end && c.range().end <= next)
+                .map_or(next, |c| c.range().start);
+            item.range().start..end
         };
         edits.delete(range);
     }
@@ -1075,6 +1211,23 @@ fn rewrite_args(
         };
         edits.insert(at, text);
     }
+}
+
+/// The lines of an argument that holds them alone, with the comma after
+/// it, which only the `last` argument may lack: `None` when anything else
+/// shares its first or last line.
+fn own_lines(
+    text: &str,
+    range: std::ops::Range<usize>,
+    last: bool,
+) -> Option<std::ops::Range<usize>> {
+    let line_start = text[..range.start].rfind('\n').map_or(0, |i| i + 1);
+    if !text[line_start..range.start].trim().is_empty() {
+        return None;
+    }
+    let line_end = range.end + text[range.end..].find('\n')?;
+    let tail = text[range.end..line_end].trim();
+    (tail == "," || (last && tail.is_empty())).then_some(line_start..line_end + 1)
 }
 
 fn is_trivia(kind: SyntaxKind) -> bool {
@@ -1157,9 +1310,10 @@ fn write_rules(moved: &Moved, selector: Option<&str>) -> EcoString {
 }
 
 /// What to append to a stylesheet to add rules: a line break if it does
-/// not end in one, and a blank line before them if it holds anything.
-fn append(sheet: &str, rules: &str) -> EcoString {
-    let mut out = EcoString::new();
+/// not end in one, and a blank line before them if it holds anything;
+/// with CRLF line endings when `crlf`.
+fn append(sheet: &str, rules: &str, crlf: bool) -> EcoString {
+    let mut out = String::new();
     if !sheet.is_empty() && !sheet.ends_with('\n') {
         out.push('\n');
     }
@@ -1167,7 +1321,10 @@ fn append(sheet: &str, rules: &str) -> EcoString {
         out.push('\n');
     }
     out.push_str(rules);
-    out
+    if crlf {
+        out = out.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    out.into()
 }
 
 /// Text with each run of whitespace as one space.
@@ -1227,37 +1384,94 @@ fn try_apply(
         old.push((path.clone(), text, unreadable));
         new.push((path.clone(), changed));
     }
-    let after = outcomes(world, &builds);
-    let differ: Vec<EcoString> = match &after {
-        Ok(after) => builds
-            .iter()
-            .zip(before.iter().zip(after))
-            .filter(|(_, (b, a))| b.0 != a.0 || a.1 > b.1)
-            .map(|(key, _)| build_name(key))
-            .collect(),
-        Err(_) => Vec::new(),
-    };
-    let winners = match (&promotion.target, differ.first()) {
-        (Some(target), Some(_)) => {
-            let key = builds
-                .iter()
-                .zip(before.iter().zip(after.as_ref().expect("compared")))
-                .find(|(_, (b, a))| b.0 != a.0 || a.1 > b.1)
-                .map(|(key, _)| key.clone())
-                .expect("a build differs");
-            winners(world, &key, target)
+    let after = match outcomes(world, &builds) {
+        Ok(after) => after,
+        Err(error) => {
+            restore(world, old);
+            return Err(error);
         }
+    };
+    // Each build that gained errors, with the messages of those it gained.
+    let mut gained_builds = Vec::new();
+    let mut gained = Vec::new();
+    for (key, (b, a)) in builds.iter().zip(before.iter().zip(&after)) {
+        let here = gained_errors(&b.1, &a.1);
+        if !here.is_empty() {
+            gained_builds.push(build_name(key));
+        }
+        for message in here {
+            if !gained.contains(&message) {
+                gained.push(message);
+            }
+        }
+    }
+    let differ: Vec<&crate::BuildKey> = builds
+        .iter()
+        .zip(before.iter().zip(&after))
+        .filter(|(_, (b, a))| b.0 != a.0)
+        .map(|(key, _)| key)
+        .collect();
+    if gained.is_empty() && differ.is_empty() {
+        if !keep {
+            restore(world, old);
+        }
+        return Ok(new);
+    }
+    // Why it is refused, worked out before the world is restored: the rules
+    // that win over the moved declarations are read from it as it would be.
+    let winners = match (&promotion.target, differ.first()) {
+        (Some(target), Some(key)) if gained.is_empty() => winners(world, key, target),
         _ => Vec::new(),
     };
-    let passed = after.is_ok() && differ.is_empty();
-    if !passed || !keep {
-        restore(world, old);
+    restore(world, old);
+    // The label generated for it given twice: the element is made more
+    // than once, as content a variable holds can be.
+    if let Some(label) = &promotion.label {
+        let twice = eco_format!("label `<{label}>` is used twice");
+        if gained.contains(&twice) {
+            return Err(PromoteError::Repeated);
+        }
     }
-    if !passed {
-        after?;
-        return Err(PromoteError::Changed(differ, winners));
+    if !gained.is_empty() {
+        return Err(PromoteError::NewErrors(gained_builds, gained));
     }
-    Ok(new)
+    let names: Vec<EcoString> = differ.iter().map(|key| build_name(key)).collect();
+    if winners.is_empty()
+        && let Some(class) = &promotion.class
+        && class_in_use(world, differ[0], class)
+    {
+        return Err(PromoteError::ClassInUse(class.clone(), names));
+    }
+    Err(PromoteError::Changed(names, winners))
+}
+
+/// Whether an element of a build, as the world is, has the class: one the
+/// promotion would give the element, which does not have it yet. Only an
+/// explanation: when the query fails, the refusal is the general one.
+fn class_in_use(world: &World, key: &crate::BuildKey, class: &str) -> bool {
+    let Ok(query) = crate::query::Query::new(world, &format!(".{class}")) else {
+        return false;
+    };
+    crate::query::run(world, key, &query)
+        .is_ok_and(|found| found.matches.is_some_and(|m| !m.is_empty()))
+}
+
+/// The messages of the errors a build has after a move that it did not
+/// have before, by code and message: an error the move only carries from
+/// content into a stylesheet, as a value that neither accepts, reads
+/// differently there and counts as gained.
+fn gained_errors(before: &[Error], after: &[Error]) -> Vec<EcoString> {
+    let mut left: Vec<&Error> = before.iter().collect();
+    let mut out = Vec::new();
+    for error in after {
+        match left.iter().position(|e| *e == error) {
+            Some(i) => {
+                left.swap_remove(i);
+            }
+            None => out.push(error.1.clone()),
+        }
+    }
+    out
 }
 
 /// The text of a file before a promotion's edits, with the bytes before it
@@ -1290,10 +1504,13 @@ fn restore(world: &mut World, old: Vec<Old>) {
     }
 }
 
+/// An error of a build: its code, if it has one, and its message.
+type Error = (Option<EcoString>, EcoString);
+
 /// What a build shows: the content hashes of its pages, if it has them,
-/// and how many errors it has other than strict mode's, which a move out of
-/// content fixes.
-type Outcome = (Option<Vec<u64>>, usize);
+/// and its errors other than strict mode's, which a move out of content
+/// fixes.
+type Outcome = (Option<Vec<u64>>, Vec<Error>);
 
 /// What each build shows.
 fn outcomes(world: &World, builds: &[crate::BuildKey]) -> Result<Vec<Outcome>, PromoteError> {
@@ -1318,7 +1535,8 @@ fn outcomes(world: &World, builds: &[crate::BuildKey]) -> Result<Vec<Outcome>, P
                 .diagnostics
                 .iter()
                 .filter(|d| d.is_error() && d.code.as_deref() != Some(crate::STRICT_MODE))
-                .count();
+                .map(|d| (d.code.clone(), d.message.clone()))
+                .collect();
             Ok((pages.map(|p| p.hashes.iter().copied().collect()), errors))
         })
         .collect()

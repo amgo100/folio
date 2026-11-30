@@ -1,0 +1,7 @@
+#figure(
+  class: "wide",
+  // The space keeps the caption clear of the rule.
+  override: (space-before: 3pt),
+)[A ball.] <fig:ball>
+
+Text.
