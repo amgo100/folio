@@ -346,12 +346,13 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
     let svg: Arc<str> = svg.into();
     // Kept only while its fonts are the current ones; figures of older
     // generations are not asked for again.
-    let current = generation.is_none_or(|g| shared.published.borrow().figure_generation == g);
+    let now = shared.published.borrow().figure_generation;
+    let current = generation.is_none_or(|g| g == now);
     if current
         && let Ok(mut figures) = shared.figures.lock()
         && kept(&mut figures).is_none()
     {
-        figures.retain(|&((_, kept), _)| kept.is_none() || kept == generation);
+        figures.retain(|&((_, kept), _)| kept.is_none_or(|g| g == now));
         if figures.len() == FIGURES_KEPT {
             figures.remove(0);
         }

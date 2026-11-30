@@ -1105,7 +1105,8 @@ function apply({ update, frames }) {
   }
   let figuresChanged = false;
   if (update.figures !== undefined && update.figures !== figureGeneration) {
-    figuresChanged = true;
+    // Not on the first update of a connection, which shows every page.
+    figuresChanged = figureGeneration !== null;
     // Set first: the pages drawn again fetch their figures by it. Figures
     // fetched before it was known (while disconnected) are dropped too.
     // The pages are drawn again at the end, from the lists of this update.

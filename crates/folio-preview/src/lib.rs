@@ -182,8 +182,8 @@
 //! that holds it and with `preserveAspectRatio="none"` on its root, so that
 //! it stretches to any box as the figure does, with the figure embedded as
 //! a `data:` URI (a PDF figure as the SVG it converts to), under a policy
-//! that allows nothing else, its text set in the fonts of the revision's
-//! `figures` number. The viewer puts that number in the query of an SVG
+//! that allows nothing else, an SVG figure's text set in the fonts of the
+//! revision the server has when asked. The viewer puts that number in the query of an SVG
 //! figure (`?figures=f&token=..`), which the server does not read, so
 //! that the browser, which reuses an image a page has loaded from the same
 //! URL, fetches the figure again when it changes. A hash no SVG or PDF figure of the current
