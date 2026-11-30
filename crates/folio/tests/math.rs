@@ -532,7 +532,7 @@ fn lr_and_custom_operators() {
 fn math_errors_have_codes() {
     let world = world(
         "$as$ $frac$ $frac(a)$ $(a & b)$ $#(1, 2)$ \
-         $:tex \\fracc{1}{2}$ $:tex \\begin{foo} x \\end{foo}$ $:tex \\middle|$ $:tex x^2^3$",
+         $:tex \\fracc{1}{2}$ $:tex \\begin{foo} x \\end{foo}$ $:tex \\tag{1}$ $:tex x^2^3$",
     );
     let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
     let codes: Vec<Option<&str>> = compiled
@@ -609,5 +609,29 @@ fn nuclides_build_what_pre_scripts_build() {
     assert_eq!(
         tree("#let iso(sym, mass) = $nuclide(sym, mass)$\n#iso(\"C\", 14)"),
         "[attach([text(\"C\")], pre-sup: [num(14)])]"
+    );
+}
+
+// ---- Follow-ups of #456 (#700) ----
+
+#[test]
+fn middles_and_labels_alone() {
+    assert_eq!(
+        tree("${x mid(|) x > 0}$"),
+        "[delim('{', [x, mid(|), x, rel(>), num(0)], '}')]"
+    );
+    assert_eq!(
+        errors("$mid(a b)$ $<x>$ $a \\ <y>$"),
+        [
+            error("`mid` takes one delimiter", "mid(a b)"),
+            error(
+                "a label names the line it ends, and this line holds nothing else",
+                "<x>"
+            ),
+            error(
+                "a label names the line it ends, and this line holds nothing else",
+                "<y>"
+            ),
+        ]
     );
 }

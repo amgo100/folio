@@ -413,6 +413,9 @@ pub(crate) struct Ctx {
     id: FontId,
     fill: Paint,
     vector: VectorStyle,
+    /// The height the middle delimiters of the delimited body being laid
+    /// out grow to, once its delimiters' height is known.
+    pub(crate) middle: Option<f64>,
     number: NumberFormat,
     missing: Vec<MissingGlyph>,
 }
@@ -426,6 +429,7 @@ impl Ctx {
             id: options.font.id(),
             fill: options.fill.clone(),
             vector: options.vector,
+            middle: None,
             number: options.number,
             missing: Vec::new(),
         }
@@ -701,6 +705,21 @@ impl Ctx {
                 out.push(fragment);
             }
             Node::AlignPoint(_) => {}
+            Node::Middle(atom) => {
+                let glyph = match self.middle {
+                    Some(target) => {
+                        let short_fall = DELIM_SHORT_FALL * self.font_size(style);
+                        let stretch = Stretch {
+                            axis: Axis::Y,
+                            target,
+                            short_fall,
+                        };
+                        self.stretched(&atom.text, atom.span, class, style, stretch)
+                    }
+                    None => self.glyph(&atom.text, atom.span, class, style),
+                };
+                out.extend(glyph.map(Into::into));
+            }
         }
     }
 
@@ -921,6 +940,7 @@ fn classes(node: &Node) -> (MathClass, MathClass, MathClass) {
             [first, .., last] => (MathClass::Normal, classes(first).1, classes(last).2),
         },
         Node::AlignPoint(_) => same(MathClass::Space),
+        Node::Middle(_) => same(MathClass::Fence),
         _ => same(MathClass::Normal),
     }
 }

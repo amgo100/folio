@@ -16,6 +16,7 @@
 //! | [`Node::Nary`] | `m:nary`, whose `m:e` is the operand that follows it |
 //! | [`Node::Root`] | `m:rad` |
 //! | [`Node::Delimited`] | `m:d` |
+//! | [`Node::Middle`] | the `m:sepChr` of the `m:d` it stands in, between the `m:e` it separates |
 //! | [`Node::Matrix`] | `m:m`, in an `m:d` for its delimiters, with `m:mcJc` for the alignment of each column; `m:eqArr` for one of one column whose cells hold alignment points (an `aligned` inside a line) |
 //! | [`Node::Cases`] | `m:eqArr` in an `m:d` with an opening brace |
 //! | [`Node::Accent`], [`Node::Vector`] | `m:acc` (or bold `m:r`, as the stylesheet chooses for vectors) |
@@ -410,6 +411,10 @@ pub enum Node {
     /// A body whose attachments are limits, set below and above it in
     /// every style: `limits(arrow.r)^"heat"`, `\overset{a}{x}`.
     Limits(Arc<Limits>),
+    /// A delimiter between the delimiters of a [`Node::Delimited`], which
+    /// grows with them: the bar of `{x mid(|) x > 0}`, `\middle|`. Outside
+    /// a delimited body it is its symbol, as it is.
+    Middle(Atom),
     /// An alignment point: `&`. Only the top level of a line, a case, or a
     /// cell of a matrix that LaTeX's `aligned` makes inside a line holds
     /// them.
@@ -426,9 +431,11 @@ impl Node {
     /// Where the node was written.
     pub fn span(&self) -> Span {
         match self {
-            Self::Ident(atom) | Self::Number(atom) | Self::Symbol(atom) | Self::Text(atom) => {
-                atom.span
-            }
+            Self::Ident(atom)
+            | Self::Number(atom)
+            | Self::Symbol(atom)
+            | Self::Text(atom)
+            | Self::Middle(atom) => atom.span,
             Self::Operator(op) => op.span,
             Self::Differential(span) | Self::AlignPoint(span) => *span,
             Self::Frac(frac) => frac.span,
@@ -461,6 +468,7 @@ impl Node {
             | Self::Number(_)
             | Self::Symbol(_)
             | Self::Text(_)
+            | Self::Middle(_)
             | Self::Operator(_)
             | Self::Differential(_)
             | Self::AlignPoint(_)
@@ -810,6 +818,7 @@ impl Node {
                 out.push(')');
             }
             Self::AlignPoint(_) => out.push('&'),
+            Self::Middle(atom) => write!(out, "mid({})", atom.text).unwrap(),
             Self::Quantity(quantity) => quantity.write_repr(out),
         }
     }

@@ -353,6 +353,7 @@ impl Reader<'_> {
             Node::Limits(limits) => self.row(&limits.body),
             Node::Phantom(_) => {}
             Node::AlignPoint(_) => {}
+            Node::Middle(atom) => self.operator(&atom.text),
             Node::Quantity(quantity) => self.row(&quantity.lower(self.format)),
         }
     }
@@ -405,6 +406,7 @@ fn is_simple(row: &Row) -> bool {
             | Node::Attach(_)
             | Node::Nary(_)
             | Node::AlignPoint(_)
+            | Node::Middle(_)
             | Node::Quantity(_) => false,
         },
         _ => false,

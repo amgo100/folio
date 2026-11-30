@@ -2617,6 +2617,8 @@ pub(crate) enum MathFunc {
     Lr,
     /// `limits(x)`: a body whose attachments are limits.
     Limits,
+    /// `mid(|)`: a delimiter that grows with those of the body it stands in.
+    Mid,
     /// `op("argmax", limits: ..)`: a named operator of the document's own.
     Op,
     /// `nuclide("U", 235, 92)`: a nuclide or a particle in isotope
@@ -2664,6 +2666,7 @@ const MATH_FUNCS: &[(&str, MathFunc)] = {
         ("cancel", MathFunc::Cancel),
         ("lr", MathFunc::Lr),
         ("limits", MathFunc::Limits),
+        ("mid", MathFunc::Mid),
         ("op", MathFunc::Op),
         ("nuclide", MathFunc::Nuclide),
         ("sqrt", MathFunc::Sqrt),

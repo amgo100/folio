@@ -20,7 +20,12 @@ pub(crate) fn layout_delimited(
     style: Style,
     out: &mut Vec<MathFragment>,
 ) {
-    let body = ctx.layout_fragments(delimited.body.nodes(), style, delimited.close.is_some());
+    // Middle delimiters grow with the outer ones: the body is laid out once
+    // to measure it without them, and again with their height known.
+    let outer = ctx.middle.take();
+    let missing = ctx.missing.len();
+    let closing = delimited.close.is_some();
+    let mut body = ctx.layout_fragments(delimited.body.nodes(), style, closing);
     let target = body
         .iter()
         .map(|f| {
@@ -29,6 +34,18 @@ pub(crate) fn layout_delimited(
             2.0 * (f.ascent() - axis).max(f.descent() + axis)
         })
         .fold(0.0, f64::max);
+    if delimited
+        .body
+        .nodes()
+        .iter()
+        .any(|node| matches!(node, crate::Node::Middle(_)))
+    {
+        ctx.middle = Some(target);
+        // What the font cannot set is reported once.
+        ctx.missing.truncate(missing);
+        body = ctx.layout_fragments(delimited.body.nodes(), style, closing);
+    }
+    ctx.middle = outer;
     push_delimiter(
         ctx,
         delimited.open,
