@@ -364,6 +364,95 @@ impl<'a> Vm<'a> {
         })
     }
 
+    /// Warns of markup that Folio reads otherwise than it likely means
+    /// (#599), before it is evaluated: a number straight after `#`, which
+    /// shows the number without its hash sign.
+    fn markup_slips(&mut self, expr: ast::Expr<'_>) {
+        match expr {
+            ast::Expr::Int(_) | ast::Expr::Float(_) | ast::Expr::Numeric(_) => {
+                let written = expr.to_untyped().full_text();
+                let mut warning = EvalError::warning(
+                    expr.span(),
+                    eco_format!("`#{written}` is a number, shown without its `#`"),
+                )
+                .with_hint(eco_format!("write `\\#{written}` for a hash sign"));
+                // `#1.` is the float `1.`: the full stop goes with it.
+                if written.ends_with('.') {
+                    warning = warning.with_hint("the `.` after the digits is part of the number");
+                }
+                self.warn(warning);
+            }
+            _ => {}
+        }
+    }
+
+    /// Warns of markup that Folio reads otherwise than it likely means
+    /// (#599), once `expr`, item `i` of `items`, has made `content`: a
+    /// content block on the line after a call that made an element with
+    /// an empty body, which is text rather than the body, and a `;` after
+    /// code that showed nothing, which Folio shows as text where Typst
+    /// ended the code at it (D-599-1).
+    fn markup_slips_after(
+        &mut self,
+        items: &[ast::MarkupItem<'_>],
+        i: usize,
+        expr: ast::Expr<'_>,
+        content: &Content,
+    ) {
+        let next = |k: usize| match items.get(i + k) {
+            Some(ast::MarkupItem::Expr(expr)) => Some(*expr),
+            _ => None,
+        };
+        if let ast::Expr::FuncCall(_) = expr
+            && let (Some(ast::Expr::Space(space)), Some(ast::Expr::Text(text))) = (next(1), next(2))
+            && space.to_untyped().full_text().contains('\n')
+            && text.get().starts_with('[')
+            && let Some(element) = content.as_element()
+            && element
+                .field(BODY)
+                .is_none_or(|body| matches!(body, Value::Content(b) if b.is_empty()))
+            && crate::model::schema(self.db, self.project, &element.name)
+                .is_some_and(|schema| !matches!(schema.body, Body::None))
+        {
+            self.warn(
+                EvalError::warning(
+                    text.span(),
+                    "this `[` is text, not the body of the call on the line before",
+                )
+                .with_hint("start the body on the call's line: `#name(..)[`"),
+            );
+        }
+        let statement = matches!(
+            expr,
+            ast::Expr::LetBinding(_)
+                | ast::Expr::DestructAssignment(_)
+                | ast::Expr::ModuleImport(_)
+                | ast::Expr::ModuleInclude(_)
+        );
+        if content.is_empty()
+            && !statement
+            && let Some(ast::Expr::Text(text)) = next(1)
+            && text.get().starts_with(';')
+        {
+            self.warn(
+                EvalError::warning(
+                    text.span(),
+                    "this `;` is text, shown after the code before it",
+                )
+                .with_hint(
+                    "Folio does not end code at a `;` in markup; leave it out, or write the \
+                         code in `#{ .. }`",
+                ),
+            );
+        }
+    }
+
+    /// Reports a warning, which stops nothing: evaluation goes on as
+    /// written (`EvalError::warning`).
+    pub(super) fn warn(&mut self, warning: EvalError) {
+        self.recovered.insert(warning);
+    }
+
     /// A number shown in markup: a `script-number` element, which the text stage
     /// writes in the language of its text, in the text's own font, with
     /// the language's decimal marker, a true minus and the shorter of its
@@ -791,6 +880,7 @@ impl<'a> Vm<'a> {
                 }
                 continue;
             }
+            self.markup_slips(expr);
             let evaluated = match expr {
                 ast::Expr::TableRow(_) if rows => {
                     let run = row_run(&items[i..]);
@@ -833,6 +923,7 @@ impl<'a> Vm<'a> {
                 Ok(content) => content,
                 Err(stop) => self.recover_from(stop, expr)?,
             };
+            self.markup_slips_after(&items, i, expr, &content);
             // Content placed here is copied node by node.
             self.alloc(NODE * content.len() as u64, expr.span())?;
             out.extend(content);
@@ -1120,6 +1211,22 @@ impl<'a> Vm<'a> {
                 match value? {
                     // A formula shows as an inline equation.
                     Value::Math(formula) => self.math_content(formula, false, span)?,
+                    // A function or element shown rather than called is
+                    // likely a call written apart from its arguments (#599).
+                    value @ Value::Func(_) => {
+                        let name = expr.to_untyped().full_text();
+                        self.warn(
+                            EvalError::warning(
+                                span,
+                                eco_format!("`{name}` is shown as text, not called"),
+                            )
+                            .with_hint(eco_format!(
+                                "call it: `#{name}[..]` or `#{name}(..)[..]`, with `(` or `[` \
+                                 straight after the name and on the same line"
+                            )),
+                        );
+                        self.display(value, span)?
+                    }
                     value => self.display(value, span)?,
                 }
             }
