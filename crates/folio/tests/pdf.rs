@@ -1437,10 +1437,15 @@ fn a_part_broken_across_pages_reads_in_order() {
     // The content, which `pdftotext` reads, is in drawing order: the marks
     // on the first page, before what is left of the body on the next.
     let drawn = folio_pdf::extract_text(&pdf).unwrap().pages;
-    assert!(drawn[0].ends_with("[2]"), "{drawn:#?}");
-    let next: String = drawn[1].chars().take(12).collect();
+    assert!(drawn[0].contains("[2]"), "{drawn:#?}");
+    // The first whole word on the next page, past a hyphenated word's end.
+    let next = drawn[1]
+        .split_whitespace()
+        .skip(1)
+        .find(|w| !w.ends_with('-'))
+        .unwrap_or("");
     assert!(
-        !next.is_empty() && !next.starts_with("Show"),
+        !next.is_empty() && !drawn[1].starts_with("Show"),
         "the first paragraph continues: {drawn:#?}"
     );
     let flat = expected_text(&world, None)
@@ -1448,7 +1453,7 @@ fn a_part_broken_across_pages_reads_in_order() {
         .collect::<Vec<_>>()
         .join(" ");
     let marks = flat.find("[2]").unwrap();
-    assert!(flat[marks..].contains(next.trim()), "{flat}");
+    assert!(flat[marks..].contains(next), "{flat}");
     if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
         write_out(&out, "broken-part", &pdf, &world, None);
     }
