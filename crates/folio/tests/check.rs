@@ -16,25 +16,42 @@ fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus")
 }
 
-/// A world with a corpus project: its manifest and every source file.
+/// A world with a corpus project, read as the loader reads it: its
+/// manifest and lockfile, every source file, the fonts of its font
+/// directory, and its other files, such as images, as data files.
 fn project(dir: &Path) -> World {
     let manifest = fs::read_to_string(dir.join("folio.toml")).unwrap();
-    let mut world = World::new(&manifest).unwrap();
+    let lockfile = match fs::read_to_string(dir.join("folio.lock")) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => panic!("{}: cannot read folio.lock: {e}", dir.display()),
+    };
+    let mut world = World::builder()
+        .build(&manifest, lockfile.as_deref())
+        .unwrap();
+    world.load_fonts(dir, None).unwrap();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(next) = stack.pop() {
         for entry in fs::read_dir(&next).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
                 stack.push(path);
-            } else if matches!(
-                path.extension().and_then(|e| e.to_str()),
-                Some("fol" | "fsty")
-            ) {
+            } else {
                 let relative = path.strip_prefix(dir).unwrap().to_str().unwrap();
-                let text = fs::read_to_string(&path).unwrap();
-                world
-                    .set_source(&relative.replace('\\', "/"), &text)
-                    .unwrap();
+                let relative = relative.replace('\\', "/");
+                match path.extension().and_then(|e| e.to_str()) {
+                    Some("fol" | "fsty") => {
+                        let text = fs::read_to_string(&path).unwrap();
+                        world.set_source(&relative, &text).unwrap();
+                    }
+                    // The manifest, the lockfile and the fonts are read
+                    // above; `out/` is what a build writes.
+                    _ if relative == "folio.toml"
+                        || relative == "folio.lock"
+                        || relative.starts_with("fonts/")
+                        || relative.starts_with("out/") => {}
+                    _ => world.set_file(&relative, fs::read(&path).unwrap()).unwrap(),
+                }
             }
         }
     }
@@ -66,6 +83,18 @@ fn checks_report_what_builds_report() {
                 dir.display()
             );
             assert_eq!(checked.sources, compiled.sources);
+            // The world is complete: no file the build reads, no font the
+            // lockfile pins, is missing.
+            let errors: Vec<_> = checked
+                .diagnostics
+                .iter()
+                .filter(|d| d.severity == folio::Severity::Error)
+                .collect();
+            assert!(
+                errors.is_empty(),
+                "{} {variant:?} {target}: {errors:?}",
+                dir.display()
+            );
             // Compiling after checking emits what was checked.
             let after = folio::compile(&world, target, variant.as_ref()).unwrap();
             assert_eq!(after, compiled);
