@@ -947,8 +947,15 @@ fn code_expr(p: &mut Parser<'_>) {
 /// Once what it has wrapped is [`MAX_CHAIN_HEIGHT`] tall, the rest of the
 /// chain (`x + x + …`, `f()()…`) is parsed without wrapping and becomes one
 /// error. The tree stays shallow, so the
-/// recursive walks of later stages do not overflow the stack.
+/// recursive walks of later stages do not overflow the stack. A unary prefix
+/// whose operand would be parsed past the depth limit (`not not …`, `--…`)
+/// takes the rest of the prefixes and the operand into one error too.
 fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
+    if !atomic && p.depth >= MAX_DEPTH - 1 && p.at_set(set::UNARY_OP) {
+        // A prefix whose operand would be parsed past the depth limit.
+        unary_chain_error(p, min_prec);
+        return;
+    }
     let Some(p) = &mut p.increase_depth() else {
         return;
     };
@@ -1093,6 +1100,47 @@ fn code_expr_prec(p: &mut Parser<'_>, atomic: bool, min_prec: u8) {
     {
         p.wrap_error(m, message);
     }
+}
+
+/// Parses the rest of a unary chain whose operand would be parsed past the
+/// depth limit, as in a long `not not …` or `--…` there (#410): the rest of
+/// the prefixes and the operand become one error, rather than one for each
+/// prefix. The operand takes what the loosest of these prefixes, or the
+/// expression the chain stands in (`min_prec`), would take, so the binary
+/// operators that would bind around the chain are part of the error too.
+/// Prefixes without an operand are the error alone: the parser reports
+/// nothing as expected right after an error.
+fn unary_chain_error(p: &mut Parser<'_>, min_prec: u8) {
+    let m = p.marker();
+    let mut prec = min_prec;
+    while p.at_set(set::UNARY_OP) {
+        prec = prec.min(ast::UnOp::from_kind(p.current()).unwrap().precedence());
+        p.eat();
+    }
+    if p.at_set(set::CODE_EXPR) {
+        unary_chain_operand(p, prec);
+    }
+    p.wrap_error(m, TOO_DEEP);
+}
+
+/// Parses the operand of a unary chain that reached the depth limit
+/// ([`unary_chain_error`]) with [`CHAIN_CODE_DEPTH`] levels of room below the
+/// limit, so that an equation, a content block or an `if` there is parsed in
+/// its own mode and ends where it ends, though it becomes part of the chain's
+/// error. A chain in that operand gets the room again, up to
+/// [`CHAIN_CODE_NESTING`] times, as embedded code in math chains does; past
+/// that, the depth limit's error takes the operand's first token.
+fn unary_chain_operand(p: &mut Parser<'_>, prec: u8) {
+    let depth = p.depth;
+    if p.chain_code >= CHAIN_CODE_NESTING {
+        code_expr_prec(p, false, prec);
+        return;
+    }
+    p.depth = MAX_DEPTH - CHAIN_CODE_DEPTH;
+    p.chain_code += 1;
+    code_expr_prec(p, false, prec);
+    p.chain_code -= 1;
+    p.depth = depth;
 }
 
 /// Parses a primary in a code expression. These are the atoms that unary and
@@ -2120,8 +2168,10 @@ struct Parser<'s> {
     memo: MemoArena,
     /// The current expression nesting depth.
     depth: u32,
-    /// How many levels of embedded code in math chains' errors are being
-    /// parsed ([`math_chain_code`]).
+    /// How many levels of embedded code in math chains' errors and operands
+    /// of unary chains' errors are being parsed ([`math_chain_code`],
+    /// [`unary_chain_operand`]); the two share one budget,
+    /// [`CHAIN_CODE_NESTING`].
     chain_code: u32,
     /// Whether the parser is in a stylesheet value or render template, where
     /// a function argument can be several items, braces hold template items
