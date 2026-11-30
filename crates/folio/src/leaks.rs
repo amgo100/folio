@@ -135,10 +135,8 @@ pub(crate) struct Hidden {
     emptied: HashSet<Location>,
     /// The text of what the variant does not show, in passages: each
     /// hidden element instance whole, and each run of hidden text in
-    /// content shown, with the node it starts at, or for a node with no
-    /// span (text with no node, a paragraph), the innermost element around
-    /// it that has one.
-    passages: Vec<(Span, EcoString)>,
+    /// content shown.
+    passages: Vec<Passage>,
     /// The text of what the variant shows.
     shown: String,
     /// The nodes the variant shows: its elements and text nodes. The nodes
@@ -155,6 +153,61 @@ pub(crate) struct Hidden {
     /// only one whose fields Select left out of the variant's (another
     /// variant may give an element a field that this one never had).
     own: bool,
+}
+
+/// A passage of hidden text ([`Hidden::passages`]).
+#[derive(Debug, Clone)]
+struct Passage {
+    /// The node the passage starts at, or for a node with no span (text
+    /// with no node, a paragraph), the innermost element around it that has
+    /// one.
+    at: Span,
+    /// The passage's text.
+    text: EcoString,
+    /// Where the nodes its text comes from start in it, by byte, in order:
+    /// each text node, or for text with no node and the fields an element
+    /// shows other than as content, the innermost element with a span. A
+    /// leak is reported at the node of the first word it quotes (#548).
+    marks: Vec<(usize, Span)>,
+}
+
+impl Passage {
+    /// The node that the byte `offset` of the text comes from.
+    fn node_at(&self, offset: usize) -> Span {
+        let i = self.marks.partition_point(|&(start, _)| start <= offset);
+        match i.checked_sub(1) {
+            Some(i) => self.marks[i].1,
+            None => self.at,
+        }
+    }
+}
+
+/// Hidden text as it is written, with the node each part comes from
+/// ([`Passage::marks`]).
+#[derive(Default)]
+struct Writing {
+    text: String,
+    marks: Vec<(usize, Span)>,
+}
+
+impl Writing {
+    /// Notes that the text written next comes from `node`.
+    fn mark(&mut self, node: Span) {
+        if node.is_detached() || self.marks.last().is_some_and(|&(_, last)| last == node) {
+            return;
+        }
+        self.marks.push((self.text.len(), node));
+    }
+
+    /// The passage of what was written, starting at `at`, if it holds
+    /// anything but spaces.
+    fn passage(self, at: Span) -> Option<Passage> {
+        (!self.text.trim().is_empty()).then(|| Passage {
+            at,
+            text: self.text.into(),
+            marks: self.marks,
+        })
+    }
 }
 
 /// The hidden passages already noted, which another variant's tree may
@@ -293,11 +346,9 @@ impl Hidden {
         if element.location != Location::DETACHED && !kept.locations.contains(&element.location) {
             if seen.insert((element.location, element.span, EcoString::new())) {
                 self.locations.insert(element.location);
-                let mut text = String::new();
-                self.all(element, kept, &mut text);
-                if !text.trim().is_empty() {
-                    self.passages.push((within, text.into()));
-                }
+                let mut writing = Writing::default();
+                self.all(element, within, kept, &mut writing);
+                self.passages.extend(writing.passage(within));
             }
             return;
         }
@@ -321,7 +372,11 @@ impl Hidden {
         if !removed.trim().is_empty() {
             let removed: EcoString = removed.into();
             if seen.insert((element.location, element.span, removed.clone())) {
-                self.passages.push((within, removed));
+                self.passages.push(Passage {
+                    at: within,
+                    text: removed,
+                    marks: vec![(0, within)],
+                });
             }
         }
         for content in contents(element) {
@@ -334,15 +389,14 @@ impl Hidden {
     /// the innermost element around it that has one, where a run that
     /// starts at text with no node is placed (#631).
     fn content(&mut self, content: &Content, within: Span, kept: &Kept, seen: &mut Seen) {
-        let mut run: Option<(Span, String)> = None;
-        fn flush(run: &mut Option<(Span, String)>, hidden: &mut Hidden, seen: &mut Seen) {
-            if let Some((at, text)) = run.take()
-                && !text.trim().is_empty()
+        let mut run: Option<(Span, Writing)> = None;
+        fn flush(run: &mut Option<(Span, Writing)>, hidden: &mut Hidden, seen: &mut Seen) {
+            if let Some((at, writing)) = run.take()
+                && let Some(passage) = writing.passage(at)
             {
                 // Runs that start at one node, as in a loop, differ by text.
-                let text: EcoString = text.into();
-                if seen.insert((Location::DETACHED, at, text.clone())) {
-                    hidden.passages.push((at, text));
+                if seen.insert((Location::DETACHED, at, passage.text.clone())) {
+                    hidden.passages.push(passage);
                 }
             }
         }
@@ -360,13 +414,13 @@ impl Hidden {
                         self.sources.insert(source);
                     }
                     let at = if span.is_detached() { within } else { *span };
-                    run.get_or_insert_with(|| (at, String::new()))
-                        .1
-                        .push_str(text);
+                    let (_, writing) = run.get_or_insert_with(|| (at, Writing::default()));
+                    writing.mark(at);
+                    writing.text.push_str(text);
                 }
                 Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => {
-                    if let Some((_, text)) = &mut run {
-                        text.push(' ');
+                    if let Some((_, writing)) = &mut run {
+                        writing.text.push(' ');
                     }
                 }
                 // A quotation mark is no letter, and splits no word.
@@ -384,8 +438,8 @@ impl Hidden {
                     } else {
                         element.span
                     };
-                    let (_, text) = run.get_or_insert_with(|| (at, String::new()));
-                    self.all(element, kept, text);
+                    let (_, writing) = run.get_or_insert_with(|| (at, Writing::default()));
+                    self.all(element, within, kept, writing);
                 }
                 Node::Element(element) => {
                     flush(&mut run, self, seen);
@@ -402,8 +456,14 @@ impl Hidden {
         flush(&mut run, self, seen);
     }
 
-    /// Notes everything of a hidden element, and writes its text.
-    fn all(&mut self, element: &Element, kept: &Kept, text: &mut String) {
+    /// Notes everything of a hidden element, and writes its text. `within`
+    /// is the span of the innermost element around it that has one.
+    fn all(&mut self, element: &Element, within: Span, kept: &Kept, writing: &mut Writing) {
+        let within = if element.span.is_detached() {
+            within
+        } else {
+            element.span
+        };
         if element.location != Location::DETACHED && !kept.locations.contains(&element.location) {
             self.locations.insert(element.location);
         }
@@ -413,18 +473,19 @@ impl Hidden {
         }
         let gap = apart(element);
         if gap {
-            text.push(' ');
+            writing.text.push(' ');
         }
-        shown_fields(element, text);
+        writing.mark(within);
+        shown_fields(element, &mut writing.text);
         for content in contents(element) {
-            self.all_content(content, kept, text);
+            self.all_content(content, within, kept, writing);
         }
         if gap {
-            text.push(' ');
+            writing.text.push(' ');
         }
     }
 
-    fn all_content(&mut self, content: &Content, kept: &Kept, text: &mut String) {
+    fn all_content(&mut self, content: &Content, within: Span, kept: &Kept, writing: &mut Writing) {
         for node in content.nodes() {
             match node {
                 Node::Text { text: t, span } => {
@@ -432,11 +493,12 @@ impl Hidden {
                     if !source.is_detached() && !kept.sources.contains(&source) {
                         self.sources.insert(source);
                     }
-                    text.push_str(t);
+                    writing.mark(if span.is_detached() { within } else { *span });
+                    writing.text.push_str(t);
                 }
-                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => text.push(' '),
-                Node::Element(element) => self.all(element, kept, text),
-                Node::Slot(slot) => self.all_content(&slot.body, kept, text),
+                Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) => writing.text.push(' '),
+                Node::Element(element) => self.all(element, within, kept, writing),
+                Node::Slot(slot) => self.all_content(&slot.body, within, kept, writing),
                 Node::Quote { .. } | Node::Rule(_) => {}
             }
         }
@@ -983,20 +1045,28 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
     // Each hidden passage: its words as written, and as compared (words
     // with no letter or digit left out), its compared characters, and
     // where each word starts in them.
-    struct Passage<'a> {
-        at: Span,
+    struct Searched<'a> {
+        of: &'a Passage,
         written: Vec<&'a str>,
+        /// Where each written word starts in the passage's text, by byte.
+        offsets: Vec<usize>,
         compared: Vec<String>,
         starts: Vec<usize>,
         all: Vec<char>,
     }
-    let passages: Vec<Passage<'_>> = hidden
+    let passages: Vec<Searched<'_>> = hidden
         .passages
         .iter()
-        .map(|(at, passage)| {
-            let written: Vec<&str> = passage
+        .map(|passage| {
+            let text = passage.text.as_str();
+            let written: Vec<&str> = text
                 .split_whitespace()
                 .filter(|w| w.chars().any(char::is_alphanumeric))
+                .collect();
+            // Each word is a slice of the text.
+            let offsets = written
+                .iter()
+                .map(|w| w.as_ptr() as usize - text.as_ptr() as usize)
                 .collect();
             let compared: Vec<String> = written.iter().map(|w| normalise(w)).collect();
             let mut starts = Vec::with_capacity(compared.len());
@@ -1005,9 +1075,10 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
                 starts.push(all.len());
                 all.extend(word.chars());
             }
-            Passage {
-                at: *at,
+            Searched {
+                of: passage,
                 written,
+                offsets,
                 compared,
                 starts,
                 all,
@@ -1055,11 +1126,12 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
     let allowed = |text: &str| allow.iter().any(|a| a.contains(text));
 
     for p in &passages {
-        // The written words that hold the characters `from..to`.
-        let quote = |from: usize, to: usize| -> String {
+        // The written words that hold the characters `from..to`, with the
+        // index of the first.
+        let quote = |from: usize, to: usize| -> (usize, String) {
             let first = p.starts.partition_point(|&s| s <= from).saturating_sub(1);
             let last = p.starts.partition_point(|&s| s < to).saturating_sub(1);
-            p.written[first..=last.max(first)].join(" ")
+            (first, p.written[first..=last.max(first)].join(" "))
         };
         // Any 30 letters and digits in a row.
         let mut hit = p
@@ -1083,10 +1155,11 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
                         && !shown.words.contains(&key)
                         && !allowed(&w.concat())
                 })
-                .map(|(i, _)| p.written[i..i + WORDS].join(" "));
+                .map(|(i, _)| (i, p.written[i..i + WORDS].join(" ")));
         }
-        if let Some(words) = hit {
-            found.text(p.at, &words);
+        // At the node of the first word quoted (#548).
+        if let Some((first, words)) = hit {
+            found.text(p.of.node_at(p.offsets[first]), &words);
         }
     }
 }
@@ -1893,7 +1966,11 @@ mod tests {
         let hidden = Hidden {
             passages: passages
                 .iter()
-                .map(|p| (Span::detached(), EcoString::from(*p)))
+                .map(|p| Passage {
+                    at: Span::detached(),
+                    text: EcoString::from(*p),
+                    marks: Vec::new(),
+                })
                 .collect(),
             shown: shown.into(),
             ..Hidden::default()
@@ -1970,7 +2047,7 @@ mod tests {
             Some(Name::new("exam").unwrap()),
         );
         let hidden = Hidden::of(db, build).unwrap();
-        let text: Vec<&str> = hidden.passages.iter().map(|(_, t)| t.as_str()).collect();
+        let text: Vec<&str> = hidden.passages.iter().map(|p| p.text.as_str()).collect();
         assert!(text.iter().any(|t| t.contains("alpha")), "{text:?}");
         assert!(text.iter().any(|t| t.contains("one two")), "{text:?}");
     }
@@ -1988,7 +2065,7 @@ mod tests {
             Some(Name::new("exam").unwrap()),
         );
         let hidden = Hidden::of(db, build).unwrap();
-        hidden.passages.into_iter().map(|(_, text)| text).collect()
+        hidden.passages.into_iter().map(|p| p.text).collect()
     }
 
     #[test]
