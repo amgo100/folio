@@ -281,8 +281,8 @@ const figureKeys = new Set();
 let figureGeneration = null;
 
 // Drops the figures the viewer has, so that the pages that show them are
-// drawn with them fetched again.
-function dropFigures() {
+// drawn with them fetched again, if `repaint`.
+function dropFigures(repaint) {
   for (const key of figureKeys) {
     const entry = imageCache.get(key);
     if (entry && entry.source && entry.source.close) entry.source.close();
@@ -290,7 +290,7 @@ function dropFigures() {
     imageFailures.delete(key);
   }
   figureKeys.clear();
-  repaintImages();
+  if (repaint) repaintImages();
 }
 
 // A JPEG without its Exif segments (APP1 that starts with "Exif\0"): the
@@ -1078,7 +1078,7 @@ function connect() {
     fontGeneration = null;
     figureGeneration = null;
     dropGlyphs();
-    dropFigures();
+    dropFigures(false);
     for (const page of pages) if (page) forget(page);
     statusLine.textContent = "Disconnected: is `folio watch` still running?";
     setTimeout(connect, 1000);
@@ -1100,10 +1100,10 @@ function apply({ update, frames }) {
     fontGeneration = update.fonts;
   }
   if (update.figures !== undefined && update.figures !== figureGeneration) {
-    const had = figureGeneration !== null;
-    // Set first: the pages drawn again fetch their figures by it.
+    // Set first: the pages drawn again fetch their figures by it. Figures
+    // fetched before it was known (while disconnected) are dropped too.
     figureGeneration = update.figures;
-    if (had) dropFigures();
+    if (figureKeys.size > 0) dropFigures(true);
   }
   while (pages.length > update.pages) {
     const page = pages.pop();

@@ -54,8 +54,12 @@ struct Shared {
     /// The figures `/figure/` converted last, by content hash and the
     /// figure generation of the fonts they were converted with, oldest
     /// first.
-    figures: std::sync::Mutex<Vec<((u64, u64), Arc<str>)>>,
+    figures: std::sync::Mutex<Vec<(FigureKey, Arc<str>)>>,
 }
+
+/// A converted figure's content hash and the figure generation of the
+/// fonts its text is set in.
+type FigureKey = (u64, u64);
 
 /// How many converted figures `/figure/` keeps.
 const FIGURES_KEPT: usize = 16;
@@ -297,7 +301,7 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
     // for: its content hash names its bytes, and the figure generation the
     // fonts its text is set in (#532). The one found moves to the end.
     let key = (hash, published.figure_generation);
-    let kept = |figures: &mut Vec<((u64, u64), Arc<str>)>| {
+    let kept = |figures: &mut Vec<(FigureKey, Arc<str>)>| {
         let i = figures.iter().position(|(k, _)| *k == key)?;
         let entry = figures.remove(i);
         let svg = entry.1.clone();
@@ -338,6 +342,8 @@ async fn figure(shared: &Shared, hash: &str) -> Vec<u8> {
     if let Ok(mut figures) = shared.figures.lock()
         && kept(&mut figures).is_none()
     {
+        // Figures of older generations are not asked for again.
+        figures.retain(|((_, generation), _)| *generation >= key.1);
         if figures.len() == FIGURES_KEPT {
             figures.remove(0);
         }

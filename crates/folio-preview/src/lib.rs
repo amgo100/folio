@@ -77,8 +77,7 @@
 //!    "pdf", "pages": n,
 //!    "lists": [..], "spans": [..], "banner": text | null, "diagnostics":
 //!    [..], "overlays": [..], "fonts": g, "figures": f, "partial": p}`:
-//!    `variant` and
-//!    `version` name the build previewed (the version of a shuffled paper,
+//!    `variant` and `version` name the build previewed (the version of a shuffled paper,
 //!    null for a project without versions), `pages` is how many pages the
 //!    document has now (pages the
 //!    client had beyond it are gone), `lists` the indices of the pages
@@ -98,8 +97,8 @@
 //!    has, `figures` a number that changes whenever the fonts that the
 //!    text of SVG figures is set in change (SPEC §11.1), when a client
 //!    drops the SVG and PDF figures it has and fetches them again, and
-//!    `partial` whether only the first pages are of this
-//!    revision (see below). The pages are sent before they are indexed: the overlays follow
+//!    `partial` whether only the first pages are of this revision (see
+//!    below). The pages are sent before they are indexed: the overlays follow
 //!    in a second `update` of the same revision, which sends no pages, and
 //!    until then reveals find nothing (clicks work at once). While neither
 //!    the pages nor the diagnostics change, the first `update` keeps the
