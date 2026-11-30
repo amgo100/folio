@@ -10,7 +10,9 @@
 //! | Node | OMML |
 //! | --- | --- |
 //! | [`Node::Frac`] | `m:f` |
-//! | [`Node::Attach`] | `m:sSub`, `m:sSup`, `m:sSubSup`; `m:limLow`, `m:limUpp` under an [`Operator`] with limits; `m:sPre` for pre-scripts, around an `m:sSub`, `m:sSup` or `m:sSubSup` when it has scripts after the base too |
+//! | [`Node::Binom`] | `m:f` with `m:type` `noBar`, in an `m:d` with parentheses |
+//! | [`Node::Attach`] | `m:sSub`, `m:sSup`, `m:sSubSup`; `m:limLow`, `m:limUpp` under an [`Operator`] with limits, a relation or a [`Node::Limits`]; `m:sPre` for pre-scripts, around an `m:sSub`, `m:sSup` or `m:sSubSup` when it has scripts after the base too |
+//! | [`Node::Limits`] | its body; it makes the attachments of an [`Attach`] it is the base of `m:limLow` and `m:limUpp` |
 //! | [`Node::Nary`] | `m:nary`, whose `m:e` is the operand that follows it |
 //! | [`Node::Root`] | `m:rad` |
 //! | [`Node::Delimited`] | `m:d` |
@@ -19,6 +21,9 @@
 //! | [`Node::Accent`], [`Node::Vector`] | `m:acc` (or bold `m:r`, as the stylesheet chooses for vectors) |
 //! | [`Node::Decoration`] | `m:bar` (lines), `m:groupChr` with an `m:limLow` or `m:limUpp` (braces) |
 //! | [`Node::Styled`] | `m:sty` and `m:scr` on the runs inside |
+//! | [`Node::Boxed`] | `m:borderBox` |
+//! | [`Node::Cancel`] | `m:borderBox` with every side hidden and `m:strikeBLTR`, `m:strikeTLBR` or both |
+//! | [`Node::Phantom`] | `m:phant` with `m:show` off, and `m:zeroWid` or `m:zeroAsc` and `m:zeroDesc` for a phantom of one dimension |
 //! | [`Node::Operator`] | `m:func` with an upright `m:fName` |
 //! | [`Node::Quantity`] | the nodes [`Quantity::lower`] makes, in the [`NumberFormat`] of its text |
 //! | atoms and text | `m:r` runs; `m:nor` for text; numbers in the [`NumberFormat`] of their text ([`quantity::format_numbers`]) |
@@ -366,6 +371,9 @@ pub enum Node {
     Differential(Span),
     /// A fraction: `(m v - m u) / t`, `frac(a, b)`.
     Frac(Arc<Frac>),
+    /// A binomial coefficient: `binom(n, k)`, `\binom{n}{k}`. Its two
+    /// rows stand one over the other without a rule, in parentheses.
+    Binom(Arc<Binom>),
     /// A base with subscripts, superscripts or primes: `v^2`, `x_i`, `f'`.
     Attach(Arc<Attach>),
     /// An n-ary operator with its limits: `sum_(i=1)^n`, `integral_0^T`.
@@ -388,6 +396,16 @@ pub enum Node {
     Decoration(Arc<Decoration>),
     /// A body in another math alphabet: `bold(x)`, `upright(d)`, `cal(L)`.
     Styled(Arc<Styled>),
+    /// A body in a box: `\boxed{E = m c^2}`.
+    Boxed(Arc<Boxed>),
+    /// A body struck through, as a cancelled term: `cancel(x)`.
+    Cancel(Arc<Cancel>),
+    /// A body that takes its space, or part of it, and is not drawn:
+    /// `\phantom{x}`.
+    Phantom(Arc<Phantom>),
+    /// A body whose attachments are limits, set below and above it in
+    /// every style: `limits(arrow.r)^"heat"`, `\overset{a}{x}`.
+    Limits(Arc<Limits>),
     /// An alignment point: `&`. Only the top level of a line or a case
     /// holds them.
     AlignPoint(Span),
@@ -409,6 +427,7 @@ impl Node {
             Self::Operator(op) => op.span,
             Self::Differential(span) | Self::AlignPoint(span) => *span,
             Self::Frac(frac) => frac.span,
+            Self::Binom(binom) => binom.span,
             Self::Attach(attach) => attach.span,
             Self::Nary(nary) => nary.span,
             Self::Root(root) => root.span,
@@ -419,6 +438,10 @@ impl Node {
             Self::Vector(vector) => vector.span,
             Self::Decoration(decoration) => decoration.span,
             Self::Styled(styled) => styled.span,
+            Self::Boxed(boxed) => boxed.span,
+            Self::Cancel(cancel) => cancel.span,
+            Self::Phantom(phantom) => phantom.span,
+            Self::Limits(limits) => limits.span,
             Self::Quantity(quantity) => quantity.span,
         }
     }
@@ -438,6 +461,7 @@ impl Node {
             | Self::AlignPoint(_)
             | Self::Quantity(_) => vec![],
             Self::Frac(frac) => vec![&frac.num, &frac.den],
+            Self::Binom(binom) => vec![&binom.upper, &binom.lower],
             Self::Attach(attach) => opt(&attach.pre_sub)
                 .into_iter()
                 .chain(opt(&attach.pre_sup))
@@ -459,6 +483,10 @@ impl Node {
                 .chain(opt(&decoration.annotation))
                 .collect(),
             Self::Styled(styled) => vec![&styled.body],
+            Self::Boxed(boxed) => vec![&boxed.body],
+            Self::Cancel(cancel) => vec![&cancel.body],
+            Self::Phantom(phantom) => vec![&phantom.body],
+            Self::Limits(limits) => vec![&limits.body],
         }
     }
 
@@ -626,6 +654,13 @@ impl Node {
                 row(out, &frac.den);
                 out.push(')');
             }
+            Self::Binom(binom) => {
+                out.push_str("binom(");
+                row(out, &binom.upper);
+                out.push_str(", ");
+                row(out, &binom.lower);
+                out.push(')');
+            }
             Self::Attach(attach) => {
                 out.push_str("attach(");
                 row(out, &attach.base);
@@ -722,6 +757,35 @@ impl Node {
                 row(out, &styled.body);
                 out.push(')');
             }
+            Self::Boxed(boxed) => {
+                out.push_str("boxed(");
+                row(out, &boxed.body);
+                out.push(')');
+            }
+            Self::Cancel(cancel) => {
+                out.push_str("cancel(");
+                row(out, &cancel.body);
+                match cancel.stroke {
+                    CancelStroke::Up => {}
+                    CancelStroke::Down => out.push_str(", inverted"),
+                    CancelStroke::Cross => out.push_str(", cross"),
+                }
+                out.push(')');
+            }
+            Self::Phantom(phantom) => {
+                out.push_str(match (phantom.width, phantom.height) {
+                    (true, false) => "hphantom(",
+                    (false, true) => "vphantom(",
+                    _ => "phantom(",
+                });
+                row(out, &phantom.body);
+                out.push(')');
+            }
+            Self::Limits(limits) => {
+                out.push_str("limits(");
+                row(out, &limits.body);
+                out.push(')');
+            }
             Self::AlignPoint(_) => out.push('&'),
             Self::Quantity(quantity) => quantity.write_repr(out),
         }
@@ -795,6 +859,19 @@ pub struct Frac {
     pub num: Row,
     /// The denominator, likewise.
     pub den: Row,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A binomial coefficient: two rows, one over the other, without a rule
+/// between them and in parentheses. TeX sets it with the gaps of a stack,
+/// not those of a fraction.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Binom {
+    /// The upper row: `n` of `binom(n, k)`.
+    pub upper: Row,
+    /// The lower row: `k`.
+    pub lower: Row,
     /// Where it was written.
     pub span: Span,
 }
@@ -1001,6 +1078,67 @@ impl DecorationKind {
 pub struct Styled {
     /// The alphabet.
     pub variant: MathVariant,
+    /// The body.
+    pub body: Row,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A body in a box, as a final answer is framed: `\boxed{..}`.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Boxed {
+    /// The body.
+    pub body: Row,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A body struck through, as a term that cancels: `cancel(x)`.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Cancel {
+    /// The body.
+    pub body: Row,
+    /// Which strokes cross it.
+    pub stroke: CancelStroke,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// The strokes of a [`Cancel`].
+#[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum CancelStroke {
+    /// One stroke from the bottom left to the top right, `/`: `cancel(x)`,
+    /// `\cancel{x}`.
+    #[default]
+    Up,
+    /// One stroke from the top left to the bottom right, `\`:
+    /// `cancel(x, inverted: #true)`, `\bcancel{x}`.
+    Down,
+    /// Both strokes, a cross: `cancel(x, cross: #true)`, `\xcancel{x}`.
+    Cross,
+}
+
+/// A body that takes its space and is not drawn: `\phantom{x}` takes its
+/// width and height, `\hphantom{x}` its width alone and `\vphantom{x}` its
+/// height alone, so that what stands beside it is set as if it were there.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Phantom {
+    /// The body, which is measured and not drawn.
+    pub body: Row,
+    /// Whether it takes the body's width.
+    pub width: bool,
+    /// Whether it takes the body's height and depth.
+    pub height: bool,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A body whose attachments are limits: as the base of an [`Attach`], its
+/// subscript goes below it and its superscript above it in every style,
+/// as an operator's limits do in display style. A single arrow under or
+/// over limits grows to their width, as `\xrightarrow{..}` does.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Limits {
     /// The body.
     pub body: Row,
     /// Where it was written.

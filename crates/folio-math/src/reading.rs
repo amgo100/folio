@@ -16,9 +16,11 @@
 //! - n-ary operators as their symbol with their limits: `∑_(i = 1)^n`;
 //! - everything else as the native function that makes it: `sqrt(x)`,
 //!   `root(3, x)`, `vec(F)`, `hat(i)`, `tilde(x)`, `overline(x)`,
-//!   `bold(x)`, `mat(1, 2; 3, 4)` (with `delim: "|"; ` first for other
-//!   delimiters), `cases(..)`, and an accent without a name of its own as
-//!   `accent(x, ^)` or `accent(x, U+20E1)`;
+//!   `bold(x)`, `binom(n, k)`, `cancel(x)`, `mat(1, 2; 3, 4)` (with
+//!   `delim: "|"; ` first for other delimiters), `cases(..)`, and an accent
+//!   without a name of its own as `accent(x, ^)` or `accent(x, U+20E1)`;
+//! - a box and a body with limits as what they hold, and a phantom, which
+//!   is not seen, not at all;
 //! - numbers and quantities as they are set in the formula's number
 //!   format, without the separators of digit groups: `9.81 m s^(−2)`, and
 //!   `9,81` where the decimal marker is a comma;
@@ -343,6 +345,13 @@ impl Reader<'_> {
                 }
             },
             Node::Styled(styled) => self.func(styled.variant.name(), &[&styled.body]),
+            Node::Binom(binom) => self.func("binom", &[&binom.upper, &binom.lower]),
+            Node::Cancel(cancel) => self.func("cancel", &[&cancel.body]),
+            // A box frames what it holds and limits only place scripts; a
+            // phantom is not seen.
+            Node::Boxed(boxed) => self.row(&boxed.body),
+            Node::Limits(limits) => self.row(&limits.body),
+            Node::Phantom(_) => {}
             Node::AlignPoint(_) => {}
             Node::Quantity(quantity) => self.row(&quantity.lower(self.format)),
         }
@@ -385,7 +394,12 @@ fn is_simple(row: &Row) -> bool {
             | Node::Accent(_)
             | Node::Vector(_)
             | Node::Decoration(_)
-            | Node::Styled(_) => true,
+            | Node::Styled(_)
+            | Node::Binom(_)
+            | Node::Cancel(_)
+            | Node::Phantom(_) => true,
+            Node::Boxed(boxed) => is_simple(&boxed.body),
+            Node::Limits(limits) => is_simple(&limits.body),
             Node::Delimited(delimited) => delimited.open.is_some() && delimited.close.is_some(),
             Node::Frac(_)
             | Node::Attach(_)
