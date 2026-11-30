@@ -78,33 +78,48 @@ pub(crate) enum Made {
 pub struct Origin {
     /// The key, with [`Self::OPEN_BIT`] set for an open origin.
     key: u64,
+    /// The items' fingerprint in the low [`Self::MARK_SHIFT`] bits and,
+    /// above them, the mark of an open origin passed into a call: the call
+    /// depth of the call that made it ([`Self::passed_in`]), or `0` (#401).
+    /// The mark is not part of a location; it shares the word so that an
+    /// origin stays two words, which a content node's size counts on. A
+    /// mark left on content that anchoring does not reach outlives the
+    /// call that made it, so a call deeper than that one may take it as
+    /// still live and leave the content to the call around it (§16.1).
     items: u64,
-    /// For an open origin, how many calls out from the innermost call
-    /// running the element was made: `0` for what that call made, one
-    /// more for each call its content was passed into as an argument and
-    /// has not returned from (#401). Only what the call returning made is
-    /// anchored at its site. Not part of a location.
-    outer: u16,
 }
 
 impl Origin {
     /// The origin of content made outside any loop or call.
-    pub const ROOT: Self = Self {
-        key: 0,
-        items: 0,
-        outer: 0,
-    };
+    pub const ROOT: Self = Self { key: 0, items: 0 };
 
     /// The origin of content made by a closure call, relative to the call,
     /// before the call returns.
     pub const OPEN: Self = Self {
         key: Self::OPEN_BIT,
         items: 0,
-        outer: 0,
     };
 
     /// The bit of the key that marks an open origin.
     const OPEN_BIT: u64 = 1 << 63;
+
+    /// Where the mark ([`Self::mark`]) starts in the items word; the bits
+    /// below hold the fingerprint.
+    const MARK_SHIFT: u32 = 48;
+
+    /// The bits of the items word that hold the fingerprint.
+    const FINGERPRINT: u64 = (1 << Self::MARK_SHIFT) - 1;
+
+    /// The fingerprint of the items, without the mark.
+    fn fingerprint(self) -> u64 {
+        self.items & Self::FINGERPRINT
+    }
+
+    /// The call depth of the call that made the element and passed it into
+    /// a call, or `0` when it is not marked ([`Self::passed_in`]).
+    fn mark(self) -> u64 {
+        self.items >> Self::MARK_SHIFT
+    }
 
     /// The key without the open bit.
     fn bare(self) -> u64 {
@@ -122,8 +137,7 @@ impl Origin {
         let key = (key & !Self::OPEN_BIT).max(1);
         Self {
             key: if open { key | Self::OPEN_BIT } else { key },
-            items,
-            outer: 0,
+            items: items & Self::FINGERPRINT,
         }
     }
 
@@ -133,72 +147,77 @@ impl Origin {
     pub fn within(self, frame: Frame) -> Self {
         Self::make(
             pair(self.bare(), frame.key()),
-            pair(self.items, frame.item()),
+            pair(self.fingerprint(), frame.item()),
             self.is_open(),
         )
     }
 
     /// The origin of what a closure call made at this open origin, once
-    /// the call returns at `site` to code at the origin `at`. Content the
-    /// call was given, made by a call around it that has not returned
-    /// ([`passed_in`](Self::passed_in)), is not the call's: it keeps its
-    /// origin, one call nearer to the call that made it (#401).
+    /// the call returns at `site` to code at the origin `at`, without a
+    /// mark.
     #[must_use]
     pub fn anchor(self, at: Self, site: Span) -> Self {
-        if self.outer > 0 {
-            return Self {
-                outer: self.outer - 1,
-                ..self
-            };
-        }
         let call = at.within(Frame::Call { span: site });
         Self::make(
             pair(call.bare(), self.bare()),
-            pair(call.items, self.items),
+            pair(call.fingerprint(), self.fingerprint()),
             at.is_open(),
         )
     }
 
-    /// Whether the origin was marked as passed into a call that has not
-    /// returned ([`passed_in`](Self::passed_in)).
-    pub fn is_passed_in(self) -> bool {
-        self.outer > 0
+    /// Whether a call evaluated at call depth `depth` takes an element of
+    /// this origin that it returns as its own, to anchor
+    /// ([`Self::anchor`]): an open element not marked by a call around it
+    /// ([`Self::passed_in`]). A call returns what it was given, or reached
+    /// by capture, unchanged; a mark left by a call that has returned is
+    /// as deep as the returning call or deeper, and is not one.
+    pub fn is_made_by(self, depth: u32) -> bool {
+        self.is_open() && !(1..u64::from(depth)).contains(&self.mark())
     }
 
-    /// The origin of an open element passed into a closure call as an
-    /// argument: made one call further out than the call it is passed to.
-    /// Any other origin is as it was.
+    /// The origin of an element passed into a closure call by code at call
+    /// depth `depth`, which is `1` or more: an open element is marked as
+    /// made by the call at that depth, unless a call around that one marked
+    /// it ([`Self::is_made_by`]). Any other origin is as it was.
     #[must_use]
-    pub fn passed_in(self) -> Self {
-        if !self.is_open() {
+    pub fn passed_in(self, depth: u32) -> Self {
+        if !self.is_open() || (1..=u64::from(depth)).contains(&self.mark()) {
             return self;
         }
+        let mark = u64::from(depth).min(u64::MAX >> Self::MARK_SHIFT);
         Self {
-            outer: self.outer.saturating_add(1),
+            items: self.fingerprint() | (mark << Self::MARK_SHIFT),
             ..self
         }
+    }
+
+    /// Whether [`Self::passed_in`] at `depth` would mark the origin.
+    pub fn would_mark(self, depth: u32) -> bool {
+        self.passed_in(depth) != self
     }
 
     /// The origin of an element whose own origin is `own`, inside the
     /// content of an element whose origin is `self`.
     #[must_use]
     pub fn nested(self, own: Self) -> Self {
-        if own.bare() == 0 && own.items == 0 {
+        if own.bare() == 0 && own.fingerprint() == 0 {
             self
-        } else if self.bare() == 0 && self.items == 0 {
-            Self::make(own.bare(), own.items, false)
+        } else if self.bare() == 0 && self.fingerprint() == 0 {
+            Self::make(own.bare(), own.fingerprint(), false)
         } else {
             Self::make(
                 pair(self.bare(), own.bare()),
-                pair(self.items, own.items),
+                pair(self.fingerprint(), own.fingerprint()),
                 false,
             )
         }
     }
 
-    /// The fingerprint of the items its iterations iterated over.
+    /// The fingerprint of the items its iterations iterated over: the low
+    /// 48 bits of their pairing, the bits the mark leaves. Two origins
+    /// made from different items share it with a chance of 2^-48.
     pub fn items(self) -> u64 {
-        self.items
+        self.fingerprint()
     }
 
     /// The key a location is built from, `0` for the root.

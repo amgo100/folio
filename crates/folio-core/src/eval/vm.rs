@@ -2282,18 +2282,18 @@ impl<'a> Vm<'a> {
     /// again with them, so that its errors point at the arguments.
     fn call_closure(&mut self, closure: Closure, mut args: Args, span: Span) -> EvalResult<Value> {
         let depth = self.deeper(span)?;
-        // What an open call around this one made is not this call's to
+        // What this call, or one around it, made is not the inner call's to
         // anchor when it returns it (#401).
-        let mut marked = false;
         if self.origin.is_open()
             && args
                 .items
                 .iter()
-                .any(|arg| super::content::holds_open(&arg.value))
+                .any(|arg| super::content::would_mark(&arg.value, self.depth))
         {
             for arg in args.items.make_mut() {
-                marked |= super::content::pass_in(&mut arg.value);
+                super::content::pass_in(&mut arg.value, self.depth);
             }
+            args.changed();
         }
         let key = self.depth_key(depth, false);
         let name = closure.name().cloned();
@@ -2344,13 +2344,7 @@ impl<'a> Vm<'a> {
             // is anchored at this one (SPEC §2.3).
             Ok(value) => {
                 let mut value = value.clone();
-                // Content it was given may come back anywhere in what it
-                // returns, and is one call nearer to the call that made it.
-                if marked {
-                    super::content::release(&mut value, self.origin, span);
-                } else {
-                    anchor(&mut value, self.origin, span);
-                }
+                anchor(&mut value, self.origin, span, key);
                 Ok(value)
             }
             Err(Stop::Error(error)) => {

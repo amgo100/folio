@@ -3,7 +3,7 @@
 //! limits of SPEC §14.1 and the exit checks of SPEC §15.
 //!
 //! ```text
-//! folio-wall [--iterations N] [--keystrokes N] [--check]
+//! folio-wall [--iterations N] [--keystrokes N] [--check] [--only SCENARIO]...
 //! ```
 //!
 //! It reports three tables:
@@ -39,6 +39,14 @@
 //! reported only. Timings mean something only on the reference machine of
 //! SPEC §14.1 and in an optimised build: `scripts/bench.sh --wall` runs
 //! this with `--release --check`.
+//!
+//! `--only SCENARIO`, which may be given more than once, runs only the
+//! scenarios named and reports them alone, without the reference document,
+//! the ratios, the stages or typing. Among them are `paper-preview`,
+//! `paper-check` and `paper-sibling`, which time a one-word edit to the
+//! generated exam paper, in a numbering group with its mark scheme, to
+//! the preview's pages, to the check that pairs its instances, and to the
+//! mark scheme's document that the pairing reads.
 
 #![forbid(unsafe_code)]
 
@@ -1195,7 +1203,7 @@ fn main() -> ExitCode {
     }
     // With `--only`, the scenarios chosen are the whole report.
     if !only.is_empty() {
-        return if failed {
+        return if check && failed {
             ExitCode::FAILURE
         } else {
             ExitCode::SUCCESS

@@ -68,11 +68,13 @@ fn content_passed_through_an_inner_call_keeps_its_origin() {
     let markscheme = locations(&world, "markscheme", "heading");
     assert_eq!(exam.len(), 1);
     assert_eq!(exam, markscheme);
-    assert!(
-        errors(&world, "exam").is_empty(),
-        "{:?}",
-        errors(&world, "exam")
-    );
+    for variant in ["exam", "markscheme"] {
+        assert!(
+            errors(&world, variant).is_empty(),
+            "{:?}",
+            errors(&world, variant)
+        );
+    }
     // What the inner call makes itself is still its own: a heading it
     // returns takes its call site.
     let world = grouped(
@@ -86,10 +88,60 @@ fn content_passed_through_an_inner_call_keeps_its_origin() {
     assert_eq!(unique.len(), 4, "{exam:?}");
 }
 
-/// Content an inner call returns deeper than it was given keeps the
-/// origin of the call that made it too: the loop iteration around that
-/// call tells it apart, so it pairs across variants that run the loop for
-/// different items.
+/// Content an inner call returns inside an array keeps the origin of the
+/// call that made it too: the loop iteration around that call tells it
+/// apart, so it pairs across variants that run the loop for different
+/// items.
+#[test]
+fn content_returned_in_an_array_keeps_its_origin() {
+    let world = grouped(
+        "#let f(x) = (x,)\n\
+         #let g() = { let s = [= A\n\n]; f(s).at(0) }\n\
+         #for i in range(2) { if variant == \"markscheme\" or i == 1 { g() } }\n",
+    );
+    let exam = locations(&world, "exam", "heading");
+    let markscheme = locations(&world, "markscheme", "heading");
+    assert_eq!(exam.len(), 1);
+    assert_eq!(markscheme.len(), 2);
+    assert_eq!(exam[0], markscheme[1]);
+    assert_ne!(markscheme[0], markscheme[1]);
+}
+
+/// A call inside the inner call that returns the given content by capture
+/// rather than as an argument does not give it back early: it is still
+/// the outer call's when the inner call returns it.
+#[test]
+fn content_returned_by_capture_keeps_its_origin() {
+    let world = grouped(
+        "#let f(x) = { let h() = x; h() }\n\
+         #let g() = { let s = [= Forces\n\n]; if variant == \"markscheme\" { f(s) } else { s } }\n\
+         #g()\n",
+    );
+    let exam = locations(&world, "exam", "heading");
+    let markscheme = locations(&world, "markscheme", "heading");
+    assert_eq!(exam.len(), 1);
+    assert_eq!(exam, markscheme);
+}
+
+/// A call given content of its own and reaching the outer call's content
+/// by capture still leaves the captured content to the outer call.
+#[test]
+fn captured_content_stays_with_a_call_given_its_own() {
+    let world = grouped(
+        "#let f(x) = { let h(a) = x; h([= Own\n\n]) }\n\
+         #let g() = { let s = [= Forces\n\n]; if variant == \"markscheme\" { f(s) } else { s } }\n\
+         #g()\n",
+    );
+    let exam = locations(&world, "exam", "heading");
+    let markscheme = locations(&world, "markscheme", "heading");
+    assert_eq!(exam.len(), 1);
+    assert_eq!(exam, markscheme);
+    assert!(errors(&world, "markscheme").is_empty());
+}
+
+/// Content an inner call returns deeper than anchoring reaches is still
+/// the outer call's when that call takes it out and returns it: the loop
+/// iteration around the outer call tells it apart.
 #[test]
 fn content_returned_deeper_than_given_keeps_its_origin() {
     let world = grouped(
