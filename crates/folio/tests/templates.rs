@@ -334,6 +334,11 @@ fn lengths_out_of_range_in_templates_are_errors() {
             "-1pt solid",
         ),
         (
+            "image(\"a.png\", width: 0)",
+            "wrong value for `width`: a `width` given as a number of line widths must be above 0",
+            "0",
+        ),
+        (
             "rule(1pt wavy)",
             "wrong value for `rule`: `wavy` is not a border style",
             "1pt wavy",

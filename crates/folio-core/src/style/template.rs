@@ -654,7 +654,17 @@ impl Compile<'_> {
                 };
                 let width = match named_value("width") {
                     Some(expr) => Some(match self.value(expr) {
-                        Some(value) => value,
+                        Some(value) => {
+                            if let Err(message) = super::value::check_width(&value) {
+                                self.error(
+                                    expr.span(),
+                                    eco_format!("wrong value for `width`: {message}"),
+                                    None,
+                                );
+                                return false;
+                            }
+                            value
+                        }
                         None => return false,
                     }),
                     None => None,

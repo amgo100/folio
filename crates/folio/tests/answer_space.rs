@@ -237,7 +237,8 @@ fn an_integer_answer_scale_scales() {
     };
     let one = height("1");
     assert!(one > 0.0);
-    for (int, float) in [("2", "2.0"), ("3", "3.0"), ("0", "0.0")] {
+    // A scale of 0 is an error at the declaration since D-640-1.
+    for (int, float) in [("2", "2.0"), ("3", "3.0"), ("4", "4.0")] {
         let (a, b) = (height(int), height(float));
         assert!((a - b).abs() < 1e-6, "{int}: {a} against {float}: {b}");
     }
