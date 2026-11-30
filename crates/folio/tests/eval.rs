@@ -290,7 +290,8 @@ fn edge_cases_of_operators_and_places() {
         messages("#calc.pow(10, 400)"),
         ["error: the result is too large"]
     );
-    assert_eq!(messages("#(1e400)"), ["error: the number is too large"]);
+    // A literal keeps its spelling, which `num` and formulas write.
+    assert_eq!(messages("#(1e400 * 1)"), ["error: the result is too large"]);
     // A string that spells such a number is worded as the data readers
     // word it.
     for (string, written) in [("1e400", "1e400"), ("inf", "inf"), (" nan", "nan")] {
