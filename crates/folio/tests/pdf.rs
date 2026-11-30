@@ -159,7 +159,38 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         .iter()
         .map(|page| {
             let mut out = String::new();
-            collect_copies(&page.fragment, &maths, &mut out);
+            for (_, item) in page.fragment.items.iter() {
+                if let FragmentItem::Group(group) = item
+                    && !group.artifact
+                {
+                    collect_copies(group, &maths, &mut out);
+                }
+            }
+            out
+        })
+        .collect();
+    // A page's furniture, its header, footer and the text of a blank page:
+    // artifacts drawn after the body, which a reader copies after the
+    // page's notes (SPEC §7.1).
+    let furniture: Vec<String> = pages
+        .pages
+        .iter()
+        .map(|page| {
+            let mut out = String::new();
+            for (_, item) in page.fragment.items.iter() {
+                if let FragmentItem::Group(group) = item
+                    && group.artifact
+                {
+                    // The header, the footer and a blank page's text,
+                    // each a line of its own.
+                    for (_, part) in group.items.iter() {
+                        if let FragmentItem::Group(part) = part {
+                            marked_runs(part, &maths, &mut out);
+                            out.push('\n');
+                        }
+                    }
+                }
+            }
             out
         })
         .collect();
@@ -177,6 +208,7 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         lines: &lines,
         notes: &on_page,
         copies: &copies,
+        furniture: &furniture,
         page: 0,
         out: String::new(),
     };
@@ -349,16 +381,20 @@ struct Expected<'a> {
     lines: &'a folio::Lines,
     notes: &'a [String],
     copies: &'a [String],
+    /// The furniture of each page, which follows its notes.
+    furniture: &'a [String],
     page: usize,
     out: String,
 }
 
 impl Expected<'_> {
-    /// Writes the notes of the pages before `page`, which the text has
-    /// reached, each followed by the copies the next page starts with.
+    /// Writes the notes and furniture of the pages before `page`, which
+    /// the text has reached, each followed by the copies the next page
+    /// starts with.
     fn reach(&mut self, page: usize) {
         while self.page < page {
             self.out.push_str(&self.notes[self.page]);
+            self.out.push_str(&self.furniture[self.page]);
             self.page += 1;
             if let Some(copies) = self.copies.get(self.page) {
                 self.out.push_str(copies);
