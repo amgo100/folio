@@ -700,8 +700,9 @@ impl Found {
         );
     }
 
-    /// Reports that the text `words` of the hidden node `at` is in the PDF.
-    fn text(&mut self, at: Span, words: &str) {
+    /// Reports that the text `words` of the hidden node `at` is in the PDF;
+    /// `cut` says whether the quote leaves words out ([`quoted`]).
+    fn text(&mut self, at: Span, words: &str, cut: bool) {
         if !self.reported.insert((at, LEAK_TEXT, words.into())) {
             return;
         }
@@ -712,7 +713,12 @@ impl Found {
         self.diagnostics.push(
             Diagnostic::error(at, message)
                 .with_code(LEAK_TEXT)
-                .with_hint("if this text may appear, add it to `[leaks] allow` in folio.toml"),
+                .with_hint(if cut {
+                    "if this text may appear, add the whole passage it quotes the start of to \
+                     `[leaks] allow` in folio.toml"
+                } else {
+                    "if this text may appear, add it to `[leaks] allow` in folio.toml"
+                }),
         );
     }
 }
@@ -1252,7 +1258,12 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
         };
         // Each at the node of the first word it quotes (#548).
         for (a, b) in hit.into_iter().chain(words_hit) {
-            found.text(p.of.node_at(p.offsets[a]), &quoted(&p.written[a..=b]));
+            let words = &p.written[a..=b];
+            found.text(
+                p.of.node_at(p.offsets[a]),
+                &quoted(words),
+                words.len() > QUOTED,
+            );
         }
     }
 }
@@ -2264,6 +2275,25 @@ mod tests {
     fn a_long_leak_is_quoted_in_part() {
         let answer =
             "one two three four five six seven eight nine ten eleven twelve thirteen fourteen";
+        let hidden = Hidden {
+            passages: vec![Passage {
+                at: Span::detached(),
+                text: answer.into(),
+                marks: Vec::new(),
+            }],
+            ..Hidden::default()
+        };
+        let extracted = Extracted {
+            pages: vec![answer.into()],
+            strings: Vec::new(),
+        };
+        let mut cut = Found::new(Some("exam"));
+        search(&hidden, &extracted, &[], &mut cut);
+        assert!(
+            cut.diagnostics[0].hints[0].contains("whole passage"),
+            "{:?}",
+            cut.diagnostics
+        );
         let found = searched(&[answer], "", answer);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(
