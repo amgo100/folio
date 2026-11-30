@@ -85,6 +85,7 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     let pdf = Arc::new(pdf);
     let newer = pdf.version() > hayro_svg::hayro_syntax::PdfVersion::Pdf17;
     if embed && !newer {
+        settle(&pdf);
         return Ok((Drawable::Pdf(PdfDocument::new(pdf)), None));
     }
     let note = (embed && newer).then(|| {
@@ -106,6 +107,104 @@ pub(crate) fn prepare(image: &Image, embed: bool, fonts: &SvgFonts) -> Prepared 
     svg(converted.as_bytes(), &SvgFonts::none())
         .map(|d| (d, note))
         .map_err(|e| broken(&e))
+}
+
+/// Reads what krilla's embedding of a PDF figure's first page reads, so
+/// that a broken cross-reference table is repaired now, before the
+/// embedding (#415). The reader repairs a table at most once, the first
+/// time an object it names cannot be read where it says, and an object read
+/// before then may not be found after. The embedding (`hayro-write`, as a
+/// form XObject) checks that an object exists and then copies it: a repair
+/// between the two left a reference to an object it never copied, on which
+/// krilla's writer panicked. Once every object the embedding reads has been
+/// read here, any repair has happened, and every object reads the same
+/// throughout the embedding; the order of reading does not matter.
+///
+/// It reads what the embedding reads, no more, so that a file whose page
+/// reads cleanly keeps its table: the page's content stream and its
+/// resources, merged as the embedding merges them (a page's own entry over
+/// an inherited one of the same name), and what they refer to, but for the
+/// keys the embedding leaves out (`IGNORE_KEYS` of `hayro-write` 0.7, and a
+/// stream's `Length`). Revisit the list with each `hayro-write` upgrade.
+fn settle(pdf: &Pdf) {
+    use std::collections::HashSet;
+
+    use hayro_svg::hayro_syntax::object::dict::keys;
+    use hayro_svg::hayro_syntax::object::{Dict, MaybeRef, ObjRef, Object};
+
+    /// The keys `hayro-write` 0.7 does not copy.
+    const LEFT_OUT: &[&[u8]] = &[
+        keys::METADATA,
+        keys::STRUCT_PARENT,
+        keys::OC,
+        keys::AF,
+        keys::PT_DATA,
+        keys::REF,
+        keys::LAST_MODIFIED,
+        keys::PIECE_INFO,
+        keys::STRUCT_PARENTS,
+        keys::OPI,
+    ];
+    fn push<'a>(dict: &Dict<'a>, stream: bool, out: &mut Vec<MaybeRef<Object<'a>>>) {
+        for (name, value) in dict.entries() {
+            let key: &[u8] = &name;
+            if !LEFT_OUT.contains(&key) && !(stream && key == keys::LENGTH) {
+                out.push(value);
+            }
+        }
+    }
+
+    let Some(page) = pdf.pages().first() else {
+        return;
+    };
+    let _ = page.page_stream();
+    let mut todo = Vec::new();
+    // Each kind of resource by name, the page's own first: an inherited
+    // entry of a name already taken is not read.
+    let mut taken: HashSet<(usize, Vec<u8>)> = HashSet::new();
+    let mut resources = Some(page.resources());
+    while let Some(r) = resources {
+        for (kind, dict) in [
+            &r.ext_g_states,
+            &r.shadings,
+            &r.patterns,
+            &r.x_objects,
+            &r.color_spaces,
+            &r.fonts,
+            &r.properties,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (name, value) in dict.entries() {
+                if taken.insert((kind, name.to_vec())) {
+                    todo.push(value);
+                }
+            }
+        }
+        resources = r.parent();
+    }
+    let mut seen: HashSet<ObjRef> = HashSet::new();
+    while let Some(value) = todo.pop() {
+        let object = match value {
+            MaybeRef::Ref(r) => {
+                if !seen.insert(r) {
+                    continue;
+                }
+                match pdf.xref().get::<Object<'_>>(r.into()) {
+                    Some(object) => object,
+                    None => continue,
+                }
+            }
+            MaybeRef::NotRef(object) => object,
+        };
+        match object {
+            Object::Dict(dict) => push(&dict, false, &mut todo),
+            Object::Array(array) => todo.extend(array.raw_iter()),
+            Object::Stream(stream) => push(stream.dict(), true, &mut todo),
+            _ => {}
+        }
+    }
 }
 
 /// An SVG drawing parsed, with its text set in `fonts` (see
