@@ -496,6 +496,7 @@ pub fn run(world: &World, build: &BuildKey, query: &Query) -> Result<Queried, Fa
             };
             let mut walk = Walk {
                 world,
+                build: key,
                 query,
                 resolution: &resolved.resolution,
                 shown,
@@ -622,6 +623,8 @@ const SCRIPT_DATE: &str = "script-date";
 /// A walk of a build's tree that collects the elements a query matches.
 struct Walk<'a> {
     world: &'a World,
+    /// The build queried, whose numbering group computed fields read.
+    build: folio_core::db::Build<'a>,
     query: &'a Query,
     resolution: &'a folio_core::resolve::Resolution,
     /// The elements the build shows, after Select, by location.
@@ -682,11 +685,12 @@ impl Walk<'_> {
                 && let Some(shown) = self.shown.get(&element.location)
             {
                 // A component's computed fields are computed from the
-                // document as written, as templates read them (D-477-1).
+                // documents as written, as templates read them (D-477-1,
+                // D-794-1).
                 let names = self.computed_names(element);
                 let computed = folio_core::aggregate::computed_fields(
                     self.world.db(),
-                    self.world.project(),
+                    self.build,
                     element,
                     &names,
                 );

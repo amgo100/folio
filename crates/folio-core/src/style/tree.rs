@@ -926,7 +926,7 @@ impl<'a> Walker<'a> {
             spaces,
             computed: crate::aggregate::computed_fields(
                 self.db,
-                self.build.project(self.db),
+                self.build,
                 element,
                 chosen.reads(),
             ),
@@ -1032,7 +1032,7 @@ impl<'a> Walker<'a> {
             spaces,
             computed: crate::aggregate::computed_fields(
                 self.db,
-                self.build.project(self.db),
+                self.build,
                 element,
                 compiled.reads(),
             ),

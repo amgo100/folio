@@ -393,6 +393,45 @@ fn the_trailer_shows_the_total_of_the_parts() {
     }
 }
 
+/// A part only one variant of the group has counts in every variant's
+/// total, once, paired by location (D-794-1): the paper and the mark
+/// scheme show the same total, and the question totals add up to the
+/// paper's total marks.
+#[test]
+fn a_part_one_variant_has_counts_in_every_total() {
+    let text = "#question[Answer.\n\n  #part(marks: 2)[First.]\n\n  \
+                #if variant == \"markscheme\" [#part(marks: 3)[Extra.]]\n\n  \
+                #part(marks: 1)[Last.]\n]\n\n\
+                #question(marks: 4)[Two.]\n\nTotal: #exam.total-marks()\n";
+    let first = world(MANIFEST, STYLES, text);
+    for variant in ["exam", "markscheme"] {
+        let paragraphs = paragraphs(&first, variant);
+        assert!(
+            paragraphs
+                .iter()
+                .any(|p| p == "(Total for Question 1: 6 marks)"),
+            "{variant}: {paragraphs:?}"
+        );
+        assert!(
+            paragraphs.iter().any(|p| p == "Total: 10"),
+            "{variant}: {paragraphs:?}"
+        );
+    }
+    // Content `#except-variant` leaves out of the paper counts once too.
+    let text = "#question[Answer.\n\n  #part(marks: 2)[First.]\n\n  \
+                #except-variant(\"exam\")[#part(marks: 3)[Extra.]]\n]\n";
+    let second = world(MANIFEST, STYLES, text);
+    for variant in ["exam", "markscheme"] {
+        let paragraphs = paragraphs(&second, variant);
+        assert!(
+            paragraphs
+                .iter()
+                .any(|p| p == "(Total for Question 1: 5 marks)"),
+            "{variant}: {paragraphs:?}"
+        );
+    }
+}
+
 /// The question's trailer is in the words of the paper's language
 /// (`word`, D-479-1): Polish writes *pkt* for any number of marks.
 #[test]
