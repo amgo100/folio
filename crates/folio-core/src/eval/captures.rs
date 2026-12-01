@@ -46,8 +46,6 @@ pub(crate) struct ItemSyntax {
     /// element: a heading's or a list item's body opens no scope, so such a
     /// binding is the file's.
     pub binds: bool,
-    /// How deeply its syntax nests.
-    pub depth: usize,
 }
 
 /// What a markup item's syntax uses, binds and holds ([`ItemSyntax`]).
@@ -61,7 +59,6 @@ pub(crate) fn item_syntax(node: &SyntaxNode) -> ItemSyntax {
     ItemSyntax {
         binds: !visitor.bound[0].is_empty() || visitor.imports || visitor.declares,
         free: visitor.free,
-        depth: visitor.deepest,
     }
 }
 
@@ -75,9 +72,6 @@ struct Visitor {
     imports: bool,
     /// Whether an element is declared.
     declares: bool,
-    /// How deeply the node being visited nests, and the deepest so far.
-    depth: usize,
-    deepest: usize,
 }
 
 impl Visitor {
@@ -134,14 +128,6 @@ impl Visitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode) {
-        // Every node is a level, whichever way the visit goes down.
-        self.depth += 1;
-        self.deepest = self.deepest.max(self.depth);
-        self.visit_node(node);
-        self.depth -= 1;
-    }
-
-    fn visit_node(&mut self, node: &SyntaxNode) {
         match node.kind() {
             SyntaxKind::Ident => {
                 if let Some(ident) = node.cast() {
@@ -222,11 +208,7 @@ impl Visitor {
             // LaTeX math reads no bindings, and rules and element
             // declarations are not evaluated by scripts.
             SyntaxKind::ElementDecl => self.declares = true,
-            // Their syntax counts toward the depth all the same.
-            SyntaxKind::TexEquation | SyntaxKind::ScopedRule => {
-                let height = self.depth + height(node);
-                self.deepest = self.deepest.max(height);
-            }
+            SyntaxKind::TexEquation | SyntaxKind::ScopedRule => {}
             _ => self.children(node),
         }
     }
@@ -241,11 +223,4 @@ impl Visitor {
             }
         });
     }
-}
-
-/// How many levels a piece of syntax nests: one for a leaf.
-fn height(node: &SyntaxNode) -> usize {
-    stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
-        1 + node.children().map(height).max().unwrap_or(0)
-    })
 }

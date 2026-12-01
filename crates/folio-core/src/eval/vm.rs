@@ -663,11 +663,13 @@ impl<'a> Vm<'a> {
         ) {
             return false;
         }
-        let syntax = item_syntax(expr.to_untyped());
         // Its query is keyed by its syntax, which is hashed and compared
         // recursively: deeply nested syntax is evaluated in place.
-        syntax.depth <= MAX_ITEM_DEPTH
-            && !syntax.binds
+        if expr.to_untyped().height() > MAX_ITEM_DEPTH {
+            return false;
+        }
+        let syntax = item_syntax(expr.to_untyped());
+        !syntax.binds
             && syntax
                 .free
                 .iter()
@@ -708,8 +710,13 @@ impl<'a> Vm<'a> {
         // variables, and a limit it reached is reached where the file's
         // counts say, as before. What an item without errors evaluates to
         // depends only on its syntax, the globals and what it reads.
-        if memo.outcome.is_err() || !memo.recovered.is_empty() {
-            return self.markup_expr(expr);
+        match &memo.outcome {
+            // It read `variant` in an evaluation for every variant: so does
+            // the file, which is evaluated again for its variant.
+            Err(Stop::NeedsVariant) => return Err(Stop::NeedsVariant),
+            Err(_) => return self.markup_expr(expr),
+            Ok(_) if !memo.recovered.is_empty() => return self.markup_expr(expr),
+            Ok(_) => {}
         }
         self.reached = self.reached.max(memo.reached);
         self.count_item(memo, expr.span())?;
