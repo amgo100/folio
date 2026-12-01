@@ -17,7 +17,7 @@
 # Callgrind counted nothing). Run it on a branch that is performance work or
 # changes the incremental machinery (query boundaries, cache keys, what is
 # memoised), and on main at the end of each epic with --base <main at the
-# epic's start> (CLAUDE.md). It needs Valgrind and gungraun-runner of the version in
+# epic's start>, as is --reference (CLAUDE.md). It needs Valgrind and gungraun-runner of the version in
 # Cargo.lock:
 #   cargo install gungraun-runner --version <version> --locked
 #
