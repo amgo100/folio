@@ -12,11 +12,13 @@
 //! interface settles.
 
 mod builtins;
+mod link;
 mod tree;
 
 use folio_component::{ElementSchema, QualifiedName};
 
 pub use self::builtins::{Builtin, builtin, builtins, is_block};
+pub use self::link::{link_text, reading};
 pub(crate) use self::tree::visit_origins;
 pub use self::tree::{Document, document};
 

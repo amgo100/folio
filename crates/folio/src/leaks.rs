@@ -1024,8 +1024,9 @@ fn provenance(hidden: &Hidden, document: &Document<'_>, found: &mut Found<'_>) {
         if let Some(at) = node(link.source) {
             found.provenance(at, "a link");
         } else if link
-            .destination
+            .target
             .as_ref()
+            .and_then(folio_pdf::LinkTarget::destination)
             .is_some_and(|name| hidden.replaced_labels.contains(name))
         {
             found.provenance(span(link.source), "the destination of a link");
@@ -1962,7 +1963,7 @@ mod tests {
         let navigation = folio_pdf::Navigation {
             links: vec![folio_pdf::Link {
                 source: SourceRef::DETACHED,
-                destination: Some("ans".into()),
+                target: Some(folio_pdf::LinkTarget::Destination("ans".into())),
                 text: "Figure 1".into(),
             }],
             ..folio_pdf::Navigation::default()

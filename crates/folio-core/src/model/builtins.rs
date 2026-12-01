@@ -174,8 +174,12 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             ])
             .positional(["target", "supplement"])
             .build(),
-        element("link", ElementKind::Inline, false)
+        // An address that opens when clicked (SPEC §4.2, §11.1): written
+        // in text (`https://…`), or called with text of its own.
+        element("link", ElementKind::Inline, true)
             .fields([FieldDecl::required(name("dest"), FieldType::Str)])
+            .body(content(Inline))
+            .positional(["dest"])
             .build(),
         // An error marker (SPEC §12.2): it stands where a construct failed
         // to parse or evaluate, so the rest of the document still compiles.
