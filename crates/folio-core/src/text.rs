@@ -1150,8 +1150,28 @@ impl Collector<'_> {
                     }
                     self.flush(builder.take(), style, element, &mut anchored);
                     if let Some(eval::Value::Content(content)) = element.field(name.as_str()) {
-                        let content = slot_part(content, only.as_ref(), except);
-                        self.slot(element, node, name, &content);
+                        let host = if name.as_str() == BODY {
+                            Some(node)
+                        } else {
+                            part_node(node, name)
+                        };
+                        match (only, host) {
+                            // The instances of one element anywhere in the
+                            // slot, each with its styled node.
+                            (Some(only), Some(host)) => {
+                                let mut found = Vec::new();
+                                instances_in(content, host, only, &mut found);
+                                for (instance, styled) in found {
+                                    self.element(&instance, styled);
+                                }
+                            }
+                            (Some(_), None) => {}
+                            (None, Some(host)) => {
+                                let content = without(content, host, except);
+                                self.slot(element, node, name, &content);
+                            }
+                            (None, None) => self.slot(element, node, name, content),
+                        }
                     }
                 }
                 TemplatePiece::Block(block) => {
@@ -2706,41 +2726,132 @@ pub(crate) fn is_inline(content: &Content) -> bool {
     })
 }
 
-/// The part of a slot's content that a template's `slot(..)` places
-/// (D-478-1): with `only`, the instances of that element at the top of the
-/// content and nothing else; else the content without the instances of the
-/// elements in `except` at its top, which another `slot(s, element)` of
-/// the template places. The rest is left as it is, so the styled children
-/// still pair with it by location.
-fn slot_part(content: &Content, only: Option<&QualifiedName>, except: &[QualifiedName]) -> Content {
-    let named = |node: &Node, names: &[&QualifiedName]| matches!(node, Node::Element(e) if names.contains(&&e.name));
-    match only {
-        Some(element) => content
-            .nodes()
-            .iter()
-            .filter(|node| named(node, &[element]))
-            .cloned()
-            .collect(),
-        None if except.is_empty() => content.clone(),
-        None => {
-            let names: Vec<&QualifiedName> = except.iter().collect();
-            let mut out: Vec<Node> = Vec::with_capacity(content.len());
-            for node in content.nodes() {
-                if named(node, &names) {
-                    continue;
-                }
-                // No space at the start, nor two in a row, where an
-                // element was taken out.
-                let space = matches!(node, Node::Space(_));
-                if space && matches!(out.last(), None | Some(Node::Space(_))) {
-                    continue;
-                }
-                out.push(node.clone());
+/// Whether the template an element is shown with places the instances of
+/// `element` with `slot(s, element)` itself: those inside it are its.
+fn takes(node: &StyledNode, element: &QualifiedName) -> bool {
+    fn walk(pieces: &[TemplatePiece], element: &QualifiedName) -> bool {
+        pieces.iter().any(|piece| match piece {
+            TemplatePiece::Slot { only: Some(e), .. } => e == element,
+            TemplatePiece::Block(block) => walk(&block.children, element),
+            _ => false,
+        })
+    }
+    node.template.as_ref().is_some_and(|t| {
+        t.header.iter().any(|h| walk(&h.items, element))
+            || t.body.as_ref().is_some_and(|b| walk(b, element))
+    })
+}
+
+/// The instances of `only` anywhere in `content`, whose styled nodes are
+/// the children of `host`, each with its styled node, in document order:
+/// what `slot(s, element)` places (D-478-1). An instance's own content is
+/// not searched further, nor that of an element whose own template places
+/// the instances of `only` itself.
+fn instances_in<'a>(
+    content: &'a Content,
+    host: &'a StyledNode,
+    only: &QualifiedName,
+    out: &mut Vec<(Element, &'a StyledNode)>,
+) {
+    let mut kids = StyledChildren::new(host);
+    for node in content.nodes() {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        let Some(styled) = kids.element(element) else {
+            continue;
+        };
+        if element.name == *only {
+            out.push((element.clone(), styled));
+            continue;
+        }
+        if takes(styled, only) {
+            continue;
+        }
+        for (key, value) in element.fields.iter() {
+            let eval::Value::Content(inner) = value else {
+                continue;
+            };
+            let inner_host = if key.as_str() == BODY {
+                Some(styled)
+            } else {
+                Name::new(key).and_then(|name| part_node(styled, &name))
+            };
+            if let Some(inner_host) = inner_host {
+                instances_in(inner, inner_host, only, out);
             }
-            while matches!(out.last(), Some(Node::Space(_))) {
-                out.pop();
-            }
-            out.into_iter().collect()
         }
     }
+}
+
+/// `content`, whose styled nodes are the children of `host`, without the
+/// instances of the elements in `except` anywhere in it, which another
+/// `slot(s, element)` of the template places (D-478-1): not those inside
+/// an element whose own template places them. Elements that hold one are
+/// copied with it left out; their locations stay, so their styled nodes
+/// still pair with them. The spaces around what is left out collapse.
+fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Content {
+    if except.is_empty() {
+        return content.clone();
+    }
+    let mut kids = StyledChildren::new(host);
+    let mut changed = false;
+    let mut out: Vec<Node> = Vec::with_capacity(content.len());
+    for node in content.nodes() {
+        let node = match node {
+            Node::Element(e) if except.contains(&e.name) => {
+                changed = true;
+                continue;
+            }
+            Node::Element(e) => {
+                let Some(styled) = kids.element(e) else {
+                    out.push(node.clone());
+                    continue;
+                };
+                let keep: Vec<&QualifiedName> =
+                    except.iter().filter(|x| !takes(styled, x)).collect();
+                let keep: Vec<QualifiedName> = keep.into_iter().cloned().collect();
+                let mut copy: Option<Element> = None;
+                for (key, value) in e.fields.iter() {
+                    let eval::Value::Content(inner) = value else {
+                        continue;
+                    };
+                    let inner_host = if key.as_str() == BODY {
+                        Some(styled)
+                    } else {
+                        Name::new(key).and_then(|name| part_node(styled, &name))
+                    };
+                    let Some(inner_host) = inner_host else {
+                        continue;
+                    };
+                    let stripped = without(inner, inner_host, &keep);
+                    if stripped != *inner {
+                        copy.get_or_insert_with(|| e.clone())
+                            .fields
+                            .insert(key.clone(), eval::Value::Content(stripped));
+                    }
+                }
+                match copy {
+                    Some(copy) => {
+                        changed = true;
+                        Node::Element(copy)
+                    }
+                    None => node.clone(),
+                }
+            }
+            other => other.clone(),
+        };
+        let space = matches!(node, Node::Space(_));
+        if space && matches!(out.last(), None | Some(Node::Space(_))) {
+            continue;
+        }
+        out.push(node);
+    }
+    if !changed {
+        return content.clone();
+    }
+    while matches!(out.last(), Some(Node::Space(_))) {
+        out.pop();
+    }
+    out.into_iter().collect()
 }
