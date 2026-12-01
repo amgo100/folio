@@ -182,6 +182,9 @@ fn an_edit_to_one_paragraph_reruns_only_what_depends_on_it() {
             // are found as they were (#647).
             ("made_paragraph", 1),
             ("located", 2),
+            // They are styled again, each by its own query; the other
+            // blocks keep their styled nodes (#647).
+            ("styled_block", 2),
             (STAGES, 1),
         ])
     );

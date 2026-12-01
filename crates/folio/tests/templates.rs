@@ -448,7 +448,8 @@ fn an_inline_element_sets_its_template_in_its_line() {
 fn equal_elements_share_one_expansion() {
     let world = world(
         "render example { body: \"x\" slot(); }\n",
-        "#element example() { body: blocks }\n\n#example[A]\n\n#example[A]\n",
+        "#element example() { body: blocks }\n\n\
+         #example[#example[A]\n\n#example[A]]\n\n#example[A]\n",
     );
     let styled = styles(&world);
     let expansions: Vec<_> = styled
@@ -456,8 +457,12 @@ fn equal_elements_share_one_expansion() {
         .into_iter()
         .filter_map(|n| n.template.clone())
         .collect();
-    assert_eq!(expansions.len(), 2);
-    assert!(Arc::ptr_eq(&expansions[0], &expansions[1]));
+    assert_eq!(expansions.len(), 4);
+    // The two inside one block share one expansion. A block of the
+    // document is styled by its own query (#647): the last one's is equal
+    // to theirs, made by that query.
+    assert!(Arc::ptr_eq(&expansions[1], &expansions[2]));
+    assert_eq!(expansions[1], expansions[3]);
 }
 
 /// A component with a block element `aside` and templates for it, under

@@ -23,7 +23,7 @@ use super::computed::{Computed, ComputedStyle, Styler};
 use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
-use super::rules::{Cascade, Compiler, Decl, DeclValue, Origin, Rule, StepRule, cascade};
+use super::rules::{Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StepRule, cascade};
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
 use super::value::{Declared, Values, check_property};
@@ -373,40 +373,8 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
     .as_ref()?;
     let tokens = cascade.tokens();
     let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
-
-    let mut walker = Walker {
-        db,
-        build,
-        cascade,
-        compiler: &compiler,
-        compiled: HashMap::new(),
-        step_rules: EcoVec::new(),
-        styler: Styler::new(&cascade.properties, db.style_interner()),
-        memo: crate::hash::FastMap::default(),
-        font_declarations: EcoVec::new(),
-        record_fonts: fonts,
-        scoped: Vec::new(),
-        scoped_needs: Needs::default(),
-        scoped_chain: Vec::new(),
-        has_scoped: false,
-        order: 0,
-        root_style: None,
-        default_lang: {
-            let manifest = project.manifest(db);
-            Lang::new(manifest.project.lang.v.as_str()).unwrap_or_else(Lang::english)
-        },
-        variant: build.variant(db).clone(),
-        target: build.target(db),
-        expansions: HashMap::new(),
-        trailers: HashMap::new(),
-        unknown_templates: HashSet::new(),
-        cell_columns: HashMap::new(),
-        columns_in_order: Vec::new(),
-        place_all: columns,
-        probe_hidden: HashSet::new(),
-        ranks: Default::default(),
-        dropped: false,
-    };
+    compiler.hold_once();
+    let mut walker = Walker::new(db, build, cascade, &compiler, fonts, columns);
 
     // Scoped rules in content are rare: when there are none, matching them
     // costs nothing.
@@ -416,6 +384,7 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
     for node in found {
         walker.compile_scoped(node);
     }
+    walker.blocks = !walker.has_scoped && !columns && fonts;
 
     let page = {
         let key = MatchKey::new(db, build, super::rules::page_view(), None);
@@ -475,6 +444,13 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         }
     }
     walker.styler.finish();
+    // What is given once per build: the first of each in the document.
+    let mut once = HashSet::new();
+    for (key, diagnostic) in compiler.take_held() {
+        if once.insert(key) {
+            diag::report(db, diagnostic);
+        }
+    }
     let styled = Styled {
         properties: cascade.properties.clone(),
         page,
@@ -489,6 +465,128 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         .map(|location| (*location, walker.cell_columns[location]))
         .collect();
     Some((styled, columns, walker.font_declarations))
+}
+
+impl<'a> Walker<'a> {
+    /// A walker of a build's document, placing every grid's blocks in
+    /// columns when `columns`, and recording the `font` declarations that
+    /// set elements' fonts when `fonts` ([`style_build`]).
+    fn new(
+        db: &'a dyn Db,
+        build: Build<'a>,
+        cascade: &'a Cascade,
+        compiler: &'a Compiler<'a>,
+        fonts: bool,
+        columns: bool,
+    ) -> Self {
+        Walker {
+            db,
+            build,
+            cascade,
+            compiler,
+            compiled: HashMap::new(),
+            step_rules: EcoVec::new(),
+            styler: Styler::new(&cascade.properties, db.style_interner()),
+            memo: crate::hash::FastMap::default(),
+            font_declarations: EcoVec::new(),
+            record_fonts: fonts,
+            scoped: Vec::new(),
+            scoped_needs: Needs::default(),
+            scoped_chain: Vec::new(),
+            has_scoped: false,
+            order: 0,
+            root_style: None,
+            default_lang: {
+                let manifest = build.project(db).manifest(db);
+                Lang::new(manifest.project.lang.v.as_str()).unwrap_or_else(Lang::english)
+            },
+            variant: build.variant(db).clone(),
+            target: build.target(db),
+            expansions: HashMap::new(),
+            trailers: HashMap::new(),
+            unknown_templates: HashSet::new(),
+            cell_columns: HashMap::new(),
+            columns_in_order: Vec::new(),
+            place_all: columns,
+            probe_hidden: HashSet::new(),
+            ranks: Default::default(),
+            dropped: false,
+            blocks: false,
+            fixed: None,
+        }
+    }
+}
+
+/// What styling a block by its own query depends on ([`styled_block`]).
+#[salsa::interned(debug)]
+struct BlockKey<'db> {
+    #[returns(copy)]
+    build: Build<'db>,
+    /// The block.
+    #[returns(ref)]
+    element: Element,
+    /// Its view as the subject, among its siblings.
+    #[returns(ref)]
+    subject: NodeView,
+    /// Its view as context, among its siblings.
+    #[returns(ref)]
+    context_view: NodeView,
+    /// The views of its ancestors.
+    #[returns(copy)]
+    context: Option<ContextKey<'db>>,
+    /// Its parent's style.
+    #[returns(ref)]
+    parent: ComputedStyle,
+    /// The style of the `doc` element, which footnotes' notes inherit.
+    #[returns(ref)]
+    root: Option<ComputedStyle>,
+    /// Whether the build drops it ([`Walker::dropped`]).
+    #[returns(copy)]
+    dropped: bool,
+}
+
+/// A block styled by its own query: its node, with what the walk records
+/// of it.
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct StyledBlock {
+    node: StyledNode,
+    /// Its [`font_declarations`], in document order.
+    fonts: EcoVec<(Location, Span)>,
+    /// What it gives once per build ([`Compiler::hold_once`]).
+    held: EcoVec<(Once, Diagnostic)>,
+}
+
+/// Styles a block of the `doc` element or of a section as [`style_build`]
+/// would where it stands, so that an edit elsewhere restyles none of it.
+/// Its own blocks are styled by queries of their own in turn.
+#[salsa::tracked(returns(ref))]
+fn styled_block<'db>(db: &'db dyn Db, key: BlockKey<'db>) -> StyledBlock {
+    let build = key.build(db);
+    let project = build.project(db);
+    let cascade = cascade(db, build);
+    let tokens = cascade.tokens();
+    let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
+    compiler.hold_once();
+    let mut walker = Walker::new(db, build, cascade, &compiler, true, false);
+    walker.blocks = true;
+    walker.root_style = key.root(db).clone();
+    walker.dropped = key.dropped(db);
+    let element = key.element(db);
+    let siblings = [Child::Element(element)];
+    walker.fixed = Some((
+        siblings_key(&siblings),
+        key.subject(db).clone(),
+        key.context_view(db).clone(),
+    ));
+    let owner = (element.span, element.location);
+    let node = walker.node(&siblings, 0, key.context(db), Some(key.parent(db)), owner);
+    walker.styler.finish_nested();
+    let fonts = walker.font_declarations;
+    StyledBlock {
+        node,
+        fonts,
+        held: compiler.take_held().into_iter().collect(),
+    }
 }
 
 /// A child of a node: an element of its body, or a part.
@@ -661,6 +759,15 @@ struct Walker<'a> {
     /// `display: none`. An unknown token in the `override` or hints of such
     /// a node is not reported (SPEC §5.4, #513).
     dropped: bool,
+    /// Whether the blocks of the `doc` element and of sections are styled
+    /// by queries of their own ([`styled_block`]), so that an edit restyles
+    /// only the blocks it reaches: not where the document has scoped rules,
+    /// nor where every grid's blocks are placed.
+    blocks: bool,
+    /// The views of the one element a block query styles, by the list of
+    /// siblings that holds it: as its subject and as context, which its
+    /// parent saw among its own siblings ([`styled_block`]).
+    fixed: Option<(SiblingsKey, NodeView, NodeView)>,
 }
 
 /// What an expansion depends on.
@@ -806,10 +913,18 @@ impl<'a> Walker<'a> {
         {
             self.place_cells(&grandchildren, inherited, child_context);
         }
+        let blocks = self.blocks
+            && self.scoped.is_empty()
+            && matches!(child, Child::Element(element) if holds_blocks(element));
         let mut children: EcoVec<StyledNode> = (0..grandchildren.len())
-            .map(|j| {
-                let owner = (span, location);
-                self.node(&grandchildren, j, child_context, Some(inherited), owner)
+            .map(|j| match grandchildren[j] {
+                Child::Element(element) if blocks => {
+                    self.block(&grandchildren, j, element, child_context, inherited)
+                }
+                _ => {
+                    let owner = (span, location);
+                    self.node(&grandchildren, j, child_context, Some(inherited), owner)
+                }
             })
             .collect();
         self.ranks.borrow_mut().pop();
@@ -859,6 +974,43 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// Styles the block `i` of `siblings`, an element of the `doc` element
+    /// or of a section, by its own query ([`styled_block`]), and takes in
+    /// what the query recorded as this walk would have.
+    fn block(
+        &mut self,
+        siblings: &[Child<'_>],
+        i: usize,
+        element: &Element,
+        context: Option<ContextKey<'a>>,
+        parent: &ComputedStyle,
+    ) -> StyledNode {
+        // The block's styler shares the groups and styles made so far.
+        self.styler.publish();
+        let needs = &self.cascade.needs;
+        let key = BlockKey::new(
+            self.db,
+            self.build,
+            element.clone(),
+            self.view(siblings, i, Role::Subject, needs),
+            self.view(siblings, i, Role::Context, needs),
+            context,
+            parent.clone(),
+            self.root_style.clone(),
+            self.dropped,
+        );
+        let block = styled_block(self.db, key);
+        self.font_declarations.extend(block.fonts.iter().copied());
+        if !block.held.is_empty() {
+            self.compiler
+                .held
+                .borrow_mut()
+                .get_or_insert_with(Vec::new)
+                .extend(block.held.iter().cloned());
+        }
+        block.node.clone()
+    }
+
     /// The render template of an element whose style is `style`, expanded
     /// (SPEC §5.3): the one its computed `template` chooses, if any.
     fn template(
@@ -901,8 +1053,8 @@ impl<'a> Walker<'a> {
                     .unknown_templates
                     .insert((element.name.clone(), name.clone()))
             {
-                diag::report(
-                    self.db,
+                self.compiler.report_once(
+                    Once::UnknownTemplate(element.name.clone(), name.clone()),
                     Diagnostic::warning(
                         element.span,
                         eco_format!(
@@ -1672,6 +1824,16 @@ impl<'a> Walker<'a> {
     /// and the elements around it skip it. Script numbers count among
     /// themselves, and the other elements skip them (D-648-1).
     fn view(&self, siblings: &[Child<'_>], i: usize, role: Role, needs: &Needs) -> NodeView {
+        if let Some((key, subject, context)) = &self.fixed
+            && i == 0
+            && std::ptr::eq(needs, &self.cascade.needs)
+            && siblings_key(siblings) == *key
+        {
+            return match role {
+                Role::Subject => subject.clone(),
+                Role::Context => context.clone(),
+            };
+        }
         self.view_with(siblings, i, role, needs, true, false)
     }
 
@@ -2078,6 +2240,12 @@ fn same_language(a: &Lang, b: &Lang) -> bool {
             (Some(x), Some(y)) => x == y,
             _ => true,
         }
+}
+
+/// Whether an element is the `doc` element or a section, whose blocks are
+/// styled by queries of their own ([`styled_block`]).
+fn holds_blocks(element: &Element) -> bool {
+    element.name.namespace.is_none() && matches!(element.name.name.as_str(), "doc" | "section")
 }
 
 /// Whether an element is a built-in `footnote`.
