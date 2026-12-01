@@ -15,12 +15,12 @@
 //! instructions: the ten-page document compiled from source in a fresh
 //! world. `folio-wall` times it against its 200 ms limit.
 //!
-//! `compile_cold::reference` and `compile_warm::reference` count the full
-//! compiles of SPEC §14.1 on the reference document: from source in a fresh
-//! world, in a process that has compiled nothing (cold) or has compiled the
-//! same document once in another world (warm), as `folio-wall`'s
-//! `reference-full` times it. `recompile_after_edit::reference` counts a
-//! full compile to PDF after the one-word edit.
+//! `compile_cold::reference` counts the full compile of SPEC §14.1 on the
+//! reference document, from source in a fresh world.
+//! `recompile_after_edit::reference` counts a full compile to PDF after the
+//! one-word edit. A warm full compile counts the same instructions as a
+//! cold one, since a process keeps no caches between worlds (#85): their
+//! difference is in time, which `folio-wall`'s `reference-full` measures.
 //!
 //! `preview_after_edit` and `restyle` count the preview path (SPEC §14.1,
 //! the M1 exit check of §15): the reference document laid out again after
@@ -91,30 +91,6 @@ fn first_build(world: &World) -> (Option<Name>, Target) {
 #[bench::exam(args = ("exam"), setup = corpus_project)]
 #[bench::notes(args = ("notes"), setup = corpus_project)]
 fn compile_cold(project: Project) -> usize {
-    let world = project.world(BuildMode::Build);
-    let (variant, target) = first_build(&world);
-    let compiled = folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
-    black_box(compiled.output.map_or(0, |bytes| bytes.len()))
-}
-
-/// The reference document, after the process has compiled it once in a
-/// world of its own, which it drops: what a process keeps between worlds
-/// is warm, the new world's queries and caches are empty.
-fn warmed_reference() -> Project {
-    let project = reference();
-    let world = project.world(BuildMode::Build);
-    let (variant, target) = first_build(&world);
-    folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
-    drop(world);
-    project
-}
-
-// Compiles a project's first build in a fresh world of a warm process
-// (SPEC §14.1, warm full compile): everything from parsing to the PDF's
-// bytes, after another world compiled the same project.
-#[library_benchmark]
-#[bench::reference(setup = warmed_reference)]
-fn compile_warm(project: Project) -> usize {
     let world = project.world(BuildMode::Build);
     let (variant, target) = first_build(&world);
     let compiled = folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
@@ -315,7 +291,6 @@ library_benchmark_group!(
     name = compile,
     benchmarks = [
         compile_cold,
-        compile_warm,
         recompile_after_edit,
         preview_after_edit,
         check_after_edit,
