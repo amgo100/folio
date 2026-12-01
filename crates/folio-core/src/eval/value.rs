@@ -1081,9 +1081,18 @@ impl FromIterator<(EcoString, Value)> for Dict {
 struct Pairs {
     /// The pairs in insertion order, `None` where one was removed.
     slots: Vec<Option<(EcoString, Value)>>,
-    /// The slot of each key.
-    index: KeyIndex,
+    /// The number of pairs.
+    count: usize,
+    /// The slot of each key, once there are more than [`SMALL`] pairs:
+    /// most dictionaries, an element's fields among them, are smaller, and
+    /// finding a key among a few by comparing them is faster than hashing
+    /// it, and copying them, as a copy-on-write change of a shared
+    /// dictionary does, is one vector's copy (#622).
+    index: Option<KeyIndex>,
 }
+
+/// The most pairs a dictionary finds its keys among by comparing them.
+const SMALL: usize = 8;
 
 /// The slot of each key of [`Pairs`], hashed with `foldhash`, which is
 /// faster than the standard library's SipHash and, like it, seeded at
@@ -1097,14 +1106,6 @@ struct Pairs {
 struct KeyIndex(HashMap<EcoString, usize, foldhash::fast::RandomState>);
 
 impl KeyIndex {
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
     fn get(&self, key: &str) -> Option<&usize> {
         self.0.get(key)
     }
@@ -1125,47 +1126,80 @@ impl KeyIndex {
 impl Pairs {
     /// The number of pairs.
     fn len(&self) -> usize {
-        self.index.len()
+        self.count
     }
 
     /// Whether there are no pairs.
     fn is_empty(&self) -> bool {
-        self.index.is_empty()
+        self.count == 0
+    }
+
+    /// The slot of a key.
+    fn slot(&self, key: &str) -> Option<usize> {
+        match &self.index {
+            Some(index) => index.get(key).copied(),
+            None => self
+                .slots
+                .iter()
+                .position(|pair| pair.as_ref().is_some_and(|(k, _)| k.as_str() == key)),
+        }
     }
 
     /// The value of a key.
     fn get(&self, key: &str) -> Option<&Value> {
-        let slot = *self.index.get(key)?;
+        let slot = self.slot(key)?;
         self.slots[slot].as_ref().map(|(_, value)| value)
     }
 
     /// The value of a key, to change in place.
     fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
-        let slot = *self.index.get(key)?;
+        let slot = self.slot(key)?;
         self.slots[slot].as_mut().map(|(_, value)| value)
     }
 
     /// Inserts a pair at the end, or replaces the value of an existing key
     /// in place and returns the old value.
     fn insert(&mut self, key: EcoString, value: Value) -> Option<Value> {
-        if let Some(&slot) = self.index.get(&key) {
+        if let Some(slot) = self.slot(&key) {
             let (_, old) = self.slots[slot]
                 .as_mut()
-                .expect("indexed slots hold a pair");
+                .expect("a key's slot holds a pair");
             return Some(std::mem::replace(old, value));
         }
-        self.index.insert(key.clone(), self.slots.len());
+        if let Some(index) = &mut self.index {
+            index.insert(key.clone(), self.slots.len());
+        }
         self.slots.push(Some((key, value)));
+        self.count += 1;
+        if self.index.is_none() && self.count > SMALL {
+            self.index_slots();
+        }
         None
+    }
+
+    /// Indexes the slot of every pair.
+    fn index_slots(&mut self) {
+        let mut index = KeyIndex::default();
+        for (slot, pair) in self.slots.iter().enumerate() {
+            if let Some((key, _)) = pair {
+                index.insert(key.clone(), slot);
+            }
+        }
+        self.index = Some(index);
     }
 
     /// Removes a key, leaving an empty slot.
     fn remove(&mut self, key: &str) -> Option<Value> {
-        let slot = self.index.remove(key)?;
-        let (_, value) = self.slots[slot].take().expect("indexed slots hold a pair");
-        if self.index.is_empty() {
+        let slot = match &mut self.index {
+            Some(index) => index.remove(key)?,
+            None => self.slot(key)?,
+        };
+        let (_, value) = self.slots[slot].take().expect("a key's slot holds a pair");
+        self.count -= 1;
+        if self.count == 0 {
             self.slots.clear();
-        } else if self.slots.len() >= 2 * self.index.len() {
+            self.index = None;
+        } else if self.slots.len() >= 2 * self.count {
             self.compact();
         }
         Some(value)
@@ -1174,9 +1208,11 @@ impl Pairs {
     /// Drops the empty slots, keeping the order of the pairs.
     fn compact(&mut self) {
         self.slots.retain(Option::is_some);
-        for (slot, pair) in self.slots.iter().enumerate() {
-            let (key, _) = pair.as_ref().expect("only pairs remain");
-            *self.index.get_mut(key).expect("every pair is indexed") = slot;
+        if let Some(index) = &mut self.index {
+            for (slot, pair) in self.slots.iter().enumerate() {
+                let (key, _) = pair.as_ref().expect("only pairs remain");
+                *index.get_mut(key).expect("every pair is indexed") = slot;
+            }
         }
     }
 
@@ -2066,5 +2102,52 @@ mod tests {
         let file = Module::new("tok", Scope::default(), Content::new());
         assert_eq!(file.token("warn"), None);
         assert_ne!(file, tok);
+    }
+}
+
+#[cfg(test)]
+mod small_dict_tests {
+    use super::*;
+
+    /// Dictionaries find keys by comparing them up to [`SMALL`] pairs and
+    /// by an index beyond, and keep insertion order either way, across
+    /// growing, shrinking and compacting (#622). A vector of pairs is the
+    /// model.
+    #[test]
+    fn small_and_indexed_dictionaries_agree_with_a_list() {
+        let mut dict = Dict::new();
+        let mut model: Vec<(String, i64)> = Vec::new();
+        // A fixed sequence of inserts, replacements and removals that grows
+        // past the threshold, shrinks below it, and grows again.
+        for step in 0..400i64 {
+            let key = format!("k{}", (step * 7) % 23);
+            if step % 5 == 3 {
+                let removed = dict.remove(&key).is_some();
+                let at = model.iter().position(|(k, _)| *k == key);
+                assert_eq!(removed, at.is_some(), "step {step}");
+                if let Some(at) = at {
+                    model.remove(at);
+                }
+            } else {
+                dict.insert(key.as_str().into(), Value::Int(step));
+                match model.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, value)) => *value = step,
+                    None => model.push((key, step)),
+                }
+            }
+            assert_eq!(dict.len(), model.len(), "step {step}");
+            let pairs: Vec<(String, i64)> = dict
+                .iter()
+                .map(|(k, v)| match v {
+                    Value::Int(n) => (k.to_string(), *n),
+                    _ => unreachable!(),
+                })
+                .collect();
+            assert_eq!(pairs, model, "step {step}");
+            for (k, n) in &model {
+                assert!(matches!(dict.get(k), Some(Value::Int(m)) if m == n));
+            }
+            assert!(dict.get("missing").is_none());
+        }
     }
 }

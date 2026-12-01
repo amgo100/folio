@@ -534,6 +534,7 @@ name = "folio-core"
 version = "0.0.0"
 dependencies = [
  "ecow",
+ "foldhash",
  "folio-component",
  "folio-fonts",
  "folio-math",
