@@ -454,9 +454,18 @@ fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
     }
     let (mut world, counts) = counted(&main);
     let first = folio::document(&world, None).unwrap().unwrap();
-    let items = counts.lock().unwrap().get("eval_item").copied();
-    // Six headings and twelve items, each evaluated by its query.
-    assert_eq!(items, Some(18), "{:?}", counts.lock().unwrap());
+    {
+        let counts = counts.lock().unwrap();
+        // Six headings and twelve items, each evaluated by its query and
+        // structured by another (#647).
+        assert_eq!(counts.get("eval_item"), Some(&18), "{counts:?}");
+        assert_eq!(counts.get("model_element"), Some(&18), "{counts:?}");
+        // The six sections, and the heading, list and paragraph of each,
+        // each located on its own.
+        assert_eq!(counts.get("located"), Some(&24), "{counts:?}");
+        // The six paragraphs, each made by its own.
+        assert_eq!(counts.get("made_paragraph"), Some(&6), "{counts:?}");
+    }
     counts.lock().unwrap().clear();
 
     let range = find(&main, "says little");
@@ -467,7 +476,33 @@ fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
     let counts = counts.lock().unwrap();
     assert_eq!(counts.get("eval_file"), Some(&1), "{counts:?}");
     assert_eq!(counts.get("eval_item"), None, "{counts:?}");
+    assert_eq!(counts.get("model_element"), None, "{counts:?}");
+    // The edited paragraph is made again, and it and the section that
+    // holds it are located again; the other blocks are found as they were.
+    assert_eq!(counts.get("made_paragraph"), Some(&1), "{counts:?}");
+    assert_eq!(counts.get("located"), Some(&2), "{counts:?}");
     assert_ne!(first, second);
+    // As a fresh world makes it, with the same instance numbers; spans of
+    // the edited paragraph are numbered otherwise by a reparse.
+    let fresh = counted(&main.replacen("says little", "said little", 1)).0;
+    let fresh = folio::document(&fresh, None).unwrap().unwrap();
+    assert_eq!(fresh.repr(), second.repr());
+    assert_eq!(instances(&fresh.root), instances(&second.root));
+}
+
+/// Every element under `element`, depth first, by name and instance number.
+fn instances(element: &folio::eval::Element) -> Vec<(String, u64)> {
+    let mut out = vec![(element.name.to_string(), element.location.instance)];
+    for (_, value) in element.fields.iter() {
+        if let folio::eval::Value::Content(content) = value {
+            for node in content.nodes() {
+                if let folio::eval::Node::Element(child) = node {
+                    out.extend(instances(child));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A `let` or an import in a heading's or a list item's body binds for the

@@ -13,7 +13,7 @@ use super::{is_block, schema};
 use crate::db::{Db, Project, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Dict, Element, Node, Value, canonical_fields, evaluate};
-use crate::locate::{Locator, Made, Origin};
+use crate::locate::{Counted, Locator, Made, Origin};
 
 /// The typed document tree of one variant (SPEC §2.1): what every stage
 /// after evaluation reads.
@@ -64,9 +64,13 @@ pub fn document(
     let entry = project.manifest(db).project.entry.v.clone();
     let span = source_file(db, project, entry)
         .map_or(Span::detached(), |file| file.source(db).root().span());
-    let mut model = Model { db, project };
+    let mut model = Model {
+        db,
+        project,
+        top: false,
+    };
     let mut root = model.root(content, span);
-    locate(&mut Locator::default(), &mut root, Origin::ROOT);
+    locate(db, &mut Locator::default(), &mut root, Origin::ROOT);
     check_labels(db, &root);
     Some(Document { root })
 }
@@ -74,6 +78,51 @@ pub fn document(
 struct Model<'a> {
     db: &'a dyn Db,
     project: Project,
+    /// Whether the next [`Model::blocks`] makes the document's own blocks,
+    /// whose elements are each structured by [`model_element`].
+    top: bool,
+}
+
+/// An element of evaluated content with its structure ([`Model::element`]),
+/// for each element of the document's top-level content on its own: an
+/// edit leaves most of them as they were, and their structure is found
+/// again rather than made again (#647). The content of those evaluated as
+/// items is then the very value it was ([`crate::eval::eval_item`]); that
+/// of inline elements evaluated in place is equal but new, and is read
+/// once to find it, which still costs less than structuring it again
+/// (on the reference document, 227M instructions for a word edit's
+/// preview against 232M with only block elements found so).
+#[salsa::tracked(returns(ref))]
+fn model_element(db: &dyn Db, project: Project, element: Element) -> Element {
+    Model {
+        db,
+        project,
+        top: false,
+    }
+    .element(&element)
+}
+
+/// A block of the document tree located on its own, from a fresh count
+/// ([`locate`]), with what that counted. A block that an edit left as it
+/// was is found again here as the same value, located as it was, which
+/// the stages after the model can recognise by its allocation (#647).
+#[derive(Debug, Clone, Eq, PartialEq)]
+struct Located {
+    element: Element,
+    counted: Counted,
+}
+
+/// Locates a block of the document or of a section, `element`, inside an
+/// element whose content's origin is `outer`, from a fresh count.
+#[salsa::tracked(returns(ref))]
+fn located(db: &dyn Db, element: Element, outer: Origin) -> Located {
+    let mut locator = Locator::default();
+    let mut element = element;
+    locate(db, &mut locator, &mut element, outer);
+    Located {
+        element,
+        counted: locator.counted(),
+    }
 }
 
 impl Model<'_> {
@@ -113,6 +162,7 @@ impl Model<'_> {
             origin: Origin::ROOT,
         });
         root.fields.remove(BODY);
+        self.top = true;
         let body = self.blocks(&rest);
         root.fields.insert(BODY.into(), Value::Content(body));
         if let Some(schema) = schema(self.db, self.project, &root.name) {
@@ -234,7 +284,11 @@ impl Model<'_> {
     /// Blocks: paragraphs, lists and sections made, and the content of
     /// every element structured.
     fn blocks(&mut self, content: &Content) -> Content {
-        let mut blocks = Blocks::default();
+        let top = std::mem::replace(&mut self.top, false);
+        let mut blocks = Blocks {
+            memo: top.then_some(self.db),
+            ..Blocks::default()
+        };
         for node in content.nodes() {
             match node {
                 Node::Parbreak(_) => blocks.end_paragraph(),
@@ -242,7 +296,11 @@ impl Model<'_> {
                 Node::Rule(_) => blocks.rules.push(node.clone()),
                 Node::Slot(slot) => self.misplaced(slot),
                 Node::Element(element) => {
-                    let element = self.element(element);
+                    let element = if top {
+                        model_element(self.db, self.project, element.clone()).clone()
+                    } else {
+                        self.element(element)
+                    };
                     // A float written in a paragraph's text stays there as
                     // its anchor (SPEC §7.5, §7.7).
                     let anchor = element.kind == ElementKind::Float && !blocks.run.is_empty();
@@ -277,7 +335,10 @@ impl Model<'_> {
 
 /// Blocks being built from a flow of content.
 #[derive(Default)]
-struct Blocks {
+struct Blocks<'a> {
+    /// For the document's own blocks, the database whose
+    /// [`made_paragraph`] makes their paragraphs.
+    memo: Option<&'a dyn Db>,
     /// The blocks so far, with sections not yet made.
     out: Vec<Node>,
     /// The scoped rules. They apply to the enclosing element, so they stay
@@ -289,7 +350,7 @@ struct Blocks {
     list: Option<(&'static str, Vec<Node>, Span)>,
 }
 
-impl Blocks {
+impl Blocks<'_> {
     fn inline(&mut self, node: Node) {
         self.end_list();
         if matches!(node, Node::Space(_)) && matches!(self.run.last(), Some(Node::Space(_))) {
@@ -327,11 +388,12 @@ impl Blocks {
         }
         let run = std::mem::take(&mut self.run);
         let span = run.iter().find_map(node_span).unwrap_or(Span::detached());
-        self.out.push(Node::Element(made(
-            "paragraph",
-            [(BODY, Value::Content(run.into_iter().collect()))],
-            span,
-        )));
+        let body: Content = run.into_iter().collect();
+        let paragraph = match self.memo {
+            Some(db) => made_paragraph(db, body, span).clone(),
+            None => made("paragraph", [(BODY, Value::Content(body))], span),
+        };
+        self.out.push(Node::Element(paragraph));
     }
 
     fn end_list(&mut self) {
@@ -401,6 +463,16 @@ fn sections(blocks: Vec<Node>) -> Vec<Node> {
     top
 }
 
+/// A paragraph of the document's own blocks, with `body` as its content and
+/// `span` as its span: the same value for the same content after an edit.
+/// Finding it reads its text, which evaluation makes anew, once; the value
+/// found has its hash cached, so that the sections and queries that hold
+/// it hash and compare it without reading the text again (#647).
+#[salsa::tracked(returns(ref))]
+fn made_paragraph(_db: &dyn Db, body: Content, span: Span) -> Element {
+    made("paragraph", [(BODY, Value::Content(body))], span)
+}
+
 /// An element that the document model makes: `paragraph`, `section` and
 /// the lists.
 fn made<'f>(name: &str, fields: impl IntoIterator<Item = (&'f str, Value)>, span: Span) -> Element {
@@ -419,10 +491,17 @@ fn made<'f>(name: &str, fields: impl IntoIterator<Item = (&'f str, Value)>, span
 /// locations, in document order: an element before the elements of its
 /// fields, and those in the order of the fields. `outer` is the origin of
 /// the element around it ([`Origin::ROOT`] for the root).
-fn locate(locator: &mut Locator, element: &mut Element, outer: Origin) {
+fn locate(db: &dyn Db, locator: &mut Locator, element: &mut Element, outer: Origin) {
     let made = made_by(&element.name);
     let (own, inner) = origins(element, outer);
     element.location = locator.locate(element.span, made, own);
+    // The blocks of the document and of its sections are each located on
+    // their own ([`located`]) and taken over where their instances count
+    // as they would here; the others are located in place. A block whose
+    // instances were counted before, as content inserted in two blocks
+    // is, is located twice, on its own and in place: rare, and no dearer
+    // than locating it twice.
+    let blocks = made == Made::Section || is_doc(&element.name);
     let keys: Vec<EcoString> = element
         .fields
         .iter()
@@ -438,7 +517,14 @@ fn locate(locator: &mut Locator, element: &mut Element, outer: Origin) {
                     .any(|n| matches!(n, Node::Element(_)))
             {
                 for child in content.elements_mut() {
-                    locate(locator, child, inner);
+                    if blocks {
+                        let block = located(db, child.clone(), inner);
+                        if locator.adopt(&block.counted) {
+                            child.clone_from(&block.element);
+                            continue;
+                        }
+                    }
+                    locate(db, locator, child, inner);
                 }
             }
         });

@@ -649,3 +649,38 @@ fn every_build_of_a_group_reports_the_same_error() {
     assert_eq!(a, b);
     assert_eq!(a, c);
 }
+
+/// Content kept in a variable and inserted into two blocks, in two
+/// sections, has the same span and origin in both: its instances are told
+/// apart by their number in document order. The model locates each block
+/// on its own and takes the result over only where none of its instances
+/// was counted before, so the second block is numbered in place; after an
+/// edit elsewhere, the tree is the one a fresh world makes (#647).
+#[test]
+fn content_inserted_into_two_blocks_keeps_distinct_locations() {
+    let text = "#let c = [a *bold* word]\n\n= One\n\nFirst #c here.\n\n\
+                = Two\n\nSecond #c there.\n\nThird says little.\n";
+    let mut world = world(text);
+    let doc = document(&world);
+    let all = elements(&doc);
+    let strongs: Vec<_> = all.iter().filter(|(n, ..)| n == "strong").collect();
+    assert_eq!(strongs.len(), 2);
+    assert_ne!(strongs[0].2, strongs[1].2);
+    let mut locations: Vec<Location> = all.iter().map(|(.., l)| *l).collect();
+    locations.sort_by_key(|l| format!("{l:?}"));
+    locations.dedup();
+    assert_eq!(locations.len(), all.len(), "{all:?}");
+
+    // The edited paragraph's spans are numbered otherwise by a reparse
+    // than by a fresh parse; the instance numbers are the same.
+    let at = text.find("says").unwrap();
+    world.edit_source("main.fol", at..at + 4, "said").unwrap();
+    let instances = |doc: &Document| -> Vec<(String, String, u64)> {
+        elements(doc)
+            .into_iter()
+            .map(|(name, text, location)| (name, text, location.instance))
+            .collect()
+    };
+    let fresh = document(&self::world(&text.replacen("says", "said", 1)));
+    assert_eq!(instances(&document(&world)), instances(&fresh));
+}
