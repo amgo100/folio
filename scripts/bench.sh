@@ -152,8 +152,11 @@ bench=(cargo bench --locked -p folio-testkit --bench compile --)
 step "baseline: $(git log -1 --format='%h %s' "$base") (group $group)"
 git worktree add --detach "$worktree" "$base" >/dev/null
 base_benches="$worktree/crates/folio-testkit/benches/compile.rs"
-# A baseline from before the group `reference` existed has every benchmark
-# in `compile`, and none of the reference group's.
+# A baseline from before the group `reference` existed (#85) has every
+# benchmark in `compile`, and none of the reference group's: the gate's
+# baseline then also runs that commit's full compiles of the reference
+# document, which this checkout no longer compares, until the branch's
+# merge base has the group.
 if [[ -f "$base_benches" ]] \
     && { [[ "$group" == compile ]] || grep -q "name = $group," "$base_benches"; }; then
     (cd "$worktree" && CARGO_TARGET_DIR="$base_target" "${bench[@]}" --save-baseline=base --home="$home" "$filter")
@@ -169,4 +172,8 @@ step "this checkout: $(git log -1 --format='%h %s' HEAD)$(git diff --quiet HEAD 
 # of 3% more instructions, which the benchmarks set.
 "${bench[@]}" ${compare[@]+"${compare[@]}"} --home="$home" "$filter"
 check_counts out
-step "no regressions"
+if (( ${#compare[@]} > 0 )); then
+    step "no regressions"
+else
+    step "recorded this checkout; nothing was compared"
+fi

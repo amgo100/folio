@@ -21,11 +21,15 @@
 //! `compile_reference_cold` from source in a fresh world, and
 //! `recompile_reference_after_edit` to PDF after the one-word edit. The
 //! group `compile` holds the rest, the reference document's edits to its
-//! pages and its check among them. A warm full compile, in a fresh world of a process that
-//! has compiled the document once, counted within 0.5% of a cold one when
-//! it was tried (#85): what a process keeps between worlds (the built-in
-//! schemas, the property registry, citation styles) is small next to a
-//! compile, so it is not a benchmark of its own; `folio-wall`'s
+//! pages and its check among them. The two reference benchmarks repeat the
+//! bodies of `compile_cold` and `recompile_after_edit` rather than call a
+//! shared function, which Gungraun would stop counting in.
+//!
+//! A warm full compile, in a fresh world of a process that has compiled
+//! the document once, counted within 0.5% of a cold one when it was tried
+//! (#85): what a process keeps between worlds (the built-in schemas, the
+//! property registry, citation styles) is small next to a compile, so it
+//! is not a benchmark of its own; `folio-wall`'s
 //! `reference-full` times it.
 //!
 //! `preview_after_edit` and `restyle` count the preview path (SPEC §14.1,
