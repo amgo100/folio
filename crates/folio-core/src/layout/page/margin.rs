@@ -58,8 +58,8 @@ pub(super) struct Laid {
     /// How far it reaches into the body, for a margin figure with `bleed`.
     bleed: Abs,
     /// Its paragraphs broken at the column's width, each with its shaped
-    /// text, which names it in the build's text.
-    lines: Vec<(Arc<Shaped>, Arc<ParagraphLayout>)>,
+    /// text and its element, which name it in the build's text.
+    lines: Vec<(Arc<Shaped>, Span, Arc<ParagraphLayout>)>,
 }
 
 /// A page's margin notes, placed.
@@ -75,7 +75,7 @@ pub(super) struct MarginPage {
     pub overflow: Vec<Span>,
     /// The paragraphs of the notes it sets, broken at the column's width,
     /// for their line reports (SPEC §7.9).
-    pub lines: Vec<(Arc<Shaped>, Arc<ParagraphLayout>)>,
+    pub lines: Vec<(Arc<Shaped>, Span, Arc<ParagraphLayout>)>,
 }
 
 /// Places the margin notes of a page whose margin column is `column`, in
@@ -261,7 +261,7 @@ pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -
         .rebroken
         .iter()
         .filter_map(|(k, layout)| match &note.flow.items.get(*k)?.leaf {
-            Leaf::Paragraph(info) => Some((info.shaped.clone(), layout.clone())),
+            Leaf::Paragraph(info) => Some((info.shaped.clone(), info.span, layout.clone())),
             _ => None,
         })
         .collect();

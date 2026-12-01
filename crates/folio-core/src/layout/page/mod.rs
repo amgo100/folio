@@ -762,7 +762,14 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         // Never the content that spaces measure, which is not shown (SPEC
         // §6.3).
         let (measured, _) = super::measured_content(text);
-        for &i in margin.iter().filter(|i| !measured.contains(i)) {
+        // In the order of the text, as other lines are reported.
+        let mut order: Vec<usize> = margin
+            .iter()
+            .copied()
+            .filter(|i| !measured.contains(i))
+            .collect();
+        order.sort_unstable();
+        for i in order {
             let layout = placements
                 .margin_lines
                 .get(&i)
@@ -1180,8 +1187,9 @@ fn build_pages(
     let mut stuck: Vec<Span> = Vec::new();
     let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
     // The build's paragraphs by their shaped text, which a note's
-    // paragraphs share, made when a margin note is first set.
-    let mut by_shaped: Option<HashMap<*const folio_text::Shaped, usize>> = None;
+    // paragraphs share, and their element, as paragraphs of the same text
+    // share their shaped text; made when a margin note is first set.
+    let mut by_shaped: Option<HashMap<(*const folio_text::Shaped, Span), usize>> = None;
     // The markers of notes moved on, until a page sets them.
     let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
@@ -1429,11 +1437,11 @@ fn build_pages(
                     text.paragraphs
                         .iter()
                         .enumerate()
-                        .map(|(i, p)| (Arc::as_ptr(&p.shaped), i))
+                        .map(|(i, p)| ((Arc::as_ptr(&p.shaped), p.span), i))
                         .collect()
                 });
-                for (shaped, layout) in placed.lines {
-                    if let Some(&i) = index.get(&Arc::as_ptr(&shaped)) {
+                for (shaped, span, layout) in placed.lines {
+                    if let Some(&i) = index.get(&(Arc::as_ptr(&shaped), span)) {
                         margin_lines.insert(i, layout);
                     }
                 }

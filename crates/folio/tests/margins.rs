@@ -378,6 +378,19 @@ fn the_lines_of_a_note_are_reported_at_the_width_of_its_column() {
     // In the margin column the word runs past the line; as a footnote, at
     // the body's width, it does not.
     assert_eq!(overfull(style), 1);
+    // Two notes of the same text, which share their shaped text, are
+    // reported each.
+    let twice = "Text#sidenote[A Pneumonoultramicroscopicsilicovolcanoconiosis case.] more \
+                 text.\n\nAgain#sidenote[A Pneumonoultramicroscopicsilicovolcanoconiosis case.] \
+                 text.\n";
+    let world2 = world(style, twice);
+    let count = folio::check_with(&world2, Target::Pdf, None, folio::LayoutDiagnostics::All)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("overfull-line"))
+        .count();
+    assert_eq!(count, 2);
     assert_eq!(
         overfull(&format!("{style}page {{ margin-column: none; }}\n")),
         0

@@ -204,10 +204,10 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 }
 
 /// The paragraphs of the margin notes of `text`, sidenotes and margin
-/// figures, by index, where the default master of the build has a margin
-/// column (SPEC §7.6): the page builder reports their lines at the width
-/// they are set at, the column's or, where a note is a footnote, the
-/// body's. Empty without a margin column, where every note is a footnote.
+/// figures, by index, where a master of the build has a margin column
+/// (SPEC §7.6): the page builder reports their lines at the width they
+/// are set at, the column's or, where a note is a footnote, the body's.
+/// Empty without a margin column, where every note is a footnote.
 pub(super) fn margin_note_paragraphs(
     text: &Text,
     styled: &crate::style::Styled,
@@ -224,10 +224,8 @@ pub(super) fn margin_note_paragraphs(
         }
     }
     let mut out = HashSet::new();
-    if PageMaster::of(&styled.page, props)
-        .margin_column()
-        .is_none()
-    {
+    let column = |page: &ComputedStyle| PageMaster::of(page, props).margin_column().is_some();
+    if !column(&styled.page) && !styled.masters.iter().any(|m| column(&m.page)) {
         return out;
     }
     for note in &text.notes {
