@@ -58,12 +58,11 @@ pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
 /// ([`Properties::new`]). Panics if there is none: for names the code
 /// knows. [`builtin_id!`] calls it once per call site.
 pub(crate) fn id_of(name: &str) -> PropId {
-    let id = *IDS.get(name).expect("a built-in property");
-    debug_assert!(is_named(
-        Properties::new(None, std::iter::empty()).get(id),
-        name
-    ));
-    id
+    // `Properties::new` pushes the built-in properties before any other,
+    // in the order of their table; the tests `ids_kept_per_call_site_are_
+    // every_registrys` and `builtin_ids_are_the_same_in_every_registry`
+    // hold registries with more properties to it.
+    *IDS.get(name).expect("a built-in property")
 }
 
 /// The id of a built-in property named by a string literal, found in the
@@ -137,6 +136,7 @@ mod tests {
         for props in &registries {
             for (id, property) in Properties::new(None, std::iter::empty()).iter() {
                 let name = property.name.name.as_str();
+                assert_eq!(id_of(name), id, "{name}");
                 assert_eq!(id_of(name), props.builtin(name), "{name}");
             }
             for _ in 0..2 {

@@ -4,10 +4,13 @@
 
 use std::hash::Hasher;
 
-/// A hash map for lookups on hot paths: foldhash, seeded at random for
-/// each map as std's maps are, so that keys from untrusted sources cannot
-/// be chosen to collide, and faster than std's SipHash. Like a std map, it
-/// is never iterated where the order could reach an output (#647).
+/// A hash map for lookups on hot paths: foldhash, several times faster
+/// than std's SipHash on short keys, seeded at random for each map as
+/// std's maps are, as `eval::value`'s key index is (#841). Its `fast`
+/// variant resists only crafted collisions that do not depend on the seed;
+/// keys from a document can at worst slow that document's own build, as a
+/// large document can. Like a std map, it is never iterated where the
+/// order could reach an output (#647).
 pub(crate) type FastMap<K, V> = std::collections::HashMap<K, V, foldhash::fast::RandomState>;
 
 /// A fast hasher for hashes kept in memory, such as change detection and
