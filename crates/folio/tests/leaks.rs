@@ -14,7 +14,8 @@ const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
                         [variants.exam]\ntargets = [\"pdf\"]\n\n\
                         [variants.markscheme]\ntargets = [\"pdf\"]\n";
 
-const STYLE: &str = "figure.answer { display: none; }\n\
+const STYLE: &str = "figure { placement: here; }\n\
+                     figure.answer { display: none; }\n\
                      @variant markscheme { figure.answer { display: block; } }\n";
 
 /// An answer of more than six words.

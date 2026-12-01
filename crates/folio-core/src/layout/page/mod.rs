@@ -64,6 +64,7 @@ use folio_component::{
 use folio_syntax::Span;
 
 use self::cache::RunPage;
+use self::floats::{Limits, Waiting};
 use super::cache::Cache;
 use super::codes;
 use super::container::Containers;
@@ -86,6 +87,7 @@ use crate::text::{FurnitureKey, SpaceKind, Text, TextBlock, TextObject, furnitur
 mod assemble;
 mod cache;
 mod container;
+mod floats;
 mod run;
 
 pub use self::cache::{PageCache, PageStats};
@@ -324,6 +326,8 @@ struct LayoutPart {
     state: State,
     /// The notes carried over to it (SPEC §7.8).
     queue: EcoVec<Carried>,
+    /// The floats waiting for it (SPEC §7.5).
+    floats: EcoVec<Waiting>,
 }
 
 /// The furniture part of the flow state of a page (SPEC §2.3): what
@@ -459,6 +463,9 @@ struct PageOut {
     /// For each layout container the page sets, its leaf counted from the
     /// page's first, and the leaves of its child flow it sets there.
     inner: EcoVec<(usize, EcoVec<usize>)>,
+    /// The floats the page leaves waiting for the next, in order (SPEC
+    /// §7.5).
+    floats: EcoVec<Waiting>,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -1013,6 +1020,23 @@ fn build_pages(
             }
         })
     };
+    // What each page's style gives its floats (SPEC §7.5): shares of the
+    // body between 0 and 1, and a count of top floats.
+    let limits = |page: &ComputedStyle| {
+        let value = |name: &str| page.value(props, super::builtin(props, name));
+        let ratio = |name: &str, default: f64| match value(name) {
+            Some(Value::Ratio(r)) if r.get().is_finite() => r.get().clamp(0.0, 1.0),
+            _ => default,
+        };
+        Limits {
+            area: ratio("float-area-max", Limits::DEFAULT.area),
+            text: ratio("text-area-min", Limits::DEFAULT.text),
+            top: match value("max-floats-top") {
+                Some(Value::Int(n)) => usize::try_from(*n).unwrap_or(0),
+                _ => Limits::DEFAULT.top,
+            },
+        }
+    };
     let blank_name: EcoString = "blank".into();
     let master_style = |furniture: &Furniture| {
         styled.master(
@@ -1044,6 +1068,7 @@ fn build_pages(
     let mut layout = LayoutPart {
         state: State::START,
         queue: EcoVec::new(),
+        floats: EcoVec::new(),
     };
     // The flow `state` stands in.
     let mut current = 0;
@@ -1068,7 +1093,11 @@ fn build_pages(
     // Only builds whose masters differ in width report by placement.
     let track = super::masters_vary(styled, props);
     loop {
-        let LayoutPart { state, queue } = &mut layout;
+        let LayoutPart {
+            state,
+            queue,
+            floats,
+        } = &mut layout;
         // The master the leaf the page starts at asks for: the last
         // leaf's for pages of notes after the end of the flow.
         let name = {
@@ -1095,7 +1124,7 @@ fn build_pages(
             }
         }
         let flow = &flows[current].1;
-        if state.item >= flow.items.len() && queue.is_empty() {
+        if state.item >= flow.items.len() && queue.is_empty() && floats.is_empty() {
             break;
         }
         if last.is_some_and(|last| pages.len() > last) {
@@ -1138,6 +1167,7 @@ fn build_pages(
         }
         let dressing = furniture(pages.len(), name.as_ref());
         page_master = master_of(&dressing);
+        let style = master_style(&dressing);
         let body = flows[current].0.width;
         let width = regions
             .width
@@ -1163,6 +1193,8 @@ fn build_pages(
             width,
             body,
             reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
+            floats,
+            limits: limits(&style.page),
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         follow = runs
@@ -1176,7 +1208,6 @@ fn build_pages(
             .map(|(k, layout)| (paragraph(state.item + k), &**layout))
             .collect();
         notes(&out, &rebroken);
-        let style = master_style(&dressing);
         // The running marks set on the page (SPEC §7.8): at the leaves
         // whose first line or part it places.
         let starts_inside = state.line > 0 || !state.band.is_empty() || state.container.is_some();
@@ -1195,6 +1226,7 @@ fn build_pages(
         // first of the next page, are in (SPEC §3.2, §7.8).
         let next = state.item + out.next.item;
         let last = out.queue.is_empty()
+            && out.floats.is_empty()
             && flow.items.get(next..).is_none_or(|rest| {
                 rest.iter()
                     .all(|item| matches!(item.leaf, super::flow::Leaf::Empty))
@@ -1274,6 +1306,7 @@ fn build_pages(
             ..out.next.clone()
         };
         *queue = out.queue.clone();
+        *floats = out.floats.clone();
     }
     // `page-count-multiple` pads the document with pages of the `blank`
     // master.

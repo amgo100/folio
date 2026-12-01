@@ -6,9 +6,11 @@ use folio::layout::{PageCache, Regions};
 use folio::{Abs, Diagnostic, Fragment, FragmentItem, Page, Pages, Point, Target, Text, World};
 
 /// A5 with 15mm margins: a body of 118mm by 180mm.
+// Figures stay where they are written, as blocks of the flow (SPEC §7.5).
 const PAGE: &str = "page { page-size: A5; margin-top: 15mm; margin-bottom: 15mm; \
                     margin-inner: 15mm; margin-outer: 15mm; }\n\
-                    doc { font: \"Source Serif 4\"; }\n";
+                    doc { font: \"Source Serif 4\"; }\n\
+                    figure { placement: here; }\n";
 
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\

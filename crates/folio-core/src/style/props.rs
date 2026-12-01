@@ -263,19 +263,19 @@ impl Properties {
 /// What a built-in property would do that no stage does yet, when a
 /// declaration sets it to `value` (`None` for a render template): the
 /// feature, for a warning that the declaration has no effect (SPEC §7.9).
-/// Its initial value, and `placement: here`, which is where layout puts
-/// every float, ask for nothing, nor does `marker-position: inside`, which
-/// is where the text stage sets every marker. Each entry goes with the work
-/// that reads the property: hanging markers with layout, and the others with
-/// pages and running elements
-/// (§7.1, §7.8), the baseline grid (§7.3), floats (§7.5),
-/// margin notes (§7.6) and text wrap (§7.7), and `break-before: column`
-/// with multi-column layout. The properties of drawings, animation and
-/// slides (§9, §10, §11.3) are read by no target yet: they are reported
-/// too, once per build and property ([`by_group`]). Export properties are
-/// not: they change only Office files, whose writers read them. Nor is
-/// `width`: images read it, and the text stage warns of it on the
-/// elements that do not ([`crate::text`]).
+/// Its initial value, and the placements of floats that layout makes
+/// (`here`, `top`, `bottom`, `page`), ask for nothing, nor does
+/// `marker-position: inside`, which is where the text stage sets every
+/// marker. Each entry goes with the work that reads the property: hanging
+/// markers with layout, and the others with pages and running elements
+/// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
+/// and text wrap (§7.7), and `break-before: column` with multi-column
+/// layout. The properties of drawings, animation and slides (§9, §10,
+/// §11.3) are read by no target yet: they are reported too, once per build
+/// and property ([`by_group`]). Export properties are not: they change
+/// only Office files, whose writers read them. Nor is `width`: images read
+/// it, and the text stage warns of it on the elements that do not
+/// ([`crate::text`]).
 pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
@@ -291,7 +291,8 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     if let Some(value) = value
         && (*value == property.initial
             || (property.name.name.as_str() == "placement"
-                && matches!(value, Value::Keyword(k) if k.as_str() == "here"))
+                && matches!(value, Value::Keyword(k)
+                    if matches!(k.as_str(), "here" | "top" | "bottom" | "page")))
             || (property.name.name.as_str() == "marker-position"
                 && matches!(value, Value::Keyword(k) if k.as_str() == "inside")))
     {
@@ -304,9 +305,12 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         // SPEC §7.1: a block widened into a margin column, which needs
         // margin columns laid out.
         "margin-column" | "extend" => "margin columns",
-        "placement" | "side" | "float-order" | "wrap" | "wrap-gap" | "wrap-shape" => {
-            "placing floats and notes other than in the flow"
-        }
+        // SPEC §7.6, §7.7: margin floats and text wrap.
+        "placement" => match value {
+            Some(Value::Keyword(k)) if k.as_str() == "wrap" => "floats that text wraps around",
+            _ => "floats in the margin",
+        },
+        "side" | "wrap" | "wrap-gap" | "wrap-shape" => "floats in the margin and text wrap",
         _ => return by_group(property),
     })
 }
@@ -720,7 +724,12 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Auto,
         Layout,
     );
+    // SPEC §7.5: floats. A float's class keeps source order with the other
+    // floats of its class (`auto`: its element's name); `max-defer` is how
+    // many pages it may wait after its anchor's page before a page of
+    // floats is forced.
     prop("float-order", Any, Value::Auto, Layout);
+    prop("max-defer", Int, Value::Int(2), Layout);
     prop("wrap", Any, Value::None, Layout);
     prop("wrap-gap", Length, pt(6.0), Layout);
     prop("wrap-shape", Any, Value::Auto, Layout);
@@ -760,6 +769,22 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // Pads the document with pages of the `blank` master to a multiple of
     // 2 or 4 pages.
     prop("page-count-multiple", Int, Value::Int(1), Layout);
+    // SPEC §7.5: what a page gives its floats at the top and foot of its
+    // body: at most `float-area-max` of the body's height, leaving the text
+    // at least `text-area-min`, and at most `max-floats-top` at the top.
+    prop(
+        "float-area-max",
+        Ratio,
+        Value::Ratio(folio_component::Ratio::new(0.7)),
+        Layout,
+    );
+    prop(
+        "text-area-min",
+        Ratio,
+        Value::Ratio(folio_component::Ratio::new(0.2)),
+        Layout,
+    );
+    prop("max-floats-top", Int, Value::Int(2), Layout);
     for side in [
         "margin-top",
         "margin-bottom",

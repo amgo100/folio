@@ -8,4 +8,4 @@ section:has(heading.orphan) paragraph { orphans: 9; }
 section:has(heading.kept) { keep-together: true; }
 section:has(heading.whole) { breakable: false; }
 heading.next { keep-with-next: true; }
-figure { padding: 300mm 0pt 0pt 0pt; }
+figure { padding: 300mm 0pt 0pt 0pt; placement: here; }

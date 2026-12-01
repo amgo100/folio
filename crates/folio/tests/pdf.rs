@@ -211,6 +211,67 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
             line_page.insert((line.paragraph, line.line), i);
         }
     }
+    // The floats placed at the top or foot of a page, or on a page of
+    // floats, out of the flow (SPEC §7.5): boxes of the body beside the
+    // document's, read before its text on the page or after it. Their text
+    // is written there, not where they are anchored.
+    let mut floats = HashSet::new();
+    float_blocks(&text.root, &mut floats);
+    let root = (text.root.location.source, text.root.location.instance);
+    let mut moved = HashSet::new();
+    let mut tops = Vec::new();
+    let mut bottoms = Vec::new();
+    for page in pages.pages.iter() {
+        let (mut top, mut bottom) = (String::new(), String::new());
+        for (pos, item) in page.fragment.items.iter() {
+            let FragmentItem::Group(body) = item else {
+                continue;
+            };
+            if body.artifact {
+                continue;
+            }
+            let mut after = false;
+            for (inner, item) in body.items.iter() {
+                let FragmentItem::Group(group) = item else {
+                    continue;
+                };
+                let location = (group.location().source, group.location().instance);
+                if location == root {
+                    after = true;
+                } else if floats.contains(&location) {
+                    moved.insert(location);
+                    let at = Point::new(pos.x + inner.x, pos.y + inner.y);
+                    let mut found = Vec::new();
+                    positioned(group, &maths, at, &mut found);
+                    let out = if after { &mut bottom } else { &mut top };
+                    let mut y = None;
+                    for (line, run) in found {
+                        if y.is_some() && y != Some(line) {
+                            out.push('\n');
+                        }
+                        y = Some(line);
+                        out.push_str(&run);
+                    }
+                    out.push('\n');
+                }
+            }
+        }
+        tops.push(top);
+        bottoms.push(bottom);
+    }
+    // The notes of a float placed out of the flow are drawn in the body,
+    // after its text and before its furniture (D-80-4).
+    let mut floated = HashSet::new();
+    moved_notes(&text, &text.root, &moved, false, &mut floated);
+    for (i, page) in pages.pages.iter().enumerate() {
+        let mut found = Vec::new();
+        collect_notes(&page.fragment, &floated, &maths, Point::zero(), &mut found);
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        for (_, note) in found {
+            on_page[i] = on_page[i].replacen(&note, "", 1);
+            bottoms[i].push_str(&note);
+        }
+    }
     let mut w = Expected {
         text: &text,
         drawn: &drawn,
@@ -220,12 +281,55 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
         notes: &on_page,
         copies: &copies,
         furniture: &furniture,
+        moved: &moved,
+        tops: &tops,
+        bottoms: &bottoms,
         page: 0,
         out: String::new(),
     };
+    if let Some(top) = tops.first() {
+        w.out.push_str(top);
+    }
     w.block(&text.root);
     w.reach(on_page.len());
     w.out
+}
+
+/// The notes anchored in the floats of `block` that are placed out of the
+/// flow, `inside` one or not.
+fn moved_notes(
+    text: &Text,
+    block: &TextBlock,
+    moved: &HashSet<Location>,
+    inside: bool,
+    out: &mut HashSet<Location>,
+) {
+    let inside = inside || moved.contains(&(block.location.source, block.location.instance));
+    for child in block.children.iter() {
+        match child {
+            TextFlow::Block(child) => moved_notes(text, child, moved, inside, out),
+            TextFlow::Paragraph(i) if inside => {
+                for anchor in text.paragraphs[*i].notes.iter() {
+                    if let Some(note) = text.notes.get(anchor.note) {
+                        out.insert((note.location.source, note.location.instance));
+                    }
+                }
+            }
+            TextFlow::Paragraph(_) => {}
+        }
+    }
+}
+
+/// The blocks of floats in `block`, by location.
+fn float_blocks(block: &TextBlock, out: &mut HashSet<Location>) {
+    if block.float {
+        out.insert((block.location.source, block.location.instance));
+    }
+    for child in block.children.iter() {
+        if let TextFlow::Block(child) = child {
+            float_blocks(child, out);
+        }
+    }
 }
 
 /// Writes a document's PDF and the text a reader should extract from it,
@@ -394,6 +498,12 @@ struct Expected<'a> {
     copies: &'a [String],
     /// The furniture of each page, which comes before its notes.
     furniture: &'a [String],
+    /// The floats placed out of the flow, and the text of those at the
+    /// top of each page, which comes before its text, and at its foot,
+    /// which comes after it (SPEC §7.5).
+    moved: &'a HashSet<Location>,
+    tops: &'a [String],
+    bottoms: &'a [String],
     page: usize,
     out: String,
 }
@@ -404,11 +514,17 @@ impl Expected<'_> {
     /// starts with.
     fn reach(&mut self, page: usize) {
         while self.page < page {
-            // The writer draws the furniture, artifacts, before the notes
-            // it tags where their anchors are.
+            // The floats at the foot of the body come after its text. The
+            // writer draws the furniture, artifacts, before the notes it
+            // tags where their anchors are.
+            self.out.push_str(&self.bottoms[self.page]);
             self.out.push_str(&self.furniture[self.page]);
             self.out.push_str(&self.notes[self.page]);
             self.page += 1;
+            // The floats at the top of the next page come before its text.
+            if let Some(top) = self.tops.get(self.page) {
+                self.out.push_str(top);
+            }
             if let Some(copies) = self.copies.get(self.page) {
                 self.out.push_str(copies);
             }
@@ -418,6 +534,10 @@ impl Expected<'_> {
     fn block(&mut self, block: &TextBlock) {
         let text = self.text;
         let location = (block.location.source, block.location.instance);
+        // A float placed out of the flow is read where it is placed.
+        if block.float && self.moved.contains(&location) {
+            return;
+        }
         if let Some(boxes) = self.drawn.get(&location)
             && text
                 .maths
