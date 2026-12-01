@@ -15,6 +15,10 @@ use crate::shape::TextFont;
 /// without being asked for.
 const MAX_AGE: u64 = 32;
 
+/// How long a call waits for another call's paragraph before it checks
+/// for cancellation again (SPEC §2.3).
+const WAIT_SLICE: std::time::Duration = std::time::Duration::from_millis(5);
+
 /// The most results of [`Cache::parallel`] that a thread sends back at
 /// once: few enough that the caller, which checks for cancellation as it
 /// takes them, is not kept waiting for long (SPEC §2.3).
@@ -86,13 +90,25 @@ impl Pending {
         self.done.notify_all();
     }
 
-    /// Waits until the paragraph is shaped, or abandoned (`None`).
-    fn wait(&self) -> Option<Arc<Shaped>> {
+    /// Waits until the paragraph is shaped, or abandoned (`None`), calling
+    /// `check` every few milliseconds meanwhile, which may unwind.
+    fn wait(&self, check: &mut dyn FnMut()) -> Option<Arc<Shaped>> {
         let mut state = lock(&self.state);
         loop {
             match &*state {
                 Shaping::Running => {
-                    state = self.done.wait(state).unwrap_or_else(|e| e.into_inner());
+                    let (next, timeout) = self
+                        .done
+                        .wait_timeout(state, WAIT_SLICE)
+                        .unwrap_or_else(|e| e.into_inner());
+                    state = next;
+                    if timeout.timed_out() && matches!(*state, Shaping::Running) {
+                        // Not while holding the state's lock: `check` may
+                        // unwind.
+                        drop(state);
+                        check();
+                        state = lock(&self.state);
+                    }
                 }
                 Shaping::Done(shaped) => return Some(shaped.clone()),
                 Shaping::Abandoned => return None,
@@ -168,7 +184,9 @@ impl Cache {
         Some(font)
     }
 
-    /// The shaped form of a paragraph: memoised, or shaped now.
+    /// The shaped form of a paragraph: memoised, or shaped now. Unlike
+    /// [`shape_all`](Self::shape_all), it does not wait for a call that is
+    /// shaping the paragraph: it shapes it too, and keeps the first result.
     ///
     /// # Panics
     ///
@@ -191,6 +209,10 @@ impl Cache {
     /// Shapes paragraphs, each memoised, and then forgets the paragraphs
     /// that no call has asked for in a while.
     ///
+    /// A paragraph that another call is shaping is waited for, after this
+    /// call has shaped its own; if that call stops first, by unwinding, the
+    /// paragraph is shaped here, in a further round.
+    ///
     /// The paragraphs not in the cache are shaped in parallel on threads of
     /// the cache's own, which share no state with the caller's thread. The
     /// caller waits for them without running other work, so it may hold
@@ -208,7 +230,9 @@ impl Cache {
     }
 
     /// Shapes paragraphs as [`shape_all`](Self::shape_all) does, calling
-    /// `check` on the caller's thread after each paragraph it shapes.
+    /// `check` on the caller's thread after each paragraph it shapes or
+    /// waited for, and every few milliseconds while it waits for another
+    /// call.
     ///
     /// `check` may unwind, as a database query that its revision has
     /// cancelled does (SPEC §2.3): the paragraphs whose shapes it has not
@@ -226,64 +250,11 @@ impl Cache {
     ) -> Vec<Arc<Shaped>> {
         let now = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
         let mut out: Vec<Option<Arc<Shaped>>> = vec![None; paragraphs.len()];
-        // The paragraphs to shape, each once, with where their results go;
-        // and those another call is shaping, to wait for.
-        let mut misses: Vec<Paragraph> = Vec::new();
-        let mut targets: Vec<Vec<usize>> = Vec::new();
-        let mut waits: Vec<(Paragraph, Arc<Pending>, Vec<usize>)> = Vec::new();
-        let mut claimed = Claimed {
-            cache: self,
-            claims: HashMap::new(),
-        };
-        {
-            let mut cached = lock(&self.paragraphs);
-            let mut pending = lock(&self.pending);
-            let mut missing: HashMap<&Paragraph, usize> = HashMap::new();
-            let mut waiting: HashMap<&Paragraph, usize> = HashMap::new();
-            for (i, paragraph) in paragraphs.iter().enumerate() {
-                if let Some(entry) = cached.get_mut(paragraph) {
-                    entry.used = now;
-                    out[i] = Some(entry.shaped.clone());
-                } else if let Some(&m) = missing.get(paragraph) {
-                    targets[m].push(i);
-                } else if let Some(&w) = waiting.get(paragraph) {
-                    waits[w].2.push(i);
-                } else if let Some(other) = pending.get(paragraph) {
-                    waiting.insert(paragraph, waits.len());
-                    waits.push((paragraph.clone(), other.clone(), vec![i]));
-                } else {
-                    let claim = Arc::new(Pending::default());
-                    pending.insert(paragraph.clone(), claim.clone());
-                    claimed.claims.insert(paragraph.clone(), claim);
-                    missing.insert(paragraph, misses.len());
-                    misses.push(paragraph.clone());
-                    targets.push(vec![i]);
-                }
-            }
-        }
-
-        Self::parallel(misses, shape, &mut |m, paragraph, shaped| {
-            let shaped = self.store(paragraph, shaped, now);
-            if let Some(claim) = claimed.claims.remove(paragraph) {
-                claim.finish(Shaping::Done(shaped.clone()));
-            }
-            for &i in &targets[m] {
-                out[i] = Some(shaped.clone());
-            }
-            check();
-        });
-
-        // The paragraphs other calls were shaping: their results, or, where
-        // a call stopped before shaping one, shaped here.
-        for (paragraph, other, at) in waits {
-            let shaped = match other.wait() {
-                Some(shaped) => shaped,
-                None => self.store(&paragraph, shape(&paragraph), now),
-            };
-            for i in at {
-                out[i] = Some(shaped.clone());
-            }
-            check();
+        // The paragraphs not yet had, by index: all at first, then those
+        // whose shaping another call abandoned.
+        let mut left: Vec<usize> = (0..paragraphs.len()).collect();
+        while !left.is_empty() {
+            left = self.round(paragraphs, &left, &mut out, now, check);
         }
 
         // Every eighth call, counted from the last that forgot: a call that
@@ -406,9 +377,94 @@ impl Cache {
         }
     }
 
+    /// One round of [`shape_all_checked`](Self::shape_all_checked) over
+    /// the paragraphs at `left`: takes those in the cache, claims and
+    /// shapes those that no call is shaping, then waits for those that
+    /// another call is. Returns the paragraphs whose call stopped before
+    /// shaping them, for the next round.
+    fn round(
+        &self,
+        paragraphs: &[Paragraph],
+        left: &[usize],
+        out: &mut [Option<Arc<Shaped>>],
+        now: u64,
+        check: &mut dyn FnMut(),
+    ) -> Vec<usize> {
+        // The paragraphs to shape, each once, with where their results go;
+        // and those another call is shaping, to wait for.
+        let mut misses: Vec<Paragraph> = Vec::new();
+        let mut targets: Vec<Vec<usize>> = Vec::new();
+        let mut waits: Vec<(Arc<Pending>, Vec<usize>)> = Vec::new();
+        let mut claimed = Claimed {
+            cache: self,
+            claims: HashMap::new(),
+        };
+        {
+            let mut cached = lock(&self.paragraphs);
+            let mut pending = lock(&self.pending);
+            let mut missing: HashMap<&Paragraph, usize> = HashMap::new();
+            let mut waiting: HashMap<&Paragraph, usize> = HashMap::new();
+            for &i in left {
+                let paragraph = &paragraphs[i];
+                if let Some(entry) = cached.get_mut(paragraph) {
+                    entry.used = now;
+                    out[i] = Some(entry.shaped.clone());
+                } else if let Some(&m) = missing.get(paragraph) {
+                    targets[m].push(i);
+                } else if let Some(&w) = waiting.get(paragraph) {
+                    waits[w].1.push(i);
+                } else if let Some(other) = pending.get(paragraph) {
+                    waiting.insert(paragraph, waits.len());
+                    waits.push((other.clone(), vec![i]));
+                } else {
+                    let claim = Arc::new(Pending::default());
+                    pending.insert(paragraph.clone(), claim.clone());
+                    claimed.claims.insert(paragraph.clone(), claim);
+                    missing.insert(paragraph, misses.len());
+                    misses.push(paragraph.clone());
+                    targets.push(vec![i]);
+                }
+            }
+        }
+
+        Self::parallel(misses, shape, &mut |m, paragraph, shaped| {
+            let claim = claimed.claims.remove(paragraph);
+            let shaped = self.store(paragraph, shaped, claim.as_ref(), now);
+            if let Some(claim) = claim {
+                claim.finish(Shaping::Done(shaped.clone()));
+            }
+            for &i in &targets[m] {
+                out[i] = Some(shaped.clone());
+            }
+            check();
+        });
+
+        // The paragraphs other calls were shaping: their results, or, where
+        // a call stopped before shaping one, another round.
+        let mut abandoned = Vec::new();
+        for (other, at) in waits {
+            match other.wait(check) {
+                Some(shaped) => {
+                    for i in at {
+                        out[i] = Some(shaped.clone());
+                    }
+                }
+                None => abandoned.extend(at),
+            }
+            check();
+        }
+        abandoned
+    }
+
     /// Keeps a shaped paragraph, unless a call kept it first, and ends its
-    /// pending entry; returns what the cache holds.
-    fn store(&self, paragraph: &Paragraph, shaped: Shaped, now: u64) -> Arc<Shaped> {
+    /// pending entry where it is `claim`; returns what the cache holds.
+    fn store(
+        &self,
+        paragraph: &Paragraph,
+        shaped: Shaped,
+        claim: Option<&Arc<Pending>>,
+        now: u64,
+    ) -> Arc<Shaped> {
         let mut cached = lock(&self.paragraphs);
         let shaped = cached
             .entry(paragraph.clone())
@@ -418,8 +474,20 @@ impl Cache {
             })
             .shaped
             .clone();
-        lock(&self.pending).remove(paragraph);
+        let mut pending = lock(&self.pending);
+        if let Some(claim) = claim
+            && pending
+                .get(paragraph)
+                .is_some_and(|p| Arc::ptr_eq(p, claim))
+        {
+            pending.remove(paragraph);
+        }
         shaped
+    }
+
+    /// The number of paragraphs that calls are shaping now.
+    pub fn shaping(&self) -> usize {
+        lock(&self.pending).len()
     }
 
     /// Forgets paragraphs not asked for in the last [`MAX_AGE`] calls, and

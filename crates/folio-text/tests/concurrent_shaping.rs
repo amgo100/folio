@@ -59,6 +59,7 @@ fn calls_at_once_get_the_same_results() {
         }
     }
     assert_eq!(cache.len(), paragraphs.len());
+    assert_eq!(cache.shaping(), 0, "no paragraph is left pending");
 }
 
 /// A call whose check unwinds, as a cancelled query does, abandons what it
@@ -94,8 +95,10 @@ fn a_call_that_stops_leaves_nothing_to_wait_for() {
         let (cache, paragraphs) = (cache.clone(), paragraphs.clone());
         thread::spawn(move || cache.shape_all(&paragraphs))
     };
-    // Give the second call time to find the first one's pending paragraphs.
+    // Give the second call time to find the first one's pending paragraphs:
+    // while the first call holds them, they stay pending.
     thread::sleep(Duration::from_millis(200));
+    assert!(cache.shaping() > 0, "the first call holds its paragraphs");
     go_on.send(()).expect("the first call waits");
     first.join().expect("the first call's panic is caught");
     let shaped = second.join().expect("the second call finishes");
@@ -103,7 +106,7 @@ fn a_call_that_stops_leaves_nothing_to_wait_for() {
     for (a, b) in shaped.iter().zip(&alone) {
         assert_eq!(**a, **b);
     }
-    // A later call finds every paragraph shaped, and none still pending.
-    let again = cache.shape_all(&paragraphs);
-    assert_eq!(again.len(), paragraphs.len());
+    // Every paragraph is shaped, and none is still pending.
+    assert_eq!(cache.shaping(), 0);
+    assert_eq!(cache.len(), paragraphs.len());
 }
