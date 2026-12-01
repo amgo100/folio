@@ -6,12 +6,13 @@
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, ChildFlow, ContainerResult, ContainerState, FlowPiece, FlowPosition, Fragment,
-    IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
+    FragmentItem, IntrinsicSizes, LayoutCx, Point, Regions, Size, Value,
 };
 use folio_syntax::Span;
 
 use super::super::container::{ContainerLeaf, Containers};
 use super::super::flow::Caches;
+use super::super::master::BaselineGrid;
 use super::run::{PageRequest, layout_page};
 use super::{CellAt, State};
 
@@ -39,6 +40,11 @@ pub(in crate::layout) struct Laid {
     /// Whether its footnotes go to the foot of the page, rather than to
     /// the foot of the regions it filled, where they are set already.
     pub(in crate::layout) page_notes: bool,
+    /// The baselines of the lines of text of the child flow it places,
+    /// from the top of its fragment, in order (`Page::baselines`, SPEC
+    /// §7.3): those of the parts the core laid out that the container's
+    /// fragment holds.
+    pub(in crate::layout) baselines: EcoVec<Abs>,
 }
 
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
@@ -48,6 +54,9 @@ pub(in crate::layout) struct Laid {
 /// moves to the next. A container that places nothing in a fresh region,
 /// or breaks without moving on, is a conformance failure: the core lays its
 /// flow out itself from there, so that layout always ends (SPEC §3.3).
+/// With `grid`, the page's baseline grid as it stands from the region's
+/// top, the child flow's lines snap to it, and the notes set in its
+/// regions to `note_grid`, the page's grid of notes (SPEC §7.3).
 #[allow(clippy::too_many_arguments)]
 pub(in crate::layout) fn lay_container(
     leaf: &ContainerLeaf,
@@ -58,12 +67,16 @@ pub(in crate::layout) fn lay_container(
     must: bool,
     resume: Option<&ContainerState>,
     page_notes: bool,
+    grid: Option<BaselineGrid>,
+    note_grid: Option<Abs>,
 ) -> Option<Laid> {
     let len = leaf.flow.items.len();
     let from = resume
         .and_then(|s| earliest(s, len))
         .map_or(State::START, |p| decode(&p, len));
-    let laid = lay_from(leaf, caches, width, room, full, must, resume, page_notes)?;
+    let laid = lay_from(
+        leaf, caches, width, room, full, must, resume, page_notes, grid, note_grid,
+    )?;
     let to = laid
         .resume
         .as_ref()
@@ -97,6 +110,8 @@ fn lay_from(
     must: bool,
     resume: Option<&ContainerState>,
     page_notes: bool,
+    grid: Option<BaselineGrid>,
+    note_grid: Option<Abs>,
 ) -> Option<Laid> {
     let containers = caches.containers;
     let mut cx = Cx {
@@ -107,6 +122,9 @@ fn lay_from(
         reports: EcoVec::new(),
         lost: false,
         in_regions: !page_notes,
+        grid,
+        note_grid,
+        pieces: Vec::new(),
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
     let room = room.max(Abs::zero());
@@ -120,7 +138,10 @@ fn lay_from(
         let from = resume.and_then(|s| earliest(s, leaf.flow.items.len()));
         return Some(fallback(cx, &flow, from.as_ref(), size));
     };
-    let regions = Regions::new(size, full, must);
+    let regions = match grid {
+        Some(grid) => Regions::new(size, full, must).with_grid(grid.step, grid.offset),
+        None => Regions::new(size, full, must),
+    };
     let result = container.layout(&flow, &regions, resume, &mut cx);
     let laid = match result {
         ContainerResult::Done(fragment) => Some((fragment, None)),
@@ -169,6 +190,9 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         reports: EcoVec::new(),
         lost: false,
         in_regions: true,
+        grid: None,
+        note_grid: None,
+        pieces: Vec::new(),
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
     let size = Size::new(width, Abs::inf());
@@ -214,6 +238,14 @@ struct Cx<'a> {
     /// Whether the footnotes of the child flow are set at the foot of each
     /// region it fills, rather than at the foot of the page.
     in_regions: bool,
+    /// The page's baseline grid, from the top of the regions (SPEC §7.3).
+    grid: Option<BaselineGrid>,
+    /// The page's grid of notes, which the notes set in its regions stand
+    /// on (SPEC §7.3).
+    note_grid: Option<Abs>,
+    /// The parts of the child flow laid out so far, each with the
+    /// baselines of its lines of text from its top.
+    pieces: Vec<(Fragment, EcoVec<Abs>)>,
 }
 
 impl Cx<'_> {
@@ -234,7 +266,12 @@ impl Cx<'_> {
         items.sort_unstable();
         items.dedup();
         let len = self.leaf.flow.items.len();
+        let mut baselines = Vec::new();
+        piece_baselines(&fragment, Abs::zero(), &self.pieces, &mut baselines);
+        baselines.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
+        baselines.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= 1e-6);
         Laid {
+            baselines: baselines.into_iter().collect(),
             fragment,
             resume,
             items: items.into_iter().collect(),
@@ -283,7 +320,9 @@ impl LayoutCx for Cx<'_> {
             margin_right: false,
             margin_gap: Abs::zero(),
             margin_outer: false,
-            grid: None,
+            grid: self.grid,
+            note_grid: self.note_grid,
+            note: false,
             places_notes: self.in_regions,
             outer_right: true,
         };
@@ -335,6 +374,7 @@ impl LayoutCx for Cx<'_> {
         fragment.first_baseline = inner.first_baseline;
         fragment.last_baseline = inner.last_baseline;
         fragment.push_fragment(Point::new(-leaf.x, Abs::zero()), inner);
+        self.pieces.push((fragment.clone(), out.baselines.clone()));
         FlowPiece::new(fragment, next, false)
     }
 
@@ -350,6 +390,32 @@ impl LayoutCx for Cx<'_> {
 
     fn value(&self, _flow: &ChildFlow, property: &str) -> Option<Value> {
         self.containers.value(self.leaf, property)
+    }
+}
+
+/// Adds to `out` the baselines of the parts in `pieces` that `fragment`
+/// holds, `y` below its top, from the fragment's top: a container places
+/// the parts the core laid out where it chooses, as groups, and a part is
+/// known by its items, which a group placed unchanged shares.
+fn piece_baselines(
+    fragment: &Fragment,
+    y: Abs,
+    pieces: &[(Fragment, EcoVec<Abs>)],
+    out: &mut Vec<Abs>,
+) {
+    let same = |piece: &Fragment| {
+        !piece.items.is_empty()
+            && piece.items.as_ptr() == fragment.items.as_ptr()
+            && piece.size == fragment.size
+    };
+    if let Some((_, lines)) = pieces.iter().find(|(piece, _)| same(piece)) {
+        out.extend(lines.iter().map(|&b| y + b));
+        return;
+    }
+    for (pos, item) in &fragment.items {
+        if let FragmentItem::Group(group) = item {
+            piece_baselines(group, y + pos.y, pieces, out);
+        }
     }
 }
 

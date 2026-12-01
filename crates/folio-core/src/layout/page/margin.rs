@@ -110,6 +110,7 @@ pub(super) fn place(
     column: Rect,
     body: Abs,
     caches: Caches<'_>,
+    note_grid: Option<Abs>,
     last: bool,
     bleeds: &[(Location, Abs)],
     right: bool,
@@ -122,7 +123,7 @@ pub(super) fn place(
     // above that it may move.
     let mut wanted: Vec<(Laid, Abs, Abs, Option<Abs>)> = Vec::new();
     for note in carried {
-        let laid = lay(note, column.size.width, body, caches);
+        let laid = lay(note, column.size.width, body, caches, note_grid);
         wanted.push((laid, Abs::zero(), Abs::zero(), None));
     }
     for (note, baseline) in anchored {
@@ -138,7 +139,7 @@ pub(super) fn place(
             Some(_) => note.margin.map_or(Abs::zero(), |m| m.bleed) + gutter,
             None => Abs::zero(),
         };
-        let mut laid = lay(note, column.size.width + bleed, body, caches);
+        let mut laid = lay(note, column.size.width + bleed, body, caches, note_grid);
         laid.bleed = bleed;
         let top = at.unwrap_or_else(|| (*baseline - laid.first).max(Abs::zero()));
         let raise = note.margin.map_or(Abs::zero(), |m| m.max_raise);
@@ -367,8 +368,16 @@ fn level(stretch: (Abs, Abs, Option<Abs>), laid: &Laid) -> Abs {
 }
 
 /// `note` laid out whole in a column `width` wide: built for a body `body`
-/// wide, its paragraphs broken again at the column's width.
-pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
+/// wide, its paragraphs broken again at the column's width, and its lines
+/// on the page's grid of notes, `note_grid` apart, where it has one (SPEC
+/// §7.3): from its first line, which stands level with its anchor.
+pub(super) fn lay(
+    note: &Arc<Note>,
+    width: Abs,
+    body: Abs,
+    caches: Caches<'_>,
+    note_grid: Option<Abs>,
+) -> Laid {
     let request = PageRequest {
         flow: &note.flow,
         caches,
@@ -385,6 +394,8 @@ pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -
         margin_gap: Abs::zero(),
         margin_outer: false,
         grid: None,
+        note_grid,
+        note: true,
         places_notes: true,
         outer_right: true,
     };

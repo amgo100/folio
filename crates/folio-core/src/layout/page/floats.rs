@@ -808,6 +808,8 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         margin_gap: Abs::zero(),
         margin_outer: false,
         grid: None,
+        note_grid: None,
+        note: false,
         places_notes: true,
         outer_right: page.outer_right,
     };
@@ -844,6 +846,8 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         margin_gap: Abs::zero(),
         margin_outer: false,
         grid: None,
+        note_grid: None,
+        note: false,
         places_notes: true,
         outer_right: page.outer_right,
     };

@@ -282,9 +282,9 @@ pub struct Page {
     pub master: PageMaster,
     /// The baselines of the body's lines of text, from the page's top, in
     /// order: what a preview checks against the master's baseline grid
-    /// (SPEC §7.3). The lines of a grid's cells and of layout containers,
-    /// displays, objects and floats are not among them. Not part of the page's content hash,
-    /// which its fragment gives.
+    /// (SPEC §7.3), with those of the layout containers on it. The lines
+    /// of a grid's cells, displays, objects and floats are not among them.
+    /// Not part of the page's content hash, which its fragment gives.
     pub baselines: EcoVec<Abs>,
 }
 
@@ -1426,6 +1426,8 @@ fn build_pages(
             }),
             margin_outer: page_master.margin_column.is_some_and(|c| c.outer),
             grid: page_master.grid,
+            note_grid: page_master.note_grid,
+            note: false,
             places_notes: true,
             outer_right: !page_master.inner_right,
         };
@@ -1524,6 +1526,7 @@ fn build_pages(
                 column,
                 body,
                 caches,
+                page.note_grid,
                 last,
                 &out.bleeds,
                 page.margin_right,

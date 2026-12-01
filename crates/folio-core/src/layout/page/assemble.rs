@@ -84,9 +84,10 @@ pub(super) struct Assembler {
     /// level with the first line after it.
     lines: Vec<Abs>,
     /// The baselines of the lines of text it sets itself, from the top of
-    /// the body, in order (`Page::baselines`): not those of a grid's cells,
-    /// a layout container, a display, an object or a float, which other
-    /// assemblers set or which are not lines of text.
+    /// the body, in order (`Page::baselines`), and those of the layout
+    /// containers it places: not those of a grid's cells, a display, an
+    /// object or a float, which other assemblers set or which are not
+    /// lines of text.
     all: Vec<Abs>,
 }
 
@@ -268,6 +269,7 @@ pub(super) fn assemble(
             Some(lang.dir() == folio_text::Dir::Rtl)
         });
         let mut asm = new_asm();
+        let start = y;
         y = lay(
             &note.run,
             m,
@@ -280,6 +282,8 @@ pub(super) fn assemble(
         while !asm.open.is_empty() {
             asm.close(y, true);
         }
+        // As tall as the notes took it (SPEC §7.3).
+        y = start + notes.whole(y - start);
         // A note of a float is drawn in the body (D-80-4).
         let anchor = if note.floated { None } else { note.anchor };
         sets.push((anchor, asm.items));
@@ -521,6 +525,13 @@ pub(super) fn lay_with(
             if fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero() {
                 asm.baseline(y + fragment.first_baseline);
                 asm.baseline(y + fragment.last_baseline);
+            }
+            // The lines of its child flow, among those a preview checks
+            // against the grid (SPEC §7.3).
+            for &baseline in &laid.baselines {
+                if asm.all.last() != Some(&(y + baseline)) {
+                    asm.all.push(y + baseline);
+                }
             }
             asm.add(Point::new(x, y), FragmentItem::Group(fragment.clone()));
         } else if let Some((paragraph, line)) = &leaf.line {
