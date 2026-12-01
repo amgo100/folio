@@ -156,3 +156,58 @@ fn a_nested_grid_with_a_tall_header_after_text_ends() {
          #grid(header-rows: 1)[\n      | Headrow |\n      | Datarow |\n    ]\n  ]\n]\n",
     );
 }
+
+/// A grid's header stays with its first data row wherever the two fit on a
+/// page, in a cell as at the top level (#835): the page breaks before the
+/// grid. Where they fit on no page, the break directly after the header,
+/// which costs `KEEP` (SPEC §7.4), is the only one that fits, so the header
+/// stands alone at a page's foot and is set again above the row on the
+/// next page, in a cell and at the top level alike.
+#[test]
+fn a_nested_grid_keeps_its_header_as_the_top_level_does() {
+    let grid = "#grid(class: \"t\", header-rows: 1)[\n  | Headrow |\n  | Datarow |\n]\n";
+    let top = format!("#figure(class: \"tall\")[Before.]\n\n{grid}");
+    let nested = format!(
+        "#grid(column-tracks: (8mm, 1fr))[\n  #cell[1]\n  #cell[\n    \
+         #figure(class: \"tall\")[Before.]\n\n    {grid}  ]\n]\n"
+    );
+    // What each page shows: the block before, how many headers, the row.
+    let shape = |text: &str, rows: &str| {
+        let mut world = world(text);
+        world
+            .set_source(
+                "styles/main.fsty",
+                &format!(
+                    "page {{ page-size: A4; }}\ndoc {{ font: \"Source Serif 4\"; font-size: 10pt; }}\n\
+                     figure.tall {{ placement: here; min-height: 600pt; }}\n\
+                     grid {{ row-breakable: true; }}\ngrid.t paragraph {{ min-height: {rows}; }}\n"
+                ),
+            )
+            .unwrap();
+        let first = folio::pages_through(&world, Target::Pdf, None, BOUND)
+            .expect("not cancelled")
+            .expect("the document is styled");
+        assert!(first.complete);
+        texts(&first.pages)
+            .iter()
+            .map(|t| {
+                (
+                    t.contains("Before"),
+                    t.matches("Headrow").count(),
+                    t.contains("Datarow"),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    // They fit on a page: the header and the row move together.
+    let fits = shape(&top, "100pt");
+    assert_eq!(fits, [(true, 0, false), (false, 1, true)]);
+    assert_eq!(shape(&nested, "100pt"), fits);
+    // They fit on no page: the header alone, then set again with the row.
+    let never = shape(&top, "500pt");
+    assert_eq!(
+        never,
+        [(true, 0, false), (false, 1, false), (false, 1, true)]
+    );
+    assert_eq!(shape(&nested, "500pt"), never);
+}
