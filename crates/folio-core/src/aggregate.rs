@@ -14,9 +14,8 @@
 //! calls the component, keyed by the view, so the component runs again
 //! only when the instances or the fields it reads change.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use ecow::EcoVec;
 use folio_component::{Instance, InstanceTree, Location, Name, Value};
 
 use crate::eval::{self, Element};
@@ -97,24 +96,6 @@ pub fn computed_fields(
     else {
         return Vec::new();
     };
-    // The instance as each variant of the group has it, in the group's
-    // order; the build's own where it is in none.
-    let group: Vec<&Element> = group_variants(db, build)
-        .map(|variants| {
-            variants
-                .into_iter()
-                .filter_map(|variant| {
-                    component_instances(db, project, Some(variant), build.version(db).clone())
-                        .get(&element.location)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let versions: Vec<&Element> = if group.is_empty() {
-        vec![element]
-    } else {
-        group
-    };
     component
         .declarations
         .computed_fields
@@ -122,20 +103,42 @@ pub fn computed_fields(
         .filter(|decl| decl.element == element.name.name && reads.contains(&decl.name))
         .filter_map(|decl| {
             let reads = |field: &str| decl.reads.iter().any(|f| f.as_str() == field);
-            let mut merged: Option<Instance> = None;
-            for version in &versions {
-                let view = view(component, version, &reads, &mut HashMap::new());
-                let Some(instance) = view.roots.into_iter().next() else {
-                    continue;
-                };
-                merged = Some(match merged {
-                    Some(mut into) => {
-                        merge_instance(&mut into, instance);
-                        into
+            let own = view(component, element, &reads, &mut HashMap::new())
+                .roots
+                .into_iter()
+                .next()?;
+            // The instance as each variant of the group has it, in the
+            // group's order, the build's own in its variant's place.
+            let mut per_variant = Vec::new();
+            match group_variants(db, build) {
+                Some(variants) if element.location != Location::DETACHED => {
+                    for variant in variants {
+                        if Some(&variant) == build.variant(db).as_ref() {
+                            per_variant.push(own.clone());
+                        } else if let Some(other) = group_views(
+                            db,
+                            project,
+                            Some(variant),
+                            build.version(db).clone(),
+                            namespace.clone(),
+                            decl.element.clone(),
+                            decl.name.clone(),
+                        )
+                        .get(&element.location)
+                        .filter(|other| other.name == element.name)
+                        {
+                            per_variant.push(other.clone());
+                        }
                     }
-                    None => instance,
-                });
+                }
+                _ => per_variant.push(own),
             }
+            let mut per_variant = per_variant.into_iter();
+            let mut merged = per_variant.next()?;
+            for other in per_variant {
+                merge_instance(&mut merged, other);
+            }
+            let merged = Some(merged);
             let value = run_computed(
                 db,
                 project,
@@ -163,46 +166,49 @@ fn group_variants(db: &dyn Db, build: Build<'_>) -> Option<Vec<Name>> {
     Some(group.variants.iter().map(|v| v.v.clone()).collect())
 }
 
-/// The elements of components in a variant's document before Select, by
-/// location: where [`computed_fields`] finds an instance as each variant
-/// of a group has it.
+/// The views of the instances of a component's element in a variant's
+/// document before Select, by location, holding the fields that computed
+/// field `field` reads: where [`computed_fields`] finds an instance as
+/// each variant of a group has it. Instances without a location are left
+/// out.
 #[salsa::tracked(returns(ref))]
-fn component_instances(
+fn group_views(
     db: &dyn Db,
     project: Project,
     variant: Option<Name>,
     version: Option<Name>,
-) -> HashMap<Location, Element> {
-    fn walk(element: &Element, out: &mut HashMap<Location, Element>) {
-        if element.name.namespace.is_some() {
-            out.entry(element.location)
-                .or_insert_with(|| element.clone());
-        }
-        for (_, value) in element.fields.iter() {
-            walk_value(value, out);
-        }
-    }
-    fn walk_value(value: &eval::Value, out: &mut HashMap<Location, Element>) {
-        match value {
-            eval::Value::Content(content) => {
-                for node in content.nodes() {
-                    match node {
-                        eval::Node::Element(child) => walk(child, out),
-                        eval::Node::Slot(slot) => {
-                            walk_value(&eval::Value::Content(slot.body.clone()), out)
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            eval::Value::Array(items) => items.iter().for_each(|item| walk_value(item, out)),
-            eval::Value::Dict(dict) => dict.iter().for_each(|(_, item)| walk_value(item, out)),
-            _ => {}
-        }
-    }
+    namespace: Name,
+    element: Name,
+    field: Name,
+) -> HashMap<Location, Instance> {
     let mut out = HashMap::new();
-    if let Some(doc) = document(db, project, variant, version).as_ref() {
-        walk(&doc.root, &mut out);
+    let Some(host) = component_host(db, project).as_ref() else {
+        return out;
+    };
+    let Some(component) = host
+        .components()
+        .find(|c| c.manifest.namespace() == namespace)
+    else {
+        return out;
+    };
+    let Some(decl) = component
+        .declarations
+        .computed_fields
+        .iter()
+        .find(|d| d.element == element && d.name == field)
+    else {
+        return out;
+    };
+    let Some(doc) = document(db, project, variant, version).as_ref() else {
+        return out;
+    };
+    let reads = |f: &str| decl.reads.iter().any(|r| r.as_str() == f);
+    let tree = view(component, &doc.root, &reads, &mut HashMap::new());
+    for instance in tree.iter() {
+        if instance.name.name == element && instance.location != Location::DETACHED {
+            out.entry(instance.location)
+                .or_insert_with(|| instance.clone());
+        }
     }
     out
 }
@@ -210,9 +216,27 @@ fn component_instances(
 /// Merges another variant's view of an instance into `into`, by location
 /// (D-794-1): its parts' instances that `into` lacks are added after the
 /// instance that comes before them in it, and those both have are merged
-/// in turn. `into`'s own fields stand: the first variant of the group
-/// gives them.
+/// in turn. An instance that `into` holds elsewhere, which a variant
+/// placed under another parent, is not added again. `into`'s own fields
+/// stand: the first variant of the group gives them.
 fn merge_instance(into: &mut Instance, other: Instance) {
+    let mut seen = HashSet::new();
+    locations(into, &mut seen);
+    merge_parts(into, other, &mut seen);
+}
+
+/// The locations of an instance and those in its parts.
+fn locations(instance: &Instance, out: &mut HashSet<Location>) {
+    out.insert(instance.location);
+    for part in &instance.parts {
+        for child in &part.children {
+            locations(child, out);
+        }
+    }
+}
+
+/// [`merge_instance`] with the locations `into`'s whole tree holds.
+fn merge_parts(into: &mut Instance, other: Instance, seen: &mut HashSet<Location>) {
     for part in other.parts {
         match into
             .parts
@@ -222,26 +246,32 @@ fn merge_instance(into: &mut Instance, other: Instance) {
         {
             Some(mine) => {
                 mine.empty &= part.empty;
-                merge_children(&mut mine.children, part.children);
-            }
-            None => into.parts.push(part),
-        }
-    }
-}
-
-/// Merges instances in document order by location ([`merge_instance`]).
-fn merge_children(into: &mut EcoVec<Instance>, other: EcoVec<Instance>) {
-    // Where the last instance both have stands in `into`.
-    let mut cursor = 0;
-    for instance in other {
-        match into.iter().position(|i| i.location == instance.location) {
-            Some(at) => {
-                merge_instance(&mut into.make_mut()[at], instance);
-                cursor = at + 1;
+                // Where the last instance both have stands in `mine`.
+                let mut cursor = 0;
+                for instance in part.children {
+                    match mine
+                        .children
+                        .iter()
+                        .position(|i| i.location == instance.location)
+                    {
+                        Some(at) => {
+                            merge_parts(&mut mine.children.make_mut()[at], instance, seen);
+                            cursor = at + 1;
+                        }
+                        None if seen.contains(&instance.location) => {}
+                        None => {
+                            locations(&instance, seen);
+                            mine.children.insert(cursor, instance);
+                            cursor += 1;
+                        }
+                    }
+                }
             }
             None => {
-                into.insert(cursor, instance);
-                cursor += 1;
+                for child in &part.children {
+                    locations(child, seen);
+                }
+                into.parts.push(part);
             }
         }
     }

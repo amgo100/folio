@@ -100,7 +100,8 @@ marks work: `marks: 1.5`.
   its own `marks:`, or else the sum of its parts' marks.
 - A question or part without `marks:` counts the marks of its parts.
 - The paper and the mark scheme show the same totals: a part that only
-  one of them has, through `#if variant == ..` or `#in-variant`, counts
+  one of them has, through `#if variant == ..`, `#in-variant` or
+  `#except-variant`, counts
   in both, once.
 
 You can give a question's total and its parts' marks both. If they
