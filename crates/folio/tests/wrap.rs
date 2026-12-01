@@ -259,3 +259,27 @@ fn a_margin_figure_with_bleed_reaches_into_the_body_and_the_text_wraps() {
     let below = longest(first.y + Abs::mm(30.0), first.y + Abs::mm(50.0));
     assert!(beside > 0 && beside < below, "{beside} {below}");
 }
+
+#[test]
+fn a_wrapped_paragraph_broken_across_pages_keeps_every_word_once() {
+    // Numbered words, so that a word skipped or set twice shows.
+    let words: Vec<String> = (0..400).map(|i| format!("w{i}")).collect();
+    let text = format!(
+        "{}\n\n{} {}\n",
+        prose("Opening", 150),
+        figure("right", 40.0, "Capbreak"),
+        words.join(" ")
+    );
+    let pages = pages(&world("", &text));
+    let shown: Vec<String> = runs(&pages)
+        .into_iter()
+        .flat_map(|(_, _, t)| {
+            t.split_whitespace()
+                .map(|w| w.trim_end_matches(['-', '.', '\u{ad}']).to_string())
+                .collect::<Vec<_>>()
+        })
+        .filter(|w| w.starts_with('w') && w[1..].chars().all(|c| c.is_ascii_digit()) && w.len() > 1)
+        .collect();
+    assert_eq!(shown, words, "the words beside and after the figure");
+    assert!(pages.pages.len() >= 2);
+}

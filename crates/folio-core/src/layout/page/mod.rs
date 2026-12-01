@@ -312,6 +312,10 @@ pub(super) struct State {
     /// When the page starts inside a layout container that broke on the
     /// page before (SPEC §3.3), where it continues.
     pub(in crate::layout) container: Option<ContainerState>,
+    /// When the page starts inside a paragraph that the page before wrapped
+    /// around a float (SPEC §7.7), the slot of each of its lines, which
+    /// keep their breaks; else empty.
+    pub(in crate::layout) slots: EcoVec<super::paragraph::LineSlot>,
 }
 
 /// The layout part of the flow state coming into a page (SPEC §2.3): what
@@ -411,6 +415,7 @@ impl State {
         width: Abs::zero(),
         band: EcoVec::new(),
         container: None,
+        slots: EcoVec::new(),
     };
 
     /// The end of a flow of `len` leaves.
@@ -477,6 +482,10 @@ struct PageOut {
     /// (`bleed`, SPEC §7.6): the margin column sets them where their
     /// anchors put them, as the text beside them wraps around them.
     bleeds: EcoVec<(Location, Abs)>,
+    /// Whether its layout depends on its side: it places a `wrap` float
+    /// against its inner or outer side, or a margin figure that reaches
+    /// into the body (SPEC §7.6, §7.7).
+    sided: bool,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -1250,6 +1259,15 @@ fn build_pages(
             margin_right: page_master
                 .margin_column()
                 .is_some_and(|r| r.origin.x > page_master.body.origin.x),
+            margin_gap: page_master.margin_column().map_or(Abs::zero(), |r| {
+                let body = page_master.body;
+                if r.origin.x > body.origin.x {
+                    r.origin.x - (body.origin.x + body.size.width)
+                } else {
+                    body.origin.x - (r.origin.x + r.size.width)
+                }
+                .max(Abs::zero())
+            }),
             places_notes: true,
             outer_right: !page_master.inner_right,
         };
@@ -1316,7 +1334,8 @@ fn build_pages(
                 caches,
                 last,
                 &out.bleeds,
-                column.origin.x > page_master.body.origin.x,
+                page.margin_right,
+                page.margin_gap,
             );
             let mut mixed = Fx::default();
             mixed.write_u64(body_hash);

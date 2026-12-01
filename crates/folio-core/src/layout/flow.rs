@@ -596,11 +596,35 @@ impl ParagraphInfo {
         slots: &[LineSlot],
         caches: Caches<'_>,
     ) -> Arc<Self> {
+        // Images are sized again in its narrowest line, so that they fit
+        // whichever line they fall on.
+        let narrowest = slots
+            .iter()
+            .map(|s| s.width)
+            .fold(self.slot.width, Abs::min);
+        let objects: EcoVec<InlineObject> = if self.objects.iter().any(|o| o.image.is_some()) {
+            self.objects
+                .iter()
+                .map(|o| match &o.image {
+                    Some(image) => {
+                        let laid = laid_image(image, o.location, narrowest, self.indent);
+                        InlineObject {
+                            metrics: Some(laid.metrics),
+                            content: Some(laid.items),
+                            ..o.clone()
+                        }
+                    }
+                    None => o.clone(),
+                })
+                .collect()
+        } else {
+            self.objects.clone()
+        };
         let input = ParagraphInput {
             shaped: &self.shaped,
             style: self.style,
             segments: self.metrics.clone(),
-            objects: object_metrics(&self.objects),
+            objects: object_metrics(&objects),
         };
         let relative: Vec<LineSlot> = slots
             .iter()
@@ -614,6 +638,7 @@ impl ParagraphInfo {
         let info = Self {
             layout,
             segments,
+            objects,
             line_slots: slots.iter().copied().collect(),
             ..(**self).clone()
         };

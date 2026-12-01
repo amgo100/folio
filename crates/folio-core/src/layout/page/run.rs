@@ -5,6 +5,7 @@ use std::fmt::Debug;
 use std::hash::Hash;
 use std::sync::Arc;
 
+use crate::locate::Location;
 use ecow::{EcoVec, eco_format};
 use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
@@ -45,6 +46,9 @@ pub(in crate::layout) struct PageRequest<'a> {
     pub(in crate::layout) margin: Option<Abs>,
     /// Whether the margin column is on the right of the body.
     pub(in crate::layout) margin_right: bool,
+    /// The space between the body and the margin column, which a margin
+    /// figure that reaches into the body spans.
+    pub(in crate::layout) margin_gap: Abs,
     /// The floats waiting for it (SPEC §7.5).
     pub(in crate::layout) floats: &'a [Waiting],
     /// What its master gives its floats.
@@ -188,6 +192,9 @@ pub(in crate::layout) struct Run<'a> {
     /// each with the leaf whose first line anchors it at the start of its
     /// paragraph and the space it takes from the text there.
     pub(super) bleeds: Vec<(usize, Arc<Note>, Exclusion)>,
+    /// The slots of the lines of a paragraph wrapped around a float on the
+    /// page before, which the run starts inside (SPEC §7.7).
+    resume: EcoVec<LineSlot>,
     /// A boundary where nothing lies, after a container that broke.
     none: Boundary,
 }
@@ -214,6 +221,7 @@ impl<'a> Run<'a> {
             first: false,
             none: Boundary::default(),
             bleeds: Vec::new(),
+            resume: EcoVec::new(),
         };
         if let Some(item) = flow.items.get(state.item)
             && let Leaf::Band(band) = &item.leaf
@@ -240,6 +248,7 @@ impl<'a> Run<'a> {
             run.read_container(state.item, Some(resume), Boundary::default());
             run.next += 1;
         } else if state.line > 0 {
+            run.resume = state.slots.clone();
             run.read(state.item, state.width, state.line);
             run.next += 1;
         }
@@ -329,6 +338,7 @@ impl<'a> Run<'a> {
             limits: page.limits,
             margin: None,
             margin_right: false,
+            margin_gap: Abs::zero(),
             places_notes: true,
             outer_right: self.page.outer_right,
         }
@@ -670,12 +680,19 @@ impl<'a> Run<'a> {
                 } else {
                     self.page.width
                 };
+                // A paragraph wrapped around a float keeps the breaks of its
+                // lines in their slots (SPEC §7.7).
+                let slots = match &leaf.line {
+                    Some((info, line)) if *line > 0 => info.line_slots.clone(),
+                    _ => EcoVec::new(),
+                };
                 State {
                     item: leaf.item,
                     line,
                     width,
                     band: EcoVec::new(),
                     container: None,
+                    slots,
                 }
             }
             None => State::end(self.flow.items.len()),
@@ -741,7 +758,13 @@ impl<'a> Run<'a> {
             }
             Leaf::Paragraph(info) => {
                 let body = page.body;
-                let (paragraph, rebroken) = info.at_width(body, width, page.caches);
+                // A paragraph wrapped on the page before keeps its breaks.
+                let (paragraph, rebroken) = if from > 0 && !self.resume.is_empty() {
+                    let slots = std::mem::take(&mut self.resume);
+                    (info.with_slots(&slots, page.caches), true)
+                } else {
+                    info.at_width(body, width, page.caches)
+                };
                 // A paragraph whose objects the test hook sized was broken
                 // again with them, so its lines are not those that `lines`
                 // reported.
@@ -797,6 +820,9 @@ impl<'a> Run<'a> {
             Some(_) if !clears => return Abs::zero(),
             // Only a leaf's first line moves; the rest follow it.
             Some((_, line)) if *line > 0 => return Abs::zero(),
+            // A table, display or container with `wrap-clear: none` is set
+            // where it stands, beside the floats.
+            _ if !clears => return Abs::zero(),
             _ => {
                 let height = leaf.height();
                 if height == Abs::zero() {
@@ -848,15 +874,23 @@ impl<'a> Run<'a> {
                     slots.push(info.slot);
                     break;
                 }
-                match free(info.slot, exclusions, top + from, top + to) {
+                match free(info.slot, exclusions, top + from, top + to, true) {
                     Some(slot) => slots.push(slot),
                     // The first line does not fit beside them: the
                     // paragraph moves below them.
                     None if n == 0 => {
                         return self.clear(i, below(exclusions, top + from, top + to) - top);
                     }
-                    // A later one is set in what is left.
-                    None => slots.push(*slots.last().unwrap_or(&info.slot)),
+                    // A later one is set in what is left of its own line,
+                    // however narrow.
+                    None => slots.push(
+                        free(info.slot, exclusions, top + from, top + to, false).unwrap_or(
+                            LineSlot {
+                                offset: info.slot.offset,
+                                width: Abs::zero(),
+                            },
+                        ),
+                    ),
                 }
                 n += 1;
             }
@@ -936,8 +970,12 @@ impl<'a> Run<'a> {
             {
                 continue;
             }
-            let laid =
-                super::margin::lay(note, column + rules.bleed, self.page.body, self.page.caches);
+            let laid = super::margin::lay(
+                note,
+                column + self.page.margin_gap + rules.bleed,
+                self.page.body,
+                self.page.caches,
+            );
             let from = top;
             let to = from + laid.height;
             if to > self.page.region.height {
@@ -997,16 +1035,22 @@ const MAX_WRAPPED_LINES: usize = 10_000;
 
 /// The free part of a line in `slot`, from `from` to `to` below the top of
 /// the body, beside the `wrap` floats that take `exclusions` (SPEC §7.7):
-/// the wider side, or `None` where it is narrower than their
-/// `wrap-min-line`.
-fn free(slot: LineSlot, exclusions: &[Exclusion], from: Abs, to: Abs) -> Option<LineSlot> {
+/// the wider side, or `None` where none is left, or, with `least`, where it
+/// is narrower than their `wrap-min-line`.
+fn free(
+    slot: LineSlot,
+    exclusions: &[Exclusion],
+    from: Abs,
+    to: Abs,
+    least: bool,
+) -> Option<LineSlot> {
     let mut parts = vec![(slot.offset, slot.offset + slot.width)];
-    let mut least = Abs::zero();
+    let mut narrowest = Abs::zero();
     for e in exclusions {
         if !(from < e.bottom && to > e.top) {
             continue;
         }
-        least = least.max(e.rules.min_line);
+        narrowest = narrowest.max(e.rules.min_line);
         parts = parts
             .into_iter()
             .flat_map(|(a, b)| {
@@ -1028,7 +1072,7 @@ fn free(slot: LineSlot, exclusions: &[Exclusion], from: Abs, to: Abs) -> Option<
             Some(best) if best.1 - best.0 >= part.1 - part.0 => Some(best),
             _ => Some(part),
         })?;
-    (b - a >= least).then_some(LineSlot {
+    (!least || b - a >= narrowest).then_some(LineSlot {
         offset: a,
         width: b - a,
     })
@@ -1166,7 +1210,7 @@ pub(super) fn break_page<'a>(
         };
         let last = run.get(k + 1).is_none();
         let boundary = run.boundary(k + 1);
-        let bottom = y + floats.walk(run, k + 1, Walk::Bottom);
+        let bottom = (y + floats.walk(run, k + 1, Walk::Bottom)).max(floats.wrap_foot());
         // The notes take what the body's content leaves, and a page must
         // take its first leaf.
         let placed = notes.place(space - bottom, k <= must);
@@ -1338,6 +1382,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             // notes read earlier. So are the floats anchored after it.
             notes.keep_before(found.end);
             floats.truncate(found.floats);
+            floats.keep_wraps_before(found.end);
             found
         } else {
             // Only notes carried over are left, or they leave room for too
@@ -1467,6 +1512,14 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             }
         }
     }
+    // The margin figures that reach into the body, with their tops where
+    // the body's text stands, below the floats at its top.
+    let bleeds: EcoVec<(Location, Abs)> = run
+        .bleeds
+        .iter()
+        .filter(|(k, _, _)| *k < found.end)
+        .map(|(_, note, e)| (note.location, floats.top + e.top))
+        .collect();
     let out = PageOut {
         hash: content_hash(&fragment),
         fragment,
@@ -1481,14 +1534,10 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         reports,
         inner,
         wrap_moved: floats.moved(floats.entries.len()).into_iter().collect(),
+        sided: !bleeds.is_empty() || floats.sided(),
         floats: floats.left(),
         margin: margin.into_iter().collect(),
-        bleeds: run
-            .bleeds
-            .iter()
-            .filter(|(k, _, _)| *k < found.end)
-            .map(|(_, note, e)| (note.location, e.top))
-            .collect(),
+        bleeds,
     };
     (out, run, found.read)
 }

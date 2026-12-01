@@ -146,7 +146,7 @@ Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and 
 | `float-order` | `auto`, or a string: the float's class, whose floats keep their source order; `auto` is the element's name, so figures keep theirs | `auto` | no | yes |
 | `note-max-raise` | A length: how far above its anchor line a margin note may move to make room for the notes after it | `0pt` | no | yes |
 | `note-min-width` | A length: the narrowest margin column a margin note is set in; below it, or on a page without one, the note is a footnote | `20mm` | no | yes |
-| `bleed` | `none`, or `body` and a length: how far a margin figure reaches into the body | `none` | no | warns |
+| `bleed` | `none`, or `body` and a length: how far a margin figure anchored at the start of a paragraph reaches into the body, standing level with the paragraph's top; the text beside it wraps around it, `wrap-gap` from it | `none` | no | yes |
 | `max-defer` | A whole number: how many pages a float may wait after its anchor's page before a page of floats is made for it | `2` | no | yes |
 | `wrap-sides` | `auto` (text takes the wider side of a `wrap` float) or `both` | `auto` | no | `both` warns |
 | `wrap-gap` | A length: the distance between a `wrap` float and the text beside it | `6pt` | no | yes |

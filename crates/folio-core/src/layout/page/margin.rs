@@ -85,6 +85,7 @@ pub(super) fn place(
     last: bool,
     bleeds: &[(Location, Abs)],
     right: bool,
+    gutter: Abs,
 ) -> MarginPage {
     let height = column.size.height;
     // Each note with where its top would stand by its anchor, and how far
@@ -102,8 +103,9 @@ pub(super) fn place(
             .iter()
             .find(|(l, _)| *l == note.location)
             .map(|(_, top)| *top);
+        // It spans the space between the column and the body too.
         let bleed = match at {
-            Some(_) => note.margin.map_or(Abs::zero(), |m| m.bleed),
+            Some(_) => note.margin.map_or(Abs::zero(), |m| m.bleed) + gutter,
             None => Abs::zero(),
         };
         let mut laid = lay(note, column.size.width + bleed, body, caches);
@@ -133,12 +135,20 @@ pub(super) fn place(
         let below = placed.last().map_or(Abs::zero(), |(prev, top, _, _)| {
             *top + prev.height + laid.gap
         });
-        let top = if laid.bleed > Abs::zero() {
-            want
-        } else {
-            want.max(below)
-        };
-        if laid.bleed > Abs::zero() || (top + laid.height).to_pt() <= height.to_pt() + EPSILON {
+        // A margin figure that reaches into the body stands where the text
+        // around it leaves it room: the notes before move up as far as they
+        // need and may, and where they cannot, it stands over them.
+        if laid.bleed > Abs::zero() {
+            if let Some(tops) = raise_before(&placed, want, laid.gap) {
+                for (i, t) in tops.into_iter().enumerate() {
+                    placed[i].1 = t;
+                }
+            }
+            placed.push((laid, want, want, raise));
+            continue;
+        }
+        let top = want.max(below);
+        if (top + laid.height).to_pt() <= height.to_pt() + EPSILON {
             placed.push((laid, top, want, raise));
             continue;
         }
@@ -146,28 +156,10 @@ pub(super) fn place(
         // they need and may.
         let foot = height - laid.height;
         let lowest = (want - raise).max(Abs::zero());
-        let mut tops: Vec<Abs> = placed.iter().map(|(_, t, _, _)| *t).collect();
-        let mut fits = foot.to_pt() + EPSILON >= lowest.to_pt();
-        let mut next = foot;
-        let mut gap = laid.gap;
-        for i in (0..placed.len()).rev() {
-            if !fits {
-                break;
-            }
-            let (prev, top, prev_want, prev_raise) = &placed[i];
-            let limit = next - gap - prev.height;
-            if limit.to_pt() + EPSILON >= top.to_pt() {
-                break;
-            }
-            if limit.to_pt() + EPSILON < (*prev_want - *prev_raise).max(Abs::zero()).to_pt() {
-                fits = false;
-                break;
-            }
-            tops[i] = limit;
-            next = limit;
-            gap = prev.gap;
-        }
-        if fits {
+        let raised = (foot.to_pt() + EPSILON >= lowest.to_pt())
+            .then(|| raise_before(&placed, foot, laid.gap))
+            .flatten();
+        if let Some(tops) = raised {
             for (i, t) in tops.into_iter().enumerate() {
                 placed[i].1 = t;
             }
@@ -199,6 +191,28 @@ pub(super) fn place(
     out
 }
 
+/// The tops of the notes `placed` when the next note's top is `next`,
+/// `gap` below the last: each moved up as far as it needs to end above the
+/// one after it, none more than its `note-max-raise` above where its anchor
+/// puts it nor above the column's top; `None` where they cannot.
+fn raise_before(placed: &[(Laid, Abs, Abs, Abs)], mut next: Abs, mut gap: Abs) -> Option<Vec<Abs>> {
+    let mut tops: Vec<Abs> = placed.iter().map(|(_, t, _, _)| *t).collect();
+    for i in (0..placed.len()).rev() {
+        let (prev, top, prev_want, prev_raise) = &placed[i];
+        let limit = next - gap - prev.height;
+        if limit.to_pt() + EPSILON >= top.to_pt() {
+            break;
+        }
+        if limit.to_pt() + EPSILON < (*prev_want - *prev_raise).max(Abs::zero()).to_pt() {
+            return None;
+        }
+        tops[i] = limit;
+        next = limit;
+        gap = prev.gap;
+    }
+    Some(tops)
+}
+
 /// `note` laid out whole in a column `width` wide: built for a body `body`
 /// wide, its paragraphs broken again at the column's width.
 pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
@@ -215,6 +229,7 @@ pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -
         limits: Limits::DEFAULT,
         margin: None,
         margin_right: false,
+        margin_gap: Abs::zero(),
         places_notes: true,
         outer_right: true,
     };

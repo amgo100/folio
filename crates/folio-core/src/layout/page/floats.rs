@@ -416,6 +416,47 @@ impl<'a> FloatSet<'a> {
         }
     }
 
+    /// Where the lowest `wrap` float placed on the page ends, with the space
+    /// after it, from the top of the body's content: the content of the
+    /// page reaches at least that far, so the notes at its foot do not
+    /// cover it.
+    pub(in crate::layout) fn wrap_foot(&self) -> Abs {
+        self.entries
+            .iter()
+            .filter_map(|e| match e.area {
+                Some(Area::Wrap { y, .. }) => Some(y + e.laid.height + e.float.space_after),
+                _ => None,
+            })
+            .fold(Abs::zero(), Abs::max)
+    }
+
+    /// Takes back the `wrap` floats placed at the boundary before leaf
+    /// `end` or after it, where the page ends: the text they stand beside
+    /// is on the next page, so they wait for it (SPEC §7.7).
+    pub(in crate::layout) fn keep_wraps_before(&mut self, end: usize) {
+        for e in &mut self.entries {
+            if matches!(e.area, Some(Area::Wrap { .. })) && e.anchor.is_some_and(|k| k >= end) {
+                e.area = None;
+            }
+        }
+        self.retry.clear();
+    }
+
+    /// Whether a `wrap` float placed on the page stands against its inner
+    /// or outer side, which mirror between left and right pages.
+    pub(in crate::layout) fn sided(&self) -> bool {
+        self.entries.iter().any(|e| {
+            matches!(e.area, Some(Area::Wrap { .. }))
+                && matches!(
+                    e.float.place,
+                    FloatPlace::Wrap(WrapRules {
+                        side: WrapSide::Inner | WrapSide::Outer,
+                        ..
+                    })
+                )
+        })
+    }
+
     /// The spaces the `wrap` floats placed so far take from the text.
     pub(in crate::layout) fn exclusions(&self) -> Vec<Exclusion> {
         self.entries
@@ -757,6 +798,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         limits: page.limits,
         margin: None,
         margin_right: false,
+        margin_gap: Abs::zero(),
         places_notes: true,
         outer_right: page.outer_right,
     };
@@ -790,6 +832,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         limits: page.limits,
         margin: None,
         margin_right: false,
+        margin_gap: Abs::zero(),
         places_notes: true,
         outer_right: page.outer_right,
     };
