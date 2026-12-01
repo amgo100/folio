@@ -57,7 +57,9 @@ use folio_text::{Glyph, ItemKind, Shaped};
 use super::cache::Cache;
 use super::container::{ContainerLeaf, Containers};
 use super::grid::{GridLayout, Measurer, Place, bands, total};
-use super::master::{BlockBox, BreakBefore, MAX_RULE_LINES, Rules, Sides, length, stroke};
+use super::master::{
+    BlockBox, BreakBefore, GridSnap, MAX_RULE_LINES, Rules, Sides, length, stroke,
+};
 use super::math::{Display, Lead, Maths, display_content, laid_image};
 use super::page::{MAX_ANSWER_SCALE, SizeBlock, SizeObject, SpaceHeight};
 use super::paragraph::{
@@ -723,6 +725,10 @@ pub(super) struct Band {
     pub height: Abs,
     /// Whether a page break may fall inside it at no extra cost.
     pub breakable: bool,
+    /// Whether its grid asks for rows of whole grid lines (`grid-snap:
+    /// rows`, SPEC §7.4), which the page builder makes them where the page
+    /// has a baseline grid.
+    pub rows: bool,
     /// The grid's element.
     pub span: Span,
     /// Whether it is a header band, set again on every page that
@@ -1949,6 +1955,7 @@ fn blank_band(
         cells,
         height: band.height,
         breakable: band.breakable,
+        rows: band.rows,
         span: band.span,
         header: band.header,
         headers: band
@@ -3087,6 +3094,7 @@ impl Builder<'_> {
                 cells: band_cells,
                 height: total(&heights_of),
                 breakable,
+                rows: boxed.grid_snap == GridSnap::Rows,
                 span: block.span,
                 header,
                 headers: if header {

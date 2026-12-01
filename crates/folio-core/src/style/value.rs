@@ -486,6 +486,27 @@ fn out_of_range(
             ),
             _ => None,
         },
+        // SPEC §7.3: a fraction of the baseline grid, a finer grid.
+        "grid-snap" => match computed {
+            Value::Ratio(r) if !(r.get() > 0.0 && r.get() <= 1.0) => Some(eco_format!(
+                "`grid-snap` as a fraction of the grid is above 0% and at most 100%, not {}%",
+                r.get() * 100.0
+            )),
+            Value::Int(_) | Value::Number(_) => match number(computed) {
+                Some(n) if !(n > 0.0 && n <= 1.0) => Some(eco_format!(
+                    "`grid-snap` as a fraction of the grid is above 0 and at most 1, not {n}"
+                )),
+                _ => None,
+            },
+            _ => None,
+        },
+        // SPEC §7.3: the step of the grid of notes.
+        "footnote-grid" => match computed {
+            Value::Length(l) if *l <= Abs::zero() => Some(eco_format!(
+                "`{name}` is the distance between two lines of a grid and must be positive"
+            )),
+            _ => None,
+        },
         // SPEC §6.3, D-640-1: a scale of the answer's height.
         "answer-scale" => match number(computed) {
             Some(n) if !(n > 0.0 && n <= MAX_ANSWER_SCALE) => Some(eco_format!(

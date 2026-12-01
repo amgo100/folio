@@ -284,6 +284,7 @@ impl LayoutCx for Cx<'_> {
             margin_gap: Abs::zero(),
             margin_outer: false,
             grid: None,
+            note_grid: None,
             places_notes: self.in_regions,
             outer_right: true,
         };

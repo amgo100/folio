@@ -56,6 +56,9 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// The body's baseline grid (SPEC §7.3), if the page has one: the
     /// body's flow snaps to it, notes and cells do not.
     pub(in crate::layout) grid: Option<BaselineGrid>,
+    /// The step of the grid of its footnotes and margin notes
+    /// (`footnote-grid`, SPEC §7.3), if the page has one.
+    pub(in crate::layout) note_grid: Option<Abs>,
     /// The floats waiting for it (SPEC §7.5).
     pub(in crate::layout) floats: &'a [Waiting],
     /// What its master gives its floats.
@@ -303,6 +306,9 @@ pub(in crate::layout) struct Run<'a> {
     /// The last line snapped to the grid: its leaf, baseline from the top
     /// of the body, and descent.
     snap_line: Option<(usize, Abs, Abs)>,
+    /// For a run that is not the body's, the grid its lines snap to: a
+    /// footnote's, on the page's grid of notes (SPEC §7.3).
+    pub(in crate::layout) note_grid: Option<BaselineGrid>,
     /// Space moved before such a block from the line after it, by the
     /// line, the block's first leaf and how far: taken back where the
     /// page ends before the line.
@@ -341,6 +347,7 @@ impl<'a> Run<'a> {
             unextended: Vec::new(),
             snap_block: None,
             snap_line: None,
+            note_grid: None,
             snap_moves: Vec::new(),
         };
         if let Some(item) = flow.items.get(state.item)
@@ -464,6 +471,7 @@ impl<'a> Run<'a> {
             margin_gap: Abs::zero(),
             margin_outer: false,
             grid: None,
+            note_grid: None,
             places_notes: true,
             outer_right: self.page.outer_right,
         }
@@ -512,6 +520,12 @@ impl<'a> Run<'a> {
             .iter()
             .filter_map(|h| h.last().copied())
             .fold(floor, Abs::max);
+        // With `grid-snap: rows`, a row is whole lines of the body's grid
+        // tall (SPEC §7.4): what is left of one broken across pages too.
+        let full = match self.page.grid.filter(|_| self.main && band.rows) {
+            Some(grid) => grid.whole(full),
+            None => full,
+        };
         let mut cuts: Vec<Abs> = if repeat {
             Vec::new()
         } else {
@@ -1182,6 +1196,7 @@ impl<'a> Run<'a> {
                 column + self.page.margin_gap + rules.bleed,
                 self.page.body,
                 self.page.caches,
+                self.page.note_grid,
             );
             let from = top;
             let to = from + laid.height;
@@ -1226,7 +1241,7 @@ impl<'a> Run<'a> {
     /// line of a paragraph on the next line of the grid; a leaf whose
     /// block snaps as a whole stays, and the line after it snaps, its
     /// excess moved above the block where `grid-snap-align` asks.
-    pub(super) fn snap(&mut self, i: usize, top: Abs, movable: bool) -> Abs {
+    pub(in crate::layout) fn snap(&mut self, i: usize, top: Abs, movable: bool) -> Abs {
         let Some(snapped) = self.snapped(i, top, self.snap_line) else {
             return Abs::zero();
         };
@@ -1279,7 +1294,10 @@ impl<'a> Run<'a> {
     /// a grid. A paragraph that wraps around a float keeps the spacing of
     /// its slots, and snaps as a block.
     fn snapped(&self, i: usize, top: Abs, prev: Option<(usize, Abs, Abs)>) -> Option<Snapped> {
-        let grid = self.page.grid.filter(|_| self.main)?;
+        let grid = match self.main {
+            true => self.page.grid,
+            false => self.note_grid,
+        }?;
         let leaf = &self.leaves[i];
         let item = &self.flow.items[leaf.item];
         let (mode, align) = item
@@ -1294,9 +1312,17 @@ impl<'a> Run<'a> {
             }
             _ => None,
         };
+        // A finer grid snaps the lines of its block (SPEC §7.3); the line
+        // after the block snaps to the page's grid again.
+        let grid = match mode {
+            GridSnap::Fraction(fraction) => grid.fraction(fraction),
+            _ => grid,
+        };
         let mode = match (mode, line.is_some()) {
-            (GridSnap::Auto, true) => GridSnap::Lines,
-            (GridSnap::Auto | GridSnap::Lines, false) => GridSnap::Block,
+            (GridSnap::Auto | GridSnap::Rows | GridSnap::Fraction(_), true) => GridSnap::Lines,
+            (GridSnap::Auto | GridSnap::Rows | GridSnap::Lines | GridSnap::Fraction(_), false) => {
+                GridSnap::Block
+            }
             (mode, _) => mode,
         };
         Some(match (mode, line) {

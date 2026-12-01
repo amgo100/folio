@@ -31,3 +31,17 @@ charge velocity time momentum wave acceleration force field particle displacemen
 #heading(class: "above")[A heading set above its excess]
 
 With `grid-snap-align: above` the heading moves down, and the space it leaves stands before it. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement
+
+#heading(class: "fine")[A heading of several lines set on half the grid of the page]
+
+Its lines stand on a grid of half the page's step, closer than whole grid lines would put them; the line after it is on the page's grid again.#footnote[A footnote's lines stand on the grid of notes, every 11pt up from the foot of the body, whatever their leading: velocity time momentum wave acceleration force field particle displacement energy charge mass.] momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave#sidenote[A margin note of several lines starts level with its anchor, and its later lines stand on the grid of notes, 11pt apart.] velocity time field particle acceleration force charge mass displacement energy
+
+#grid(class: "rows", column-tracks: (auto, 1fr, 1fr), header-rows: 1)[
+  | Run | Frequency | Speed |
+  |-----|-----------|-------|
+  | 1 | 100 Hz | 340 m/s |
+  | 2 | 200 Hz | 340 m/s |
+  | 3 | 250 Hz | 330 m/s |
+]
+
+A table with `grid-snap: rows` has rows of whole grid lines, so the lines of its cells stand at the same heights in every row.#footnote[A second note, after the first on the same grid.] wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge
