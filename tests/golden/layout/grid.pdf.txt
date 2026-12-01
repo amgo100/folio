@@ -74,11 +74,11 @@ page 1 419.53 × 595.28, 27 line(s)
             box (3.00, 1.00) 114.58 × 15.34 main.fol:20:18 baselines 10.82..10.82
               text (0.00, 10.82) SourceSerif4-Regular 9.00 w 30.39 7 glyph(s) "340 m/s"
   box (320.31, 51.02) 79.37 × 493.23
-    box (0.00, 79.20) 79.37 × 43.48 main.fol:5:60 baselines 18.80..40.80
-      box (0.00, 0.00) 79.37 × 43.48 main.fol:5:69 baselines 18.80..40.80
-        text (0.00, 18.80) SourceSerif4-Regular 8.00 w 72.38 20 glyph(s) "A margin note starts"
-        text (0.00, 29.80) SourceSerif4-Regular 8.00 w 71.88 21 glyph(s) "level with its anchor"
-        text (0.00, 40.80) SourceSerif4-Regular 8.00 w 59.10 18 glyph(s) "line, on the grid."
+    box (0.00, 87.11) 79.37 × 35.57 main.fol:5:60 baselines 10.89..32.89
+      box (0.00, 0.00) 79.37 × 35.57 main.fol:5:69 baselines 10.89..32.89
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 72.38 20 glyph(s) "A margin note starts"
+        text (0.00, 21.89) SourceSerif4-Regular 8.00 w 71.88 21 glyph(s) "level with its anchor"
+        text (0.00, 32.89) SourceSerif4-Regular 8.00 w 59.10 18 glyph(s) "line, on the grid."
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (42.52, 564.28) 263.62 × 10.97
       text (129.81, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "1"
@@ -292,15 +292,15 @@ page 4 419.53 × 595.28, 24 line(s)
           text (0.00, 107.55) SourceSerif4-Regular 10.00 w 204.57 46 glyph(s) "force field particle acceleration energy charge"
     shape (0.00, 413.23) M(0.00, 0.00) L(87.87, 0.00) stroke #000000ff 0.50 Butt Miter
   box (320.31, 51.02) 79.37 × 493.23
-    box (0.00, 37.20) 79.37 × 76.48 main.fol:37:549 baselines 18.80..73.80
-      box (0.00, 0.00) 79.37 × 76.48 main.fol:37:558 baselines 18.80..73.80
-        text (0.00, 18.80) SourceSerif4-Regular 8.00 w 73.10 20 glyph(s) "A margin note of sev"
-        text (73.10, 18.80) SourceSerif4-Regular 8.00 w 2.50 1 glyph(s) "-"
-        text (0.00, 29.80) SourceSerif4-Regular 8.00 w 72.95 23 glyph(s) "eral lines starts level"
-        text (0.00, 40.80) SourceSerif4-Regular 8.00 w 70.32 20 glyph(s) "with its anchor, and"
-        text (0.00, 51.80) SourceSerif4-Regular 8.00 w 78.25 24 glyph(s) "its later lines stand on"
-        text (0.00, 62.80) SourceSerif4-Regular 8.00 w 77.35 23 glyph(s) "the grid of notes, 11pt"
-        text (0.00, 73.80) SourceSerif4-Regular 8.00 w 21.14 6 glyph(s) "apart."
+    box (0.00, 45.11) 79.37 × 68.57 main.fol:37:549 baselines 10.89..65.89
+      box (0.00, 0.00) 79.37 × 68.57 main.fol:37:558 baselines 10.89..65.89
+        text (0.00, 10.89) SourceSerif4-Regular 8.00 w 73.10 20 glyph(s) "A margin note of sev"
+        text (73.10, 10.89) SourceSerif4-Regular 8.00 w 2.50 1 glyph(s) "-"
+        text (0.00, 21.89) SourceSerif4-Regular 8.00 w 72.95 23 glyph(s) "eral lines starts level"
+        text (0.00, 32.89) SourceSerif4-Regular 8.00 w 70.32 20 glyph(s) "with its anchor, and"
+        text (0.00, 43.89) SourceSerif4-Regular 8.00 w 78.25 24 glyph(s) "its later lines stand on"
+        text (0.00, 54.89) SourceSerif4-Regular 8.00 w 77.35 23 glyph(s) "the grid of notes, 11pt"
+        text (0.00, 65.89) SourceSerif4-Regular 8.00 w 21.14 6 glyph(s) "apart."
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (42.52, 564.28) 263.62 × 10.97
       text (129.81, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "4"

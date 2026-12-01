@@ -354,9 +354,9 @@ fn footnotes_stand_on_their_grid_from_the_foot_of_the_body() {
         ));
     }
     let style = "page { footnote-grid: 11pt; }\n";
-    let pages = pages(&world(style, &text));
+    let gridded = pages(&world(style, &text));
     // Every line of the notes, at 8pt, on the first page.
-    let lines: Vec<Abs> = runs(&pages)
+    let lines: Vec<Abs> = runs(&gridded)
         .into_iter()
         .filter(|(p, _, size, _)| *p == 0 && (size.to_pt() - 8.0).abs() < 1e-3)
         .map(|(_, at, _, _)| at.y)
@@ -370,7 +370,7 @@ fn footnotes_stand_on_their_grid_from_the_foot_of_the_body() {
         assert!(whole(foot - *y, 11.0), "{y:?} in {lines:?}");
     }
     // Without the grid, they keep their leading.
-    let plain = pages_of(&world("", &text));
+    let plain = pages(&world("", &text));
     let lines: Vec<Abs> = runs(&plain)
         .into_iter()
         .filter(|(p, _, size, _)| *p == 0 && (size.to_pt() - 8.0).abs() < 1e-3)
@@ -379,10 +379,6 @@ fn footnotes_stand_on_their_grid_from_the_foot_of_the_body() {
         .into_iter()
         .collect();
     assert!(lines.iter().any(|y| !whole(foot - *y, 11.0)), "{lines:?}");
-}
-
-fn pages_of(world: &World) -> Pages {
-    pages(world)
 }
 
 #[test]
@@ -443,4 +439,39 @@ fn changing_the_grid_of_notes_lays_out_as_a_fresh_world_does() {
     let fresh = pages(&world("page { footnote-grid: 13pt; }\n", &text));
     assert_eq!(after.hashes, fresh.hashes);
     assert_ne!(before.hashes, after.hashes);
+}
+
+#[test]
+fn a_margin_note_by_the_first_line_stays_level_with_it() {
+    // The anchor's line stands less than one step of the grid of notes
+    // below the column's top, on a page without a baseline grid.
+    let text = format!(
+        "Body#sidenote[Side {}] {}\n",
+        prose("note", 30),
+        prose("More", 40)
+    );
+    let style = "page { baseline-grid: none; footnote-grid: 11pt; margin-outer: 35mm; \
+                 margin-column: outer, width 27mm, gap 5mm; }\n";
+    let pages = pages(&world(style, &text));
+    let all = runs(&pages);
+    let anchor = all
+        .iter()
+        .find(|(p, _, size, text)| *p == 0 && *size == Abs::pt(10.0) && text.contains("Body"))
+        .map(|(_, at, _, _)| at.y)
+        .unwrap();
+    let note: Vec<Abs> = all
+        .iter()
+        .filter(|(p, _, size, _)| *p == 0 && (size.to_pt() - 8.0).abs() < 1e-3)
+        .map(|(_, at, _, _)| at.y)
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    assert!(note.len() > 2, "{note:?}");
+    assert!(
+        (note[0] - anchor).to_pt().abs() < 1e-6,
+        "{anchor:?} {note:?}"
+    );
+    for w in note.windows(2) {
+        assert!(((w[1] - w[0]).to_pt() - 11.0).abs() < 1e-3, "{note:?}");
+    }
 }

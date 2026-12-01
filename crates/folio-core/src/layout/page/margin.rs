@@ -34,7 +34,6 @@ use folio_syntax::Span;
 
 use super::super::flow::{Caches, Leaf, Note, Part};
 use super::super::furniture::Furnisher;
-use super::super::master::BaselineGrid;
 use super::super::paragraph::ParagraphLayout;
 use super::State;
 use super::assemble::Keepout;
@@ -394,11 +393,9 @@ pub(super) fn lay(
         margin_right: false,
         margin_gap: Abs::zero(),
         margin_outer: false,
-        grid: note_grid.map(|step| BaselineGrid {
-            step,
-            offset: Abs::zero(),
-        }),
-        note_grid: None,
+        grid: None,
+        note_grid,
+        note: true,
         places_notes: true,
         outer_right: true,
     };

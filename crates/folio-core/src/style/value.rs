@@ -490,7 +490,8 @@ fn out_of_range(
         "grid-snap" => match computed {
             Value::Ratio(r) if !(r.get() > 0.0 && r.get() <= 1.0) => Some(eco_format!(
                 "`grid-snap` as a fraction of the grid is above 0% and at most 100%, not {}%",
-                r.get() * 100.0
+                // As written, without the float's last digits.
+                (r.get() * 100.0 * 1e6).round() / 1e6
             )),
             Value::Int(_) | Value::Number(_) => match number(computed) {
                 Some(n) if !(n > 0.0 && n <= 1.0) => Some(eco_format!(

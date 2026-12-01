@@ -285,6 +285,7 @@ impl LayoutCx for Cx<'_> {
             margin_outer: false,
             grid: None,
             note_grid: None,
+            note: false,
             places_notes: self.in_regions,
             outer_right: true,
         };
