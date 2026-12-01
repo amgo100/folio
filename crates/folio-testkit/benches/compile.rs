@@ -53,6 +53,11 @@
 //! defines and does not inline included, so the bodies here do their work
 //! in loops rather than closures (the small closures that only read a
 //! length are inlined).
+//!
+//! The benchmarks that make or hold a world return it, and their teardown
+//! (`drop_world`) drops it outside the count: freeing a world's caches and
+//! memoised results is no part of the work a build or an edit waits for,
+//! and it made up a tenth of the count after an edit.
 
 // Gungraun's macros expand to paths the first lint calls redundant, and to
 // public items without documentation.
@@ -66,6 +71,13 @@ use folio_testkit::corpus::{self, Project};
 use folio_testkit::refdoc::{self, Edit, Spec};
 use gungraun::prelude::*;
 use gungraun::{Callgrind, EventKind};
+
+/// Drops a benchmark's world after its count: the teardown of the
+/// benchmarks that hold one, so that the counts leave out freeing the
+/// world's caches and memoised results, which no edit waits for.
+fn drop_world((_, world): (usize, World)) {
+    drop(world);
+}
 
 /// The regression limit on instruction counts, in per cent.
 const LIMIT: f64 = 3.0;
@@ -96,14 +108,17 @@ fn first_build(world: &World) -> (Option<Name>, Target) {
 // Compiles a project's first build in a fresh world: everything from
 // parsing to the PDF's bytes.
 #[library_benchmark]
-#[bench::m0_exit(setup = m0_exit)]
-#[bench::exam(args = ("exam"), setup = corpus_project)]
-#[bench::notes(args = ("notes"), setup = corpus_project)]
-fn compile_cold(project: Project) -> usize {
+#[bench::m0_exit(setup = m0_exit, teardown = drop_world)]
+#[bench::exam(args = ("exam"), setup = corpus_project, teardown = drop_world)]
+#[bench::notes(args = ("notes"), setup = corpus_project, teardown = drop_world)]
+fn compile_cold(project: Project) -> (usize, World) {
     let world = project.world(BuildMode::Build);
     let (variant, target) = first_build(&world);
     let compiled = folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
-    black_box(compiled.output.map_or(0, |bytes| bytes.len()))
+    (
+        black_box(compiled.output.map_or(0, |bytes| bytes.len())),
+        world,
+    )
 }
 
 /// A world that has compiled a project's first build, and the range of a
@@ -132,14 +147,19 @@ fn compiled_reference() -> (World, String, Range<usize>) {
 // of the document, so that the following pages may reflow: the memoised
 // queries and the shaping, line and page caches are warm.
 #[library_benchmark]
-#[bench::m0_exit(setup = compiled_m0_exit)]
-fn recompile_after_edit((mut world, entry, range): (World, String, Range<usize>)) -> usize {
+#[bench::m0_exit(setup = compiled_m0_exit, teardown = drop_world)]
+fn recompile_after_edit(
+    (mut world, entry, range): (World, String, Range<usize>),
+) -> (usize, World) {
     world
         .edit_source(&entry, range, "This")
         .expect("a valid edit");
     let (variant, target) = first_build(&world);
     let compiled = folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
-    black_box(compiled.output.map_or(0, |bytes| bytes.len()))
+    (
+        black_box(compiled.output.map_or(0, |bytes| bytes.len())),
+        world,
+    )
 }
 
 /// The preview path: the pages of a project without variants, which is
@@ -176,12 +196,12 @@ fn previewed_style_edit() -> (World, Edit) {
 // Lays the reference document out again after an edit: the preview path,
 // with the memoised queries and the shaping, line and page caches warm.
 #[library_benchmark]
-#[bench::reference(setup = previewed_word_edit)]
-fn preview_after_edit((mut world, edit): (World, Edit)) -> usize {
+#[bench::reference(setup = previewed_word_edit, teardown = drop_world)]
+fn preview_after_edit((mut world, edit): (World, Edit)) -> (usize, World) {
     world
         .edit_source(&edit.path, edit.range, edit.with)
         .expect("a valid edit");
-    black_box(preview(&world))
+    (black_box(preview(&world)), world)
 }
 
 /// The reference document checked ([`folio::check`]), with a one-word
@@ -199,25 +219,25 @@ fn checked_word_edit() -> (World, Edit) {
 // Emit and the PDF writer's check, with the memoised queries and the
 // shaping, line and page caches warm; returns the number of diagnostics.
 #[library_benchmark]
-#[bench::reference(setup = checked_word_edit)]
-fn check_after_edit((mut world, edit): (World, Edit)) -> usize {
+#[bench::reference(setup = checked_word_edit, teardown = drop_world)]
+fn check_after_edit((mut world, edit): (World, Edit)) -> (usize, World) {
     world
         .edit_source(&edit.path, edit.range, edit.with)
         .expect("a valid edit");
     let checked = folio::check(&world, Target::Pdf, None).expect("not cancelled");
-    black_box(checked.diagnostics.len())
+    (black_box(checked.diagnostics.len()), world)
 }
 
 // Lays the reference document out again after its body's font size
 // changes in the stylesheet: every paragraph is set at the new size and
 // broken again, and every page reflows.
 #[library_benchmark]
-#[bench::reference(setup = previewed_style_edit)]
-fn restyle((mut world, edit): (World, Edit)) -> usize {
+#[bench::reference(setup = previewed_style_edit, teardown = drop_world)]
+fn restyle((mut world, edit): (World, Edit)) -> (usize, World) {
     world
         .edit_source(&edit.path, edit.range, edit.with)
         .expect("a valid edit");
-    black_box(preview(&world))
+    (black_box(preview(&world)), world)
 }
 
 /// The variant that `compile_variants::one` compiles: the teacher's, which
@@ -237,9 +257,9 @@ fn m0_exit_variants(variants: &'static [&'static str]) -> (Project, &'static [&'
 // `folio::compile_builds`, whose worker threads Callgrind would not count:
 // the counts compare the work, not how it is shared out.
 #[library_benchmark]
-#[bench::one(args = (ONE_VARIANT), setup = m0_exit_variants)]
-#[bench::three(args = (&refdoc::VARIANTS), setup = m0_exit_variants)]
-fn compile_variants((project, variants): (Project, &[&str])) -> usize {
+#[bench::one(args = (ONE_VARIANT), setup = m0_exit_variants, teardown = drop_world)]
+#[bench::three(args = (&refdoc::VARIANTS), setup = m0_exit_variants, teardown = drop_world)]
+fn compile_variants((project, variants): (Project, &[&str])) -> (usize, World) {
     // Loops and matches rather than closures: Gungraun toggles counting on
     // entering and leaving any function of the benchmark's wrapper module,
     // a closure in its body included, which would stop counting inside it.
@@ -252,7 +272,7 @@ fn compile_variants((project, variants): (Project, &[&str])) -> usize {
             size += bytes.len();
         }
     }
-    black_box(size)
+    (black_box(size), world)
 }
 
 /// The generated exam paper, and its variants.
@@ -269,8 +289,8 @@ fn paper() -> (Project, &'static [&'static str]) {
 // space measured in a discarded layout and hidden blocks, the common tree,
 // the exam component's lints and aggregate.
 #[library_benchmark]
-#[bench::exam_and_markscheme(setup = paper)]
-fn compile_paper((project, variants): (Project, &[&str])) -> usize {
+#[bench::exam_and_markscheme(setup = paper, teardown = drop_world)]
+fn compile_paper((project, variants): (Project, &[&str])) -> (usize, World) {
     let world = project.world(BuildMode::Ci);
     let mut size = 0;
     for &variant in variants {
@@ -280,7 +300,7 @@ fn compile_paper((project, variants): (Project, &[&str])) -> usize {
             size += bytes.len();
         }
     }
-    black_box(size)
+    (black_box(size), world)
 }
 
 /// The reference document's markup.
@@ -298,27 +318,33 @@ fn parse(text: String) -> usize {
 // The reference document compiled from source in a fresh world: the full
 // compile of SPEC §14.1, everything from parsing to the PDF's bytes.
 #[library_benchmark]
-#[bench::reference(setup = reference)]
-fn compile_reference_cold(project: Project) -> usize {
+#[bench::reference(setup = reference, teardown = drop_world)]
+fn compile_reference_cold(project: Project) -> (usize, World) {
     let world = project.world(BuildMode::Build);
     let (variant, target) = first_build(&world);
     let compiled = folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
-    black_box(compiled.output.map_or(0, |bytes| bytes.len()))
+    (
+        black_box(compiled.output.map_or(0, |bytes| bytes.len())),
+        world,
+    )
 }
 
 // The reference document recompiled to PDF after the one-word edit, with
 // the memoised queries and the caches warm.
 #[library_benchmark]
-#[bench::reference(setup = compiled_reference)]
+#[bench::reference(setup = compiled_reference, teardown = drop_world)]
 fn recompile_reference_after_edit(
     (mut world, entry, range): (World, String, Range<usize>),
-) -> usize {
+) -> (usize, World) {
     world
         .edit_source(&entry, range, "This")
         .expect("a valid edit");
     let (variant, target) = first_build(&world);
     let compiled = folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
-    black_box(compiled.output.map_or(0, |bytes| bytes.len()))
+    (
+        black_box(compiled.output.map_or(0, |bytes| bytes.len())),
+        world,
+    )
 }
 
 library_benchmark_group!(
