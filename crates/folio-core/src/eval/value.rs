@@ -1085,14 +1085,16 @@ struct Pairs {
     index: KeyIndex,
 }
 
-/// The slot of each key of [`Pairs`], hashed with [`Fx`](crate::hash::Fx).
+/// The slot of each key of [`Pairs`], hashed with `foldhash`, which is
+/// faster than the standard library's SipHash and, like it, seeded at
+/// random, so that a script cannot choose keys that collide (#622).
 ///
 /// It offers no way to iterate its keys, so the order of its hash table,
-/// which a faster hasher than the standard library's could make depend on
-/// anything, can never reach a script or an output (SPEC §2.4): only
-/// lookups read it, and [`Pairs::slots`] keeps the insertion order.
+/// which the seed decides, can never reach a script or an output (SPEC
+/// §2.4): only lookups read it, and [`Pairs::slots`] keeps the insertion
+/// order.
 #[derive(Clone, Default)]
-struct KeyIndex(HashMap<EcoString, usize, std::hash::BuildHasherDefault<crate::hash::Fx>>);
+struct KeyIndex(HashMap<EcoString, usize, foldhash::fast::RandomState>);
 
 impl KeyIndex {
     fn len(&self) -> usize {

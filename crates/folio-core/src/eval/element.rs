@@ -1049,8 +1049,34 @@ mod canonical_tests {
             "aaa",
             "width",
         ];
-        for builtin in builtins() {
-            let schema = &builtin.schema;
+        // A schema whose body is made of slots, placed among the positional
+        // fields, so that the slots come in `order` twice.
+        let name = |n: &str| folio_component::Name::new(n).expect("a name");
+        let mut slotted = ElementSchema::new(name("problem"), folio_component::ElementKind::Block);
+        slotted.fields = [
+            folio_component::FieldDecl::required(name("marks"), folio_component::FieldType::Int),
+            folio_component::FieldDecl::required(name("title"), folio_component::FieldType::Str),
+        ]
+        .into_iter()
+        .collect();
+        slotted.positional = [name("title"), name(BODY)].into_iter().collect();
+        slotted.body = Body::Slots(
+            ["statement", "hint", "answer"]
+                .into_iter()
+                .map(|slot| {
+                    folio_component::SlotDecl::new(name(slot), folio_component::ContentKind::Blocks)
+                })
+                .collect(),
+        );
+        let schemas = builtins()
+            .iter()
+            .map(|builtin| &builtin.schema)
+            .chain(std::iter::once(&slotted));
+        for schema in schemas {
+            let slot_names: Vec<String> = match &schema.body {
+                Body::Slots(slots) => slots.iter().map(|s| s.name.as_str().to_string()).collect(),
+                _ => Vec::new(),
+            };
             let mut keys: Vec<String> = schema
                 .positional
                 .iter()
@@ -1058,6 +1084,7 @@ mod canonical_tests {
                 .map(|name| name.as_str().to_string())
                 .collect();
             keys.push(BODY.to_string());
+            keys.extend(slot_names);
             keys.extend(extra.iter().map(|key| key.to_string()));
             keys.sort();
             keys.dedup();
@@ -1078,12 +1105,7 @@ mod canonical_tests {
                 let order = |dict: &Dict| -> Vec<String> {
                     dict.iter().map(|(key, _)| key.to_string()).collect()
                 };
-                assert_eq!(
-                    order(&new),
-                    order(&old),
-                    "{:?}, seed {seed}",
-                    builtin.schema.name
-                );
+                assert_eq!(order(&new), order(&old), "{:?}, seed {seed}", schema.name);
                 assert!(new == old);
             }
         }
