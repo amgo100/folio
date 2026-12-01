@@ -77,6 +77,10 @@ pub const WIDOW: f64 = 150.0;
 pub const KEEP: f64 = 10_000.0;
 /// The cost of a break inside a block with `breakable: false`.
 pub const UNBREAKABLE: f64 = 100_000.0;
+/// What a break costs between two blank leaves of hidden content that the
+/// content sets with no break between them (#634): more than any break the
+/// content has, so that it falls there only where nothing else fits.
+const GLUED: f64 = 100.0 * UNBREAKABLE;
 
 /// The width and offset of every paragraph's lines: the content width of
 /// the block whose content it is, from the left of the body; and the
@@ -1639,6 +1643,9 @@ fn blank_notes(leaf: &Leaf, out: &mut EcoVec<Arc<Note>>) {
 fn blanks_of(flow: &Flow, location: Location) -> Blanks {
     let (before, _, after) = extent(flow);
     let mut out: Vec<Blank> = Vec::new();
+    // The blank header bands of the flow's grids, made once each and shared
+    // by the bands that set them again, as the shown grid shares them.
+    let mut headers: HashMap<usize, Arc<Band>> = HashMap::new();
     for (i, item) in flow.items.iter().enumerate() {
         // What lies before the leaf in the content: the padding and borders
         // of the blocks that end there, kept at the foot of a page that a
@@ -1657,6 +1664,19 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         match &item.leaf {
             Leaf::Paragraph(paragraph) => {
                 let lines = &paragraph.layout.lines;
+                if lines.is_empty() {
+                    // A paragraph with no lines keeps what lies before it.
+                    out.push(Blank {
+                        height: top,
+                        gap,
+                        solid,
+                        penalty,
+                        forced,
+                        parity,
+                        notes: EcoVec::new(),
+                        band: None,
+                    });
+                }
                 for (l, line) in lines.iter().enumerate() {
                     let height = line.ascent + line.descent;
                     // The notes anchored in the line, as the page builder
@@ -1699,8 +1719,9 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             }
             Leaf::Band(band) => {
                 // The padding and borders of the blocks that start before
-                // the band, such as a grid's top border, stand above it,
-                // with no break between them and the band.
+                // the band, such as a grid's top border, stand above it.
+                // The content has no break between them and the band, so
+                // one here costs more than any break the content has.
                 let (gap, solid, penalty) = if top != Abs::zero() {
                     out.push(Blank {
                         height: top,
@@ -1712,7 +1733,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         notes: EcoVec::new(),
                         band: None,
                     });
-                    (Abs::zero(), Abs::zero(), UNBREAKABLE)
+                    (Abs::zero(), Abs::zero(), GLUED)
                 } else {
                     (gap, solid, penalty)
                 };
@@ -1724,7 +1745,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     forced: forced && top == Abs::zero(),
                     parity: if top == Abs::zero() { parity } else { None },
                     notes: EcoVec::new(),
-                    band: Some(blank_band(band, location)),
+                    band: Some(blank_band(band, location, &mut headers)),
                 });
             }
             leaf => {
@@ -1794,7 +1815,15 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
 /// does, and a page that continues its grid starts with the header bands'
 /// space, but draws nothing: no boxes, no header rule, and no page breaks
 /// that its blocks asked for to report.
-fn blank_band(band: &Band, location: Location) -> Arc<Band> {
+fn blank_band(
+    band: &Arc<Band>,
+    location: Location,
+    headers: &mut HashMap<usize, Arc<Band>>,
+) -> Arc<Band> {
+    let key = Arc::as_ptr(band) as usize;
+    if let Some(blank) = headers.get(&key) {
+        return blank.clone();
+    }
     let cells = band
         .cells
         .iter()
@@ -1814,7 +1843,7 @@ fn blank_band(band: &Band, location: Location) -> Arc<Band> {
         headers: band
             .headers
             .iter()
-            .map(|h| blank_band(h, location))
+            .map(|h| blank_band(h, location, headers))
             .collect(),
         rule: None,
         dropped: EcoVec::new(),
@@ -1823,7 +1852,11 @@ fn blank_band(band: &Band, location: Location) -> Arc<Band> {
     let mut hasher = Fx::default();
     out.hash(&mut hasher);
     out.hash = hasher.finish();
-    Arc::new(out)
+    let out = Arc::new(out);
+    if band.header {
+        headers.insert(key, out.clone());
+    }
+    out
 }
 
 /// The flow of a cell of hidden content, blank: its blank leaves
