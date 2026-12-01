@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
-use crate::engine::{Overlay, Published, Visible};
+use crate::engine::{Grid, Overlay, Published, Visible};
 use crate::http::{self, MAX_HEAD, Request};
 use crate::{Error, Event, Hook, PROTOCOL, Source};
 
@@ -507,6 +507,8 @@ async fn websocket(mut stream: TcpStream, request: &Request, shared: Arc<Shared>
 #[derive(Default)]
 struct Known {
     pages: Vec<(u64, u64)>,
+    /// The grid of each page as last sent.
+    grids: Vec<Option<Grid>>,
     images: std::collections::HashSet<(u64, folio_component::ImageFormat)>,
     keeps_images: bool,
 }
@@ -717,9 +719,17 @@ struct UpdateMessage<'a> {
     banner: Option<&'a str>,
     diagnostics: &'a [folio::diag::Resolved],
     overlays: &'a [Overlay],
+    grids: &'a [GridMessage<'a>],
     fonts: u64,
     figures: u64,
     partial: bool,
+}
+
+/// A page's grid in the `update` message.
+#[derive(Serialize)]
+struct GridMessage<'a> {
+    page: usize,
+    grid: Option<&'a Grid>,
 }
 
 /// Sends a client what it does not have of a revision: the `update`
@@ -752,6 +762,18 @@ async fn send(
             _ => lists.push(i),
         }
     }
+    // The grids that changed since the client was last sent them, every
+    // page's on a new connection.
+    let grids: Vec<GridMessage<'_>> = published
+        .grids
+        .iter()
+        .enumerate()
+        .filter(|&(i, grid)| known.grids.get(i) != Some(grid))
+        .map(|(page, grid)| GridMessage {
+            page,
+            grid: grid.as_ref(),
+        })
+        .collect();
     let update = UpdateMessage {
         kind: "update",
         protocol: PROTOCOL,
@@ -765,6 +787,7 @@ async fn send(
         banner: published.banner.as_deref(),
         diagnostics: &published.diagnostics,
         overlays: &published.overlays,
+        grids: &grids,
         fonts: published.font_generation,
         figures: published.figure_generation,
         partial: published.partial,
@@ -806,6 +829,7 @@ async fn send(
         .iter()
         .map(|entry| (entry.content, entry.id))
         .collect();
+    known.grids = published.grids.to_vec();
     // The client keeps the images of the pages it has now, as the server
     // sends them, and drops the rest.
     known.images = published
