@@ -345,12 +345,9 @@ impl Pieces {
             && let Some(Value::Str(text)) = child.field("text")
         {
             self.text(text);
-        } else if builtin(child, "link")
-            && !matches!(child.field(BODY), Some(Value::Content(body)) if !body.is_empty())
-            && let Some(Value::Str(dest)) = child.field("dest")
-        {
+        } else if let Some(address) = crate::eval::link_address(child) {
             // A link without text shows its address (SPEC §11.1).
-            self.text(dest);
+            self.text(address);
         } else if builtin(child, "image") && !has_content {
             match child.field("alt") {
                 Some(Value::Str(alt)) if !alt.trim().is_empty() => self.text(alt),
