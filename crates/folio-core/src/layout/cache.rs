@@ -68,8 +68,12 @@ pub struct Cache {
     measures: Mutex<HashMap<Key, (Measures, u64)>>,
     /// Grids laid out (SPEC §7.4), by what their layout depends on (#831),
     /// forgotten like paragraphs.
-    grids: Mutex<HashMap<u64, Vec<(GridKey, GridLayout, u64)>>>,
+    grids: GridMemo,
 }
+
+/// Grids laid out, by a fingerprint of their keys, each with the clock
+/// when it was last asked for.
+type GridMemo = Mutex<HashMap<u64, Vec<(GridKey, GridLayout, u64)>>>;
 
 /// An equation's number: its text, what it is set with, and its source.
 type NumberKey = (EcoString, MathOptions, Span);

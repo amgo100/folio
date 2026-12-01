@@ -2273,7 +2273,7 @@ struct SegmentKey {
     anchored: EcoVec<Arc<Float>>,
     paragraphs: Vec<(usize, Arc<ParagraphLayout>, LineSlot, TextParagraph)>,
     /// The inline formulas and images of those paragraphs, laid out.
-    objects: Vec<Option<(ObjectMetrics, EcoVec<(Point, FragmentItem)>)>>,
+    objects: Vec<Option<LaidObject>>,
     notes: Vec<(usize, TextBlock, Option<usize>)>,
     /// The displays, with their formulas laid out.
     maths: Vec<(usize, TextMath, Option<Arc<Display>>)>,
@@ -2310,6 +2310,9 @@ impl SegmentKey {
         hasher.finish()
     }
 }
+
+/// An inline formula or image laid out: its size and what it draws.
+type LaidObject = (ObjectMetrics, EcoVec<(Point, FragmentItem)>);
 
 /// The parts of the text a block reads, by index (#831).
 #[derive(Default)]
