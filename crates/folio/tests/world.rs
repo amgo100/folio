@@ -189,7 +189,6 @@ fn early_cutoff_on_a_whitespace_edit() {
             "source_file",
             "match_node",
             "compile_build",
-            "model_element",
             "made_paragraph",
             "located",
             EVAL
@@ -241,8 +240,8 @@ fn diagnostics_change_while_the_build_is_cut_off() {
     assert!(compiled.output.is_some());
     // The marker is a new node, matched against the rules, and the PDF
     // shows it, so the build query runs again. The broken call is a
-    // top-level item of its own, evaluated by its own query, and the marker
-    // a top-level element, structured and located by their own (#647).
+    // top-level item of its own, evaluated by its own query; the paragraph
+    // that holds its marker is made and located again (#647).
     assert_eq!(
         logged.take(),
         set(&[
@@ -253,7 +252,6 @@ fn diagnostics_change_while_the_build_is_cut_off() {
             "match_node",
             "compile_build",
             "eval_item",
-            "model_element",
             "made_paragraph",
             "located",
             EVAL

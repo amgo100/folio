@@ -482,12 +482,27 @@ fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
     assert_eq!(counts.get("made_paragraph"), Some(&1), "{counts:?}");
     assert_eq!(counts.get("located"), Some(&2), "{counts:?}");
     assert_ne!(first, second);
-    // As a fresh world makes it.
+    // As a fresh world makes it, with the same instance numbers; spans of
+    // the edited paragraph are numbered otherwise by a reparse.
     let fresh = counted(&main.replacen("says little", "said little", 1)).0;
-    assert_eq!(
-        folio::document(&fresh, None).unwrap().unwrap().repr(),
-        second.repr()
-    );
+    let fresh = folio::document(&fresh, None).unwrap().unwrap();
+    assert_eq!(fresh.repr(), second.repr());
+    assert_eq!(instances(&fresh.root), instances(&second.root));
+}
+
+/// Every element under `element`, depth first, by name and instance number.
+fn instances(element: &folio::eval::Element) -> Vec<(String, u64)> {
+    let mut out = vec![(element.name.to_string(), element.location.instance)];
+    for (_, value) in element.fields.iter() {
+        if let folio::eval::Value::Content(content) = value {
+            for node in content.nodes() {
+                if let folio::eval::Node::Element(child) = node {
+                    out.extend(instances(child));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A `let` or an import in a heading's or a list item's body binds for the

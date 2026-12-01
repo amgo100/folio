@@ -84,10 +84,12 @@ struct Model<'a> {
 }
 
 /// An element of evaluated content with its structure ([`Model::element`]),
-/// for each element of the document's top-level content on its own: an
-/// edit leaves most of them as they were, and their evaluated content is
-/// then the very value it was ([`crate::eval::eval_item`]), so their
-/// structure is found again rather than made again (#647).
+/// for each block element of the document's top-level content on its own:
+/// an edit leaves most of them as they were, and the evaluated content of
+/// those evaluated as items is then the very value it was
+/// ([`crate::eval::eval_item`]), so their structure is found again rather
+/// than made again (#647). Inline elements, which paragraphs hold and
+/// which take little structuring, are structured in place.
 #[salsa::tracked(returns(ref))]
 fn model_element(db: &dyn Db, project: Project, element: Element) -> Element {
     Model {
@@ -292,7 +294,7 @@ impl Model<'_> {
                 Node::Rule(_) => blocks.rules.push(node.clone()),
                 Node::Slot(slot) => self.misplaced(slot),
                 Node::Element(element) => {
-                    let element = if top {
+                    let element = if top && is_block(element.kind) {
                         model_element(self.db, self.project, element.clone()).clone()
                     } else {
                         self.element(element)
@@ -460,9 +462,10 @@ fn sections(blocks: Vec<Node>) -> Vec<Node> {
 }
 
 /// A paragraph of the document's own blocks, with `body` as its content and
-/// `span` as its span: the same value for the same content after an edit,
-/// whose hash is computed once, so that the sections and queries that hold
-/// it hash and compare it without reading its text again (#647).
+/// `span` as its span: the same value for the same content after an edit.
+/// Finding it reads its text, which evaluation makes anew, once; the value
+/// found has its hash cached, so that the sections and queries that hold
+/// it hash and compare it without reading the text again (#647).
 #[salsa::tracked(returns(ref))]
 fn made_paragraph(_db: &dyn Db, body: Content, span: Span) -> Element {
     made("paragraph", [(BODY, Value::Content(body))], span)
@@ -492,7 +495,10 @@ fn locate(db: &dyn Db, locator: &mut Locator, element: &mut Element, outer: Orig
     element.location = locator.locate(element.span, made, own);
     // The blocks of the document and of its sections are each located on
     // their own ([`located`]) and taken over where their instances count
-    // as they would here; the others are located in place.
+    // as they would here; the others are located in place. A block whose
+    // instances were counted before, as content inserted in two blocks
+    // is, is located twice, on its own and in place: rare, and no dearer
+    // than locating it twice.
     let blocks = made == Made::Section || is_doc(&element.name);
     let keys: Vec<EcoString> = element
         .fields
