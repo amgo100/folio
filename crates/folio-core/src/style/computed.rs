@@ -10,6 +10,7 @@
 //! properties only, so the style hashes in layout cache keys (SPEC §2.3)
 //! cost one combination per group.
 
+use super::builtin_id;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -371,10 +372,10 @@ struct GroupKind {
 impl<'a> Styler<'a> {
     pub(super) fn new(props: &'a Properties, interner: &'a StyleInterner) -> Self {
         let interned = interner.registry(props);
-        let font_size = props.builtin("font-size");
+        let font_size = builtin_id!("font-size");
         let padding = (
-            props.builtin("padding"),
-            [props.builtin("padding-start"), props.builtin("padding-end")],
+            builtin_id!("padding"),
+            [builtin_id!("padding-start"), builtin_id!("padding-end")],
         );
         let mut this = Self {
             props,

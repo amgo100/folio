@@ -4,6 +4,12 @@
 
 use std::hash::Hasher;
 
+/// A hash map for lookups on hot paths: foldhash, seeded at random for
+/// each map as std's maps are, so that keys from untrusted sources cannot
+/// be chosen to collide, and faster than std's SipHash. Like a std map, it
+/// is never iterated where the order could reach an output (#647).
+pub(crate) type FastMap<K, V> = std::collections::HashMap<K, V, foldhash::fast::RandomState>;
+
 /// A fast hasher for hashes kept in memory, such as change detection and
 /// lookup keys, never written out: each word is mixed in by a rotation,
 /// an exclusive or and a multiplication by an odd constant, as rustc's

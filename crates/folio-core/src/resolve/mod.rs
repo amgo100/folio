@@ -279,7 +279,7 @@ pub struct Footnote {
 /// Lookups into a [`Resolution`] by location, made once.
 #[derive(Debug, Clone, Default)]
 struct Index {
-    numbers: HashMap<Target, usize>,
+    numbers: crate::hash::FastMap<Target, usize>,
     /// The first number of each location, for an equation numbered by line.
     first: HashMap<Location, usize>,
     markers: HashMap<Location, usize>,
@@ -712,7 +712,7 @@ fn shared(db: &dyn Db, build: Build<'_>, walk: &mut Walk<'_>) -> Option<Shared> 
 /// the group's common tree gives each counted instance.
 struct Shared {
     counters: HashSet<EcoString>,
-    values: HashMap<Target, (EcoString, EcoVec<u64>)>,
+    values: crate::hash::FastMap<Target, (EcoString, EcoVec<u64>)>,
 }
 
 /// Whether `counter-reset` on `page` restarts the footnotes on every page.
