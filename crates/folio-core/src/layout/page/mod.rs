@@ -1404,6 +1404,7 @@ fn build_pages(
                 .max(Abs::zero())
             }),
             margin_outer: page_master.margin_column.is_some_and(|c| c.outer),
+            grid: page_master.grid,
             places_notes: true,
             outer_right: !page_master.inner_right,
         };
@@ -2290,6 +2291,8 @@ mod tests {
             min_height: Abs::zero(),
             rules: None,
             extend: Default::default(),
+            grid_snap: Default::default(),
+            grid_align: Default::default(),
         });
         // A paragraph ends (space after 6pt), a section with padding 2pt
         // starts (space before 10pt), then its heading (space before 4pt).

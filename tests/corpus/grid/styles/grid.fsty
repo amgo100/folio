@@ -1,0 +1,18 @@
+// The baseline grid (SPEC §7.3): body text on a grid of 14pt from the
+// body's top, with a margin column whose notes start on it.
+page {
+  page-size: A5; margin-top: 18mm; margin-bottom: 18mm;
+  margin-inner: 15mm; margin-outer: 40mm;
+  margin-column: outer, width 28mm, gap 5mm;
+  baseline-grid: 14pt;
+}
+page footer { content: page-number(); font-size: 8pt; align: center; }
+doc { font: "Source Serif 4"; font-size: 10pt; leading: 3pt; justify: true; hyphenate: true; }
+heading { font-size: 13pt; space-before: 9pt; space-after: 4pt; }
+heading.above { grid-snap-align: above; }
+paragraph { space-after: 0pt; }
+math { numbering: "(1)"; space-before: 5pt; space-after: 5pt; }
+grid { space-before: 6pt; space-after: 6pt; }
+grid cell { font-size: 9pt; padding: 1pt 3pt; justify: false; hyphenate: false; }
+figure { numbering: "1"; space-before: 6pt; space-after: 6pt; font-size: 9pt; }
+sidenote { font-size: 8pt; note-max-raise: 0pt; }

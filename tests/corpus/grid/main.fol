@@ -1,0 +1,33 @@
+#doc(title: [The baseline grid], subject: "Body lines on a grid, with headings, displays, tables and figures between them")
+
+= Lines on the grid
+
+Every line of body text stands on the page's baseline grid#sidenote[A margin note starts level with its anchor line, on the grid.], whatever its leading: the lines of a paragraph are one grid line apart, and a paragraph after a heading, a display or a table starts on the grid again. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge
+
+A display snaps as a block: the space after it grows, so that the next line lands on the grid.
+
+$ integral_0^1 x^2 dif x = 1 / 3 $
+
+displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum
+
+= Tables and figures
+
+A table snaps as a block too.
+
+#grid(column-tracks: (auto, 1fr, 1fr), header-rows: 1)[
+  | Run | Frequency | Speed |
+  |-----|-----------|-------|
+  | 1 | 100 Hz | 340 m/s |
+  | 2 | 200 Hz | 340 m/s |
+  | 3 | 250 Hz | 330 m/s |
+]
+
+momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle
+
+#figure[A figure's caption, set in its own size.]
+
+charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity
+
+#heading(class: "above")[A heading set above its excess]
+
+With `grid-snap-align: above` the heading moves down, and the space it leaves stands before it. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement

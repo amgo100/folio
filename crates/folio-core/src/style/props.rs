@@ -280,6 +280,17 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     if property.name.namespace.is_some() {
         return None;
     }
+    // SPEC §7.3: table rows and fractions of the grid come with the
+    // baseline grid's second part (#861).
+    if property.name.name.as_str() == "grid-snap" {
+        return match value {
+            Some(Value::Keyword(k)) if k.as_str() == "rows" => Some("table rows on the grid"),
+            Some(Value::Ratio(_)) => Some("fractional grids"),
+            Some(_) => None,
+            // Asked whether it is ever reported: it may be.
+            None => Some("table rows on the grid"),
+        };
+    }
     // A column break where there is one column falls where it would.
     if property.name.name.as_str() == "break-before" {
         return match value {
@@ -301,7 +312,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     Some(match property.name.name.as_str() {
         // Markers are set inside the first line until layout hangs them.
         "marker-position" => "hanging markers",
-        "grid-snap" | "baseline-grid" => "the baseline grid",
         // SPEC §7.6, §7.7: margin floats and text wrap.
         "placement" => "floats in the margin",
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on
@@ -551,13 +561,35 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("protrusion", Bool, Value::Bool(false), Layout);
     prop("widows", Int, Value::Int(2), Layout);
     prop("orphans", Int, Value::Int(2), Layout);
-    prop("grid-snap", Bool, Value::Bool(true), Layout);
 
     // Box properties from here on: not inherited.
     inherited = false;
     group = GroupId::BLOCK;
     let mut prop =
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
+    // SPEC §7.3: how a block's lines meet the page's baseline grid:
+    // `auto` snaps a paragraph's lines and any other leaf as a block,
+    // `lines` every baseline, `block` the line after the block, `none`
+    // nothing; `rows` and a fraction of the grid come later (D-79-2).
+    // Not inherited, so that a block that snaps as a whole leaves the
+    // paragraphs inside it their own. With `block`, where the excess goes.
+    prop(
+        "grid-snap",
+        any_of([
+            Auto,
+            PropertyType::None,
+            kw(&["lines", "block", "rows"]),
+            Ratio,
+        ]),
+        Value::Auto,
+        Layout,
+    );
+    prop(
+        "grid-snap-align",
+        kw(&["below", "above", "centre"]),
+        word("below"),
+        Layout,
+    );
     prop("space-before", Length, pt(0.0), Layout);
     prop("space-after", Length, pt(0.0), Layout);
     prop("padding", any_of([Length, list(Length)]), pt(0.0), Layout);
@@ -849,6 +881,8 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
+    // SPEC §7.3: where the grid's lines start, from the body's top.
+    prop("grid-offset", Length, Value::Length(Abs::zero()), Layout);
     // What a page's header and footer print, and a `blank` page in its
     // body (D-77-4): text, `page-number()`, running marks and the
     // furniture functions of the components in use (SPEC §7.8), which
