@@ -283,6 +283,16 @@ pub struct StyleInterner {
 struct Interned {
     groups: HashMap<Arc<PropertyGroup>, u64>,
     styles: HashMap<ComputedStyle, u64>,
+    /// What every styler of the registry starts from, made by the first.
+    prepared: Option<Arc<Prepared>>,
+}
+
+/// What a [`Styler`] starts from, the same for every styler of a registry.
+#[derive(Debug)]
+struct Prepared {
+    initial: ComputedStyle,
+    initial_size: Abs,
+    kinds: Arc<[GroupKind]>,
 }
 
 /// How many style runs an interned group or style may go unused before
@@ -410,7 +420,7 @@ pub(super) struct Styler<'a> {
     /// higher priority (D-733-1).
     padding: (PropId, [PropId; 2]),
     /// What each group's properties have in common, by group index.
-    kinds: Vec<GroupKind>,
+    kinds: Arc<[GroupKind]>,
 }
 
 /// What the properties of a group have in common, which decides where a
@@ -430,11 +440,39 @@ struct GroupKind {
 impl<'a> Styler<'a> {
     pub(super) fn new(props: &'a Properties, interner: &'a StyleInterner) -> Self {
         let interned = interner.registry(props);
+        let prepared = lock(&interned).prepared.clone();
         let font_size = builtin_id!("font-size");
         let padding = (
             builtin_id!("padding"),
             [builtin_id!("padding-start"), builtin_id!("padding-end")],
         );
+        if let Some(prepared) = prepared {
+            let mut this = Self {
+                props,
+                interner,
+                interned,
+                used_groups: HashSet::new(),
+                used_styles: HashSet::new(),
+                fresh: (Vec::new(), Vec::new()),
+                groups: HashSet::new(),
+                styles: HashSet::new(),
+                initial: prepared.initial.clone(),
+                initial_size: prepared.initial_size,
+                font_size,
+                padding,
+                kinds: prepared.kinds.clone(),
+            };
+            // The initial style is this run's, as if made here.
+            for group in &prepared.initial.0.groups {
+                this.groups.insert(group.clone());
+                if !group.has_template {
+                    this.used_groups.insert(group.clone());
+                }
+            }
+            this.styles.insert(prepared.initial.clone());
+            this.used_styles.insert(prepared.initial.clone());
+            return this;
+        }
         let mut this = Self {
             props,
             interner,
@@ -484,6 +522,11 @@ impl<'a> Styler<'a> {
             })
             .collect();
         this.initial = this.style(groups);
+        lock(&this.interned).prepared = Some(Arc::new(Prepared {
+            initial: this.initial.clone(),
+            initial_size: this.initial_size,
+            kinds: this.kinds.clone(),
+        }));
         this
     }
 

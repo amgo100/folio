@@ -556,9 +556,10 @@ struct StyledBlock {
     held: EcoVec<(Once, Diagnostic)>,
 }
 
-/// Styles a block of the `doc` element or of a section as [`style_build`]
-/// would where it stands, so that an edit elsewhere restyles none of it.
-/// Its own blocks are styled by queries of their own in turn.
+/// Styles a section of the `doc` element or of a section as
+/// [`style_build`] would where it stands, so that an edit elsewhere
+/// restyles none of it. The sections in it are styled by queries of their
+/// own in turn.
 #[salsa::tracked(returns(ref))]
 fn styled_block<'db>(db: &'db dyn Db, key: BlockKey<'db>) -> StyledBlock {
     let build = key.build(db);
@@ -759,10 +760,10 @@ struct Walker<'a> {
     /// `display: none`. An unknown token in the `override` or hints of such
     /// a node is not reported (SPEC §5.4, #513).
     dropped: bool,
-    /// Whether the blocks of the `doc` element and of sections are styled
-    /// by queries of their own ([`styled_block`]), so that an edit restyles
-    /// only the blocks it reaches: not where the document has scoped rules,
-    /// nor where every grid's blocks are placed.
+    /// Whether the sections of the document are styled by queries of
+    /// their own ([`styled_block`]), so that an edit restyles only the
+    /// sections it reaches: not where the document has scoped rules, nor
+    /// where every grid's blocks are placed.
     blocks: bool,
     /// The views of the one element a block query styles, by the list of
     /// siblings that holds it: as its subject and as context, which its
@@ -918,7 +919,10 @@ impl<'a> Walker<'a> {
             && matches!(child, Child::Element(element) if holds_blocks(element));
         let mut children: EcoVec<StyledNode> = (0..grandchildren.len())
             .map(|j| match grandchildren[j] {
-                Child::Element(element) if blocks => {
+                // A section, which holds blocks; the walk of its parent
+                // styles the other blocks, sharing its memo of computed
+                // styles among them.
+                Child::Element(element) if blocks && holds_blocks(element) => {
                     self.block(&grandchildren, j, element, child_context, inherited)
                 }
                 _ => {
@@ -974,8 +978,8 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// Styles the block `i` of `siblings`, an element of the `doc` element
-    /// or of a section, by its own query ([`styled_block`]), and takes in
+    /// Styles the block `i` of `siblings`, a section in the `doc` element
+    /// or in a section, by its own query ([`styled_block`]), and takes in
     /// what the query recorded as this walk would have.
     fn block(
         &mut self,
@@ -2242,8 +2246,9 @@ fn same_language(a: &Lang, b: &Lang) -> bool {
         }
 }
 
-/// Whether an element is the `doc` element or a section, whose blocks are
-/// styled by queries of their own ([`styled_block`]).
+/// Whether an element is the `doc` element or a section: what holds the
+/// sections that are styled by queries of their own ([`styled_block`]),
+/// and what they are.
 fn holds_blocks(element: &Element) -> bool {
     element.name.namespace.is_none() && matches!(element.name.name.as_str(), "doc" | "section")
 }
