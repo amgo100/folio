@@ -378,6 +378,23 @@ impl<'a> Run<'a> {
                 .filter(|&c| c.to_pt() > EPSILON && c.to_pt() < full.to_pt() - EPSILON)
                 .collect()
         };
+        // A cell whose grid continues sets its header bands again, and the
+        // band's first part takes the leaf after them, as a page does
+        // (SPEC §7.4): a part that ended among or right after them would
+        // leave the cell where it started, and every page would repeat
+        // them (#833). A cell's run always holds the band after its
+        // headers. A page break a cell asks for (below) is raised to it
+        // rather than left out, so that the part still ends that cell at
+        // its break, unless that would make it the band's last part, which
+        // keeps every leaf: then it stays where the cell breaks, and that
+        // part moves the cell on past its break.
+        let least = runs
+            .iter()
+            .zip(&heights)
+            .filter(|(run, _)| run.fixed > 0)
+            .filter_map(|(run, h)| h.get(run.fixed).copied())
+            .fold(Abs::zero(), Abs::max);
+        cuts.retain(|&c| c.to_pt() >= least.to_pt() - EPSILON);
         // Where each cell asks for a page break inside it (#593): the read
         // keeps nothing of the cell past it in a part, and a cut stands at
         // it, so that the break is the part's end even after a leaf that
@@ -392,7 +409,12 @@ impl<'a> Run<'a> {
         };
         for (m, h) in forced.iter().zip(&heights) {
             if let Some(m) = *m {
-                cuts.push(h[m - 1]);
+                let raised = h[m - 1].max(least);
+                cuts.push(if raised.to_pt() < full.to_pt() - EPSILON {
+                    raised
+                } else {
+                    h[m - 1]
+                });
             }
         }
         cuts.push(full);

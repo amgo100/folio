@@ -90,6 +90,11 @@ pub trait Db: salsa::Database {
     /// The memoised font runs of text ([`crate::fonts::RunCache`]), shared
     /// by every handle of the database like the shaping cache.
     fn font_runs(&self) -> &crate::fonts::RunCache;
+
+    /// The property groups and computed styles of earlier style runs
+    /// ([`crate::style::StyleInterner`]), shared by every handle of the
+    /// database, so that a run after an edit shares the unchanged ones.
+    fn style_interner(&self) -> &crate::style::StyleInterner;
 }
 
 /// What a build reads besides source text, one field per kind of input.
