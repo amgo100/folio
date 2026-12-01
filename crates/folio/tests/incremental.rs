@@ -410,3 +410,30 @@ fn a_one_word_edit_builds_the_flow_of_its_top_level_block_again() {
     // What it takes from the earlier flow is what a flow built anew makes.
     assert_eq!(after, paginate(&world, &folio::layout::PageCache::new()));
 }
+
+#[test]
+fn a_style_edit_lays_the_flow_out_as_a_fresh_cache_does() {
+    let main = format!(
+        "{}#figure(class: \"wrap\")[#rule()]\n\n{}",
+        document(2),
+        document(2)
+    );
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    paginate(&world, &cache);
+    for rules in [
+        "figure.wrap { placement: wrap; }\n",
+        "figure.wrap { placement: wrap; }\ndoc { wrap-clear: none; }\n",
+        "doc { widows: 3; orphans: 3; }\n",
+        "heading { keep-with-next: false; space-before: 20pt; }\n",
+    ] {
+        world
+            .set_source("main.fsty", &format!("{SHEET}{rules}"))
+            .unwrap();
+        assert_eq!(
+            paginate(&world, &cache),
+            paginate(&world, &folio::layout::PageCache::new()),
+            "{rules}"
+        );
+    }
+}
