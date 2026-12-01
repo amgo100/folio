@@ -484,6 +484,23 @@ impl BlockBox {
     /// The box of a block of a style, whose border box starts `x` from the
     /// left of the body and is `width` wide.
     pub fn of(style: &ComputedStyle, props: &Properties, span: Span, x: Abs, width: Abs) -> Self {
+        // What the style alone decides is read once per style: blocks
+        // share their styles, and a typing edit lays out thousands.
+        let derived = style.derived(|| Self::of_style(style, props));
+        Self {
+            span,
+            x,
+            width,
+            ..Self::clone(&derived)
+        }
+    }
+
+    /// The box of a style, with no span and no width: what
+    /// [`Self::of`] keeps with the style. It reads built-in properties
+    /// only, as [`ComputedStyle::derived`] requires, and nothing of where
+    /// the block stands.
+    fn of_style(style: &ComputedStyle, props: &Properties) -> Self {
+        let (span, x, width) = (Span::detached(), Abs::zero(), Abs::zero());
         let value = |name: &str| style.value(props, super::builtin(props, name));
         let flag = |name: &str| matches!(value(name), Some(Value::Bool(true)));
         let all = value("border").and_then(stroke);
@@ -637,6 +654,12 @@ fn logical(
     end: Option<&Value>,
     lang: Option<&Value>,
 ) -> Sides<Abs> {
+    // Most blocks set neither side: the language, which is parsed, is
+    // read only for those that do.
+    let length = |v: Option<&Value>| matches!(v, Some(Value::Length(_)));
+    if !length(start) && !length(end) {
+        return sides;
+    }
     let rtl = matches!(lang, Some(Value::Str(tag))
         if folio_text::Lang::new(tag).is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl));
     let (start_side, end_side) = if rtl {

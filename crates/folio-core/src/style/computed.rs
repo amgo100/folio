@@ -11,11 +11,12 @@
 //! cost one combination per group.
 
 use super::builtin_id;
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use ecow::EcoVec;
 use folio_component::{Abs, Effect, Value};
@@ -134,6 +135,9 @@ struct StyleData {
     groups: Vec<Arc<PropertyGroup>>,
     hash: u64,
     layout_hash: u64,
+    /// What layout derives from the style alone, made the first time it
+    /// asks ([`ComputedStyle::derived`]).
+    derived: OnceLock<Arc<dyn Any + Send + Sync>>,
 }
 
 impl ComputedStyle {
@@ -148,7 +152,34 @@ impl ComputedStyle {
             groups,
             hash: all.finish(),
             layout_hash: layout.finish(),
+            derived: OnceLock::new(),
         }))
+    }
+
+    /// A value derived from this style alone by `make`: made once per
+    /// style and kept with it, so that the blocks and revisions that share
+    /// the style share it too. A style keeps one such value; another type
+    /// is made afresh on every call.
+    ///
+    /// Every caller passes the same function of the style, which may read
+    /// built-in properties only: [`Properties::new`] registers them first,
+    /// so they have the same ids under every registry a style is read
+    /// with. `make` must not ask for a derived value of the same style,
+    /// which would wait on itself. Only [`BlockBox`](crate::layout::BlockBox)
+    /// derives a value, so the one slot is enough and is private to the
+    /// crate.
+    pub(crate) fn derived<T: Any + Send + Sync>(&self, make: impl FnOnce() -> T) -> Arc<T> {
+        let mut make = Some(make);
+        let any = self.0.derived.get_or_init(|| match make.take() {
+            Some(make) => Arc::new(make()),
+            None => unreachable!("the cell is initialised once"),
+        });
+        match (Arc::clone(any).downcast::<T>(), make) {
+            (Ok(value), _) => value,
+            // The style keeps a value of another type: make this one.
+            (Err(_), Some(make)) => Arc::new(make()),
+            (Err(_), None) => unreachable!("a value made here has type `T`"),
+        }
     }
 
     /// The computed value of a property.
@@ -772,5 +803,27 @@ mod tests {
             interner.finish(&interned, HashSet::new(), HashSet::new());
         }
         assert!(interner.is_empty());
+    }
+
+    /// A value derived from a style is made once and shared by every clone
+    /// of the style; a value of another type is made on every call.
+    #[test]
+    fn a_derived_value_is_made_once_per_style() {
+        let props = Properties::new(None, std::iter::empty());
+        let interner = StyleInterner::default();
+        let styler = Styler::new(&props, &interner);
+        let style = styler.initial.clone();
+        styler.finish();
+        let made = std::cell::Cell::new(0);
+        let make = || {
+            made.set(made.get() + 1);
+            7_u32
+        };
+        let first = style.derived(make);
+        let second = style.clone().derived(make);
+        assert!(Arc::ptr_eq(&first, &second) && *first == 7 && made.get() == 1);
+        assert_eq!(*style.derived(|| "other"), "other");
+        assert_eq!(*style.derived(|| "other"), "other");
+        assert!(Arc::ptr_eq(&style.derived(make), &first) && made.get() == 1);
     }
 }
