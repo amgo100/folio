@@ -283,10 +283,11 @@ impl FlowPiece {
 pub trait LayoutCx {
     /// Lays out `flow` from `from` (its start when `None`) into a region of
     /// `size`, breaking it where the core breaks a page: its lines, keeps,
-    /// widows and orphans, and the footnotes anchored in it in a footnote
-    /// area at the region's foot (per-column notes are a core service).
-    /// With `force`, the region takes at least the flow's first line or
-    /// block, overflowing it if need be.
+    /// widows and orphans. The footnotes anchored in it go to the foot of
+    /// the page, where the core negotiates their space with the container
+    /// (SPEC §3.3, §7.8), unless [`LayoutCx::notes_in_regions`] asked for
+    /// them at the foot of each region. With `force`, the region takes at
+    /// least the flow's first line or block, overflowing it if need be.
     fn flow_into(
         &mut self,
         flow: &ChildFlow,
@@ -294,6 +295,14 @@ pub trait LayoutCx {
         size: Size,
         force: bool,
     ) -> FlowPiece;
+
+    /// Sets the footnotes anchored in the regions [`LayoutCx::flow_into`]
+    /// fills from now on at the foot of each region, below a separator,
+    /// rather than at the foot of the page: a column's notes under the
+    /// column, as `footnote-columns: per-column` asks (SPEC §13.2). What
+    /// does not fit in a region is left out with a warning. A context that
+    /// sets notes only at the page's foot ignores it.
+    fn notes_in_regions(&mut self) {}
 
     /// The minimum and maximum widths of `flow`'s content.
     fn measure(&mut self, flow: &ChildFlow) -> IntrinsicSizes;

@@ -178,6 +178,7 @@ fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
         floats: &[],
         limits: Limits::DEFAULT,
         margin: None,
+        places_notes: true,
     };
     let (out, _, _) = layout_page(&request);
     // The space before its first block's box, which parts it from the note
