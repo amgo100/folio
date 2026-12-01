@@ -162,6 +162,23 @@ fn a_character_the_math_font_cannot_set_is_a_warning() {
     );
 }
 
+/// In a LaTeX formula, the warning points at the character or command
+/// that wrote what the font cannot set, as its errors do, not at the whole
+/// formula (#721).
+#[test]
+fn a_missing_glyph_in_a_latex_formula_points_at_it() {
+    let world = world("", "A symbol $:tex x \\alpha ☃ y$ here.\n");
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    let warning = compiled
+        .diagnostics
+        .iter()
+        .find(|d| d.message.contains("has no glyph"))
+        .expect("a warning");
+    let location = folio::diag::locate(&world, warning.span).unwrap();
+    let source = world.source(&location.path).unwrap();
+    assert_eq!(&source.text()[location.bytes], "☃");
+}
+
 #[test]
 fn an_inline_formula_is_as_tall_as_its_line_needs() {
     let world = world("", "A fraction $1/2$ and a letter $x$.\n");

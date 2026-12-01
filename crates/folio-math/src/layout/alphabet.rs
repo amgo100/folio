@@ -18,6 +18,19 @@ pub(crate) enum Alphabet {
     Monospace,
 }
 
+/// Every alphabet.
+pub(crate) const ALPHABETS: [Alphabet; 9] = [
+    Alphabet::Upright,
+    Alphabet::Italic,
+    Alphabet::Bold,
+    Alphabet::BoldItalic,
+    Alphabet::Script,
+    Alphabet::Fraktur,
+    Alphabet::DoubleStruck,
+    Alphabet::SansSerif,
+    Alphabet::Monospace,
+];
+
 impl Alphabet {
     /// The alphabet of a variant written in the source.
     pub(crate) fn of(variant: MathVariant) -> Self {

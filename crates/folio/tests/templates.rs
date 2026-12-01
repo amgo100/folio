@@ -1265,3 +1265,108 @@ fn word_shows_a_word_in_the_language_of_the_text() {
         "{diagnostics:?}"
     );
 }
+
+/// `slot(s, element)` places only the instances of `element` in
+/// slot `s`, and the template's `slot(s)` the rest; an inline element's
+/// template cannot use it, and an unknown element is an error (D-478-1).
+#[test]
+fn slot_with_an_element_places_only_its_instances() {
+    let content = "#element boxed(flag: bool = false) {\n  kind: block\n  body: blocks\n}\n\n#boxed[\n  \
+                   First words.\n\n  - Middle item\n\n  Last words.\n]\n";
+    let style = "render boxed { body: grid(slot(), slot(body, list), columns: 2); }\n";
+    let world = world(style, content);
+    let shown: Vec<String> = text(&world)
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect();
+    // Each paragraph once: the list in its own cell, after the text
+    // it stood between.
+    assert_eq!(
+        shown
+            .iter()
+            .filter(|p| p.as_str() == "First words.")
+            .count(),
+        1,
+        "{shown:?}"
+    );
+    assert_eq!(
+        shown.iter().filter(|p| p.as_str() == "Last words.").count(),
+        1,
+        "{shown:?}"
+    );
+    let at = |text: &str| shown.iter().position(|p| p.ends_with(text)).unwrap();
+    assert!(at("Last words.") < at("Middle item"), "{shown:?}");
+
+    let errors = |style: &str| {
+        let world = crate::world(style, content);
+        folio::compile(&world, Target::Pdf, exam().as_ref())
+            .unwrap()
+            .diagnostics
+            .into_iter()
+            .map(|d| d.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    let unknown = errors("render boxed { body: slot(body, nosuch); }\n");
+    assert!(
+        unknown
+            .iter()
+            .any(|m| m.contains("unknown element `nosuch`")),
+        "{unknown:?}"
+    );
+    let inline = errors("render strong { body: slot(body, emph); }\n");
+    // It needs a plain `slot(s)` in the body, cannot stand in a trailer,
+    // and cannot take an inline element.
+    let alone = errors("render boxed { body: slot(body, list); }\n");
+    assert!(
+        alone.iter().any(|m| m.contains("but not the rest")),
+        "{alone:?}"
+    );
+    let trailer = errors("boxed { trailer: slot(body, list); }\n");
+    assert!(
+        trailer.iter().any(|m| m.contains("a trailer cannot")),
+        "{trailer:?}"
+    );
+    let inline_element = errors("render boxed { body: slot() slot(body, strong); }\n");
+    assert!(
+        inline_element
+            .iter()
+            .any(|m| m.contains("is an inline element")),
+        "{inline_element:?}"
+    );
+    // A `slot(s, element)` in a condition that fails takes nothing: the
+    // plain `slot()` keeps the list.
+    let style = "render boxed { body: slot() slot(body, list) if field(flag); }\n";
+    assert!(errors(style).is_empty(), "{:?}", errors(style));
+    let world = crate::world(style, content);
+    let shown: Vec<String> = text(&world)
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect();
+    assert!(
+        shown.iter().any(|p| p.ends_with("Middle item")),
+        "{shown:?}"
+    );
+    // Where the plain `slot()` is left out, `slot(body, list)` places
+    // nothing either: no content is set twice, or kept but not shown.
+    let style = "render boxed { body: slot() if field(flag) slot(body, list); }\n";
+    let world = crate::world(style, content);
+    let shown: Vec<String> = text(&world)
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect();
+    assert!(
+        !shown
+            .iter()
+            .any(|p| p.ends_with("Middle item") || p == "First words."),
+        "{shown:?}"
+    );
+    assert!(
+        inline
+            .iter()
+            .any(|m| m.contains("inline element's template")),
+        "{inline:?}"
+    );
+}
