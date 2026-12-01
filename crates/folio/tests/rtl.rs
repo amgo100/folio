@@ -161,6 +161,10 @@ fn lists_are_inset_at_the_start_of_their_language() {
         };
         let moved = marker("") - marker("list { padding-start: 0pt; }\n");
         assert!((moved.to_pt() - shift).abs() < 0.01, "{lang}: {moved:?}");
+        // `lang: auto` is the project's language too.
+        let moved = marker("doc { lang: auto; }\n")
+            - marker("doc { lang: auto; }\nlist { padding-start: 0pt; }\n");
+        assert!((moved.to_pt() - shift).abs() < 0.01, "{lang}: {moved:?}");
     }
 }
 

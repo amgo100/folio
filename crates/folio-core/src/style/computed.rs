@@ -357,17 +357,6 @@ impl<'a> Styler<'a> {
             .enumerate()
             .map(|(rank, (id, decl))| (id, (rank, decl)))
             .collect();
-        // `padding` sets every side, so where it outranks `padding-start`
-        // or `padding-end` it sets that side too, as CSS's physical and
-        // logical sides cascade together (D-733-1).
-        let (padding, logical) = self.padding;
-        if let Some(&(rank, _)) = cascaded.get(&padding) {
-            for side in logical {
-                if cascaded.get(&side).is_some_and(|&(other, _)| other < rank) {
-                    cascaded.remove(&side);
-                }
-            }
-        }
         let base = parent.unwrap_or(&self.initial).clone();
 
         // The font size first: `em` lengths of the node are relative to it,
@@ -380,6 +369,21 @@ impl<'a> Styler<'a> {
             },
             _ => parent_size,
         };
+
+        // `padding` sets every side, so where it outranks `padding-start`
+        // or `padding-end` it sets that side too, as CSS's physical and
+        // logical sides cascade together (D-733-1); a `padding` left out at
+        // this font size sets nothing.
+        let (padding, logical) = self.padding;
+        if let Some(&(rank, decl)) = cascaded.get(&padding)
+            && self.fits_at(padding, decl, size)
+        {
+            for side in logical {
+                if cascaded.get(&side).is_some_and(|&(other, _)| other < rank) {
+                    cascaded.remove(&side);
+                }
+            }
+        }
 
         let mut touched_groups = vec![false; props.group_count()];
         for &id in cascaded.keys() {
@@ -453,6 +457,17 @@ impl<'a> Styler<'a> {
             return base;
         }
         self.style(groups)
+    }
+
+    /// Whether a declaration computes to a value of its property at a font
+    /// size, rather than falling back as if it were not declared.
+    fn fits_at(&self, id: PropId, decl: &DeclValue, size: Abs) -> bool {
+        let prop = self.props.get(id);
+        match decl {
+            DeclValue::Template(_) => true,
+            DeclValue::Value(value) => compute_value(value, size)
+                .is_ok_and(|v| prop.ty.accepts(&coerce(v, &prop.ty, true))),
+        }
     }
 
     /// The computed value of a declared property at a font size. A value

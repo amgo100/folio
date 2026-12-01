@@ -989,3 +989,30 @@ fn hidden_cells_take_no_column() {
     // In the mark scheme M is hidden, so A is in column 2.
     assert_eq!(indents("markscheme")[2], pt(7.0));
 }
+
+/// Physical and logical padding cascade together by rank (D-733-1):
+/// `padding` that outranks `padding-start` makes it `auto`, a later
+/// `padding-start` keeps its value, and a `padding` left out at the
+/// element's font size outranks nothing.
+#[test]
+fn padding_outranks_the_logical_sides_it_comes_after() {
+    let world = world(
+        "#heading(class: \"a\")[A]\n\n#heading(class: \"b\")[B]\n\n#heading(class: \"c\")[C]\n",
+        &[(
+            "styles/main.fsty",
+            "heading { padding-start: 5pt; padding-end: 6pt; }\n\
+             heading.a { padding: 1pt; }\n\
+             heading.b { padding: 1pt; padding-start: 7pt; }\n\
+             heading.c { font-size: 900000pt; padding: 2em; }\n",
+        )],
+    );
+    let styled = styled(&world, "exam", Target::Pdf);
+    let headings = all(&styled, "heading");
+    let (a, b, c) = (headings[0], headings[1], headings[2]);
+    assert_eq!(get(&styled, a, "padding-start"), Value::Auto);
+    assert_eq!(get(&styled, a, "padding-end"), Value::Auto);
+    assert_eq!(get(&styled, b, "padding-start"), pt(7.0));
+    assert_eq!(get(&styled, b, "padding-end"), Value::Auto);
+    assert_eq!(get(&styled, c, "padding-start"), pt(5.0));
+    assert_eq!(get(&styled, c, "padding-end"), pt(6.0));
+}

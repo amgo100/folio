@@ -1129,18 +1129,24 @@ impl<'a> Walker<'a> {
                 .chain(local)
         };
         // The root takes the manifest's language below every declaration,
-        // so that its blocks know their direction (D-733-4).
-        let root_lang = parent.is_none().then(|| {
-            let tag = EcoString::from(self.default_lang.to_string());
-            DeclValue::Value(Declared::Value(Value::Str(tag)))
-        });
+        // and `lang: auto` is that language too, so that blocks know their
+        // direction (D-733-4).
+        let tag = EcoString::from(self.default_lang.to_string());
+        let project_lang = DeclValue::Value(Declared::Value(Value::Str(tag)));
         let lang = cascade.properties.builtin("lang");
+        let is_auto = |d: &Decl| {
+            d.prop == lang && matches!(&d.value, DeclValue::Value(Declared::Value(Value::Auto)))
+        };
         let style = self.styler.compute(
             parent,
-            root_lang
-                .iter()
-                .map(|value| (lang, value))
-                .chain(all().map(|d| (d.prop, &d.value))),
+            parent
+                .is_none()
+                .then_some((lang, &project_lang))
+                .into_iter()
+                .chain(all().map(|d| {
+                    let value = if is_auto(d) { &project_lang } else { &d.value };
+                    (d.prop, value)
+                })),
         );
         // The last `font` declaration sets the font where its value fits;
         // one that does not leaves the parent's (`Styler::fits`).

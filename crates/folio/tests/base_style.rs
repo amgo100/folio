@@ -149,9 +149,16 @@ fn built_in_elements_have_a_readable_look() {
     assert_eq!(get(&styled, in_item, "space-before"), pt(2.2));
     assert_eq!(get(&styled, in_item, "space-after"), pt(2.2));
     for list in ["list", "enum", "terms"] {
+        // The inset is at the start of the lines, whatever the direction
+        // (#733).
         assert_eq!(
             get(&styled, first(&styled, list), "padding"),
-            Value::Array([pt(0.0), pt(0.0), pt(0.0), pt(16.5)].into_iter().collect()),
+            pt(0.0),
+            "{list}"
+        );
+        assert_eq!(
+            get(&styled, first(&styled, list), "padding-start"),
+            pt(16.5),
             "{list}"
         );
     }
