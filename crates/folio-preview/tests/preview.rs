@@ -412,6 +412,22 @@ fn the_viewer_draws_images() {
     );
 }
 
+#[test]
+fn the_viewer_shows_the_baseline_grid() {
+    // SPEC §7.3: the Grid button shows each page's baseline grid and the
+    // lines off it in Chromium (`tests/grid.cjs`). Needs Node.js with
+    // Playwright, as above; `the_baseline_grid_reaches_clients` checks
+    // the server's part.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = project("grid");
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    updated(&events, |u| u.pages > 0);
+    node("grid.cjs", &[&preview.url()]);
+}
+
 /// Runs a script of this crate's `tests` directory with Node.js and fails
 /// with its output unless it succeeds.
 fn node(script: &str, args: &[&str]) {
