@@ -85,6 +85,13 @@ pub(crate) struct Tagger<'a> {
     /// The `Reference` of each footnote's anchor, by the footnote's
     /// location: its `Note` goes right after it.
     anchors: HashMap<Location, usize>,
+    /// The nodes of the input that are floats ([`Tag::float`]), by source,
+    /// with their instances.
+    floats: HashMap<SourceRef, Vec<u64>>,
+    /// The children opened out of reading order for a float drawn before
+    /// them, as `(node, index)`: the child's own boxes, met later in
+    /// reading order, continue the node opened then (#791).
+    early: std::collections::HashSet<(usize, usize)>,
 }
 
 /// What the tagger gives: the tag tree, the headings for the outline, and
@@ -195,6 +202,8 @@ impl<'a> Tagger<'a> {
             note_pages: HashMap::new(),
             reference: None,
             anchors: HashMap::new(),
+            floats: HashMap::new(),
+            early: std::collections::HashSet::new(),
         };
         fn feet(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
             if tag.foot {
@@ -205,6 +214,15 @@ impl<'a> Tagger<'a> {
             }
         }
         feet(root, &mut tagger.feet);
+        fn floats(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
+            if tag.float {
+                out.entry(tag.source).or_default().push(tag.instance);
+            }
+            for child in &tag.children {
+                floats(child, out);
+            }
+        }
+        floats(root, &mut tagger.floats);
         tagger.push(Kind::Top, std::slice::from_ref(root), 0, None);
         tagger
     }
@@ -262,6 +280,24 @@ impl<'a> Tagger<'a> {
         self.leading = false;
     }
 
+    /// Whether nothing but the boxes around the current one has been drawn
+    /// on the page yet ([`Self::advance`]).
+    pub(crate) fn leading(&self) -> bool {
+        self.leading
+    }
+
+    /// Sets whether the boxes that follow start at the top of the page: as
+    /// they did before a float drawn there, which the content of the page
+    /// before goes on after (#791).
+    pub(crate) fn set_leading(&mut self, leading: bool) {
+        self.leading = leading;
+    }
+
+    /// Whether `node` is a float ([`Tag::float`]).
+    pub(crate) fn is_float(&self, node: usize) -> bool {
+        matches!(self.nodes[node].kind, Kind::Input(tag) if tag.float)
+    }
+
     /// The node a group of the element instance at `location` within a
     /// box of `node` is a box of, with its top at `y` on the page.
     pub(crate) fn enter(&mut self, node: usize, location: Location, y: Abs) -> usize {
@@ -281,6 +317,15 @@ impl<'a> Tagger<'a> {
             }
             out.led = true;
             return self.lead(node);
+        }
+        // A float may be drawn anywhere: its box is found by its location
+        // among all the node holds, not only after its cursor, and entered
+        // without moving the cursor, so the content around it in reading
+        // order is still found where it is drawn (SPEC §7.5, #791).
+        if self.is_float_box(location)
+            && let Some(entered) = self.enter_float(node, location, y)
+        {
+            return entered;
         }
         // What is left of a note on a later page is drawn in the body, not
         // in its anchor's paragraph: it continues the note entered before,
@@ -341,6 +386,15 @@ impl<'a> Tagger<'a> {
                 child.foot && out.entered[i].is_none() && is_box_of(child, location)
             })
         };
+        // A child opened out of reading order for a float drawn before it
+        // goes on in the node opened then.
+        if let Some(index) = found
+            && self.early.contains(&(node, index))
+            && let Some(entered) = self.nodes[node].entered[index]
+        {
+            self.nodes[node].cursor = Some(index);
+            return entered;
+        }
         let (index, moves) = match found {
             Some(index) => (index, true),
             None => match behind() {
@@ -549,7 +603,9 @@ impl<'a> Tagger<'a> {
         };
         let child = self.push(Kind::Input(tag), &tag.children, sections, Some(parent));
         // A note found behind the cursor goes before the nodes entered
-        // after it in document order, so the tree keeps the source's order.
+        // after it in document order, so the tree keeps the source's order;
+        // so does a node opened after a float that comes later in document
+        // order but was drawn first, at the top of the page (#791).
         let later: Vec<usize> = self.nodes[node].entered[index + 1..]
             .iter()
             .flatten()
@@ -565,7 +621,6 @@ impl<'a> Tagger<'a> {
         let at = after.unwrap_or_else(|| {
             kids.iter()
                 .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
-                .filter(|_| !moves)
                 .unwrap_or(kids.len())
         });
         kids.insert(at, Kid::Node(child));
@@ -588,6 +643,36 @@ impl<'a> Tagger<'a> {
     /// drawn after the rest of their page.
     pub(crate) fn is_foot(&self, node: usize) -> bool {
         matches!(self.nodes[node].kind, Kind::Input(tag) if tag.foot)
+    }
+
+    /// Whether a box of the element instance at `location` is a float's
+    /// ([`Tag::float`]).
+    fn is_float_box(&self, location: Location) -> bool {
+        self.floats
+            .get(&location.source)
+            .is_some_and(|instances| instances.contains(&location.instance))
+    }
+
+    /// The node of the float at `location` drawn in a box of `node`, which
+    /// holds it at any depth: the nodes around it are entered as they
+    /// were, or opened without moving their parents' cursors, in document
+    /// order, and continue when their own boxes come (#791). `None` when
+    /// `node` does not hold it.
+    fn enter_float(&mut self, node: usize, location: Location, y: Abs) -> Option<usize> {
+        let children = self.nodes[node].children;
+        let index = children.iter().position(|child| holds(child, location))?;
+        let child = match self.nodes[node].entered[index] {
+            Some(entered) => entered,
+            None => {
+                let opened = self.open(node, index, false, y);
+                self.early.insert((node, index));
+                opened
+            }
+        };
+        if is_box_of(&children[index], location) {
+            return Some(child);
+        }
+        self.enter_float(child, location, y).or(Some(child))
     }
 
     /// Whether a box of the element instance at `location` is a footnote's
