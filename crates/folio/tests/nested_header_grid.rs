@@ -55,8 +55,8 @@ fn texts(pages: &Pages) -> Vec<String> {
 }
 
 /// Lays the document out through page [`BOUND`] and checks that it ends
-/// before it, shows its data row once, with its header on the same page,
-/// and the header no more than once a page.
+/// before it and shows its data row once, with its header on the same
+/// page, and no page its header twice.
 #[track_caller]
 fn ends(text: &str) {
     let world = world(text);
@@ -73,6 +73,8 @@ fn ends(text: &str) {
     assert_eq!(shown.matches("Datarow").count(), 1, "{texts:?}");
     assert!(shown.contains("Headrow"), "{texts:?}");
     // At most one header a page, and the header on the data row's page.
+    // The header may also stand alone at the foot of the page before,
+    // where the grid starts (a follow-up of #833).
     for text in &texts {
         assert!(text.matches("Headrow").count() <= 1, "{texts:?}");
         if text.contains("Datarow") {
