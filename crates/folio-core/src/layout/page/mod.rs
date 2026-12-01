@@ -707,6 +707,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             );
         }
     }
+    let margin = super::margin_note_paragraphs(text, styled, props);
     // Where the masters' bodies differ in width, each paragraph, grid and
     // display is reported at the width of the body its flow was built for,
     // where it was first placed, and what no page placed, such as the
@@ -749,9 +750,25 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             props,
             text,
             &broken,
-            &|p| !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p)),
+            &|p| {
+                !margin.contains(&p) && !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p))
+            },
             &|l| !placements.placed.iter().any(|(_, _, bs)| bs.contains(&l)),
         );
+    }
+    // The lines of margin notes, at the width of the margin column they are
+    // set in, or of the body where a note is a footnote (SPEC §7.6, §7.9).
+    if !quiet && !margin.is_empty() {
+        // Never the content that spaces measure, which is not shown (SPEC
+        // §6.3).
+        let (measured, _) = super::measured_content(text);
+        for &i in margin.iter().filter(|i| !measured.contains(i)) {
+            let layout = placements
+                .margin_lines
+                .get(&i)
+                .unwrap_or(&lines.paragraphs[i]);
+            super::report_lines(db, project, props, &text.paragraphs[i], layout, &[]);
+        }
     }
     Some(Pages { page_refs, ..pages })
 }
@@ -777,7 +794,8 @@ pub struct FirstPages {
 /// lays out the rest. A blank page that `break-before` pads with counts
 /// as a page, so the result may hold a page more than asked for. This is
 /// not a query: it reports nothing, and [`pages()`] reports what the
-/// pages relax or cannot fit. An edit stops it between pages, as it does
+/// pages relax or cannot fit, margin notes that overflow their column
+/// among them (SPEC §7.6). An edit stops it between pages, as it does
 /// [`pages()`]. A build whose page-number references need the bounded
 /// fixpoint (SPEC §2.3) runs its layout passes first, as the build's
 /// styled tree depends on them.
@@ -1160,6 +1178,10 @@ fn build_pages(
     let mut margin_overflow: Vec<Span> = Vec::new();
     // Where pages made no progress (#836).
     let mut stuck: Vec<Span> = Vec::new();
+    let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
+    // The build's paragraphs by their shaped text, which a note's
+    // paragraphs share, made when a margin note is first set.
+    let mut by_shaped: Option<HashMap<*const folio_text::Shaped, usize>> = None;
     // The markers of notes moved on, until a page sets them.
     let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
@@ -1349,6 +1371,9 @@ fn build_pages(
             }
             _ => EcoVec::new(),
         };
+        // The number of the page, as `page-number()` prints it and the
+        // markers of margin notes moved on to it name it.
+        let printed = pages.len() + 1;
         // The margin notes (SPEC §7.6): those moved from the pages before,
         // then those anchored on the page. The anchor line of each that
         // moves on gets a marker once a page sets it, naming that page.
@@ -1375,8 +1400,8 @@ fn build_pages(
                 fragment.push_fragment(column.origin, group);
             }
             body_hash = mixed.finish();
-            // The markers of the notes this page sets, on the pages before.
-            let number = pages.len() + 1;
+            // The markers of the notes this page sets, on the pages before,
+            // with the number `page-number()` prints on it.
             let mut waiting = Vec::new();
             for marker in std::mem::take(&mut margin_markers) {
                 if placed.queue.iter().any(|n| n.location == marker.note) {
@@ -1384,7 +1409,7 @@ fn build_pages(
                     continue;
                 }
                 if let Some(furnisher) = furnisher.as_ref() {
-                    mark(&mut pages, &mut hashes, furnisher, &marker, number, &lang);
+                    mark(&mut pages, &mut hashes, furnisher, &marker, printed, &lang);
                 }
             }
             margin_markers = waiting;
@@ -1399,8 +1424,22 @@ fn build_pages(
             }
             margin_queue = placed.queue;
             margin_overflow.extend(placed.overflow);
+            if !placed.lines.is_empty() {
+                let index = by_shaped.get_or_insert_with(|| {
+                    text.paragraphs
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| (Arc::as_ptr(&p.shaped), i))
+                        .collect()
+                });
+                for (shaped, layout) in placed.lines {
+                    if let Some(&i) = index.get(&Arc::as_ptr(&shaped)) {
+                        margin_lines.insert(i, layout);
+                    }
+                }
+            }
         }
-        let view = view_of(pages.len() + 1, &carried, &set)
+        let view = view_of(printed, &carried, &set)
             .with_last(last)
             .with_lang(lang.clone())
             .with_open(open);
@@ -1583,6 +1622,7 @@ fn build_pages(
         margin_overflow,
         margin_lost,
         stuck,
+        margin_lines,
     };
     (pages, complete, placements)
 }
@@ -1630,6 +1670,9 @@ pub(super) struct Placements {
     /// Where a page made no progress: what layout left out to go on
     /// (#836).
     pub stuck: Vec<Span>,
+    /// The paragraphs of the margin notes set in a margin column, by index
+    /// into the build's text, broken at the column's width (SPEC §7.6).
+    pub margin_lines: HashMap<usize, Arc<ParagraphLayout>>,
 }
 
 /// What furniture functions see of page `number`: the marks `carried`

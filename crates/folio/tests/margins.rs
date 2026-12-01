@@ -360,3 +360,26 @@ fn the_first_pages_show_the_markers_the_whole_run_shows() {
             .any(|(p, _, t)| *p == 0 && t.contains("p.\u{a0}2"))
     );
 }
+
+#[test]
+fn the_lines_of_a_note_are_reported_at_the_width_of_its_column() {
+    // A word longer than the margin column, which fits the body.
+    let style = "sidenote paragraph { hyphenate: false; }\n";
+    let text = "Text#sidenote[A Pneumonoultramicroscopicsilicovolcanoconiosis case.] more text.\n";
+    let overfull = |style: &str| {
+        let world = world(style, text);
+        folio::check_with(&world, Target::Pdf, None, folio::LayoutDiagnostics::All)
+            .unwrap()
+            .diagnostics
+            .iter()
+            .filter(|d| d.code.as_deref() == Some("overfull-line"))
+            .count()
+    };
+    // In the margin column the word runs past the line; as a footnote, at
+    // the body's width, it does not.
+    assert_eq!(overfull(style), 1);
+    assert_eq!(
+        overfull(&format!("{style}page {{ margin-column: none; }}\n")),
+        0
+    );
+}

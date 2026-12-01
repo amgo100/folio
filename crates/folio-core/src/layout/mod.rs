@@ -189,17 +189,55 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // bodies differ in width, the page builder reports each paragraph,
     // grid and display at the width of the body it is laid out in (#690).
     if !build.is_pass(db) && !masters_vary(styled, props) {
+        let margin = margin_note_paragraphs(text, styled, props);
         report_broken(
             db,
             build.project(db),
             props,
             text,
             &broken,
-            &|_| true,
+            &|i| !margin.contains(&i),
             &|_| true,
         );
     }
     Some(broken.lines)
+}
+
+/// The paragraphs of the margin notes of `text`, sidenotes and margin
+/// figures, by index, where the default master of the build has a margin
+/// column (SPEC §7.6): the page builder reports their lines at the width
+/// they are set at, the column's or, where a note is a footnote, the
+/// body's. Empty without a margin column, where every note is a footnote.
+pub(super) fn margin_note_paragraphs(
+    text: &Text,
+    styled: &crate::style::Styled,
+    props: &Properties,
+) -> HashSet<usize> {
+    fn walk(block: &TextBlock, out: &mut HashSet<usize>) {
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) => {
+                    out.insert(*i);
+                }
+                TextFlow::Block(b) => walk(b, out),
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    if PageMaster::of(&styled.page, props)
+        .margin_column()
+        .is_none()
+    {
+        return out;
+    }
+    for note in &text.notes {
+        if note.element.namespace.is_none()
+            && matches!(note.element.name.as_str(), "sidenote" | "marginfigure")
+        {
+            walk(note, &mut out);
+        }
+    }
+    out
 }
 
 /// Whether the masters of a build's pages have bodies of more than one
@@ -644,7 +682,7 @@ pub const DETAIL_CODES: [&str; 7] = [
 /// known. An overfull line that an object overflows, as an inline formula
 /// in parentheses or an image wider than the line, is reported at the
 /// object; the hints suggest only settings that are not on already.
-fn report_lines(
+pub(super) fn report_lines(
     db: &dyn Db,
     project: Project,
     props: &Properties,

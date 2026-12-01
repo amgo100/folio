@@ -32,14 +32,16 @@ use ecow::EcoVec;
 use folio_component::{Abs, Fragment, FragmentItem, Point, Rect, Size};
 use folio_syntax::Span;
 
-use super::super::flow::{Caches, Note, Part};
+use super::super::flow::{Caches, Leaf, Note, Part};
 use super::super::furniture::Furnisher;
+use super::super::paragraph::ParagraphLayout;
 use super::State;
 use super::floats::Limits;
 use super::run::{PageRequest, layout_page};
 use crate::locate::Location;
 
 use crate::style::ComputedStyle;
+use folio_text::Shaped;
 
 /// Lengths closer than this, in points, are equal.
 const EPSILON: f64 = 1e-6;
@@ -55,6 +57,9 @@ pub(super) struct Laid {
     gap: Abs,
     /// How far it reaches into the body, for a margin figure with `bleed`.
     bleed: Abs,
+    /// Its paragraphs broken at the column's width, each with its shaped
+    /// text, which names it in the build's text.
+    lines: Vec<(Arc<Shaped>, Arc<ParagraphLayout>)>,
 }
 
 /// A page's margin notes, placed.
@@ -68,6 +73,9 @@ pub(super) struct MarginPage {
     pub queue: Vec<Arc<Note>>,
     /// The notes that overflow the column, by their source.
     pub overflow: Vec<Span>,
+    /// The paragraphs of the notes it sets, broken at the column's width,
+    /// for their line reports (SPEC §7.9).
+    pub lines: Vec<(Arc<Shaped>, Arc<ParagraphLayout>)>,
 }
 
 /// Places the margin notes of a page whose margin column is `column`, in
@@ -120,6 +128,7 @@ pub(super) fn place(
         moved: Vec::new(),
         queue: Vec::new(),
         overflow: Vec::new(),
+        lines: Vec::new(),
     };
     // The notes set: each with its top, the top its anchor asks for and
     // how far above that it may move.
@@ -183,6 +192,7 @@ pub(super) fn place(
             // A figure that reaches into the body on the left of a column
             // on the right starts that far before the column.
             let shift = if right { -laid.bleed } else { Abs::zero() };
+            out.lines.extend(laid.lines.iter().cloned());
             for (pos, item) in laid.items.iter() {
                 group.push(Point::new(pos.x + shift, pos.y + top), item.clone());
             }
@@ -247,8 +257,17 @@ pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -
             })
             .fold(Abs::zero(), Abs::max)
     });
+    let lines = out
+        .rebroken
+        .iter()
+        .filter_map(|(k, layout)| match &note.flow.items.get(*k)?.leaf {
+            Leaf::Paragraph(info) => Some((info.shaped.clone(), layout.clone())),
+            _ => None,
+        })
+        .collect();
     Laid {
         bleed: Abs::zero(),
+        lines,
         note: note.clone(),
         first: out.fragment.first_baseline,
         items: out.fragment.items.clone(),
