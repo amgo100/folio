@@ -45,7 +45,7 @@
 //! same time in a process of its own (this binary, run with
 //! `--child-variant VARIANT`), and `variants-one` one of them alone: the
 //! three-variant target of SPEC §14.1 compares the first with the second
-//! (1.1×, D-859-1), its limit the first with the third (2×).
+//! (1.2×, D-859-1, D-859-2), its limit the first with the third (2×).
 //!
 //! `--only SCENARIO`, which may be given more than once, runs only the
 //! scenarios named and reports them alone, without the reference document,
@@ -1081,9 +1081,9 @@ fn scenarios() -> Vec<Scenario> {
 
 /// The target of three variants built at once against three single-variant
 /// builds in processes of their own at once on the same machine (SPEC
-/// §14.1, D-859-1): what sharing work between variants must at least make
-/// up for on that machine.
-const VARIANTS_TARGET: f64 = 1.1;
+/// §14.1, D-859-1, D-859-2): what sharing work between variants must at
+/// least make up for on that machine.
+const VARIANTS_TARGET: f64 = 1.2;
 /// The limit of three variants against one (SPEC §14.1).
 const VARIANTS_LIMIT: f64 = 2.0;
 
@@ -1339,7 +1339,7 @@ fn main() -> ExitCode {
     println!(
         "three variants against three single-variant builds apart, at once (p95): \
          {target_ratio:.2}×, target {VARIANTS_TARGET}×; against one variant: {limit_ratio:.2}×, \
-         limit {VARIANTS_LIMIT}×: {ratio_status} (§14.1, D-859-1)"
+         limit {VARIANTS_LIMIT}×: {ratio_status} (§14.1, D-859-2)"
     );
 
     let columns: [(&str, Setup); 3] = [
