@@ -58,8 +58,6 @@ Applies to blocks that hold text, and inherits into them.
 | `protrusion` | `true`, `false`: punctuation and hyphens hang into the margin | `false` | yes | yes |
 | `widows` | A whole number of lines, not negative | `2` | yes | yes |
 | `orphans` | A whole number of lines, not negative | `2` | yes | yes |
-| `grid-snap` | `auto`, `none`, `lines` or `block`: how a block's lines meet the page's baseline grid. `lines` puts every baseline on the grid; `block` leaves the block where it falls and puts the line after it on the grid; `auto` is `lines` for a paragraph's lines and `block` for anything else, and headings snap as a block | `auto` | yes | yes |
-| `grid-snap-align` | `below`, `above` or `centre`: where the space a block that snaps as a whole leaves goes, after it, before it or half each | `below` | yes | yes |
 
 ## Block
 
@@ -93,6 +91,8 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `answer-height` | `auto` (the height of the answer it replaces), or a length | `auto` | no | yes |
 | `answer-scale` | A number above 0 and at most 100 that multiplies the answer space's height | `1` | no | yes |
 | `answer-breakable` | `true`, `false`: a page break may divide an answer space | `false` | no | yes |
+| `grid-snap` | `auto`, `none`, `lines` or `block`: how a block's lines meet the page's baseline grid. `lines` puts every baseline on the grid; `block` leaves the block where it falls and puts the line after it on the grid; `auto` is `lines` for a paragraph's lines and `block` for anything else, and headings snap as a block. Not inherited, so the paragraphs of a block that snaps as a whole snap their own lines. `rows` and a fraction such as `50%` are accepted and warn that they have no effect yet | `auto` | no | yes |
+| `grid-snap-align` | `below`, `above` or `centre`: where the space a block that snaps as a whole leaves goes, after it, before it or half each | `below` | no | yes |
 
 `rule-*` and `answer-*` belong to answer space in exams: see the [exam guide](exam.md).
 
