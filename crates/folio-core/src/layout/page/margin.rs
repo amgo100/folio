@@ -76,6 +76,7 @@ pub(super) struct MarginPage {
 /// with its anchor line's baseline from the body's top. The notes were
 /// built for a body `body` wide. On the last page (`last`) no note moves
 /// on.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn place(
     carried: &[Arc<Note>],
     anchored: &[(Arc<Note>, Abs)],
