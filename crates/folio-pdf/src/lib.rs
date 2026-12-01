@@ -1587,11 +1587,18 @@ impl Writer<'_> {
             FragmentItem::Group(group) => {
                 let leading = self.tagger.leading();
                 let child = self.tagger.enter(node, group.location(), at.y);
+                // A float's box in a region of the page, beside the
+                // document's, is one placed out of the flow.
+                if node == Tagger::TOP && child != node && self.tagger.is_float(child) {
+                    self.tagger.set_moved(child);
+                }
                 // A note's box is drawn last whether or not its node was
                 // found, so that content order never breaks a sentence.
                 let foot = !self.in_feet
                     && if child != node {
-                        self.tagger.is_foot(child)
+                        // The note of a float is drawn in the body, as
+                        // the page builder places it (D-80-4).
+                        self.tagger.is_foot(child) && !self.tagger.in_moved_float(child)
                     } else {
                         self.tagger.is_foot_box(group.location())
                     };

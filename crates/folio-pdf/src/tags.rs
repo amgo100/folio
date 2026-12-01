@@ -140,6 +140,9 @@ struct Out<'a> {
     /// before it: its own boxes, met later in reading order, continue it
     /// (#791).
     early: bool,
+    /// For a float, whether a box of it was drawn out of the flow: in a
+    /// region of the page, beside the document's box (SPEC §7.5).
+    moved: bool,
     /// For a display, the `P` of its equation numbers.
     number: Option<usize>,
     /// For a list item whose marker ([`Tag::text`]) its `Lbl` is still
@@ -255,6 +258,7 @@ impl<'a> Tagger<'a> {
             label: None,
             led: false,
             early: false,
+            moved: false,
             number: None,
             marker: match kind {
                 Kind::Input(tag) if is_marked(tag) => Some(0),
@@ -673,6 +677,27 @@ impl<'a> Tagger<'a> {
     /// drawn after the rest of their page.
     pub(crate) fn is_foot(&self, node: usize) -> bool {
         matches!(self.nodes[node].kind, Kind::Input(tag) if tag.foot)
+    }
+
+    /// Records that a box of the float `node` was drawn out of the flow,
+    /// in a region of the page beside the document's box (SPEC §7.5).
+    pub(crate) fn set_moved(&mut self, node: usize) {
+        self.nodes[node].moved = true;
+    }
+
+    /// Whether `node` is inside a float drawn out of the flow
+    /// ([`Self::set_moved`]): a footnote's note anchored there is drawn in
+    /// the body after it, before the page's furniture (SPEC §7.8,
+    /// D-80-4), not with the notes drawn last.
+    pub(crate) fn in_moved_float(&self, node: usize) -> bool {
+        let mut at = Some(node);
+        while let Some(n) = at {
+            if self.nodes[n].moved {
+                return true;
+            }
+            at = self.nodes[n].parent;
+        }
+        false
     }
 
     /// Whether a box of the element instance at `location` is a float's
