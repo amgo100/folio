@@ -110,3 +110,45 @@ fn a_call_that_stops_leaves_nothing_to_wait_for() {
     assert_eq!(cache.shaping(), 0);
     assert_eq!(cache.len(), paragraphs.len());
 }
+
+/// A call cancelled while it waits for another call's paragraphs unwinds,
+/// and leaves the other call to finish them.
+#[test]
+fn a_waiting_call_can_be_cancelled() {
+    let paragraphs = Arc::new(paragraphs(400));
+    let cache = Arc::new(Cache::new());
+    let (claimed, started) = mpsc::channel();
+    let (go_on, release) = mpsc::channel::<()>();
+    let first = {
+        let (cache, paragraphs) = (cache.clone(), paragraphs.clone());
+        thread::spawn(move || {
+            let mut told = false;
+            cache.shape_all_checked(&paragraphs, &mut || {
+                if !told {
+                    told = true;
+                    claimed.send(()).expect("the test listens");
+                    let _ = release.recv_timeout(Duration::from_secs(10));
+                }
+            })
+        })
+    };
+    started.recv().expect("the first call starts");
+    let second = {
+        let (cache, paragraphs) = (cache.clone(), paragraphs.clone());
+        thread::spawn(move || {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // Cancelled at its first check, while it waits.
+                cache.shape_all_checked(&paragraphs, &mut || panic!("cancelled"))
+            }))
+            .is_err()
+        })
+    };
+    assert!(
+        second.join().expect("the second call returns"),
+        "it unwinds"
+    );
+    go_on.send(()).expect("the first call waits");
+    let shaped = first.join().expect("the first call finishes");
+    assert_eq!(shaped.len(), paragraphs.len());
+    assert_eq!(cache.shaping(), 0);
+}

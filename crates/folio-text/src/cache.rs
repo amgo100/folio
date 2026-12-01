@@ -440,11 +440,17 @@ impl Cache {
         });
 
         // The paragraphs other calls were shaping: their results, or, where
-        // a call stopped before shaping one, another round.
+        // a call stopped before shaping one, another round. They are waited
+        // for in order, so one abandoned early is noticed after the waits
+        // before it.
         let mut abandoned = Vec::new();
         for (other, at) in waits {
             match other.wait(check) {
                 Some(shaped) => {
+                    // Asked for now, by this call.
+                    if let Some(entry) = lock(&self.paragraphs).get_mut(&paragraphs[at[0]]) {
+                        entry.used = entry.used.max(now);
+                    }
                     for i in at {
                         out[i] = Some(shaped.clone());
                     }
@@ -466,14 +472,12 @@ impl Cache {
         now: u64,
     ) -> Arc<Shaped> {
         let mut cached = lock(&self.paragraphs);
-        let shaped = cached
-            .entry(paragraph.clone())
-            .or_insert(Entry {
-                shaped: Arc::new(shaped),
-                used: now,
-            })
-            .shaped
-            .clone();
+        let entry = cached.entry(paragraph.clone()).or_insert(Entry {
+            shaped: Arc::new(shaped),
+            used: now,
+        });
+        entry.used = entry.used.max(now);
+        let shaped = entry.shaped.clone();
         let mut pending = lock(&self.pending);
         if let Some(claim) = claim
             && pending
@@ -487,6 +491,7 @@ impl Cache {
 
     /// The number of paragraphs that calls are shaping now.
     pub fn shaping(&self) -> usize {
+        let _paragraphs = lock(&self.paragraphs);
         lock(&self.pending).len()
     }
 
