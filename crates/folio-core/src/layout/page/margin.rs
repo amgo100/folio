@@ -78,6 +78,9 @@ pub(super) struct MarginPage {
     pub queue: Vec<Arc<Note>>,
     /// The notes that overflow the column, by their source.
     pub overflow: Vec<Span>,
+    /// The margin figures taller than the whole column, which it does not
+    /// set, by their source: errors (D-852-1).
+    pub too_tall: Vec<Span>,
     /// The paragraphs of the notes it sets, broken at the column's width,
     /// for their line reports (SPEC §7.9).
     pub lines: Vec<(Location, Vec<Arc<ParagraphLayout>>)>,
@@ -146,6 +149,7 @@ pub(super) fn place(
         moved: Vec::new(),
         queue: Vec::new(),
         overflow: Vec::new(),
+        too_tall: Vec::new(),
         lines: Vec::new(),
         nested: Vec::new(),
         occupied: Vec::new(),
@@ -161,6 +165,14 @@ pub(super) fn place(
                 out.moved.push((laid.note.clone(), baseline));
             }
             out.queue.push(laid.note);
+            continue;
+        }
+        // A margin figure taller than the whole column fits on no page
+        // with it: an error, and not set (D-852-1).
+        if laid.note.margin.is_some_and(|m| m.figure)
+            && laid.height.to_pt() > height.to_pt() + EPSILON
+        {
+            out.too_tall.push(laid.note.span);
             continue;
         }
         let below = placed.last().map_or(Abs::zero(), |(prev, top, _, _)| {
