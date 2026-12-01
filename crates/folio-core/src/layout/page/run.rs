@@ -16,7 +16,7 @@ use super::super::flow::{
 };
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
-use super::super::master::{BlockBox, Extend};
+use super::super::master::{BaselineGrid, BlockBox, Extend, GridAlign, GridSnap};
 use super::super::paragraph::LineSlot;
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
@@ -53,6 +53,9 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// Whether the margin column stands in the outer margin, which a
     /// block with `extend: outer` takes in, or the inner one (SPEC §7.1).
     pub(in crate::layout) margin_outer: bool,
+    /// The body's baseline grid (SPEC §7.3), if the page has one: the
+    /// body's flow snaps to it, notes and cells do not.
+    pub(in crate::layout) grid: Option<BaselineGrid>,
     /// The floats waiting for it (SPEC §7.5).
     pub(in crate::layout) floats: &'a [Waiting],
     /// What its master gives its floats.
@@ -179,6 +182,9 @@ pub(in crate::layout) struct Placed {
     /// Whether it is a layout container that nothing of fits in the space
     /// left on the page: it moves to the next page.
     blocked: bool,
+    /// How far it moves down after the boundary before it, to stand on
+    /// the page's baseline grid (SPEC §7.3).
+    pub(in crate::layout) shift: Abs,
 }
 
 /// A part of a band of a grid, between two heights at which a page may
@@ -290,6 +296,17 @@ pub(in crate::layout) struct Run<'a> {
     /// The slots of the lines of a paragraph wrapped around a float on the
     /// page before, which the run starts inside (SPEC §7.7).
     resume: EcoVec<LineSlot>,
+    /// The first leaf of the blocks read since the last line that snapped
+    /// to the baseline grid that snap as a whole, with where their excess
+    /// goes (SPEC §7.3).
+    snap_block: Option<(usize, GridAlign)>,
+    /// The last line snapped to the grid: its leaf, baseline from the top
+    /// of the body, and descent.
+    snap_line: Option<(usize, Abs, Abs)>,
+    /// Space moved before such a block from the line after it, by the
+    /// line, the block's first leaf and how far: taken back where the
+    /// page ends before the line.
+    pub(super) snap_moves: Vec<(usize, usize, Abs)>,
     /// The blocks read that ask for a margin column the page does not
     /// have on their side (SPEC §7.1), each by the index in
     /// [`Run::leaves`] of the first leaf read inside it, and its source.
@@ -322,6 +339,9 @@ impl<'a> Run<'a> {
             bleeds: Vec::new(),
             resume: EcoVec::new(),
             unextended: Vec::new(),
+            snap_block: None,
+            snap_line: None,
+            snap_moves: Vec::new(),
         };
         if let Some(item) = flow.items.get(state.item)
             && let Leaf::Band(band) = &item.leaf
@@ -382,6 +402,7 @@ impl<'a> Run<'a> {
                 piece: None,
                 container: Some(laid),
                 blocked: false,
+                shift: Abs::zero(),
             });
             return;
         }
@@ -419,6 +440,7 @@ impl<'a> Run<'a> {
             piece: None,
             container: laid,
             blocked,
+            shift: Abs::zero(),
         });
     }
 
@@ -441,6 +463,7 @@ impl<'a> Run<'a> {
             margin_right: false,
             margin_gap: Abs::zero(),
             margin_outer: false,
+            grid: None,
             places_notes: true,
             outer_right: self.page.outer_right,
         }
@@ -602,6 +625,7 @@ impl<'a> Run<'a> {
                 rebroken: false,
                 container: None,
                 blocked: false,
+                shift: Abs::zero(),
                 piece: Some(Piece {
                     band: band.clone(),
                     starts: starts.clone(),
@@ -829,6 +853,7 @@ impl<'a> Run<'a> {
                 piece: None,
                 container: None,
                 blocked: false,
+                shift: Abs::zero(),
             },
         );
     }
@@ -874,6 +899,7 @@ impl<'a> Run<'a> {
             piece: None,
             container: None,
             blocked: false,
+            shift: Abs::zero(),
         };
         match &item.leaf {
             Leaf::Empty => self.leaves.push(empty(&item.before)),
@@ -946,6 +972,7 @@ impl<'a> Run<'a> {
                         piece: None,
                         container: None,
                         blocked: false,
+                        shift: Abs::zero(),
                     });
                 }
             }
@@ -1097,6 +1124,7 @@ impl<'a> Run<'a> {
                 piece: None,
                 container: None,
                 blocked: false,
+                shift: Abs::zero(),
             })
             .collect();
         self.leaves.splice(i..end, lines);
@@ -1190,6 +1218,128 @@ impl<'a> Run<'a> {
         self.bleeds.iter().map(|(_, _, e)| *e)
     }
 
+    /// Snaps leaf `i`, whose top stands `top` below the top of the body,
+    /// to the page's baseline grid (SPEC §7.3), and returns how far it
+    /// moved down, or up: a line whose block snaps its lines stands one
+    /// line of the grid below the line before it in its paragraph,
+    /// whatever its leading, unless it is too tall for that, and the first
+    /// line of a paragraph on the next line of the grid; a leaf whose
+    /// block snaps as a whole stays, and the line after it snaps, its
+    /// excess moved above the block where `grid-snap-align` asks.
+    pub(super) fn snap(&mut self, i: usize, top: Abs, movable: bool) -> Abs {
+        let Some(snapped) = self.snapped(i, top, self.snap_line) else {
+            return Abs::zero();
+        };
+        match snapped {
+            Snapped::Line {
+                baseline,
+                target,
+                descent,
+            } => {
+                self.snap_line = Some((i, target, descent));
+                let excess = target - baseline;
+                let block = self.snap_block.take();
+                if excess.to_pt().abs() <= EPSILON {
+                    return Abs::zero();
+                }
+                // What goes above the block that snapped as a whole, where
+                // nothing on the page was placed by where the block stood:
+                // no `wrap` float and no margin figure that reaches into
+                // the body.
+                let above = match block.filter(|_| movable) {
+                    Some((_, GridAlign::Above)) => excess.max(Abs::zero()),
+                    Some((_, GridAlign::Centre)) => excess.max(Abs::zero()) / 2.0,
+                    _ => Abs::zero(),
+                };
+                if let Some((first, _)) = block.filter(|_| above > Abs::zero()) {
+                    self.leaves[first].shift += above;
+                    self.snap_moves.push((i, first, above));
+                }
+                self.leaves[i].shift += excess - above;
+                excess
+            }
+            Snapped::Block(align) => {
+                if self.snap_block.is_none() {
+                    self.snap_block = Some((i, align));
+                }
+                self.snap_line = None;
+                Abs::zero()
+            }
+            Snapped::None => {
+                self.snap_block = None;
+                self.snap_line = None;
+                Abs::zero()
+            }
+        }
+    }
+
+    /// How leaf `i`, whose top stands `top` below the top of the body,
+    /// meets the page's baseline grid (SPEC §7.3), after the line `prev`
+    /// snapped before it, its leaf, baseline and descent; `None` without
+    /// a grid. A paragraph that wraps around a float keeps the spacing of
+    /// its slots, and snaps as a block.
+    fn snapped(&self, i: usize, top: Abs, prev: Option<(usize, Abs, Abs)>) -> Option<Snapped> {
+        let grid = self.page.grid.filter(|_| self.main)?;
+        let leaf = &self.leaves[i];
+        let item = &self.flow.items[leaf.item];
+        let (mode, align) = item
+            .stack
+            .last()
+            .map_or((GridSnap::Auto, GridAlign::Below), |(b, _)| {
+                (b.grid_snap, b.grid_align)
+            });
+        let line = match (&leaf.line, &leaf.piece, &leaf.container) {
+            (Some((info, line)), None, None) if info.line_slots.is_empty() => {
+                info.layout.lines.get(*line)
+            }
+            _ => None,
+        };
+        let mode = match (mode, line.is_some()) {
+            (GridSnap::Auto, true) => GridSnap::Lines,
+            (GridSnap::Auto | GridSnap::Lines, false) => GridSnap::Block,
+            (mode, _) => mode,
+        };
+        Some(match (mode, line) {
+            (GridSnap::Lines, Some(line)) => {
+                let baseline = top + line.ascent;
+                // The line after one of its paragraph stands a grid line
+                // below it, or the next grid line clear of it.
+                let follows = match (&leaf.line, prev) {
+                    (Some((_, l)), Some((p, b, d))) if *l > 0 && p + 1 == i => Some((b, d)),
+                    _ => None,
+                };
+                let target = match follows {
+                    Some((b, d)) if (d + line.ascent).to_pt() <= grid.step.to_pt() + EPSILON => {
+                        b + grid.step
+                    }
+                    Some((b, d)) => grid.snap(b + d + line.ascent),
+                    None => grid.snap(baseline),
+                };
+                Snapped::Line {
+                    baseline,
+                    target,
+                    descent: line.descent,
+                }
+            }
+            (GridSnap::Block, _) => Snapped::Block(align),
+            _ => Snapped::None,
+        })
+    }
+
+    /// Takes back the space moved above blocks for lines at or after leaf
+    /// `end`, where a page ends before them (SPEC §7.3).
+    pub(super) fn unsnap_after(&mut self, end: usize) {
+        while let Some(&(line, first, by)) = self.snap_moves.last() {
+            if line < end {
+                break;
+            }
+            self.snap_moves.pop();
+            if first < end {
+                self.leaves[first].shift -= by;
+            }
+        }
+    }
+
     /// Moves leaf `i` down by `by`, below the `wrap` floats it meets.
     fn clear(&mut self, i: usize, by: Abs) -> Abs {
         if by <= Abs::zero() {
@@ -1224,6 +1374,22 @@ fn shifted(paragraph: Arc<ParagraphInfo>, by: Abs) -> Arc<ParagraphInfo> {
         line_slots: paragraph.line_slots.iter().map(shift).collect(),
         ..(*paragraph).clone()
     })
+}
+
+/// How a leaf meets the page's baseline grid (SPEC §7.3).
+enum Snapped {
+    /// A line that snaps: its baseline as its leading puts it, where it
+    /// goes, and its descent.
+    Line {
+        baseline: Abs,
+        target: Abs,
+        descent: Abs,
+    },
+    /// A leaf of a block that snaps as a whole, with where its excess
+    /// goes.
+    Block(GridAlign),
+    /// A leaf that does not snap.
+    None,
 }
 
 /// The most lines of a paragraph set beside `wrap` floats.
@@ -1341,6 +1507,8 @@ pub(super) fn break_page<'a>(
         let mut exclusions = floats.exclusions();
         exclusions.extend(run.bleeding());
         y += run.wrap(k, y, &exclusions);
+        let movable = exclusions.is_empty() && run.bleeds.is_empty();
+        y += run.snap(k, y, movable);
         y += run.leaves[k].height();
         reserved += run.reserve(k);
         if run.page.places_notes {
@@ -1508,12 +1676,24 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
     let mut y = top;
     let mut reserved = Abs::zero();
     let mut read = 0;
+    // The lines on the baseline grid, as the page builder would set them
+    // (SPEC §7.3).
+    let mut prev = None;
     for k in 0..take {
         if run.get(k).is_none() {
             break;
         }
         if k > 0 {
             y += run.boundary(k).gap();
+        }
+        if let Some(Snapped::Line {
+            baseline,
+            target,
+            descent,
+        }) = run.snapped(k, y, prev)
+        {
+            y += target - baseline;
+            prev = Some((k, target, descent));
         }
         y += run.leaves[k].height();
         reserved += run.reserve(k);
@@ -1599,6 +1779,8 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             }
         }
     };
+    // Space moved above a block for a line the page does not hold goes.
+    run.unsnap_after(found.end);
     let (fragment, used, margin, keepouts) = assemble(&run, &notes, &floats, &found, first);
     let relaxed = if found.forced {
         EcoVec::new()

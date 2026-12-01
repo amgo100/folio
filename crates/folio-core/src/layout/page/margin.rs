@@ -369,6 +369,7 @@ pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -
         margin_right: false,
         margin_gap: Abs::zero(),
         margin_outer: false,
+        grid: None,
         places_notes: true,
         outer_right: true,
     };

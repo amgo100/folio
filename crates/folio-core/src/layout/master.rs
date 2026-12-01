@@ -29,6 +29,40 @@ pub struct PageMaster {
     /// The margin column, where margin notes are set (SPEC §7.6): its side
     /// and size (`margin-column`), if the master has one.
     pub margin_column: Option<MarginColumn>,
+    /// The baseline grid of the body (SPEC §7.3), if the master has one.
+    pub grid: Option<BaselineGrid>,
+}
+
+/// A master's baseline grid (SPEC §7.3): `baseline-grid` and
+/// `grid-offset`. Its lines stand `offset`, then every `step`, below the
+/// body's top.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct BaselineGrid {
+    /// The distance between two lines of the grid: positive.
+    pub step: Abs,
+    /// Where its first line stands, from the body's top.
+    pub offset: Abs,
+}
+
+impl BaselineGrid {
+    /// The grid of a `page { .. }` style: `None` without a positive
+    /// `baseline-grid`.
+    fn of(page: &ComputedStyle, props: &Properties) -> Option<Self> {
+        let step = match page.value(props, super::builtin(props, "baseline-grid")) {
+            Some(Value::Length(step)) if *step > Abs::zero() => *step,
+            _ => return None,
+        };
+        // The offset is within one step, so that it only moves the grid.
+        let offset = length(page, props, "grid-offset");
+        let offset = Abs::pt(offset.to_pt().rem_euclid(step.to_pt()));
+        Some(Self { step, offset })
+    }
+
+    /// The first line of the grid at or below `y`, from the body's top.
+    pub fn snap(self, y: Abs) -> Abs {
+        let lines = ((y - self.offset).to_pt() / self.step.to_pt() - 1e-6).ceil();
+        self.offset + self.step * lines
+    }
 }
 
 /// A master's margin column (SPEC §7.1, §7.6): `margin-column: outer,
@@ -182,6 +216,7 @@ impl PageMaster {
             margin_column: MarginColumn::of(
                 page.value(props, super::builtin(props, "margin-column")),
             ),
+            grid: BaselineGrid::of(page, props),
         };
         (master, clamped)
     }
@@ -317,6 +352,40 @@ pub struct BlockBox {
     /// SPEC §7.1): the page builder widens it, and the blocks inside it,
     /// on each page whose master has a margin column on that side.
     pub extend: Extend,
+    /// How its lines meet the page's baseline grid (`grid-snap`, SPEC
+    /// §7.3).
+    pub grid_snap: GridSnap,
+    /// Where the excess goes where it snaps as a block
+    /// (`grid-snap-align`).
+    pub grid_align: GridAlign,
+}
+
+/// How a block's lines meet the page's baseline grid (`grid-snap`, SPEC
+/// §7.3).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum GridSnap {
+    /// A paragraph's lines snap each, another leaf as a block.
+    #[default]
+    Auto,
+    /// Nothing snaps.
+    None,
+    /// Every baseline snaps.
+    Lines,
+    /// The block snaps as a whole: the line after it lands on the grid.
+    Block,
+}
+
+/// Where the excess of a block that snaps as a whole goes
+/// (`grid-snap-align`, SPEC §7.3).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum GridAlign {
+    /// After the block: the block stays where it is.
+    #[default]
+    Below,
+    /// Before the block: it moves down to end where the excess began.
+    Above,
+    /// Half before, half after.
+    Centre,
 }
 
 /// The margin columns a block's extent takes in besides the body
@@ -465,6 +534,17 @@ impl BlockBox {
             },
             min_height: length(style, props, "min-height").max(Abs::zero()),
             rules: Rules::of(style, props),
+            grid_snap: match value("grid-snap") {
+                Some(Value::None) => GridSnap::None,
+                Some(Value::Keyword(k)) if k.as_str() == "lines" => GridSnap::Lines,
+                Some(Value::Keyword(k)) if k.as_str() == "block" => GridSnap::Block,
+                _ => GridSnap::Auto,
+            },
+            grid_align: match value("grid-snap-align") {
+                Some(Value::Keyword(k)) if k.as_str() == "above" => GridAlign::Above,
+                Some(Value::Keyword(k)) if k.as_str() == "centre" => GridAlign::Centre,
+                _ => GridAlign::Below,
+            },
             extend: match value("extend") {
                 Some(Value::Keyword(k)) => match k.as_str() {
                     "outer" => Extend::Outer,
@@ -653,6 +733,7 @@ mod tests {
             far: Abs::mm(15.0),
             inner_right: false,
             margin_column: None,
+            grid: None,
         }
     }
 

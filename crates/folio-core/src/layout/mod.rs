@@ -105,7 +105,8 @@ pub use self::cache::{Cache, Stats};
 pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::master::{
-    BlockBox, BreakBefore, Extend, MAX_RULE_LINES, PageMaster, Region, Rules, Sides,
+    BaselineGrid, BlockBox, BreakBefore, Extend, GridAlign, GridSnap, MAX_RULE_LINES, PageMaster,
+    Region, Rules, Sides,
 };
 use self::math::maths;
 pub use self::math::{Display, LaidMath, Maths, Number};
