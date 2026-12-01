@@ -73,6 +73,8 @@ pub(crate) struct Tagger<'a> {
     /// or image, the first such node: where its `Link` goes if no text
     /// around it has one, to hold its annotations.
     link_homes: HashMap<usize, usize>,
+    /// The `Link` of each run in each node its text is in, by run and node.
+    link_nodes: HashMap<(usize, usize), usize>,
     /// The nodes of the input that are footnotes' notes ([`Tag::foot`]),
     /// by source, with their instances.
     feet: HashMap<SourceRef, Vec<u64>>,
@@ -195,6 +197,7 @@ impl<'a> Tagger<'a> {
             undescribed: Vec::new(),
             links: Vec::new(),
             link_homes: HashMap::new(),
+            link_nodes: HashMap::new(),
             feet: HashMap::new(),
             notes: HashMap::new(),
             note_pages: HashMap::new(),
@@ -687,8 +690,14 @@ impl<'a> Tagger<'a> {
             }
             // A link whose text goes on in another node, as from a formula
             // it started in or into the paragraph of the next page, has a
-            // `Link` there, for its annotations from then on.
-            Some(_) => self.link_node(link, target),
+            // `Link` there, which takes its annotations from then on.
+            Some(_) => match self.link_nodes.get(&(link, target)) {
+                Some(&out) => {
+                    self.links[link] = Some(out);
+                    out
+                }
+                None => self.link_node(link, target),
+            },
             None if is_object(self.nodes[target].kind) => {
                 self.link_homes.entry(link).or_insert(target);
                 self.nodes[target].kids.push(Kid::Content(id));
@@ -705,6 +714,7 @@ impl<'a> Tagger<'a> {
         let out = self.push(Kind::Link, &[], sections, Some(target));
         self.nodes[target].kids.push(Kid::Node(out));
         self.links[link] = Some(out);
+        self.link_nodes.insert((link, target), out);
         out
     }
 
