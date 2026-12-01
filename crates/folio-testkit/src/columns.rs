@@ -7,7 +7,10 @@
 //! `per-column: true` sets its notes under each column. It is what
 //! multicol will be as a component, kept to the interface a component
 //! sees (`folio-component`). The container tests of `folio` include this
-//! file, and the layout golden tests draw a document with it.
+//! file by its path, as a module of their own, so it imports only `std`,
+//! `ecow`, `semver` and `folio_component`, which both crates have, and
+//! nothing through `crate::`; the layout golden tests draw a document with
+//! it.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,8 +30,7 @@ const MAX_COLUMNS: i64 = 16;
 const GAP: Abs = Abs::pt(12.0);
 
 /// The component: register it in a world's registry to lay out columns.
-/// With `broken` set, its container places nothing in any region, as a
-/// faulty component might.
+/// [`Columns::new`] can make one whose container fails.
 #[derive(Debug, Default)]
 pub struct Columns {
     set: ColumnSet,
