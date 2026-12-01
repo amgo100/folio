@@ -110,6 +110,9 @@ enum Prepared {
     Watching(Box<Watching>),
     /// A project served by the preview, shown by the viewer in Chromium.
     Painting(Box<Painting>),
+    /// Child processes, each with a project generated and waiting to be
+    /// told to compile it ([`CHILD_VARIANT`]).
+    Processes(Vec<std::process::Child>),
 }
 
 /// A copy of a corpus project served by the preview and shown by its
@@ -772,6 +775,81 @@ fn compile_one_variant(prepared: Prepared) -> usize {
     compiled.output.map_or(0, |bytes| bytes.len())
 }
 
+/// The argument that runs this binary as a child of `variants-apart`: it
+/// generates the variants project, prints `ready`, waits for a line on its
+/// standard input, then compiles [`ONE_VARIANT`] in a fresh world and
+/// exits.
+const CHILD_VARIANT: &str = "--child-variant";
+
+/// How many builds `variants-apart` and `variants-three` run at once.
+const APART: usize = 3;
+
+/// Starts [`APART`] children, each with the variants project generated and
+/// ready to compile one variant.
+fn apart_processes() -> Prepared {
+    use std::io::BufRead;
+    use std::process::{Command, Stdio};
+    let exe = std::env::current_exe().expect("this binary's path");
+    let children: Vec<_> = (0..APART)
+        .map(|_| {
+            Command::new(&exe)
+                .arg(CHILD_VARIANT)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("a child starts")
+        })
+        .collect();
+    let mut children = children;
+    for child in &mut children {
+        let mut line = String::new();
+        let out = child.stdout.as_mut().expect("piped");
+        std::io::BufReader::new(out)
+            .read_line(&mut line)
+            .expect("a child says it is ready");
+        assert_eq!(line.trim(), "ready");
+    }
+    Prepared::Processes(children)
+}
+
+/// Tells each child to compile, and waits until every one has exited.
+fn compile_apart(prepared: Prepared) -> usize {
+    use std::io::Write;
+    let Prepared::Processes(mut children) = prepared else {
+        unreachable!("set up as processes")
+    };
+    for child in &mut children {
+        let stdin = child.stdin.as_mut().expect("piped");
+        stdin.write_all(b"go\n").expect("the child listens");
+        stdin.flush().expect("the child listens");
+    }
+    children
+        .iter_mut()
+        .map(|child| {
+            let status = child.wait().expect("the child runs");
+            assert!(status.success(), "a child failed: {status}");
+            1
+        })
+        .sum()
+}
+
+/// The child's side of `variants-apart` ([`CHILD_VARIANT`]).
+fn child_variant() -> ! {
+    use std::io::{BufRead, Write};
+    let project = Prepared::Project(refdoc::generate_variants(&Spec::REFERENCE));
+    println!("ready");
+    std::io::stdout().flush().expect("the parent listens");
+    let mut line = String::new();
+    std::io::stdin()
+        .lock()
+        .read_line(&mut line)
+        .expect("the parent says go");
+    std::hint::black_box(compile_one_variant(project));
+    // Exits without dropping the world, as the parent's timing should not
+    // count tearing it down.
+    std::process::exit(0)
+}
+
 /// Compiles every variant of a project in a fresh world, in parallel.
 fn compile_variants(prepared: Prepared) -> usize {
     let Prepared::Project(project) = prepared else {
@@ -968,6 +1046,13 @@ fn scenarios() -> Vec<Scenario> {
             run: compile_one_variant,
         },
         Scenario {
+            name: "variants-apart",
+            what: "100 pages and answers, three single-variant builds in processes of their own at once",
+            bounds: None,
+            setup: apart_processes,
+            run: compile_apart,
+        },
+        Scenario {
             name: "variants-three",
             what: "100 pages and answers, three variants in parallel, in a fresh world",
             bounds: None,
@@ -977,8 +1062,12 @@ fn scenarios() -> Vec<Scenario> {
     ]
 }
 
-/// The bounds of the ratio of three variants to one (SPEC §14.1).
-const VARIANTS_TARGET: f64 = 1.3;
+/// The target of three variants built at once against three single-variant
+/// builds in processes of their own at once on the same machine (SPEC
+/// §14.1, D-859-1): what sharing work between variants must at least make
+/// up for on that machine.
+const VARIANTS_TARGET: f64 = 1.1;
+/// The limit of three variants against one (SPEC §14.1).
 const VARIANTS_LIMIT: f64 = 2.0;
 
 /// The stages of a build, in pipeline order, that [`stage_times`] times.
@@ -1005,7 +1094,9 @@ fn stage_times(prepared: Prepared) -> [Duration; STAGES.len()] {
             let took = time(|| apply(&edit, &mut world));
             (world, took)
         }
-        Prepared::Watching(_) | Prepared::Painting(_) => unreachable!("stages are timed on worlds"),
+        Prepared::Watching(_) | Prepared::Painting(_) | Prepared::Processes(_) => {
+            unreachable!("stages are timed on worlds")
+        }
     };
     let target = Target::Pdf;
     [
@@ -1094,6 +1185,9 @@ fn print_reference() {
 }
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some(CHILD_VARIANT) {
+        child_variant();
+    }
     let mut iterations = 20;
     let mut keystrokes = 40;
     let mut check = false;
@@ -1215,17 +1309,19 @@ fn main() -> ExitCode {
             .map(|(_, d)| d.as_secs_f64())
             .expect("a scenario of that name")
     };
-    let ratio = p95_of("variants-three") / p95_of("variants-one");
-    let ratio_status = if ratio > VARIANTS_LIMIT {
+    let target_ratio = p95_of("variants-three") / p95_of("variants-apart");
+    let limit_ratio = p95_of("variants-three") / p95_of("variants-one");
+    let ratio_status = if limit_ratio > VARIANTS_LIMIT {
         "over limit (release criterion)"
-    } else if ratio > VARIANTS_TARGET {
+    } else if target_ratio > VARIANTS_TARGET {
         "over target"
     } else {
         "ok"
     };
     println!(
-        "three variants against the teacher's (p95): {ratio:.2}×, target {VARIANTS_TARGET}×, \
-         limit {VARIANTS_LIMIT}×: {ratio_status}, three variants in parallel (§14.1)"
+        "three variants against three single-variant builds apart, at once (p95): \
+         {target_ratio:.2}×, target {VARIANTS_TARGET}×; against one variant: {limit_ratio:.2}×, \
+         limit {VARIANTS_LIMIT}×: {ratio_status} (§14.1, D-859-1)"
     );
 
     let columns: [(&str, Setup); 3] = [

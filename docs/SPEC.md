@@ -1609,8 +1609,10 @@ Reference machine: the project's `folio` cloud environment, a container with fou
 | Warm full compile to PDF | 400 ms | 1 s |
 | Stylesheet edit (body font size) | 400 ms | 1 s |
 | DOCX or PPTX export, warm | 150 ms | 500 ms |
-| Three variants, warm, in parallel | 1.3× one variant | 2× |
+| Three variants, warm, in parallel | 1.1× three single-variant builds run at once | 2× one variant |
 | Peak memory of the core process | 300 MB | 600 MB |
+
+The three-variant row compares a build of three variants, in parallel in one process, with three single-variant builds run at the same time on the same machine, each in a process of its own. Both runs ask the same of the machine's cores, so the target measures what sharing work between variants gains, not how many cores the machine has: on a machine of four virtual cores, three independent builds at once already take about 1.2× one alone (D-859-1). `folio-wall` times both as `variants-three` and `variants-apart`, and the limit stays 2× one variant.
 
 The typing rows hold for a source without syntax errors. While a file has one, an edit parses the whole file (§14.2), about 6 ms on the reference document, so the parse is kept correct before it is kept fast; parsing only from the first erroneous or edited item is follow-up work (D-334-1 = C). These are release criteria: the three editor rows for the Folio Studio beta (S2, §15), the others for 1.0. Benchmarks run on every merge on a dedicated runner; the regression gate uses instruction counts (Gungraun, formerly `iai-callgrind`), which are stable on shared hardware, and fails above 3%. Wall-clock targets are checked nightly on the reference machine.
 
