@@ -486,7 +486,7 @@ impl<'a> Walker<'a> {
             compiler,
             compiled: HashMap::new(),
             step_rules: EcoVec::new(),
-            styler: Styler::new(&cascade.properties, db.style_interner()),
+            styler: Styler::new_shared(&cascade.properties, db.style_interner()),
             memo: crate::hash::FastMap::default(),
             font_declarations: EcoVec::new(),
             record_fonts: fonts,
@@ -556,10 +556,8 @@ struct StyledBlock {
     held: EcoVec<(Once, Diagnostic)>,
 }
 
-/// Styles a section of the `doc` element or of a section as
-/// [`style_build`] would where it stands, so that an edit elsewhere
-/// restyles none of it. The sections in it are styled by queries of their
-/// own in turn.
+/// Styles a section of the `doc` element as [`style_build`] would where it
+/// stands, so that an edit elsewhere restyles none of it.
 #[salsa::tracked(returns(ref))]
 fn styled_block<'db>(db: &'db dyn Db, key: BlockKey<'db>) -> StyledBlock {
     let build = key.build(db);
@@ -569,7 +567,6 @@ fn styled_block<'db>(db: &'db dyn Db, key: BlockKey<'db>) -> StyledBlock {
     let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
     compiler.hold_once();
     let mut walker = Walker::new(db, build, cascade, &compiler, true, false);
-    walker.blocks = true;
     walker.root_style = key.root(db).clone();
     walker.dropped = key.dropped(db);
     let element = key.element(db);
@@ -760,10 +757,10 @@ struct Walker<'a> {
     /// `display: none`. An unknown token in the `override` or hints of such
     /// a node is not reported (SPEC §5.4, #513).
     dropped: bool,
-    /// Whether the sections of the document are styled by queries of
+    /// Whether the sections of the `doc` element are styled by queries of
     /// their own ([`styled_block`]), so that an edit restyles only the
-    /// sections it reaches: not where the document has scoped rules, nor
-    /// where every grid's blocks are placed.
+    /// section it is in: not where the document has scoped rules, nor where
+    /// every grid's blocks are placed.
     blocks: bool,
     /// The views of the one element a block query styles, by the list of
     /// siblings that holds it: as its subject and as context, which its
@@ -916,13 +913,14 @@ impl<'a> Walker<'a> {
         }
         let blocks = self.blocks
             && self.scoped.is_empty()
-            && matches!(child, Child::Element(element) if holds_blocks(element));
+            && matches!(child, Child::Element(element) if is_doc(element));
         let mut children: EcoVec<StyledNode> = (0..grandchildren.len())
             .map(|j| match grandchildren[j] {
-                // A section, which holds blocks; the walk of its parent
-                // styles the other blocks, sharing its memo of computed
-                // styles among them.
-                Child::Element(element) if blocks && holds_blocks(element) => {
+                // A section of the document. The walk of a section styles
+                // what it holds, sections too, sharing its memo of computed
+                // styles among them: a walk is worth a query only for a
+                // large part of the document.
+                Child::Element(element) if blocks && is_section(element) => {
                     self.block(&grandchildren, j, element, child_context, inherited)
                 }
                 _ => {
@@ -978,9 +976,9 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// Styles the block `i` of `siblings`, a section in the `doc` element
-    /// or in a section, by its own query ([`styled_block`]), and takes in
-    /// what the query recorded as this walk would have.
+    /// Styles the block `i` of `siblings`, a section of the `doc` element,
+    /// by its own query ([`styled_block`]), and takes in what the query
+    /// recorded as this walk would have.
     fn block(
         &mut self,
         siblings: &[Child<'_>],
@@ -2246,11 +2244,15 @@ fn same_language(a: &Lang, b: &Lang) -> bool {
         }
 }
 
-/// Whether an element is the `doc` element or a section: what holds the
-/// sections that are styled by queries of their own ([`styled_block`]),
-/// and what they are.
-fn holds_blocks(element: &Element) -> bool {
-    element.name.namespace.is_none() && matches!(element.name.name.as_str(), "doc" | "section")
+/// Whether an element is the `doc` element, whose sections are styled by
+/// queries of their own ([`styled_block`]).
+fn is_doc(element: &Element) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == "doc"
+}
+
+/// Whether an element is a section.
+fn is_section(element: &Element) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == "section"
 }
 
 /// Whether an element is a built-in `footnote`.

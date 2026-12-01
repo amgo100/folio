@@ -274,6 +274,11 @@ impl Hash for ComputedStyle {
 pub struct StyleInterner {
     /// What earlier runs made, by the property registry they ran under.
     registries: Mutex<HashMap<Properties, Arc<Mutex<Interned>>>>,
+    /// The registries last asked for by a shared handle, found by its
+    /// address without hashing the registry: a build styles each section
+    /// by a query of its own, with a styler each ([`Styler::new_shared`]).
+    /// The handles are held, so no other registry takes their address.
+    recent: Mutex<Vec<(Arc<Properties>, Arc<Mutex<Interned>>)>>,
     clock: AtomicU64,
 }
 
@@ -328,6 +333,24 @@ impl StyleInterner {
         interned
     }
 
+    /// [`Self::registry`] for a shared handle of the registry, found by its
+    /// address when one of the last few asked for it.
+    fn registry_shared(&self, props: &Arc<Properties>) -> Arc<Mutex<Interned>> {
+        if let Some((_, interned)) = lock(&self.recent)
+            .iter()
+            .find(|(held, _)| Arc::ptr_eq(held, props))
+        {
+            return interned.clone();
+        }
+        let interned = self.registry(props);
+        let mut recent = lock(&self.recent);
+        if recent.len() >= 4 {
+            recent.remove(0);
+        }
+        recent.push((props.clone(), interned.clone()));
+        interned
+    }
+
     /// Records the groups and styles a run under `interned` used, and every
     /// 64th run forgets those not used lately.
     fn finish(
@@ -348,6 +371,11 @@ impl StyleInterner {
                     .styles
                     .retain(|_, used| *used + INTERNED_MAX_AGE >= now);
                 !interned.groups.is_empty() || !interned.styles.is_empty()
+            });
+            // A registry forgotten is not found by its handle either.
+            let registries = lock(&self.registries);
+            lock(&self.recent).retain(|(_, interned)| {
+                registries.values().any(|kept| Arc::ptr_eq(kept, interned))
             });
         }
     }
@@ -438,8 +466,22 @@ struct GroupKind {
 }
 
 impl<'a> Styler<'a> {
+    #[cfg(test)]
     pub(super) fn new(props: &'a Properties, interner: &'a StyleInterner) -> Self {
-        let interned = interner.registry(props);
+        Self::with_registry(props, interner, interner.registry(props))
+    }
+
+    /// [`Self::new`] for a shared handle of the registry, which the
+    /// interner finds by its address ([`StyleInterner::registry_shared`]).
+    pub(super) fn new_shared(props: &'a Arc<Properties>, interner: &'a StyleInterner) -> Self {
+        Self::with_registry(props, interner, interner.registry_shared(props))
+    }
+
+    fn with_registry(
+        props: &'a Properties,
+        interner: &'a StyleInterner,
+        interned: Arc<Mutex<Interned>>,
+    ) -> Self {
         let prepared = lock(&interned).prepared.clone();
         let font_size = builtin_id!("font-size");
         let padding = (
