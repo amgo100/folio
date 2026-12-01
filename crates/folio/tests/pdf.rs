@@ -995,6 +995,110 @@ fn references_are_links() {
     }
 }
 
+/// An address in text is a link that opens it (SPEC §4.2, §11.1): a URI
+/// action, tagged as a `Link` element with the address as its alternative
+/// description, and the PDF still claims PDF/UA-1. With `FOLIO_PDF_OUT`
+/// set, the PDF goes there too, for `tests/pdf/corpus.py`.
+#[test]
+fn addresses_are_links() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nThe simulation is at https://phet.colorado.edu/sims/projectile, \
+             and #for i in range(2) [https://example.org/a?b=c ] twice.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"), "PDF/UA-1");
+    assert_eq!(text.matches("/Subtype/Link").count(), 3, "{text}");
+    assert_eq!(text.matches("/S/Link").count(), 3);
+    assert_eq!(
+        text.matches("/URI(https://phet.colorado.edu/sims/projectile)")
+            .count(),
+        1,
+        "{text}"
+    );
+    assert_eq!(text.matches("/URI(https://example.org/a?b=c)").count(), 2);
+    assert_eq!(
+        text.matches("/Contents(https://example.org/a?b=c)").count(),
+        2
+    );
+    if let Some(out) = std::env::var_os("FOLIO_PDF_OUT").map(PathBuf::from) {
+        write_out(&out, "links", &pdf, &world, None);
+    }
+}
+
+/// `#link(address)[text]` shows its own text, which opens the address and
+/// describes the link; formatting inside the text is set plain, with a
+/// warning at it (SPEC §7.9, §11.1).
+#[test]
+fn a_link_has_its_own_text() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nWatch #link(\"https://www.youtube.com/watch?v=Xq1\")[a video of \
+             the experiment] first.\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("<pdfuaid:part>1</pdfuaid:part>"), "PDF/UA-1");
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+    assert!(text.contains("/URI(https://www.youtube.com/watch?v=Xq1)"));
+    assert!(text.contains("/Contents(a video of the experiment)"));
+    // The page shows the text, not the address.
+    let pages = folio_pdf::extract_text(&pdf).unwrap().pages.concat();
+    assert!(pages.contains("a video of the experiment"), "{pages}");
+    assert!(!pages.contains("youtube"), "{pages}");
+
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nSee #link(\"https://example.org\")[the *notes*].\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
+    assert!(
+        diagnostics[0]
+            .message
+            .contains("set as plain text, so `strong` in it has no effect yet"),
+        "{diagnostics:#?}"
+    );
+    assert!(String::from_utf8_lossy(&pdf).contains("/Contents(the notes)"));
+}
+
+/// A link's text reads as the rest of the text does: a reference in it
+/// shows what Resolve gave it; an empty body shows the address; links of
+/// one source side by side stay apart.
+#[test]
+fn a_links_text_reads_as_text_does() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\n= Forces <sec:forces>\n\n\
+             Read #link(\"https://example.org/a\")[about @sec:forces] online.\n\n\
+             #for u in (\"https://a.org\", \"https://b.org\") [#link(u)[]]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert!(text.contains("/Contents(about Section 1)"), "{text}");
+    assert!(text.contains("/URI(https://a.org)"), "{text}");
+    assert!(text.contains("/URI(https://b.org)"), "{text}");
+    assert!(text.contains("/Contents(https://b.org)"), "{text}");
+}
+
 /// A document with footnotes on small pages: a multi-line note in the
 /// middle of a paragraph, one long enough to continue on the next page,
 /// and notes numbered from 1 on each page (SPEC §7.8).
