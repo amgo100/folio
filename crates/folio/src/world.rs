@@ -1299,6 +1299,8 @@ pub(crate) struct Database {
     system_faces: Arc<folio_core::fonts::SystemFaces>,
     /// Shared by every handle of the world.
     font_runs: Arc<folio_core::fonts::RunCache>,
+    /// Shared by every handle of the world.
+    style_interner: Arc<folio_core::style::StyleInterner>,
 }
 
 impl Database {
@@ -1328,6 +1330,7 @@ impl Database {
             pages: Arc::default(),
             system_faces: Arc::default(),
             font_runs: Arc::default(),
+            style_interner: Arc::default(),
         }
     }
 }
@@ -1355,5 +1358,9 @@ impl folio_core::db::Db for Database {
 
     fn font_runs(&self) -> &folio_core::fonts::RunCache {
         &self.font_runs
+    }
+
+    fn style_interner(&self) -> &folio_core::style::StyleInterner {
+        &self.style_interner
     }
 }

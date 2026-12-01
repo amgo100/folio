@@ -380,7 +380,7 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         compiler: &compiler,
         compiled: HashMap::new(),
         step_rules: EcoVec::new(),
-        styler: Styler::new(&cascade.properties),
+        styler: Styler::new(&cascade.properties, db.style_interner()),
         memo: HashMap::new(),
         font_declarations: EcoVec::new(),
         record_fonts: fonts,
@@ -473,6 +473,7 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
             }
         }
     }
+    walker.styler.finish();
     let styled = Styled {
         properties: cascade.properties.clone(),
         page,
