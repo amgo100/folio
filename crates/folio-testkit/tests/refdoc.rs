@@ -57,7 +57,8 @@ fn make_up() {
             pages: 10,
             figures: 3,
             equations: 40,
-            tables: 2
+            tables: 2,
+            footnotes: 6
         }
     );
     let project = refdoc::generate(&spec);
@@ -67,7 +68,18 @@ fn make_up() {
         "generation is deterministic"
     );
     let main = &project.sources["main.fol"];
-    assert_eq!(main.matches("#figure[").count(), spec.figures);
+    let figures = main.matches("\n#figure[").count() + main.matches("\n#figure(class: ").count();
+    assert_eq!(figures, spec.figures);
+    // Some figures float to the top or foot of a page (SPEC §7.5).
+    assert!(
+        main.contains("#figure(class: \"top\")["),
+        "a figure at the top"
+    );
+    assert!(
+        main.contains("#figure(class: \"bottom\")["),
+        "a figure at the foot"
+    );
+    assert_eq!(main.matches("#footnote[").count(), spec.footnotes);
     assert_eq!(main.matches("\n$ ").count(), spec.equations);
     assert_eq!(main.matches("\n#grid(").count(), spec.tables);
     assert!(long_table(main).is_some(), "a table longer than a page");

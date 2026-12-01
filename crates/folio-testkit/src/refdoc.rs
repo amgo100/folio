@@ -1,17 +1,23 @@
 //! The reference document of SPEC §14.1 (100 A4 pages with 30 figures, 400
-//! display equations and 20 tables) and smaller documents of the same
-//! make-up, generated deterministically, and a generated exam paper written
-//! with the exam component (SPEC §13.1), for the benchmarks.
+//! display equations and 20 tables, and footnotes) and smaller documents of
+//! the same make-up, generated deterministically, and a generated exam
+//! paper written with the exam component (SPEC §13.1), for the benchmarks.
 //!
 //! Tables are `#grid` tables with a header row; every fourth, from the
 //! second, is longer than a page, so it breaks across pages and its header
 //! repeats. Display equations are numbered formulas, and running text holds
 //! inline ones.
 //!
-//! Figures are real figures with a caption; their bodies are text until
-//! graphics land (M4). When graphics land, replace the stand-in in
+//! Figures are real figures with a caption, and floats (SPEC §7.5): most
+//! are placed where they stand when they fit there (`auto`), every fifth
+//! from the first at the top of a page and every fifth from the third at
+//! its foot. Their bodies are text until graphics land (M4). When graphics land, replace the stand-in in
 //! `Generator::figure` and re-tune [`CHARS_PER_PAGE`] so that the page
 //! count stays on target (`tests/refdoc.rs` checks it).
+//!
+//! Footnotes hang from sentences of the running text, spread over the
+//! pages as the other items are; one in ten is long enough that it may
+//! split across pages (SPEC §7.8).
 //!
 //! [`generate_paper`] writes a question paper and its mark scheme in a
 //! numbering group: questions and parts with marks, answers that are ruled
@@ -35,6 +41,8 @@ pub struct Spec {
     pub equations: usize,
     /// The number of tables.
     pub tables: usize,
+    /// The number of footnotes.
+    pub footnotes: usize,
 }
 
 impl Spec {
@@ -44,6 +52,7 @@ impl Spec {
         figures: 30,
         equations: 400,
         tables: 20,
+        footnotes: 60,
     };
 
     /// The document of the M0 exit check (SPEC §15): ten pages, with the
@@ -59,6 +68,7 @@ impl Spec {
             figures: r.figures * pages / r.pages,
             equations: r.equations * pages / r.pages,
             tables: r.tables * pages / r.pages,
+            footnotes: r.footnotes * pages / r.pages,
         }
     }
 }
@@ -67,7 +77,7 @@ impl Spec {
 /// and headings, fill one page of the generated document's page set-up,
 /// net of its figures, equations and tables. Tuned against the page count
 /// that `tests/refdoc.rs` checks.
-pub const CHARS_PER_PAGE: usize = 2760;
+pub const CHARS_PER_PAGE: usize = 2785;
 
 /// The characters of running text that an item displaces from its page.
 const FIGURE_CHARS: usize = 900;
@@ -76,6 +86,8 @@ const EQUATION_CHARS: usize = 380;
 const TABLE_CHARS: usize = 100;
 /// A table's row, its header included.
 const TABLE_ROW_CHARS: usize = 90;
+/// A footnote's note, set smaller at the foot of the page.
+const FOOTNOTE_CHARS: usize = 260;
 /// The data rows of a long table: about 35 fill a page of the reference
 /// document, so it always breaks across pages.
 pub const LONG_TABLE_ROWS: usize = 45;
@@ -99,6 +111,8 @@ heading[level=1] { font-size: 17pt; }
 heading[level=2] { font-size: 13pt; }
 heading[level=3] { font-size: 11pt; }
 figure { space-before: 8pt; space-after: 8pt; }
+figure.top { placement: top; }
+figure.bottom { placement: bottom; }
 grid.results { space-before: 6pt; space-after: 6pt; }
 grid.results cell { padding: 1pt 4pt; justify: false; hyphenate: false; }
 math { numbering: \"(1)\"; space-before: 6pt; space-after: 6pt; }
@@ -425,6 +439,9 @@ struct Generator {
     figure: usize,
     equation: usize,
     table: usize,
+    footnote: usize,
+    /// The footnotes that the next paragraphs are to hang.
+    footnotes: usize,
     /// Whether every page ends with an answer that the exam variant hides.
     answers: bool,
 }
@@ -438,6 +455,8 @@ impl Generator {
             figure: 0,
             equation: 0,
             table: 0,
+            footnote: 0,
+            footnotes: 0,
             answers,
         }
     }
@@ -458,6 +477,9 @@ impl Generator {
             let figures = share(spec.figures, page, spec.pages);
             let equations = share(spec.equations, page, spec.pages);
             let tables = share(spec.tables, page, spec.pages);
+            let footnotes = share(spec.footnotes, page, spec.pages);
+            // The page's footnotes hang from its paragraphs.
+            self.footnotes += footnotes;
             let rows: usize = (self.table + 1..=self.table + tables)
                 .map(|n| table_rows(n) + 1)
                 .sum();
@@ -474,6 +496,7 @@ impl Generator {
                 + equations * EQUATION_CHARS
                 + tables * TABLE_CHARS
                 + rows * TABLE_ROW_CHARS
+                + footnotes * FOOTNOTE_CHARS
                 + debt;
             // A page whose items take more than its share of text carries
             // the rest to the pages after it, so that a long table does not
@@ -501,6 +524,12 @@ impl Generator {
             if self.answers {
                 self.answer(page);
             }
+        }
+        // Notes that no paragraph took, so that the document has them all.
+        while self.footnotes > 0 {
+            let sentence = self.plain_sentence();
+            let note = self.note();
+            let _ = writeln!(self.out, "{sentence}{note}\n");
         }
         self.out
     }
@@ -573,10 +602,16 @@ impl Generator {
     }
 
     /// Paragraphs, and sometimes a list, of about `chars` characters.
+    ///
+    /// A paragraph takes a footnote while the page has one to place, and
+    /// no list is written then, so the page holds its own notes. The
+    /// notes do not count towards `chars`: [`FOOTNOTE_CHARS`] stands for
+    /// them in the page's budget.
     fn text(&mut self, chars: usize) {
         let start = self.out.len();
-        while self.out.len() - start < chars {
-            if self.rng.range(0..9) == 0 {
+        let mut notes = 0;
+        while self.out.len() - start - notes < chars {
+            if self.rng.range(0..9) == 0 && self.footnotes == 0 {
                 let marker = if self.rng.range(0..2) == 0 { "-" } else { "+" };
                 for _ in 0..self.rng.range(2..5) {
                     let sentence = self.sentence();
@@ -590,6 +625,11 @@ impl Generator {
             for _ in 0..sentences {
                 paragraph.push(self.sentence());
             }
+            if self.footnotes > 0 {
+                let note = self.note();
+                notes += note.len();
+                paragraph[0].push_str(&note);
+            }
             let _ = writeln!(self.out, "{}\n", paragraph.join(" "));
         }
     }
@@ -602,12 +642,30 @@ impl Generator {
             body.push(self.sentence());
         }
         let noun = self.rng.pick(NOUNS);
+        let class = match self.figure % 5 {
+            1 => "(class: \"top\")",
+            3 => "(class: \"bottom\")",
+            _ => "",
+        };
         let _ = writeln!(
             self.out,
-            "#figure[{}][Figure {}: the {noun} in its set-up]\n",
+            "#figure{class}[{}][Figure {}: the {noun} in its set-up]\n",
             body.join(" "),
             self.figure
         );
+    }
+
+    /// A footnote, to follow a sentence: a sentence or two, and every
+    /// tenth note six, so that it may split across pages.
+    fn note(&mut self) -> String {
+        self.footnotes -= 1;
+        self.footnote += 1;
+        let n = if self.footnote.is_multiple_of(10) {
+            6
+        } else {
+            1 + self.footnote % 2
+        };
+        format!("#footnote[{}]", self.sentences(n, true))
     }
 
     /// A display equation, of one of a few shapes: a fraction, squares, a
