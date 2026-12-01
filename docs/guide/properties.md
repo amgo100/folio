@@ -139,16 +139,19 @@ Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and 
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `placement` | Where a float goes: `auto` (where it stands when it fits there, else the top or foot of a page, else a page of floats), `here`, `top`, `bottom`, `page` (a page of floats alone), `wrap`, `margin` | `auto` | no | `wrap` and `margin` warn and are set `here` |
-| `side` | `auto`, `inner`, `outer`, `left`, `right` | `auto` | no | warns |
+| `placement` | Where a float goes: `auto` (where it stands when it fits there, else the top or foot of a page, else a page of floats), `here`, `top`, `bottom`, `page` (a page of floats alone), `wrap` (beside the text of its paragraph, which wraps around it), `margin` | `auto` | no | `margin` warns and is set `here` |
+| `side` | The side of the body a `wrap` float stands against: `auto` (the outer side), `inner`, `outer`, `left`, `right`. On a one-sided document the outer side is the right | `auto` | no | yes |
 | `float-order` | `auto`, or a string: the float's class, whose floats keep their source order; `auto` is the element's name, so figures keep theirs | `auto` | no | yes |
 | `note-max-raise` | A length: how far above its anchor line a margin note may move to make room for the notes after it | `0pt` | no | yes |
 | `note-min-width` | A length: the narrowest margin column a margin note is set in; below it, or on a page without one, the note is a footnote | `20mm` | no | yes |
 | `bleed` | `none`, or `body` and a length: how far a margin figure reaches into the body | `none` | no | warns |
 | `max-defer` | A whole number: how many pages a float may wait after its anchor's page before a page of floats is made for it | `2` | no | yes |
-| `wrap` | Not settled yet | `none` | no | warns |
-| `wrap-gap` | A length | `6pt` | no | warns |
-| `wrap-shape` | Not settled yet | `auto` | no | warns |
+| `wrap-sides` | `auto` (text takes the wider side of a `wrap` float) or `both` | `auto` | no | `both` warns |
+| `wrap-gap` | A length: the distance between a `wrap` float and the text beside it | `6pt` | no | yes |
+| `wrap-min-line` | A percentage of the body: the narrowest line set beside a `wrap` float; the float is no wider than leaves its lines that much | `25%` | no | yes |
+| `wrap-clear` | `block` or `none`: whether a heading, code, a table, display maths or a layout container that meets a `wrap` float is set below it, or beside it | `block` | no | yes |
+| `wrap-align` | `auto` (a `wrap` float stands level with the top of its anchor's paragraph) or `anchor-line` | `auto` | no | `anchor-line` warns |
+| `wrap-shape` | `auto`: text wraps around a float's box | `auto` | no | other values warn |
 | `column-tracks` | A table's column widths: a number of equal columns, or a list of `auto`, lengths and `fr` shares such as `(auto, 1fr, 2fr)` | `auto` | no | yes |
 | `row-tracks` | A table's row heights, written as `column-tracks` | `auto` | no | yes |
 | `row-breakable` | `true`, `false`: a table row may break across pages | `false` | no | yes |
