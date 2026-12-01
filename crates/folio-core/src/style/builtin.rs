@@ -1,6 +1,7 @@
 //! Built-in properties looked up by name, through a table made once
 //! ([`builtin`]).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::hash::BuildHasherDefault;
 use std::sync::LazyLock;
@@ -24,11 +25,44 @@ pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
             .map(|(id, property)| (property.name.to_string(), id))
             .collect()
     });
+    // The callers name properties by string literals, so the address and
+    // length of a name pick it out until another string takes its place:
+    // the id found last for them is checked by the name it stands for, as
+    // the table's is, and kept for the next call (#622). A name at a new
+    // address, or another name at an old one, is looked up in the table.
+    let key = (name.as_ptr() as usize, name.len());
+    let entry = &RECENT.with(|recent| recent[slot(key)].get());
+    if let Some((address, len, id)) = *entry
+        && (address, len) == key
+        && is_named(props.get(id), name)
+    {
+        return id;
+    }
     // Every registry holds every built-in property, so `id` is in range.
-    match IDS.get(name) {
+    let id = match IDS.get(name) {
         Some(&id) if is_named(props.get(id), name) => id,
         _ => props.builtin(name),
-    }
+    };
+    RECENT.with(|recent| recent[slot(key)].set(Some((key.0, key.1, id))));
+    id
+}
+
+/// How many names [`builtin`] remembers the ids of per thread.
+const RECENT_SLOTS: usize = 64;
+
+thread_local! {
+    /// The id [`builtin`] last found for a name at an address, by the
+    /// address and length of the name: a cache in front of its table.
+    static RECENT: [Cell<Option<(usize, usize, PropId)>>; RECENT_SLOTS] =
+        const { [const { Cell::new(None) }; RECENT_SLOTS] };
+}
+
+/// The slot of [`RECENT`] for a name at an address.
+fn slot((address, len): (usize, usize)) -> usize {
+    // String literals are laid out next to one another: their addresses
+    // differ in the low bits, which a multiplication spreads.
+    let mixed = (address ^ len.rotate_left(17)).wrapping_mul(0x9e37_79b9_7f4a_7c15_u64 as usize);
+    (mixed >> (usize::BITS - RECENT_SLOTS.trailing_zeros())) % RECENT_SLOTS
 }
 
 /// Whether a property is the built-in one of a name.
@@ -55,5 +89,33 @@ mod tests {
             assert_eq!(builtin(&props, name), id, "{name}");
             assert_eq!(props.builtin(name), id, "{name}");
         }
+    }
+
+    /// The cache in front of the table finds the id of each name however
+    /// the name comes: as a literal, at the same address each time, or in a
+    /// string made anew, whose address another name may have had before
+    /// (#622). Every built-in name is looked up three times in turn, so
+    /// that every slot is filled, replaced and hit.
+    #[test]
+    fn the_cache_finds_every_name_wherever_it_is() {
+        let props = Properties::new(None, std::iter::empty());
+        let names: Vec<(PropId, String)> = props
+            .iter()
+            .map(|(id, property)| (id, property.name.name.as_str().to_string()))
+            .collect();
+        for round in 0..3 {
+            for (id, name) in &names {
+                // A string made anew each time, at whatever address.
+                let fresh = name.clone();
+                assert_eq!(builtin(&props, &fresh), *id, "{name}, round {round}");
+                drop(fresh);
+                // The same string again, at a stable address.
+                assert_eq!(builtin(&props, name), *id, "{name}, round {round}");
+            }
+        }
+        // Literals, as layout passes them.
+        assert_eq!(builtin(&props, "padding"), props.builtin("padding"));
+        assert_eq!(builtin(&props, "padding"), props.builtin("padding"));
+        assert_eq!(builtin(&props, "font-size"), props.builtin("font-size"));
     }
 }

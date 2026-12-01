@@ -957,13 +957,14 @@ impl Flow {
         } = caches;
         let grids: HashMap<Location, GridLayout> =
             grids.iter().map(|g| (g.location, g.clone())).collect();
-        let displays = text
-            .maths
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.display)
-            .map(|(i, m)| (m.location, i))
-            .collect();
+        let displays = Arc::new(
+            text.maths
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.display)
+                .map(|(i, m)| (m.location, i))
+                .collect(),
+        );
         let spaces = RefCell::new(Vec::new());
         let space_at: SpaceIndex = text
             .spaces
@@ -1692,8 +1693,9 @@ struct Builder<'a> {
     /// Runs before each block, and may unwind.
     check: &'a dyn Fn(),
     /// The displays of the build, by the location of their element, as
-    /// indices into [`Text::maths`].
-    displays: HashMap<Location, usize>,
+    /// indices into [`Text::maths`]; shared with the builders of cells and
+    /// notes rather than copied for each (#622).
+    displays: Arc<HashMap<Location, usize>>,
     text: &'a Text,
     cache: &'a Cache,
     shared: &'a Shared,
