@@ -767,7 +767,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .margin_lines
                 .get(&i)
                 .unwrap_or(&lines.paragraphs[i]);
-            super::report_lines(db, project, props, &text.paragraphs[i], layout, &[]);
+            report_lines(db, project, props, &text.paragraphs[i], layout, &[]);
         }
     }
     Some(Pages { page_refs, ..pages })
