@@ -369,6 +369,75 @@ fn an_edit_on_page_3_of_100_breaks_only_its_page_again() {
     assert_eq!(changed, vec![2], "pages broken again");
 }
 
+/// The pages of a world laid out through `cache`, which keeps what the
+/// flow made of each top-level block.
+fn paginate(world: &World, cache: &folio::layout::PageCache) -> Pages {
+    let text = folio::text(world, Target::Pdf, None).unwrap().unwrap();
+    let styled = folio::styles(world, Target::Pdf, None).unwrap().unwrap();
+    let lines = folio::lines(world, Target::Pdf, None).unwrap().unwrap();
+    let fonts = folio::fonts(world).unwrap();
+    folio::layout::paginate(
+        &text,
+        &lines,
+        &styled,
+        &fonts,
+        &folio::layout::Cache::new(),
+        cache,
+        folio::layout::Regions::default(),
+    )
+}
+
+#[test]
+fn a_one_word_edit_builds_the_flow_of_its_top_level_block_again() {
+    let main = document(6);
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    let before = paginate(&world, &cache);
+    let first = cache.flow_stats();
+    assert_eq!(first.reused, 0);
+    assert!(first.built >= 6, "{first:?}");
+    // A word of the middle paragraph of the fourth section: the blocks
+    // before and after it read the same, and start from the same state.
+    let at = find(&main, "Sentence 5 of paragraph 1 in section 3").start;
+    world
+        .edit_source("main.fol", at..at + "Sentence".len(), "Statement")
+        .unwrap();
+    let after = paginate(&world, &cache);
+    let second = cache.flow_stats();
+    assert_eq!(second.built - first.built, 1, "{second:?}");
+    assert_eq!(second.reused, first.built - 1);
+    assert_ne!(after, before);
+    // What it takes from the earlier flow is what a flow built anew makes.
+    assert_eq!(after, paginate(&world, &folio::layout::PageCache::new()));
+}
+
+#[test]
+fn a_style_edit_lays_the_flow_out_as_a_fresh_cache_does() {
+    let main = format!(
+        "{}#figure(class: \"wrap\")[#rule()]\n\n{}",
+        document(2),
+        document(2)
+    );
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    paginate(&world, &cache);
+    for rules in [
+        "figure.wrap { placement: wrap; }\n",
+        "figure.wrap { placement: wrap; }\ndoc { wrap-clear: none; }\n",
+        "doc { widows: 3; orphans: 3; }\n",
+        "heading { keep-with-next: false; space-before: 20pt; }\n",
+    ] {
+        world
+            .set_source("main.fsty", &format!("{SHEET}{rules}"))
+            .unwrap();
+        assert_eq!(
+            paginate(&world, &cache),
+            paginate(&world, &folio::layout::PageCache::new()),
+            "{rules}"
+        );
+    }
+}
+
 /// A heading or list item at a file's top level that uses none of the
 /// file's variables is evaluated by a query of its own (#622): a word
 /// edited in another paragraph re-evaluates the file, but not the items
@@ -418,4 +487,75 @@ fn top_level_items_that_bind_or_use_the_files_variables_are_evaluated_in_place()
         .map(|d| d.message.to_string())
         .collect();
     assert_eq!(errors, ["unknown variable: nope"], "{errors:?}");
+}
+
+/// A world with `main` and `sheet` as its sources.
+fn fresh(main: &str, sheet: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("main.fol", main).unwrap();
+    world.set_source("main.fsty", sheet).unwrap();
+    world
+}
+
+#[test]
+fn edits_to_formulas_lay_the_pages_out_as_a_fresh_world_does() {
+    // A formula in running text and in a table's cell, in the third of
+    // five sections.
+    let mut main = document(2);
+    main.push_str("= Formulas\n\nThe sum $x + y$ is small.\n\n");
+    main.push_str(
+        "#grid(column-tracks: (auto, 1fr))[\n  | $a$ | text |\n  | b | more text |\n]\n\n",
+    );
+    main.push_str(&document(2));
+    let (mut world, _) = counted(&main);
+    let mut sheet = SHEET.to_string();
+    world.set_source("main.fsty", &sheet).unwrap();
+    pages(&world);
+    // Each edit keeps every paragraph's text and lines but the formula's.
+    // Pages are compared by content, without sources, which another world
+    // numbers otherwise.
+    let mut source = main.clone();
+    for (from, to) in [("$x + y$", "$y + x$"), ("$a$", "$a + b + c + d$")] {
+        let at = find(&source, from);
+        world.edit_source("main.fol", at.clone(), to).unwrap();
+        source.replace_range(at, to);
+        assert_eq!(
+            pages(&world).hashes,
+            pages(&fresh(&source, &sheet)).hashes,
+            "{to}"
+        );
+    }
+    for rule in ["math { color: #c00000; }\n", "math { font-size: 20pt; }\n"] {
+        sheet.push_str(rule);
+        world.set_source("main.fsty", &sheet).unwrap();
+        assert_eq!(
+            pages(&world).hashes,
+            pages(&fresh(&source, &sheet)).hashes,
+            "{rule}"
+        );
+    }
+}
+
+#[test]
+fn a_document_of_one_section_reuses_the_blocks_inside_it() {
+    // One section, which holds the paragraphs.
+    let mut main = String::from("= Only section\n\n");
+    for p in 0..8 {
+        for w in 0..12 {
+            main.push_str(&format!("Sentence {w} of paragraph {p} says little. "));
+        }
+        main.push_str("\n\n");
+    }
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    paginate(&world, &cache);
+    let first = cache.flow_stats();
+    let at = find(&main, "Sentence 5 of paragraph 3").start;
+    world
+        .edit_source("main.fol", at..at + "Sentence".len(), "Statement")
+        .unwrap();
+    let after = paginate(&world, &cache);
+    let second = cache.flow_stats();
+    assert!(second.reused > first.reused, "{first:?} {second:?}");
+    assert_eq!(after, paginate(&world, &folio::layout::PageCache::new()));
 }
