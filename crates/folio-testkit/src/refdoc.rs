@@ -611,8 +611,6 @@ impl Generator {
         let start = self.out.len();
         let mut notes = 0;
         while self.out.len() - start - notes < chars {
-            // The list is drawn even while a note waits, so that the rest
-            // of the document does not depend on where the notes fall.
             if self.rng.range(0..9) == 0 && self.footnotes == 0 {
                 let marker = if self.rng.range(0..2) == 0 { "-" } else { "+" };
                 for _ in 0..self.rng.range(2..5) {

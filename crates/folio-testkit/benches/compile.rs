@@ -18,9 +18,12 @@
 //! `compile_cold::reference` counts the full compile of SPEC §14.1 on the
 //! reference document, from source in a fresh world.
 //! `recompile_after_edit::reference` counts a full compile to PDF after the
-//! one-word edit. A warm full compile counts the same instructions as a
-//! cold one, since a process keeps no caches between worlds (#85): their
-//! difference is in time, which `folio-wall`'s `reference-full` measures.
+//! one-word edit. A warm full compile, in a fresh world of a process that
+//! has compiled the document once, counted within 0.5% of a cold one when
+//! it was tried (#85): what a process keeps between worlds (the built-in
+//! schemas, the property registry, citation styles) is small next to a
+//! compile, so it is not a benchmark of its own; `folio-wall`'s
+//! `reference-full` times it.
 //!
 //! `preview_after_edit` and `restyle` count the preview path (SPEC §14.1,
 //! the M1 exit check of §15): the reference document laid out again after
