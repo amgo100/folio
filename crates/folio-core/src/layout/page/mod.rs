@@ -280,10 +280,11 @@ pub struct Page {
     pub lines: EcoVec<LineRef>,
     /// Its master (SPEC §7.1).
     pub master: PageMaster,
-    /// The baselines of the body's lines, from the page's top, in order:
-    /// what a preview checks against the master's baseline grid (SPEC
-    /// §7.3), once for lines side by side, as a row's cells are. Not part
-    /// of the page's content hash, which its fragment gives.
+    /// The baselines of the body's lines of text, from the page's top, in
+    /// order: what a preview checks against the master's baseline grid
+    /// (SPEC §7.3). The lines of a grid's cells, displays, objects and
+    /// floats are not among them. Not part of the page's content hash,
+    /// which its fragment gives.
     pub baselines: EcoVec<Abs>,
 }
 

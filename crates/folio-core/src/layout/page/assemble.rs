@@ -29,10 +29,9 @@ pub(in crate::layout) struct Keepout {
 }
 
 /// A page's body assembled: its fragment, how tall its content is, the
-/// sidenotes anchored in its lines with their anchor lines' baselines, and
-/// the keepouts of its margin column.
-/// The body's fragment, how tall its content is, its sidenotes, its
-/// keepouts, and the baselines of its lines from the top of the body.
+/// sidenotes anchored in its lines with their anchor lines' baselines, the
+/// keepouts of its margin column, and the baselines of its lines of text
+/// from the top of the body.
 pub(super) type Assembled = (Fragment, Abs, Vec<(Arc<Note>, Abs)>, Vec<Keepout>, Vec<Abs>);
 
 /// Items positioned from the top-left of the body.
@@ -84,8 +83,10 @@ pub(super) struct Assembler {
     /// blocks reach into a margin column: a note moved past a keepout is
     /// level with the first line after it.
     lines: Vec<Abs>,
-    /// The baselines of every line, from the top of the body, in order
-    /// (`Page::baselines`).
+    /// The baselines of the lines of text it sets itself, from the top of
+    /// the body, in order (`Page::baselines`): not those of a grid's cells,
+    /// a display, an object or a float, which other assemblers set or which
+    /// are not lines of text.
     all: Vec<Abs>,
 }
 
@@ -184,6 +185,14 @@ impl Assembler {
         }
     }
 
+    /// Records the baseline of a line of text, as [`Self::baseline`] does,
+    /// and among the lines a preview checks against the grid
+    /// (`Page::baselines`).
+    fn line(&mut self, y: Abs) {
+        self.baseline(y);
+        self.all.push(y);
+    }
+
     /// Records a baseline in every open block and the body.
     fn baseline(&mut self, y: Abs) {
         let mark = |b: &mut Option<(Abs, Abs)>| {
@@ -193,10 +202,6 @@ impl Assembler {
             mark(&mut open.baselines);
         }
         mark(&mut self.baselines);
-        // Lines side by side, as the cells of a row are, are one.
-        if self.all.last() != Some(&y) {
-            self.all.push(y);
-        }
         if self.extent.is_some() {
             self.lines.push(y);
         }
@@ -523,7 +528,7 @@ pub(super) fn lay_with(
             for (pos, run) in runs {
                 asm.add(pos, run);
             }
-            asm.baseline(baseline);
+            asm.line(baseline);
             // The sidenotes anchored in the line, set in the margin column
             // beside it (SPEC §7.6).
             if run.is_main()

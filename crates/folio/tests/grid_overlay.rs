@@ -45,8 +45,9 @@ fn runs(page: &Page) -> Vec<(f32, String)> {
 }
 
 /// The grid project's pages have its grid, over the body and the margin
-/// column. The body's paragraphs are on it, and its headings, displays
-/// and tables, which snap as blocks, are off it, each line once.
+/// column. The body's paragraphs are on it, and its headings, which snap
+/// as blocks, are off it; a table's cells and a display are not lines of
+/// the body's text, and are left out.
 #[test]
 fn the_grid_and_the_lines_off_it() {
     let world = corpus("grid");
@@ -75,9 +76,15 @@ fn the_grid_and_the_lines_off_it() {
     for text in ["Every line", "whatever its", "A display", "the next lin"] {
         assert!(!overlay.off.contains(&at(text)), "{text}: {overlay:?}");
     }
-    for text in ["Lines on the", "Tables and", "Run"] {
+    for text in ["Lines on the", "Tables and"] {
         assert!(overlay.off.contains(&at(text)), "{text}: {overlay:?}");
     }
+    let baselines: Vec<f32> = page.baselines.iter().map(|b| b.to_pt() as f32).collect();
+    for text in ["Run", "100 Hz", "(1)"] {
+        assert!(!baselines.contains(&at(text)), "{text}: {baselines:?}");
+    }
+    // In order.
+    assert!(baselines.windows(2).all(|w| w[0] < w[1]), "{baselines:?}");
 }
 
 /// `grid-snap: none` leaves a paragraph's lines where its leading puts

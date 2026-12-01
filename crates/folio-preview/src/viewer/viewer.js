@@ -958,6 +958,8 @@ function showImage(page, i, revision) {
       page.size = { width: page.img.naturalWidth * 0.75, height: page.img.naturalHeight * 0.75 };
       layoutPage(page);
       placeMarks();
+      // The grid is drawn over the page's size, known now.
+      showGrids();
     });
     page.el.insertBefore(page.img, page.canvas.nextSibling);
   }
@@ -1341,7 +1343,7 @@ q("zoom-fit").addEventListener("click", () => {
   setZoom(fitZoom());
 });
 window.addEventListener("keydown", (event) => {
-  if (event.key === "g" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+  if (event.key.toLowerCase() === "g" && !event.ctrlKey && !event.metaKey && !event.altKey) {
     const target = event.target;
     if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
     setGrid(!showGrid);
