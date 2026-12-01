@@ -426,3 +426,39 @@ fn the_trailer_is_in_the_papers_language() {
         );
     }
 }
+
+/// The mark scheme's table sets a part's notes for the marker in a column
+/// of their own, between its answer and its marks (D-478-1).
+#[test]
+fn the_table_sets_notes_in_their_own_column() {
+    fn walk(fragment: &Fragment, at: folio::Point, out: &mut Vec<(f64, String)>) {
+        for (pos, item) in &fragment.items {
+            let here = folio::Point::new(at.x + pos.x, at.y + pos.y);
+            match item {
+                FragmentItem::Group(group) => walk(group, here, out),
+                FragmentItem::Text(run) => out.push((here.x.to_pt(), run.text.to_string())),
+                _ => {}
+            }
+        }
+    }
+    let styles = "@variant markscheme { question, part { template: markscheme-table; \
+                  show-only: answer markscheme-note part; } }\n";
+    let text = "#question[Find it.\n\n  #part(marks: 2)[Its speed.\n\n    \
+                #answer[Speedy answer.]\n\n    #markscheme-note[Notey remark.]\n  ]\n]\n";
+    let world = world(MANIFEST, styles, text);
+    let pages = folio::pages(&world, Target::Pdf, Some(&name("markscheme")))
+        .unwrap()
+        .unwrap();
+    let mut runs = Vec::new();
+    for page in &pages.pages {
+        walk(&page.fragment, folio::Point::zero(), &mut runs);
+    }
+    let x = |text: &str| {
+        runs.iter()
+            .find(|(_, t)| t.starts_with(text))
+            .map(|(x, _)| *x)
+            .unwrap_or_else(|| panic!("no `{text}` in {runs:?}"))
+    };
+    let (answer, note, marks) = (x("Speedy"), x("Notey"), x("2"));
+    assert!(answer < note && note < marks, "{runs:?}");
+}

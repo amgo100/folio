@@ -44,7 +44,8 @@ markscheme-note { display: none; }
 answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
 
 // The mark scheme's table (`template: markscheme-table`): a row for each
-// question and part, ruled between rows.
+// question and part, ruled between rows, in four columns: number, answer,
+// notes for the marker and marks.
 question > stack > stack, part > stack > stack { space-before: 0pt; space-after: 0pt; }
 question > stack > stack > grid, part > stack > stack > grid {
   space-before: 0pt; space-after: 0pt; border-top: none; border-bottom: 0.4pt solid;
