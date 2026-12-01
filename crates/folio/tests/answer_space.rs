@@ -707,6 +707,13 @@ fn hidden_content_chooses_masters_as_shown_content_does() {
                 ),
                 "#figure(class: \"h\")[#figure(class: \"odd\")[SECRET {p}]]\n",
             ),
+            (
+                format!(
+                    "{wide}figure.h {{ display: hidden; break-before: page(landscape); }}\n\
+                     figure.odd {{ break-before: odd-page; }}\n"
+                ),
+                "#grid(column-tracks: (1fr, 1fr))[\n  #cell[Before] #cell[Before]\n  #cell[#figure(class: \"h\")[#figure(class: \"odd\")[SECRET {p}]]] #cell[Row]\n]\n",
+            ),
         ];
         for (hide, body) in cases {
             let body = body.replace("{p}", &prose(60));

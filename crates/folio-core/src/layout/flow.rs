@@ -1173,8 +1173,10 @@ impl Flow {
     /// text built for a body of another size (SPEC §7.1): the leaf of the
     /// same paragraph, or the leaf of the same innermost block counted in
     /// order, or its last where `other` holds fewer, as the content that
-    /// a hidden block measures may (§6.3). The end of the flow stands at
-    /// the end of `other`.
+    /// a hidden block measures may (§6.3): a blank leaf of a hidden block
+    /// is found among the blank leaves of the content leaf it stands for
+    /// ([`Item::blank`], #854). The end of the flow stands at the end of
+    /// `other`.
     pub(super) fn leaf_in(&self, item: usize, other: &Flow) -> usize {
         if item >= self.items.len() {
             return other.items.len();
@@ -1467,6 +1469,11 @@ fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
         if let Part::Open(block, _) = part {
             own = asks(&block.break_before, own);
         }
+    }
+    // A hidden block that names a master forces the break its content's
+    // first block asks for on its first leaf (#854).
+    if first.before.forced {
+        own = Some(first.before.parity.or(own.flatten()));
     }
     // A grid at the start of the cell asks for what its first row's cells
     // ask for.
@@ -3243,13 +3250,15 @@ impl Builder<'_> {
             if i == 0 {
                 // A break that the content's first block asks for, which a
                 // box naming a master cannot hold, falls before the first
-                // leaf, unless nothing comes before it (#854).
+                // leaf, the later parity winning, unless nothing comes
+                // before it; at a cell's start its row reads it
+                // ([`breaks_at_start`], #854).
                 if let Some(parity) = blanks.first_break
-                    && self.items.len() > 1
+                    && (self.items.len() > 1 || self.in_cell)
                 {
                     let before = &mut self.items.last_mut().expect("a leaf was added").before;
                     before.forced = true;
-                    before.parity = before.parity.or(parity);
+                    before.parity = parity.or(before.parity);
                 }
                 continue;
             }
