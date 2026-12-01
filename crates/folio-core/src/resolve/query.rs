@@ -204,7 +204,8 @@ impl Title {
 
 /// The title of an entry (SPEC §4.5): its caption, or else its body, as
 /// the document shows it. A reference shows its text, a formula itself
-/// (with its reading as its text), code its text, an image its `alt`
+/// (with its reading as its text), code its text, a link its text or else
+/// its address, an image its `alt`
 /// text or nothing, and notes and floats are left out; every other
 /// element gives what its fields of content show, with a space on either
 /// side of a block. A body of several paragraphs or blocks gives its
@@ -344,6 +345,9 @@ impl Pieces {
             && let Some(Value::Str(text)) = child.field("text")
         {
             self.text(text);
+        } else if let Some(address) = crate::eval::link_address(child) {
+            // A link without text shows its address (SPEC §11.1).
+            self.text(address);
         } else if builtin(child, "image") && !has_content {
             match child.field("alt") {
                 Some(Value::Str(alt)) if !alt.trim().is_empty() => self.text(alt),
