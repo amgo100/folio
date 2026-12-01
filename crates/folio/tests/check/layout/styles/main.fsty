@@ -10,3 +10,7 @@ section:has(heading.whole) { breakable: false; }
 heading.next { keep-with-next: true; }
 figure { padding: 300mm 0pt 0pt 0pt; placement: here; }
 figure.wrap { padding: 18mm 0pt 0pt 0pt; placement: wrap; }
+page.margin { margin-outer: 20mm; margin-column: outer, width 12mm, gap 3mm; }
+section:has(heading.displaced) { break-before: page(margin); }
+wide { extend: outer; }
+sidenote { note-min-width: 10mm; }

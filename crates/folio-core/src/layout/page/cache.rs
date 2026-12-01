@@ -70,8 +70,12 @@ pub(super) struct Entry {
     /// gives them.
     floats: EcoVec<Waiting>,
     limits: Limits,
-    /// The width of the page's margin column (SPEC §7.6).
+    /// The width of the page's margin column (SPEC §7.6), its gap from
+    /// the body and whether it is in the outer margin, which the blocks
+    /// that reach into it take in (SPEC §7.1).
     margin: Option<Abs>,
+    margin_gap: Abs,
+    margin_outer: bool,
     /// Where the page's layout depends on its side, the side its outer
     /// margin and its margin column are on (SPEC §7.6, §7.7): a page that
     /// places a `wrap` float against its inner or outer side, or a margin
@@ -221,6 +225,8 @@ impl PageCache {
             floats: page.floats.iter().cloned().collect(),
             limits: page.limits,
             margin: page.margin,
+            margin_gap: page.margin_gap,
+            margin_outer: page.margin_outer,
             sided: out.sided.then_some((page.outer_right, page.margin_right)),
             body: page.body,
             items: flow.items[state.item..stop].to_vec(),
@@ -335,6 +341,8 @@ impl Entry {
             || self.floats[..] != *page.floats
             || self.limits != page.limits
             || self.margin != page.margin
+            || self.margin_gap != page.margin_gap
+            || self.margin_outer != page.margin_outer
             || self
                 .sided
                 .is_some_and(|sides| sides != (page.outer_right, page.margin_right))

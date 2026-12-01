@@ -4115,5 +4115,6 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         break_before: BreakBefore::Auto,
         min_height: Abs::zero(),
         rules: None,
+        extend: Default::default(),
     }
 }

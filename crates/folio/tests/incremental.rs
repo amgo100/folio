@@ -437,3 +437,54 @@ fn a_style_edit_lays_the_flow_out_as_a_fresh_cache_does() {
         );
     }
 }
+
+/// A heading or list item at a file's top level that uses none of the
+/// file's variables is evaluated by a query of its own (#622): a word
+/// edited in another paragraph re-evaluates the file, but not the items
+/// whose syntax it left alone.
+#[test]
+fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
+    let mut main = String::new();
+    for s in 0..6 {
+        main.push_str(&format!("= Section {s} with $x^{s}$\n\n"));
+        main.push_str(&format!(
+            "- An item of section {s}\n- Another, $a + {s}$\n\n"
+        ));
+        main.push_str(&format!("A paragraph of section {s} says little.\n\n"));
+    }
+    let (mut world, counts) = counted(&main);
+    let first = folio::document(&world, None).unwrap().unwrap();
+    let items = counts.lock().unwrap().get("eval_item").copied();
+    // Six headings and twelve items, each evaluated by its query.
+    assert_eq!(items, Some(18), "{:?}", counts.lock().unwrap());
+    counts.lock().unwrap().clear();
+
+    let range = find(&main, "says little");
+    world
+        .edit_source("main.fol", range.start..range.start + 4, "said")
+        .unwrap();
+    let second = folio::document(&world, None).unwrap().unwrap();
+    let counts = counts.lock().unwrap();
+    assert_eq!(counts.get("eval_file"), Some(&1), "{counts:?}");
+    assert_eq!(counts.get("eval_item"), None, "{counts:?}");
+    assert_ne!(first, second);
+}
+
+/// A `let` or an import in a heading's or a list item's body binds for the
+/// rest of the file, as the body opens no scope: such an item is evaluated
+/// in place, and so is one that uses a variable of the file, or one whose
+/// binding failed, which then fails without a second error (#622).
+#[test]
+fn top_level_items_that_bind_or_use_the_files_variables_are_evaluated_in_place() {
+    let main = "- First #let x = 5\n\nValue: #x\n\n= Heading #let y = 7\n\nAgain: #y\n\n\
+                - Uses #x and #y\n\n- Fails #let z = nope()\n\nUse: #z\n";
+    let (world, _counts) = counted(main);
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    let errors: Vec<String> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == folio::Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors, ["unknown variable: nope"], "{errors:?}");
+}

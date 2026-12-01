@@ -367,6 +367,38 @@ pub(crate) fn call_closure(
     }
 }
 
+/// Evaluates a markup item at the top level of the content file at `file`,
+/// one that uses none of the file's variables (SPEC §2.3, #622): a call,
+/// an equation, a heading or a list item. It is keyed by its syntax, whose
+/// spans an edit elsewhere in the file leaves alone, so such an edit
+/// reuses it; the file's query counts what it cost as if it had evaluated
+/// it itself. `origin` and `depth` are the file's.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn eval_item(
+    db: &dyn Db,
+    project: Project,
+    file: ProjectPath,
+    item: folio_syntax::SyntaxNode,
+    origin: crate::locate::Origin,
+    depth: u32,
+    mode: Mode,
+) -> Memo<Content> {
+    let mut vm = Vm::new(db, project, file, mode, depth, Scope::default());
+    vm.origin = origin;
+    let outcome = match item.cast::<ast::Expr<'_>>() {
+        Some(expr) => vm.top_item(expr),
+        None => Err(EvalError::new(item.span(), "this cannot be evaluated").into()),
+    };
+    let (own, calls) = vm.costs();
+    Memo {
+        outcome,
+        own,
+        calls,
+        reached: vm.reached,
+        recovered: vm.recovered.into_iter().collect(),
+    }
+}
+
 /// Calls a function of the standard library or a closure, as a stylesheet
 /// value does (`rgb("1f5fa8")`, `calc.max(..)`), from the stylesheet at
 /// `file`. Stylesheets have no variables, so the call cannot read

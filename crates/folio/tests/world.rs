@@ -233,7 +233,9 @@ fn diagnostics_change_while_the_build_is_cut_off() {
     );
     assert!(compiled.output.is_some());
     // The marker is a new node, matched against the rules, and the PDF
-    // shows it, so the build query runs again.
+    // shows it, so the build query runs again. The broken call is a
+    // top-level item of its own, evaluated by its own query; fixing it
+    // below finds the item's earlier result.
     assert_eq!(
         logged.take(),
         set(&[
@@ -243,6 +245,7 @@ fn diagnostics_change_while_the_build_is_cut_off() {
             "file_elements",
             "match_node",
             "compile_build",
+            "eval_item",
             EVAL
         ])
     );

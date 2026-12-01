@@ -313,6 +313,38 @@ pub struct BlockBox {
     /// The ruled lines set after its content, as answer space has them
     /// (SPEC §6.3), if any.
     pub rules: Option<Rules>,
+    /// The margin column its extent takes in besides the body (`extend`,
+    /// SPEC §7.1): the page builder widens it, and the blocks inside it,
+    /// on each page whose master has a margin column on that side.
+    pub extend: Extend,
+}
+
+/// The margin columns a block's extent takes in besides the body
+/// (`extend`, SPEC §7.1).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub enum Extend {
+    /// The body alone (`none`).
+    #[default]
+    None,
+    /// The margin column on the outer side.
+    Outer,
+    /// The margin column on the inner side.
+    Inner,
+    /// The margin column on either side, where the master has one.
+    Both,
+}
+
+impl Extend {
+    /// Whether it takes in a margin column that stands in the outer margin
+    /// (`outer`) or the inner one.
+    pub fn covers(self, outer: bool) -> bool {
+        match self {
+            Self::None => false,
+            Self::Outer => outer,
+            Self::Inner => !outer,
+            Self::Both => true,
+        }
+    }
 }
 
 /// The most ruled lines a block has (SPEC §6.3): more than the tallest
@@ -433,6 +465,15 @@ impl BlockBox {
             },
             min_height: length(style, props, "min-height").max(Abs::zero()),
             rules: Rules::of(style, props),
+            extend: match value("extend") {
+                Some(Value::Keyword(k)) => match k.as_str() {
+                    "outer" => Extend::Outer,
+                    "inner" => Extend::Inner,
+                    "both" => Extend::Both,
+                    _ => Extend::None,
+                },
+                _ => Extend::None,
+            },
         }
     }
 

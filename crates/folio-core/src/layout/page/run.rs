@@ -16,6 +16,7 @@ use super::super::flow::{
 };
 use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
+use super::super::master::{BlockBox, Extend};
 use super::super::paragraph::LineSlot;
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
@@ -49,6 +50,9 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// The space between the body and the margin column, which a margin
     /// figure that reaches into the body spans.
     pub(in crate::layout) margin_gap: Abs,
+    /// Whether the margin column stands in the outer margin, which a
+    /// block with `extend: outer` takes in, or the inner one (SPEC §7.1).
+    pub(in crate::layout) margin_outer: bool,
     /// The floats waiting for it (SPEC §7.5).
     pub(in crate::layout) floats: &'a [Waiting],
     /// What its master gives its floats.
@@ -62,6 +66,97 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// with `side: outer` stands (SPEC §7.7): every page of a one-sided
     /// document, and the right-hand pages of a two-sided one.
     pub(in crate::layout) outer_right: bool,
+}
+
+/// How far a block reaches past the body on a page, into the margin
+/// column its extent takes in (`extend`, SPEC §7.1): the column's gap and
+/// width on the column's side, and nothing on the other.
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq)]
+pub(in crate::layout) struct Reach {
+    /// How far it reaches past the body's left edge.
+    pub(in crate::layout) left: Abs,
+    /// How far it reaches past the body's right edge.
+    pub(in crate::layout) right: Abs,
+}
+
+impl Reach {
+    /// How much wider it makes a block.
+    pub(in crate::layout) fn total(self) -> Abs {
+        self.left + self.right
+    }
+
+    /// Whether it widens nothing.
+    pub(in crate::layout) fn is_zero(self) -> bool {
+        self.total() == Abs::zero()
+    }
+
+    /// `block` widened by it.
+    pub(in crate::layout) fn widen(self, block: &Arc<BlockBox>) -> Arc<BlockBox> {
+        if self.is_zero() {
+            return block.clone();
+        }
+        Arc::new(BlockBox {
+            x: block.x - self.left,
+            width: block.width + self.total(),
+            ..(**block).clone()
+        })
+    }
+}
+
+impl PageRequest<'_> {
+    /// How far the blocks `stack` reach past the body on the page, the
+    /// last inside the others: the margin column's gap and width where one
+    /// of them takes the column in (`extend`, SPEC §7.1), as the blocks
+    /// inside a block span its content; and the blocks that ask for a
+    /// column the page does not have on their side.
+    pub(in crate::layout) fn reach<'s>(
+        &self,
+        stack: impl IntoIterator<Item = &'s Arc<BlockBox>>,
+    ) -> (Reach, Option<Span>) {
+        let mut missing = None;
+        let mut covered = false;
+        for block in stack {
+            if block.extend == Extend::None {
+                continue;
+            }
+            if self.covers(block) {
+                covered = true;
+            } else {
+                missing.get_or_insert(block.span);
+            }
+        }
+        let reach = if covered {
+            self.column_reach()
+        } else {
+            Reach::default()
+        };
+        (reach, missing)
+    }
+
+    /// Whether `block` takes in the page's margin column.
+    pub(in crate::layout) fn covers(&self, block: &BlockBox) -> bool {
+        self.margin.is_some() && block.extend.covers(self.margin_outer)
+    }
+
+    /// How far a block that takes in the page's margin column reaches
+    /// past the body: the column's gap and width, on its side.
+    pub(in crate::layout) fn column_reach(&self) -> Reach {
+        let Some(width) = self.margin else {
+            return Reach::default();
+        };
+        let by = self.margin_gap + width;
+        if self.margin_right {
+            Reach {
+                left: Abs::zero(),
+                right: by,
+            }
+        } else {
+            Reach {
+                left: by,
+                right: Abs::zero(),
+            }
+        }
+    }
 }
 
 /// A leaf of a page: a line of a paragraph, or an empty block.
@@ -195,6 +290,10 @@ pub(in crate::layout) struct Run<'a> {
     /// The slots of the lines of a paragraph wrapped around a float on the
     /// page before, which the run starts inside (SPEC §7.7).
     resume: EcoVec<LineSlot>,
+    /// The blocks read that ask for a margin column the page does not
+    /// have on their side (SPEC §7.1), each by the index in
+    /// [`Run::leaves`] of the first leaf read inside it, and its source.
+    pub(super) unextended: Vec<(usize, Span)>,
     /// A boundary where nothing lies, after a container that broke.
     none: Boundary,
 }
@@ -222,6 +321,7 @@ impl<'a> Run<'a> {
             none: Boundary::default(),
             bleeds: Vec::new(),
             resume: EcoVec::new(),
+            unextended: Vec::new(),
         };
         if let Some(item) = flow.items.get(state.item)
             && let Leaf::Band(band) = &item.leaf
@@ -262,8 +362,9 @@ impl<'a> Run<'a> {
         let Leaf::Container(leaf) = &self.flow.items[k].leaf else {
             return;
         };
+        let reach = self.reach(k);
         let page = self.page;
-        let width = (leaf.width + (page.width - page.body)).max(Abs::zero());
+        let width = (leaf.width + (page.width - page.body) + reach.total()).max(Abs::zero());
         // The leaves of cells and notes are read whole, with no space left
         // to measure: a container there has the height of its content as
         // one column, and is set as one column if it breaks in it.
@@ -339,6 +440,7 @@ impl<'a> Run<'a> {
             margin: None,
             margin_right: false,
             margin_gap: Abs::zero(),
+            margin_outer: false,
             places_notes: true,
             outer_right: self.page.outer_right,
         }
@@ -678,7 +780,14 @@ impl<'a> Run<'a> {
                 } else if leaf.item == from.item && from.line > 0 {
                     from.width
                 } else {
-                    self.page.width
+                    // The paragraph keeps its extent on the next page.
+                    let stack = self.flow.items[leaf.item].stack.iter().map(|(b, _)| b);
+                    let reach = if self.main {
+                        self.page.reach(stack).0
+                    } else {
+                        Reach::default()
+                    };
+                    self.page.width + reach.total()
                 };
                 // A paragraph wrapped around a float keeps the breaks of its
                 // lines in their slots (SPEC §7.7).
@@ -724,9 +833,36 @@ impl<'a> Run<'a> {
         );
     }
 
+    /// How far leaf `k` of the flow reaches past the body on the page
+    /// (SPEC §7.1), noting the blocks it is in that ask for a margin
+    /// column the page does not have. Only the body's flow reaches into
+    /// the margin: footnotes keep the body's width.
+    pub(super) fn reach(&mut self, k: usize) -> Reach {
+        if !self.main {
+            return Reach::default();
+        }
+        let (reach, missing) = self
+            .page
+            .reach(self.flow.items[k].stack.iter().map(|(b, _)| b));
+        if let Some(span) = missing
+            && !self.unextended.iter().any(|(_, s)| *s == span)
+        {
+            self.unextended.push((self.leaves.len(), span));
+        }
+        reach
+    }
+
     /// Adds the leaves of leaf `k` of the flow, from line `from` of its
-    /// paragraph broken in a region `width` wide.
+    /// paragraph broken in a region `width` wide: the page's width, or for
+    /// a paragraph that continues from the page before, the width it was
+    /// broken at, its blocks' reach into the margin included.
     fn read(&mut self, k: usize, width: Abs, from: usize) {
+        let reach = self.reach(k);
+        let width = if from == 0 {
+            width + reach.total()
+        } else {
+            width
+        };
         let page = self.page;
         let item = &self.flow.items[k];
         let empty = |before: &Boundary| Placed {
@@ -779,12 +915,18 @@ impl<'a> Run<'a> {
                         .collect();
                     (info.with_slots(&slots, page.caches), true)
                 } else {
-                    info.at_width(body, width, page.caches)
+                    let (paragraph, rebroken) = info.at_width(body, width, page.caches);
+                    (shifted(paragraph, reach.left), rebroken)
                 };
                 // A paragraph whose objects the test hook sized was broken
                 // again with them, so its lines are not those that `lines`
                 // reported.
-                let rebroken = rebroken || paragraph.hooked;
+                // The lines of a paragraph in a block that asks for an
+                // extent are the page's to report, at the width it sets
+                // them in (SPEC §7.1).
+                let rebroken = rebroken
+                    || paragraph.hooked
+                    || (self.main && item.stack.iter().any(|(b, _)| b.extend != Extend::None));
                 if paragraph.layout.lines.is_empty() {
                     self.leaves.push(empty(&item.before));
                     return;
@@ -825,7 +967,16 @@ impl<'a> Run<'a> {
             return Abs::zero();
         };
         let item = leaf.item;
-        let clears = self.flow.items[item].clears;
+        // A block that reaches into the margin column clears the floats
+        // and margin figures beside the text, whose place it would take
+        // (SPEC §7.1, §7.6).
+        let reaches = self.main
+            && !self
+                .page
+                .reach(self.flow.items[item].stack.iter().map(|(b, _)| b))
+                .0
+                .is_zero();
+        let clears = self.flow.items[item].clears || reaches;
         let info = match &leaf.line {
             Some((info, 0)) if !clears => {
                 if !info.line_slots.is_empty() {
@@ -973,6 +1124,18 @@ impl<'a> Run<'a> {
         if info.layout.lines.is_empty() {
             return;
         }
+        // A paragraph in a block that reaches into the margin column has no
+        // column beside it to reach from: its margin figures are notes set
+        // after the block (SPEC §7.6).
+        let item = self.leaves[i].item;
+        if !self
+            .page
+            .reach(self.flow.items[item].stack.iter().map(|(b, _)| b))
+            .0
+            .is_zero()
+        {
+            return;
+        }
         for anchor in info.notes.iter().filter(|a| a.range.start == 0) {
             let note = &anchor.note;
             let Some(rules) = note.margin.filter(|m| m.bleed > Abs::zero()) else {
@@ -1044,6 +1207,23 @@ impl<'a> Run<'a> {
             _ => Abs::zero(),
         }
     }
+}
+
+/// `paragraph` with its lines moved `by` to the left, as a block that
+/// reaches past the body's left edge moves its content (SPEC §7.1).
+fn shifted(paragraph: Arc<ParagraphInfo>, by: Abs) -> Arc<ParagraphInfo> {
+    if by == Abs::zero() {
+        return paragraph;
+    }
+    let shift = |slot: &LineSlot| LineSlot {
+        offset: slot.offset - by,
+        ..*slot
+    };
+    Arc::new(ParagraphInfo {
+        slot: shift(&paragraph.slot),
+        line_slots: paragraph.line_slots.iter().map(shift).collect(),
+        ..(*paragraph).clone()
+    })
 }
 
 /// The most lines of a paragraph set beside `wrap` floats.
@@ -1419,7 +1599,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             }
         }
     };
-    let (fragment, used, margin) = assemble(&run, &notes, &floats, &found, first);
+    let (fragment, used, margin, keepouts) = assemble(&run, &notes, &floats, &found, first);
     let relaxed = if found.forced {
         EcoVec::new()
     } else {
@@ -1550,7 +1730,15 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         reports,
         inner,
         wrap_moved: floats.moved(floats.entries.len()).into_iter().collect(),
-        sided: !bleeds.is_empty() || floats.sided(),
+        // A block that reaches into the margin column reaches to its side.
+        sided: !bleeds.is_empty() || floats.sided() || !keepouts.is_empty(),
+        unextended: run
+            .unextended
+            .iter()
+            .filter(|(k, _)| *k < found.end)
+            .map(|(_, span)| *span)
+            .collect(),
+        keepouts: keepouts.into_iter().collect(),
         margin_unplaced: notes
             .unplaced
             .iter()
