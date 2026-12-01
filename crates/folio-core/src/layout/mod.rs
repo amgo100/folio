@@ -619,6 +619,9 @@ pub mod codes {
     /// A `wrap` float that fits beside no text of its anchor's page and
     /// stands at the top of the next (SPEC §7.7).
     pub const WRAP_MOVED: &str = "wrap-moved";
+    /// A page that made no progress, a bug of the page builder: layout
+    /// left out what it was stuck on to go on (#836).
+    pub const LAYOUT_STUCK: &str = "layout-stuck";
 }
 
 /// The codes of the layout diagnostics that a front end shows only when

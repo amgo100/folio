@@ -393,6 +393,87 @@ fn the_trailer_shows_the_total_of_the_parts() {
     }
 }
 
+/// A part only one variant of the group has counts in every variant's
+/// total, once, paired by location (D-794-1): the paper and the mark
+/// scheme show the same total, and the question totals add up to the
+/// paper's total marks.
+#[test]
+fn a_part_one_variant_has_counts_in_every_total() {
+    let text = "#question[Answer.\n\n  #part(marks: 2)[First.]\n\n  \
+                #if variant == \"markscheme\" [#part(marks: 3)[Extra.]]\n\n  \
+                #part(marks: 1)[Last.]\n]\n\n\
+                #question(marks: 4)[Two.]\n\nTotal: #exam.total-marks()\n";
+    let first = world(MANIFEST, STYLES, text);
+    for variant in ["exam", "markscheme"] {
+        let paragraphs = paragraphs(&first, variant);
+        assert!(
+            paragraphs
+                .iter()
+                .any(|p| p == "(Total for Question 1: 6 marks)"),
+            "{variant}: {paragraphs:?}"
+        );
+        assert!(
+            paragraphs.iter().any(|p| p == "Total: 10"),
+            "{variant}: {paragraphs:?}"
+        );
+    }
+    // Content `#except-variant` leaves out of the paper counts once too.
+    let text = "#question[Answer.\n\n  #part(marks: 2)[First.]\n\n  \
+                #except-variant(\"exam\")[#part(marks: 3)[Extra.]]\n]\n";
+    let second = world(MANIFEST, STYLES, text);
+    for variant in ["exam", "markscheme"] {
+        let paragraphs = paragraphs(&second, variant);
+        assert!(
+            paragraphs
+                .iter()
+                .any(|p| p == "(Total for Question 1: 5 marks)"),
+            "{variant}: {paragraphs:?}"
+        );
+    }
+}
+
+/// A part one variant places under another part counts once in the merged
+/// total (D-794-1): the wrapper is added without it.
+#[test]
+fn a_part_moved_under_another_counts_once() {
+    let text = "#let p = [#part(marks: 2)[Inner.]]\n\
+                #question[#if variant == \"markscheme\" [#part[#p]] else [#p]]\n";
+    let world = world(MANIFEST, STYLES, text);
+    for variant in ["exam", "markscheme"] {
+        let paragraphs = paragraphs(&world, variant);
+        assert!(
+            paragraphs
+                .iter()
+                .any(|p| p == "(Total for Question 1: 2 marks)"),
+            "{variant}: {paragraphs:?}"
+        );
+    }
+}
+
+/// A build reads the other variants' documents for its totals, but what
+/// evaluating them reports stays with their own builds.
+#[test]
+fn another_variants_errors_stay_its_own() {
+    let text = "#question[#part(marks: 2)[First.]\n\n\
+                #if variant == \"markscheme\" [#part(marks: 1)[#undefined()]]]\n";
+    // A group without shared counters, whose builds do not read the
+    // common tree.
+    let manifest = MANIFEST.replace("shared-counters = [\"question\", \"part\"]\n", "");
+    assert_ne!(manifest, MANIFEST);
+    let world = world(&manifest, STYLES, text);
+    let errors = |variant: &str| {
+        let variant = Name::new(variant).unwrap();
+        folio::compile(&world, Target::Pdf, Some(&variant))
+            .unwrap()
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == folio::Severity::Error)
+            .count()
+    };
+    assert_eq!(errors("exam"), 0);
+    assert!(errors("markscheme") > 0);
+}
+
 /// The question's trailer is in the words of the paper's language
 /// (`word`, D-479-1): Polish writes *pkt* for any number of marks.
 #[test]

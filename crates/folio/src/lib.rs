@@ -322,24 +322,46 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
 /// counted on the group's common tree (SPEC §6.1, §4.5), so the build
 /// selects each of the group's variants when it has either, and
 /// collects what evaluating, styling and selecting them reports; that
-/// belongs to their own builds. A diagnostic the build's own variant also
-/// reports up to Select stays.
+/// belongs to their own builds. Without either, it still evaluates their
+/// documents for computed fields (D-794-1), and what that reports is left
+/// out likewise. A diagnostic the build's own variant also reports up to
+/// the same stage stays.
 fn own(
     world: &World,
     build: folio_core::db::Build<'_>,
     diagnostics: EcoVec<Diagnostic>,
 ) -> EcoVec<Diagnostic> {
     let db = world.db();
-    if !reads_common_tree(world, build) {
+    let Some(variant_name) = build.variant(db) else {
+        return diagnostics;
+    };
+    if world
+        .manifest()
+        .numbering_group(variant_name.as_str())
+        .is_none()
+    {
         return diagnostics;
     }
     let project = world.project();
     let target = build.target(db);
     let variant = build.variant(db).clone();
+    // A build that reads the common tree selects every variant of the
+    // group; one that does not still reads their documents, for the
+    // computed fields of its components' elements (D-794-1).
+    let common = reads_common_tree(world, build);
     let selected = |name: Option<Name>| {
-        let each =
-            folio_core::db::Build::versioned(db, project, target, name, build.version(db).clone());
-        folio_core::pipeline::select::accumulated::<Reported>(db, each)
+        if common {
+            let each = folio_core::db::Build::versioned(
+                db,
+                project,
+                target,
+                name,
+                build.version(db).clone(),
+            );
+            folio_core::pipeline::select::accumulated::<Reported>(db, each)
+        } else {
+            model::document::accumulated::<Reported>(db, project, name, build.version(db).clone())
+        }
     };
     let mine: HashSet<&Diagnostic> = selected(variant.clone())
         .into_iter()

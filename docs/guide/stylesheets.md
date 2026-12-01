@@ -321,6 +321,7 @@ Read #styled(color: tok.warn)[every unit] in the answer carefully.
 
 - **Layout hints** are the fields `placement`, `side`, `width`, `wrap-shape`, `column-tracks`, `break-before` and `keep-with-next`, given to an element directly. `width` and `column-tracks` size an element; the others place it or break the page around it.
 - **Scoped rules** are written exactly as in a stylesheet: `$warn` is a token and `#d62728` a colour. A rule moves between content and a stylesheet unchanged.
+- **What scoped rules reach**: the elements in the content around them. The headers, rows and cells a render template makes take their element's style, but only a stylesheet rule can select them.
 - **Tokens elsewhere in content** are written `tok.warn`. A script cannot compute with them: `tok.size * 1.2` is an error. Use a scoped rule for that.
 - **Scoping**: `override@teacher: (..)`, `keep-with-next@exam: true` and `#rule @variant teacher ..` or `#rule @target pdf ..` apply only in that variant or target.
 - **On one element**, the forms rank by kind, not by the order you write them: hints, then scoped hints, then `override`, then scoped `override`. `#figure(override: (width: 40%), width: 30%)` gets 40%.
