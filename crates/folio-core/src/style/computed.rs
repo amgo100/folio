@@ -278,9 +278,12 @@ pub struct StyleInterner {
     /// address without hashing the registry: a build styles each section
     /// by a query of its own, with a styler each ([`Styler::new_shared`]).
     /// The handles are held, so no other registry takes their address.
-    recent: Mutex<Vec<(Arc<Properties>, Arc<Mutex<Interned>>)>>,
+    recent: Mutex<Vec<(Arc<Properties>, Registry)>>,
     clock: AtomicU64,
 }
+
+/// The runs under one property registry ([`Interned`]), shared.
+type Registry = Arc<Mutex<Interned>>;
 
 /// The groups and styles of the runs under one property registry, each
 /// with the run that last used it.
