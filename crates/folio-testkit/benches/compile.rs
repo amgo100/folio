@@ -5,7 +5,9 @@
 //! stable on shared hardware, where wall-clock times are not. The gate
 //! fails when a benchmark executes more than 3% more instructions than the
 //! baseline it is compared with. `scripts/bench.sh` records the baseline
-//! from the commit a branch starts from and compares the branch with it.
+//! from the commit a branch starts from, or from the revision `--base`
+//! names (main at an epic's start, in the epic's pass), and compares the
+//! checkout with it.
 //!
 //! Run them with `cargo bench -p folio-testkit --bench compile`; they need
 //! Valgrind and `gungraun-runner` of the same version as `gungraun`

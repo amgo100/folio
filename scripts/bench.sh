@@ -17,8 +17,10 @@
 # Callgrind counted nothing). Run it on a branch that is performance work or
 # changes the incremental machinery (query boundaries, cache keys, what is
 # memoised), and on main at the end of each epic with --base <main at the
-# epic's start>, as is --reference (CLAUDE.md). It needs Valgrind and gungraun-runner of the version in
-# Cargo.lock:
+# epic's start> (CLAUDE.md). Run --reference on a branch that runs the gate
+# and changes what every compile does past Style, in each epic's pass with
+# the same --base, and at each milestone's close. It needs Valgrind and
+# gungraun-runner of the version in Cargo.lock:
 #   cargo install gungraun-runner --version <version> --locked
 #
 # --wall times the M0 exit check, the M1 exit check and the reference
