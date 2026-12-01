@@ -908,3 +908,39 @@ fn a_set_that_clears_a_wrapped_figure_has_its_lines_on_the_grid() {
     assert!(first.y > caption.y, "{caption:?} {first:?}");
     assert_eq!(off_grid(&world), vec![]);
 }
+
+#[test]
+fn notes_under_a_column_stand_on_the_grid_of_notes() {
+    let note = vec!["notetext"; 40].join(" ");
+    let main =
+        document(4, "two").replace("Paragraph 1:", &format!("Paragraph 1#footnote[{note}]:"));
+    let lines = |style: &str| {
+        let mut world = world(&main);
+        world
+            .set_source(
+                "main.fsty",
+                &format!("{SHEET}.two {{ cols.per-column: true; }}\n{style}"),
+            )
+            .unwrap();
+        let mut ys: Vec<Abs> = page_runs(&pages(&world).pages[0])
+            .into_iter()
+            .filter(|(_, t)| t.contains("notetext"))
+            .map(|(p, _)| p.y)
+            .collect();
+        ys.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
+        ys.dedup();
+        ys
+    };
+    let plain = lines("");
+    let gridded = lines("page { footnote-grid: 14pt; }\n");
+    assert!(gridded.len() > 2, "{gridded:?}");
+    for w in gridded.windows(2) {
+        assert!(((w[1] - w[0]).to_pt() - 14.0).abs() < 1e-3, "{gridded:?}");
+    }
+    assert!(
+        plain
+            .windows(2)
+            .all(|w| ((w[1] - w[0]).to_pt() - 14.0).abs() > 1e-3),
+        "{plain:?}"
+    );
+}

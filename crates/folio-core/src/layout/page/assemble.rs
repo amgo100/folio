@@ -269,6 +269,7 @@ pub(super) fn assemble(
             Some(lang.dir() == folio_text::Dir::Rtl)
         });
         let mut asm = new_asm();
+        let start = y;
         y = lay(
             &note.run,
             m,
@@ -281,6 +282,8 @@ pub(super) fn assemble(
         while !asm.open.is_empty() {
             asm.close(y, true);
         }
+        // As tall as the notes took it (SPEC §7.3).
+        y = start + notes.whole(y - start);
         // A note of a float is drawn in the body (D-80-4).
         let anchor = if note.floated { None } else { note.anchor };
         sets.push((anchor, asm.items));

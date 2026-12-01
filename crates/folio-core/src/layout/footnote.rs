@@ -47,6 +47,7 @@ use ecow::EcoVec;
 use folio_component::{Abs, Color, FragmentItem, Paint, Path, Point, Shape, SourceRef, Stroke};
 
 use super::flow::{Boundary, Flow, Leaf, Note, Walk};
+use super::master::BaselineGrid;
 use super::page::{PageRequest, Run, State};
 
 /// The space between the body's content and the first note: the separator
@@ -352,6 +353,7 @@ impl<'a> NoteSet<'a> {
     /// body's run, with its leaves read and their heights.
     fn run(&self, note: &'a Arc<Note>, from: State, anchor: Option<usize>) -> NoteRun<'a> {
         let mut run = Run::new(self.page, &note.flow, from.clone(), false);
+        run.note_grid = self.grid();
         let mut n = 0;
         while run.get(n).is_some() {
             n += 1;
@@ -369,8 +371,10 @@ impl<'a> NoteSet<'a> {
             None => Abs::zero(),
         };
         for j in 0..n {
+            // Its lines on the grid of notes, from its top (SPEC §7.3).
+            y += run.snap(j, y, false);
             y += run.leaves[j].height();
-            heights.push(y + run.boundary(j + 1).walk(Walk::Bottom, |_, _| {}));
+            heights.push(self.whole(y + run.boundary(j + 1).walk(Walk::Bottom, |_, _| {})));
             if j + 1 < n {
                 y += run.boundary(j + 1).gap();
             }
@@ -489,11 +493,31 @@ impl<'a> NoteSet<'a> {
         let before = &self.runs[prev];
         let whole = placed == before.heights.len();
         if prev + 1 == next && whole {
-            return self.runs[next].gap;
+            return self.whole(self.runs[next].gap);
         }
-        match self.runs[next].run.leaves.first() {
+        self.whole(match self.runs[next].run.leaves.first() {
             Some(first) => between(before.run.boundary(placed), &first.before),
             None => Abs::zero(),
+        })
+    }
+
+    /// The grid of the page's notes (`footnote-grid`, SPEC §7.3): its
+    /// lines from the top of each note, every note and the space between
+    /// two a whole number of its steps tall, so that the lines of notes
+    /// stand on it from the foot of the body up.
+    fn grid(&self) -> Option<BaselineGrid> {
+        self.page.note_grid.map(|step| BaselineGrid {
+            step,
+            offset: Abs::zero(),
+        })
+    }
+
+    /// `height` as the notes take it: rounded up to whole steps of the
+    /// grid of notes, where the page has one.
+    pub(super) fn whole(&self, height: Abs) -> Abs {
+        match self.grid() {
+            Some(grid) => grid.whole(height),
+            None => height,
         }
     }
 

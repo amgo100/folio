@@ -55,7 +55,8 @@ pub(in crate::layout) struct Laid {
 /// or breaks without moving on, is a conformance failure: the core lays its
 /// flow out itself from there, so that layout always ends (SPEC §3.3).
 /// With `grid`, the page's baseline grid as it stands from the region's
-/// top, the child flow's lines snap to it (SPEC §7.3).
+/// top, the child flow's lines snap to it, and the notes set in its
+/// regions to `note_grid`, the page's grid of notes (SPEC §7.3).
 #[allow(clippy::too_many_arguments)]
 pub(in crate::layout) fn lay_container(
     leaf: &ContainerLeaf,
@@ -67,13 +68,14 @@ pub(in crate::layout) fn lay_container(
     resume: Option<&ContainerState>,
     page_notes: bool,
     grid: Option<BaselineGrid>,
+    note_grid: Option<Abs>,
 ) -> Option<Laid> {
     let len = leaf.flow.items.len();
     let from = resume
         .and_then(|s| earliest(s, len))
         .map_or(State::START, |p| decode(&p, len));
     let laid = lay_from(
-        leaf, caches, width, room, full, must, resume, page_notes, grid,
+        leaf, caches, width, room, full, must, resume, page_notes, grid, note_grid,
     )?;
     let to = laid
         .resume
@@ -109,6 +111,7 @@ fn lay_from(
     resume: Option<&ContainerState>,
     page_notes: bool,
     grid: Option<BaselineGrid>,
+    note_grid: Option<Abs>,
 ) -> Option<Laid> {
     let containers = caches.containers;
     let mut cx = Cx {
@@ -120,6 +123,7 @@ fn lay_from(
         lost: false,
         in_regions: !page_notes,
         grid,
+        note_grid,
         pieces: Vec::new(),
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
@@ -187,6 +191,7 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         lost: false,
         in_regions: true,
         grid: None,
+        note_grid: None,
         pieces: Vec::new(),
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
@@ -235,6 +240,9 @@ struct Cx<'a> {
     in_regions: bool,
     /// The page's baseline grid, from the top of the regions (SPEC §7.3).
     grid: Option<BaselineGrid>,
+    /// The page's grid of notes, which the notes set in its regions stand
+    /// on (SPEC §7.3).
+    note_grid: Option<Abs>,
     /// The parts of the child flow laid out so far, each with the
     /// baselines of its lines of text from its top.
     pieces: Vec<(Fragment, EcoVec<Abs>)>,
@@ -313,6 +321,8 @@ impl LayoutCx for Cx<'_> {
             margin_gap: Abs::zero(),
             margin_outer: false,
             grid: self.grid,
+            note_grid: self.note_grid,
+            note: false,
             places_notes: self.in_regions,
             outer_right: true,
         };

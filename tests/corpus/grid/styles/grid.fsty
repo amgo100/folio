@@ -5,6 +5,7 @@ page {
   margin-inner: 15mm; margin-outer: 40mm;
   margin-column: outer, width 28mm, gap 5mm;
   baseline-grid: 14pt;
+  footnote-grid: 11pt;
 }
 page footer { content: page-number(); font-size: 8pt; align: center; }
 doc { font: "Source Serif 4"; font-size: 10pt; leading: 3pt; justify: true; hyphenate: true; }
@@ -16,3 +17,9 @@ grid { space-before: 6pt; space-after: 6pt; }
 grid cell { font-size: 9pt; padding: 1pt 3pt; justify: false; hyphenate: false; }
 figure { numbering: "1"; space-before: 6pt; space-after: 6pt; font-size: 9pt; }
 sidenote { font-size: 8pt; note-max-raise: 0pt; }
+// The grid's second part (#861): a heading of several lines on half the
+// grid, a table whose rows are whole grid lines, and footnotes and margin
+// notes on their own grid of 11pt.
+heading.fine { font-size: 15pt; grid-snap: 1/2; }
+grid.rows { grid-snap: rows; }
+grid.rows cell { padding: 0pt 3pt; leading: 0pt; }
