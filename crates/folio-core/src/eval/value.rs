@@ -1152,12 +1152,6 @@ impl Pairs {
         self.slots[slot].as_ref().map(|(_, value)| value)
     }
 
-    /// The value of a key, to change in place.
-    fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
-        let slot = self.slot(key)?;
-        self.slots[slot].as_mut().map(|(_, value)| value)
-    }
-
     /// The value in a slot that holds a pair, to change in place.
     fn value_at(&mut self, slot: usize) -> &mut Value {
         let (_, value) = self.slots[slot]
