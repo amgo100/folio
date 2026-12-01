@@ -1979,3 +1979,76 @@ fn silent_cases_from_typst() {
     // An element reached through its component is named as written.
     assert!(rendered("A #calc.max here.").contains("`calc.max` is shown as text"));
 }
+
+/// A limit that a top-level item evaluated by its own query reaches on its
+/// own is an error where it is reached in the item, as when the item is
+/// evaluated in place (#622).
+#[test]
+fn a_limit_reached_in_a_top_level_item_points_inside_it() {
+    let logged = limited(SMALL, &[("main.fol", "= Title #while true {}\n")]);
+    let errors = logged.errors();
+    assert!(errors.contains("main.fol:1:16"), "{errors}");
+    assert!(
+        errors.contains("exceeded the limit of 10000 steps"),
+        "{errors}"
+    );
+}
+
+/// A top-level heading or list item that imports binds for the rest of
+/// the file, a wildcard import too, as its body opens no scope; and one
+/// that fails gives the errors, hints and places it gives in place: an
+/// equation's hint that names the script's hyphenated binding, an unknown
+/// name's that names the file's variable, and a limit reached in a call
+/// it makes (#622).
+#[test]
+fn top_level_items_keep_what_they_bind_and_the_hints_they_give() {
+    let logged = Logged::with(
+        World::builder(),
+        MANIFEST,
+        &[
+            (
+                "main.fol",
+                "- Setup #import \"lib.fol\": *\n\nValue: #helper\n",
+            ),
+            ("lib.fol", "#let helper = [help]\n"),
+        ],
+    );
+    assert!(logged.text(None).contains("help"));
+
+    let inline = errors("#let range-of(a, b) = a * b\n\nRange: $qty(range-of(3, 4), m)$\n");
+    let item = errors("#let range-of(a, b) = a * b\n\n- Range: $qty(range-of(3, 4), m)$\n");
+    assert!(inline.contains("write `#range-of"), "{inline}");
+    assert!(item.contains("write `#range-of"), "{item}");
+
+    // An unknown name's hint names the file's variable it is close to.
+    let typo = errors("#let helper = [x]\n\n= Intro #helpr\n");
+    assert!(typo.contains("helper"), "{typo}");
+    // A limit reached in a call an item makes is an error at the call.
+    let call = limited(
+        SMALL,
+        &[(
+            "main.fol",
+            "= Title #{ let f() = { while true {} }; f() }\n",
+        )],
+    )
+    .errors();
+    assert!(call.contains("main.fol:1:41"), "{call}");
+}
+
+/// A top-level item that reads `variant` is evaluated for each variant,
+/// and one whose syntax nests more deeply than an item's query may be
+/// keyed by is evaluated in place, without exhausting the stack (#622).
+#[test]
+fn top_level_items_that_read_the_variant_or_nest_deeply_are_evaluated_as_before() {
+    let logged = Logged::new(VARIANTS, &[("main.fol", "= For the #variant\n\nText.\n")]);
+    assert!(logged.text(Some("exam")).contains("the exam"));
+    assert!(logged.text(Some("markscheme")).contains("the markscheme"));
+
+    let deep = format!("= Deep {}x{}\n", "#[".repeat(70), "]".repeat(70));
+    let height = folio_syntax::parse(&deep)
+        .children()
+        .next()
+        .map(|h| h.height());
+    assert!(height.is_some_and(|h| h > 128), "{height:?}");
+    assert!(text(&deep).contains('x'));
+}

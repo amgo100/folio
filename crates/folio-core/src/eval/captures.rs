@@ -30,17 +30,48 @@ pub(crate) fn captures(
 pub(crate) fn free_variables(closure: ast::Closure<'_>) -> BTreeSet<EcoString> {
     let mut visitor = Visitor {
         bound: vec![BTreeSet::new()],
-        free: BTreeSet::new(),
+        ..Visitor::default()
     };
     visitor.closure(closure);
     visitor.free
 }
 
+/// What evaluating a markup item on its own ([`super::eval_item`]) needs to
+/// know of its syntax (#622).
+pub(crate) struct ItemSyntax {
+    /// The variables it uses but does not bind.
+    pub free: BTreeSet<EcoString>,
+    /// Whether it binds a variable where it stands, outside any block or
+    /// function of its own, imports a module there, or declares an
+    /// element: a heading's or a list item's body opens no scope, so such a
+    /// binding is the file's.
+    pub binds: bool,
+}
+
+/// What a markup item's syntax uses and binds ([`ItemSyntax`]).
+pub(crate) fn item_syntax(node: &SyntaxNode) -> ItemSyntax {
+    let mut visitor = Visitor {
+        bound: vec![BTreeSet::new()],
+        free: BTreeSet::new(),
+        ..Visitor::default()
+    };
+    visitor.visit(node);
+    ItemSyntax {
+        binds: !visitor.bound[0].is_empty() || visitor.imports || visitor.declares,
+        free: visitor.free,
+    }
+}
+
+#[derive(Default)]
 struct Visitor {
     /// The names bound inside the closure, by scope.
     bound: Vec<BTreeSet<EcoString>>,
     /// The names used but not bound inside.
     free: BTreeSet<EcoString>,
+    /// Whether an import stands outside any scope of its own.
+    imports: bool,
+    /// Whether an element is declared.
+    declares: bool,
 }
 
 impl Visitor {
@@ -143,6 +174,9 @@ impl Visitor {
                 }
             }
             SyntaxKind::ModuleImport => {
+                if self.bound.len() == 1 {
+                    self.imports = true;
+                }
                 if let Some(import) = node.cast::<ast::ModuleImport<'_>>() {
                     self.visit(import.source().to_untyped());
                     if let Some(ast::Imports::Items(items)) = import.imports() {
@@ -173,7 +207,9 @@ impl Visitor {
             SyntaxKind::MathFieldAccess => {}
             // LaTeX math reads no bindings, and rules and element
             // declarations are not evaluated by scripts.
-            SyntaxKind::TexEquation | SyntaxKind::ScopedRule | SyntaxKind::ElementDecl => {}
+            SyntaxKind::TexEquation | SyntaxKind::ScopedRule => {}
+            // A declaration binds the element's name where it stands.
+            SyntaxKind::ElementDecl => self.declares = true,
             _ => self.children(node),
         }
     }

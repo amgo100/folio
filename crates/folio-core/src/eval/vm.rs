@@ -9,7 +9,7 @@ use folio_syntax::ast::{self, AstNode, Unit};
 use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 use indexmap::IndexSet;
 
-use super::captures::{captures, free_variables};
+use super::captures::{captures, free_variables, item_syntax};
 use super::content::{Content, Node, anchor};
 use super::decl;
 use super::element;
@@ -148,7 +148,18 @@ pub(crate) struct Vm<'a> {
     /// Whether the call whose arguments are evaluated next is one of the
     /// built-in `grid`, whose content block is its body.
     grid_call: bool,
+    /// Whether the markup evaluated next is a file's top level, whose items
+    /// that read none of the file's variables are evaluated by a query of
+    /// their own ([`super::eval_item`]). [`Vm::markup_labelled`] takes it,
+    /// so the markup nested in those items is not.
+    top_items: bool,
 }
+
+/// How deeply the syntax of a markup item may nest for its query to be
+/// keyed by it ([`Vm::item_on_its_own`]): far deeper than any document's
+/// items, and shallow enough for the recursive hash and comparison of a
+/// key to stay within the stack.
+const MAX_ITEM_DEPTH: usize = 128;
 
 /// What an error marker shows (SPEC §12.2).
 const MARKER: &str = "[error]";
@@ -244,6 +255,7 @@ impl<'a> Vm<'a> {
             item_label_taken: FirstLabel::Unreached,
             header_line: None,
             grid_call: false,
+            top_items: false,
         }
     }
 
@@ -630,6 +642,139 @@ impl<'a> Vm<'a> {
         self.charge(added.plus(merging), span)
     }
 
+    /// Whether a markup item at a file's top level is evaluated by a query
+    /// of its own ([`super::eval_item`]), so that an edit elsewhere in the
+    /// file reuses it (#622): an item of a kind that is worth a query, a
+    /// call, an equation, a heading or a list item, that uses no variable
+    /// of the file, nor one whose binding failed, and binds none where it
+    /// stands. It then reads nothing that the items before it bound and
+    /// changes nothing that the items after it read: what it evaluates to
+    /// depends on its syntax, the globals and the files and data it reads,
+    /// as the query's are.
+    fn item_on_its_own(&self, expr: ast::Expr<'_>) -> bool {
+        if !matches!(
+            expr,
+            ast::Expr::FuncCall(_)
+                | ast::Expr::Equation(_)
+                | ast::Expr::Heading(_)
+                | ast::Expr::ListItem(_)
+                | ast::Expr::EnumItem(_)
+                | ast::Expr::TermItem(_)
+        ) {
+            return false;
+        }
+        // Its query is keyed by its syntax, which is hashed and compared
+        // recursively: deeply nested syntax is evaluated in place.
+        if expr.to_untyped().height() > MAX_ITEM_DEPTH {
+            return false;
+        }
+        let syntax = item_syntax(expr.to_untyped());
+        !syntax.binds
+            && syntax
+                .free
+                .iter()
+                .all(|name| self.scopes.get(name).is_none() && !self.poisoned.contains(name))
+    }
+
+    /// Evaluates a markup item at a file's top level by its query
+    /// ([`super::eval_item`]), for all variants first and then for this
+    /// evaluation's if it read `variant`, and counts what it cost, as a
+    /// call's cost is counted: what it cost itself, and the calls and
+    /// imports it made, each once. A limit that it and the rest of the file
+    /// reach together is an error at the item.
+    fn memo_item(&mut self, expr: ast::Expr<'_>) -> EvalResult<Content> {
+        let node = expr.to_untyped().clone();
+        let shared = super::eval_item(
+            self.db,
+            self.project,
+            self.file.clone(),
+            node.clone(),
+            self.origin,
+            self.depth,
+            Mode::Shared,
+        );
+        let memo = match (&shared.outcome, &self.mode) {
+            (Err(Stop::NeedsVariant), Mode::Variant(..)) => super::eval_item(
+                self.db,
+                self.project,
+                self.file.clone(),
+                node,
+                self.origin,
+                self.depth,
+                self.mode.clone(),
+            ),
+            _ => shared,
+        };
+        // An item that failed, or whose markup recovered from an error, is
+        // evaluated again in place: its errors' hints may name the file's
+        // variables, and a limit it reached is reached where the file's
+        // counts say, as before. What an item without errors evaluates to
+        // depends only on its syntax, the globals and what it reads.
+        match &memo.outcome {
+            // It read `variant` in an evaluation for every variant: so does
+            // the file, which is evaluated again for its variant.
+            Err(Stop::NeedsVariant) => return Err(Stop::NeedsVariant),
+            Err(_) => return self.markup_expr(expr),
+            Ok(_) if !memo.recovered.is_empty() => return self.markup_expr(expr),
+            Ok(_) => {}
+        }
+        self.reached = self.reached.max(memo.reached);
+        self.count_item(memo, expr.span())?;
+        memo.outcome.clone()
+    }
+
+    /// Counts a markup item evaluated by its query against the limits:
+    /// what it cost itself, which includes looking through the calls and
+    /// imports it made, and each of those the first time this evaluation
+    /// uses it. Unlike a call, the item itself is not one of the distinct
+    /// calls the limit on them counts.
+    fn count_item<T>(&mut self, memo: &Memo<T>, span: Span) -> EvalResult<()> {
+        let mut added = Cost::default();
+        let mut new = 0u64;
+        for (&call, &cost) in memo.calls.iter() {
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.calls.entry(call) {
+                entry.insert(cost);
+                added = added.plus(cost);
+                new += 1;
+            }
+        }
+        self.calls_cost = self.calls_cost.plus(added);
+        // Looking through the item's calls takes a step per call, and this
+        // evaluation's memo keeps the ones it adds, as for a call's.
+        let merging = Cost {
+            steps: memo.calls.len() as u64,
+            bytes: new.saturating_mul(CALL_ENTRY),
+        };
+        let limit = self.call_limit();
+        if self.calls.len() as u64 > limit {
+            self.cost = self.cost.plus(memo.own.plus(added).plus(merging));
+            return Err(EvalError::new(
+                span,
+                eco_format!("evaluation made more than {limit} different calls"),
+            )
+            .with_hint(
+                "a call with the same arguments is reused and counts once; \
+                 check for a function that keeps being called with new arguments",
+            )
+            .into());
+        }
+        self.charge(memo.own.plus(added).plus(merging), span)
+    }
+
+    /// Evaluates a markup item at a file's top level for its query
+    /// ([`super::eval_item`]), as the file's own markup would: errors in
+    /// its markup become markers, and a `break`, `continue` or `return`
+    /// that reaches it fails it.
+    pub(crate) fn top_item(&mut self, expr: ast::Expr<'_>) -> EvalResult<Content> {
+        self.recover = true;
+        self.file_level = true;
+        let content = self.markup_expr(expr)?;
+        if let Some(flow) = self.flow.take() {
+            return Err(flow.stray().into());
+        }
+        Ok(content)
+    }
+
     /// The most distinct calls and imports an evaluation may make.
     fn call_limit(&self) -> u64 {
         (self.limits.memory / (2 * CALL)).max(1)
@@ -658,6 +803,7 @@ impl<'a> Vm<'a> {
 
     /// Evaluates a file's markup into a module.
     pub(crate) fn module(&mut self, markup: ast::Markup<'_>, name: &str) -> EvalResult<Module> {
+        self.top_items = true;
         let content = self.markup(markup)?;
         // A file's markup recovers, so it reported a stray `break`,
         // `continue` or `return` and went on, leaving none here. Should one
@@ -750,6 +896,7 @@ impl<'a> Vm<'a> {
         markup: ast::Markup<'s>,
     ) -> EvalResult<(Content, Option<ast::Label<'s>>)> {
         let rows = std::mem::replace(&mut self.rows, false);
+        let top = std::mem::replace(&mut self.top_items, false);
         let item_label = self.item_body.take();
         let mut out = Content::new();
         let items: Vec<ast::MarkupItem<'s>> = markup.items().collect();
@@ -922,6 +1069,7 @@ impl<'a> Vm<'a> {
                     self.row_bodies = false;
                     result
                 }
+                _ if top && self.item_on_its_own(expr) => self.memo_item(expr),
                 _ => self.markup_expr(expr),
             };
             let content = match evaluated {
