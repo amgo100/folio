@@ -1609,8 +1609,10 @@ Reference machine: the project's `folio` cloud environment, a container with fou
 | Warm full compile to PDF | 400 ms | 1 s |
 | Stylesheet edit (body font size) | 400 ms | 1 s |
 | DOCX or PPTX export, warm | 150 ms | 500 ms |
-| Three variants, warm, in parallel | 1.3× one variant | 2× |
+| Three variants, warm, in parallel | 1.1× three single-variant builds run at once | 2× one variant |
 | Peak memory of the core process | 300 MB | 600 MB |
+
+The three-variant row compares a build of three variants, in parallel in one process, with the same three single-variant builds run at the same time on the same machine, each in a process of its own. Both runs ask the same of the machine's cores, so the target measures what sharing work between variants gains, not how many cores the machine has: on a machine of four virtual cores, three independent builds at once already take about 1.2× one alone (D-859-1). `folio-wall` times both as `variants-three` and `variants-apart`, each process warmed up before it is timed as the other scenarios are, and the limit stays 2× one variant.
 
 The typing rows hold for a source without syntax errors. While a file has one, an edit parses the whole file (§14.2), about 6 ms on the reference document, so the parse is kept correct before it is kept fast; parsing only from the first erroneous or edited item is follow-up work (D-334-1 = C). These are release criteria: the three editor rows for the Folio Studio beta (S2, §15), the others for 1.0. Benchmarks run on every merge on a dedicated runner; the regression gate uses instruction counts (Gungraun, formerly `iai-callgrind`), which are stable on shared hardware, and fails above 3%. Wall-clock targets are checked nightly on the reference machine.
 
@@ -1747,7 +1749,7 @@ The benchmarks at the M2 close (29 November 2026, #589). The instruction counts 
 | `watch-image` | 13.3 / 13.2 / 13.1 ms | 80 ms | ok |
 | `check-edit` | 108.0 / 120.6 / 97.9 ms | | reported |
 | `stylesheet-edit` | 255.9 / 243.8 / 253.1 ms | 1,000 ms (target 400 ms) | ok |
-| three variants against one | 1.37× / 1.35× / 1.32× | 2× (target 1.3×) | over the target, within the limit |
+| three variants against one | 1.37× / 1.35× / 1.32× | 2× (target 1.3×, since replaced by D-859-1, §14.1) | over the target, within the limit |
 | typing, 40 characters, edit to pages | **130.9 / 112.5 / 121.8 ms** | 80 ms | over the limit, on `main` too |
 
 The gated checks pass: `m0-exit` and `watch-edit`, the M1 exit check. Against the figures recorded after #409 (`tests/README.md`), every scenario is slower here, `m0-exit` by about half and `preview-edit` and typing by about two thirds. `main` is as slow as the branch, so the change came during M2 or from the machine, not from the dependency updates. Emit takes 130 ms (median) of the 275 ms full build. Finding the cause is #647. `scripts/fuzz.sh 60` ran every one of its 14 targets for a minute on the same machine, with no failures.
