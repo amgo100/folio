@@ -392,6 +392,18 @@ impl<'a> Run<'a> {
         cuts.push(full);
         cuts.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
         cuts.dedup_by(|a, b| (a.to_pt() - b.to_pt()).abs() <= EPSILON);
+        // A cell whose grid continues sets its header bands again, and the
+        // band's first part takes the leaf after them, as a page does
+        // (SPEC §7.4): a part that ended among or right after them would
+        // leave the cell where it started, and every page would repeat
+        // them (#833).
+        let least = runs
+            .iter()
+            .zip(&heights)
+            .filter(|(run, _)| run.fixed > 0)
+            .filter_map(|(run, h)| h.get(run.fixed).copied())
+            .fold(Abs::zero(), Abs::max);
+        cuts.retain(|&c| c.to_pt() >= least.to_pt() - EPSILON);
 
         let item = &self.flow.items[k];
         let read = self.leaves.len();
