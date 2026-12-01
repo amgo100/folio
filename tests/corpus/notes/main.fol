@@ -4,7 +4,7 @@
 
 An oscillator moves with _simple harmonic motion_ when its acceleration is proportional to its displacement from a fixed point and always directed towards that point. The defining equation is written as "a equals minus omega squared x", and every characteristic of the motion follows from it.
 
-The period of a simple harmonic oscillator does not depend on its amplitude. This property, called isochronism, made the pendulum the most accurate timekeeper of the seventeenth and eighteenth centuries.#sidenote[Huygens built the first pendulum clock in 1656; it kept time to within a minute a day.]
+The period of a simple harmonic oscillator does not depend on its amplitude. This property, called isochronism, made the pendulum the most accurate timekeeper of the seventeenth and eighteenth centuries.#footnote[Huygens built the first pendulum clock in 1656; it kept time to within a minute a day.]
 
 == Energy in the oscillator
 

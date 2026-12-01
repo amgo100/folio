@@ -1449,15 +1449,14 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
 /// keeps no break before its first leaf, asks of its row.
 fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
     let first = flow.items.first()?;
-    let own = first.before.parts.iter().find_map(|part| match part {
-        Part::Open(block, _) => match block.break_before {
-            BreakBefore::Page => Some(None),
-            BreakBefore::OddPage => Some(Some(true)),
-            BreakBefore::EvenPage => Some(Some(false)),
-            BreakBefore::Auto | BreakBefore::Named(_) => None,
-        },
-        _ => None,
-    });
+    // Every block that starts there asks, as a boundary forces a break
+    // (`Builder::boundary`): a later odd or even page wins (#849).
+    let mut own = None;
+    for part in first.before.parts.iter() {
+        if let Part::Open(block, _) = part {
+            own = asks(&block.break_before, own);
+        }
+    }
     // A grid at the start of the cell asks for what its first row's cells
     // ask for.
     match (&first.leaf, own) {
@@ -1470,6 +1469,25 @@ fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
         }
         (_, own) => own,
     }
+}
+
+/// The page break that a block asking for `break_before` makes with the one
+/// `before` it asks for at the same boundary: forced if either is, on an
+/// odd or even page as the later one asks, or else as the earlier.
+fn asks(break_before: &BreakBefore, before: Option<Option<bool>>) -> Option<Option<bool>> {
+    match break_before {
+        BreakBefore::Page => Some(before.flatten()),
+        BreakBefore::OddPage => Some(Some(true)),
+        BreakBefore::EvenPage => Some(Some(false)),
+        BreakBefore::Auto | BreakBefore::Named(_) => before,
+    }
+}
+
+/// The parity of the page a break makes when a block that asks for `own`
+/// starts with content whose first block asks for `inner`: the inner one's,
+/// or else the block's own.
+fn asks_after(own: Option<Option<bool>>, inner: Option<bool>) -> Option<bool> {
+    inner.or(own.flatten())
 }
 
 /// Adds to `out` the blocks of `flow`, a cell's, that ask for a page break
@@ -2232,7 +2250,14 @@ impl Builder<'_> {
         let margin = (block.element.namespace.is_none()
             && matches!(block.element.name.as_str(), "sidenote" | "marginfigure"))
         .then(|| MarginRules {
-            max_raise: length(&block.style, self.props, "note-max-raise").max(Abs::zero()),
+            // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
+            max_raise: match block
+                .style
+                .value(self.props, super::builtin(self.props, "note-max-raise"))
+            {
+                Some(Value::Length(l)) => (*l).max(Abs::zero()),
+                _ => Abs::inf(),
+            },
             min_width: length(&block.style, self.props, "note-min-width").max(Abs::zero()),
             bleed: match block
                 .style
@@ -2974,6 +2999,20 @@ impl Builder<'_> {
                 sized.min_height = Abs::zero();
                 if let Some(measure) = &space.measure {
                     let flow = self.measure(measure, boxed.width, Bare::Keeps);
+                    // The page break the content's first block asks for is
+                    // made before the space, as at the boundary where the
+                    // content and its first block start (#849), and a cell
+                    // asks its row for it (#593).
+                    if !matches!(sized.break_before, BreakBefore::Named(_))
+                        && let Some(parity) = breaks_at_start(&flow)
+                    {
+                        let own = asks(&sized.break_before, None);
+                        sized.break_before = match asks_after(own, parity) {
+                            Some(true) => BreakBefore::OddPage,
+                            Some(false) => BreakBefore::EvenPage,
+                            None => BreakBefore::Page,
+                        };
+                    }
                     if matches!(measure.table, Some(TableRole::Cell(_))) {
                         // As its band sets it: the spaces at its ends
                         // dropped.

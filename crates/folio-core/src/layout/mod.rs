@@ -189,17 +189,67 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // bodies differ in width, the page builder reports each paragraph,
     // grid and display at the width of the body it is laid out in (#690).
     if !build.is_pass(db) && !masters_vary(styled, props) {
+        let margin = margin_note_paragraphs(text);
         report_broken(
             db,
             build.project(db),
             props,
             text,
             &broken,
-            &|_| true,
+            &|i| !margin.contains(&i),
             &|_| true,
         );
     }
     Some(broken.lines)
+}
+
+/// The paragraphs of each note of `text`, by the note's location, by index
+/// into the text, in the order of the note's flow, but for those of its
+/// tables, whose cells are lines of bands (SPEC §7.4).
+pub(super) fn note_paragraphs(text: &Text) -> HashMap<Location, Vec<usize>> {
+    text.notes
+        .iter()
+        .map(|note| {
+            let mut out = Vec::new();
+            flow_paragraphs(note, &mut out);
+            (note.location, out)
+        })
+        .collect()
+}
+
+/// The paragraphs of `block` in the order of its flow, but for those of
+/// its tables.
+fn flow_paragraphs(block: &TextBlock, out: &mut Vec<usize>) {
+    for child in &block.children {
+        match child {
+            TextFlow::Paragraph(i) => out.push(*i),
+            TextFlow::Block(b) if b.table.is_none() => flow_paragraphs(b, out),
+            TextFlow::Block(_) => {}
+        }
+    }
+}
+
+/// The paragraphs of the margin notes of `text`, sidenotes and margin
+/// figures, by index (SPEC §7.6): the page builder reports their lines at
+/// the width of the margin column they are set in. A margin note no
+/// column sets is an error, and its lines are not reported (D-81-1).
+pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
+    // Those of its tables are reported at the body's width, as the page
+    // builder breaks their cells.
+    fn walk(block: &TextBlock, out: &mut HashSet<usize>) {
+        let mut paragraphs = Vec::new();
+        flow_paragraphs(block, &mut paragraphs);
+        out.extend(paragraphs);
+    }
+    let mut out = HashSet::new();
+    for note in &text.notes {
+        if note.element.namespace.is_none()
+            && matches!(note.element.name.as_str(), "sidenote" | "marginfigure")
+        {
+            walk(note, &mut out);
+        }
+    }
+    out
 }
 
 /// Whether the masters of a build's pages have bodies of more than one
@@ -644,7 +694,7 @@ pub const DETAIL_CODES: [&str; 7] = [
 /// known. An overfull line that an object overflows, as an inline formula
 /// in parentheses or an image wider than the line, is reported at the
 /// object; the hints suggest only settings that are not on already.
-fn report_lines(
+pub(super) fn report_lines(
     db: &dyn Db,
     project: Project,
     props: &Properties,

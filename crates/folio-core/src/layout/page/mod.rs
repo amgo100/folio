@@ -482,6 +482,9 @@ struct PageOut {
     /// (`bleed`, SPEC §7.6): the margin column sets them where their
     /// anchors put them, as the text beside them wraps around them.
     bleeds: EcoVec<(Location, Abs)>,
+    /// The margin notes anchored in table cells and layout containers on
+    /// the page, which no margin column sets (SPEC §7.6, D-81-1).
+    margin_unplaced: EcoVec<Span>,
     /// Whether its layout depends on its side: it places a `wrap` float
     /// against its inner or outer side, or a margin figure that reaches
     /// into the body (SPEC §7.6, §7.7).
@@ -694,6 +697,32 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_hint("this is a bug in Folio: please report it with this document"),
             );
         }
+        // In the order of their pages, each once.
+        let mut seen = HashSet::new();
+        for &(span, why) in &placements.margin_errors {
+            if !seen.insert(span) {
+                continue;
+            }
+            let (message, hint) = match why {
+                Unplaced::NoColumn => (
+                    "this margin note has no margin column to stand in: its page sets no \
+                     `margin-column`",
+                    "give the page a margin column, such as \
+                     `page { margin-outer: 45mm; margin-column: outer, width 32mm; }`",
+                ),
+                Unplaced::Narrow => (
+                    "this margin note does not fit its page's margin column, which is narrower \
+                     than its `note-min-width`",
+                    "widen the `margin-column`, or lower `note-min-width`",
+                ),
+                Unplaced::Nested => (
+                    "this margin note is inside another note, a table cell or a layout \
+                     container, where no margin column sets it",
+                    "move the note out into the text",
+                ),
+            };
+            diag::report(db, Diagnostic::error(span, message).with_hint(hint));
+        }
         for span in &placements.margin_lost {
             diag::report(
                 db,
@@ -707,6 +736,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             );
         }
     }
+    let margin = super::margin_note_paragraphs(text);
     // Where the masters' bodies differ in width, each paragraph, grid and
     // display is reported at the width of the body its flow was built for,
     // where it was first placed, and what no page placed, such as the
@@ -749,9 +779,30 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             props,
             text,
             &broken,
-            &|p| !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p)),
+            &|p| {
+                !margin.contains(&p) && !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p))
+            },
             &|l| !placements.placed.iter().any(|(_, _, bs)| bs.contains(&l)),
         );
+    }
+    // The lines of margin notes, at the width of the margin column they are
+    // set in, or of the body where a note is a footnote (SPEC §7.6, §7.9).
+    if !quiet && !margin.is_empty() {
+        // Never the content that spaces measure, which is not shown (SPEC
+        // §6.3).
+        let (measured, _) = super::measured_content(text);
+        // In the order of the text, as other lines are reported.
+        let mut order: Vec<usize> = margin
+            .iter()
+            .copied()
+            .filter(|i| !measured.contains(i))
+            .collect();
+        order.sort_unstable();
+        for i in order {
+            if let Some(layout) = placements.margin_lines.get(&i) {
+                report_lines(db, project, props, &text.paragraphs[i], layout, &[]);
+            }
+        }
     }
     Some(Pages { page_refs, ..pages })
 }
@@ -777,7 +828,8 @@ pub struct FirstPages {
 /// lays out the rest. A blank page that `break-before` pads with counts
 /// as a page, so the result may hold a page more than asked for. This is
 /// not a query: it reports nothing, and [`pages()`] reports what the
-/// pages relax or cannot fit. An edit stops it between pages, as it does
+/// pages relax or cannot fit, margin notes that overflow their column
+/// among them (SPEC §7.6). An edit stops it between pages, as it does
 /// [`pages()`]. A build whose page-number references need the bounded
 /// fixpoint (SPEC §2.3) runs its layout passes first, as the build's
 /// styled tree depends on them.
@@ -1158,8 +1210,14 @@ fn build_pages(
     // The margin notes moved on to the next page (SPEC §7.6).
     let mut margin_queue: Vec<Arc<super::flow::Note>> = Vec::new();
     let mut margin_overflow: Vec<Span> = Vec::new();
+    // The margin notes no margin column sets, and why.
+    let mut margin_errors: Vec<(Span, Unplaced)> = Vec::new();
     // Where pages made no progress (#836).
     let mut stuck: Vec<Span> = Vec::new();
+    let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
+    // The paragraphs of each note, by index into the build's text, in the
+    // order of its flow; made when a margin note is first set.
+    let mut by_note: Option<HashMap<Location, Vec<usize>>> = None;
     // The markers of notes moved on, until a page sets them.
     let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
@@ -1349,17 +1407,50 @@ fn build_pages(
             }
             _ => EcoVec::new(),
         };
+        // The number of the page, as `page-number()` prints it and the
+        // markers of margin notes moved on to it name it.
+        let printed = pages.len() + 1;
         // The margin notes (SPEC §7.6): those moved from the pages before,
         // then those anchored on the page. The anchor line of each that
         // moves on gets a marker once a page sets it, naming that page.
         let mut fragment = fragment;
         let mut body_hash = out.hash;
+        // A margin note on a page whose master has no margin column as wide
+        // as its `note-min-width` is not placed, and is an error (SPEC
+        // §7.6, D-81-1).
+        let column_width = page_master.margin_column().map(|r| r.size.width);
+        let (anchored, missing): (Vec<_>, Vec<_>) =
+            out.margin.iter().cloned().partition(|(note, _)| {
+                column_width.is_some_and(|w| note.margin.is_some_and(|m| w >= m.min_width))
+            });
+        for (note, _) in missing {
+            let why = if column_width.is_some() {
+                Unplaced::Narrow
+            } else {
+                Unplaced::NoColumn
+            };
+            margin_errors.push((note.span, why));
+        }
+        // The notes moved on from the pages before go where this page's
+        // column is wide enough for them, as those anchored here do.
+        let (fitting, narrow): (Vec<_>, Vec<_>) = std::mem::take(&mut margin_queue)
+            .into_iter()
+            .partition(|note| {
+                column_width.is_none_or(|w| note.margin.is_none_or(|m| w >= m.min_width))
+            });
+        margin_queue = fitting;
+        margin_errors.extend(narrow.iter().map(|note| (note.span, Unplaced::Narrow)));
+        margin_errors.extend(
+            out.margin_unplaced
+                .iter()
+                .map(|&span| (span, Unplaced::Nested)),
+        );
         if let Some(column) = page_master.margin_column()
-            && (!out.margin.is_empty() || !margin_queue.is_empty())
+            && (!anchored.is_empty() || !margin_queue.is_empty())
         {
             let placed = margin::place(
                 &margin_queue,
-                &out.margin,
+                &anchored,
                 column,
                 body,
                 caches,
@@ -1375,8 +1466,8 @@ fn build_pages(
                 fragment.push_fragment(column.origin, group);
             }
             body_hash = mixed.finish();
-            // The markers of the notes this page sets, on the pages before.
-            let number = pages.len() + 1;
+            // The markers of the notes this page sets, on the pages before,
+            // with the number `page-number()` prints on it.
             let mut waiting = Vec::new();
             for marker in std::mem::take(&mut margin_markers) {
                 if placed.queue.iter().any(|n| n.location == marker.note) {
@@ -1384,7 +1475,7 @@ fn build_pages(
                     continue;
                 }
                 if let Some(furnisher) = furnisher.as_ref() {
-                    mark(&mut pages, &mut hashes, furnisher, &marker, number, &lang);
+                    mark(&mut pages, &mut hashes, furnisher, &marker, printed, &lang);
                 }
             }
             margin_markers = waiting;
@@ -1395,12 +1486,25 @@ fn build_pages(
                     at: Point::new(column.origin.x, page_master.body.origin.y + baseline),
                     width: column.size.width,
                     style: &style.page,
+                    occupied: placed.occupied.clone(),
+                    column: (column.origin.y, column.origin.y + column.size.height),
                 });
             }
             margin_queue = placed.queue;
             margin_overflow.extend(placed.overflow);
+            margin_errors.extend(placed.nested.iter().map(|&span| (span, Unplaced::Nested)));
+            if !placed.lines.is_empty() {
+                let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));
+                for (note, layouts) in placed.lines {
+                    if let Some(paragraphs) = index.get(&note) {
+                        for (&i, layout) in paragraphs.iter().zip(layouts) {
+                            margin_lines.insert(i, layout);
+                        }
+                    }
+                }
+            }
         }
-        let view = view_of(pages.len() + 1, &carried, &set)
+        let view = view_of(printed, &carried, &set)
             .with_last(last)
             .with_lang(lang.clone())
             .with_open(open);
@@ -1583,6 +1687,8 @@ fn build_pages(
         margin_overflow,
         margin_lost,
         stuck,
+        margin_lines,
+        margin_errors,
     };
     (pages, complete, placements)
 }
@@ -1630,6 +1736,24 @@ pub(super) struct Placements {
     /// Where a page made no progress: what layout left out to go on
     /// (#836).
     pub stuck: Vec<Span>,
+    /// The paragraphs of the margin notes set in a margin column, by index
+    /// into the build's text, broken at the column's width (SPEC §7.6).
+    pub margin_lines: HashMap<usize, Arc<ParagraphLayout>>,
+    /// The margin notes that no margin column sets, and why: errors (SPEC
+    /// §7.6, D-81-1).
+    pub margin_errors: Vec<(Span, Unplaced)>,
+}
+
+/// Why no margin column sets a margin note (SPEC §7.6, D-81-1).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub(super) enum Unplaced {
+    /// Its page has no margin column.
+    NoColumn,
+    /// Its page's margin column is narrower than its `note-min-width`.
+    Narrow,
+    /// It is anchored inside another note, a table cell or a layout
+    /// container.
+    Nested,
 }
 
 /// What furniture functions see of page `number`: the marks `carried`

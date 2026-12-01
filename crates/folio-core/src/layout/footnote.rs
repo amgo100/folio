@@ -39,6 +39,7 @@
 //! for its notes in its regions (`LayoutCx::notes_in_regions`) has another
 //! set of notes placed against each region's height.
 
+use folio_syntax::Span;
 use std::sync::Arc;
 
 use ecow::EcoVec;
@@ -82,6 +83,10 @@ pub(super) struct NoteSet<'a> {
     pub(super) runs: Vec<NoteRun<'a>>,
     /// How many of the runs were carried over.
     carried: usize,
+    /// The margin notes anchored where no margin column sets them, in a
+    /// table cell or a layout container: they are not placed, and never
+    /// at the page's foot (SPEC §7.6, D-81-1).
+    pub(super) unplaced: Vec<(usize, Span)>,
 }
 
 /// A note of a page, from where it starts on the page.
@@ -147,6 +152,7 @@ impl<'a> NoteSet<'a> {
             page,
             runs: Vec::new(),
             carried: 0,
+            unplaced: Vec::new(),
         };
         for carried in page.queue {
             set.push(&carried.note, carried.from.clone(), None);
@@ -237,10 +243,10 @@ impl<'a> NoteSet<'a> {
         }
         // A blank leaf of hidden content anchors the blank notes of what it
         // stands for (SPEC §6.3), but for margin notes, which take no room
-        // at the page's foot where they are shown.
+        // at the page's foot.
         if let Leaf::Box(object) = &body.flow.items[leaf.item].leaf {
             for note in &object.notes {
-                if body.in_margin(note) {
+                if note.margin.is_some() {
                     continue;
                 }
                 self.push(note, State::START, Some(k));
@@ -258,10 +264,12 @@ impl<'a> NoteSet<'a> {
         };
         for anchor in &info.notes {
             let at = anchor.range.start;
-            // A sidenote set in the margin column is not at the foot.
+            // A margin note in the body is set in the margin column, or is
+            // an error where the page has none (SPEC §7.6, D-81-1); never
+            // at the foot.
             if range.start <= at
                 && (at < range.end || at == range.start)
-                && !body.in_margin(&anchor.note)
+                && !(body.is_main() && anchor.note.margin.is_some())
             {
                 self.push(&anchor.note, State::START, Some(k));
             }
@@ -281,6 +289,10 @@ impl<'a> NoteSet<'a> {
     }
 
     fn push(&mut self, note: &'a Arc<Note>, from: State, anchor: Option<usize>) {
+        if note.margin.is_some() {
+            self.unplaced.push((anchor.unwrap_or(0), note.span));
+            return;
+        }
         let run = self.run(note, from, anchor);
         self.runs.push(run);
         self.link(self.runs.len() - 1);
@@ -290,6 +302,10 @@ impl<'a> NoteSet<'a> {
     /// the notes of the band anchored on the page before it, and before
     /// those after it, whichever part read them.
     fn insert(&mut self, note: &'a Arc<Note>, k: usize, key: BandKey) {
+        if note.margin.is_some() {
+            self.unplaced.push((k, note.span));
+            return;
+        }
         let mut run = self.run(note, State::START, Some(k));
         let at = (self.carried..self.runs.len())
             .find(|&i| {
@@ -312,6 +328,7 @@ impl<'a> NoteSet<'a> {
     pub(super) fn keep_before(&mut self, end: usize) {
         let before = self.runs.len();
         self.runs.retain(|run| run.anchor.is_none_or(|k| k < end));
+        self.unplaced.retain(|(k, _)| *k < end);
         if self.runs.len() != before {
             for i in 0..self.runs.len() {
                 self.link(i);
