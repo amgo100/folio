@@ -83,9 +83,8 @@ fn a_date_in_a_cell_follows_the_language_of_its_text() {
 /// became elements.
 #[test]
 fn a_date_in_a_formula_is_its_text() {
-    let world = world("en", "#let d = [#today]\n$t = #d$\n");
-    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
-    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+    let text = shown("en", "#let d = [#today]\n$t = #d$\n");
+    assert_eq!(text, "𝑡=24\u{a0}November 2026");
 }
 
 /// Selectors see past a date as they see past text, and a date counts

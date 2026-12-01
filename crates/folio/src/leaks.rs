@@ -763,9 +763,9 @@ fn shown_field_names(element: &Element) -> &'static [&'static str] {
 
 /// The fields a built-in element shows other than as content that Select
 /// leaves out with its content ([`shown_field_names`], an image's file, and
-/// the value of a number a script shows, whose text its body holds for the
-/// search), by which an element kept as a space or a placeholder is
-/// emptied.
+/// the value of a number or a date a script shows, whose text its body
+/// holds for the search, in the document's language), by which an element
+/// kept as a space or a placeholder is emptied.
 fn replaced_field_names(element: &Element) -> &'static [&'static str] {
     if element.name.namespace.is_some() {
         return &[];

@@ -1,6 +1,6 @@
 # Query results as JSON
 
-`folio query <selector>` prints the elements of a project's builds that a selector matches, with their fields and resolved numbers, as one JSON document on standard output (SPEC §12.1). Decision recorded: D-74-1 = A. A number a script shows in markup (`script-number`, SPEC §4.4) is not listed, and it is no element's sibling or child for the selector: the query sees it as the text it shows, as positions and `+` do in a stylesheet (D-648-1).
+`folio query <selector>` prints the elements of a project's builds that a selector matches, with their fields and resolved numbers, as one JSON document on standard output (SPEC §12.1). Decision recorded: D-74-1 = A. A number or a date a script shows in markup (`script-number`, `script-date`, SPEC §4.4) is not listed, and it is no element's sibling or child for the selector: the query sees it as the text it shows, as positions and `+` do in a stylesheet (D-648-1, #716).
 
 The document is the whole of standard output. As for `docs/diagnostics-json.md`, some failures end before it is written, with a plain message on standard error and no document: a selector that is not one (status 2), and handing the command to the compiler version that `folio.toml` pins (SPEC §2.4) when that version cannot run or has no `folio query` (status 1, with a hint to use `--compiler current`).
 

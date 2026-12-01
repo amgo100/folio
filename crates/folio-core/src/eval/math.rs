@@ -1268,7 +1268,12 @@ impl Vm<'_> {
                             };
                             let text = body.plain_text();
                             self.alloc(text.len() as u64, span)?;
-                            run.get_or_insert_with(|| (EcoString::new(), element.span))
+                            let own = if element.span.is_detached() {
+                                span
+                            } else {
+                                element.span
+                            };
+                            run.get_or_insert_with(|| (EcoString::new(), own))
                                 .0
                                 .push_str(&text);
                             continue;
