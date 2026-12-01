@@ -1164,6 +1164,15 @@ fn build_pages(
         }
         if last.is_some_and(|last| pages.len() > last) {
             complete = false;
+            // The markers of notes moved on name the next page, which
+            // sets them when it has a margin column, as the whole run
+            // finds.
+            let next = pages.len() + 1;
+            if let Some(furnisher) = furnisher.as_ref() {
+                for marker in &margin_markers {
+                    mark(&mut pages, &mut hashes, furnisher, marker, next, &lang);
+                }
+            }
             break;
         }
         // An edit stops the call between pages (SPEC §2.3).
@@ -1304,15 +1313,8 @@ fn build_pages(
                     waiting.push(marker);
                     continue;
                 }
-                if let Some(furnisher) = furnisher.as_ref()
-                    && let Some(page) = pages.make_mut().get_mut(marker.page)
-                    && let Some(drawn) = margin::marker(furnisher, &marker, number, &lang)
-                {
-                    let mut mixed = Fx::default();
-                    mixed.write_u64(hashes[marker.page]);
-                    mixed.write_u64(content_hash(&drawn.1));
-                    hashes.make_mut()[marker.page] = mixed.finish();
-                    page.fragment.push_fragment(drawn.0, drawn.1);
+                if let Some(furnisher) = furnisher.as_ref() {
+                    mark(&mut pages, &mut hashes, furnisher, &marker, number, &lang);
                 }
             }
             margin_markers = waiting;
@@ -1448,6 +1450,33 @@ fn build_pages(
         margin_lost,
     };
     (pages, complete, placements)
+}
+
+/// Draws the marker of a margin note moved on (SPEC §7.6), pointing to
+/// page `number`, on the page of its anchor, and mixes it into that page's
+/// hash.
+fn mark(
+    pages: &mut EcoVec<Page>,
+    hashes: &mut EcoVec<u64>,
+    furnisher: &Furnisher<'_, '_>,
+    marker: &margin::Pending<'_>,
+    number: usize,
+    lang: &str,
+) {
+    let Some((at, drawn)) = margin::marker(furnisher, marker, number, lang) else {
+        return;
+    };
+    let (Some(page), Some(hash)) = (
+        pages.make_mut().get_mut(marker.page),
+        hashes.make_mut().get_mut(marker.page),
+    ) else {
+        return;
+    };
+    let mut mixed = Fx::default();
+    mixed.write_u64(*hash);
+    mixed.write_u64(content_hash(&drawn));
+    *hash = mixed.finish();
+    page.fragment.push_fragment(at, drawn);
 }
 
 /// What the pages laid out in the flow of each body width placed first:

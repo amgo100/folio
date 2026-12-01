@@ -337,3 +337,26 @@ fn a_marker_names_the_page_that_sets_its_note() {
             .collect::<Vec<_>>()
     );
 }
+
+#[test]
+fn the_first_pages_show_the_markers_the_whole_run_shows() {
+    // The preview lays out the first page alone: its marker for a note
+    // moved on is the one the whole run draws.
+    let source = at_the_foot(
+        "#sidenote[Tall note running over several lines of the narrow column here.]",
+        20,
+        "",
+    );
+    let world = world("", &source);
+    let whole = pages(&world);
+    let first = folio::pages_through(&world, Target::Pdf, None, 0)
+        .unwrap()
+        .unwrap();
+    assert!(!first.complete);
+    assert_eq!(first.pages.hashes[0], whole.hashes[0]);
+    assert!(
+        runs(&first.pages)
+            .iter()
+            .any(|(p, _, t)| *p == 0 && t.contains("p.\u{a0}2"))
+    );
+}

@@ -376,9 +376,6 @@ fn lengths<'a>(
     })
 }
 
-/// What is wrong with a value of the built-in property `name` that its
-/// type accepts, if anything: `declared` as written, `computed` at a
-/// nominal font size.
 /// Checks a `margin-column` (SPEC §7.6): `none`, or a side (`outer` or
 /// `inner`), `width` and a length, and optionally `gap` and a length.
 fn margin_column(computed: &Value) -> Option<EcoString> {
@@ -422,6 +419,9 @@ fn margin_column(computed: &Value) -> Option<EcoString> {
     (!width).then(|| "a `margin-column` needs `width` and a positive length".into())
 }
 
+/// What is wrong with a value of the built-in property `name` that its
+/// type accepts, if anything: `declared` as written, `computed` at a
+/// nominal font size.
 fn out_of_range(
     name: &str,
     declared: &Declared,

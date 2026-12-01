@@ -396,13 +396,12 @@ fn collect_notes(
                 let mut last = String::new();
                 for (line, run) in found {
                     if y != Some(line) {
-                        // A word hyphenated at the end of a line goes on
-                        // in the next without the hyphen the break drew,
-                        // a run of its own, as a reader joins it: narrow
-                        // notes, such as margin notes, break words (SPEC
-                        // §7.6).
-                        // A line that ends in a hyphen of the text, after
-                        // a letter, joins the next as a reader joins it.
+                        // Narrow notes, such as margin notes, break words
+                        // (SPEC §7.6), and a reader joins their lines: a
+                        // word broken by the line breaker goes on without
+                        // the hyphen it drew, a run of its own; a line that
+                        // ends in a hyphen of the text, after a letter,
+                        // goes on in the next without a space.
                         let mut end = text.chars().rev();
                         let joined = end.next() == Some('-')
                             && end.next().is_some_and(char::is_alphanumeric);
