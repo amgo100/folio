@@ -647,10 +647,12 @@ struct Walker<'a> {
     /// matched them, with no columns for their previous siblings either,
     /// so that they stay hidden (#753).
     probe_hidden: HashSet<Location>,
-    /// The rank of each child of a list of siblings among the children
-    /// selectors count with it ([`Self::rank`]), by the list's key
-    /// ([`siblings_key`]).
-    ranks: std::cell::RefCell<HashMap<SiblingsKey, Arc<[u32]>>>,
+    /// The lists of siblings being styled, innermost last, by the address
+    /// and length of their storage, each with the rank of each child among
+    /// the children selectors count with it once counted ([`Self::rank`]).
+    /// A list is here only while the walk holds it, so no other list has
+    /// its address (#803).
+    ranks: std::cell::RefCell<Vec<HeldRanks>>,
     /// Whether the build drops the nodes being walked, as far as the style
     /// stage can tell before Select: an ancestor is an `#in-variant` of
     /// another variant or an `#except-variant` of this one, or computes
@@ -781,6 +783,9 @@ impl<'a> Walker<'a> {
         // The children, with this node as their context. A leaf has none,
         // so its context is neither seen nor interned.
         let grandchildren = child.children();
+        self.ranks
+            .borrow_mut()
+            .push((siblings_key(&grandchildren), None));
         let has_children = !grandchildren.is_empty();
         let child_context = has_children.then(|| {
             let view = self.view(siblings, i, Role::Context, needs);
@@ -806,6 +811,7 @@ impl<'a> Walker<'a> {
                 self.node(&grandchildren, j, child_context, Some(inherited), owner)
             })
             .collect();
+        self.ranks.borrow_mut().pop();
         if scoped_view.is_some() {
             self.scoped_chain.pop();
         }
@@ -1654,31 +1660,34 @@ impl<'a> Walker<'a> {
     /// The rank of child `i` of `siblings`, counted from 1, among the
     /// children of the body that selectors count with it: the elements
     /// other than script numbers, or the script numbers (D-648-1). The
-    /// ranks of a list are counted once and kept.
+    /// ranks of a list the walk holds are counted once and kept while it
+    /// holds it; any other list is counted each time.
     fn rank(&self, siblings: &[Child<'_>], i: usize) -> u32 {
+        let count = || -> Arc<[u32]> {
+            let (mut numbers, mut others) = (0u32, 0u32);
+            siblings
+                .iter()
+                .map(|&child| {
+                    let count = if is_transparent(child) {
+                        &mut numbers
+                    } else {
+                        &mut others
+                    };
+                    if matches!(child, Child::Element(_)) {
+                        *count = count.saturating_add(1);
+                    }
+                    *count
+                })
+                .collect()
+        };
         let key = siblings_key(siblings);
-        let ranks = self
-            .ranks
-            .borrow_mut()
-            .entry(key)
-            .or_insert_with(|| {
-                let (mut numbers, mut others) = (0u32, 0u32);
-                siblings
-                    .iter()
-                    .map(|&child| {
-                        let count = if is_transparent(child) {
-                            &mut numbers
-                        } else {
-                            &mut others
-                        };
-                        if matches!(child, Child::Element(_)) {
-                            *count = count.saturating_add(1);
-                        }
-                        *count
-                    })
-                    .collect()
-            })
-            .clone();
+        let mut held = self.ranks.borrow_mut();
+        let ranks = match held.iter_mut().rev().find(|(held, _)| *held == key) {
+            Some((_, ranks)) => ranks.get_or_insert_with(count).clone(),
+            // A list the walk does not hold, such as the one child of the
+            // root, is counted each time.
+            None => count(),
+        };
         ranks[i]
     }
 
@@ -2069,25 +2078,17 @@ fn holds_vector(element: &Element) -> bool {
 }
 
 /// The key of a list of siblings ([`siblings_key`]).
-type SiblingsKey = (usize, usize, usize);
+type SiblingsKey = (usize, usize);
 
-/// A key for a list of siblings: its length and its first and last
-/// child. The children are nodes of the evaluated tree, which outlives the
-/// walk, and a node is the child of one parent, so the key names one
-/// parent's list of children however often the list is made.
+/// A list of siblings the walker holds, with its ranks once counted.
+type HeldRanks = (SiblingsKey, Option<Arc<[u32]>>);
+
+/// A key for a list of siblings: the address and length of its storage.
+/// Two lists alive at once have different keys unless they are the same
+/// list, so the walker keeps counts under it only while it holds the list
+/// ([`Walker::rank`]).
 fn siblings_key(siblings: &[Child<'_>]) -> SiblingsKey {
-    fn address(child: Option<&Child<'_>>) -> usize {
-        match child {
-            Some(Child::Element(element)) => std::ptr::from_ref(*element) as usize,
-            Some(Child::Part(_, content)) => std::ptr::from_ref(*content) as usize,
-            None => 0,
-        }
-    }
-    (
-        siblings.len(),
-        address(siblings.first()),
-        address(siblings.last()),
-    )
+    (siblings.as_ptr() as usize, siblings.len())
 }
 
 /// Whether selectors see past a child as they see past text: a number a
