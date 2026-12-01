@@ -69,6 +69,10 @@ pub(crate) struct Tagger<'a> {
     undescribed: Vec<SourceRef>,
     /// The `Link` node of each run of a link's glyphs, by the run's index.
     links: Vec<Option<usize>>,
+    /// The nodes of the inline formulas and images that hold content of
+    /// each run, which its `Link` takes in where they come right before
+    /// or after it.
+    link_objects: HashMap<usize, Vec<usize>>,
     /// The nodes of the input that are footnotes' notes ([`Tag::foot`]),
     /// by source, with their instances.
     feet: HashMap<SourceRef, Vec<u64>>,
@@ -201,6 +205,7 @@ impl<'a> Tagger<'a> {
             untitled: Vec::new(),
             undescribed: Vec::new(),
             links: Vec::new(),
+            link_objects: HashMap::new(),
             feet: HashMap::new(),
             notes: HashMap::new(),
             note_pages: HashMap::new(),
@@ -640,6 +645,19 @@ impl<'a> Tagger<'a> {
             .flatten()
             .copied()
             .collect();
+        // A node entered later that a `Link` took in (a formula in a link's
+        // text) stands for that `Link`, which the note follows, as it
+        // follows the text around a marker in a link (SPEC §11.1).
+        let lifted: Vec<(usize, bool)> = later
+            .iter()
+            .filter_map(|&l| {
+                let mut n = l;
+                while self.nodes[n].parent != Some(parent) {
+                    n = self.nodes[n].parent?;
+                }
+                Some((n, n != l && matches!(self.nodes[n].kind, Kind::Link)))
+            })
+            .collect();
         // Moving on, a node goes after what is entered, unless what comes
         // after it in document order is a float or a node opened early for
         // one, drawn before it (#791).
@@ -653,7 +671,14 @@ impl<'a> Tagger<'a> {
         });
         let at = after.unwrap_or_else(|| {
             kids.iter()
-                .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
+                .enumerate()
+                .find_map(|(i, kid)| match kid {
+                    Kid::Node(n) => lifted
+                        .iter()
+                        .find(|(m, _)| m == n)
+                        .map(|&(_, link)| i + usize::from(link)),
+                    _ => None,
+                })
                 .filter(|_| !moves || before_early)
                 .unwrap_or(kids.len())
         });
@@ -677,6 +702,11 @@ impl<'a> Tagger<'a> {
     /// drawn after the rest of their page.
     pub(crate) fn is_foot(&self, node: usize) -> bool {
         matches!(self.nodes[node].kind, Kind::Input(tag) if tag.foot)
+    }
+
+    /// Whether `node` is that of an inline formula or image.
+    pub(crate) fn is_object(&self, node: usize) -> bool {
+        is_object(self.nodes[node].kind)
     }
 
     /// Records that a box of the float `node` was drawn out of the flow,
@@ -807,22 +837,144 @@ impl<'a> Tagger<'a> {
         if self.links.len() <= link {
             self.links.resize(link + 1, None);
         }
-        let out = match self.links[link] {
-            Some(out) => out,
-            None => {
-                let sections = self.nodes[target].sections;
-                let out = self.push(Kind::Link, &[], sections, Some(target));
-                self.nodes[target].kids.push(Kid::Node(out));
-                self.links[link] = Some(out);
-                out
+        // A formula or an image inside a link's text keeps its content in
+        // its own node, whose alternate description reads it, which the
+        // `Link` takes in, so that the tree keeps the order of the text.
+        if is_object(self.nodes[target].kind) {
+            let objects = self.link_objects.entry(link).or_default();
+            if !objects.contains(&target) {
+                objects.push(target);
+                if let Some(out) = self.links[link] {
+                    self.adopt(link, out);
+                }
             }
+            self.nodes[target].kids.push(Kid::Content(id));
+            return;
+        }
+        // The run's `Link` takes its text while nothing but footnotes, which
+        // follow the text around their anchors, came after it; else a new
+        // one does, which takes its annotations from then on.
+        let out = match self.links[link] {
+            Some(out) if self.nodes[out].parent == Some(target) && self.is_last(target, out) => out,
+            _ => self.link_node(link, target),
         };
         self.nodes[out].kids.push(Kid::Content(id));
+    }
+
+    /// Whether `out` is the last kid of `parent` but footnotes' notes.
+    fn is_last(&self, parent: usize, out: usize) -> bool {
+        for kid in self.nodes[parent].kids.iter().rev() {
+            match kid {
+                Kid::Node(n) if *n == out => return true,
+                Kid::Node(n) if self.is_foot(*n) => {}
+                _ => return false,
+            }
+        }
+        false
+    }
+
+    /// Makes the `Link` of run `link` as the last kid of `target`, taking in
+    /// the run's formulas and images right before it.
+    fn link_node(&mut self, link: usize, target: usize) -> usize {
+        let sections = self.nodes[target].sections;
+        let out = self.push(Kind::Link, &[], sections, Some(target));
+        self.nodes[target].kids.push(Kid::Node(out));
+        self.links[link] = Some(out);
+        self.adopt(link, out);
+        out
+    }
+
+    /// Moves into the `Link` `out` the formulas and images of run `link`
+    /// that are kids of its parent right before or after it, but for
+    /// footnotes' notes between: those set in its text just before or
+    /// after the text it holds.
+    fn adopt(&mut self, link: usize, out: usize) {
+        let Some(objects) = self.link_objects.get(&link) else {
+            return;
+        };
+        let Some(parent) = self.nodes[out].parent else {
+            return;
+        };
+        let objects = objects.clone();
+        let kids = &self.nodes[parent].kids;
+        let Some(at) = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if *n == out))
+        else {
+            return;
+        };
+        let is_object = |kid: &Kid| matches!(kid, Kid::Node(n) if objects.contains(n));
+        let is_note = |kid: &Kid| matches!(kid, Kid::Node(n) if self.is_foot(*n));
+        let mut before = Vec::new();
+        for (i, kid) in kids[..at].iter().enumerate().rev() {
+            if is_object(kid) {
+                before.push(i);
+            } else if !is_note(kid) {
+                break;
+            }
+        }
+        let mut after = Vec::new();
+        for (i, kid) in kids.iter().enumerate().skip(at + 1) {
+            if is_object(kid) {
+                after.push(i);
+            } else if !is_note(kid) {
+                break;
+            }
+        }
+        // Remove from the end, so that the indices before stay right.
+        let mut taken_after = Vec::new();
+        for &i in after.iter().rev() {
+            if let Kid::Node(n) = self.nodes[parent].kids.remove(i) {
+                taken_after.push(n);
+            }
+        }
+        let mut taken_before = Vec::new();
+        for &i in &before {
+            if let Kid::Node(n) = self.nodes[parent].kids.remove(i) {
+                taken_before.push(n);
+            }
+        }
+        taken_before.reverse();
+        taken_after.reverse();
+        let first = self.nodes[out]
+            .kids
+            .iter()
+            .position(|kid| !matches!(kid, Kid::Annotation(_)))
+            .unwrap_or(self.nodes[out].kids.len());
+        for (i, &n) in taken_before.iter().enumerate() {
+            self.nodes[out].kids.insert(first + i, Kid::Node(n));
+            self.nodes[n].parent = Some(out);
+        }
+        for &n in &taken_after {
+            self.nodes[out].kids.push(Kid::Node(n));
+            self.nodes[n].parent = Some(out);
+        }
     }
 
     /// Adds an annotation of run `link` to its `Link`, after the
     /// annotations it has, before its content.
     pub(crate) fn annotation(&mut self, link: usize, id: Identifier) {
+        // A link that is only formulas or images has its `Link` around
+        // them, for its annotations.
+        if self.links.get(link).copied().flatten().is_none()
+            && let Some(&object) = self.link_objects.get(&link).and_then(|o| o.first())
+            && let Some(parent) = self.nodes[object].parent
+        {
+            if self.links.len() <= link {
+                self.links.resize(link + 1, None);
+            }
+            // Where its first formula or image is, which it takes in.
+            let sections = self.nodes[parent].sections;
+            let out = self.push(Kind::Link, &[], sections, Some(parent));
+            let kids = &mut self.nodes[parent].kids;
+            let at = kids
+                .iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if *n == object))
+                .unwrap_or(kids.len());
+            kids.insert(at, Kid::Node(out));
+            self.links[link] = Some(out);
+            self.adopt(link, out);
+        }
         let Some(Some(out)) = self.links.get(link).copied() else {
             return;
         };
@@ -982,6 +1134,12 @@ fn span_of(n: u32) -> Option<std::num::NonZeroU32> {
 /// instance at `location`.
 fn holds(tag: &Tag, location: Location) -> bool {
     is_box_of(tag, location) || tag.children.iter().any(|c| holds(c, location))
+}
+
+/// Whether a node is that of an inline formula or image, whose content
+/// its alternate description reads.
+fn is_object(kind: Kind<'_>) -> bool {
+    matches!(kind, Kind::Input(tag) if matches!(tag.role, Role::Formula | Role::Figure))
 }
 
 /// Whether PDF allows text directly in a node of a kind.
