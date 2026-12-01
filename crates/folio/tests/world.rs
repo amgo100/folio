@@ -147,8 +147,8 @@ fn early_cutoff_on_a_whitespace_edit() {
     // file set of the build and the build's checks are not re-run. The file
     // is evaluated again, because its text spans changed, and so are the
     // stages that carry those spans to the pages' glyphs (SPEC §12.2). The
-    // paragraph, whose spans changed, is located again; the document's
-    // other blocks are found as they were (#647). The PDF is the same, so
+    // paragraph, whose spans changed, is made and located again; the
+    // document's other blocks are found as they were (#647). The PDF is the same, so
     // the build query is cut off.
     let edited = MAIN.replace("ball is", "ball   is");
     logged.world.set_source("main.fol", &edited).unwrap();
@@ -161,6 +161,7 @@ fn early_cutoff_on_a_whitespace_edit() {
             "check_source",
             "variant_conditions",
             "file_elements",
+            "made_paragraph",
             "located",
             EVAL
         ])
@@ -189,6 +190,7 @@ fn early_cutoff_on_a_whitespace_edit() {
             "match_node",
             "compile_build",
             "model_element",
+            "made_paragraph",
             "located",
             EVAL
         ])
@@ -252,6 +254,7 @@ fn diagnostics_change_while_the_build_is_cut_off() {
             "compile_build",
             "eval_item",
             "model_element",
+            "made_paragraph",
             "located",
             EVAL
         ])
@@ -260,7 +263,7 @@ fn diagnostics_change_while_the_build_is_cut_off() {
     // Fixing it removes the diagnostic, again without re-running the build's
     // checks; the PDF loses the marker. No item is evaluated or structured
     // again, but the paragraph that held the call, whose spans the reparse
-    // numbered anew, is located again.
+    // numbered anew, is made and located again.
     logged.world.set_source("main.fol", MAIN).unwrap();
     let compiled = logged.compile("exam");
     assert!(
@@ -276,6 +279,7 @@ fn diagnostics_change_while_the_build_is_cut_off() {
             "variant_conditions",
             "file_elements",
             "compile_build",
+            "made_paragraph",
             "located",
             EVAL
         ])

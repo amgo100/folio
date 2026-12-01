@@ -463,6 +463,8 @@ fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
         // The six sections, and the heading, list and paragraph of each,
         // each located on its own.
         assert_eq!(counts.get("located"), Some(&24), "{counts:?}");
+        // The six paragraphs, each made by its own.
+        assert_eq!(counts.get("made_paragraph"), Some(&6), "{counts:?}");
     }
     counts.lock().unwrap().clear();
 
@@ -475,8 +477,9 @@ fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
     assert_eq!(counts.get("eval_file"), Some(&1), "{counts:?}");
     assert_eq!(counts.get("eval_item"), None, "{counts:?}");
     assert_eq!(counts.get("model_element"), None, "{counts:?}");
-    // The edited paragraph and the section that holds it are located
-    // again; the other blocks are found as they were.
+    // The edited paragraph is made again, and it and the section that
+    // holds it are located again; the other blocks are found as they were.
+    assert_eq!(counts.get("made_paragraph"), Some(&1), "{counts:?}");
     assert_eq!(counts.get("located"), Some(&2), "{counts:?}");
     assert_ne!(first, second);
     // As a fresh world makes it.

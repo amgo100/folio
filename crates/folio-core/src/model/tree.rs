@@ -281,7 +281,10 @@ impl Model<'_> {
     /// every element structured.
     fn blocks(&mut self, content: &Content) -> Content {
         let top = std::mem::replace(&mut self.top, false);
-        let mut blocks = Blocks::default();
+        let mut blocks = Blocks {
+            memo: top.then_some(self.db),
+            ..Blocks::default()
+        };
         for node in content.nodes() {
             match node {
                 Node::Parbreak(_) => blocks.end_paragraph(),
@@ -328,7 +331,10 @@ impl Model<'_> {
 
 /// Blocks being built from a flow of content.
 #[derive(Default)]
-struct Blocks {
+struct Blocks<'a> {
+    /// For the document's own blocks, the database whose
+    /// [`made_paragraph`] makes their paragraphs.
+    memo: Option<&'a dyn Db>,
     /// The blocks so far, with sections not yet made.
     out: Vec<Node>,
     /// The scoped rules. They apply to the enclosing element, so they stay
@@ -340,7 +346,7 @@ struct Blocks {
     list: Option<(&'static str, Vec<Node>, Span)>,
 }
 
-impl Blocks {
+impl Blocks<'_> {
     fn inline(&mut self, node: Node) {
         self.end_list();
         if matches!(node, Node::Space(_)) && matches!(self.run.last(), Some(Node::Space(_))) {
@@ -378,11 +384,12 @@ impl Blocks {
         }
         let run = std::mem::take(&mut self.run);
         let span = run.iter().find_map(node_span).unwrap_or(Span::detached());
-        self.out.push(Node::Element(made(
-            "paragraph",
-            [(BODY, Value::Content(run.into_iter().collect()))],
-            span,
-        )));
+        let body: Content = run.into_iter().collect();
+        let paragraph = match self.memo {
+            Some(db) => made_paragraph(db, body, span).clone(),
+            None => made("paragraph", [(BODY, Value::Content(body))], span),
+        };
+        self.out.push(Node::Element(paragraph));
     }
 
     fn end_list(&mut self) {
@@ -450,6 +457,15 @@ fn sections(blocks: Vec<Node>) -> Vec<Node> {
         close(&mut open, &mut top);
     }
     top
+}
+
+/// A paragraph of the document's own blocks, with `body` as its content and
+/// `span` as its span: the same value for the same content after an edit,
+/// whose hash is computed once, so that the sections and queries that hold
+/// it hash and compare it without reading its text again (#647).
+#[salsa::tracked(returns(ref))]
+fn made_paragraph(_db: &dyn Db, body: Content, span: Span) -> Element {
+    made("paragraph", [(BODY, Value::Content(body))], span)
 }
 
 /// An element that the document model makes: `paragraph`, `section` and
