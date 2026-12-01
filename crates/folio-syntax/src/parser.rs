@@ -196,13 +196,10 @@ fn strong(p: &mut Parser<'_>) {
             // `**bold**`, written as in Markdown: the `**` before the word
             // is reported once, with the Markdown hint, and the one after
             // it is left alone (#600).
-            let after_text = m.0 > 0 && p.nodes[m.0 - 1].kind() == SyntaxKind::Text;
-            if p.markdown_strong && after_text {
+            if closes_markdown_strong(&p.nodes[..m.0]) {
                 // The `**` that closes `**bold**`.
-                p.markdown_strong = false;
             } else if p.at(SyntaxKind::Text) {
-                p.markdown_strong = true;
-                p[m].warn("`**` is strong text with nothing in it");
+                p[m].warn(MARKDOWN_STRONG);
                 p[m].hint("strong text is written with one star on each side: `*bold*`");
             } else {
                 p[m].warn("no text within stars");
@@ -212,6 +209,53 @@ fn strong(p: &mut Parser<'_>) {
             }
         }
     });
+}
+
+/// The warning on the `**` that opens a word, as Markdown's bold does.
+const MARKDOWN_STRONG: &str = "`**` is strong text with nothing in it";
+
+/// Whether an empty `**` after `nodes`, the nodes before it, closes a word
+/// that one reported as Markdown's bold opened: text stands right before
+/// it, and the last empty `**` before it in its paragraph, at its level of
+/// markup, is such an opening one (#600).
+///
+/// It is decided from the nodes alone, not from parser state, so that a
+/// reparse from a paragraph's start decides it as a full parse does, and
+/// an opening `**` left unclosed is forgotten at the paragraph's end
+/// (#801). The scan stops at the empty `**` before it, so the scans of a
+/// paragraph's `**`s together look at each node once.
+fn closes_markdown_strong(nodes: &[SyntaxNode]) -> bool {
+    if nodes
+        .last()
+        .is_none_or(|node| node.kind() != SyntaxKind::Text)
+    {
+        return false;
+    }
+    for node in nodes.iter().rev() {
+        match node.kind() {
+            SyntaxKind::Strong if node.len() == 2 => {
+                return node.warning_message() == Some(MARKDOWN_STRONG);
+            }
+            // The paragraph's start, and where a level of markup starts or
+            // a block ends.
+            SyntaxKind::Parbreak
+            | SyntaxKind::LeftBracket
+            | SyntaxKind::Star
+            | SyntaxKind::Underscore
+            | SyntaxKind::HeadingMarker
+            | SyntaxKind::ListMarker
+            | SyntaxKind::EnumMarker
+            | SyntaxKind::TermMarker
+            | SyntaxKind::TablePipe
+            | SyntaxKind::Heading
+            | SyntaxKind::ListItem
+            | SyntaxKind::EnumItem
+            | SyntaxKind::TermItem
+            | SyntaxKind::TableRow => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Parses emphasized content: `_Emphasized_`.
@@ -2216,10 +2260,6 @@ struct Parser<'s> {
     /// Whether the parser is in a cell of a table row, where strong and
     /// emphasized text end at a pipe, as the cell does.
     in_cell: bool,
-    /// Whether an empty `**` that opens a word was reported as Markdown's
-    /// bold, so that the `**` that closes the word is not reported again
-    /// (#600).
-    markdown_strong: bool,
     /// Where the markup of the innermost content block being parsed starts,
     /// just after its `[`; `None` at the top level. A list marker on the
     /// line of the `[` takes its column from there (`current_column`).
@@ -2345,7 +2385,6 @@ impl<'s> Parser<'s> {
             style_values: false,
             split_signs: false,
             in_cell: false,
-            markdown_strong: false,
             block_start: None,
         }
     }

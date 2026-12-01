@@ -851,3 +851,26 @@ fn strong_and_emph_in_a_cell_end_at_its_pipe() {
     assert_eq!(rows(text).len(), 2);
     assert_eq!(rows(text)[0].len(), 3);
 }
+
+/// The messages of all syntax warnings in `text`.
+fn warnings(text: &str) -> Vec<String> {
+    let (_, warnings) = parse(text).errors_and_warnings();
+    warnings
+        .into_iter()
+        .map(|warning| warning.message.to_string())
+        .collect()
+}
+
+/// A Markdown-style `**bold**` is reported once, at its opening `**`; an
+/// opening `**` left unclosed is forgotten at its paragraph's end and its
+/// level of markup's, so a later `x**` is reported on its own (#600, #801).
+#[test]
+fn markdown_strong_is_reported_once() {
+    let opening = "`**` is strong text with nothing in it";
+    let empty = "no text within stars";
+    assert_eq!(warnings("**bold** text"), [opening]);
+    assert_eq!(warnings("**bold words** and **more**"), [opening, opening]);
+    assert_eq!(warnings("**word\n\nx**"), [opening, empty]);
+    assert_eq!(warnings("**word #f[x**]"), [opening, empty]);
+    assert_eq!(warnings("**word\n= x**"), [opening, empty]);
+}
