@@ -55,6 +55,7 @@
 //! changed. The queries themselves are
 //! memoised like any other.
 
+use crate::style::builtin_id;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -588,7 +589,7 @@ fn collector<'a>(
         fonts,
         cache: db.text_cache(),
         default_lang,
-        chains: HashMap::new(),
+        chains: crate::hash::FastMap::default(),
         settings: HashMap::new(),
         reported: HashSet::new(),
         laid_out: matches!(build.target(db), Target::Pdf | Target::Live),
@@ -699,7 +700,7 @@ struct Collector<'a> {
     cache: &'a Cache,
     default_lang: Lang,
     /// The faces of each font request's chain.
-    chains: HashMap<Request, EcoVec<usize>>,
+    chains: crate::hash::FastMap<Request, EcoVec<usize>>,
     /// The settings of each style.
     settings: HashMap<ComputedStyle, Settings>,
     /// Values already reported, so each is reported once per build.
@@ -1746,7 +1747,7 @@ impl Collector<'_> {
         // An `align-end` trailer is set flush with the end of its line.
         let (flush, pieces): (bool, &[TemplatePiece]) = match pieces.as_slice() {
             [TemplatePiece::Block(block)] if block.kind == BlockKind::Box => {
-                let align = block.style.value(self.props, self.props.builtin("align"));
+                let align = block.style.value(self.props, builtin_id!("align"));
                 let end = matches!(align, Some(Value::Keyword(k)) if matches!(k.as_str(), "end" | "right"));
                 (end, block.children.as_slice())
             }
@@ -2132,10 +2133,7 @@ impl Collector<'_> {
         // (SPEC §4.4, D-575-2).
         if let Some(number) = eval::script_number(element) {
             let lang = self.settings(style, element.span).lang;
-            let marker = style.value(
-                self.props,
-                crate::style::builtin(self.props, "decimal-marker"),
-            );
+            let marker = style.value(self.props, builtin_id!("decimal-marker"));
             let format = crate::locale::number_format(&lang, marker);
             let text = crate::locale::number_text(&number, &format);
             out.push_part(&text, style, element.span, TextSource::WHOLE, false);
@@ -2284,7 +2282,7 @@ impl Collector<'_> {
             loaded: loaded.clone(),
             width: node
                 .style
-                .value(self.props, crate::style::builtin(self.props, "width"))
+                .value(self.props, builtin_id!("width"))
                 .cloned()
                 .unwrap_or(Value::Auto),
             alt: match element.field("alt") {
@@ -2343,7 +2341,7 @@ impl Collector<'_> {
     /// cannot judge. An element it named is not reported here again, even
     /// where its width comes from another rule.
     fn check_width(&mut self, element: &Element, style: &ComputedStyle) {
-        let width = style.value(self.props, crate::style::builtin(self.props, "width"));
+        let width = style.value(self.props, builtin_id!("width"));
         if width.is_none_or(|w| *w == Value::Auto) {
             return;
         }

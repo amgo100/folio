@@ -9,6 +9,7 @@
 //! whose views it changes; every other node finds its match memoised, even
 //! though the document tree it belongs to is new (SPEC §5.1).
 
+use super::builtin_id;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -381,7 +382,7 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         compiled: HashMap::new(),
         step_rules: EcoVec::new(),
         styler: Styler::new(&cascade.properties, db.style_interner()),
-        memo: HashMap::new(),
+        memo: crate::hash::FastMap::default(),
         font_declarations: EcoVec::new(),
         record_fonts: fonts,
         scoped: Vec::new(),
@@ -603,7 +604,7 @@ struct Walker<'a> {
     styler: Styler<'a>,
     /// Computed styles by parent style and declarations, with the `font`
     /// declaration among them that the style takes, if any.
-    memo: HashMap<MemoKey, (ComputedStyle, Option<Span>)>,
+    memo: crate::hash::FastMap<MemoKey, (ComputedStyle, Option<Span>)>,
     /// [`font_declarations`], recorded when `record_fonts`.
     font_declarations: EcoVec<(Location, Span)>,
     record_fonts: bool,
@@ -766,10 +767,9 @@ impl<'a> Walker<'a> {
             Child::Element(element) if is_footnote(element) => {
                 let base = match (self.root_style.clone(), parent) {
                     (Some(root), Some(anchor)) => {
-                        let props = &self.cascade.properties;
-                        let mut kept = vec![props.builtin("lang")];
+                        let mut kept = vec![builtin_id!("lang")];
                         if !same_language(&self.language(anchor), &self.language(&root)) {
-                            kept.push(props.builtin("font"));
+                            kept.push(builtin_id!("font"));
                         }
                         Some(self.styler.adopt(&root, anchor, &kept))
                     }
@@ -874,7 +874,7 @@ impl<'a> Walker<'a> {
         let props = &cascade.properties;
         // A template shows an element: one that a variant hides, replaces
         // with a placeholder or with answer space has none (SPEC §6.3).
-        let shown = match style.value(props, props.builtin("display")) {
+        let shown = match style.value(props, builtin_id!("display")) {
             None | Some(folio_component::Value::Auto) => true,
             Some(folio_component::Value::Keyword(k)) => {
                 matches!(k.as_str(), "block" | "inline" | "auto")
@@ -884,7 +884,7 @@ impl<'a> Walker<'a> {
         if !shown {
             return None;
         }
-        let name: Option<EcoString> = match style.value(props, props.builtin("template")) {
+        let name: Option<EcoString> = match style.value(props, builtin_id!("template")) {
             // Most builds have no templates: `auto` asks for none then.
             Some(folio_component::Value::Auto) | None if cascade.templates.is_empty() => {
                 return None;
@@ -963,10 +963,10 @@ impl<'a> Walker<'a> {
     ) -> Option<Arc<Expansion>> {
         let cascade = self.cascade;
         let props = &cascade.properties;
-        let Computed::Template(declaration) = style.get(props, props.builtin("trailer")) else {
+        let Computed::Template(declaration) = style.get(props, builtin_id!("trailer")) else {
             return None;
         };
-        let shown = match style.value(props, props.builtin("display")) {
+        let shown = match style.value(props, builtin_id!("display")) {
             None | Some(folio_component::Value::Auto) => true,
             Some(folio_component::Value::Keyword(k)) => matches!(k.as_str(), "block" | "auto"),
             Some(_) => false,
@@ -977,7 +977,7 @@ impl<'a> Walker<'a> {
         // A named template a project chooses shows what it places: the
         // trailer belongs to the element's own look, with or without its
         // default template.
-        let named = match style.value(props, props.builtin("template")) {
+        let named = match style.value(props, builtin_id!("template")) {
             Some(folio_component::Value::Keyword(name)) if name.as_str() != "none" => {
                 Some(EcoString::from(name.as_str()))
             }
@@ -1134,7 +1134,7 @@ impl<'a> Walker<'a> {
         // direction (D-733-4).
         let tag = EcoString::from(self.default_lang.to_string());
         let project_lang = DeclValue::Value(Declared::Value(Value::Str(tag)));
-        let lang = cascade.properties.builtin("lang");
+        let lang = builtin_id!("lang");
         let is_auto = |d: &Decl| {
             d.prop == lang && matches!(&d.value, DeclValue::Value(Declared::Value(Value::Auto)))
         };
@@ -1152,7 +1152,7 @@ impl<'a> Walker<'a> {
         // The last `font` declaration sets the font where its value fits;
         // one that does not leaves the parent's (`Styler::fits`).
         let declared = if self.record_fonts {
-            let font = cascade.properties.builtin("font");
+            let font = builtin_id!("font");
             all()
                 .rfind(|d| d.prop == font)
                 .filter(|d| self.styler.fits(font, &d.value))
@@ -1285,7 +1285,7 @@ impl<'a> Walker<'a> {
     /// stage reads it.
     fn language(&self, style: &ComputedStyle) -> Lang {
         let props = &self.cascade.properties;
-        let tag = match style.value(props, props.builtin("lang")) {
+        let tag = match style.value(props, builtin_id!("lang")) {
             Some(folio_component::Value::Str(tag)) => Lang::new(tag),
             _ => None,
         };
@@ -1915,7 +1915,7 @@ impl<'a> Restyle for Walker<'a> {
 /// matters, not their sizes.
 pub(super) fn column_count(style: &ComputedStyle, props: &Properties) -> usize {
     style
-        .value(props, props.builtin("column-tracks"))
+        .value(props, builtin_id!("column-tracks"))
         .and_then(|v| {
             parse_tracks(
                 v,
@@ -1939,8 +1939,8 @@ fn hidden_parts(
     element: &Element,
 ) -> (Vec<Name>, Vec<Name>) {
     use folio_component::Value as V;
-    let display = props.builtin("display");
-    let kept: Option<Vec<EcoString>> = match style.value(props, props.builtin("show-only")) {
+    let display = builtin_id!("display");
+    let kept: Option<Vec<EcoString>> = match style.value(props, builtin_id!("show-only")) {
         None | Some(V::None) => None,
         Some(V::Array(items)) => Some(items.iter().filter_map(word).collect()),
         Some(other) => Some(word(other).into_iter().collect()),

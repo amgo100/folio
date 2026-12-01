@@ -45,7 +45,7 @@ mod value;
 
 pub(crate) use self::base::{Precompiled, precompiled};
 pub use self::base::{base_items, is_precompiled, rust_of_component_sheets, rust_of_rules};
-pub(crate) use self::builtin::builtin;
+pub(crate) use self::builtin::{builtin, builtin_id, id_of as builtin_id_of};
 pub use self::computed::{Computed, ComputedStyle, PropertyGroup, StyleInterner};
 pub use self::grid::{Grow, Place, Track, parse_tracks, place};
 pub use self::overrides::{OVERRIDE_LITERAL, Override, OverrideForm, STYLED, local_overrides};

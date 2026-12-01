@@ -43,7 +43,7 @@ static POOL: LazyLock<Option<ThreadPool>> = LazyLock::new(|| {
 /// paragraphs it changed.
 #[derive(Default)]
 pub struct Cache {
-    paragraphs: Mutex<HashMap<Paragraph, Entry>>,
+    paragraphs: Mutex<HashMap<Paragraph, Entry, foldhash::fast::RandomState>>,
     fonts: Mutex<HashMap<(usize, usize, u32), TextFont>>,
     /// Counts the calls of `shape_all`.
     clock: AtomicU64,
@@ -154,7 +154,8 @@ impl Cache {
         let mut targets: Vec<Vec<usize>> = Vec::new();
         {
             let mut cached = lock(&self.paragraphs);
-            let mut missing: HashMap<&Paragraph, usize> = HashMap::new();
+            let mut missing: HashMap<&Paragraph, usize, foldhash::fast::RandomState> =
+                HashMap::default();
             for (i, paragraph) in paragraphs.iter().enumerate() {
                 if let Some(entry) = cached.get_mut(paragraph) {
                     entry.used = now;

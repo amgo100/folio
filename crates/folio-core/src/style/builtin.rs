@@ -9,6 +9,15 @@ use std::sync::LazyLock;
 use super::props::{PropId, Properties, Property};
 use crate::hash::Fx;
 
+/// The ids of the built-in properties by name, as every registry numbers
+/// them.
+static IDS: LazyLock<HashMap<String, PropId, BuildHasherDefault<Fx>>> = LazyLock::new(|| {
+    Properties::new(None, std::iter::empty())
+        .iter()
+        .map(|(id, property)| (property.name.to_string(), id))
+        .collect()
+});
+
 /// The id of a built-in property, as [`Properties::builtin`] finds it, from
 /// a table made once. Every registry registers the built-in properties
 /// first and in one order, so their ids are the same in all of them; an id
@@ -18,13 +27,6 @@ use crate::hash::Fx;
 /// and segment, some 500,000 times per edit of the reference document, and
 /// a hash of the name costs less than the registry's search (#409).
 pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
-    type Ids = HashMap<String, PropId, BuildHasherDefault<Fx>>;
-    static IDS: LazyLock<Ids> = LazyLock::new(|| {
-        Properties::new(None, std::iter::empty())
-            .iter()
-            .map(|(id, property)| (property.name.to_string(), id))
-            .collect()
-    });
     // The callers name properties by string literals, so the address and
     // length of a name pick it out until another string takes its place:
     // the id found last for them is checked by the name it stands for, as
@@ -50,6 +52,31 @@ pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
     let _ = RECENT.try_with(|recent| recent[slot(key)].set(Some((key.0, key.1, id))));
     id
 }
+
+/// The id of the built-in property `name`, in every registry: the
+/// built-in properties come first in each and in one order
+/// ([`Properties::new`]). Panics if there is none: for names the code
+/// knows. [`builtin_id!`] calls it once per call site.
+pub(crate) fn id_of(name: &str) -> PropId {
+    // `Properties::new` pushes the built-in properties before any other,
+    // in the order of their table; the tests `ids_kept_per_call_site_are_
+    // every_registrys` and `builtin_ids_are_the_same_in_every_registry`
+    // hold registries with more properties to it.
+    *IDS.get(name).expect("a built-in property")
+}
+
+/// The id of a built-in property named by a string literal, found in the
+/// table of [`builtin`] on a call site's first call and kept in a static
+/// of its own for the next ones. The id is the same in every registry
+/// ([`id_of`]), so no lookup or comparison of names is left on the hot
+/// paths that name built-in properties for every node (#647).
+macro_rules! builtin_id {
+    ($name:literal) => {{
+        static ID: ::std::sync::OnceLock<$crate::style::PropId> = ::std::sync::OnceLock::new();
+        *ID.get_or_init(|| $crate::style::builtin_id_of($name))
+    }};
+}
+pub(crate) use builtin_id;
 
 /// How many names [`builtin`] remembers the ids of per thread.
 const RECENT_SLOTS: usize = 64;
@@ -93,6 +120,29 @@ mod tests {
             let name = property.name.name.as_str();
             assert_eq!(builtin(&props, name), id, "{name}");
             assert_eq!(props.builtin(name), id, "{name}");
+        }
+    }
+
+    /// The id `builtin_id!` keeps for a literal, and `id_of` for any
+    /// built-in name, is the one each registry gives the property, also
+    /// in a registry with more than the built-in properties (#647).
+    #[test]
+    fn ids_kept_per_call_site_are_every_registrys() {
+        let names = ["docx-custom", "pptx-custom"].map(|n| Name::new(n).expect("a name"));
+        let registries = [
+            Properties::new(None, std::iter::empty()),
+            Properties::new(None, names),
+        ];
+        for props in &registries {
+            for (id, property) in Properties::new(None, std::iter::empty()).iter() {
+                let name = property.name.name.as_str();
+                assert_eq!(id_of(name), id, "{name}");
+                assert_eq!(id_of(name), props.builtin(name), "{name}");
+            }
+            for _ in 0..2 {
+                assert_eq!(builtin_id!("display"), props.builtin("display"));
+                assert_eq!(builtin_id!("font-size"), props.builtin("font-size"));
+            }
         }
     }
 
