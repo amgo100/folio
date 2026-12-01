@@ -1653,8 +1653,9 @@ impl<'a> Walker<'a> {
 
     /// The rank of child `i` of `siblings`, counted from 1, among the
     /// children of the body that selectors count with it: the elements
-    /// other than script numbers, or the script numbers (D-648-1). The
-    /// ranks of a list are counted once and kept.
+    /// other than script numbers and dates, the script numbers, or the
+    /// script dates (D-648-1, #716). The ranks of a list are counted once
+    /// and kept.
     fn rank(&self, siblings: &[Child<'_>], i: usize) -> u32 {
         let key = siblings_key(siblings);
         let ranks = self
@@ -1662,15 +1663,11 @@ impl<'a> Walker<'a> {
             .borrow_mut()
             .entry(key)
             .or_insert_with(|| {
-                let (mut numbers, mut others) = (0u32, 0u32);
+                let mut counts = [0u32; 3];
                 siblings
                     .iter()
                     .map(|&child| {
-                        let count = if is_transparent(child) {
-                            &mut numbers
-                        } else {
-                            &mut others
-                        };
+                        let count = &mut counts[usize::from(kind_of(child))];
                         if matches!(child, Child::Element(_)) {
                             *count = count.saturating_add(1);
                         }
@@ -1714,8 +1711,8 @@ impl<'a> Walker<'a> {
             // numbers beside it (D-648-1). First and last step past the
             // neighbours of the other kind; the index comes from ranks
             // counted once per list of siblings.
-            let transparent = is_transparent(siblings[i]);
-            let counted = |j: &usize| is_transparent(siblings[*j]) == transparent;
+            let kind = kind_of(siblings[i]);
+            let counted = |j: &usize| kind_of(siblings[*j]) == kind;
             let full = Position {
                 first: need.first && !(body.start..i).any(|j| counted(&j)),
                 last: need.last && !(i + 1..body.end).any(|j| counted(&j)),
@@ -2098,6 +2095,22 @@ fn siblings_key(siblings: &[Child<'_>]) -> SiblingsKey {
 /// numbers count among the numbers beside them.
 fn is_transparent(child: Child<'_>) -> bool {
     matches!(child, Child::Element(element) if crate::eval::is_script_value(element))
+}
+
+/// What selectors count a child among: `0` for other children, `1` for the
+/// numbers a script shows and `2` for its dates, each counting only among
+/// its own kind ([`is_transparent`]).
+fn kind_of(child: Child<'_>) -> u8 {
+    match child {
+        Child::Element(element) if crate::eval::is_script_value(element) => {
+            if element.name.name.as_str() == crate::eval::SCRIPT_NUMBER {
+                1
+            } else {
+                2
+            }
+        }
+        _ => 0,
+    }
 }
 
 /// The range of `siblings` that the body's elements take. They are

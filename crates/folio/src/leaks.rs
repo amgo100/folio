@@ -772,7 +772,7 @@ fn replaced_field_names(element: &Element) -> &'static [&'static str] {
     }
     match element.name.name.as_str() {
         "image" => &["path", "alt"],
-        "script-number" => &["value"],
+        "script-number" | "script-date" => &["value"],
         _ => shown_field_names(element),
     }
 }

@@ -1257,6 +1257,22 @@ impl Vm<'_> {
                             }
                             continue;
                         }
+                        // A date a script showed is the text of its body,
+                        // in the document's language, as dates were before
+                        // they followed their text's (#716).
+                        Node::Element(element)
+                            if super::content::script_date(element).is_some() =>
+                        {
+                            let Some(Value::Content(body)) = element.field("body") else {
+                                continue;
+                            };
+                            let text = body.plain_text();
+                            self.alloc(text.len() as u64, span)?;
+                            run.get_or_insert_with(|| (EcoString::new(), element.span))
+                                .0
+                                .push_str(&text);
+                            continue;
+                        }
                         _ => {}
                     }
                     if let Some((text, at)) = run.take() {

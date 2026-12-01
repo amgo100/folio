@@ -78,3 +78,60 @@ fn a_date_in_a_cell_follows_the_language_of_its_text() {
         "24\u{a0}listopada 2026"
     );
 }
+
+/// A formula takes a date as the text it shows, as it did before dates
+/// became elements.
+#[test]
+fn a_date_in_a_formula_is_its_text() {
+    let world = world("en", "#let d = [#today]\n$t = #d$\n");
+    let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+    assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+}
+
+/// Selectors see past a date as they see past text, and a date counts
+/// only among the dates beside it, not among the numbers (D-648-1).
+#[test]
+fn selectors_see_past_dates() {
+    use folio::style::{NodeName, StyledNode};
+    use folio_component::{Color, Value};
+    const RED: Color = Color::rgb(0xd6, 0x27, 0x28);
+    let colours = |style: &str, text: &str, element: &str| {
+        let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\ntoday = 2026-11-24\nstyles = [\"main.fsty\"]\n";
+        let mut world = World::new(manifest).unwrap();
+        world.set_source("main.fsty", style).unwrap();
+        world.set_source("main.fol", text).unwrap();
+        let compiled = folio::compile(&world, Target::Pdf, None).unwrap();
+        assert!(!compiled.has_errors(), "{:?}", compiled.diagnostics);
+        let styled = folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+        styled
+            .nodes()
+            .into_iter()
+            .filter(|n: &&StyledNode| {
+                matches!(&n.name, NodeName::Element(q) if q.to_string() == element)
+            })
+            .map(|n| styled.value(n, "color") == Some(&Value::Color(RED)))
+            .collect::<Vec<_>>()
+    };
+    let text = "On #today we scored #(3) and #(5).\n";
+    assert_eq!(
+        colours(
+            "script-number:first { color: #d62728; }",
+            text,
+            "script-number"
+        ),
+        [true, false]
+    );
+    assert_eq!(
+        colours("script-date:first { color: #d62728; }", text, "script-date"),
+        [true]
+    );
+    assert_eq!(
+        colours(
+            "strong + emph { color: #d62728; }",
+            "#strong[Q] #today #emph[note]\n",
+            "emph"
+        ),
+        [true]
+    );
+}

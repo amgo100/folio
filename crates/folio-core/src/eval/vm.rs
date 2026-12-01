@@ -314,7 +314,7 @@ impl<'a> Vm<'a> {
 
     /// A value shown in markup: content as is, strings as text, `none` as
     /// nothing, numbers in the language of their text, dates in their long
-    /// form in the document's language, and anything else
+    /// form in the language of their text, and anything else
     /// as its code representation, counted against the memory limit. Text
     /// of the content that records no node, such as a string joined to
     /// content with `+`, is the text of the expression that shows it.
