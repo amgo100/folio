@@ -98,6 +98,7 @@ fn query_does_not_list_script_numbers() {
     for (selector, expected) in [
         ("paragraph > emph:last", vec!["emph"]),
         ("script-number", vec![]),
+        ("script-number:first", vec![]),
         ("strong + emph", vec!["emph"]),
     ] {
         let query = Query::new(&world, selector).unwrap();
