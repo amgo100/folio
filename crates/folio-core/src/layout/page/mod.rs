@@ -504,6 +504,16 @@ pub struct Regions<'a> {
     /// display will have: the block's content is then a box of that size,
     /// at the start of its content box.
     pub block: Option<&'a SizeBlock<'a>>,
+    /// The pages, by index, that make no progress, as a mistake of the
+    /// page builder would (#836): such a page is laid out and kept as
+    /// drawn, with what it set, but layout goes on from where it started,
+    /// so that the check for pages that make no progress takes over. It
+    /// exercises that check only.
+    pub stall: Option<&'a dyn Fn(usize) -> bool>,
+    /// Receives, when layout ends, where the check for pages that make no
+    /// progress left something out (#836): what the `pages` query reports
+    /// as `layout-stuck`, which [`paginate`] does not report.
+    pub stuck: Option<&'a std::cell::RefCell<Vec<Span>>>,
 }
 
 /// A hook that sizes an inline object by the element it stands for
@@ -522,6 +532,8 @@ impl Debug for Regions<'_> {
             .field("reserve", &self.reserve.is_some())
             .field("object", &self.object.is_some())
             .field("block", &self.block.is_some())
+            .field("stall", &self.stall.is_some())
+            .field("stuck", &self.stuck.is_some())
             .finish()
     }
 }
@@ -653,6 +665,17 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 )
                 .with_code(codes::PAGE_OVERFLOW)
                 .with_hint("shorten the note, or widen the margin column"),
+            );
+        }
+        for span in &placements.stuck {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    *span,
+                    "the page builder made no progress here, so layout left this out to go on",
+                )
+                .with_code(codes::LAYOUT_STUCK)
+                .with_hint("this is a bug in Folio: please report it with this document"),
             );
         }
         for span in &placements.margin_lost {
@@ -1119,6 +1142,8 @@ fn build_pages(
     // The margin notes moved on to the next page (SPEC §7.6).
     let mut margin_queue: Vec<Arc<super::flow::Note>> = Vec::new();
     let mut margin_overflow: Vec<Span> = Vec::new();
+    // Where pages made no progress (#836).
+    let mut stuck: Vec<Span> = Vec::new();
     // The markers of notes moved on, until a page sets them.
     let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
@@ -1209,6 +1234,12 @@ fn build_pages(
             // flow.
             continue;
         }
+        // What the page starts from, to tell whether it made progress.
+        let start = LayoutPart {
+            state: state.clone(),
+            queue: queue.clone(),
+            floats: floats.clone(),
+        };
         let dressing = furniture(pages.len(), name.as_ref());
         page_master = master_of(&dressing);
         let style = master_style(&dressing);
@@ -1394,6 +1425,67 @@ fn build_pages(
         };
         *queue = out.queue.clone();
         *floats = out.floats.clone();
+        if regions.stall.is_some_and(|stall| stall(pages.len() - 1)) {
+            layout = start.clone();
+        }
+        // A page that leaves where it started as it was would be followed by
+        // the same page without end: a mistake of the page builder (#836).
+        // Progress is the flow's state, the notes carried and the floats
+        // waiting; a float waiting one more page counts only until its
+        // `max-defer` forces a page of floats. Pages in flows of other
+        // widths, where a master changes, are each compared in their own
+        // flow.
+        let floats_moved = layout.floats.len() != start.floats.len()
+            || layout
+                .floats
+                .iter()
+                .zip(&start.floats)
+                .any(|(a, b)| a.float != b.float);
+        let deferring = layout.floats != start.floats
+            && layout.floats.iter().any(|w| w.waited <= w.float.max_defer);
+        let progressed =
+            layout.state != start.state || layout.queue != start.queue || floats_moved || deferring;
+        if !progressed {
+            // Layout leaves out what it is stuck on, and reports it there.
+            // In the flow, that is the leaf it stands at: a page must place
+            // its first leaf, and the notes it carries are placed with it,
+            // so the leaf is what failed. At the end of the flow, it is the
+            // first note carried, else the first float waiting, one a page,
+            // so that the others are placed once it is gone. Each such page
+            // removes something, so layout ends.
+            let flow = &flows[current].1;
+            let LayoutPart {
+                state,
+                queue,
+                floats,
+            } = &mut layout;
+            let span = if let Some(item) = flow.items.get(state.item) {
+                *state = State {
+                    item: state.item + 1,
+                    ..State::START
+                };
+                // At the grid of a band, or else the innermost block around
+                // the leaf, that has a place in a source: a render
+                // template's grid has none.
+                let band = match &item.leaf {
+                    super::flow::Leaf::Band(band) => Some(band.span),
+                    _ => None,
+                };
+                band.into_iter()
+                    .chain(item.stack.iter().rev().map(|(block, _)| block.span))
+                    .find(|span| !span.is_detached())
+            } else if !queue.is_empty() {
+                Some(queue.remove(0).note.span)
+            } else if !floats.is_empty() {
+                Some(floats.remove(0).float.span)
+            } else {
+                // Not reached: a page is laid out only while the flow, the
+                // notes or the floats hold something, and a page that made
+                // no progress left them as it found them.
+                None
+            };
+            stuck.push(span.unwrap_or_else(Span::detached));
+        }
     }
     // Margin notes moved on past the last page with a margin column are
     // not placed (SPEC §7.6).
@@ -1439,6 +1531,9 @@ fn build_pages(
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
     };
+    if let Some(out) = regions.stuck {
+        out.borrow_mut().extend(stuck.iter().copied());
+    }
     let placements = Placements {
         placed: placed
             .into_iter()
@@ -1448,6 +1543,7 @@ fn build_pages(
         brokens,
         margin_overflow,
         margin_lost,
+        stuck,
     };
     (pages, complete, placements)
 }
@@ -1492,6 +1588,9 @@ pub(super) struct Placements {
     /// The margin notes moved on from a page that no later page with a
     /// margin column sets.
     pub margin_lost: Vec<Span>,
+    /// Where a page made no progress: what layout left out to go on
+    /// (#836).
+    pub stuck: Vec<Span>,
 }
 
 /// What furniture functions see of page `number`: the marks `carried`
