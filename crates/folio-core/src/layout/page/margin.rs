@@ -38,20 +38,23 @@ use super::State;
 use super::floats::Limits;
 use super::run::{PageRequest, layout_page};
 use crate::locate::Location;
+
 use crate::style::ComputedStyle;
 
 /// Lengths closer than this, in points, are equal.
 const EPSILON: f64 = 1e-6;
 
 /// A note laid out at the margin column's width.
-struct Laid {
+pub(super) struct Laid {
     note: Arc<Note>,
     items: EcoVec<(Point, FragmentItem)>,
-    height: Abs,
+    pub(super) height: Abs,
     /// Its first baseline, from its top.
-    first: Abs,
+    pub(super) first: Abs,
     /// The space it keeps from the note before it.
     gap: Abs,
+    /// How far it reaches into the body, for a margin figure with `bleed`.
+    bleed: Abs,
 }
 
 /// A page's margin notes, placed.
@@ -80,6 +83,8 @@ pub(super) fn place(
     body: Abs,
     caches: Caches<'_>,
     last: bool,
+    bleeds: &[(Location, Abs)],
+    right: bool,
 ) -> MarginPage {
     let height = column.size.height;
     // Each note with where its top would stand by its anchor, and how far
@@ -90,8 +95,20 @@ pub(super) fn place(
         wanted.push((laid, Abs::zero(), Abs::zero(), None));
     }
     for (note, baseline) in anchored {
-        let laid = lay(note, column.size.width, body, caches);
-        let top = (*baseline - laid.first).max(Abs::zero());
+        // A margin figure that reaches into the body is as much wider, and
+        // stands level with the top of the paragraph it starts, as the text
+        // beside it wraps around it there (SPEC §7.6).
+        let at = bleeds
+            .iter()
+            .find(|(l, _)| *l == note.location)
+            .map(|(_, top)| *top);
+        let bleed = match at {
+            Some(_) => note.margin.map_or(Abs::zero(), |m| m.bleed),
+            None => Abs::zero(),
+        };
+        let mut laid = lay(note, column.size.width + bleed, body, caches);
+        laid.bleed = bleed;
+        let top = at.unwrap_or_else(|| (*baseline - laid.first).max(Abs::zero()));
         let raise = note.margin.map_or(Abs::zero(), |m| m.max_raise);
         wanted.push((laid, top, raise, Some(*baseline)));
     }
@@ -116,8 +133,12 @@ pub(super) fn place(
         let below = placed.last().map_or(Abs::zero(), |(prev, top, _, _)| {
             *top + prev.height + laid.gap
         });
-        let top = want.max(below);
-        if (top + laid.height).to_pt() <= height.to_pt() + EPSILON {
+        let top = if laid.bleed > Abs::zero() {
+            want
+        } else {
+            want.max(below)
+        };
+        if laid.bleed > Abs::zero() || (top + laid.height).to_pt() <= height.to_pt() + EPSILON {
             placed.push((laid, top, want, raise));
             continue;
         }
@@ -166,8 +187,11 @@ pub(super) fn place(
     if !placed.is_empty() {
         let mut group = Fragment::new(column.size);
         for (laid, top, _, _) in placed {
+            // A figure that reaches into the body on the left of a column
+            // on the right starts that far before the column.
+            let shift = if right { -laid.bleed } else { Abs::zero() };
             for (pos, item) in laid.items.iter() {
-                group.push(Point::new(pos.x, pos.y + top), item.clone());
+                group.push(Point::new(pos.x + shift, pos.y + top), item.clone());
             }
         }
         out.group = Some(group);
@@ -177,7 +201,7 @@ pub(super) fn place(
 
 /// `note` laid out whole in a column `width` wide: built for a body `body`
 /// wide, its paragraphs broken again at the column's width.
-fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
+pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
     let request = PageRequest {
         flow: &note.flow,
         caches,
@@ -190,6 +214,7 @@ fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
         floats: &[],
         limits: Limits::DEFAULT,
         margin: None,
+        margin_right: false,
         places_notes: true,
         outer_right: true,
     };
@@ -207,6 +232,7 @@ fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
             .fold(Abs::zero(), Abs::max)
     });
     Laid {
+        bleed: Abs::zero(),
         note: note.clone(),
         first: out.fragment.first_baseline,
         items: out.fragment.items.clone(),

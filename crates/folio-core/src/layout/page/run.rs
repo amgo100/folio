@@ -13,11 +13,12 @@ use super::super::flow::{
     Band, BlockObject, Boundary, Caches, Constraint, Flow, KEEP, Leaf, Note, ParagraphInfo, Part,
     UNBREAKABLE, Walk,
 };
+use super::super::flow::{WrapRules, WrapSide};
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
+use super::super::paragraph::LineSlot;
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
 use super::floats::{DEFER, Exclusion, FloatSet, Limits, Waiting};
-use super::super::paragraph::LineSlot;
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
@@ -42,6 +43,8 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// (SPEC §7.6), if it has one: a sidenote whose `note-min-width` it
     /// reaches is not one of the page's footnotes.
     pub(in crate::layout) margin: Option<Abs>,
+    /// Whether the margin column is on the right of the body.
+    pub(in crate::layout) margin_right: bool,
     /// The floats waiting for it (SPEC §7.5).
     pub(in crate::layout) floats: &'a [Waiting],
     /// What its master gives its floats.
@@ -181,6 +184,10 @@ pub(in crate::layout) struct Run<'a> {
     /// Whether the page is the document's first, which keeps the spaces
     /// before its first leaf.
     pub(super) first: bool,
+    /// The margin figures that reach into the body (`bleed`, SPEC §7.6),
+    /// each with the leaf whose first line anchors it at the start of its
+    /// paragraph and the space it takes from the text there.
+    pub(super) bleeds: Vec<(usize, Arc<Note>, Exclusion)>,
     /// A boundary where nothing lies, after a container that broke.
     none: Boundary,
 }
@@ -206,6 +213,7 @@ impl<'a> Run<'a> {
             broken: None,
             first: false,
             none: Boundary::default(),
+            bleeds: Vec::new(),
         };
         if let Some(item) = flow.items.get(state.item)
             && let Leaf::Band(band) = &item.leaf
@@ -320,6 +328,7 @@ impl<'a> Run<'a> {
             floats: &[],
             limits: page.limits,
             margin: None,
+            margin_right: false,
             places_notes: true,
             outer_right: self.page.outer_right,
         }
@@ -893,6 +902,77 @@ impl<'a> Run<'a> {
         Abs::zero()
     }
 
+    /// Adds the margin figures with `bleed` anchored at the start of the
+    /// paragraph whose first line is leaf `i`, `top` below the top of the
+    /// body (SPEC §7.6, D-82-4): each set in the margin column and reaching
+    /// into the body, its top level with the top of the paragraph, where it
+    /// fits on the page. The text beside the part in the body wraps around
+    /// it.
+    pub(super) fn bleed(&mut self, i: usize, top: Abs) {
+        let Some(column) = self.page.margin.filter(|_| self.main) else {
+            return;
+        };
+        let Some(Placed {
+            line: Some((info, 0)),
+            ..
+        }) = self.leaves.get(i)
+        else {
+            return;
+        };
+        let info = info.clone();
+        if info.layout.lines.is_empty() {
+            return;
+        }
+        for anchor in info.notes.iter().filter(|a| a.range.start == 0) {
+            let note = &anchor.note;
+            let Some(rules) = note.margin.filter(|m| m.bleed > Abs::zero()) else {
+                continue;
+            };
+            if !self.in_margin(note)
+                || self
+                    .bleeds
+                    .iter()
+                    .any(|(_, n, _)| n.location == note.location)
+            {
+                continue;
+            }
+            let laid =
+                super::margin::lay(note, column + rules.bleed, self.page.body, self.page.caches);
+            let from = top;
+            let to = from + laid.height;
+            if to > self.page.region.height {
+                continue;
+            }
+            let width = self.page.width;
+            let (left, right) = if self.page.margin_right {
+                (width - rules.bleed - rules.gap, width)
+            } else {
+                (Abs::zero(), rules.bleed + rules.gap)
+            };
+            let exclusion = Exclusion {
+                left,
+                right,
+                top: from,
+                bottom: to,
+                rules: WrapRules {
+                    side: WrapSide::Outer,
+                    width: rules.bleed,
+                    gap: rules.gap,
+                    min_line: width * 0.25,
+                    both: false,
+                    anchor_line: false,
+                },
+            };
+            self.bleeds.push((i, note.clone(), exclusion));
+        }
+    }
+
+    /// The spaces the margin figures with `bleed` read so far take from the
+    /// text.
+    pub(super) fn bleeding(&self) -> impl Iterator<Item = Exclusion> + '_ {
+        self.bleeds.iter().map(|(_, _, e)| *e)
+    }
+
     /// Moves leaf `i` down by `by`, below the `wrap` floats it meets.
     fn clear(&mut self, i: usize, by: Abs) -> Abs {
         if by <= Abs::zero() {
@@ -1014,9 +1094,13 @@ pub(super) fn break_page<'a>(
     let must = run.fixed;
     let mut k = 0;
     loop {
-        // The leaf wraps around the `wrap` floats placed so far, or moves
-        // below them (SPEC §7.7).
-        y += run.wrap(k, y, &floats.exclusions());
+        // The leaf wraps around the `wrap` floats placed so far and the
+        // margin figures that reach into the body, or moves below them
+        // (SPEC §7.6, §7.7).
+        run.bleed(k, y);
+        let mut exclusions = floats.exclusions();
+        exclusions.extend(run.bleeding());
+        y += run.wrap(k, y, &exclusions);
         y += run.leaves[k].height();
         reserved += run.reserve(k);
         if run.page.places_notes {
@@ -1399,6 +1483,12 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         wrap_moved: floats.moved(floats.entries.len()).into_iter().collect(),
         floats: floats.left(),
         margin: margin.into_iter().collect(),
+        bleeds: run
+            .bleeds
+            .iter()
+            .filter(|(k, _, _)| *k < found.end)
+            .map(|(_, note, e)| (note.location, e.top))
+            .collect(),
     };
     (out, run, found.read)
 }

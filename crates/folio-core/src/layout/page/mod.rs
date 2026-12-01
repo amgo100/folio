@@ -473,6 +473,10 @@ struct PageOut {
     /// The sidenotes anchored on the page, set in its margin column, each
     /// with its anchor line's baseline from the top of the body (SPEC §7.6).
     margin: EcoVec<(Arc<super::flow::Note>, Abs)>,
+    /// The margin figures anchored on the page that reach into the body
+    /// (`bleed`, SPEC §7.6): the margin column sets them where their
+    /// anchors put them, as the text beside them wraps around them.
+    bleeds: EcoVec<(Location, Abs)>,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -1243,6 +1247,9 @@ fn build_pages(
             floats,
             limits: limits(&style.page),
             margin: page_master.margin_column().map(|r| r.size.width),
+            margin_right: page_master
+                .margin_column()
+                .is_some_and(|r| r.origin.x > page_master.body.origin.x),
             places_notes: true,
             outer_right: !page_master.inner_right,
         };
@@ -1301,7 +1308,16 @@ fn build_pages(
         if let Some(column) = page_master.margin_column()
             && (!out.margin.is_empty() || !margin_queue.is_empty())
         {
-            let placed = margin::place(&margin_queue, &out.margin, column, body, caches, last);
+            let placed = margin::place(
+                &margin_queue,
+                &out.margin,
+                column,
+                body,
+                caches,
+                last,
+                &out.bleeds,
+                column.origin.x > page_master.body.origin.x,
+            );
             let mut mixed = Fx::default();
             mixed.write_u64(body_hash);
             if let Some(group) = placed.group {

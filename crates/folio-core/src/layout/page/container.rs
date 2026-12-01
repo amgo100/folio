@@ -280,6 +280,7 @@ impl LayoutCx for Cx<'_> {
             floats: &[],
             limits: super::floats::Limits::DEFAULT,
             margin: None,
+            margin_right: false,
             places_notes: self.in_regions,
             outer_right: true,
         };

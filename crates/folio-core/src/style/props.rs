@@ -312,7 +312,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "wrap-shape" => "text that wraps around a figure's outline",
         "wrap-sides" => "text on both sides of a figure",
         "wrap-align" => "figures level with their anchor's line",
-        "bleed" => "margin figures that reach into the body",
         _ => return by_group(property),
     })
 }
@@ -743,8 +742,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // is set in: below it, it is a footnote.
     prop("note-max-raise", Length, pt(0.0), Layout);
     prop("note-min-width", Length, mm(20.0), Layout);
-    // How far a margin figure reaches into the body (`body 20mm`), with
-    // the paragraph it starts broken around it: text wrap, #82.
+    // How far a margin figure anchored at the start of a paragraph reaches
+    // into the body (`bleed: body 20mm`), the text beside it wrapping
+    // around it (SPEC §7.6, D-82-4).
     prop("bleed", Any, Value::None, Layout);
     // SPEC §7.7: text wrap. A `wrap` float stands against the side `side`
     // gives (`auto`: the outer side) and text takes the free side beside
@@ -753,7 +753,12 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // set below it unless `wrap-clear: none`. It stands level with the top
     // of its anchor's paragraph, or with `wrap-align: anchor-line` its
     // anchor's line.
-    prop("wrap-sides", any_of([Auto, kw(&["both"])]), Value::Auto, Layout);
+    prop(
+        "wrap-sides",
+        any_of([Auto, kw(&["both"])]),
+        Value::Auto,
+        Layout,
+    );
     prop("wrap-gap", Length, pt(6.0), Layout);
     prop(
         "wrap-min-line",

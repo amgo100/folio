@@ -246,7 +246,12 @@ impl<'a> FloatSet<'a> {
 
     /// Adds to `notes` the notes of the floats placed among the entries
     /// from `from` on (D-80-4), anchored in leaf `k` of the body's run.
-    pub(in crate::layout) fn notes_since(&mut self, from: usize, notes: &mut NoteSet<'a>, k: usize) {
+    pub(in crate::layout) fn notes_since(
+        &mut self,
+        from: usize,
+        notes: &mut NoteSet<'a>,
+        k: usize,
+    ) {
         for e in self.entries.get(from..).unwrap_or_default() {
             if e.area.is_some() {
                 notes.float(&e.float.notes, k);
@@ -751,6 +756,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         floats: &[],
         limits: page.limits,
         margin: None,
+        margin_right: false,
         places_notes: true,
         outer_right: page.outer_right,
     };
@@ -783,6 +789,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         floats: &[],
         limits: page.limits,
         margin: None,
+        margin_right: false,
         places_notes: true,
         outer_right: page.outer_right,
     };

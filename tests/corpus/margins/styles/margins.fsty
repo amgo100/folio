@@ -11,3 +11,4 @@ heading { font-size: 13pt; space-before: 8pt; space-after: 4pt; keep-with-next: 
 paragraph { space-after: 4pt; }
 figure, marginfigure { numbering: "1"; }
 sidenote.raised { note-max-raise: 15mm; }
+marginfigure.bleed { bleed: body 18mm; }

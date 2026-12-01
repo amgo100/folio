@@ -200,8 +200,12 @@ fn a_figure_that_fits_beside_no_text_of_its_page_moves_to_the_next() {
     let (page, caption) = find(&pages, "Capmoved");
     assert_eq!(page, anchor + 1);
     // At the top of the next page, its caption below the box.
-    assert!(caption.y > Abs::mm(90.0) && caption.y < Abs::mm(110.0), "{caption:?}");
-    let checked = folio::check_with(&world, Target::Pdf, None, folio::LayoutDiagnostics::All).unwrap();
+    assert!(
+        caption.y > Abs::mm(90.0) && caption.y < Abs::mm(110.0),
+        "{caption:?}"
+    );
+    let checked =
+        folio::check_with(&world, Target::Pdf, None, folio::LayoutDiagnostics::All).unwrap();
     assert!(
         checked
             .diagnostics
@@ -224,4 +228,34 @@ fn wrap_is_deterministic_across_worlds() {
     let a = pages(&world("", &text));
     let b = pages(&world("", &text));
     assert_eq!(a.hashes, b.hashes);
+}
+
+#[test]
+fn a_margin_figure_with_bleed_reaches_into_the_body_and_the_text_wraps() {
+    // A margin column 30mm wide on the right of a body 50mm wide.
+    let style = "page { margin-outer: 43mm; margin-column: outer, width 30mm, gap 5mm; }\n\
+                 marginfigure { bleed: body 15mm; }\n";
+    let text = format!(
+        "#marginfigure[#image(\"box-20.svg\", alt: \"A box\", width: 40mm)][Capbleed]{}\n",
+        prose("Beside", 80)
+    );
+    let pages = pages(&world(style, &text));
+    let body_right = 12.0 + (105.0 - 12.0 - 43.0);
+    // The figure starts before the margin column, in the body.
+    let (_, caption) = find(&pages, "Capbleed");
+    assert!(mm(caption.x) < body_right + 5.0, "{caption:?}");
+    // The lines beside it are shorter than those below it.
+    let (_, first) = find(&pages, "Beside");
+    let longest = |from: Abs, to: Abs| {
+        lines_between(&pages, 0, from, to)
+            .into_iter()
+            .filter(|(at, _)| mm(at.x) < LEFT + 1.0)
+            .map(|(_, t)| t.chars().count())
+            .max()
+            .unwrap_or(0)
+    };
+    // Beside the figure, and below it at the body's full width.
+    let beside = longest(first.y - Abs::pt(1.0), first.y + Abs::mm(15.0));
+    let below = longest(first.y + Abs::mm(30.0), first.y + Abs::mm(50.0));
+    assert!(beside > 0 && beside < below, "{beside} {below}");
 }

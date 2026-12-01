@@ -275,6 +275,11 @@ pub(super) struct Note {
 pub(super) struct MarginRules {
     pub max_raise: Abs,
     pub min_width: Abs,
+    /// How far a margin figure reaches into the body (`bleed: body 20mm`),
+    /// with the text beside it wrapping around it (SPEC §7.6, D-82-4).
+    pub bleed: Abs,
+    /// The space between the part in the body and the text beside it.
+    pub gap: Abs,
 }
 
 impl Note {
@@ -586,7 +591,11 @@ impl ParagraphInfo {
     /// The paragraph broken again with a slot per line, from the left of
     /// the body (SPEC §7.7), through the line-break cache, with the hyphens
     /// its new lines need.
-    pub(super) fn with_slots(self: &Arc<Self>, slots: &[LineSlot], caches: Caches<'_>) -> Arc<Self> {
+    pub(super) fn with_slots(
+        self: &Arc<Self>,
+        slots: &[LineSlot],
+        caches: Caches<'_>,
+    ) -> Arc<Self> {
         let input = ParagraphInput {
             shaped: &self.shaped,
             style: self.style,
@@ -2002,6 +2011,21 @@ impl Builder<'_> {
         .then(|| MarginRules {
             max_raise: length(&block.style, self.props, "note-max-raise").max(Abs::zero()),
             min_width: length(&block.style, self.props, "note-min-width").max(Abs::zero()),
+            bleed: match block
+                .style
+                .value(self.props, super::builtin(self.props, "bleed"))
+            {
+                Some(Value::Array(items)) if block.element.name.as_str() == "marginfigure" => {
+                    match items.as_slice() {
+                        [Value::Keyword(k), Value::Length(l)] if k.as_str() == "body" => {
+                            (*l).clamp(Abs::zero(), self.width / 2.0)
+                        }
+                        _ => Abs::zero(),
+                    }
+                }
+                _ => Abs::zero(),
+            },
+            gap: length(&block.style, self.props, "wrap-gap").max(Abs::zero()),
         });
         Arc::new(Note {
             location: block.location,
@@ -2190,11 +2214,16 @@ impl Builder<'_> {
         let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
         let clearing = block.element.namespace.is_none()
-            && matches!(block.element.name.as_str(), "heading" | "raw" | "grid" | "math")
+            && matches!(
+                block.element.name.as_str(),
+                "heading" | "raw" | "grid" | "math"
+            )
             || block.table.is_some()
             || self.containers.find(&block.style, self.props).is_some();
         let clear = !matches!(
-            block.style.value(self.props, super::builtin(self.props, "wrap-clear")),
+            block
+                .style
+                .value(self.props, super::builtin(self.props, "wrap-clear")),
             Some(Value::None)
         );
         self.clears.push(clearing.then_some(clear));
