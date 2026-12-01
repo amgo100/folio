@@ -102,7 +102,7 @@ use folio_component::{Abs, Location, Name, Value};
 use folio_syntax::{DiagSpan, SubRange};
 
 pub use self::cache::{Cache, Stats};
-pub use self::flow::{KEEP, UNBREAKABLE, WIDOW};
+pub use self::flow::{FlowStats, KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
 pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Region, Rules, Sides};
 use self::math::maths;
@@ -394,11 +394,17 @@ pub(super) fn lines_at(
         input.objects = objects.into_iter().collect();
         cache.measures(&input)
     };
+    // The displays by the location of their element, each looked up once.
+    let displays: HashMap<Location, usize> = text
+        .maths
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, m)| m.display)
+        .map(|(i, m)| (m.location, i))
+        .collect();
     let display = |location: Location| {
-        let i = text
-            .maths
-            .iter()
-            .position(|m| m.display && m.location == location)?;
+        let i = *displays.get(&location)?;
         Some(maths.display(i)?.math.width)
     };
     let mut measurer = grid::Measurer {
@@ -406,6 +412,7 @@ pub(super) fn lines_at(
         paragraph: &measure,
         display: &display,
         grids: HashMap::new(),
+        memo: Some((cache, &text.paragraphs[..])),
     };
     // Grids are sized from the content that their hidden cells measure,
     // as the variant that shows it sizes them (SPEC §6.3).

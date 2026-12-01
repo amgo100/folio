@@ -368,3 +368,45 @@ fn an_edit_on_page_3_of_100_breaks_only_its_page_again() {
         .collect();
     assert_eq!(changed, vec![2], "pages broken again");
 }
+
+/// The pages of a world laid out through `cache`, which keeps what the
+/// flow made of each top-level block.
+fn paginate(world: &World, cache: &folio::layout::PageCache) -> Pages {
+    let text = folio::text(world, Target::Pdf, None).unwrap().unwrap();
+    let styled = folio::styles(world, Target::Pdf, None).unwrap().unwrap();
+    let lines = folio::lines(world, Target::Pdf, None).unwrap().unwrap();
+    let fonts = folio::fonts(world).unwrap();
+    folio::layout::paginate(
+        &text,
+        &lines,
+        &styled,
+        &fonts,
+        &folio::layout::Cache::new(),
+        cache,
+        folio::layout::Regions::default(),
+    )
+}
+
+#[test]
+fn a_one_word_edit_builds_the_flow_of_its_top_level_block_again() {
+    let main = document(6);
+    let (mut world, _) = counted(&main);
+    let cache = folio::layout::PageCache::new();
+    let before = paginate(&world, &cache);
+    let first = cache.flow_stats();
+    assert_eq!(first.reused, 0);
+    assert!(first.built >= 6, "{first:?}");
+    // A word of the middle paragraph of the fourth section: the blocks
+    // before and after it read the same, and start from the same state.
+    let at = find(&main, "Sentence 5 of paragraph 1 in section 3").start;
+    world
+        .edit_source("main.fol", at..at + "Sentence".len(), "Statement")
+        .unwrap();
+    let after = paginate(&world, &cache);
+    let second = cache.flow_stats();
+    assert_eq!(second.built - first.built, 1, "{second:?}");
+    assert_eq!(second.reused, first.built - 1);
+    assert_ne!(after, before);
+    // What it takes from the earlier flow is what a flow built anew makes.
+    assert_eq!(after, paginate(&world, &folio::layout::PageCache::new()));
+}

@@ -17,6 +17,7 @@ use folio_math::layout::{DisplayMath, InlineMath, MathFont, MathOptions, SetText
 use folio_syntax::Span;
 use folio_text::{Glyph, Lang, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
+use super::grid::{GridKey, GridLayout};
 use super::paragraph::{
     LineSlot, Measures, ObjectMetrics, ParagraphInput, ParagraphLayout, ParagraphStyle,
     SegmentMetrics, hyphen_glyphs, layout_paragraph, measure_paragraph,
@@ -65,6 +66,9 @@ pub struct Cache {
     /// Paragraphs' min-content and max-content widths (SPEC §7.4), keyed
     /// as their lines are but without widths, forgotten like paragraphs.
     measures: Mutex<HashMap<Key, (Measures, u64)>>,
+    /// Grids laid out (SPEC §7.4), by what their layout depends on (#831),
+    /// forgotten like paragraphs.
+    grids: Mutex<HashMap<u64, Vec<(GridKey, GridLayout, u64)>>>,
 }
 
 /// An equation's number: its text, what it is set with, and its source.
@@ -329,6 +333,11 @@ impl Cache {
             lock(&self.numbers).retain(|_, (_, used)| *used + MAX_AGE >= now);
             lock(&self.math_fonts).retain(|_, (_, used)| *used + MAX_AGE >= now);
             lock(&self.measures).retain(|_, (_, used)| *used + MAX_AGE >= now);
+            let mut grids = lock(&self.grids);
+            for bucket in grids.values_mut() {
+                bucket.retain(|(_, _, used)| *used + MAX_AGE >= now);
+            }
+            grids.retain(|_, bucket| !bucket.is_empty());
         }
         out.into_iter()
             .map(|layout| layout.expect("every paragraph is broken"))
@@ -348,6 +357,28 @@ impl Cache {
         let measured = measure_paragraph(input);
         lock(&self.measures).insert(key, (measured, now));
         measured
+    }
+
+    /// The layout of a grid an earlier build laid out with what `key`
+    /// holds, if one did (#831).
+    pub(super) fn grid(&self, key: &GridKey) -> Option<GridLayout> {
+        let now = self.clock.load(Ordering::Relaxed);
+        let mut grids = lock(&self.grids);
+        let (_, layout, used) = grids
+            .get_mut(&key.fingerprint())?
+            .iter_mut()
+            .find(|(k, _, _)| k == key)?;
+        *used = now;
+        Some(layout.clone())
+    }
+
+    /// Keeps a grid's layout with what it depends on (#831).
+    pub(super) fn keep_grid(&self, key: GridKey, layout: GridLayout) {
+        let now = self.clock.load(Ordering::Relaxed);
+        let mut grids = lock(&self.grids);
+        let bucket = grids.entry(key.fingerprint()).or_default();
+        bucket.retain(|(k, _, _)| *k != key);
+        bucket.push((key, layout, now));
     }
 
     /// The glyphs of a hyphen `c` in a segment's font, features and

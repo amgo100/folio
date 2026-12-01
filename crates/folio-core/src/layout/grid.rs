@@ -41,16 +41,20 @@
 //!   the bands of the first `n` rows header bands.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+use std::sync::Arc;
 
 use ecow::EcoVec;
 use folio_component::{Abs, Location};
 use folio_syntax::Span;
 
+use super::cache::Cache;
 use super::master::{BlockBox, length};
 use super::paragraph::Measures;
+use crate::hash::Fx;
 use crate::style::Properties;
 pub use crate::style::{Grow, Place, Track, parse_tracks, place};
-use crate::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow};
+use crate::text::{CellSpec, MAX_TRACKS, TableRole, TextBlock, TextFlow, TextParagraph};
 
 /// Lengths closer than this, in points, are equal.
 const EPSILON: f64 = 1e-6;
@@ -254,6 +258,40 @@ pub(super) struct Measurer<'a> {
     /// The grids laid out, by location, as they are measured or laid
     /// out, so that each is laid out once per width.
     pub(super) grids: HashMap<(Location, Abs), GridLayout>,
+    /// The grids earlier builds laid out, and the build's paragraphs,
+    /// which key them (#831); `None` lays every grid out.
+    pub(super) memo: Option<(&'a Cache, &'a [TextParagraph])>,
+}
+
+/// What a grid's layout depends on (#831): the grid's block and width, the
+/// paragraphs of its cells, and the natural widths of its displays. The
+/// stylesheet's values are in the blocks' and paragraphs' computed
+/// styles, and the fonts in their shaped text.
+#[derive(Clone, Eq, PartialEq)]
+pub(super) struct GridKey {
+    block: TextBlock,
+    width: Abs,
+    paragraphs: Vec<(usize, TextParagraph)>,
+    displays: Vec<(Location, Option<Abs>)>,
+}
+
+impl GridKey {
+    /// A cheap fingerprint: equal keys of the same shaped paragraphs have
+    /// equal ones.
+    pub(super) fn fingerprint(&self) -> u64 {
+        let mut hasher = Fx::default();
+        self.block.location.hash(&mut hasher);
+        self.block.span.hash(&mut hasher);
+        self.block.children.len().hash(&mut hasher);
+        self.width.hash(&mut hasher);
+        for (i, paragraph) in &self.paragraphs {
+            i.hash(&mut hasher);
+            (Arc::as_ptr(&paragraph.shaped) as usize).hash(&mut hasher);
+            paragraph.location.hash(&mut hasher);
+        }
+        self.displays.hash(&mut hasher);
+        hasher.finish()
+    }
 }
 
 impl Measurer<'_> {
@@ -264,9 +302,45 @@ impl Measurer<'_> {
         if let Some(layout) = self.grids.get(&(grid.location, width)) {
             return layout.clone();
         }
+        let key = self.memo.map(|(cache, paragraphs)| {
+            let mut key = GridKey {
+                block: grid.clone(),
+                width,
+                paragraphs: Vec::new(),
+                displays: Vec::new(),
+            };
+            self.reads(grid, paragraphs, &mut key);
+            (cache, key)
+        });
+        if let Some((cache, key)) = &key
+            && let Some(layout) = cache.grid(key)
+        {
+            self.grids.insert((grid.location, width), layout.clone());
+            return layout;
+        }
         let layout = self.lay_out(grid, width);
         self.grids.insert((grid.location, width), layout.clone());
+        if let Some((cache, key)) = key {
+            cache.keep_grid(key, layout.clone());
+        }
         layout
+    }
+
+    /// Collects the paragraphs and displays `block` reads into `key`
+    /// (#831).
+    fn reads(&self, block: &TextBlock, paragraphs: &[TextParagraph], key: &mut GridKey) {
+        key.displays
+            .push((block.location, (self.display)(block.location)));
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) => {
+                    if let Some(paragraph) = paragraphs.get(*i) {
+                        key.paragraphs.push((*i, paragraph.clone()));
+                    }
+                }
+                TextFlow::Block(b) => self.reads(b, paragraphs, key),
+            }
+        }
     }
 
     fn lay_out(&mut self, grid: &TextBlock, width: Abs) -> GridLayout {

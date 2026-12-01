@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use ecow::EcoVec;
 use folio_component::{Abs, Size};
 
-use super::super::flow::{Boundary, Float, Item, Shared};
+use super::super::flow::{Boundary, Float, FlowStats, Item, Shared};
 use super::super::footnote::Carried;
 use super::floats::{Limits, Waiting};
 use super::run::{PageRequest, layout_page};
@@ -291,6 +291,12 @@ impl PageCache {
             .find(|e| Arc::ptr_eq(&e.out, out) && e.reserves.is_none() && e.matches(page))?;
         entry.used = entry.used.max(page.caches.now);
         Some(entry.out.clone())
+    }
+
+    /// How many top-level blocks the flows of its runs took from earlier
+    /// flows, and how many they built (#831).
+    pub fn flow_stats(&self) -> FlowStats {
+        self.shared.stats()
     }
 
     /// How often the cache had a page since it was made.
