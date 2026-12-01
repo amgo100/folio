@@ -404,7 +404,7 @@ impl Compile<'_> {
         let taken = taken_of(header.iter().chain(&body));
         if !taken.is_empty() {
             let mut plain = Vec::new();
-            for items in &body {
+            if let Some(items) = &body {
                 plain_slots(items, &mut plain);
             }
             let missing: Vec<&Name> = taken
