@@ -507,8 +507,9 @@ impl ComponentText {
 
     /// A diagnostic about this text: named after the component and, where
     /// its span is in the text, the byte range, in the sheet or in the
-    /// template's declared parts. A diagnostic with a place elsewhere keeps
-    /// it; only an error gets the hint where the problem is.
+    /// template's declared parts. A diagnostic with a place elsewhere, or
+    /// with none (a detached span), is not about the text and is returned
+    /// as it is; only an error gets the hint where the problem is.
     pub(crate) fn locate(&self, mut diagnostic: Diagnostic) -> Diagnostic {
         let source = match self {
             Self::Sheet(_, source) => source,
@@ -518,10 +519,12 @@ impl ComponentText {
         // text's only if this text has a node with it.
         let here = |span: &folio_syntax::DiagSpan| match span.get() {
             DiagSpanKind::Number { id, num, sub_range } if id == source.id() => {
-                source.range(num, sub_range).map(Some)
+                source.range(num, sub_range)
             }
-            DiagSpanKind::Range { id, range } if id == source.id() => Some(Some(range)),
-            DiagSpanKind::Detached => Some(None),
+            DiagSpanKind::Range { id, range } if id == source.id() => Some(range),
+            // A detached span says nothing of where the problem is: a
+            // warning made once per build while the text compiles is not
+            // about the text, so it keeps its place and words (#804).
             _ => None,
         };
         let Some(range) = here(&diagnostic.span) else {
@@ -530,10 +533,10 @@ impl ComponentText {
         // Related places in the text cannot be shown either.
         diagnostic
             .related
-            .retain(|related| !matches!(here(&related.span), Some(Some(_))));
+            .retain(|related| here(&related.span).is_none());
         let (component, hint) = match self {
             Self::Sheet(component, _) => {
-                diagnostic.message = sheet_message(component, &diagnostic.message, range);
+                diagnostic.message = sheet_message(component, &diagnostic.message, Some(range));
                 (component, "default stylesheet")
             }
             Self::Template(template) => {
@@ -541,10 +544,10 @@ impl ComponentText {
                 // positions count within the parts it declares.
                 let parts = &template.decl.parts;
                 let start = template.parts_start;
-                let range = range.and_then(|r| {
-                    let r = r.start.checked_sub(start)?..r.end.checked_sub(start)?;
+                let range = (|| {
+                    let r = range.start.checked_sub(start)?..range.end.checked_sub(start)?;
                     (r.end <= parts.len()).then_some(r)
-                });
+                })();
                 let mut message = eco_format!(
                     "component `{}`: template for `{}`",
                     template.component,
@@ -734,3 +737,53 @@ impl Display for TemplateError {
 }
 
 impl std::error::Error for TemplateError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diag::{Diagnostic, Severity};
+
+    fn sheet() -> (ComponentText, Source) {
+        let source = Source::detached_stylesheet("question { font-weight: bold; }\n");
+        let name = ComponentName::new("exam").expect("a component name");
+        (ComponentText::Sheet(name, source.clone()), source)
+    }
+
+    /// A diagnostic with a detached span is not about the component's text:
+    /// it keeps its words, its place and its hints (#804).
+    #[test]
+    fn a_detached_span_is_not_the_components() {
+        let (text, _) = sheet();
+        for diagnostic in [
+            Diagnostic::warning(Span::detached(), "a warning once per build"),
+            Diagnostic::error(Span::detached(), "an error once per build"),
+        ] {
+            let located = text.locate(diagnostic.clone());
+            assert_eq!(located.message, diagnostic.message);
+            assert!(located.hints.is_empty(), "{:?}", located.hints);
+        }
+    }
+
+    /// A span in the text names the component and the bytes, and an error
+    /// says where the problem is.
+    #[test]
+    fn a_span_in_the_text_is_the_components() {
+        let (text, source) = sheet();
+        let span = source
+            .root()
+            .children()
+            .next()
+            .expect("the sheet has a rule")
+            .span();
+        let located = text.locate(Diagnostic::error(span, "wrong"));
+        assert!(
+            located
+                .message
+                .starts_with("component `exam`: default stylesheet, bytes "),
+            "{}",
+            located.message
+        );
+        assert_eq!(located.severity, Severity::Error);
+        assert_eq!(located.hints.len(), 1);
+    }
+}
