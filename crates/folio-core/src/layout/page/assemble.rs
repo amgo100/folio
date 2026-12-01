@@ -31,7 +31,9 @@ pub(in crate::layout) struct Keepout {
 /// A page's body assembled: its fragment, how tall its content is, the
 /// sidenotes anchored in its lines with their anchor lines' baselines, and
 /// the keepouts of its margin column.
-pub(super) type Assembled = (Fragment, Abs, Vec<(Arc<Note>, Abs)>, Vec<Keepout>);
+/// The body's fragment, how tall its content is, its sidenotes, its
+/// keepouts, and the baselines of its lines from the top of the body.
+pub(super) type Assembled = (Fragment, Abs, Vec<(Arc<Note>, Abs)>, Vec<Keepout>, Vec<Abs>);
 
 /// Items positioned from the top-left of the body.
 pub(super) type Items = Vec<(Point, FragmentItem)>;
@@ -82,6 +84,9 @@ pub(super) struct Assembler {
     /// blocks reach into a margin column: a note moved past a keepout is
     /// level with the first line after it.
     lines: Vec<Abs>,
+    /// The baselines of every line, from the top of the body, in order
+    /// (`Page::baselines`).
+    all: Vec<Abs>,
 }
 
 impl Assembler {
@@ -188,6 +193,10 @@ impl Assembler {
             mark(&mut open.baselines);
         }
         mark(&mut self.baselines);
+        // Lines side by side, as the cells of a row are, are one.
+        if self.all.last() != Some(&y) {
+            self.all.push(y);
+        }
         if self.extent.is_some() {
             self.lines.push(y);
         }
@@ -219,6 +228,7 @@ pub(super) fn assemble(
         extent: None,
         keepouts: Vec::new(),
         lines: Vec::new(),
+        all: Vec::new(),
     };
 
     // The notes, set from the top of their area at the foot of the body:
@@ -367,7 +377,7 @@ pub(super) fn assemble(
                 .min_by(|a, b| a.to_pt().total_cmp(&b.to_pt())),
         })
         .collect();
-    (content, used, asm.margin, keepouts)
+    (content, used, asm.margin, keepouts, asm.all)
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of
@@ -635,6 +645,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                     extent: None,
                     keepouts: Vec::new(),
                     lines: Vec::new(),
+                    all: Vec::new(),
                 };
                 sub.close(top + height, !(finished && piece.ends));
                 for (pos, item) in sub.items {
@@ -668,6 +679,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             extent: None,
             keepouts: Vec::new(),
             lines: Vec::new(),
+            all: Vec::new(),
         };
         let begin = if start.state == State::START {
             Walk::Start
