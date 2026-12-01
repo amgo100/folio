@@ -57,3 +57,8 @@ disallowed-methods = [
     { path = "f64::acosh", reason = "its result varies by platform (SPEC §2.4); use `libm` or multiply out" },
     { path = "f64::atanh", reason = "its result varies by platform (SPEC §2.4); use `libm` or multiply out" },
 ]
+
+# A computed style keeps what layout derives from it in a cell
+# (`ComputedStyle::derived`), which its hash and equality leave out, so
+# it is a sound key.
+ignore-interior-mutability = ["folio_core::style::ComputedStyle"]
