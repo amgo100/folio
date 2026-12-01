@@ -1241,6 +1241,11 @@ impl<'a> Links<'a> {
         }
     }
 
+    /// Whether a link is found by element instance `location`.
+    fn finds(&self, location: Location) -> bool {
+        self.by_instance.contains_key(&location)
+    }
+
     /// Whether the document has links that glyphs drawn can be.
     fn any(&self) -> bool {
         !self.sources.is_empty() || !self.by_instance.is_empty()
@@ -1343,9 +1348,10 @@ impl<'a> Links<'a> {
 }
 
 /// The baseline, from the top of `fragment`, of the line its item `index`
-/// (a box) stands on: that of the glyph run of `fragment` nearest to it
-/// whose baseline crosses it, as a formula's or an image's box is set in
-/// a line of text. `None` where no text is beside it.
+/// (a box) stands on: of the glyph runs of `fragment` whose baselines
+/// cross the box, as a formula's or an image's box is set in a line of
+/// text, the baseline most of their width is on, which a raised footnote
+/// marker beside the box is not. `None` where no text crosses it.
 fn line_baseline(fragment: &Fragment, index: usize) -> Option<Abs> {
     let (at, item) = &fragment.items[index];
     let height = match item {
@@ -1353,18 +1359,28 @@ fn line_baseline(fragment: &Fragment, index: usize) -> Option<Abs> {
         FragmentItem::Image(image) => image.size.height,
         _ => return None,
     };
-    fragment
-        .items
-        .iter()
-        .filter_map(|(pos, item)| match item {
-            FragmentItem::Text(_) if at.y <= pos.y && pos.y <= at.y + height => Some(*pos),
-            _ => None,
-        })
-        .min_by(|a, b| {
-            let distance = |p: &Point| (p.x - at.x).to_pt().abs();
-            distance(a).total_cmp(&distance(b))
-        })
-        .map(|pos| pos.y)
+    let mut widths: Vec<(Abs, f64)> = Vec::new();
+    for (pos, item) in fragment.items.iter() {
+        let FragmentItem::Text(run) = item else {
+            continue;
+        };
+        if pos.y < at.y || at.y + height < pos.y {
+            continue;
+        }
+        let width: f64 = run
+            .glyphs
+            .iter()
+            .map(|g| g.x_advance.at(run.size).to_pt())
+            .sum();
+        match widths.iter_mut().find(|(y, _)| *y == pos.y) {
+            Some((_, total)) => *total += width,
+            None => widths.push((pos.y, width)),
+        }
+    }
+    widths
+        .into_iter()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(y, _)| y)
 }
 
 /// An area of a link on a page, which an annotation covers.
@@ -1783,7 +1799,12 @@ impl Writer<'_> {
     ) {
         let outer = std::mem::replace(&mut self.box_location, fragment.location());
         for (i, (offset, item)) in fragment.items.iter().enumerate() {
-            if self.links.any() && matches!(item, FragmentItem::Group(_) | FragmentItem::Image(_)) {
+            let linked = match item {
+                FragmentItem::Group(group) => self.links.finds(group.location()),
+                FragmentItem::Image(image) => self.links.finds(image.location),
+                _ => false,
+            };
+            if linked {
                 self.box_baseline = line_baseline(fragment, i).map(|y| pt(pos.y + y));
             }
             self.item(surface, item, pos + *offset, node);

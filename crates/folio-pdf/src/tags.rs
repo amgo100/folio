@@ -69,13 +69,10 @@ pub(crate) struct Tagger<'a> {
     undescribed: Vec<SourceRef>,
     /// The `Link` node of each run of a link's glyphs, by the run's index.
     links: Vec<Option<usize>>,
-    /// For a run whose content so far is only inside inline formulas or
-    /// images, their nodes: the `Link` made for the text after them takes
-    /// those right before it, and if none is made, the first holds the
-    /// run's `Link`, for its annotations.
-    link_homes: HashMap<usize, Vec<usize>>,
-    /// The `Link` of each run in each node its text is in, by run and node.
-    link_nodes: HashMap<(usize, usize), usize>,
+    /// The nodes of the inline formulas and images that hold content of
+    /// each run, which its `Link` takes in where they come right before
+    /// or after it.
+    link_objects: HashMap<usize, Vec<usize>>,
     /// The nodes of the input that are footnotes' notes ([`Tag::foot`]),
     /// by source, with their instances.
     feet: HashMap<SourceRef, Vec<u64>>,
@@ -197,8 +194,7 @@ impl<'a> Tagger<'a> {
             untitled: Vec::new(),
             undescribed: Vec::new(),
             links: Vec::new(),
-            link_homes: HashMap::new(),
-            link_nodes: HashMap::new(),
+            link_objects: HashMap::new(),
             feet: HashMap::new(),
             notes: HashMap::new(),
             note_pages: HashMap::new(),
@@ -681,127 +677,142 @@ impl<'a> Tagger<'a> {
             self.links.resize(link + 1, None);
         }
         // A formula or an image inside a link's text keeps its content in
-        // its own node, whose alternate description reads it, inside the
-        // `Link` where it comes right after the link's text, so that the
-        // tree keeps the order of the text.
+        // its own node, whose alternate description reads it, which the
+        // `Link` takes in, so that the tree keeps the order of the text.
+        if is_object(self.nodes[target].kind) {
+            let objects = self.link_objects.entry(link).or_default();
+            if !objects.contains(&target) {
+                objects.push(target);
+            }
+            if let Some(out) = self.links[link] {
+                self.adopt(link, out);
+            }
+            self.nodes[target].kids.push(Kid::Content(id));
+            return;
+        }
+        // The run's `Link` takes its text while nothing but footnotes, which
+        // follow the text around their anchors, came after it; else a new
+        // one does, which takes its annotations from then on.
         let out = match self.links[link] {
-            Some(out) if self.nodes[out].parent == Some(target) => out,
-            Some(out) if is_object(self.nodes[target].kind) => {
-                self.adopt_next(out, target);
-                self.nodes[target].kids.push(Kid::Content(id));
-                return;
-            }
-            // A link whose text goes on in another node, as from a formula
-            // it started in or into the paragraph of the next page, has a
-            // `Link` there, which takes its annotations from then on.
-            Some(_) => match self.link_nodes.get(&(link, target)) {
-                // Its `Link` there takes it while nothing came after it, so
-                // that the tree keeps the order of the text.
-                Some(&out) if matches!(self.nodes[target].kids.last(), Some(Kid::Node(n)) if *n == out) =>
-                {
-                    self.links[link] = Some(out);
-                    out
-                }
-                _ => self.link_node(link, target),
-            },
-            None if is_object(self.nodes[target].kind) => {
-                let homes = self.link_homes.entry(link).or_default();
-                if !homes.contains(&target) {
-                    homes.push(target);
-                }
-                self.nodes[target].kids.push(Kid::Content(id));
-                return;
-            }
-            None => {
-                let out = self.link_node(link, target);
-                self.adopt_before(link, out);
-                out
-            }
+            Some(out) if self.nodes[out].parent == Some(target) && self.is_last(target, out) => out,
+            _ => self.link_node(link, target),
         };
         self.nodes[out].kids.push(Kid::Content(id));
     }
 
-    /// Moves `object` into the `Link` `out` if it is the kid right after
-    /// it, as a formula entered just after the link's text is.
-    fn adopt_next(&mut self, out: usize, object: usize) {
-        if self.nodes[out]
-            .kids
-            .iter()
-            .any(|kid| matches!(kid, Kid::Node(n) if *n == object))
-        {
-            return;
-        }
-        let Some(parent) = self.nodes[out].parent else {
-            return;
-        };
-        let kids = &self.nodes[parent].kids;
-        let (Some(i), Some(j)) = (
-            kids.iter()
-                .position(|kid| matches!(kid, Kid::Node(n) if *n == out)),
-            kids.iter()
-                .position(|kid| matches!(kid, Kid::Node(n) if *n == object)),
-        ) else {
-            return;
-        };
-        if j == i + 1 && j + 1 == kids.len() {
-            self.nodes[parent].kids.remove(j);
-            self.nodes[out].kids.push(Kid::Node(object));
-        }
-    }
-
-    /// Moves the formulas and images run `link` started with into its new
-    /// `Link` `out`, those that come right before it in its parent.
-    fn adopt_before(&mut self, link: usize, out: usize) {
-        let Some(homes) = self.link_homes.remove(&link) else {
-            return;
-        };
-        let Some(parent) = self.nodes[out].parent else {
-            return;
-        };
-        let mut moved = Vec::new();
-        loop {
-            let kids = &self.nodes[parent].kids;
-            let n = kids.len();
-            if n < 2 {
-                break;
-            }
-            match kids[n - 2] {
-                Kid::Node(node) if homes.contains(&node) => {
-                    self.nodes[parent].kids.remove(n - 2);
-                    moved.push(node);
-                }
-                _ => break,
+    /// Whether `out` is the last kid of `parent` but footnotes' notes.
+    fn is_last(&self, parent: usize, out: usize) -> bool {
+        for kid in self.nodes[parent].kids.iter().rev() {
+            match kid {
+                Kid::Node(n) if *n == out => return true,
+                Kid::Node(n) if self.is_foot(*n) => {}
+                _ => return false,
             }
         }
-        moved.reverse();
-        let kids = &mut self.nodes[out].kids;
-        for (at, node) in moved.into_iter().enumerate() {
-            kids.insert(at, Kid::Node(node));
-        }
+        false
     }
 
-    /// Makes the `Link` of run `link`, the last kid of `target` so far.
+    /// Makes the `Link` of run `link` as the last kid of `target`, taking in
+    /// the run's formulas and images right before it.
     fn link_node(&mut self, link: usize, target: usize) -> usize {
         let sections = self.nodes[target].sections;
         let out = self.push(Kind::Link, &[], sections, Some(target));
         self.nodes[target].kids.push(Kid::Node(out));
         self.links[link] = Some(out);
-        self.link_nodes.insert((link, target), out);
+        self.adopt(link, out);
         out
+    }
+
+    /// Moves into the `Link` `out` the formulas and images of run `link`
+    /// that are kids of its parent right before or after it, but for
+    /// footnotes' notes between: those set in its text just before or
+    /// after the text it holds.
+    fn adopt(&mut self, link: usize, out: usize) {
+        let Some(objects) = self.link_objects.get(&link) else {
+            return;
+        };
+        let Some(parent) = self.nodes[out].parent else {
+            return;
+        };
+        let objects = objects.clone();
+        let kids = &self.nodes[parent].kids;
+        let Some(at) = kids
+            .iter()
+            .position(|kid| matches!(kid, Kid::Node(n) if *n == out))
+        else {
+            return;
+        };
+        let is_object = |kid: &Kid| matches!(kid, Kid::Node(n) if objects.contains(n));
+        let is_note = |kid: &Kid| matches!(kid, Kid::Node(n) if self.is_foot(*n));
+        let mut before = Vec::new();
+        for (i, kid) in kids[..at].iter().enumerate().rev() {
+            if is_object(kid) {
+                before.push(i);
+            } else if !is_note(kid) {
+                break;
+            }
+        }
+        let mut after = Vec::new();
+        for (i, kid) in kids.iter().enumerate().skip(at + 1) {
+            if is_object(kid) {
+                after.push(i);
+            } else if !is_note(kid) {
+                break;
+            }
+        }
+        // Remove from the end, so that the indices before stay right.
+        let mut taken_after = Vec::new();
+        for &i in after.iter().rev() {
+            if let Kid::Node(n) = self.nodes[parent].kids.remove(i) {
+                taken_after.push(n);
+            }
+        }
+        let mut taken_before = Vec::new();
+        for &i in &before {
+            if let Kid::Node(n) = self.nodes[parent].kids.remove(i) {
+                taken_before.push(n);
+            }
+        }
+        taken_before.reverse();
+        taken_after.reverse();
+        let first = self.nodes[out]
+            .kids
+            .iter()
+            .position(|kid| !matches!(kid, Kid::Annotation(_)))
+            .unwrap_or(self.nodes[out].kids.len());
+        for (i, &n) in taken_before.iter().enumerate() {
+            self.nodes[out].kids.insert(first + i, Kid::Node(n));
+            self.nodes[n].parent = Some(out);
+        }
+        for &n in &taken_after {
+            self.nodes[out].kids.push(Kid::Node(n));
+            self.nodes[n].parent = Some(out);
+        }
     }
 
     /// Adds an annotation of run `link` to its `Link`, after the
     /// annotations it has, before its content.
     pub(crate) fn annotation(&mut self, link: usize, id: Identifier) {
-        // A link that is only a formula or an image has its `Link` in its
-        // node, for its annotations.
+        // A link that is only formulas or images has its `Link` around
+        // them, for its annotations.
         if self.links.get(link).copied().flatten().is_none()
-            && let Some(&home) = self.link_homes.get(&link).and_then(|homes| homes.first())
+            && let Some(&object) = self.link_objects.get(&link).and_then(|o| o.first())
+            && let Some(parent) = self.nodes[object].parent
         {
             if self.links.len() <= link {
                 self.links.resize(link + 1, None);
             }
-            self.link_node(link, home);
+            // Where its first formula or image is, which it takes in.
+            let sections = self.nodes[parent].sections;
+            let out = self.push(Kind::Link, &[], sections, Some(parent));
+            let kids = &mut self.nodes[parent].kids;
+            let at = kids
+                .iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if *n == object))
+                .unwrap_or(kids.len());
+            kids.insert(at, Kid::Node(out));
+            self.links[link] = Some(out);
+            self.adopt(link, out);
         }
         let Some(Some(out)) = self.links.get(link).copied() else {
             return;

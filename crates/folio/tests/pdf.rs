@@ -1169,6 +1169,37 @@ fn a_link_has_its_own_text() {
         }
     }
 
+    // The `Link` holds a formula in its text, where the text has it,
+    // after a footnote's marker too.
+    for main in [
+        "See #link(\"https://a.org\")[a $x$ c] now.",
+        "See #link(\"https://a.org\")[$x$ c] now.",
+        "See #link(\"https://a.org\")[a#footnote[A note.] $x$ c] now.",
+        "See #link(\"https://a.org\")[$x$] now.",
+    ] {
+        world
+            .set_source("main.fol", &format!("#doc(title: [Links])\n\n{main}\n"))
+            .unwrap();
+        let (pdf, diagnostics) = build(&world);
+        assert!(diagnostics.is_empty(), "{main}: {diagnostics:#?}");
+        let text = String::from_utf8_lossy(&pdf);
+        assert_eq!(text.matches("/S/Link").count(), 1, "{main}");
+        assert_eq!(
+            parent_role(&text, "/S/Formula").as_deref(),
+            Some("Link"),
+            "{main}"
+        );
+    }
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nSee $x$ #link(\"https://a.org\")[c] now.\n",
+        )
+        .unwrap();
+    let (pdf, _) = build(&world);
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(parent_role(&text, "/S/Formula").as_deref(), Some("P"));
+
     // Links of one source made by a loop stay apart, each over its own
     // formatted text.
     world
@@ -2230,4 +2261,28 @@ fn a_marker_beside_a_display_is_read_before_it() {
         tree, "Document\n  Title\n  Div\n    P\n    Formula alt=\"F = m a\"\n",
         "{tree}"
     );
+}
+
+/// The structure type of the parent of the first structure element of
+/// type `role` (`/S/Formula`) in a written file.
+fn parent_role(text: &str, role: &str) -> Option<String> {
+    let at = text.find(role)?;
+    let start = text[..at].rfind(" obj")?;
+    let end = at + text[at..].find("endobj")?;
+    let object = &text[start..end];
+    let p = object.find("/P ")? + 3;
+    let number: String = object[p..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let header = format!("\n{number} 0 obj");
+    let parent = text.find(&header)? + header.len();
+    let parent = &text[parent..parent + text[parent..].find("endobj")?];
+    let s = parent.find("/S/")? + 3;
+    Some(
+        parent[s..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect(),
+    )
 }
