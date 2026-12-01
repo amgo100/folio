@@ -685,6 +685,46 @@ fn hidden_content_asks_its_row_and_its_parity_for_a_break() {
 }
 
 #[test]
+fn hidden_content_chooses_masters_as_shown_content_does() {
+    // A block inside hidden content asks for pages of another master, and
+    // a hidden block that names a master starts with a block asking for an
+    // odd page: the paper's pages take the masters and parity that the
+    // mark scheme's do (#854).
+    // A master whose body is wider, and one whose body is only shorter.
+    for master in ["page-size: A5 landscape;", "margin-top: 40mm;"] {
+        let wide = format!(
+            "page.landscape {{ {master} }}\nfigure.wide {{ break-before: page(landscape); }}\n"
+        );
+        let cases = [
+            (
+                format!("{wide}figure.h {{ display: hidden; }}\n"),
+                "#figure(class: \"h\")[SECRET {p}\n\n#figure(class: \"wide\")[SECRET {p}]\n\nSECRET {p}]\n",
+            ),
+            (
+                format!(
+                    "{wide}figure.h {{ display: hidden; break-before: page(landscape); }}\n\
+                 figure.odd {{ break-before: odd-page; }}\n"
+                ),
+                "#figure(class: \"h\")[#figure(class: \"odd\")[SECRET {p}]]\n",
+            ),
+        ];
+        for (hide, body) in cases {
+            let body = body.replace("{p}", &prose(60));
+            let text = format!("Lead. {}\n\n{body}\nAfter.\n", prose(20));
+            let world = world(&hide, "figure.h { display: block; }\n", &text);
+            let exam = pages(&world, "exam");
+            let markscheme = pages(&world, "markscheme");
+            let sizes =
+                |pages: &Pages| -> Vec<_> { pages.pages.iter().map(|p| p.master.size).collect() };
+            assert!(!shown(&exam).contains("SECRET"));
+            assert!(shown(&markscheme).contains("SECRET"));
+            assert_eq!(sizes(&exam), sizes(&markscheme), "{hide}");
+            assert_same(find(&exam, "After"), find(&markscheme, "After"), &hide);
+        }
+    }
+}
+
+#[test]
 fn answer_scale_leaves_min_height_unscaled() {
     let world = world(
         "figure.answer { display: answer-space; answer-scale: 1.5; min-height: 30mm; }\n",

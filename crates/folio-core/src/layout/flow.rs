@@ -966,6 +966,11 @@ pub(super) struct Item {
     /// Whether it is set below the `wrap` floats it meets rather than
     /// beside them (SPEC §7.7).
     pub clears: bool,
+    /// For a blank leaf of a hidden block, the leaf of the measured content
+    /// it stands for, by its index there: a flow of another width has
+    /// another number of blank leaves for it, and a page that starts in
+    /// that flow finds its place by it ([`Flow::leaf_in`], #854).
+    pub blank: Option<usize>,
 }
 
 impl Item {
@@ -1174,8 +1179,14 @@ impl Flow {
         if item >= self.items.len() {
             return other.items.len();
         }
-        let key =
-            |flow: &Flow, i: usize| (flow.origins[i], flow.items[i].stack.last().map(|(_, l)| *l));
+        let key = |flow: &Flow, i: usize| {
+            let item = &flow.items[i];
+            (
+                flow.origins[i],
+                item.stack.last().map(|(_, l)| *l),
+                item.blank,
+            )
+        };
         let wanted = key(self, item);
         let nth = (0..item).filter(|&i| key(self, i) == wanted).count();
         let mut last = None;
@@ -1607,6 +1618,12 @@ pub(super) struct Blank {
     /// ([`blank_band`]), which breaks as the band does and repeats its
     /// header bands as blank space (#634).
     band: Option<Arc<Band>>,
+    /// The named master that the leaf it stands for asks for (SPEC §7.1):
+    /// that of the innermost block of the content around it with
+    /// `break-before: page(name)` (#854).
+    master: Option<EcoString>,
+    /// The leaf of the content it stands for, by its index there.
+    item: usize,
 }
 
 impl Blank {
@@ -1680,6 +1697,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                 (gap, bottom, top, b.penalty, b.forced, b.parity)
             }
         };
+        let from = out.len();
         match &item.leaf {
             Leaf::Paragraph(paragraph) => {
                 let lines = &paragraph.layout.lines;
@@ -1694,6 +1712,8 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         parity,
                         notes: EcoVec::new(),
                         band: None,
+                        master: None,
+                        item: 0,
                     });
                 }
                 for (l, line) in lines.iter().enumerate() {
@@ -1720,6 +1740,8 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             parity,
                             notes,
                             band: None,
+                            master: None,
+                            item: 0,
                         });
                     } else {
                         let between = item.between(paragraph, l);
@@ -1732,6 +1754,8 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                             parity: None,
                             notes,
                             band: None,
+                            master: None,
+                            item: 0,
                         });
                     }
                 }
@@ -1751,6 +1775,8 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                         parity,
                         notes: EcoVec::new(),
                         band: None,
+                        master: None,
+                        item: 0,
                     });
                     (Abs::zero(), Abs::zero(), GLUED)
                 } else {
@@ -1765,6 +1791,8 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     parity: if top == Abs::zero() { parity } else { None },
                     notes: EcoVec::new(),
                     band: Some(blank_band(band, location, &mut headers)),
+                    master: None,
+                    item: 0,
                 });
             }
             leaf => {
@@ -1779,8 +1807,14 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
                     parity,
                     notes,
                     band: None,
+                    master: None,
+                    item: 0,
                 });
             }
+        }
+        for blank in &mut out[from..] {
+            blank.item = i;
+            blank.master = item.master().cloned();
         }
     }
     if out.is_empty() {
@@ -1793,6 +1827,8 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
             parity: None,
             notes: EcoVec::new(),
             band: None,
+            master: None,
+            item: 0,
         });
     }
     // What lies inside the flow's box above its first leaf and below its
@@ -1826,6 +1862,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         foot: inside(&flow.end.parts[..close]),
         foot_gap: (flow.end.gap() - after).max(Abs::zero()),
         notes: EcoVec::new(),
+        first_break: None,
     }
 }
 
@@ -1912,6 +1949,7 @@ fn blank_flow(flow: &Flow, location: Location) -> Flow {
                 inside: Boundary::default(),
                 floats: EcoVec::new(),
                 clears: false,
+                blank: None,
             }
         })
         .collect();
@@ -1964,6 +2002,8 @@ fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
                 parity: None,
                 notes: EcoVec::new(),
                 band: None,
+                master: None,
+                item: 0,
             }
         })
         .collect();
@@ -1992,6 +2032,10 @@ pub(super) struct Blanks {
     /// For a hidden cell, which is a box as tall as its content, the notes
     /// of the footnotes anchored in the content, blank ([`Note::blank`]).
     notes: EcoVec<Arc<Note>>,
+    /// For a hidden block that names a master, the page break that its
+    /// content's first block asks for, with its parity, which its own box
+    /// cannot hold (#854).
+    first_break: Option<Option<bool>>,
 }
 
 impl Blanks {
@@ -3003,8 +3047,9 @@ impl Builder<'_> {
                     // made before the space, as at the boundary where the
                     // content and its first block start (#849), and a cell
                     // asks its row for it (#593).
+                    let first_break = breaks_at_start(&flow);
                     if !matches!(sized.break_before, BreakBefore::Named(_))
-                        && let Some(parity) = breaks_at_start(&flow)
+                        && let Some(parity) = first_break
                     {
                         let own = asks(&sized.break_before, None);
                         sized.break_before = match asks_after(own, parity) {
@@ -3025,6 +3070,9 @@ impl Builder<'_> {
                         sized.space_before = before;
                         sized.space_after = after;
                         blanks = blanks_of(&flow, block.location);
+                        if matches!(sized.break_before, BreakBefore::Named(_)) {
+                            blanks.first_break = first_break;
+                        }
                     }
                 }
                 // A hidden cell is set whole, as tall as the shown cell.
@@ -3166,10 +3214,43 @@ impl Builder<'_> {
         if !blanks.head.is_empty() {
             self.pending.push(Event::Parts(blanks.head.clone()));
         }
+        // The hidden block's box naming each master the content asks for,
+        // made once each.
+        let mut named: HashMap<EcoString, Arc<BlockBox>> = HashMap::new();
         for (i, blank) in blanks.leaves.iter().enumerate() {
             let leaf = blank.leaf(boxed.content().1, block.location);
             self.leaf(leaf, Origin::Empty);
+            let item = self.items.last_mut().expect("a leaf was added");
+            item.blank = Some(blank.item);
+            // The leaf asks for the master its content's leaf asks for: the
+            // hidden block, innermost in its stack, names it (#854).
+            if let Some(master) = &blank.master
+                && item.master() != Some(master)
+                && let Some((own, location)) = item.stack.last().cloned()
+            {
+                let renamed = named
+                    .entry(master.clone())
+                    .or_insert_with(|| {
+                        Arc::new(BlockBox {
+                            break_before: BreakBefore::Named(master.clone()),
+                            ..(*own).clone()
+                        })
+                    })
+                    .clone();
+                let last = item.stack.len() - 1;
+                item.stack.make_mut()[last] = (renamed, location);
+            }
             if i == 0 {
+                // A break that the content's first block asks for, which a
+                // box naming a master cannot hold, falls before the first
+                // leaf, unless nothing comes before it (#854).
+                if let Some(parity) = blanks.first_break
+                    && self.items.len() > 1
+                {
+                    let before = &mut self.items.last_mut().expect("a leaf was added").before;
+                    before.forced = true;
+                    before.parity = before.parity.or(parity);
+                }
                 continue;
             }
             let before = &mut self.items.last_mut().expect("a leaf was added").before;
@@ -3431,6 +3512,7 @@ impl Builder<'_> {
             inside,
             floats: std::mem::take(&mut self.anchored),
             clears,
+            blank: None,
         });
         self.origins.push(origin);
         self.prev = Some(leaf);
