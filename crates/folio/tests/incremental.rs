@@ -490,6 +490,58 @@ fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
     assert_eq!(instances(&fresh.root), instances(&second.root));
 }
 
+/// Each section of the document is styled by its own query (#647): a word
+/// edit restyles the section it is in, and the styled tree is a fresh
+/// world's.
+#[test]
+fn a_word_edit_restyles_only_its_section() {
+    let mut main = String::from("A paragraph before the first heading.\n\n");
+    for s in 0..6 {
+        main.push_str(&format!("= Section {s}\n\n"));
+        main.push_str(&format!("- An item of section {s}\n- Another\n\n"));
+        main.push_str(&format!("A paragraph of section {s} says little.\n\n"));
+        main.push_str(&format!("== Inside {s}\n\nMore of it.\n\n"));
+    }
+    let (mut world, counts) = counted(&main);
+    folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+    // The six top-level sections; those inside them are styled with them.
+    assert_eq!(
+        counts.lock().unwrap().get("styled_block"),
+        Some(&6),
+        "{counts:?}"
+    );
+    counts.lock().unwrap().clear();
+
+    let range = find(&main, "section 3 says");
+    world
+        .edit_source("main.fol", range.end - 4..range.end, "said")
+        .unwrap();
+    let second = folio::styles(&world, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(
+        counts.lock().unwrap().get("styled_block"),
+        Some(&1),
+        "{counts:?}"
+    );
+    let fresh = counted(&main.replacen("section 3 says", "section 3 said", 1)).0;
+    let fresh = folio::styles(&fresh, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(styled(&fresh.root), styled(&second.root));
+    assert_eq!(fresh.page, second.page);
+}
+
+/// Every node under `node`, depth first, by name, instance number and
+/// style.
+fn styled(node: &folio::style::StyledNode) -> Vec<(String, u64, folio::style::ComputedStyle)> {
+    let mut out = vec![(
+        format!("{:?}", node.name),
+        node.location.instance,
+        node.style.clone(),
+    )];
+    for child in &node.children {
+        out.extend(styled(child));
+    }
+    out
+}
+
 /// Every element under `element`, depth first, by name and instance number.
 fn instances(element: &folio::eval::Element) -> Vec<(String, u64)> {
     let mut out = vec![(element.name.to_string(), element.location.instance)];

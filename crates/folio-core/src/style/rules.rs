@@ -1103,7 +1103,11 @@ impl<'a> Compiler<'a> {
     /// The diagnostics held ([`Self::hold_once`]), in the order they were
     /// given.
     pub(super) fn take_held(&self) -> Vec<(Once, Diagnostic)> {
-        self.held.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default()
+        self.held
+            .borrow_mut()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     /// Reports a diagnostic given once per build for `once`, or holds it
