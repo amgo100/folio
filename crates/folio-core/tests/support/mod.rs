@@ -23,6 +23,7 @@ struct Database {
     pages: Arc<folio_core::layout::PageCache>,
     system_faces: Arc<folio_core::fonts::SystemFaces>,
     font_runs: Arc<folio_core::fonts::RunCache>,
+    style_interner: Arc<folio_core::style::StyleInterner>,
 }
 
 #[salsa::db]
@@ -48,6 +49,10 @@ impl Db for Database {
 
     fn font_runs(&self) -> &folio_core::fonts::RunCache {
         &self.font_runs
+    }
+
+    fn style_interner(&self) -> &folio_core::style::StyleInterner {
+        &self.style_interner
     }
 }
 
