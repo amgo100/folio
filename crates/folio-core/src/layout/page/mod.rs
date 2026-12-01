@@ -1130,10 +1130,8 @@ fn build_pages(
     // The margin notes moved on to the next page (SPEC §7.6).
     let mut margin_queue: Vec<Arc<super::flow::Note>> = Vec::new();
     let mut margin_overflow: Vec<Span> = Vec::new();
-    // Where pages made no progress, and whether the page before made none
-    // either (#836).
+    // Where pages made no progress (#836).
     let mut stuck: Vec<Span> = Vec::new();
-    let mut stuck_again = false;
     // The markers of notes moved on, until a page sets them.
     let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
@@ -1432,24 +1430,28 @@ fn build_pages(
             && layout.floats.iter().any(|w| w.waited <= w.float.max_defer);
         let progressed =
             layout.state != start.state || layout.queue != start.queue || floats_moved || deferring;
-        if progressed {
-            stuck_again = false;
-        } else {
-            // Layout leaves out what it is stuck on, and reports it there:
-            // in the flow, the leaf it stands at, which a page must place,
-            // and if the next page is stuck again, the first note carried
-            // or float waiting; at the end of the flow, every note and
-            // float left. Each such page removes something, so layout ends.
+        if !progressed {
+            // Layout leaves out what it is stuck on, and reports it there.
+            // In the flow, that is the leaf it stands at: a page must place
+            // its first leaf, and the notes it carries are placed with it,
+            // so the leaf is what failed. At the end of the flow, it is the
+            // first note carried, else the first float waiting, one a page,
+            // so that the others are placed once it is gone. Each such page
+            // removes something, so layout ends.
             let flow = &flows[current].1;
             let LayoutPart {
                 state,
                 queue,
                 floats,
             } = &mut layout;
-            // At the grid of a band, or else the innermost block around
-            // the leaf, that has a place in a source: a render template's
-            // grid has none.
-            let leaf_span = flow.items.get(state.item).map(|item| {
+            let span = if let Some(item) = flow.items.get(state.item) {
+                *state = State {
+                    item: state.item + 1,
+                    ..State::START
+                };
+                // At the grid of a band, or else the innermost block around
+                // the leaf, that has a place in a source: a render
+                // template's grid has none.
                 let band = match &item.leaf {
                     super::flow::Leaf::Band(band) => Some(band.span),
                     _ => None,
@@ -1457,30 +1459,14 @@ fn build_pages(
                 band.into_iter()
                     .chain(item.stack.iter().rev().map(|(block, _)| block.span))
                     .find(|span| !span.is_detached())
-                    .unwrap_or_else(Span::detached)
-            });
-            let placed = |span: Span| match leaf_span {
-                Some(at) if span.is_detached() => at,
-                _ => span,
+            } else if !queue.is_empty() {
+                Some(queue.remove(0).note.span)
+            } else if !floats.is_empty() {
+                Some(floats.remove(0).float.span)
+            } else {
+                None
             };
-            match leaf_span {
-                Some(span) if !stuck_again || (queue.is_empty() && floats.is_empty()) => {
-                    stuck.push(span);
-                    *state = State {
-                        item: state.item + 1,
-                        ..State::START
-                    };
-                }
-                Some(_) if !queue.is_empty() => stuck.push(placed(queue.remove(0).note.span)),
-                Some(_) => stuck.push(placed(floats.remove(0).float.span)),
-                None => {
-                    stuck.extend(queue.iter().map(|carried| carried.note.span));
-                    stuck.extend(floats.iter().map(|waiting| waiting.float.span));
-                    queue.clear();
-                    floats.clear();
-                }
-            }
-            stuck_again = true;
+            stuck.push(span.unwrap_or_else(Span::detached));
         }
     }
     // Margin notes moved on past the last page with a margin column are
