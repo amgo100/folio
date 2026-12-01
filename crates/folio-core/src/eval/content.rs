@@ -113,7 +113,7 @@ impl Content {
             .iter()
             .rposition(|node| !matches!(node, Node::Space(_)))?;
         match &self.nodes[index] {
-            Node::Element(element) if !is_script_number(element) => {}
+            Node::Element(element) if !is_script_value(element) => {}
             _ => return None,
         }
         self.changed();
@@ -629,6 +629,28 @@ impl Element {
 /// (SPEC §4.4, D-575-2), which the text stage writes in the language of
 /// its text.
 pub(crate) const SCRIPT_NUMBER: &str = "script-number";
+
+/// The name of the element a date a script shows in markup becomes (SPEC
+/// §4.4, #716), which the text stage writes in the language of its text.
+pub(crate) const SCRIPT_DATE: &str = "script-date";
+
+/// Whether an element is a number or a date a script shows
+/// ([`SCRIPT_NUMBER`], [`SCRIPT_DATE`]): it stands for its text.
+pub(crate) fn is_script_value(element: &Element) -> bool {
+    element.name.namespace.is_none()
+        && matches!(element.name.name.as_str(), SCRIPT_NUMBER | SCRIPT_DATE)
+}
+
+/// The date a `script-date` element shows, if it is one.
+pub(crate) fn script_date(element: &Element) -> Option<crate::project::Date> {
+    if !(element.name.namespace.is_none() && element.name.name.as_str() == SCRIPT_DATE) {
+        return None;
+    }
+    match element.field("value") {
+        Some(Value::Str(text)) => crate::project::Date::parse(text),
+        _ => None,
+    }
+}
 
 /// Whether an element is a number a script shows ([`SCRIPT_NUMBER`]).
 pub(crate) fn is_script_number(element: &Element) -> bool {

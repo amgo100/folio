@@ -352,11 +352,8 @@ impl<'a> Vm<'a> {
                 );
             }
             Value::Int(_) | Value::Float(_) => return self.display_number(&value, span),
-            // A date in its long form, in the document's language (D-594-1).
-            Value::Date(date) => Content::node(Node::Text {
-                text: self.date_text(date, None, span)?,
-                span,
-            }),
+            // A date in its long form, in the language of its text (#716).
+            Value::Date(date) => return self.display_date(date, span),
             other => Content::node(Node::Text {
                 text: self.repr(&other, span)?,
                 span,
@@ -497,6 +494,22 @@ impl<'a> Vm<'a> {
                 ("value", Value::Str(literal)),
                 ("body", Value::Content(body)),
             ],
+            span,
+        )
+    }
+
+    /// A date shown in markup: a `script-date` element, which the text
+    /// stage writes in the long form of the language of its text (SPEC
+    /// §4.4, #716). Its body is the long form in the document's language,
+    /// for the stages that read content as plain text.
+    fn display_date(&mut self, date: Date, span: Span) -> EvalResult<Content> {
+        let text = self.date_text(date, None, span)?;
+        let value = eco_format!("{date}");
+        self.alloc(value.len() as u64, span)?;
+        let body = Content::node(Node::Text { text, span });
+        self.builtin(
+            super::content::SCRIPT_DATE,
+            [("value", Value::Str(value)), ("body", Value::Content(body))],
             span,
         )
     }
@@ -3091,7 +3104,7 @@ fn last_element(content: &Content) -> Option<&super::content::Element> {
         .rev()
         .find(|node| !matches!(node, Node::Space(_)))?
     {
-        Node::Element(element) if !super::content::is_script_number(element) => Some(element),
+        Node::Element(element) if !super::content::is_script_value(element) => Some(element),
         _ => None,
     }
 }

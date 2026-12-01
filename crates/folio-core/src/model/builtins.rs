@@ -102,6 +102,14 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([FieldDecl::required(name("value"), FieldType::Str)])
             .body(content(Inline))
             .build(),
+        // A date a script shows in markup (SPEC §4.4, #716): `value` is the
+        // date as `2026-11-24`, which the text stage writes in the long form
+        // of the language of its text; its body is that form in the
+        // document's language. Only evaluation makes it.
+        element(crate::eval::SCRIPT_DATE, ElementKind::Inline, false)
+            .fields([FieldDecl::required(name("value"), FieldType::Str)])
+            .body(content(Inline))
+            .build(),
         element("raw", ElementKind::Inline, true)
             .fields([
                 FieldDecl::required(name("text"), FieldType::Str),

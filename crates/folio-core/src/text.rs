@@ -2084,6 +2084,14 @@ impl Collector<'_> {
             out.push_part(&text, style, element.span, TextSource::WHOLE, false);
             return;
         }
+        // A date a script shows, in the long form of its text's language
+        // (SPEC §4.4, #716).
+        if let Some(date) = eval::script_date(element) {
+            let lang = self.settings(style, element.span).lang;
+            let text = crate::locale::date_form(date, &lang, "long").expect("the long form exists");
+            out.push_part(&text, style, element.span, TextSource::WHOLE, false);
+            return;
+        }
         // A reference shows the text Resolve gave it.
         if is_builtin(&element.name, "ref") {
             let text = self

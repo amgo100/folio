@@ -2090,15 +2090,14 @@ fn siblings_key(siblings: &[Child<'_>]) -> SiblingsKey {
     )
 }
 
-/// Whether selectors see past a child as they see past text: a number a
-/// script shows in markup (`script-number`, SPEC §4.4, D-648-1). It is
+/// Whether selectors see past a child as they see past text: a number or a
+/// date a script shows in markup (`script-number`, `script-date`, SPEC
+/// §4.4, D-648-1, #716). It is
 /// still styled by rules that name it, but it is no other element's
 /// sibling or child for `+`, `:first`, `:last`, `:nth(n)` or `:has(..)`;
 /// numbers count among the numbers beside them.
 fn is_transparent(child: Child<'_>) -> bool {
-    matches!(child, Child::Element(element)
-        if element.name.namespace.is_none()
-            && element.name.name.as_str() == crate::eval::SCRIPT_NUMBER)
+    matches!(child, Child::Element(element) if crate::eval::is_script_value(element))
 }
 
 /// The range of `siblings` that the body's elements take. They are
