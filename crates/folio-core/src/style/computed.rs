@@ -10,10 +10,11 @@
 //! properties only, so the style hashes in layout cache keys (SPEC §2.3)
 //! cost one combination per group.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ecow::EcoVec;
 use folio_component::{Abs, Effect, Value};
@@ -208,9 +209,102 @@ impl Hash for ComputedStyle {
     }
 }
 
+/// The property groups and computed styles of earlier style runs, shared
+/// by every handle of the database (#622).
+///
+/// A style run shares equal groups and equal styles among its own nodes
+/// ([`Styler`]). Without this, the groups of a run after an edit are new
+/// allocations equal to the last run's, and salsa's comparison of the new
+/// styled tree with the old one, which decides whether the stages after
+/// it rerun, compares every value of every group. A run that starts from
+/// the groups and styles of the runs before it makes the unchanged ones
+/// the same allocations, which the comparison checks by pointer.
+///
+/// It changes no output: a run takes an earlier group or style only in
+/// place of an equal one, which salsa would keep in place of the new one
+/// anyway. Entries no run has used in [`INTERNED_MAX_AGE`] runs are
+/// forgotten.
+#[derive(Default)]
+pub struct StyleInterner {
+    interned: Mutex<Interned>,
+    clock: AtomicU64,
+}
+
+/// What [`StyleInterner`] holds: each group and style with the run that
+/// last used it.
+#[derive(Default)]
+struct Interned {
+    groups: HashMap<Arc<PropertyGroup>, u64>,
+    styles: HashMap<ComputedStyle, u64>,
+}
+
+/// How many style runs an interned group or style may go unused before
+/// [`StyleInterner`] forgets it.
+const INTERNED_MAX_AGE: u64 = 64;
+
+impl StyleInterner {
+    /// The number of groups and styles it holds.
+    pub fn len(&self) -> usize {
+        let interned = lock(&self.interned);
+        interned.groups.len() + interned.styles.len()
+    }
+
+    /// Whether it holds nothing.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The groups and styles a run starts from.
+    fn start(&self) -> (HashSet<Arc<PropertyGroup>>, HashSet<ComputedStyle>) {
+        let interned = lock(&self.interned);
+        (
+            interned.groups.keys().cloned().collect(),
+            interned.styles.keys().cloned().collect(),
+        )
+    }
+
+    /// Records the groups and styles a run used, and every 16th run
+    /// forgets those not used lately.
+    fn finish(&self, groups: HashSet<Arc<PropertyGroup>>, styles: HashSet<ComputedStyle>) {
+        let now = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut interned = lock(&self.interned);
+        for group in groups {
+            interned.groups.insert(group, now);
+        }
+        for style in styles {
+            interned.styles.insert(style, now);
+        }
+        if now.is_multiple_of(16) {
+            interned
+                .groups
+                .retain(|_, used| *used + INTERNED_MAX_AGE >= now);
+            interned
+                .styles
+                .retain(|_, used| *used + INTERNED_MAX_AGE >= now);
+        }
+    }
+}
+
+impl Debug for StyleInterner {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(f, "StyleInterner({})", self.len())
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 /// Makes computed styles, sharing equal groups and equal styles.
 pub(super) struct Styler<'a> {
     props: &'a Properties,
+    /// The groups and styles of earlier runs, which this run starts from
+    /// and adds to when it finishes.
+    interner: &'a StyleInterner,
+    /// The groups and styles this run has used, which it gives the
+    /// interner when it finishes.
+    used_groups: HashSet<Arc<PropertyGroup>>,
+    used_styles: HashSet<ComputedStyle>,
     groups: HashSet<Arc<PropertyGroup>>,
     styles: HashSet<ComputedStyle>,
     initial: ComputedStyle,
@@ -239,7 +333,8 @@ struct GroupKind {
 }
 
 impl<'a> Styler<'a> {
-    pub(super) fn new(props: &'a Properties) -> Self {
+    pub(super) fn new(props: &'a Properties, interner: &'a StyleInterner) -> Self {
+        let (groups, styles) = interner.start();
         let font_size = props.builtin("font-size");
         let padding = (
             props.builtin("padding"),
@@ -247,8 +342,11 @@ impl<'a> Styler<'a> {
         );
         let mut this = Self {
             props,
-            groups: HashSet::new(),
-            styles: HashSet::new(),
+            interner,
+            used_groups: HashSet::new(),
+            used_styles: HashSet::new(),
+            groups,
+            styles,
             initial: ComputedStyle::new(Vec::new()),
             initial_size: Abs::pt(11.0),
             font_size,
@@ -293,21 +391,38 @@ impl<'a> Styler<'a> {
     }
 
     fn group(&mut self, group: PropertyGroup) -> Arc<PropertyGroup> {
-        if let Some(shared) = self.groups.get(&group) {
-            return shared.clone();
+        let group = match self.groups.get(&group) {
+            Some(shared) => shared.clone(),
+            None => {
+                let group = Arc::new(group);
+                self.groups.insert(group.clone());
+                group
+            }
+        };
+        if !self.used_groups.contains(&group) {
+            self.used_groups.insert(group.clone());
         }
-        let group = Arc::new(group);
-        self.groups.insert(group.clone());
         group
     }
 
     fn style(&mut self, groups: Vec<Arc<PropertyGroup>>) -> ComputedStyle {
         let style = ComputedStyle::new(groups);
-        if let Some(shared) = self.styles.get(&style) {
-            return shared.clone();
+        let style = match self.styles.get(&style) {
+            Some(shared) => shared.clone(),
+            None => {
+                self.styles.insert(style.clone());
+                style
+            }
+        };
+        if !self.used_styles.contains(&style) {
+            self.used_styles.insert(style.clone());
         }
-        self.styles.insert(style.clone());
         style
+    }
+
+    /// Gives the interner the groups and styles this run used.
+    pub(super) fn finish(self) {
+        self.interner.finish(self.used_groups, self.used_styles);
     }
 
     /// `style` with the values of the properties `ids` taken from `from`:
@@ -553,5 +668,46 @@ fn resolve_em(value: &Value, size: Abs) -> Value {
         Value::Em(em) => Value::Length(em.at(size)),
         Value::Array(items) => Value::Array(items.iter().map(|v| resolve_em(v, size)).collect()),
         other => other.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A style run starts from the groups and styles of the runs before
+    /// it, so that the equal ones are the same allocations and salsa's
+    /// comparison of a restyled tree checks them by pointer (#622).
+    #[test]
+    fn runs_share_groups_and_styles_through_the_interner() {
+        let props = Properties::new(None, std::iter::empty());
+        let interner = StyleInterner::default();
+        let first = Styler::new(&props, &interner);
+        let initial = first.initial.clone();
+        first.finish();
+        assert!(!interner.is_empty());
+        let second = Styler::new(&props, &interner);
+        assert!(second.initial.ptr_eq(&initial));
+        second.finish();
+
+        // A run with an interner of its own makes equal, not shared, styles.
+        let other = StyleInterner::default();
+        let fresh = Styler::new(&props, &other);
+        assert!(fresh.initial == initial && !fresh.initial.ptr_eq(&initial));
+    }
+
+    /// Groups and styles no run has used lately are forgotten.
+    #[test]
+    fn the_interner_forgets_what_no_run_uses() {
+        let props = Properties::new(None, std::iter::empty());
+        let interner = StyleInterner::default();
+        Styler::new(&props, &interner).finish();
+        let held = interner.len();
+        assert!(held > 0);
+        // Runs that use nothing let every entry age out.
+        for _ in 0..=INTERNED_MAX_AGE + 16 {
+            interner.finish(HashSet::new(), HashSet::new());
+        }
+        assert!(interner.is_empty());
     }
 }
