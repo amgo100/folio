@@ -602,10 +602,18 @@ impl Generator {
     }
 
     /// Paragraphs, and sometimes a list, of about `chars` characters.
+    ///
+    /// A paragraph takes a footnote while the page has one to place, and
+    /// no list is written then, so the page holds its own notes. The
+    /// notes do not count towards `chars`: [`FOOTNOTE_CHARS`] stands for
+    /// them in the page's budget.
     fn text(&mut self, chars: usize) {
         let start = self.out.len();
-        while self.out.len() - start < chars {
-            if self.rng.range(0..9) == 0 {
+        let mut notes = 0;
+        while self.out.len() - start - notes < chars {
+            // The list is drawn even while a note waits, so that the rest
+            // of the document does not depend on where the notes fall.
+            if self.rng.range(0..9) == 0 && self.footnotes == 0 {
                 let marker = if self.rng.range(0..2) == 0 { "-" } else { "+" };
                 for _ in 0..self.rng.range(2..5) {
                     let sentence = self.sentence();
@@ -621,6 +629,7 @@ impl Generator {
             }
             if self.footnotes > 0 {
                 let note = self.note();
+                notes += note.len();
                 paragraph[0].push_str(&note);
             }
             let _ = writeln!(self.out, "{}\n", paragraph.join(" "));

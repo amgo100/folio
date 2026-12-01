@@ -5,10 +5,17 @@
 //! The properties are those its documentation promises: every size is
 //! finite and not negative; a fixed track takes its length; an `auto`
 //! track is at least as wide as each cell that spans only it needs; a
-//! cell that spans an `auto` track gets its min-content; the fractions
+//! cell that spans several tracks, one of them `auto`, gets its
+//! min-content; the fractions
 //! take what is left, so the columns fill the grid when they fit; the
 //! overflow is how far they pass it; and without spanning cells or
 //! fractions no track grows past what its cells ask for.
+//!
+//! A cell alone in a track with a least size of its own,
+//! `minmax(0pt, auto)`, is not given its min-content: the least size wins,
+//! as in CSS. `size_tracks`'s documentation says "a cell that spans tracks
+//! of which one is `auto`", which reads as if it were; the tests follow
+//! the code.
 
 use folio_component::Abs;
 use folio_core::layout::{Grow, Measures, Track, size_tracks};
@@ -129,10 +136,13 @@ proptest! {
         }
         let total: f64 = sizes.iter().sum();
         prop_assert!(overflow >= 0.0);
+        // The overflow is how far the sizes pass the width, or zero
+        // within 0.1pt of it.
+        prop_assert!(overflow == 0.0 || (overflow - (total - width)).abs() < TOLERANCE,
+            "{total}pt in {width}pt overflows by {overflow}");
         if total > width + 0.1 + TOLERANCE {
-            prop_assert!((overflow - (total - width)).abs() < TOLERANCE,
-                "{total}pt in {width}pt overflows by {overflow}");
-        } else if total <= width + TOLERANCE {
+            prop_assert!(overflow > 0.0, "{total}pt in {width}pt does not overflow");
+        } else if total <= width + 0.1 - TOLERANCE {
             prop_assert_eq!(overflow, 0.0);
         }
     }
@@ -164,7 +174,7 @@ proptest! {
         let (sizes, _) = size(&kinds, &cells, width);
         for &(first, span, m) in &cells {
             let range = first..(first + span).min(kinds.len());
-            if range.len() == 1 && matches!(kinds[first], Kind::MinAuto(_)) {
+            if span == 1 && matches!(kinds[first], Kind::MinAuto(_)) {
                 continue;
             }
             if !kinds[range.clone()].iter().any(|k| k.is_auto()) {
