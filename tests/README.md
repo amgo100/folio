@@ -271,15 +271,22 @@ and commit the input to `fuzz/regressions/<target>/` with the fix;
 ## Benchmarks and the reference document
 
 `folio_testkit::refdoc` generates the reference document of SPEC §14.1
-(100 A4 pages, 30 figures, 400 display equations, 20 tables) and smaller
+(100 A4 pages, 30 figures, 400 display equations, 20 tables, and
+footnotes) and smaller
 documents in the same proportions, the same on every machine. Equations
 are numbered display formulas, and running text holds inline ones. Tables
 are `#grid` tables with a `|---|` header row; every fourth table, from the
 second, has 45 rows, more than the 35 or so a page holds, so it breaks
-across pages and its header repeats. Figures' bodies are text, stand-ins
-of about their size until graphics (M4) land; replace the stand-in when
-they do, and re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p
-folio-testkit --test refdoc` says the page count is off.
+across pages and its header repeats. Figures are floats (SPEC §7.5): most
+are placed where they stand when they fit (`auto`), every fifth from the
+first at the top of a page and every fifth from the third at its foot.
+Their bodies are text, stand-ins of about their size until graphics (M4)
+land; replace the stand-in when they do. Sixty footnotes hang from
+sentences of the running text, one in ten long enough that it may split
+across pages. Re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p
+folio-testkit --test refdoc` says the page count is off; the reference
+document itself, which that test does not build, had 100 pages when it
+was last tuned (#85).
 
 `refdoc::generate_paper` generates an exam paper written with the exam
 component (SPEC §13.1), built as `exam` and `markscheme` in one numbering
