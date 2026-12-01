@@ -192,13 +192,14 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // grid and display at the width of the body it is laid out in (#690).
     if !build.is_pass(db) && !masters_vary(styled, props) {
         let margin = margin_note_paragraphs(text);
+        let extended = extended_paragraphs(text, props);
         report_broken(
             db,
             build.project(db),
             props,
             text,
             &broken,
-            &|i| !margin.contains(&i),
+            &|i| !margin.contains(&i) && !extended.contains(&i),
             &|_| true,
         );
     }
@@ -251,6 +252,35 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
             walk(note, &mut out);
         }
     }
+    out
+}
+
+/// The paragraphs of the body's blocks that ask for an extent (`extend`,
+/// SPEC §7.1), by index: the page builder breaks them at the width of
+/// their extent on each page, and reports their lines there. Those of
+/// floats and tables keep the body's width, as their blocks do.
+pub(super) fn extended_paragraphs(text: &Text, props: &Properties) -> HashSet<usize> {
+    fn walk(block: &TextBlock, props: &Properties, extended: bool, out: &mut HashSet<usize>) {
+        if block.float {
+            return;
+        }
+        let extended = extended
+            || matches!(
+                block.style.value(props, builtin(props, "extend")),
+                Some(Value::Keyword(_))
+            );
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) if extended => {
+                    out.insert(*i);
+                }
+                TextFlow::Block(b) if b.table.is_none() => walk(b, props, extended, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    walk(&text.root, props, false, &mut out);
     out
 }
 

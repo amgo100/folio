@@ -774,6 +774,9 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         }
     }
     let margin = super::margin_note_paragraphs(text);
+    // The page builder reports the lines of the paragraphs of extended
+    // blocks at the width it sets them in (SPEC §7.1).
+    let extended = super::extended_paragraphs(text, props);
     // Where the masters' bodies differ in width, each paragraph, grid and
     // display is reported at the width of the body its flow was built for,
     // where it was first placed, and what no page placed, such as the
@@ -805,7 +808,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 props,
                 text,
                 broken,
-                &|p| paragraphs.contains(&p),
+                &|p| paragraphs.contains(&p) && !extended.contains(&p),
                 &|l| blocks.contains(&l),
             );
         }
@@ -817,7 +820,9 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             text,
             &broken,
             &|p| {
-                !margin.contains(&p) && !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p))
+                !margin.contains(&p)
+                    && !extended.contains(&p)
+                    && !placements.placed.iter().any(|(_, ps, _)| ps.contains(&p))
             },
             &|l| !placements.placed.iter().any(|(_, _, bs)| bs.contains(&l)),
         );

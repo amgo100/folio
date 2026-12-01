@@ -201,9 +201,12 @@ pub(super) fn place(
             top = top.max(cut.to);
             jump = true;
         }
+        // A note whose top would pass the foot of the last stretch tries
+        // that stretch, moving the notes before it up.
         let mut i = free
             .iter()
-            .position(|(_, to, _)| top.to_pt() + EPSILON < to.to_pt());
+            .position(|(_, to, _)| top.to_pt() + EPSILON < to.to_pt())
+            .or(free.len().checked_sub(1));
         while let Some(j) = i {
             let (from, to, _) = free[j];
             if jump || top.to_pt() + EPSILON < from.to_pt() {

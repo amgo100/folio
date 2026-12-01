@@ -291,8 +291,8 @@ pub(in crate::layout) struct Run<'a> {
     /// page before, which the run starts inside (SPEC §7.7).
     resume: EcoVec<LineSlot>,
     /// The blocks read that ask for a margin column the page does not
-    /// have on their side (SPEC §7.1), each by the first leaf read inside
-    /// it and its source.
+    /// have on their side (SPEC §7.1), each by the index in
+    /// [`Run::leaves`] of the first leaf read inside it, and its source.
     pub(super) unextended: Vec<(usize, Span)>,
     /// A boundary where nothing lies, after a container that broke.
     none: Boundary,
@@ -847,7 +847,7 @@ impl<'a> Run<'a> {
         if let Some(span) = missing
             && !self.unextended.iter().any(|(_, s)| *s == span)
         {
-            self.unextended.push((k, span));
+            self.unextended.push((self.leaves.len(), span));
         }
         reach
     }
@@ -921,7 +921,12 @@ impl<'a> Run<'a> {
                 // A paragraph whose objects the test hook sized was broken
                 // again with them, so its lines are not those that `lines`
                 // reported.
-                let rebroken = rebroken || paragraph.hooked;
+                // The lines of a paragraph in a block that asks for an
+                // extent are the page's to report, at the width it sets
+                // them in (SPEC §7.1).
+                let rebroken = rebroken
+                    || paragraph.hooked
+                    || (self.main && item.stack.iter().any(|(b, _)| b.extend != Extend::None));
                 if paragraph.layout.lines.is_empty() {
                     self.leaves.push(empty(&item.before));
                     return;
@@ -1117,6 +1122,18 @@ impl<'a> Run<'a> {
         };
         let info = info.clone();
         if info.layout.lines.is_empty() {
+            return;
+        }
+        // A paragraph in a block that reaches into the margin column has no
+        // column beside it to reach from: its margin figures are notes set
+        // after the block (SPEC §7.6).
+        let item = self.leaves[i].item;
+        if !self
+            .page
+            .reach(self.flow.items[item].stack.iter().map(|(b, _)| b))
+            .0
+            .is_zero()
+        {
             return;
         }
         for anchor in info.notes.iter().filter(|a| a.range.start == 0) {

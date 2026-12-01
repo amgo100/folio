@@ -265,3 +265,39 @@ fn a_table_inside_an_extended_block_keeps_its_columns() {
     let wide = runs(&pages(&world("wide { extend: outer; }\n", text)));
     assert_eq!(narrow, wide);
 }
+
+#[test]
+fn the_lines_of_an_extended_block_are_reported_at_its_width() {
+    // A word wider than the body that fits the body and the column.
+    let text = "#wide[A Pneumonoultramicroscopicsilicovolcanoconiosis case.]\n";
+    let style = "paragraph { hyphenate: false; }\nwide { extend: outer; }\n";
+    let overfull = |style: &str| {
+        codes(&world(style, text))
+            .iter()
+            .filter(|c| *c == "overfull-line")
+            .count()
+    };
+    assert_eq!(overfull("paragraph { hyphenate: false; }\n"), 1);
+    assert_eq!(overfull(style), 0);
+}
+
+#[test]
+fn a_block_on_a_later_page_without_the_column_is_reported() {
+    let text = format!(
+        "{}\n\n{}\n\n#wide[{}]\n",
+        prose("Opening", 200),
+        prose("Further", 200),
+        prose("Widened", 20)
+    );
+    let world = world(
+        "page { margin-column: inner, width 27mm, gap 5mm; }\nwide { extend: outer; }\n",
+        &text,
+    );
+    let (page, _) = find(&pages(&world), "Widened");
+    assert!(page > 0);
+    let ignored = codes(&world)
+        .iter()
+        .filter(|c| *c == "extend-ignored")
+        .count();
+    assert_eq!(ignored, 1);
+}

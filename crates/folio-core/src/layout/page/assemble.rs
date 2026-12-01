@@ -472,6 +472,11 @@ pub(super) fn lay_with(
                     .is_none_or(|next| next.read != piece.read);
             if ends {
                 draw_band(run, piece, top, asm);
+                // A note moved past a keepout may stand level with a
+                // table's top, as with a line (SPEC §7.6).
+                if asm.extent.is_some() {
+                    asm.lines.push(top);
+                }
                 draw_rule(piece, top, asm);
                 band_top = None;
                 for waited in waiting.drain(..) {
