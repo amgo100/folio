@@ -965,14 +965,14 @@ impl Dict {
         f: impl FnOnce(&mut Value) -> R,
     ) -> Option<R> {
         let map = Arc::make_mut(&mut self.map);
-        let existed = map.get(key).is_some();
-        if !existed {
-            if !insert {
-                return None;
-            }
-            map.insert(key.into(), Value::None);
-        }
-        let value = map.get_mut(key).expect("the key was inserted");
+        let found = map.slot(key);
+        let existed = found.is_some();
+        let slot = match found {
+            Some(slot) => slot,
+            None if insert => map.push(key.into(), Value::None),
+            None => return None,
+        };
+        let value = map.value_at(slot);
         let before = value.depth();
         let result = f(value);
         let after = value.depth();
@@ -1083,7 +1083,8 @@ struct Pairs {
     slots: Vec<Option<(EcoString, Value)>>,
     /// The number of pairs.
     count: usize,
-    /// The slot of each key, once there are more than [`SMALL`] pairs:
+    /// The slot of each key, once there have been more than [`SMALL`]
+    /// pairs, until there are half as many:
     /// most dictionaries, an element's fields among them, are smaller, and
     /// finding a key among a few by comparing them is faster than hashing
     /// it, and copying them, as a copy-on-write change of a shared
@@ -1157,24 +1158,37 @@ impl Pairs {
         self.slots[slot].as_mut().map(|(_, value)| value)
     }
 
+    /// The value in a slot that holds a pair, to change in place.
+    fn value_at(&mut self, slot: usize) -> &mut Value {
+        let (_, value) = self.slots[slot]
+            .as_mut()
+            .expect("a key's slot holds a pair");
+        value
+    }
+
     /// Inserts a pair at the end, or replaces the value of an existing key
     /// in place and returns the old value.
     fn insert(&mut self, key: EcoString, value: Value) -> Option<Value> {
         if let Some(slot) = self.slot(&key) {
-            let (_, old) = self.slots[slot]
-                .as_mut()
-                .expect("a key's slot holds a pair");
-            return Some(std::mem::replace(old, value));
+            return Some(std::mem::replace(self.value_at(slot), value));
         }
+        self.push(key, value);
+        None
+    }
+
+    /// Adds a pair of a key it does not hold at the end, and returns its
+    /// slot.
+    fn push(&mut self, key: EcoString, value: Value) -> usize {
+        let slot = self.slots.len();
         if let Some(index) = &mut self.index {
-            index.insert(key.clone(), self.slots.len());
+            index.insert(key.clone(), slot);
         }
         self.slots.push(Some((key, value)));
         self.count += 1;
         if self.index.is_none() && self.count > SMALL {
             self.index_slots();
         }
-        None
+        slot
     }
 
     /// Indexes the slot of every pair.
@@ -1199,7 +1213,15 @@ impl Pairs {
         if self.count == 0 {
             self.slots.clear();
             self.index = None;
-        } else if self.slots.len() >= 2 * self.count {
+            return Some(value);
+        }
+        // A dictionary that shrinks well below the threshold drops its
+        // index; the slack keeps one near it from building and dropping
+        // its index in turn.
+        if self.count <= SMALL / 2 {
+            self.index = None;
+        }
+        if self.slots.len() >= 2 * self.count {
             self.compact();
         }
         Some(value)
@@ -1772,6 +1794,85 @@ pub struct Arg {
 mod tests {
     use super::*;
 
+    /// Dictionaries find keys by comparing them up to [`SMALL`] pairs and
+    /// by an index beyond, and keep insertion order either way, across
+    /// growing past the threshold, shrinking below it, emptying and growing
+    /// again, with removals and compaction on both sides of it (#622). A
+    /// vector of pairs is the model.
+    #[test]
+    fn small_and_indexed_dictionaries_agree_with_a_list() {
+        let mut dict = Dict::new();
+        let mut model: Vec<(String, i64)> = Vec::new();
+        let check = |dict: &Dict, model: &Vec<(String, i64)>, step: i64| {
+            assert_eq!(dict.len(), model.len(), "step {step}");
+            let pairs: Vec<(String, i64)> = dict
+                .iter()
+                .map(|(k, v)| match v {
+                    Value::Int(n) => (k.to_string(), *n),
+                    _ => unreachable!(),
+                })
+                .collect();
+            assert_eq!(&pairs, model, "step {step}");
+            for (k, n) in model {
+                assert!(matches!(dict.get(k), Some(Value::Int(m)) if m == n));
+            }
+            assert!(dict.get("missing").is_none());
+            // The index is there past the threshold and gone well below it.
+            if model.len() > SMALL {
+                assert!(dict.map.index.is_some(), "step {step}");
+            }
+            if model.len() <= SMALL / 2 {
+                assert!(dict.map.index.is_none(), "step {step}");
+            }
+        };
+        let mut step = 0i64;
+        // Twice: grow to 20 pairs with removals and replacements along the
+        // way, then remove every key, out of insertion order.
+        for _ in 0..2 {
+            for n in 0..30i64 {
+                step += 1;
+                let key = format!("k{}", (n * 7) % 20);
+                if n % 6 == 5 {
+                    let gone = format!("k{}", (n * 7 + 3) % 20);
+                    let removed = dict.remove(&gone).is_some();
+                    let at = model.iter().position(|(k, _)| *k == gone);
+                    assert_eq!(removed, at.is_some(), "step {step}");
+                    if let Some(at) = at {
+                        model.remove(at);
+                    }
+                } else {
+                    dict.insert(key.as_str().into(), Value::Int(step));
+                    match model.iter_mut().find(|(k, _)| *k == key) {
+                        Some((_, value)) => *value = step,
+                        None => model.push((key, step)),
+                    }
+                }
+                check(&dict, &model, step);
+            }
+            assert!(dict.map.index.is_some());
+            let mut keys: Vec<String> = model.iter().map(|(k, _)| k.clone()).collect();
+            keys.reverse();
+            keys.rotate_left(3);
+            for key in keys {
+                step += 1;
+                assert!(dict.remove(&key).is_some());
+                model.retain(|(k, _)| *k != key);
+                check(&dict, &model, step);
+            }
+            assert!(dict.is_empty() && dict.map.slots.is_empty());
+        }
+        // `update` inserts a missing key and changes an existing one, on
+        // both sides of the threshold.
+        for n in 0..12i64 {
+            let key = format!("u{n}");
+            dict.update(&key, true, |value| *value = Value::Int(n));
+            dict.update(&key, false, |value| *value = Value::Int(n + 100));
+            assert!(dict.update("absent", false, |_| ()).is_none());
+            assert!(matches!(dict.get(&key), Some(Value::Int(m)) if *m == n + 100));
+        }
+        assert_eq!(dict.len(), 12);
+    }
+
     /// The sizes the memory limit counts are at least what the values take
     /// on a 64-bit platform, so that the limit bounds what is allocated.
     #[test]
@@ -2102,52 +2203,5 @@ mod tests {
         let file = Module::new("tok", Scope::default(), Content::new());
         assert_eq!(file.token("warn"), None);
         assert_ne!(file, tok);
-    }
-}
-
-#[cfg(test)]
-mod small_dict_tests {
-    use super::*;
-
-    /// Dictionaries find keys by comparing them up to [`SMALL`] pairs and
-    /// by an index beyond, and keep insertion order either way, across
-    /// growing, shrinking and compacting (#622). A vector of pairs is the
-    /// model.
-    #[test]
-    fn small_and_indexed_dictionaries_agree_with_a_list() {
-        let mut dict = Dict::new();
-        let mut model: Vec<(String, i64)> = Vec::new();
-        // A fixed sequence of inserts, replacements and removals that grows
-        // past the threshold, shrinks below it, and grows again.
-        for step in 0..400i64 {
-            let key = format!("k{}", (step * 7) % 23);
-            if step % 5 == 3 {
-                let removed = dict.remove(&key).is_some();
-                let at = model.iter().position(|(k, _)| *k == key);
-                assert_eq!(removed, at.is_some(), "step {step}");
-                if let Some(at) = at {
-                    model.remove(at);
-                }
-            } else {
-                dict.insert(key.as_str().into(), Value::Int(step));
-                match model.iter_mut().find(|(k, _)| *k == key) {
-                    Some((_, value)) => *value = step,
-                    None => model.push((key, step)),
-                }
-            }
-            assert_eq!(dict.len(), model.len(), "step {step}");
-            let pairs: Vec<(String, i64)> = dict
-                .iter()
-                .map(|(k, v)| match v {
-                    Value::Int(n) => (k.to_string(), *n),
-                    _ => unreachable!(),
-                })
-                .collect();
-            assert_eq!(pairs, model, "step {step}");
-            for (k, n) in &model {
-                assert!(matches!(dict.get(k), Some(Value::Int(m)) if m == n));
-            }
-            assert!(dict.get("missing").is_none());
-        }
     }
 }
