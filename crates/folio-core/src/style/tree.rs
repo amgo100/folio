@@ -19,7 +19,7 @@ use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{FileId, Span, SyntaxNode};
 use folio_text::Lang;
 
-use super::computed::{Computed, ComputedStyle, Styler};
+use super::computed::{Computed, ComputedStyle, Styler, Used};
 use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
 use super::props::Properties;
@@ -554,6 +554,9 @@ struct StyledBlock {
     fonts: EcoVec<(Location, Span)>,
     /// What it gives once per build ([`Compiler::hold_once`]).
     held: EcoVec<(Once, Diagnostic)>,
+    /// The groups and styles its styler used, which the build's styler
+    /// takes in each time it reuses the block.
+    used: Used,
 }
 
 /// Styles a section of the `doc` element as [`style_build`] would where it
@@ -578,12 +581,13 @@ fn styled_block<'db>(db: &'db dyn Db, key: BlockKey<'db>) -> StyledBlock {
     ));
     let owner = (element.span, element.location);
     let node = walker.node(&siblings, 0, key.context(db), Some(key.parent(db)), owner);
-    walker.styler.finish_nested();
+    let used = walker.styler.finish_nested();
     let fonts = walker.font_declarations;
     StyledBlock {
         node,
         fonts,
         held: compiler.take_held().into_iter().collect(),
+        used,
     }
 }
 
@@ -1002,6 +1006,7 @@ impl<'a> Walker<'a> {
             self.dropped,
         );
         let block = styled_block(self.db, key);
+        self.styler.take_in(&block.used);
         self.font_declarations.extend(block.fonts.iter().copied());
         if !block.held.is_empty() {
             self.compiler

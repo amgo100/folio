@@ -292,6 +292,14 @@ struct Interned {
     prepared: Option<Arc<Prepared>>,
 }
 
+/// The groups and styles a styler of part of a build used, which the
+/// interner keeps ([`Styler::finish_nested`]).
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub(super) struct Used {
+    groups: HashSet<Arc<PropertyGroup>>,
+    styles: HashSet<ComputedStyle>,
+}
+
 /// What a [`Styler`] starts from, the same for every styler of a registry.
 #[derive(Debug)]
 struct Prepared {
@@ -512,7 +520,16 @@ impl<'a> Styler<'a> {
                 }
             }
             this.styles.insert(prepared.initial.clone());
-            this.used_styles.insert(prepared.initial.clone());
+            // As `style` leaves out a style that holds a template.
+            if !prepared
+                .initial
+                .0
+                .groups
+                .iter()
+                .any(|group| group.has_template)
+            {
+                this.used_styles.insert(prepared.initial.clone());
+            }
             return this;
         }
         let mut this = Self {
@@ -657,11 +674,31 @@ impl<'a> Styler<'a> {
     }
 
     /// [`Self::finish`] for a styler of part of a build, which another
-    /// finishes: what it used is kept as long as the build's run keeps
-    /// what it used.
-    pub(super) fn finish_nested(self) {
+    /// finishes: what it used is recorded now, and given back for the
+    /// build's styler to take in ([`Self::take_in`]), each time it reuses
+    /// the part, so that it is kept as long as the build's runs use it.
+    pub(super) fn finish_nested(self) -> Used {
+        let used = Used {
+            groups: self.used_groups.clone(),
+            styles: self.used_styles.clone(),
+        };
         self.interner
             .finish_nested(&self.interned, self.used_groups, self.used_styles);
+        used
+    }
+
+    /// Takes in what a styler of part of the build used
+    /// ([`Self::finish_nested`]), as if this run had used it: it is shared
+    /// by this run's styles and recorded when this run finishes.
+    pub(super) fn take_in(&mut self, used: &Used) {
+        for group in &used.groups {
+            self.groups.insert(group.clone());
+            self.used_groups.insert(group.clone());
+        }
+        for style in &used.styles {
+            self.styles.insert(style.clone());
+            self.used_styles.insert(style.clone());
+        }
     }
 
     /// `style` with the values of the properties `ids` taken from `from`:
