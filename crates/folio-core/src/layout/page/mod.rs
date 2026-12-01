@@ -505,12 +505,14 @@ pub struct Regions<'a> {
     /// at the start of its content box.
     pub block: Option<&'a SizeBlock<'a>>,
     /// The pages, by index, that make no progress, as a mistake of the
-    /// page builder would (#836): such a page is laid out, but layout goes
-    /// on from where it started, so that the check for pages that make no
-    /// progress takes over.
+    /// page builder would (#836): such a page is laid out and kept as
+    /// drawn, with what it set, but layout goes on from where it started,
+    /// so that the check for pages that make no progress takes over. It
+    /// exercises that check only.
     pub stall: Option<&'a dyn Fn(usize) -> bool>,
-    /// Where the check for pages that make no progress left something out
-    /// (#836), which the queries report as `layout-stuck`.
+    /// Receives, when layout ends, where the check for pages that make no
+    /// progress left something out (#836): what the `pages` query reports
+    /// as `layout-stuck`, which [`paginate`] does not report.
     pub stuck: Option<&'a std::cell::RefCell<Vec<Span>>>,
 }
 
@@ -530,6 +532,8 @@ impl Debug for Regions<'_> {
             .field("reserve", &self.reserve.is_some())
             .field("object", &self.object.is_some())
             .field("block", &self.block.is_some())
+            .field("stall", &self.stall.is_some())
+            .field("stuck", &self.stuck.is_some())
             .finish()
     }
 }
@@ -1475,6 +1479,9 @@ fn build_pages(
             } else if !floats.is_empty() {
                 Some(floats.remove(0).float.span)
             } else {
+                // Not reached: a page is laid out only while the flow, the
+                // notes or the floats hold something, and a page that made
+                // no progress left them as it found them.
                 None
             };
             stuck.push(span.unwrap_or_else(Span::detached));
