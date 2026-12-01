@@ -1139,13 +1139,19 @@ impl Collector<'_> {
                     let b = builder.get_or_insert_with(|| self.builder());
                     b.object_with(style, element, element.location, None, image);
                 }
-                TemplatePiece::Slot { name, .. } => {
-                    if !self.place(name) {
+                TemplatePiece::Slot {
+                    name, only, except, ..
+                } => {
+                    // A slot is placed once, where it is first; a part of it
+                    // that `slot(s, element)` takes is placed there too
+                    // (D-478-1).
+                    if only.is_none() && !self.place(name) {
                         continue;
                     }
                     self.flush(builder.take(), style, element, &mut anchored);
                     if let Some(eval::Value::Content(content)) = element.field(name.as_str()) {
-                        self.slot(element, node, name, content);
+                        let content = slot_part(content, only.as_ref(), except);
+                        self.slot(element, node, name, &content);
                     }
                 }
                 TemplatePiece::Block(block) => {
@@ -1222,8 +1228,16 @@ impl Collector<'_> {
                         self.inline(content, style, element.span, &mut kids, out, anchored);
                     }
                 }
-                TemplatePiece::Slot { name, style } => {
-                    if !self.place(name) {
+                TemplatePiece::Slot {
+                    name,
+                    style,
+                    only,
+                    except,
+                } => {
+                    // An inline element's template has no `slot(s, element)`:
+                    // compiling refuses it (D-478-1).
+                    debug_assert!(only.is_none() && except.is_empty());
+                    if only.is_some() || !self.place(name) {
                         continue;
                     }
                     let Some(eval::Value::Content(content)) = element.field(name.as_str()) else {
@@ -2690,4 +2704,43 @@ pub(crate) fn is_inline(content: &Content) -> bool {
         Node::Element(element) => matches!(element.kind, ElementKind::Inline | ElementKind::Note),
         _ => false,
     })
+}
+
+/// The part of a slot's content that a template's `slot(..)` places
+/// (D-478-1): with `only`, the instances of that element at the top of the
+/// content and nothing else; else the content without the instances of the
+/// elements in `except` at its top, which another `slot(s, element)` of
+/// the template places. The rest is left as it is, so the styled children
+/// still pair with it by location.
+fn slot_part(content: &Content, only: Option<&QualifiedName>, except: &[QualifiedName]) -> Content {
+    let named = |node: &Node, names: &[&QualifiedName]| matches!(node, Node::Element(e) if names.contains(&&e.name));
+    match only {
+        Some(element) => content
+            .nodes()
+            .iter()
+            .filter(|node| named(node, &[element]))
+            .cloned()
+            .collect(),
+        None if except.is_empty() => content.clone(),
+        None => {
+            let names: Vec<&QualifiedName> = except.iter().collect();
+            let mut out: Vec<Node> = Vec::with_capacity(content.len());
+            for node in content.nodes() {
+                if named(node, &names) {
+                    continue;
+                }
+                // No space at the start, nor two in a row, where an
+                // element was taken out.
+                let space = matches!(node, Node::Space(_));
+                if space && matches!(out.last(), None | Some(Node::Space(_))) {
+                    continue;
+                }
+                out.push(node.clone());
+            }
+            while matches!(out.last(), Some(Node::Space(_))) {
+                out.pop();
+            }
+            out.into_iter().collect()
+        }
+    }
 }

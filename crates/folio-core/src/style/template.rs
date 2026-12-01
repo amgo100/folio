@@ -23,7 +23,7 @@
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{BODY, Body, ElementSchema, FieldType, Name, QualifiedName};
+use folio_component::{BODY, Body, ElementKind, ElementSchema, FieldType, Name, QualifiedName};
 use folio_syntax::Span;
 use folio_syntax::ast::{self, AstNode};
 
@@ -88,6 +88,9 @@ pub struct Template {
     body: Option<EcoVec<Item>>,
     /// The fields it reads, which its expansion depends on.
     reads: EcoVec<Name>,
+    /// The elements each `slot(s, element)` of it takes from slot `s`,
+    /// which its plain `slot(s)` leaves out (D-478-1).
+    taken: EcoVec<(Name, QualifiedName)>,
 }
 
 impl Template {
@@ -124,8 +127,9 @@ enum Item {
     /// the element's component's, else the core's (SPEC §4.5, §5.3).
     Word(Name, Span),
     /// The content of the body (`slot()`), a slot or a content field, as
-    /// blocks.
-    Slot(Name),
+    /// blocks; with an element, only the instances of that element at its
+    /// top (`slot(body, markscheme-note)`, D-478-1).
+    Slot(Name, Option<QualifiedName>),
     /// `strong`, `emph` or `badge`: inline items in a style.
     Inline(Inline, EcoVec<Item>),
     /// `row`, `stack` or `grid`: blocks of items. A grid's `columns`
@@ -403,6 +407,7 @@ impl Compile<'_> {
             priority,
             span,
             office,
+            taken: taken_of(header.iter().chain(&body)),
             header,
             body,
             reads,
@@ -438,6 +443,7 @@ impl Compile<'_> {
             span,
             office,
             header: None,
+            taken: taken_of([&items]),
             body: Some(items),
             reads,
         })
@@ -620,6 +626,30 @@ impl Compile<'_> {
                 }
             }
             "slot" => {
+                // `slot(body, markscheme-note)`: only the instances of
+                // one element at the top of the slot (D-478-1).
+                if let [slot_expr, element_expr] = positional[..] {
+                    let Some(slot) = self.ident(slot_expr, "slot") else {
+                        return false;
+                    };
+                    if !self.check_slot(&slot, span) {
+                        return false;
+                    }
+                    if self.schema.is_some_and(|s| s.kind == ElementKind::Inline) {
+                        self.error(
+                            span,
+                            "`slot` with an element places blocks, which an inline element's \
+                             template cannot",
+                            Some("write `slot(..)` with one name in an inline element's template"),
+                        );
+                        return false;
+                    }
+                    let Some(element) = self.slot_element(element_expr) else {
+                        return false;
+                    };
+                    out.push(Item::Slot(slot, Some(element)));
+                    return true;
+                }
                 let slot = match positional[..] {
                     [] => Name::new(BODY).expect("an identifier"),
                     [expr] => match self.ident(expr, "slot") {
@@ -627,14 +657,17 @@ impl Compile<'_> {
                         None => return false,
                     },
                     _ => {
-                        return self
-                            .arity(span, "`slot` takes one slot name, or none for the body");
+                        return self.arity(
+                            span,
+                            "`slot` takes a slot name, or none for the body, and an element \
+                             to place only its instances",
+                        );
                     }
                 };
                 if !self.check_slot(&slot, span) {
                     return false;
                 }
-                Item::Slot(slot)
+                Item::Slot(slot, None)
             }
             "field" => {
                 let [expr] = positional[..] else {
@@ -800,6 +833,66 @@ impl Compile<'_> {
                 self.error(
                     expr.span(),
                     eco_format!("`{primitive}` takes a name, without quotes"),
+                    None,
+                );
+                None
+            }
+        }
+    }
+
+    /// The element `slot(s, element)` names: `exam.markscheme-note`, or an
+    /// unqualified name resolved in the namespace of the template's
+    /// element first, then as a built-in element, then through the
+    /// lockfile's bindings, as content resolves it. `None` after an error,
+    /// which is reported.
+    fn slot_element(&self, expr: ast::Expr<'_>) -> Option<QualifiedName> {
+        let written = match expr {
+            ast::Expr::Ident(ident) => QualifiedName::new(ident.get()),
+            ast::Expr::FieldAccess(access) => match access.target() {
+                ast::Expr::Ident(namespace) => {
+                    QualifiedName::new(&format!("{}.{}", namespace.get(), access.field().get()))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(written) = written else {
+            self.error(
+                expr.span(),
+                "`slot` takes an element's name second, without quotes",
+                None,
+            );
+            return None;
+        };
+        let host = crate::db::component_host(self.db, self.values.project).as_ref();
+        // The component whose element the template renders.
+        let own = self
+            .schema
+            .filter(|_| written.namespace.is_none())
+            .and_then(|schema| {
+                host?
+                    .components()
+                    .find(|c| c.element(schema.name.as_str()) == Some(schema))
+                    .map(|c| c.manifest.namespace())
+            });
+        if let (Some(namespace), Some(host)) = (own, host) {
+            let qualified = QualifiedName::qualified(namespace, written.name.clone());
+            if host.element(&qualified).is_ok() {
+                return Some(qualified);
+            }
+        }
+        if written.namespace.is_none() && crate::model::builtin(written.name.as_str()).is_some() {
+            return Some(written);
+        }
+        match host.map(|h| h.element(&written)) {
+            Some(Ok(resolved)) => Some(QualifiedName::qualified(
+                resolved.component.manifest.namespace(),
+                written.name.clone(),
+            )),
+            _ => {
+                self.error(
+                    expr.span(),
+                    eco_format!("unknown element `{written}`, so `slot` would place nothing"),
                     None,
                 );
                 None
@@ -1006,6 +1099,42 @@ fn text_of(value: &Declared) -> Option<EcoString> {
     }
 }
 
+/// The elements the `slot(s, element)` among items take from slot `s`.
+fn taken_of<'a>(
+    parts: impl IntoIterator<Item = &'a EcoVec<Item>>,
+) -> EcoVec<(Name, QualifiedName)> {
+    fn walk(items: &[Item], out: &mut EcoVec<(Name, QualifiedName)>) {
+        for item in items {
+            match item {
+                Item::Slot(slot, Some(element)) => {
+                    let pair = (slot.clone(), element.clone());
+                    if !out.contains(&pair) {
+                        out.push(pair);
+                    }
+                }
+                Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                    walk(inner, out);
+                }
+                Item::Layout(_, cells, _, _) => {
+                    for cell in cells {
+                        walk(cell, out);
+                    }
+                }
+                Item::If(_, then, otherwise) => {
+                    walk(then, out);
+                    walk(otherwise, out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = EcoVec::new();
+    for items in parts {
+        walk(items, &mut out);
+    }
+    out
+}
+
 /// Collects the words items show, with where each is written.
 fn collect_words(items: &[Item], out: &mut Vec<(Name, Span)>) {
     for item in items {
@@ -1059,7 +1188,7 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
             | Item::Counter
             | Item::Term
             | Item::Word(..)
-            | Item::Slot(_)
+            | Item::Slot(..)
             | Item::Rule(..)
             | Item::Space(..)
             | Item::Image(..) => {}
@@ -1168,6 +1297,13 @@ pub enum Piece {
         name: Name,
         /// The style of the primitives around it.
         style: ComputedStyle,
+        /// With `slot(s, element)`, the element whose instances at the top
+        /// of the slot it places, and only those (D-478-1).
+        only: Option<QualifiedName>,
+        /// The elements whose instances at the top of the slot another
+        /// `slot(s, element)` of the template places, which this one
+        /// leaves out.
+        except: EcoVec<QualifiedName>,
     },
     /// An image of the project.
     Image {
@@ -1331,6 +1467,7 @@ pub(super) fn expand<R: Restyle>(
         restyle,
         element,
         name: &element.element.name,
+        taken: &template.taken,
         hidden: 0,
     };
     let header = template.header.as_ref().map(|items| {
@@ -1393,6 +1530,8 @@ struct Expander<'r, 'e, R: Restyle> {
     restyle: &'r mut R,
     element: &'e Fields<'e>,
     name: &'e QualifiedName,
+    /// What the template's `slot(s, element)` take from its slots.
+    taken: &'e [(Name, QualifiedName)],
     /// A count that goes up whenever `display: none` hides a node, so
     /// that a block can tell whether hiding removed something from it: a
     /// block hiding leaves with nothing is left out, one empty for other
@@ -1470,9 +1609,19 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     });
                 }
             }
-            Item::Slot(name) => out.push(Piece::Slot {
+            Item::Slot(name, only) => out.push(Piece::Slot {
                 name: name.clone(),
                 style: at.inline.clone(),
+                only: only.clone(),
+                except: match only {
+                    Some(_) => EcoVec::new(),
+                    None => self
+                        .taken
+                        .iter()
+                        .filter(|(slot, _)| slot == name)
+                        .map(|(_, element)| element.clone())
+                        .collect(),
+                },
             }),
             Item::Inline(kind, items) => {
                 let name = match kind {
