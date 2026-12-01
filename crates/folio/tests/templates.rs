@@ -376,6 +376,20 @@ fn a_template_name_without_a_template_is_reported() {
     );
 }
 
+/// A section of the document is styled by its own query (#647), but what is
+/// reported once per build is still reported once, at its first instance.
+#[test]
+fn a_template_name_without_a_template_is_reported_once_across_sections() {
+    let content = "#element example() { body: blocks }\n\n\
+                   = One\n\n#example[First]\n\n= Two\n\n#example[Second]\n";
+    let world = world("example { template: wide; }\n", content);
+    let warnings = located(&world);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    let (_, message, at) = &warnings[0];
+    assert!(message.starts_with("no template `wide`"), "{message}");
+    assert!(at.contains("First"), "{at}");
+}
+
 #[test]
 fn later_origins_and_later_templates_win() {
     // The markscheme overlay's template wins over the project's in its
@@ -448,7 +462,8 @@ fn an_inline_element_sets_its_template_in_its_line() {
 fn equal_elements_share_one_expansion() {
     let world = world(
         "render example { body: \"x\" slot(); }\n",
-        "#element example() { body: blocks }\n\n#example[A]\n\n#example[A]\n",
+        "#element example() { body: blocks }\n\n\
+         #example[#example[A]\n\n#example[A]]\n\n= Section\n\n#example[A]\n",
     );
     let styled = styles(&world);
     let expansions: Vec<_> = styled
@@ -456,8 +471,12 @@ fn equal_elements_share_one_expansion() {
         .into_iter()
         .filter_map(|n| n.template.clone())
         .collect();
-    assert_eq!(expansions.len(), 2);
-    assert!(Arc::ptr_eq(&expansions[0], &expansions[1]));
+    assert_eq!(expansions.len(), 4);
+    // The two inside one block share one expansion. A section of the
+    // document is styled by its own query (#647): the last one's, in a
+    // section, is equal to theirs, made by that query.
+    assert!(Arc::ptr_eq(&expansions[1], &expansions[2]));
+    assert_eq!(expansions[1], expansions[3]);
 }
 
 /// A component with a block element `aside` and templates for it, under

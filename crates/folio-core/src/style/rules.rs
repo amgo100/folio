@@ -303,6 +303,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
+        held: RefCell::new(None),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -448,6 +449,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
+        held: RefCell::new(None),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -540,6 +542,7 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         reported: RefCell::new(BTreeSet::new()),
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
+        held: RefCell::new(None),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -1041,6 +1044,25 @@ pub(super) struct Compiler<'a> {
     /// as inapplicable ([`Self::lint_inapplicable_to`]): each pair once per
     /// build, however many instances repeat it.
     pub(super) overrides_reported: RefCell<BTreeSet<(QualifiedName, QualifiedName)>>,
+    /// The diagnostics given once per build, with what each is given once
+    /// for, held for the caller to report instead of reported, when held
+    /// ([`Self::hold_once`]): the style walk styles some blocks by queries
+    /// of their own, each with its own compiler, and reports the first of
+    /// each across the document.
+    pub(super) held: RefCell<Option<Vec<(Once, Diagnostic)>>>,
+}
+
+/// What a diagnostic given once per build is given once for.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub(super) enum Once {
+    /// A property of a group no target reads ([`Compiler::lint_not_implemented`]).
+    NotImplemented(QualifiedName),
+    /// A property an element's own declaration cannot apply to
+    /// ([`Compiler::lint_inapplicable_to`]): the property and the element.
+    Inapplicable(QualifiedName, QualifiedName),
+    /// A template asked for by a name no template of the element has: the
+    /// element and the name.
+    UnknownTemplate(QualifiedName, EcoString),
 }
 
 impl<'a> Compiler<'a> {
@@ -1068,6 +1090,36 @@ impl<'a> Compiler<'a> {
             reported: RefCell::new(cascade.reported.clone()),
             width_reported: RefCell::new(cascade.width_reported.clone()),
             overrides_reported: RefCell::new(BTreeSet::new()),
+            held: RefCell::new(None),
+        }
+    }
+
+    /// Holds the diagnostics given once per build from now on, for
+    /// [`Self::take_held`], instead of reporting them.
+    pub(super) fn hold_once(&self) {
+        self.held.borrow_mut().get_or_insert_with(Vec::new);
+    }
+
+    /// The diagnostics held ([`Self::hold_once`]), in the order they were
+    /// given.
+    pub(super) fn take_held(&self) -> Vec<(Once, Diagnostic)> {
+        self.held
+            .borrow_mut()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
+    /// Reports a diagnostic given once per build for `once`, or holds it
+    /// ([`Self::hold_once`]).
+    pub(super) fn report_once(&self, once: Once, diagnostic: Diagnostic) {
+        let diagnostic = match &*self.sheet.borrow() {
+            Some(text) => text.locate(diagnostic),
+            None => diagnostic,
+        };
+        match &mut *self.held.borrow_mut() {
+            Some(held) => held.push((once, diagnostic)),
+            None => diag::report(self.db, diagnostic),
         }
     }
 
@@ -1240,7 +1292,10 @@ impl<'a> Compiler<'a> {
             .borrow_mut()
             .insert((property.name.clone(), name.clone()))
         {
-            self.report(why.diagnostic(property, true, span()));
+            self.report_once(
+                Once::Inapplicable(property.name.clone(), name.clone()),
+                why.diagnostic(property, true, span()),
+            );
         }
         true
     }
@@ -1428,22 +1483,22 @@ impl<'a> Compiler<'a> {
             Plain::Unknown => return,
         };
         if let Some(feature) = not_implemented(property, plain.as_ref()) {
+            let diagnostic = Diagnostic::warning(
+                span(),
+                eco_format!(
+                    "`{}` is not implemented yet, so this declaration has no effect",
+                    property.name
+                ),
+            )
+            .with_hint(eco_format!("Folio does not do {feature} yet"));
             // A drawing, animation or slide property: once per build.
-            if by_group(property).is_some()
-                && !self.reported.borrow_mut().insert(property.name.clone())
-            {
+            if by_group(property).is_some() {
+                if self.reported.borrow_mut().insert(property.name.clone()) {
+                    self.report_once(Once::NotImplemented(property.name.clone()), diagnostic);
+                }
                 return;
             }
-            self.report(
-                Diagnostic::warning(
-                    span(),
-                    eco_format!(
-                        "`{}` is not implemented yet, so this declaration has no effect",
-                        property.name
-                    ),
-                )
-                .with_hint(eco_format!("Folio does not do {feature} yet")),
-            );
+            self.report(diagnostic);
         }
     }
 

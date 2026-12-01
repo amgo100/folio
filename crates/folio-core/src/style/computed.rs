@@ -274,8 +274,16 @@ impl Hash for ComputedStyle {
 pub struct StyleInterner {
     /// What earlier runs made, by the property registry they ran under.
     registries: Mutex<HashMap<Properties, Arc<Mutex<Interned>>>>,
+    /// The registries last asked for by a shared handle, found by its
+    /// address without hashing the registry: a build styles each section
+    /// by a query of its own, with a styler each ([`Styler::new_shared`]).
+    /// The handles are held, so no other registry takes their address.
+    recent: Mutex<Vec<(Arc<Properties>, Registry)>>,
     clock: AtomicU64,
 }
+
+/// The runs under one property registry ([`Interned`]), shared.
+type Registry = Arc<Mutex<Interned>>;
 
 /// The groups and styles of the runs under one property registry, each
 /// with the run that last used it.
@@ -283,6 +291,24 @@ pub struct StyleInterner {
 struct Interned {
     groups: HashMap<Arc<PropertyGroup>, u64>,
     styles: HashMap<ComputedStyle, u64>,
+    /// What every styler of the registry starts from, made by the first.
+    prepared: Option<Arc<Prepared>>,
+}
+
+/// The groups and styles a styler of part of a build used, which the
+/// interner keeps ([`Styler::finish_nested`]).
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
+pub(super) struct Used {
+    groups: HashSet<Arc<PropertyGroup>>,
+    styles: HashSet<ComputedStyle>,
+}
+
+/// What a [`Styler`] starts from, the same for every styler of a registry.
+#[derive(Debug)]
+struct Prepared {
+    initial: ComputedStyle,
+    initial_size: Abs,
+    kinds: Arc<[GroupKind]>,
 }
 
 /// How many style runs an interned group or style may go unused before
@@ -318,6 +344,24 @@ impl StyleInterner {
         interned
     }
 
+    /// [`Self::registry`] for a shared handle of the registry, found by its
+    /// address when one of the last few asked for it.
+    fn registry_shared(&self, props: &Arc<Properties>) -> Arc<Mutex<Interned>> {
+        if let Some((_, interned)) = lock(&self.recent)
+            .iter()
+            .find(|(held, _)| Arc::ptr_eq(held, props))
+        {
+            return interned.clone();
+        }
+        let interned = self.registry(props);
+        let mut recent = lock(&self.recent);
+        if recent.len() >= 4 {
+            recent.remove(0);
+        }
+        recent.push((props.clone(), interned.clone()));
+        interned
+    }
+
     /// Records the groups and styles a run under `interned` used, and every
     /// 64th run forgets those not used lately.
     fn finish(
@@ -327,15 +371,7 @@ impl StyleInterner {
         styles: HashSet<ComputedStyle>,
     ) {
         let now = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
-        {
-            let mut interned = lock(interned);
-            for group in groups {
-                interned.groups.insert(group, now);
-            }
-            for style in styles {
-                interned.styles.insert(style, now);
-            }
-        }
+        self.record(interned, groups, styles, now);
         if now.is_multiple_of(64) {
             lock(&self.registries).retain(|_, interned| {
                 let mut interned = lock(interned);
@@ -347,7 +383,43 @@ impl StyleInterner {
                     .retain(|_, used| *used + INTERNED_MAX_AGE >= now);
                 !interned.groups.is_empty() || !interned.styles.is_empty()
             });
+            // A registry forgotten is not found by its handle either.
+            let registries = lock(&self.registries);
+            lock(&self.recent).retain(|(_, interned)| {
+                registries.values().any(|kept| Arc::ptr_eq(kept, interned))
+            });
         }
+    }
+
+    /// Records the groups and styles a run under `interned` used, at
+    /// `now`.
+    fn record(
+        &self,
+        interned: &Mutex<Interned>,
+        groups: HashSet<Arc<PropertyGroup>>,
+        styles: HashSet<ComputedStyle>,
+        now: u64,
+    ) {
+        let mut interned = lock(interned);
+        for group in groups {
+            interned.groups.insert(group, now);
+        }
+        for style in styles {
+            interned.styles.insert(style, now);
+        }
+    }
+
+    /// [`Self::finish`] for a run inside another, which records what it
+    /// used without counting as a run of its own: a block that a query of
+    /// its own styles is part of its build's run.
+    fn finish_nested(
+        &self,
+        interned: &Mutex<Interned>,
+        groups: HashSet<Arc<PropertyGroup>>,
+        styles: HashSet<ComputedStyle>,
+    ) {
+        let now = self.clock.load(Ordering::Relaxed) + 1;
+        self.record(interned, groups, styles, now);
     }
 }
 
@@ -373,6 +445,10 @@ pub(super) struct Styler<'a> {
     /// which it gives the interner when it finishes.
     used_groups: HashSet<Arc<PropertyGroup>>,
     used_styles: HashSet<ComputedStyle>,
+    /// The groups and styles of `used_groups` and `used_styles` this run
+    /// made since the last [`Self::publish`], which gives them to the
+    /// interner.
+    fresh: (Vec<Arc<PropertyGroup>>, Vec<ComputedStyle>),
     groups: HashSet<Arc<PropertyGroup>>,
     styles: HashSet<ComputedStyle>,
     initial: ComputedStyle,
@@ -383,7 +459,7 @@ pub(super) struct Styler<'a> {
     /// higher priority (D-733-1).
     padding: (PropId, [PropId; 2]),
     /// What each group's properties have in common, by group index.
-    kinds: Vec<GroupKind>,
+    kinds: Arc<[GroupKind]>,
 }
 
 /// What the properties of a group have in common, which decides where a
@@ -401,19 +477,71 @@ struct GroupKind {
 }
 
 impl<'a> Styler<'a> {
+    #[cfg(test)]
     pub(super) fn new(props: &'a Properties, interner: &'a StyleInterner) -> Self {
-        let interned = interner.registry(props);
+        Self::with_registry(props, interner, interner.registry(props))
+    }
+
+    /// [`Self::new`] for a shared handle of the registry, which the
+    /// interner finds by its address ([`StyleInterner::registry_shared`]).
+    pub(super) fn new_shared(props: &'a Arc<Properties>, interner: &'a StyleInterner) -> Self {
+        Self::with_registry(props, interner, interner.registry_shared(props))
+    }
+
+    fn with_registry(
+        props: &'a Properties,
+        interner: &'a StyleInterner,
+        interned: Arc<Mutex<Interned>>,
+    ) -> Self {
+        let prepared = lock(&interned).prepared.clone();
         let font_size = builtin_id!("font-size");
         let padding = (
             builtin_id!("padding"),
             [builtin_id!("padding-start"), builtin_id!("padding-end")],
         );
+        if let Some(prepared) = prepared {
+            let mut this = Self {
+                props,
+                interner,
+                interned,
+                used_groups: HashSet::new(),
+                used_styles: HashSet::new(),
+                fresh: (Vec::new(), Vec::new()),
+                groups: HashSet::new(),
+                styles: HashSet::new(),
+                initial: prepared.initial.clone(),
+                initial_size: prepared.initial_size,
+                font_size,
+                padding,
+                kinds: prepared.kinds.clone(),
+            };
+            // The initial style is this run's, as if made here.
+            for group in &prepared.initial.0.groups {
+                this.groups.insert(group.clone());
+                if !group.has_template {
+                    this.used_groups.insert(group.clone());
+                }
+            }
+            this.styles.insert(prepared.initial.clone());
+            // As `style` leaves out a style that holds a template.
+            if !prepared
+                .initial
+                .0
+                .groups
+                .iter()
+                .any(|group| group.has_template)
+            {
+                this.used_styles.insert(prepared.initial.clone());
+            }
+            return this;
+        }
         let mut this = Self {
             props,
             interner,
             interned,
             used_groups: HashSet::new(),
             used_styles: HashSet::new(),
+            fresh: (Vec::new(), Vec::new()),
             groups: HashSet::new(),
             styles: HashSet::new(),
             initial: ComputedStyle::new(Vec::new()),
@@ -456,6 +584,11 @@ impl<'a> Styler<'a> {
             })
             .collect();
         this.initial = this.style(groups);
+        lock(&this.interned).prepared = Some(Arc::new(Prepared {
+            initial: this.initial.clone(),
+            initial_size: this.initial_size,
+            kinds: this.kinds.clone(),
+        }));
         this
     }
 
@@ -470,7 +603,14 @@ impl<'a> Styler<'a> {
                 .groups
                 .get_key_value(&group)
                 .map(|(earlier, _)| earlier.clone());
-            let group = earlier.unwrap_or_else(|| Arc::new(group));
+            let group = match earlier {
+                Some(earlier) => earlier,
+                None => {
+                    let group = Arc::new(group);
+                    self.fresh.0.push(group.clone());
+                    group
+                }
+            };
             self.used_groups.insert(group.clone());
             group
         };
@@ -503,7 +643,10 @@ impl<'a> Styler<'a> {
                     }
                     earlier
                 }
-                None => style,
+                None => {
+                    self.fresh.1.push(style.clone());
+                    style
+                }
             };
             self.used_styles.insert(style.clone());
             style
@@ -516,6 +659,49 @@ impl<'a> Styler<'a> {
     pub(super) fn finish(self) {
         self.interner
             .finish(&self.interned, self.used_groups, self.used_styles);
+    }
+
+    /// Gives the interner the groups and styles made since the last call,
+    /// so that the stylers of a build's blocks, which queries of their own
+    /// run ([`Self::finish_nested`]), share them while this one runs.
+    pub(super) fn publish(&mut self) {
+        if self.fresh.0.is_empty() && self.fresh.1.is_empty() {
+            return;
+        }
+        let (groups, styles) = std::mem::take(&mut self.fresh);
+        self.interner.finish_nested(
+            &self.interned,
+            groups.into_iter().collect(),
+            styles.into_iter().collect(),
+        );
+    }
+
+    /// [`Self::finish`] for a styler of part of a build, which another
+    /// finishes: what it used is recorded now, and given back for the
+    /// build's styler to take in ([`Self::take_in`]), each time it reuses
+    /// the part, so that it is kept as long as the build's runs use it.
+    pub(super) fn finish_nested(self) -> Used {
+        let used = Used {
+            groups: self.used_groups.clone(),
+            styles: self.used_styles.clone(),
+        };
+        self.interner
+            .finish_nested(&self.interned, self.used_groups, self.used_styles);
+        used
+    }
+
+    /// Takes in what a styler of part of the build used
+    /// ([`Self::finish_nested`]), as if this run had used it: it is shared
+    /// by this run's styles and recorded when this run finishes.
+    pub(super) fn take_in(&mut self, used: &Used) {
+        for group in &used.groups {
+            self.groups.insert(group.clone());
+            self.used_groups.insert(group.clone());
+        }
+        for style in &used.styles {
+            self.styles.insert(style.clone());
+            self.used_styles.insert(style.clone());
+        }
     }
 
     /// `style` with the values of the properties `ids` taken from `from`:
