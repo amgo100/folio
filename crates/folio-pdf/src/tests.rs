@@ -1230,6 +1230,7 @@ fn navigation(links: Vec<Option<&str>>) -> Navigation {
                 source: SourceRef(30),
                 target: destination.map(|d| LinkTarget::Destination(d.into())),
                 text: "Section\u{a0}1".into(),
+                instances: Vec::new(),
             })
             .collect(),
         page_labels: Vec::new(),
@@ -1668,6 +1669,7 @@ fn links_in_footnotes_keep_their_destinations() {
                 source: SourceRef(30),
                 target: Some(LinkTarget::Destination(name.into())),
                 text: "see".into(),
+                instances: Vec::new(),
             })
             .collect(),
         page_labels: Vec::new(),
@@ -1804,6 +1806,7 @@ fn two_links(texts: [&str; 2]) -> Navigation {
                 source: SourceRef(30),
                 target: Some(LinkTarget::Destination(name.into())),
                 text: text.into(),
+                instances: Vec::new(),
             })
             .collect(),
         page_labels: Vec::new(),

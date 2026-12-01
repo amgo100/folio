@@ -279,6 +279,7 @@ impl LayoutCx for Cx<'_> {
             reserve: None,
             floats: &[],
             limits: super::floats::Limits::DEFAULT,
+            margin: None,
             places_notes: self.in_regions,
         };
         let (out, _, _) = layout_page(&page);

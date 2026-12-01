@@ -133,7 +133,7 @@ Applies to blocks, and to containers such as column sets. A block widened with `
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `extend` | `none`; `outer`, `inner` or `both`: the body together with the margin column on that side. On a two-sided document `outer` and `inner` mirror between left and right pages; on a one-sided one `outer` is the right and `inner` the left. `both` widens each side that has a margin column | `none` | no | warns: margin columns are not laid out yet |
+| `extend` | `none`; `outer`, `inner` or `both`: the body together with the margin column on that side. On a two-sided document `outer` and `inner` mirror between left and right pages; on a one-sided one `outer` is the right and `inner` the left. `both` widens each side that has a margin column | `none` | no | warns |
 
 ## Placement
 
@@ -144,6 +144,9 @@ Applies to floats and notes; `column-tracks`, `row-tracks`, `row-breakable` and 
 | `placement` | Where a float goes: `auto` (where it stands when it fits there, else the top or foot of a page, else a page of floats), `here`, `top`, `bottom`, `page` (a page of floats alone), `wrap`, `margin` | `auto` | no | `wrap` and `margin` warn and are set `here` |
 | `side` | `auto`, `inner`, `outer`, `left`, `right` | `auto` | no | warns |
 | `float-order` | `auto`, or a string: the float's class, whose floats keep their source order; `auto` is the element's name, so figures keep theirs | `auto` | no | yes |
+| `note-max-raise` | A length: how far above its anchor line a margin note may move to make room for the notes after it | `0pt` | no | yes |
+| `note-min-width` | A length: the narrowest margin column a margin note is set in; below it, or on a page without one, the note is a footnote | `20mm` | no | yes |
+| `bleed` | `none`, or `body` and a length: how far a margin figure reaches into the body | `none` | no | warns |
 | `max-defer` | A whole number: how many pages a float may wait after its anchor's page before a page of floats is made for it | `2` | no | yes |
 | `wrap` | Not settled yet | `none` | no | warns |
 | `wrap-gap` | A length | `6pt` | no | warns |
@@ -169,7 +172,7 @@ Applies to pages only: page properties go in the `page { .. }` rule, or in a rul
 | `float-area-max` | A percentage: the most of the body that floats at a page's top and foot may take | `70%` | no | yes |
 | `text-area-min` | A percentage: the least of the body that a page with floats at its top or foot leaves its text | `20%` | no | yes |
 | `max-floats-top` | A whole number: the most floats at a page's top | `2` | no | yes |
-| `margin-column` | Not settled yet | `none` | no | warns |
+| `margin-column` | `none`, or a column for margin notes in the margin beside the body: its side, `outer` or `inner`, then `width` and a length, then optionally `gap` and a length (`5mm` unless given): `outer, width 32mm, gap 5mm`. A column that would pass the edge of the page is cut there | `none` | no | yes |
 | `baseline-grid` | `none`, or a length | `none` | no | warns |
 | `content` | `none`, text, `page-number()`, `first-mark(..)`, `last-mark(..)`, a component's furniture function such as `turn-over()`, or several of them: `"Page " page-number()`. `first-mark(section)` is the first section that starts on the page, or the last before it; `last-mark(heading)` the last heading on it, or the last before it; a component's element is named as a string, `"exam.question"`. What a header or footer prints, and a `blank` page in its body | `none` | no | yes |
 

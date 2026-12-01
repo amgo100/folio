@@ -597,14 +597,15 @@ impl<'a> Child<'a> {
     }
 }
 
-/// The elements of content as selectors see them: a number a script
-/// shows (`script-number`) is seen as the text it shows, so it is no
-/// element's sibling or child, and a query does not list it (D-648-1).
+/// The elements of content as selectors see them: a number or a date a
+/// script shows (`script-number`, `script-date`) is seen as the text it
+/// shows, so it is no element's sibling or child, and a query does not
+/// list it (D-648-1, #716).
 fn elements(content: &Content) -> impl Iterator<Item = &Element> {
     content.nodes().iter().filter_map(|node| match node {
         eval::Node::Element(element)
             if !(element.name.namespace.is_none()
-                && element.name.name.as_str() == SCRIPT_NUMBER) =>
+                && matches!(element.name.name.as_str(), SCRIPT_NUMBER | SCRIPT_DATE)) =>
         {
             Some(element)
         }
@@ -614,6 +615,9 @@ fn elements(content: &Content) -> impl Iterator<Item = &Element> {
 
 /// The name of the element a number a script shows becomes (SPEC §4.4).
 const SCRIPT_NUMBER: &str = "script-number";
+
+/// The element a date a script shows in markup is (#716).
+const SCRIPT_DATE: &str = "script-date";
 
 /// A walk of a build's tree that collects the elements a query matches.
 struct Walk<'a> {

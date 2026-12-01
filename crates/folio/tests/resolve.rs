@@ -490,12 +490,13 @@ fn a_supplement_leaves_out_notes_and_floats_and_shows_nested_references() {
         "{found:?}"
     );
     // The sidenote left out takes no number: the next one is the first.
+    // Sidenotes count with the footnotes (D-81-2).
     let numbers: Vec<_> = folio::resolve(&world, Target::Pdf, None)
         .unwrap()
         .unwrap()
         .numbers
         .iter()
-        .filter(|n| n.counter == "sidenote")
+        .filter(|n| n.counter == "footnote")
         .map(|n| n.values.to_vec())
         .collect();
     assert_eq!(numbers, [vec![1]]);
