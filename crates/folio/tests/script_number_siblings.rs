@@ -107,3 +107,17 @@ fn query_does_not_list_script_numbers() {
         assert_eq!(names, expected, "{selector}");
     }
 }
+
+/// Two lists of siblings with the same ends and length but a different
+/// middle count their ranks apart: the elements at their ends may be the
+/// same values, inserted twice (#803).
+#[test]
+fn lists_with_the_same_ends_rank_their_own_children() {
+    let text = "#let a = strong[A]\n\n#a #(3) #a\n\n#a #emph[x] #a\n";
+    let styled = styles(&world("strong:nth(2) { color: #d62728; }", text));
+    // The number is no sibling in the first paragraph, so its second
+    // `strong` is second; the second paragraph's is third.
+    assert_eq!(colours(&styled, "strong"), [false, true, false, false]);
+    let styled = styles(&world("strong:nth(3) { color: #d62728; }", text));
+    assert_eq!(colours(&styled, "strong"), [false, false, false, true]);
+}
