@@ -16,6 +16,7 @@ const MANIFEST: &str = "\
 entry = \"main.fol\"
 edition = \"2027\"
 compiler = \"0.0.0\"
+styles = [\"page.fsty\"]
 
 [variants.exam]
 targets = [\"pdf\"]
@@ -111,8 +112,10 @@ fn world(files: &[(&str, &str)]) -> World {
         .components(registry)
         .build(MANIFEST, None)
         .unwrap();
+    // The page's stylesheet, empty unless a test gives one.
+    world.set_source("page.fsty", "").unwrap();
     for (path, text) in files {
-        if path.ends_with(".fol") {
+        if path.ends_with(".fol") || path.ends_with(".fsty") {
             world.set_source(path, text).unwrap();
         } else {
             world.set_file(path, text.as_bytes()).unwrap();
@@ -201,7 +204,16 @@ Air resistance is negligible.#sidenote[Take $g = qty(9.81, "m s^-2")$.]
 
 #[test]
 fn the_spec_example_evaluates_to_its_tree() {
-    let document = document(&[("main.fol", SPEC_EXAMPLE), ("assets/ball.svg", "<svg/>")]);
+    // A margin column for its sidenote, as the stylesheet of SPEC §5.1
+    // gives one (SPEC §7.6, D-81-1).
+    let document = document(&[
+        ("main.fol", SPEC_EXAMPLE),
+        ("assets/ball.svg", "<svg/>"),
+        (
+            "page.fsty",
+            "page { margin-outer: 45mm; margin-column: outer, width 32mm, gap 6mm; }\n",
+        ),
+    ]);
     assert_eq!(
         document.repr(),
         r#"doc(title: ["Mechanics: Test 3"], subject: "WPH11")

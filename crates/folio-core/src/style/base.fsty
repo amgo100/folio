@@ -86,17 +86,10 @@ footnote > figure {
 }
 footnote paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; }
 
-// Sidenotes (SPEC §7.6): numbered, with small raised numbers at the anchor
-// and before the note, as footnotes have, and set in the margin column at
-// 0.8 of the size of the text around the anchor, or at the page's foot
-// where the page has no margin column wide enough.
-sidenote {
-  numbering: "1"; font-size: 0.7em; baseline-shift: 0.35em; font-weight: normal;
-  font-style: normal; space-before: 0.4em;
-}
-sidenote > paragraph, sidenote > list, sidenote > enum, sidenote > figure {
-  font-size: 1.143em; baseline-shift: 0pt;
-}
+// Sidenotes (SPEC §7.6): unmarked (D-81-2), level with the line of their
+// anchor, set in the margin column at 0.8 of the size of the text around
+// the anchor. A stylesheet that wants them numbered sets `numbering`.
+sidenote { font-size: 0.8em; font-weight: normal; font-style: normal; space-before: 0.4em; }
 sidenote paragraph { leading: 0.65em; space-before: 0pt; space-after: 0pt; justify: false; }
 
 // Margin figures (SPEC §7.6): set in the margin column with their captions

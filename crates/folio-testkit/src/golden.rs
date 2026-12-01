@@ -504,13 +504,13 @@ fn hex(color: Color) -> String {
 pub const BOXES: &str = "#doc(title: [Boxes])\n\n= Boxes\n\nA line with a tall box $x$ in \
 it, and a raised one, see $z$, after it. The rest of the paragraph runs on so that it \
 takes a second line and a third, which shows that only the line with the tall box is taller \
-than the others.\n\n#figure[] <fig:box>\n\nA note's anchor#sidenote[A note.] has no size and a \
+than the others.\n\n#figure[] <fig:box>\n\nA note's anchor#footnote[A note.] has no size and a \
 sized box $y$ follows it; the justified line ends where its space does.\n";
 
 /// The stylesheet of [`BOXES`]: a note's anchor takes tracking, which an
 /// object without a size takes as its only space, and paragraphs are
 /// justified.
-pub const BOXES_STYLE: &str = "sidenote { tracking: 2pt; }\nparagraph { justify: true; }\n";
+pub const BOXES_STYLE: &str = "footnote { tracking: 2pt; }\nparagraph { justify: true; }\n";
 
 /// The size of the tall test box: inline maths in [`BOXES`].
 pub const TALL: ObjectMetrics = ObjectMetrics {

@@ -32,14 +32,18 @@ use ecow::EcoVec;
 use folio_component::{Abs, Fragment, FragmentItem, Point, Rect, Size};
 use folio_syntax::Span;
 
-use super::super::flow::{Caches, Note, Part};
+use super::super::flow::{Caches, Leaf, Note, Part};
 use super::super::furniture::Furnisher;
+use super::super::paragraph::ParagraphLayout;
 use super::State;
 use super::floats::Limits;
 use super::run::{PageRequest, layout_page};
 use crate::locate::Location;
 
 use crate::style::ComputedStyle;
+
+/// The space between a moved note's marker and a note above it.
+const MARKER_GAP: Abs = Abs::pt(2.0);
 
 /// Lengths closer than this, in points, are equal.
 const EPSILON: f64 = 1e-6;
@@ -55,6 +59,11 @@ pub(super) struct Laid {
     gap: Abs,
     /// How far it reaches into the body, for a margin figure with `bleed`.
     bleed: Abs,
+    /// Its paragraphs broken at the column's width, each with its shaped
+    /// text and its element, which name it in the build's text.
+    lines: Vec<Arc<ParagraphLayout>>,
+    /// The margin notes anchored inside it, which no margin column sets.
+    nested: Vec<Span>,
 }
 
 /// A page's margin notes, placed.
@@ -68,6 +77,14 @@ pub(super) struct MarginPage {
     pub queue: Vec<Arc<Note>>,
     /// The notes that overflow the column, by their source.
     pub overflow: Vec<Span>,
+    /// The paragraphs of the notes it sets, broken at the column's width,
+    /// for their line reports (SPEC §7.9).
+    pub lines: Vec<(Location, Vec<Arc<ParagraphLayout>>)>,
+    /// The margin notes anchored inside the notes it sets, which no margin
+    /// column sets (SPEC §7.6, D-81-1).
+    pub nested: Vec<Span>,
+    /// The tops and feet of the notes it sets, on the page.
+    pub occupied: Vec<(Abs, Abs)>,
 }
 
 /// Places the margin notes of a page whose margin column is `column`, in
@@ -120,6 +137,9 @@ pub(super) fn place(
         moved: Vec::new(),
         queue: Vec::new(),
         overflow: Vec::new(),
+        lines: Vec::new(),
+        nested: Vec::new(),
+        occupied: Vec::new(),
     };
     // The notes set: each with its top, the top its anchor asks for and
     // how far above that it may move.
@@ -180,9 +200,13 @@ pub(super) fn place(
     if !placed.is_empty() {
         let mut group = Fragment::new(column.size);
         for (laid, top, _, _) in placed {
+            out.occupied
+                .push((column.origin.y + top, column.origin.y + top + laid.height));
             // A figure that reaches into the body on the left of a column
             // on the right starts that far before the column.
             let shift = if right { -laid.bleed } else { Abs::zero() };
+            out.lines.push((laid.note.location, laid.lines.clone()));
+            out.nested.extend(laid.nested.iter().copied());
             for (pos, item) in laid.items.iter() {
                 group.push(Point::new(pos.x + shift, pos.y + top), item.clone());
             }
@@ -247,8 +271,27 @@ pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -
             })
             .fold(Abs::zero(), Abs::max)
     });
+    // Each of its paragraphs broken at the column's width, in order, for
+    // its line reports.
+    let lines = note
+        .flow
+        .items
+        .iter()
+        .filter_map(|item| match &item.leaf {
+            Leaf::Paragraph(info) => Some(info.at_width(body, width, caches).0.layout.clone()),
+            _ => None,
+        })
+        .collect();
+    let nested = out
+        .margin
+        .iter()
+        .map(|(n, _)| n.span)
+        .chain(out.margin_unplaced.iter().copied())
+        .collect();
     Laid {
         bleed: Abs::zero(),
+        lines,
+        nested,
         note: note.clone(),
         first: out.fragment.first_baseline,
         items: out.fragment.items.clone(),
@@ -271,6 +314,11 @@ pub(super) struct Pending<'s> {
     pub width: Abs,
     /// The style of that page, which the marker is set in.
     pub style: &'s ComputedStyle,
+    /// The tops and feet of the notes that page sets in its margin column,
+    /// on the page: the marker stands clear of them.
+    pub occupied: Vec<(Abs, Abs)>,
+    /// The top and foot of that page's margin column, on the page.
+    pub column: (Abs, Abs),
 }
 
 /// A marker that points to page `number`, `→ p. N` in the document's
@@ -299,5 +347,37 @@ pub(super) fn marker(
         .iter()
         .find_map(|(pos, item)| matches!(item, FragmentItem::Text(_)).then_some(pos.y))
         .unwrap_or(height);
-    Some((Point::new(pending.at.x, pending.at.y - first), group))
+    // Beside the anchor line, or else just below the notes that stand
+    // there, or just above them where that passes the column's foot.
+    let beside = pending.at.y - first;
+    let mut boxes = pending.occupied.clone();
+    boxes.sort_by(|a, b| a.0.to_pt().total_cmp(&b.0.to_pt()));
+    let clear = |top: Abs| {
+        boxes
+            .iter()
+            .all(|&(from, to)| !(top < to && top + height > from))
+    };
+    let mut below = beside;
+    for &(from, to) in &boxes {
+        if below < to && below + height > from {
+            below = to + MARKER_GAP;
+        }
+    }
+    let (head, foot) = pending.column;
+    let top = if below + height <= foot {
+        below
+    } else {
+        let mut above = beside;
+        for &(from, to) in boxes.iter().rev() {
+            if above < to && above + height > from {
+                above = from - MARKER_GAP - height;
+            }
+        }
+        if above >= head && clear(above) {
+            above
+        } else {
+            beside
+        }
+    };
+    Some((Point::new(pending.at.x, top), group))
 }
