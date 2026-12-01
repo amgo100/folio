@@ -461,6 +461,8 @@ pub(super) fn lay_with(
     let mut waiting: Vec<usize> = Vec::new();
     for k in 0..end {
         let leaf = &run.leaves[k];
+        // A leaf snapped to the baseline grid stands lower (SPEC §7.3).
+        y += leaf.shift;
         if let Some(piece) = &leaf.piece {
             // A read of a band is drawn once its last part on the page is
             // reached, and what its parts anchor follows it.

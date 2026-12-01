@@ -629,6 +629,13 @@ impl<'a> FloatSet<'a> {
         if let Some(last) = last_top {
             top += last.float.space_after;
         }
+        // The body's text below the top floats stays on the baseline grid
+        // (SPEC §7.3): the area is a whole number of the grid's lines.
+        if let Some(grid) = self.page.grid
+            && top > Abs::zero()
+        {
+            top = grid.step * (top.to_pt() / grid.step.to_pt() - 1e-6).ceil();
+        }
         (top, bottom)
     }
 
@@ -800,6 +807,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         margin_right: false,
         margin_gap: Abs::zero(),
         margin_outer: false,
+        grid: None,
         places_notes: true,
         outer_right: page.outer_right,
     };
@@ -835,6 +843,7 @@ pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width
         margin_right: false,
         margin_gap: Abs::zero(),
         margin_outer: false,
+        grid: None,
         places_notes: true,
         outer_right: page.outer_right,
     };

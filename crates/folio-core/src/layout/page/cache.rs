@@ -11,6 +11,7 @@ use folio_component::{Abs, Size};
 
 use super::super::flow::{Boundary, Float, FlowStats, Item, Shared};
 use super::super::footnote::Carried;
+use super::super::master::BaselineGrid;
 use super::floats::{Limits, Waiting};
 use super::run::{PageRequest, layout_page};
 use super::{MAX_AGE, PageOut, State};
@@ -76,6 +77,8 @@ pub(super) struct Entry {
     margin: Option<Abs>,
     margin_gap: Abs,
     margin_outer: bool,
+    /// The body's baseline grid (SPEC §7.3).
+    grid: Option<BaselineGrid>,
     /// Where the page's layout depends on its side, the side its outer
     /// margin and its margin column are on (SPEC §7.6, §7.7): a page that
     /// places a `wrap` float against its inner or outer side, or a margin
@@ -227,6 +230,7 @@ impl PageCache {
             margin: page.margin,
             margin_gap: page.margin_gap,
             margin_outer: page.margin_outer,
+            grid: page.grid,
             sided: out.sided.then_some((page.outer_right, page.margin_right)),
             body: page.body,
             items: flow.items[state.item..stop].to_vec(),
@@ -343,6 +347,7 @@ impl Entry {
             || self.margin != page.margin
             || self.margin_gap != page.margin_gap
             || self.margin_outer != page.margin_outer
+            || self.grid != page.grid
             || self
                 .sided
                 .is_some_and(|sides| sides != (page.outer_right, page.margin_right))

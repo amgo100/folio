@@ -64,8 +64,7 @@ fn lists_the_warnings_for_what_is_not_supported() {
                  page:has(heading) { margin-top: 1cm; }\n\
                  figure { wrap-sides: both; }\n\
                  enum-item { marker-position: hanging 8mm; }\n\
-                 paragraph { width: 50%; grid-snap: false; }\n\
-                 page { baseline-grid: 12pt; }\n\
+                 paragraph { width: 50%; }\n\
                  figure { placement: margin; }\n\
                  figure.here { placement: here; }\n\
                  strong { template: \"bold\"; }\n";
@@ -107,8 +106,6 @@ fn lists_the_warnings_for_what_is_not_supported() {
             "`width` is not implemented yet for `paragraph`, so this declaration has no effect",
             "width: 50%;",
         ),
-        warning(&not_implemented("grid-snap"), "grid-snap: false;"),
-        warning(&not_implemented("baseline-grid"), "baseline-grid: 12pt;"),
         warning(&not_implemented("placement"), "placement: margin;"),
     ];
     let mut got = located(&world, &compiled);

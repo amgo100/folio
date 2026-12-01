@@ -4151,5 +4151,7 @@ fn plain_box(span: Span, x: Abs, width: Abs) -> BlockBox {
         min_height: Abs::zero(),
         rules: None,
         extend: Default::default(),
+        grid_snap: Default::default(),
+        grid_align: Default::default(),
     }
 }
