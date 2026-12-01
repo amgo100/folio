@@ -346,7 +346,31 @@ pub(crate) struct Locator {
     made: BTreeMap<(u64, Made, u64), u64>,
 }
 
+/// What a [`Locator`] counted: each key it counted with the count it
+/// reached, in key order.
+pub(crate) type Counted = Vec<((u64, Made, u64), u64)>;
+
 impl Locator {
+    /// What this locator counted, for [`Self::adopt`].
+    pub(crate) fn counted(self) -> Counted {
+        self.made.into_iter().collect()
+    }
+
+    /// Takes over what another locator counted from a fresh start, when
+    /// this one has counted none of its keys: the instances the other
+    /// numbered then have the numbers this one would give them, as each
+    /// count starts where a fresh one does, and the instances after them
+    /// are numbered as if this one had counted them. Returns whether it
+    /// took them; it changes nothing otherwise. The document model locates
+    /// a block once this way and finds it again after an edit (#647).
+    pub(crate) fn adopt(&mut self, counted: &Counted) -> bool {
+        if counted.iter().any(|(key, _)| self.made.contains_key(key)) {
+            return false;
+        }
+        self.made.extend(counted.iter().copied());
+        true
+    }
+
     /// The most an instance number of the root origin counts to: below the
     /// bit that marks a key of another origin, and far beyond evaluation's
     /// step and memory limits.
@@ -490,6 +514,42 @@ mod tests {
         // No element is detached.
         let detached = locator.locate(Span::detached(), Made::Evaluated, root);
         assert_ne!(detached, Location::DETACHED);
+    }
+
+    /// A locator takes over what another counted from a fresh start only
+    /// when none of its keys was counted here, and changes nothing when it
+    /// does not; after it does, it numbers as if it had counted them (#647).
+    #[test]
+    fn adopting_counts_numbers_as_counting_in_place() {
+        let span = |n: u64| Span::from_raw(NonZeroU64::new((1 << 48) | n).unwrap());
+        let (a, b, c) = (span(2), span(3), span(4));
+        let root = Origin::ROOT;
+        // A block with `b` twice, counted on its own.
+        let mut block = Locator::default();
+        block.locate(b, Made::Evaluated, root);
+        block.locate(b, Made::Evaluated, root);
+        let counted = block.counted();
+
+        // In place: `a`, the block, then `b` and `c` again.
+        let mut in_place = Locator::default();
+        in_place.locate(a, Made::Evaluated, root);
+        in_place.locate(b, Made::Evaluated, root);
+        in_place.locate(b, Made::Evaluated, root);
+        let after = [b, c].map(|s| in_place.locate(s, Made::Evaluated, root));
+
+        let mut adopting = Locator::default();
+        adopting.locate(a, Made::Evaluated, root);
+        assert!(adopting.adopt(&counted));
+        let adopted = [b, c].map(|s| adopting.locate(s, Made::Evaluated, root));
+        assert_eq!(adopted, after);
+        assert_eq!(adopted[0].instance, 2);
+
+        // A locator that counted `b` already refuses, and is unchanged.
+        let mut refusing = Locator::default();
+        refusing.locate(b, Made::Evaluated, root);
+        assert!(!refusing.adopt(&counted));
+        assert_eq!(refusing.locate(b, Made::Evaluated, root).instance, 1);
+        assert_eq!(refusing.locate(c, Made::Evaluated, root).instance, 0);
     }
 
     #[test]

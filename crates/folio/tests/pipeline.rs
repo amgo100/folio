@@ -177,6 +177,11 @@ fn an_edit_to_one_paragraph_reruns_only_what_depends_on_it() {
             // `questions/q2.fol` and `main.fol`.
             ("eval_file", 2),
             ("evaluate document check_fonts compile_build", 1),
+            // The edited paragraph is made again, and it and the section
+            // that holds it are located again; the document's other blocks
+            // are found as they were (#647).
+            ("made_paragraph", 1),
+            ("located", 2),
             (STAGES, 1),
         ])
     );
