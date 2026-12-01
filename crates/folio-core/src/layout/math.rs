@@ -19,6 +19,7 @@ use folio_component::{
 use folio_math::layout::{
     DisplayMath, InlineMath, MathFont, MathOptions, layout_display, layout_inline, layout_text,
 };
+use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 use super::Cache;
@@ -179,6 +180,8 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
     // The faces of the `math-font` chains, each chosen and checked once.
     let mut chosen: HashMap<EcoVec<EcoString>, Option<(MathFont, EcoString)>> = HashMap::new();
     let mut reported: HashSet<(Span, EcoString)> = HashSet::new();
+    // Where each LaTeX formula's texts were written, read once a formula.
+    let mut locators: HashMap<Span, Option<Locator>> = HashMap::new();
     let mut unset_numbers: HashSet<EcoString> = HashSet::new();
     let formulas = collected
         .maths
@@ -223,7 +226,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
                     let at = if glyph.span.is_detached() {
                         m.span.into()
                     } else {
-                        tex_span(db, build, glyph.span, &glyph.text)
+                        tex_span(db, build, &mut locators, glyph.span, &glyph.text)
                             .unwrap_or_else(|| glyph.span.into())
                     };
                     diag::report(
@@ -689,20 +692,27 @@ pub(super) fn font_id(face: usize) -> FontId {
 /// the formula's span, so a warning about what it sets would otherwise
 /// point at the whole formula, where its errors point at their command.
 /// `None` for a span that is not of a LaTeX formula, or text not found.
-fn tex_span(db: &dyn Db, build: Build<'_>, span: Span, text: &str) -> Option<DiagSpan> {
-    let id = span.id()?;
-    let file = build
-        .project(db)
-        .sources(db)
-        .values()
-        .copied()
-        .find(|file| file.source(db).id() == id)?;
-    let source = file.source(db);
-    let node = source.find(span)?;
-    if node.kind() != SyntaxKind::TexText {
-        return None;
-    }
-    let range = folio_math::tex::locate(node.leaf_text(), text, crate::eval::MAX_NESTING)?;
+fn tex_span(
+    db: &dyn Db,
+    build: Build<'_>,
+    locators: &mut HashMap<Span, Option<Locator>>,
+    span: Span,
+    text: &str,
+) -> Option<DiagSpan> {
+    let locator = locators.entry(span).or_insert_with(|| {
+        let id = span.id()?;
+        let file = build
+            .project(db)
+            .sources(db)
+            .values()
+            .copied()
+            .find(|file| file.source(db).id() == id)?;
+        let source = file.source(db);
+        let node = source.find(span)?;
+        (node.kind() == SyntaxKind::TexText)
+            .then(|| Locator::new(node.leaf_text(), crate::eval::MAX_NESTING))
+    });
+    let range = locator.as_ref()?.find(text)?;
     Some(DiagSpan::from_span(
         span,
         SubRange::new(range.start, range.end),

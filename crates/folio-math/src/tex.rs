@@ -37,6 +37,8 @@
 //! command, so a formula pasted from an older document says which of its
 //! commands to rewrite.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::num::NonZeroU64;
 use std::ops::Range;
 use std::sync::Arc;
@@ -93,96 +95,125 @@ impl TexError {
 
 type TexResult<T> = Result<T, TexError>;
 
-/// Where in LaTeX math `src` the text `text` that a formula sets was
-/// written, as a byte range of `src`: the character or command that stands
-/// for it, such as `☃` for `☃`, `\alpha` for `𝛼` or `-` for `−`, or the
-/// place inside `\text{..}` that holds it. `None` when `src` does not
-/// parse within `max_depth` or no node of it sets the text. Every node of
-/// a LaTeX formula has the span of the whole formula, so a warning about
-/// what it sets, such as a glyph the math font lacks, narrows its span to
-/// this range (#721). It reads `src` again only when asked, so the
-/// formula's tree stays as it is.
-pub fn locate(src: &str, text: &str, max_depth: u32) -> Option<Range<usize>> {
-    if text.is_empty() {
-        return None;
-    }
-    let mut parser = Parser {
-        src,
-        pos: 0,
-        span: Span::detached(),
-        depth: 0,
-        max_depth,
-        label: None,
-        trace: true,
-    };
-    let lines = parser.formula().ok()?;
-    let mut found: Option<Range<usize>> = None;
-    let mut stack: Vec<&Row> = lines.iter().map(|line| &line.row).collect();
-    while let Some(row) = stack.pop() {
-        for node in row.nodes() {
-            stack.extend(node.rows());
-            let Some(range) = traced(node.span()) else {
-                continue;
-            };
-            let at = match node {
-                Node::Ident(atom)
-                | Node::Number(atom)
-                | Node::Symbol(atom)
-                | Node::Text(atom)
-                | Node::Middle(atom) => sets(src, &atom.text, range, text),
-                Node::Operator(op) => sets(src, &op.name, range, text),
-                Node::Attach(attach) if attach.primes > 0 => {
-                    let primes = ['′', '″', '‴', '⁗'];
-                    text.chars().all(|c| primes.contains(&c)).then_some(range)
+/// Where the texts a LaTeX formula sets were written, for warnings about
+/// them (#721). Every node of a LaTeX formula has the span of the whole
+/// formula, so a warning about what it sets, such as a glyph the math font
+/// lacks, narrows its span by this. It reads the source again only when
+/// asked, so the formula's tree stays as it is, and once per formula.
+#[derive(Debug, Default)]
+pub struct Locator {
+    /// Each text, in every math alphabet, with where it was first written.
+    found: HashMap<String, Range<usize>>,
+}
+
+impl Locator {
+    /// The texts LaTeX math `src` sets, if it parses within `max_depth`.
+    pub fn new(src: &str, max_depth: u32) -> Self {
+        let mut parser = Parser {
+            src,
+            pos: 0,
+            span: Span::detached(),
+            depth: 0,
+            max_depth,
+            label: None,
+            trace: true,
+        };
+        let mut locator = Self::default();
+        let Ok(lines) = parser.formula() else {
+            return locator;
+        };
+        let mut stack: Vec<&Row> = lines.iter().map(|line| &line.row).collect();
+        while let Some(row) = stack.pop() {
+            for node in row.nodes() {
+                stack.extend(node.rows());
+                if let Some(range) = traced(node.span()) {
+                    locator.node(src, node, range);
                 }
-                _ => None,
-            };
-            if let Some(at) = at
-                && found.as_ref().is_none_or(|f| at.start < f.start)
-            {
-                found = Some(at);
+            }
+        }
+        locator
+    }
+
+    /// Where `text` was written, as a byte range of the source: the
+    /// character or command that stands for it, such as `☃` for `☃`,
+    /// `\alpha` for `𝛼` or `-` for `−`, or the place inside `\text{..}`
+    /// that holds it. `None` when no node of the formula sets it.
+    pub fn find(&self, text: &str) -> Option<Range<usize>> {
+        self.found.get(text).cloned()
+    }
+
+    /// Records what a node written at `range` sets.
+    fn node(&mut self, src: &str, node: &Node, range: Range<usize>) {
+        let end = |c: char| range.end - c.len_utf8()..range.end;
+        match node {
+            Node::Ident(atom)
+            | Node::Number(atom)
+            | Node::Symbol(atom)
+            | Node::Text(atom)
+            | Node::Middle(atom) => self.text(src, &atom.text, range),
+            Node::Operator(op) => self.text(src, &op.name, range),
+            Node::Nary(nary) => self.text(src, &nary.op.to_string(), range),
+            Node::Accent(accent) => self.insert(accent.accent.to_string(), range),
+            Node::Delimited(delimited) => {
+                let mut chars = src[range.clone()].chars();
+                if let Some(open) = delimited.open
+                    && chars.next() == Some(open)
+                {
+                    self.insert(open.into(), range.start..range.start + open.len_utf8());
+                }
+                if let Some(close) = delimited.close
+                    && chars.next_back() == Some(close)
+                {
+                    self.insert(close.into(), end(close));
+                }
+            }
+            Node::Attach(attach) => {
+                let primes = ["′", "″", "‴", "⁗"];
+                if let Some(text) = primes.get(usize::from(attach.primes).wrapping_sub(1)) {
+                    self.insert((*text).into(), range);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Records `written`, set in every math alphabet, written at `range`:
+    /// the whole of it there, and each of its characters at that character
+    /// when the range holds the text as written, else at the whole range,
+    /// the command that sets it.
+    fn text(&mut self, src: &str, written: &str, range: Range<usize>) {
+        use crate::layout::alphabet::{ALPHABETS, map};
+        let at = &src[range.clone()];
+        let command = at.starts_with('\\');
+        let several = written.chars().nth(1).is_some();
+        for alphabet in ALPHABETS {
+            let form: String = written.chars().map(|c| map(c, alphabet)).collect();
+            if several {
+                for (c, raw) in form.chars().zip(written.chars()) {
+                    let place = match at.find(raw) {
+                        Some(i) if !command => range.start + i..range.start + i + raw.len_utf8(),
+                        _ => range.clone(),
+                    };
+                    self.insert(c.into(), place);
+                }
+            }
+            self.insert(form, range.clone());
+        }
+    }
+
+    /// Records `text` at `range`, unless it was written earlier.
+    fn insert(&mut self, text: String, range: Range<usize>) {
+        match self.found.entry(text) {
+            Entry::Occupied(mut entry) => {
+                if range.start < entry.get().start {
+                    entry.insert(range);
+                }
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(range);
             }
         }
     }
-    found
-}
-
-/// Where `text` stands among what a node of `written` sets, as set in any
-/// math alphabet, written at `range` of `src`: the whole range for a node
-/// that sets only it, else the place in the range that holds it as written.
-fn sets(src: &str, written: &str, range: Range<usize>, text: &str) -> Option<Range<usize>> {
-    use crate::layout::alphabet::{ALPHABETS, map};
-    let styled = |alphabet| {
-        written
-            .chars()
-            .map(|c| map(c, alphabet))
-            .collect::<String>()
-    };
-    let forms = std::iter::once(written.to_string()).chain(ALPHABETS.iter().map(|&a| styled(a)));
-    for form in forms {
-        let Some(at) = form.find(text) else {
-            continue;
-        };
-        // The characters before it in this form, then the same number of
-        // characters of the text as written.
-        let before = form[..at].chars().count();
-        let count = text.chars().count();
-        let raw: String = written.chars().skip(before).take(count).collect();
-        if src[range.clone()].contains(&raw) || raw == written && !src[range.start..].contains(&raw)
-        {
-            // A character as written, or the command that sets the node.
-            return Some(match src[range.clone()].find(&raw) {
-                Some(i) => range.start + i..range.start + i + raw.len(),
-                None => range,
-            });
-        }
-        // Text a command reads after it, as `\text{..}` does.
-        return Some(match src[range.start..].find(&raw) {
-            Some(i) => range.start + i..range.start + i + raw.len(),
-            None => range,
-        });
-    }
-    None
 }
 
 /// The byte range a span made while tracing (see [`Parser::span_at`])
@@ -360,7 +391,7 @@ struct Parser<'s> {
     /// The label of the line being read, with where it was written.
     label: Option<(EcoString, Range<usize>)>,
     /// Whether nodes get spans that record where they were written, for
-    /// [`locate`], instead of `span`.
+    /// [`Locator`], instead of `span`.
     trace: bool,
 }
 
@@ -1020,7 +1051,6 @@ impl<'s> Parser<'s> {
         ctx: Ctx,
         items: &mut Items,
     ) -> TexResult<()> {
-        let span = self.span_at(&range);
         if c.is_numeric() {
             let rest = &self.src[range.start..];
             let mut len = rest
@@ -1037,6 +1067,7 @@ impl<'s> Parser<'s> {
                 }
             }
             self.pos = range.start + len;
+            let span = self.span_at(&(range.start..self.pos));
             items.push(Node::number(rest[..len].into(), span));
             return Ok(());
         }
@@ -1099,7 +1130,7 @@ impl<'s> Parser<'s> {
         let Some((close, close_end)) = closer else {
             // Without a partner: the bracket is a symbol, and what followed
             // it stays in the row.
-            items.push(Node::symbol(open, self.span));
+            items.push(Node::symbol(open, self.span_at(&range)));
             if let Some(align) = inner.align.clone() {
                 items.align.get_or_insert(align);
             }
@@ -1116,7 +1147,7 @@ impl<'s> Parser<'s> {
             open: Some(open),
             body,
             close: Some(close),
-            span: self.span,
+            span: self.span_at(&(range.start..close_end)),
         })));
         Ok(())
     }
@@ -1201,6 +1232,9 @@ impl<'s> Parser<'s> {
                 }
                 let mut attach = (*attach).clone();
                 attach.primes = u8::try_from(count).unwrap_or(u8::MAX);
+                // The formula's span, or while tracing where the primes
+                // were written.
+                attach.span = span;
                 Node::Attach(Arc::new(attach))
             }
             last => {
@@ -2741,22 +2775,29 @@ mod tests {
     /// Where a formula's text was written, for warnings about it (#721).
     #[test]
     fn locate_finds_the_command_or_character() {
-        let at = |src, text| super::locate(src, text, 64);
+        let at = |src, text| super::Locator::new(src, 64).find(text);
         // As set: `x` and `\alpha` in italic.
         assert_eq!(at(r"x \alpha y", "𝛼"), Some(2..8));
         assert_eq!(at(r"x \alpha y", "α"), Some(2..8));
         assert_eq!(at(r"x \alpha y", "𝑦"), Some(9..10));
         assert_eq!(at(r"\mathbb{R}", "ℝ"), Some(8..9));
         assert_eq!(at("x ☃ y", "☃"), Some(2..5));
-        // Characters the reader rewrites.
+        assert_eq!(at(r"\max x", "m"), Some(0..4));
+        assert_eq!(at(r"\max x", "max"), Some(0..4));
+        assert_eq!(at(r"\sum x", "∑"), Some(0..4));
+        assert_eq!(at("12 + 3", "2"), Some(1..2));
+        assert_eq!(at("(a]", "]"), Some(2..3));
+        // Characters the reader rewrites, not a comment that holds them.
         assert_eq!(at("a - b", "−"), Some(2..3));
-        assert_eq!(at("f'' + g", "″"), Some(1..3));
-        // Inside text and numbers.
+        assert_eq!(at("\\alpha % α\n", "α"), Some(0..6));
+        // Primes, by their number.
+        assert_eq!(at("f' + g''", "″"), Some(6..8));
+        assert_eq!(at("x_1''", "″"), Some(3..5));
+        // Inside text.
         assert_eq!(at(r"\text{漢字} + 1", "字"), Some(9..12));
         assert_eq!(at(r"1 + \text{a漢}", "漢"), Some(11..14));
-        // Not inside arguments read as they are, nor comments.
+        // Not inside arguments read as they are.
         assert_eq!(at(r"\begin{bmatrix} a \end{bmatrix}", "𝑏"), None);
-        assert_eq!(at("x % ☃\n+ ☃", "☃"), Some(10..13));
         assert_eq!(at(r"\frac{1}{2}", "☃"), None);
         assert_eq!(at(r"\frac{1}{", "☃"), None);
     }
