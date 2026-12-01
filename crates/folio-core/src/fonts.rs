@@ -27,6 +27,7 @@
 //! parsed once per process ([`FontFile::faces`]), so every compile and every
 //! revision shares them.
 
+use crate::style::builtin_id;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -274,7 +275,7 @@ impl Fonts {
 /// edit.
 #[derive(Debug, Default)]
 pub struct RunCache {
-    entries: Mutex<HashMap<RunKey, (RunsAt, u64)>>,
+    entries: Mutex<crate::hash::FastMap<RunKey, (RunsAt, u64)>>,
     clock: AtomicU64,
 }
 
@@ -685,7 +686,7 @@ pub(crate) struct Request {
 
 impl Request {
     pub(crate) fn of(style: &ComputedStyle, props: &Properties) -> Self {
-        let families = match style.value(props, crate::style::builtin(props, "font")) {
+        let families = match style.value(props, builtin_id!("font")) {
             Some(Value::Array(items)) => items
                 .iter()
                 .filter_map(|v| match v {
@@ -696,12 +697,12 @@ impl Request {
             Some(Value::Str(s)) => EcoVec::from([s.clone()]),
             _ => EcoVec::new(),
         };
-        let weight = match style.value(props, crate::style::builtin(props, "font-weight")) {
+        let weight = match style.value(props, builtin_id!("font-weight")) {
             Some(Value::Int(n)) => u16::try_from((*n).clamp(1, 1000)).unwrap_or(400),
             Some(Value::Keyword(k)) if k.as_str() == "bold" => 700,
             _ => 400,
         };
-        let style = match style.value(props, crate::style::builtin(props, "font-style")) {
+        let style = match style.value(props, builtin_id!("font-style")) {
             Some(Value::Keyword(k)) if k.as_str() == "italic" => FontStyle::Italic,
             Some(Value::Keyword(k)) if k.as_str() == "oblique" => FontStyle::Oblique,
             _ => FontStyle::Normal,
@@ -740,7 +741,7 @@ pub fn check_fonts(db: &dyn Db, build: Build<'_>) {
     let mode = *project.mode(db);
     let pdf = build.target(db) == Target::Pdf;
 
-    let mut chains: HashMap<Request, EcoVec<usize>> = HashMap::new();
+    let mut chains: crate::hash::FastMap<Request, EcoVec<usize>> = crate::hash::FastMap::default();
     let mut unknown: HashSet<EcoString> = HashSet::new();
     // The requests whose families were checked, and the faces.
     let mut checked: HashSet<Request> = HashSet::new();
@@ -1004,7 +1005,7 @@ fn family_declaration(db: &dyn Db, build: Build<'_>, family: &str) -> Option<Spa
         }
     }
     let cascade = crate::style::cascade(db, build);
-    let font = cascade.properties.builtin("font");
+    let font = builtin_id!("font");
     let spans: Vec<Span> = cascade
         .rules
         .iter()

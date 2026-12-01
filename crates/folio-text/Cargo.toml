@@ -13,6 +13,7 @@ publish.workspace = true
 # in folio-component checks this once the dependency exists).
 [dependencies]
 ecow.workspace = true
+foldhash.workspace = true
 harfrust.workspace = true
 hypher.workspace = true
 icu_segmenter.workspace = true

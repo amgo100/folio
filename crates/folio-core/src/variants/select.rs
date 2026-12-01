@@ -39,6 +39,7 @@
 //! it is keeps its content shared with the document tree, and a document
 //! that nothing hides is passed on unchanged ([`Selection::root`]).
 
+use crate::style::builtin_id;
 use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -124,8 +125,8 @@ pub fn select(
         manifest,
         variant,
         props,
-        display: props.builtin("display"),
-        show_only: props.builtin("show-only"),
+        display: builtin_id!("display"),
+        show_only: builtin_id!("show-only"),
         warned: HashSet::new(),
         spaces: EcoVec::new(),
     };

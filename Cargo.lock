@@ -885,6 +885,7 @@ name = "folio-text"
 version = "0.0.0"
 dependencies = [
  "ecow",
+ "foldhash",
  "folio-fonts",
  "harfrust",
  "hypher",

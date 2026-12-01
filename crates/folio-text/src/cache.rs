@@ -15,6 +15,10 @@ use crate::shape::TextFont;
 /// without being asked for.
 const MAX_AGE: u64 = 32;
 
+/// The hasher of the maps keyed by paragraphs: their text is long, and
+/// the keys come from the document, not from an attacker of the process.
+type Fast = foldhash::fast::RandomState;
+
 /// How long a call waits for another call's paragraph before it checks
 /// for cancellation again (SPEC §2.3).
 const WAIT_SLICE: std::time::Duration = std::time::Duration::from_millis(5);
@@ -52,10 +56,10 @@ static POOL: LazyLock<Option<ThreadPool>> = LazyLock::new(|| {
 /// is pure, so a result is the same whichever call shaped it.
 #[derive(Default)]
 pub struct Cache {
-    paragraphs: Mutex<HashMap<Paragraph, Entry>>,
+    paragraphs: Mutex<HashMap<Paragraph, Entry, Fast>>,
     /// The paragraphs a call of `shape_all` is shaping, which other calls
     /// wait for. Locked only while `paragraphs` is, so the two agree.
-    pending: Mutex<HashMap<Paragraph, Arc<Pending>>>,
+    pending: Mutex<HashMap<Paragraph, Arc<Pending>, Fast>>,
     fonts: Mutex<HashMap<(usize, usize, u32), TextFont>>,
     /// Counts the calls of `shape_all`.
     clock: AtomicU64,
@@ -122,7 +126,7 @@ impl Pending {
 /// other call waits for them for ever.
 struct Claimed<'a> {
     cache: &'a Cache,
-    claims: HashMap<Paragraph, Arc<Pending>>,
+    claims: HashMap<Paragraph, Arc<Pending>, Fast>,
 }
 
 impl Drop for Claimed<'_> {
@@ -397,13 +401,13 @@ impl Cache {
         let mut waits: Vec<(Arc<Pending>, Vec<usize>)> = Vec::new();
         let mut claimed = Claimed {
             cache: self,
-            claims: HashMap::new(),
+            claims: HashMap::default(),
         };
         {
             let mut cached = lock(&self.paragraphs);
             let mut pending = lock(&self.pending);
-            let mut missing: HashMap<&Paragraph, usize> = HashMap::new();
-            let mut waiting: HashMap<&Paragraph, usize> = HashMap::new();
+            let mut missing: HashMap<&Paragraph, usize, Fast> = HashMap::default();
+            let mut waiting: HashMap<&Paragraph, usize, Fast> = HashMap::default();
             for &i in left {
                 let paragraph = &paragraphs[i];
                 if let Some(entry) = cached.get_mut(paragraph) {
