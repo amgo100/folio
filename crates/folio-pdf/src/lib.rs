@@ -1165,6 +1165,9 @@ struct Writer<'a> {
     assigning_foot: Option<Location>,
     /// The footnote whose box is being drawn, if any.
     drawing_foot: Option<Location>,
+    /// How many boxes of links' formulas or images are being drawn, whose
+    /// glyphs are in the link's area of the box.
+    in_link_box: usize,
 }
 
 /// The links of a document as the pages draw them: which link each run of
@@ -1322,41 +1325,25 @@ impl<'a> Links<'a> {
             self.areas.push((run, vec![area]));
             return;
         };
-        areas.push(area);
-        // The last area joins the one before it while they are of one line,
-        // so that the parts of a formula, drawn in any order, make one.
-        while areas.len() > 1 {
-            let n = areas.len();
-            let Some(joined) = join(&areas[n - 2], &areas[n - 1]) else {
-                break;
-            };
-            areas[n - 2] = joined;
-            areas.pop();
+        // Areas of one line touch and overlap, whatever the extents of
+        // their fonts: a formula or an image in a link is one area, its
+        // box, beside the text around it.
+        if let Some(last) = areas.last_mut()
+            && (last.right() - area.left()).abs() < 0.5
+            && area.top() < last.bottom()
+            && last.top() < area.bottom()
+            && let Some(joined) = Rect::from_ltrb(
+                last.left(),
+                last.top().min(area.top()),
+                area.right(),
+                last.bottom().max(area.bottom()),
+            )
+        {
+            *last = joined;
+        } else {
+            areas.push(area);
         }
     }
-}
-
-/// Two areas of a link joined, if they are of one line: the middle of
-/// either is within the other, whatever the extents of their fonts, and
-/// they are no further apart than a line is high. A link's glyphs on a line
-/// are all its own, apart by the spacing around a formula or stacked in
-/// one, as a fraction's parts are.
-fn join(a: &Rect, b: &Rect) -> Option<Rect> {
-    let middle = |r: &Rect| (r.top() + r.bottom()) / 2.0;
-    let within = |r: &Rect, y: f32| r.top() <= y && y <= r.bottom();
-    let gap = a.height().max(b.height());
-    if !(within(a, middle(b)) || within(b, middle(a)))
-        || b.left() > a.right() + gap
-        || a.left() > b.right() + gap
-    {
-        return None;
-    }
-    Rect::from_ltrb(
-        a.left().min(b.left()),
-        a.top().min(b.top()),
-        a.right().max(b.right()),
-        a.bottom().max(b.bottom()),
-    )
 }
 
 /// Where each named destination of a document is: the top left corner of
@@ -1544,6 +1531,7 @@ impl<'a> Writer<'a> {
             box_location: Location::DETACHED,
             assigning_foot: None,
             drawing_foot: None,
+            in_link_box: 0,
         }
     }
 }
@@ -1749,10 +1737,32 @@ impl Writer<'_> {
                     } else {
                         self.tagger.is_foot_box(group.location())
                     };
+                // The box of a formula in a link's text is an area of the
+                // link, whose glyphs inside it add none.
+                let link =
+                    if !foot && self.links.any() && self.drawing_foot != Some(group.location()) {
+                        self.links.instance(group.location()).flatten()
+                    } else {
+                        None
+                    };
+                if let Some(link) = link
+                    && self.in_link_box == 0
+                    && let Some(area) = Rect::from_xywh(
+                        pt(at.x),
+                        pt(at.y),
+                        pt(group.size.width),
+                        pt(group.size.height),
+                    )
+                {
+                    self.links.area(link, area);
+                }
                 if foot {
                     self.deferred.push((group.clone(), at, child));
                 } else {
+                    let boxed = usize::from(link.is_some());
+                    self.in_link_box += boxed;
                     self.fragment(surface, group, at, child);
+                    self.in_link_box -= boxed;
                 }
                 self.tagger.advance();
             }
@@ -1836,12 +1846,13 @@ impl Writer<'_> {
         surface.end_tagged();
         if !artifact {
             // An image inside a link's text is part of the link.
-            let link = if self.links.any() && self.drawing_foot != Some(image.location) {
+            let link = if self.links.any() {
                 self.links.instance(image.location).flatten()
             } else {
                 None
             };
             if let Some(link) = link
+                && self.in_link_box == 0
                 && let Some(area) = Rect::from_xywh(
                     pt(at.x),
                     pt(at.y),
@@ -2038,7 +2049,9 @@ impl Writer<'_> {
                 continue;
             }
             self.piece_content(node, id, &piece);
-            if let Some(link) = link {
+            if let Some(link) = link
+                && self.in_link_box == 0
+            {
                 let top = pt(at.y) - ascender * size;
                 let height = (ascender - descender) * size;
                 if let Some(area) = Rect::from_xywh(x, top, width.max(0.0), height) {

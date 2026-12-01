@@ -1105,14 +1105,15 @@ fn a_link_has_its_own_text() {
     assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
 
     // Wider parts stacked on the line, a footnote's marker in the link's
-    // text, an image as a link, and a link in a footnote inside a link.
+    // text, an image as a link, a link over two lines that ends in a tall
+    // image, and a link in a footnote inside a link.
     world
         .set_file(
             "a.png",
             include_bytes!("../../../tests/corpus/figures/assets/wave.png").to_vec(),
         )
         .unwrap();
-    for (main, links, uris) in [
+    for (main, annotations, uris) in [
         (
             "#link(\"https://a.org\")[$1/(a+b+c)$ energy] now.",
             1,
@@ -1129,6 +1130,11 @@ fn a_link_has_its_own_text() {
             &["https://a.org"],
         ),
         (
+            "#link(\"https://a.org\")[Energy is conserved in every collision of the two balls, and momentum too, so the speeds after it follow from the speeds before it. #image(\"a.png\", alt: \"wave\", width: 3cm)] now.",
+            2,
+            &["https://a.org"],
+        ),
+        (
             "#link(\"https://a.org\")[energy#footnote[See #link(\"https://b.org\")[here].]] now.",
             2,
             &["https://a.org", "https://b.org"],
@@ -1140,8 +1146,9 @@ fn a_link_has_its_own_text() {
         let (pdf, diagnostics) = build(&world);
         assert!(diagnostics.is_empty(), "{main}: {diagnostics:#?}");
         let text = String::from_utf8_lossy(&pdf);
-        assert_eq!(text.matches("/Subtype/Link").count(), links, "{main}");
-        assert_eq!(text.matches("/S/Link").count(), links, "{main}");
+        // One annotation for each line, in one `Link` for each link.
+        assert_eq!(text.matches("/Subtype/Link").count(), annotations, "{main}");
+        assert_eq!(text.matches("/S/Link").count(), uris.len(), "{main}");
         for uri in uris {
             assert!(text.contains(&format!("/URI({uri})")), "{main}: {uri}");
         }

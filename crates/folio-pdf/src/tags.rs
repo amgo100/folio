@@ -676,6 +676,17 @@ impl<'a> Tagger<'a> {
         // holds the text around it.
         let out = match self.links[link] {
             Some(out) if self.nodes[out].parent == Some(target) => out,
+            // A link that started in a formula or an image, whose `Link`
+            // is there for the annotations of a page before, has one in the
+            // text that goes on from it, for its annotations from now on.
+            Some(out)
+                if !is_object(self.nodes[target].kind)
+                    && self.nodes[out]
+                        .parent
+                        .is_some_and(|parent| is_object(self.nodes[parent].kind)) =>
+            {
+                self.link_node(link, target)
+            }
             Some(_) => {
                 self.nodes[target].kids.push(Kid::Content(id));
                 return;
@@ -873,13 +884,13 @@ fn holds(tag: &Tag, location: Location) -> bool {
     is_box_of(tag, location) || tag.children.iter().any(|c| holds(c, location))
 }
 
-/// Whether PDF allows text directly in a node of a kind.
 /// Whether a node is that of an inline formula or image, whose content
 /// its alternate description reads.
 fn is_object(kind: Kind<'_>) -> bool {
     matches!(kind, Kind::Input(tag) if matches!(tag.role, Role::Formula | Role::Figure))
 }
 
+/// Whether PDF allows text directly in a node of a kind.
 fn holds_text(kind: Kind<'_>) -> bool {
     match kind {
         Kind::Text | Kind::ListLabel => true,
