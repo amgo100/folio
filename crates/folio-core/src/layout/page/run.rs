@@ -1226,54 +1226,27 @@ impl<'a> Run<'a> {
     /// line of a paragraph on the next line of the grid; a leaf whose
     /// block snaps as a whole stays, and the line after it snaps, its
     /// excess moved above the block where `grid-snap-align` asks.
-    pub(super) fn snap(&mut self, i: usize, top: Abs) -> Abs {
-        let Some(grid) = self.page.grid.filter(|_| self.main) else {
+    pub(super) fn snap(&mut self, i: usize, top: Abs, movable: bool) -> Abs {
+        let Some(snapped) = self.snapped(i, top, self.snap_line) else {
             return Abs::zero();
         };
-        let leaf = &self.leaves[i];
-        let item = &self.flow.items[leaf.item];
-        let (mode, align) = item
-            .stack
-            .last()
-            .map_or((GridSnap::Auto, GridAlign::Below), |(b, _)| {
-                (b.grid_snap, b.grid_align)
-            });
-        let line = match (&leaf.line, &leaf.piece, &leaf.container) {
-            (Some((info, line)), None, None) => info.layout.lines.get(*line),
-            _ => None,
-        };
-        let mode = match (mode, line.is_some()) {
-            (GridSnap::Auto, true) => GridSnap::Lines,
-            (GridSnap::Auto, false) => GridSnap::Block,
-            (GridSnap::Lines, false) => GridSnap::Block,
-            (mode, _) => mode,
-        };
-        match mode {
-            GridSnap::Lines => {
-                let (ascent, descent) =
-                    line.map_or((Abs::zero(), Abs::zero()), |l| (l.ascent, l.descent));
-                let baseline = top + ascent;
-                // The line after one of its paragraph stands a grid line
-                // below it, or the next grid line clear of it.
-                let follows = match (&self.leaves[i].line, self.snap_line) {
-                    (Some((_, l)), Some((prev, b, d))) if *l > 0 && prev + 1 == i => Some((b, d)),
-                    _ => None,
-                };
-                let target = match follows {
-                    Some((b, d)) if (d + ascent).to_pt() <= grid.step.to_pt() + EPSILON => {
-                        b + grid.step
-                    }
-                    Some((b, d)) => grid.snap(b + d + ascent),
-                    None => grid.snap(baseline),
-                };
+        match snapped {
+            Snapped::Line {
+                baseline,
+                target,
+                descent,
+            } => {
                 self.snap_line = Some((i, target, descent));
                 let excess = target - baseline;
                 let block = self.snap_block.take();
                 if excess.to_pt().abs() <= EPSILON {
                     return Abs::zero();
                 }
-                // What goes above the block that snapped as a whole.
-                let above = match block {
+                // What goes above the block that snapped as a whole, where
+                // nothing on the page was placed by where the block stood:
+                // no `wrap` float and no margin figure that reaches into
+                // the body.
+                let above = match block.filter(|_| movable) {
                     Some((_, GridAlign::Above)) => excess.max(Abs::zero()),
                     Some((_, GridAlign::Centre)) => excess.max(Abs::zero()) / 2.0,
                     _ => Abs::zero(),
@@ -1285,19 +1258,72 @@ impl<'a> Run<'a> {
                 self.leaves[i].shift += excess - above;
                 excess
             }
-            GridSnap::Block => {
+            Snapped::Block(align) => {
                 if self.snap_block.is_none() {
                     self.snap_block = Some((i, align));
                 }
                 self.snap_line = None;
                 Abs::zero()
             }
-            _ => {
+            Snapped::None => {
                 self.snap_block = None;
                 self.snap_line = None;
                 Abs::zero()
             }
         }
+    }
+
+    /// How leaf `i`, whose top stands `top` below the top of the body,
+    /// meets the page's baseline grid (SPEC §7.3), after the line `prev`
+    /// snapped before it, its leaf, baseline and descent; `None` without
+    /// a grid. A paragraph that wraps around a float keeps the spacing of
+    /// its slots, and snaps as a block.
+    fn snapped(&self, i: usize, top: Abs, prev: Option<(usize, Abs, Abs)>) -> Option<Snapped> {
+        let grid = self.page.grid.filter(|_| self.main)?;
+        let leaf = &self.leaves[i];
+        let item = &self.flow.items[leaf.item];
+        let (mode, align) = item
+            .stack
+            .last()
+            .map_or((GridSnap::Auto, GridAlign::Below), |(b, _)| {
+                (b.grid_snap, b.grid_align)
+            });
+        let line = match (&leaf.line, &leaf.piece, &leaf.container) {
+            (Some((info, line)), None, None) if info.line_slots.is_empty() => {
+                info.layout.lines.get(*line)
+            }
+            _ => None,
+        };
+        let mode = match (mode, line.is_some()) {
+            (GridSnap::Auto, true) => GridSnap::Lines,
+            (GridSnap::Auto | GridSnap::Lines, false) => GridSnap::Block,
+            (mode, _) => mode,
+        };
+        Some(match (mode, line) {
+            (GridSnap::Lines, Some(line)) => {
+                let baseline = top + line.ascent;
+                // The line after one of its paragraph stands a grid line
+                // below it, or the next grid line clear of it.
+                let follows = match (&leaf.line, prev) {
+                    (Some((_, l)), Some((p, b, d))) if *l > 0 && p + 1 == i => Some((b, d)),
+                    _ => None,
+                };
+                let target = match follows {
+                    Some((b, d)) if (d + line.ascent).to_pt() <= grid.step.to_pt() + EPSILON => {
+                        b + grid.step
+                    }
+                    Some((b, d)) => grid.snap(b + d + line.ascent),
+                    None => grid.snap(baseline),
+                };
+                Snapped::Line {
+                    baseline,
+                    target,
+                    descent: line.descent,
+                }
+            }
+            (GridSnap::Block, _) => Snapped::Block(align),
+            _ => Snapped::None,
+        })
     }
 
     /// Takes back the space moved above blocks for lines at or after leaf
@@ -1348,6 +1374,22 @@ fn shifted(paragraph: Arc<ParagraphInfo>, by: Abs) -> Arc<ParagraphInfo> {
         line_slots: paragraph.line_slots.iter().map(shift).collect(),
         ..(*paragraph).clone()
     })
+}
+
+/// How a leaf meets the page's baseline grid (SPEC §7.3).
+enum Snapped {
+    /// A line that snaps: its baseline as its leading puts it, where it
+    /// goes, and its descent.
+    Line {
+        baseline: Abs,
+        target: Abs,
+        descent: Abs,
+    },
+    /// A leaf of a block that snaps as a whole, with where its excess
+    /// goes.
+    Block(GridAlign),
+    /// A leaf that does not snap.
+    None,
 }
 
 /// The most lines of a paragraph set beside `wrap` floats.
@@ -1465,7 +1507,8 @@ pub(super) fn break_page<'a>(
         let mut exclusions = floats.exclusions();
         exclusions.extend(run.bleeding());
         y += run.wrap(k, y, &exclusions);
-        y += run.snap(k, y);
+        let movable = exclusions.is_empty() && run.bleeds.is_empty();
+        y += run.snap(k, y, movable);
         y += run.leaves[k].height();
         reserved += run.reserve(k);
         if run.page.places_notes {
@@ -1633,12 +1676,24 @@ fn notes_only(run: &mut Run<'_>, notes: &NoteSet<'_>, height: Abs) -> Option<usi
     let mut y = top;
     let mut reserved = Abs::zero();
     let mut read = 0;
+    // The lines on the baseline grid, as the page builder would set them
+    // (SPEC §7.3).
+    let mut prev = None;
     for k in 0..take {
         if run.get(k).is_none() {
             break;
         }
         if k > 0 {
             y += run.boundary(k).gap();
+        }
+        if let Some(Snapped::Line {
+            baseline,
+            target,
+            descent,
+        }) = run.snapped(k, y, prev)
+        {
+            y += target - baseline;
+            prev = Some((k, target, descent));
         }
         y += run.leaves[k].height();
         reserved += run.reserve(k);

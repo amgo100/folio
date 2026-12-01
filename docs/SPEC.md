@@ -847,9 +847,10 @@ Layout turns the resolved tree into pages of positioned fragments in two levels:
 
 Body text sits on a baseline grid, so lines are at the same heights on every page, across columns, and through the sheet when printed double-sided.
 
-- `page { baseline-grid: 13pt; grid-offset: 0; }` defines the grid for the body; margin columns share it, so margin notes align with body lines.
-- Body paragraphs snap every baseline to the grid (`grid-snap: lines`, the default when a grid is set); their baselines are one grid line apart, whatever the leading.
-- Blocks that are not a whole number of grid lines tall (headings, display math, figures, tables, spaced lists) snap as a block (`grid-snap: block`): the space after them grows so that the next body line lands on the grid; `grid-snap-align: below | above | centre` decides where the excess goes.
+- `page { baseline-grid: 13pt; grid-offset: 0; }` defines the grid for the body: its lines stand `grid-offset`, then every `baseline-grid`, below the body's top. Margin columns share it, so margin notes start level with the body lines that anchor them. The area of floats at a page's top is a whole number of grid lines, so the text below it stays on the grid.
+- `grid-snap`, a box property that is not inherited, takes `auto | none | lines | block | rows | <ratio>`, initially `auto`: `lines` for a paragraph's lines and `block` for any other block; the base stylesheet makes headings `block` (D-79-2 = A). `rows` (§7.4) and a ratio come with the grid's second part and warn that they have no effect until then (#861).
+- Body paragraphs snap every baseline to the grid (`grid-snap: lines`); their baselines are one grid line apart, whatever the leading, and a line too tall for that stands on the next grid line clear of the one above. The first line of a paragraph stands on the next grid line. A paragraph that wraps around a float (§7.7) keeps the spacing of its slots, and snaps as a block.
+- Blocks that are not a whole number of grid lines tall (headings, display math, figures, tables, spaced lists) snap as a block (`grid-snap: block`): the space after them grows so that the next body line lands on the grid; `grid-snap-align: below | above | centre` decides where the excess goes. On a page with `wrap` floats or margin figures that reach into the body, the excess stays below the block. `grid-snap: none` leaves a block where its spaces put it.
 - Multi-line headings can use a finer grid (`grid-snap: 1/2`); footnotes and margin notes can use a secondary grid (`footnote-grid: 10pt`).
 - Layout containers receive the grid with their regions, so column sets keep baselines aligned (§13.2).
 - The preview and editor offer an overlay that shows the grid and highlights off-grid lines.
