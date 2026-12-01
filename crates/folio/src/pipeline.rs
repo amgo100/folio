@@ -768,28 +768,27 @@ fn address_links(
         }
         fn element(&mut self, element: &Element) {
             if let Some(inside) = &mut self.inside {
+                // A footnote or a float is drawn away from the link's text
+                // and is not part of it; a link inside a link is part of
+                // the outer one, as links do not nest.
+                if matches!(element.kind, ElementKind::Note | ElementKind::Float) {
+                    return;
+                }
                 inside.push(element.location);
-            }
-            if let Some(text) = (self.link_text)(element)
+            } else if let Some(text) = (self.link_text)(element)
                 && let Some(Value::Str(address)) = element.field("dest")
             {
                 // The link's glyphs are those of its instance and of the
-                // instances inside it, its formatting (SPEC §11.1), found
-                // before any link inside it, which it takes the glyphs of.
-                let at = self.links.len();
+                // instances inside it, its formatting (SPEC §11.1).
+                self.inside = Some(vec![element.location]);
+                self.fields(element);
+                let instances = self.inside.take().unwrap_or_default();
                 self.links.push(Link {
                     source: source_ref(element.span),
                     target: Some(LinkTarget::Uri(address.clone())),
                     text,
-                    instances: Vec::new(),
+                    instances,
                 });
-                let outer = self.inside.replace(vec![element.location]);
-                self.fields(element);
-                let inside = std::mem::replace(&mut self.inside, outer).unwrap_or_default();
-                if let Some(outer) = &mut self.inside {
-                    outer.extend_from_slice(&inside);
-                }
-                self.links[at].instances = inside;
                 return;
             }
             self.fields(element);

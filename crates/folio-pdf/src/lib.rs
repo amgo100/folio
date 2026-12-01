@@ -1158,6 +1158,9 @@ struct Writer<'a> {
     assigned: HashMap<RunAt, Vec<Option<usize>>>,
     /// The source of the last glyph that link assignment met.
     assigning: Option<(SourceRef, Range<u32>)>,
+    /// The instance of the box being drawn, that of a glyph of no instance
+    /// of its own.
+    box_location: Location,
 }
 
 /// The links of a document as the pages draw them: which link each run of
@@ -1315,17 +1318,20 @@ impl<'a> Links<'a> {
             self.areas.push((run, vec![area]));
             return;
         };
-        // Areas of one line overlap, whatever the extents of their fonts,
-        // and follow one another, touching or apart by the spacing around
-        // a formula: a link's glyphs on a line are all its own.
+        // An area of the line of the last one, whose middle is within it
+        // whatever the extents of their fonts, joins it where it does not
+        // start before it: a link's glyphs on a line are all its own,
+        // apart by the spacing around a formula or stacked in one, as a
+        // fraction's denominator is.
+        let middle = (area.top() + area.bottom()) / 2.0;
         if let Some(last) = areas.last_mut()
-            && area.left() > last.right() - 0.5
-            && area.top() < last.bottom()
-            && last.top() < area.bottom()
+            && area.left() > last.left() - 0.5
+            && last.top() <= middle
+            && middle <= last.bottom()
             && let Some(joined) = Rect::from_ltrb(
                 last.left(),
                 last.top().min(area.top()),
-                area.right(),
+                last.right().max(area.right()),
                 last.bottom().max(area.bottom()),
             )
         {
@@ -1518,6 +1524,7 @@ impl<'a> Writer<'a> {
             in_artifact: 0,
             assigned: HashMap::new(),
             assigning: None,
+            box_location: Location::DETACHED,
         }
     }
 }
@@ -1677,9 +1684,11 @@ impl Writer<'_> {
         pos: Point,
         node: usize,
     ) {
+        let outer = std::mem::replace(&mut self.box_location, fragment.location());
         for (offset, item) in fragment.items.iter() {
             self.item(surface, item, pos + *offset, node);
         }
+        self.box_location = outer;
     }
 
     /// Draws an item at `at` within a box of `node`.
@@ -1852,7 +1861,7 @@ impl Writer<'_> {
                 // Assigned in the page's order before it was drawn.
                 match self.assigned.get(&RunAt::new(run, at)) {
                     Some(links) => links.clone(),
-                    None => self.run_links(run, repeated, Location::DETACHED),
+                    None => self.run_links(run, repeated, self.box_location),
                 }
             } else {
                 vec![None; run.glyphs.len()]

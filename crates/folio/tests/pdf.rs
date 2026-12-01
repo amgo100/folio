@@ -1089,6 +1089,21 @@ fn a_link_has_its_own_text() {
     assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
     assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
 
+    // A fraction stacks its parts on the line; a footnote inside the link
+    // is not part of it.
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nSee #link(\"https://example.org\")[the $1/2 m v^2$ \
+             energy#footnote[Treat the ball as a particle.]].\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+    assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
+
     // Links of one source made by a loop stay apart, each over its own
     // formatted text.
     world
