@@ -1416,44 +1416,54 @@ fn build_pages(
         *floats = out.floats.clone();
         // A page that leaves where it started as it was would be followed by
         // the same page without end: a mistake of the page builder (#836).
-        // Layout moves past the leaf it is stuck at, or, at the end of the
-        // flow, past the notes and floats it cannot place, and reports it.
-        if layout == start {
+        // Progress is the flow's state, the notes carried and the floats
+        // waiting, not how many pages a float has waited, which every page
+        // adds to. Layout then drops what it is stuck on: the first note
+        // carried, else the first float waiting, else the leaf it is at,
+        // so that each such page removes one thing and layout ends, and
+        // reports it there. Pages in flows of other widths, where a master
+        // changes, are each compared in their own flow.
+        let progressed = layout.state != start.state
+            || layout.queue != start.queue
+            || layout.floats.len() != start.floats.len()
+            || layout
+                .floats
+                .iter()
+                .zip(&start.floats)
+                .any(|(a, b)| a.float != b.float);
+        if !progressed {
             let flow = &flows[current].1;
             let LayoutPart {
                 state,
                 queue,
                 floats,
             } = &mut layout;
-            // At the grid of a band, or else the innermost block around
-            // the leaf, that has a place in a source: a render template's
-            // grid has none.
-            let span = match flow.items.get(state.item) {
-                Some(item) => {
-                    let band = match &item.leaf {
-                        super::flow::Leaf::Band(band) => Some(band.span),
-                        _ => None,
-                    };
-                    band.into_iter()
-                        .chain(item.stack.iter().rev().map(|(block, _)| block.span))
-                        .find(|span| !span.is_detached())
-                        .unwrap_or_else(Span::detached)
-                }
-                None => queue
-                    .first()
-                    .map(|note| note.note.span)
-                    .unwrap_or_else(Span::detached),
-            };
-            stuck.push(span);
-            if state.item < flow.items.len() {
+            let span = if !queue.is_empty() {
+                queue.remove(0).note.span
+            } else if !floats.is_empty() {
+                floats.remove(0).float.span
+            } else if let Some(item) = flow.items.get(state.item) {
+                // At the grid of a band, or else the innermost block around
+                // the leaf, that has a place in a source: a render
+                // template's grid has none.
+                let band = match &item.leaf {
+                    super::flow::Leaf::Band(band) => Some(band.span),
+                    _ => None,
+                };
+                let span = band
+                    .into_iter()
+                    .chain(item.stack.iter().rev().map(|(block, _)| block.span))
+                    .find(|span| !span.is_detached())
+                    .unwrap_or_else(Span::detached);
                 *state = State {
                     item: state.item + 1,
                     ..State::START
                 };
+                span
             } else {
-                queue.clear();
-                floats.clear();
-            }
+                Span::detached()
+            };
+            stuck.push(span);
         }
     }
     // Margin notes moved on past the last page with a margin column are
