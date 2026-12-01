@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use std::fmt::{self, Debug, Formatter};
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use ecow::{EcoString, EcoVec};
 use folio_component::Abs;
@@ -42,9 +42,18 @@ const MAX_AGE: u64 = 32;
 ///
 /// Only total fit's breaks are kept: a paragraph broken greedily because
 /// total fit ran out of time is broken again when asked next.
+///
+/// Calls of [`layout_all`](Self::layout_all) may run at once, as the
+/// builds of several variants do: a paragraph another call is breaking is
+/// waited for rather than broken again, as the text cache waits for
+/// shaping (#859). Breaking is pure, so the lines are the same whichever
+/// call broke them.
 #[derive(Default)]
 pub struct Cache {
     entries: Mutex<HashMap<Key, Entry>>,
+    /// The paragraphs a call of `layout_all` is breaking, which other calls
+    /// wait for. Locked only while `entries` is, so the two agree.
+    pending: Mutex<HashMap<Key, Arc<Pending>>>,
     /// Counts the calls of `layout_all`.
     clock: AtomicU64,
     /// The clock when the cache last forgot paragraphs.
@@ -169,6 +178,88 @@ impl Job {
     }
 }
 
+/// How long a call waits for another call's paragraph before it checks
+/// for cancellation again (SPEC §2.3).
+const WAIT_SLICE: Duration = Duration::from_millis(5);
+
+/// A paragraph a call is breaking, which other calls wait for.
+#[derive(Default)]
+struct Pending {
+    state: Mutex<Breaking>,
+    done: Condvar,
+}
+
+/// How a pending paragraph stands.
+#[derive(Default)]
+enum Breaking {
+    /// Its call is breaking it.
+    #[default]
+    Running,
+    /// Broken.
+    Done(Arc<ParagraphLayout>),
+    /// Its call stopped before breaking it, by unwinding: whoever waits
+    /// for it breaks it.
+    Abandoned,
+}
+
+impl Pending {
+    /// Ends the wait with `state`, waking every waiter.
+    fn finish(&self, state: Breaking) {
+        *lock(&self.state) = state;
+        self.done.notify_all();
+    }
+
+    /// Waits until the paragraph is broken, or abandoned (`None`), calling
+    /// `check` every few milliseconds meanwhile, which may unwind.
+    fn wait(&self, check: &mut dyn FnMut()) -> Option<Arc<ParagraphLayout>> {
+        let mut state = lock(&self.state);
+        loop {
+            match &*state {
+                Breaking::Running => {
+                    let (next, timeout) = self
+                        .done
+                        .wait_timeout(state, WAIT_SLICE)
+                        .unwrap_or_else(|e| e.into_inner());
+                    state = next;
+                    if timeout.timed_out() && matches!(*state, Breaking::Running) {
+                        // Not while holding the state's lock: `check` may
+                        // unwind.
+                        drop(state);
+                        check();
+                        state = lock(&self.state);
+                    }
+                }
+                Breaking::Done(layout) => return Some(layout.clone()),
+                Breaking::Abandoned => return None,
+            }
+        }
+    }
+}
+
+/// The paragraphs a call has entered as pending and not yet broken. When
+/// the call stops early, by unwinding, they are abandoned, so that no
+/// other call waits for them for ever.
+struct Claimed<'a> {
+    cache: &'a Cache,
+    claims: HashMap<Key, Arc<Pending>>,
+}
+
+impl Drop for Claimed<'_> {
+    fn drop(&mut self) {
+        if self.claims.is_empty() {
+            return;
+        }
+        let _entries = lock(&self.cache.entries);
+        let mut pending = lock(&self.cache.pending);
+        for (key, claim) in self.claims.drain() {
+            if pending.get(&key).is_some_and(|p| Arc::ptr_eq(p, &claim)) {
+                pending.remove(&key);
+            }
+            claim.finish(Breaking::Abandoned);
+        }
+    }
+}
+
 struct Entry {
     layout: Arc<ParagraphLayout>,
     /// The clock when it was last asked for.
@@ -241,7 +332,8 @@ impl Cache {
 
     /// The lines of paragraphs as [`layout_all`](Self::layout_all) gives
     /// them, calling `check` on the caller's thread after each paragraph
-    /// it breaks.
+    /// it breaks or waited for, and every few milliseconds while it waits
+    /// for another call.
     ///
     /// The paragraphs not in the cache are broken in parallel, on the
     /// threads that shape paragraphs ([`folio_text::Cache::parallel`]),
@@ -263,64 +355,18 @@ impl Cache {
     ) -> Vec<Arc<ParagraphLayout>> {
         let now = self.clock.fetch_add(1, Ordering::Relaxed) + 1;
         let mut out: Vec<Option<Arc<ParagraphLayout>>> = vec![None; paragraphs.len()];
-        // The paragraphs to break, each once, with where their lines go.
-        let mut misses: Vec<Job> = Vec::new();
-        let mut targets: Vec<Vec<usize>> = Vec::new();
         // The keys are made before the cache is locked, which the builds
         // compiling in parallel share.
         let keys: Vec<Key> = paragraphs
             .iter()
             .map(|(input, slots)| Key::new(input, slots))
             .collect();
-        {
-            let mut entries = lock(&self.entries);
-            let mut missing: HashMap<Key, usize> = HashMap::new();
-            for (i, ((input, slots), key)) in paragraphs.iter().zip(keys).enumerate() {
-                if let Some(entry) = entries.get_mut(&key) {
-                    entry.used = now;
-                    self.hits.fetch_add(1, Ordering::Relaxed);
-                    out[i] = Some(entry.layout.clone());
-                } else if let Some(&m) = missing.get(&key) {
-                    // Broken once; counted when its lines are.
-                    targets[m].push(i);
-                } else {
-                    missing.insert(key.clone(), misses.len());
-                    misses.push(Job {
-                        key,
-                        shaped: input.shaped.clone(),
-                        slots: slots.to_vec(),
-                    });
-                    targets.push(vec![i]);
-                }
-            }
+        // The paragraphs not yet had, by index: all at first, then those
+        // whose breaking another call abandoned.
+        let mut left: Vec<usize> = (0..paragraphs.len()).collect();
+        while !left.is_empty() {
+            left = self.round(paragraphs, &keys, &left, &mut out, now, check);
         }
-
-        folio_text::Cache::parallel(misses, Job::run, &mut |m, job, layout| {
-            // The first paragraph was broken; the others with its key are
-            // found in the cache, as they would be one after another, when
-            // its lines are kept.
-            let (found, broken) = if layout.optimal {
-                (targets[m].len() - 1, 1)
-            } else {
-                (0, targets[m].len())
-            };
-            self.hits.fetch_add(found as u64, Ordering::Relaxed);
-            self.misses.fetch_add(broken as u64, Ordering::Relaxed);
-            let layout = Arc::new(layout);
-            let layout = if layout.optimal {
-                lock(&self.entries)
-                    .entry(job.key.clone())
-                    .or_insert(Entry { layout, used: now })
-                    .layout
-                    .clone()
-            } else {
-                layout
-            };
-            for &i in &targets[m] {
-                out[i] = Some(layout.clone());
-            }
-            check();
-        });
 
         // Every eighth call, counted from the last that forgot: a call that
         // a cancelled query left unfinished does not skip it.
@@ -346,6 +392,133 @@ impl Cache {
         out.into_iter()
             .map(|layout| layout.expect("every paragraph is broken"))
             .collect()
+    }
+
+    /// One round of [`layout_all_checked`](Self::layout_all_checked) over
+    /// the paragraphs at `left`: takes those in the cache, claims and
+    /// breaks those that no call is breaking, then waits for those that
+    /// another call is. Returns the paragraphs whose call stopped before
+    /// breaking them, for the next round.
+    fn round(
+        &self,
+        paragraphs: &[(ParagraphInput<'_>, &[LineSlot])],
+        keys: &[Key],
+        left: &[usize],
+        out: &mut [Option<Arc<ParagraphLayout>>],
+        now: u64,
+        check: &mut dyn FnMut(),
+    ) -> Vec<usize> {
+        // The paragraphs to break, each once, with where their lines go;
+        // and those another call is breaking, to wait for.
+        let mut misses: Vec<Job> = Vec::new();
+        let mut targets: Vec<Vec<usize>> = Vec::new();
+        let mut waits: Vec<(Arc<Pending>, Vec<usize>)> = Vec::new();
+        let mut claimed = Claimed {
+            cache: self,
+            claims: HashMap::new(),
+        };
+        {
+            let mut entries = lock(&self.entries);
+            let mut pending = lock(&self.pending);
+            let mut missing: HashMap<&Key, usize> = HashMap::new();
+            let mut waiting: HashMap<&Key, usize> = HashMap::new();
+            for &i in left {
+                let ((input, slots), key) = (&paragraphs[i], &keys[i]);
+                if let Some(entry) = entries.get_mut(key) {
+                    entry.used = now;
+                    self.hits.fetch_add(1, Ordering::Relaxed);
+                    out[i] = Some(entry.layout.clone());
+                } else if let Some(&m) = missing.get(key) {
+                    // Broken once; counted when its lines are.
+                    targets[m].push(i);
+                } else if let Some(&w) = waiting.get(key) {
+                    waits[w].1.push(i);
+                } else if let Some(other) = pending.get(key) {
+                    waiting.insert(key, waits.len());
+                    waits.push((other.clone(), vec![i]));
+                } else {
+                    let claim = Arc::new(Pending::default());
+                    pending.insert(key.clone(), claim.clone());
+                    claimed.claims.insert(key.clone(), claim);
+                    missing.insert(key, misses.len());
+                    misses.push(Job {
+                        key: key.clone(),
+                        shaped: input.shaped.clone(),
+                        slots: slots.to_vec(),
+                    });
+                    targets.push(vec![i]);
+                }
+            }
+        }
+
+        folio_text::Cache::parallel(misses, Job::run, &mut |m, job, layout| {
+            // The first paragraph was broken; the others with its key are
+            // found in the cache, as they would be one after another, when
+            // its lines are kept.
+            let (found, broken) = if layout.optimal {
+                (targets[m].len() - 1, 1)
+            } else {
+                (0, targets[m].len())
+            };
+            self.hits.fetch_add(found as u64, Ordering::Relaxed);
+            self.misses.fetch_add(broken as u64, Ordering::Relaxed);
+            let claim = claimed.claims.remove(&job.key);
+            let layout = Arc::new(layout);
+            let layout = {
+                let mut entries = lock(&self.entries);
+                let layout = if layout.optimal {
+                    let entry = entries
+                        .entry(job.key.clone())
+                        .or_insert(Entry { layout, used: now });
+                    entry.used = entry.used.max(now);
+                    entry.layout.clone()
+                } else {
+                    layout
+                };
+                let mut pending = lock(&self.pending);
+                if let Some(claim) = &claim
+                    && pending.get(&job.key).is_some_and(|p| Arc::ptr_eq(p, claim))
+                {
+                    pending.remove(&job.key);
+                }
+                layout
+            };
+            if let Some(claim) = claim {
+                claim.finish(Breaking::Done(layout.clone()));
+            }
+            for &i in &targets[m] {
+                out[i] = Some(layout.clone());
+            }
+            check();
+        });
+
+        // The paragraphs other calls were breaking: their lines, or, where
+        // a call stopped before breaking one, another round. They are
+        // waited for in order, so one abandoned early is noticed after the
+        // waits before it.
+        let mut abandoned = Vec::new();
+        for (other, at) in waits {
+            match other.wait(check) {
+                Some(layout) => {
+                    if let Some(entry) = lock(&self.entries).get_mut(&keys[at[0]]) {
+                        entry.used = entry.used.max(now);
+                    }
+                    self.hits.fetch_add(at.len() as u64, Ordering::Relaxed);
+                    for i in at {
+                        out[i] = Some(layout.clone());
+                    }
+                }
+                None => abandoned.extend(at),
+            }
+            check();
+        }
+        abandoned
+    }
+
+    /// The number of paragraphs that calls are breaking now.
+    pub fn breaking(&self) -> usize {
+        let _entries = lock(&self.entries);
+        lock(&self.pending).len()
     }
 
     /// A paragraph's min-content and max-content widths
