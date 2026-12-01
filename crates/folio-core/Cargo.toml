@@ -15,6 +15,7 @@ folio-fonts.workspace = true
 folio-text.workspace = true
 folio-math.workspace = true
 ecow.workspace = true
+foldhash.workspace = true
 gif.workspace = true
 hayro-syntax.workspace = true
 hayro-svg.workspace = true

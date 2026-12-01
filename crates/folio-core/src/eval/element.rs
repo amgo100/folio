@@ -517,46 +517,58 @@ impl Vm<'_> {
 /// universal fields, in the order of [`UNIVERSAL_FIELDS`], each followed by
 /// its versions limited to a variant or target, by scope. A body of slots
 /// stands as its slots, in declaration order.
-pub(crate) fn canonical_fields(schema: &ElementSchema, mut fields: Dict) -> Dict {
+///
+/// It ranks the fields the instance has, rather than looking up every
+/// field the schema could have (#622), and returns `fields` as it is when
+/// they are in order already.
+pub(crate) fn canonical_fields(schema: &ElementSchema, fields: Dict) -> Dict {
     let body: Vec<&str> = match &schema.body {
         Body::Slots(slots) => slots.iter().map(|slot| slot.name.as_str()).collect(),
         Body::None | Body::Content(_) => vec![BODY],
     };
-    let mut order: Vec<EcoString> = Vec::with_capacity(fields.len());
+    let mut order: Vec<&str> = Vec::with_capacity(
+        schema.positional.len() + schema.fields.len() + 2 * body.len() + UNIVERSAL_FIELDS.len(),
+    );
     for name in &schema.positional {
         match name.as_str() {
-            BODY => order.extend(body.iter().map(|&key| key.into())),
-            field => order.push(field.into()),
+            BODY => order.extend(&body),
+            field => order.push(field),
         }
     }
-    order.extend(schema.fields.iter().map(|decl| decl.name.as_str().into()));
-    order.extend(body.iter().map(|&key| key.into()));
-    // The scoped fields, which only `override` and the layout hints have.
-    let mut scoped: Vec<(usize, EcoString)> = fields
+    order.extend(schema.fields.iter().map(|decl| decl.name.as_str()));
+    order.extend(&body);
+    let universal = order.len();
+    order.extend(UNIVERSAL_FIELDS);
+
+    // Each field's place: its first in `order`; a universal field's version
+    // limited to a variant or target (`field@scope`, which only `override`
+    // and the layout hints have) right after the field, by scope; any other
+    // key after them all, in the order it came in.
+    let ranks: Vec<(usize, Option<&str>)> = fields
         .iter()
-        .filter_map(|(key, _)| {
-            let (field, _) = key.split_once('@')?;
-            let rank = UNIVERSAL_FIELDS.iter().position(|u| *u == field)?;
-            Some((rank, key.clone()))
+        .map(|(key, _)| {
+            if let Some(at) = order.iter().position(|name| *name == key.as_str()) {
+                return (at, None);
+            }
+            let scoped = key.split_once('@').and_then(|(field, _)| {
+                UNIVERSAL_FIELDS
+                    .iter()
+                    .position(|u| *u == field)
+                    .map(|rank| (universal + rank, Some(key.as_str())))
+            });
+            scoped.unwrap_or((usize::MAX, None))
         })
         .collect();
-    scoped.sort();
-    let mut scoped = scoped.into_iter().peekable();
-    for (rank, universal) in UNIVERSAL_FIELDS.iter().enumerate() {
-        order.push((*universal).into());
-        while let Some((_, key)) = scoped.next_if(|(r, _)| *r == rank) {
-            order.push(key);
-        }
+    if ranks.is_sorted() {
+        return fields;
     }
-
+    let mut sorted: Vec<usize> = (0..ranks.len()).collect();
+    // Stable, so that keys of equal rank keep the order they came in.
+    sorted.sort_by_key(|&i| ranks[i]);
+    let pairs: Vec<(&EcoString, &Value)> = fields.iter().collect();
     let mut out = Dict::new();
-    for key in order {
-        if let Some(value) = fields.remove(&key) {
-            out.insert(key, value);
-        }
-    }
-    // Every field is one of those; any other keeps the order it came in.
-    for (key, value) in fields.iter() {
+    for i in sorted {
+        let (key, value) = pairs[i];
         out.insert(key.clone(), value.clone());
     }
     out
@@ -968,5 +980,132 @@ fn unexpected_positional(element: &QualifiedName, schema: &ElementSchema, span: 
                 .collect::<Vec<_>>()
                 .join(" and ")
         )),
+    }
+}
+
+#[cfg(test)]
+mod canonical_tests {
+    use super::*;
+    use crate::model::builtins;
+
+    /// The canonical order as it was computed before #622: every field the
+    /// schema could have, removed from the instance's in turn.
+    fn by_removal(schema: &ElementSchema, mut fields: Dict) -> Dict {
+        let body: Vec<&str> = match &schema.body {
+            Body::Slots(slots) => slots.iter().map(|slot| slot.name.as_str()).collect(),
+            Body::None | Body::Content(_) => vec![BODY],
+        };
+        let mut order: Vec<EcoString> = Vec::new();
+        for name in &schema.positional {
+            match name.as_str() {
+                BODY => order.extend(body.iter().map(|&key| key.into())),
+                field => order.push(field.into()),
+            }
+        }
+        order.extend(schema.fields.iter().map(|decl| decl.name.as_str().into()));
+        order.extend(body.iter().map(|&key| key.into()));
+        let mut scoped: Vec<(usize, EcoString)> = fields
+            .iter()
+            .filter_map(|(key, _)| {
+                let (field, _) = key.split_once('@')?;
+                let rank = UNIVERSAL_FIELDS.iter().position(|u| *u == field)?;
+                Some((rank, key.clone()))
+            })
+            .collect();
+        scoped.sort();
+        let mut scoped = scoped.into_iter().peekable();
+        for (rank, universal) in UNIVERSAL_FIELDS.iter().enumerate() {
+            order.push((*universal).into());
+            while let Some((_, key)) = scoped.next_if(|(r, _)| *r == rank) {
+                order.push(key);
+            }
+        }
+        let mut out = Dict::new();
+        for key in order {
+            if let Some(value) = fields.remove(&key) {
+                out.insert(key, value);
+            }
+        }
+        for (key, value) in fields.iter() {
+            out.insert(key.clone(), value.clone());
+        }
+        out
+    }
+
+    /// Ranking the fields an instance has gives the order that removing
+    /// every field the schema could have gave, for every built-in schema,
+    /// with scoped universal fields and keys no schema names, in shuffled
+    /// orders; and the same order of keys (#622).
+    #[test]
+    fn ranking_matches_removal() {
+        let extra = [
+            "override@exam",
+            "class",
+            "zzz",
+            "width@pdf",
+            "override",
+            "override@answers",
+            "id",
+            "aaa",
+            "width",
+        ];
+        // A schema whose body is made of slots, placed among the positional
+        // fields, so that the slots come in `order` twice.
+        let name = |n: &str| Name::new(n).expect("a name");
+        let mut slotted = ElementSchema::new(name("problem"), ElementKind::Block);
+        slotted.fields = [
+            folio_component::FieldDecl::required(name("marks"), FieldType::Int),
+            folio_component::FieldDecl::required(name("title"), FieldType::Str),
+        ]
+        .into_iter()
+        .collect();
+        slotted.positional = [name("title"), name(BODY)].into_iter().collect();
+        slotted.body = Body::Slots(
+            ["statement", "hint", "answer"]
+                .into_iter()
+                .map(|slot| folio_component::SlotDecl::new(name(slot), ContentKind::Blocks))
+                .collect(),
+        );
+        let schemas = builtins()
+            .iter()
+            .map(|builtin| &builtin.schema)
+            .chain(std::iter::once(&slotted));
+        for schema in schemas {
+            let slot_names: Vec<String> = match &schema.body {
+                Body::Slots(slots) => slots.iter().map(|s| s.name.as_str().to_string()).collect(),
+                _ => Vec::new(),
+            };
+            let mut keys: Vec<String> = schema
+                .positional
+                .iter()
+                .chain(schema.fields.iter().map(|decl| &decl.name))
+                .map(|name| name.as_str().to_string())
+                .collect();
+            keys.push(BODY.to_string());
+            keys.extend(slot_names);
+            keys.extend(extra.iter().map(|key| key.to_string()));
+            keys.sort();
+            keys.dedup();
+            // A few fixed shuffles of the keys, and subsets of them.
+            for seed in 0..8usize {
+                let mut shuffled = keys.clone();
+                let len = shuffled.len();
+                for i in 0..len {
+                    shuffled.swap(i, (i * 7 + seed * 13 + 3) % len);
+                }
+                let take = len - (seed % 3);
+                let mut fields = Dict::new();
+                for (n, key) in shuffled.iter().take(take).enumerate() {
+                    fields.insert(key.as_str().into(), Value::Int(n as i64));
+                }
+                let new = canonical_fields(schema, fields.clone());
+                let old = by_removal(schema, fields);
+                let order = |dict: &Dict| -> Vec<String> {
+                    dict.iter().map(|(key, _)| key.to_string()).collect()
+                };
+                assert_eq!(order(&new), order(&old), "{:?}, seed {seed}", schema.name);
+                assert!(new == old);
+            }
+        }
     }
 }
