@@ -1120,6 +1120,16 @@ fn a_link_has_its_own_text() {
             &["https://a.org"][..],
         ),
         (
+            "#link(\"https://a.org\")[speed $(m v - m u)/(Delta t)/(1/2)$ here] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
+            "#link(\"https://a.org\")[a `code` b $x$ c] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
             "#styled(tracking: 1pt)[#link(\"https://a.org\")[$x$ energy $y$]] now.",
             1,
             &["https://a.org"],

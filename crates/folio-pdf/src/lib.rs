@@ -1168,6 +1168,9 @@ struct Writer<'a> {
     /// The link run of the box of a formula or an image in a link's text
     /// being drawn, whose glyphs are in the area of the box.
     link_box: Option<usize>,
+    /// The baseline of the line the next box drawn stands on, as the text
+    /// beside it gives it ([`line_baseline`]).
+    box_baseline: Option<f32>,
 }
 
 /// The links of a document as the pages draw them: which link each run of
@@ -1339,12 +1342,38 @@ impl<'a> Links<'a> {
     }
 }
 
+/// The baseline, from the top of `fragment`, of the line its item `index`
+/// (a box) stands on: that of the glyph run of `fragment` nearest to it
+/// whose baseline crosses it, as a formula's or an image's box is set in
+/// a line of text. `None` where no text is beside it.
+fn line_baseline(fragment: &Fragment, index: usize) -> Option<Abs> {
+    let (at, item) = &fragment.items[index];
+    let height = match item {
+        FragmentItem::Group(group) => group.size.height,
+        FragmentItem::Image(image) => image.size.height,
+        _ => return None,
+    };
+    fragment
+        .items
+        .iter()
+        .filter_map(|(pos, item)| match item {
+            FragmentItem::Text(_) if at.y <= pos.y && pos.y <= at.y + height => Some(*pos),
+            _ => None,
+        })
+        .min_by(|a, b| {
+            let distance = |p: &Point| (p.x - at.x).to_pt().abs();
+            distance(a).total_cmp(&distance(b))
+        })
+        .map(|pos| pos.y)
+}
+
 /// An area of a link on a page, which an annotation covers.
 #[derive(Copy, Clone)]
 struct Area {
     rect: Rect,
-    /// The baseline it stands on: a run's own, and the bottom of the box
-    /// of a formula or an image, which stands on its line's.
+    /// The baseline it stands on: a run's own, and for the box of a
+    /// formula or an image, its line's ([`line_baseline`]), or else its
+    /// bottom.
     baseline: f32,
     /// The size of its text; 0 for the box of a formula or an image.
     size: f32,
@@ -1357,7 +1386,6 @@ impl Area {
     /// a tall image, and they are no further apart, or into each other,
     /// than a quarter of an em, as letter-spacing after a formula or an
     /// image sets them. Two boxes take the lower one's height as their em.
-    /// A formula deeper than that below its line is an area of its own.
     fn join(&self, other: &Self) -> Option<Self> {
         let (a, b) = (self.rect, other.rect);
         let size = self.size.max(other.size);
@@ -1576,6 +1604,7 @@ impl<'a> Writer<'a> {
             assigning_foot: None,
             drawing_foot: None,
             link_box: None,
+            box_baseline: None,
         }
     }
 }
@@ -1753,7 +1782,10 @@ impl Writer<'_> {
         node: usize,
     ) {
         let outer = std::mem::replace(&mut self.box_location, fragment.location());
-        for (offset, item) in fragment.items.iter() {
+        for (i, (offset, item)) in fragment.items.iter().enumerate() {
+            if self.links.any() && matches!(item, FragmentItem::Group(_) | FragmentItem::Image(_)) {
+                self.box_baseline = line_baseline(fragment, i).map(|y| pt(pos.y + y));
+            }
             self.item(surface, item, pos + *offset, node);
         }
         self.box_location = outer;
@@ -1761,6 +1793,7 @@ impl Writer<'_> {
 
     /// Draws an item at `at` within a box of `node`.
     fn item(&mut self, surface: &mut Surface<'_>, item: &FragmentItem, at: Point, node: usize) {
+        let baseline = self.box_baseline.take();
         match item {
             // A copy, such as a table's header rows set again (SPEC §7.4),
             // is an artifact: in no structure node, so the structure holds
@@ -1783,7 +1816,11 @@ impl Writer<'_> {
                     };
                 // The box of a formula or an image in a link's text is an
                 // area of the link, whose glyphs inside it add none.
-                let link = if !foot && self.links.any() && self.tagger.is_object(child) {
+                let link = if !foot
+                    && self.links.any()
+                    && self.tagger.is_object(child)
+                    && self.drawing_foot != Some(group.location())
+                {
                     self.links.instance(group.location()).flatten()
                 } else {
                     None
@@ -1801,7 +1838,7 @@ impl Writer<'_> {
                         link,
                         Area {
                             rect: area,
-                            baseline: area.bottom(),
+                            baseline: baseline.unwrap_or(area.bottom()),
                             size: 0.0,
                         },
                     );
@@ -1828,7 +1865,10 @@ impl Writer<'_> {
                 draw_shape(surface, shape, at);
                 surface.end_tagged();
             }
-            FragmentItem::Image(image) => self.image(surface, image, at, node),
+            FragmentItem::Image(image) => {
+                self.box_baseline = baseline;
+                self.image(surface, image, at, node);
+            }
             FragmentItem::Object(_) if self.dry.is_some() => {}
             FragmentItem::Object(object) => {
                 // No stage lays out the content of an object yet: its box
@@ -1859,6 +1899,7 @@ impl Writer<'_> {
     /// is left out, with a warning, which the check foresees once it knows
     /// how the file draws PDF figures ([`with_images`]).
     fn image(&mut self, surface: &mut Surface<'_>, image: &ImageBox, at: Point, node: usize) {
+        let baseline = self.box_baseline.take();
         self.tagger.advance();
         let artifact = self.in_artifact > 0;
         let id = surface.start_tagged(if artifact {
@@ -1916,7 +1957,7 @@ impl Writer<'_> {
                     link,
                     Area {
                         rect: area,
-                        baseline: area.bottom(),
+                        baseline: baseline.unwrap_or(area.bottom()),
                         size: 0.0,
                     },
                 );

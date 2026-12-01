@@ -69,10 +69,11 @@ pub(crate) struct Tagger<'a> {
     undescribed: Vec<SourceRef>,
     /// The `Link` node of each run of a link's glyphs, by the run's index.
     links: Vec<Option<usize>>,
-    /// For a run whose content so far is only inside an inline formula
-    /// or image, the first such node: where its `Link` goes if no text
-    /// around it has one, to hold its annotations.
-    link_homes: HashMap<usize, usize>,
+    /// For a run whose content so far is only inside inline formulas or
+    /// images, their nodes: the `Link` made for the text after them takes
+    /// those right before it, and if none is made, the first holds the
+    /// run's `Link`, for its annotations.
+    link_homes: HashMap<usize, Vec<usize>>,
     /// The `Link` of each run in each node its text is in, by run and node.
     link_nodes: HashMap<(usize, usize), usize>,
     /// The nodes of the input that are footnotes' notes ([`Tag::foot`]),
@@ -680,11 +681,13 @@ impl<'a> Tagger<'a> {
             self.links.resize(link + 1, None);
         }
         // A formula or an image inside a link's text keeps its content in
-        // its own node, whose alternate description reads it; the `Link`
-        // holds the text around it.
+        // its own node, whose alternate description reads it, inside the
+        // `Link` where it comes right after the link's text, so that the
+        // tree keeps the order of the text.
         let out = match self.links[link] {
             Some(out) if self.nodes[out].parent == Some(target) => out,
-            Some(_) if is_object(self.nodes[target].kind) => {
+            Some(out) if is_object(self.nodes[target].kind) => {
+                self.adopt_next(out, target);
                 self.nodes[target].kids.push(Kid::Content(id));
                 return;
             }
@@ -702,13 +705,79 @@ impl<'a> Tagger<'a> {
                 _ => self.link_node(link, target),
             },
             None if is_object(self.nodes[target].kind) => {
-                self.link_homes.entry(link).or_insert(target);
+                let homes = self.link_homes.entry(link).or_default();
+                if !homes.contains(&target) {
+                    homes.push(target);
+                }
                 self.nodes[target].kids.push(Kid::Content(id));
                 return;
             }
-            None => self.link_node(link, target),
+            None => {
+                let out = self.link_node(link, target);
+                self.adopt_before(link, out);
+                out
+            }
         };
         self.nodes[out].kids.push(Kid::Content(id));
+    }
+
+    /// Moves `object` into the `Link` `out` if it is the kid right after
+    /// it, as a formula entered just after the link's text is.
+    fn adopt_next(&mut self, out: usize, object: usize) {
+        if self.nodes[out]
+            .kids
+            .iter()
+            .any(|kid| matches!(kid, Kid::Node(n) if *n == object))
+        {
+            return;
+        }
+        let Some(parent) = self.nodes[out].parent else {
+            return;
+        };
+        let kids = &self.nodes[parent].kids;
+        let (Some(i), Some(j)) = (
+            kids.iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if *n == out)),
+            kids.iter()
+                .position(|kid| matches!(kid, Kid::Node(n) if *n == object)),
+        ) else {
+            return;
+        };
+        if j == i + 1 && j + 1 == kids.len() {
+            self.nodes[parent].kids.remove(j);
+            self.nodes[out].kids.push(Kid::Node(object));
+        }
+    }
+
+    /// Moves the formulas and images run `link` started with into its new
+    /// `Link` `out`, those that come right before it in its parent.
+    fn adopt_before(&mut self, link: usize, out: usize) {
+        let Some(homes) = self.link_homes.remove(&link) else {
+            return;
+        };
+        let Some(parent) = self.nodes[out].parent else {
+            return;
+        };
+        let mut moved = Vec::new();
+        loop {
+            let kids = &self.nodes[parent].kids;
+            let n = kids.len();
+            if n < 2 {
+                break;
+            }
+            match kids[n - 2] {
+                Kid::Node(node) if homes.contains(&node) => {
+                    self.nodes[parent].kids.remove(n - 2);
+                    moved.push(node);
+                }
+                _ => break,
+            }
+        }
+        moved.reverse();
+        let kids = &mut self.nodes[out].kids;
+        for (at, node) in moved.into_iter().enumerate() {
+            kids.insert(at, Kid::Node(node));
+        }
     }
 
     /// Makes the `Link` of run `link`, the last kid of `target` so far.
@@ -727,7 +796,7 @@ impl<'a> Tagger<'a> {
         // A link that is only a formula or an image has its `Link` in its
         // node, for its annotations.
         if self.links.get(link).copied().flatten().is_none()
-            && let Some(&home) = self.link_homes.get(&link)
+            && let Some(&home) = self.link_homes.get(&link).and_then(|homes| homes.first())
         {
             if self.links.len() <= link {
                 self.links.resize(link + 1, None);
