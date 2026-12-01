@@ -760,7 +760,23 @@ impl<'a> Run<'a> {
                 let body = page.body;
                 // A paragraph wrapped on the page before keeps its breaks.
                 let (paragraph, rebroken) = if from > 0 && !self.resume.is_empty() {
-                    let slots = std::mem::take(&mut self.resume);
+                    // Its lines on this page keep their widths, and so their
+                    // breaks, but stand at the paragraph's own start: the
+                    // floats they wrapped around are on the page before.
+                    let slots: Vec<LineSlot> = std::mem::take(&mut self.resume)
+                        .iter()
+                        .enumerate()
+                        .map(|(line, slot)| {
+                            if line >= from {
+                                LineSlot {
+                                    offset: info.slot.offset,
+                                    ..*slot
+                                }
+                            } else {
+                                *slot
+                            }
+                        })
+                        .collect();
                     (info.with_slots(&slots, page.caches), true)
                 } else {
                     info.at_width(body, width, page.caches)
