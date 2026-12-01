@@ -55,8 +55,8 @@ fn texts(pages: &Pages) -> Vec<String> {
 }
 
 /// Lays the document out through page [`BOUND`] and checks that it ends
-/// before it, shows its data row once and its header no more than once per
-/// page.
+/// before it, shows its data row once, with its header on the same page,
+/// and the header no more than once a page.
 #[track_caller]
 fn ends(text: &str) {
     let world = world(text);
@@ -71,12 +71,17 @@ fn ends(text: &str) {
     );
     let shown = texts.concat();
     assert_eq!(shown.matches("Datarow").count(), 1, "{texts:?}");
-    let headers = shown.matches("Headrow").count();
-    assert!(
-        (1..=texts.len()).contains(&headers),
-        "{headers} headers on {} pages: {texts:?}",
-        texts.len()
-    );
+    assert!(shown.contains("Headrow"), "{texts:?}");
+    // At most one header a page, and the header on the data row's page.
+    for text in &texts {
+        assert!(text.matches("Headrow").count() <= 1, "{texts:?}");
+        if text.contains("Datarow") {
+            assert!(
+                text.contains("Headrow"),
+                "the data row without its header: {texts:?}"
+            );
+        }
+    }
     // The whole build ends too, with its PDF.
     let compiled = folio::compile(&world, Target::Pdf, None).expect("not cancelled");
     assert!(compiled.output.is_some(), "{:?}", compiled.diagnostics);
@@ -98,9 +103,52 @@ fn a_table_in_a_question_with_a_tall_header_ends() {
 }
 
 #[test]
+fn a_page_break_in_a_sibling_cell_is_kept() {
+    // The row breaks across pages. Its first cell's grid continues on the
+    // third page, which sets its header again; the second cell asks for a
+    // page break on every page. A break it asks for ends a part of the row
+    // even where the repeated header and the next data row reach further
+    // (#593, #833), so each of its blocks starts a page of its own.
+    let mut world = world(
+        "#grid(column-tracks: (1fr, 1fr))[\n  #cell[\n    \
+         #grid(header-rows: 1)[\n      | Headrow |\n      | Dataone |\n      | Datatwo |\n    ]\n  ]\n  \
+         #cell[\n    Bone.\n\n    #figure(class: \"pb\")[Btwo.]\n\n    \
+         #figure(class: \"pb\")[Bthree.]\n\n    #figure(class: \"pb\")[Bfour.]\n  ]\n]\n",
+    );
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!(
+                "{STYLE}grid {{ row-breakable: true; }}\nfigure {{ placement: here; }}\n\
+                 .pb {{ break-before: page; }}\ngrid grid paragraph {{ min-height: 300pt; }}\n"
+            ),
+        )
+        .unwrap();
+    let first = folio::pages_through(&world, Target::Pdf, None, BOUND)
+        .expect("not cancelled")
+        .expect("the document is styled");
+    let texts = texts(&first.pages);
+    assert!(first.complete, "{texts:?}");
+    let page = |word: &str| {
+        texts
+            .iter()
+            .position(|t| t.contains(word))
+            .unwrap_or_else(|| panic!("{word} is not shown: {texts:?}"))
+    };
+    // The grid continues with its header set again.
+    assert!(page("Datatwo") > page("Dataone"), "{texts:?}");
+    assert!(texts[page("Datatwo")].contains("Headrow"), "{texts:?}");
+    let blocks = ["Bone", "Btwo", "Bthree", "Bfour"].map(page);
+    assert!(
+        blocks.windows(2).all(|w| w[0] < w[1]),
+        "a page break was lost: {blocks:?} in {texts:?}"
+    );
+}
+
+#[test]
 fn a_nested_grid_with_a_tall_header_after_text_ends() {
-    // The inner grid starts below text in its cell, so the header and the
-    // data row break onto the next page together.
+    // The inner grid starts below text in its cell: the header stands
+    // with the data row, wherever they break.
     ends(
         "#grid(column-tracks: (8mm, 1fr))[\n  #cell[1]\n  #cell[\n    Before.\n\n    \
          #grid(header-rows: 1)[\n      | Headrow |\n      | Datarow |\n    ]\n  ]\n]\n",
