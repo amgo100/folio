@@ -365,7 +365,10 @@ the limits of SPEC §14.1 and §15:
   full compile, one-word edit to PDF, one-word edit to the pages (the
   preview of the M1 exit check: 80 ms), one-word edit checked without
   emit (reported only), stylesheet edit, and the ratio of
-  three variants in parallel to the teacher's variant alone (all but the
+  three variants in parallel to the same three builds each in a process of
+  its own at once (`variants-apart`; target 1.2×, D-859-2), with the limit
+  against the teacher's variant alone (2×; the tables below that give 1.3×
+  record the target before D-859-1) (all but the
   M0 exit check are release criteria and only reported); and the generated
   exam paper and its mark scheme compiled as `compile_paper` does
   (`paper`, reported only);

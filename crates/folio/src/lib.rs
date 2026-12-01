@@ -30,6 +30,7 @@
 #![forbid(unsafe_code)]
 
 pub mod diag;
+mod grid;
 pub mod leaks;
 pub mod loader;
 mod pipeline;
@@ -82,6 +83,7 @@ pub use folio_text::{
     Shaped, mark_breaks,
 };
 
+pub use self::grid::{GridOverlay, grid_overlay};
 pub use self::world::{Event, Snapshot, World, WorldBuilder, WorldError};
 
 /// The version of this compiler, which `folio.toml` pins for byte-identical

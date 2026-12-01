@@ -29,9 +29,10 @@ pub(in crate::layout) struct Keepout {
 }
 
 /// A page's body assembled: its fragment, how tall its content is, the
-/// sidenotes anchored in its lines with their anchor lines' baselines, and
-/// the keepouts of its margin column.
-pub(super) type Assembled = (Fragment, Abs, Vec<(Arc<Note>, Abs)>, Vec<Keepout>);
+/// sidenotes anchored in its lines with their anchor lines' baselines, the
+/// keepouts of its margin column, and the baselines of its lines of text
+/// from the top of the body.
+pub(super) type Assembled = (Fragment, Abs, Vec<(Arc<Note>, Abs)>, Vec<Keepout>, Vec<Abs>);
 
 /// Items positioned from the top-left of the body.
 pub(super) type Items = Vec<(Point, FragmentItem)>;
@@ -82,6 +83,11 @@ pub(super) struct Assembler {
     /// blocks reach into a margin column: a note moved past a keepout is
     /// level with the first line after it.
     lines: Vec<Abs>,
+    /// The baselines of the lines of text it sets itself, from the top of
+    /// the body, in order (`Page::baselines`): not those of a grid's cells,
+    /// a layout container, a display, an object or a float, which other
+    /// assemblers set or which are not lines of text.
+    all: Vec<Abs>,
 }
 
 impl Assembler {
@@ -179,6 +185,16 @@ impl Assembler {
         }
     }
 
+    /// Records the baseline of a line of text, as [`Self::baseline`] does,
+    /// and among the lines a preview checks against the grid
+    /// (`Page::baselines`).
+    fn line(&mut self, y: Abs) {
+        self.baseline(y);
+        if self.all.last() != Some(&y) {
+            self.all.push(y);
+        }
+    }
+
     /// Records a baseline in every open block and the body.
     fn baseline(&mut self, y: Abs) {
         let mark = |b: &mut Option<(Abs, Abs)>| {
@@ -219,6 +235,7 @@ pub(super) fn assemble(
         extent: None,
         keepouts: Vec::new(),
         lines: Vec::new(),
+        all: Vec::new(),
     };
 
     // The notes, set from the top of their area at the foot of the body:
@@ -367,7 +384,7 @@ pub(super) fn assemble(
                 .min_by(|a, b| a.to_pt().total_cmp(&b.to_pt())),
         })
         .collect();
-    (content, used, asm.margin, keepouts)
+    (content, used, asm.margin, keepouts, asm.all)
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of
@@ -513,7 +530,7 @@ pub(super) fn lay_with(
             for (pos, run) in runs {
                 asm.add(pos, run);
             }
-            asm.baseline(baseline);
+            asm.line(baseline);
             // The sidenotes anchored in the line, set in the margin column
             // beside it (SPEC §7.6).
             if run.is_main()
@@ -635,6 +652,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                     extent: None,
                     keepouts: Vec::new(),
                     lines: Vec::new(),
+                    all: Vec::new(),
                 };
                 sub.close(top + height, !(finished && piece.ends));
                 for (pos, item) in sub.items {
@@ -668,6 +686,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             extent: None,
             keepouts: Vec::new(),
             lines: Vec::new(),
+            all: Vec::new(),
         };
         let begin = if start.state == State::START {
             Walk::Start

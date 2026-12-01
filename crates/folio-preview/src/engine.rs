@@ -165,6 +165,9 @@ pub(crate) struct Published {
     /// The areas of the pages that the diagnostics point at, once the
     /// pages are indexed.
     pub(crate) overlays: Arc<Vec<Overlay>>,
+    /// The baseline grid of each page and its lines off the grid (SPEC
+    /// §7.3), `None` for a page without one.
+    pub(crate) grids: Arc<Vec<Option<Grid>>>,
     /// Whether only the first pages are of this revision, sent before the
     /// rest (SPEC §12.2).
     pub(crate) partial: bool,
@@ -205,6 +208,38 @@ pub(crate) struct Overlay {
     /// The areas, as `[x, y, width, height]` in points from the page's
     /// top-left corner.
     pub(crate) rects: Vec<[f32; 4]>,
+}
+
+/// A page's baseline grid as clients draw it ([`folio::grid_overlay`]), in
+/// points from the page's top-left corner.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct Grid {
+    /// The distance between two lines of the grid.
+    pub(crate) step: f32,
+    /// Where its first line stands, from the page's top.
+    pub(crate) first: f32,
+    /// The area its lines cross, `[x, y, width, height]`.
+    pub(crate) rect: [f32; 4],
+    /// The baselines of the body's lines that are off it.
+    pub(crate) off: Vec<f32>,
+}
+
+/// The baseline grids of a build's pages.
+fn grids(pages: &Pages) -> Arc<Vec<Option<Grid>>> {
+    Arc::new(
+        pages
+            .pages
+            .iter()
+            .map(|page| {
+                folio::grid_overlay(page).map(|g| Grid {
+                    step: g.step,
+                    first: g.first,
+                    rect: g.rect,
+                    off: g.off,
+                })
+            })
+            .collect(),
+    )
 }
 
 /// The most diagnostics that overlays are drawn for, in their order.
@@ -1351,6 +1386,10 @@ impl Engine {
             true => old.overlays.clone(),
             false => Arc::new(Vec::new()),
         };
+        let grids = match &frame.pages {
+            Some(new) => grids(new),
+            None => old.grids.clone(),
+        };
         self.publish.send_replace(Arc::new(Published {
             revision,
             variant: frame.variant,
@@ -1365,6 +1404,7 @@ impl Engine {
             figure_generation,
             layout,
             overlays,
+            grids,
             // The first pages of this revision, sent before a check that
             // laid out nothing, are still all that is of it.
             partial: frame.pages.is_none() && old.partial && old.revision == revision,
@@ -1442,6 +1482,7 @@ impl Engine {
             .filter(|o| !lists.contains(&o.page))
             .cloned()
             .collect();
+        let grids = grids(&first.pages);
         self.last = Some(first.pages);
         self.redraw = false;
         let count = pages.len();
@@ -1465,6 +1506,7 @@ impl Engine {
                 index: None,
             })),
             overlays: Arc::new(overlays),
+            grids,
             partial: true,
         }));
         self.settings.emit(Event::FirstPages {
