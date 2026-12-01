@@ -846,6 +846,24 @@ fn metadata_title_as_shown() {
     assert!(text.contains("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">The \u{201C}ideal\u{201D} gas</rdf:li>"), "{text}");
 }
 
+/// A link in the title reads in the metadata as the document shows it:
+/// its text, or else its address (#815).
+#[test]
+fn a_link_in_the_metadata_title_reads_as_shown() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    for (title, read) in [
+        ("See #link(\"https://a.org\")[the *notes*]", "See the notes"),
+        ("See #link(\"https://a.org\")", "See https://a.org"),
+    ] {
+        let main = format!("#doc(title: [{title}])\n\nA ball falls.\n");
+        world.set_source("main.fol", &main).unwrap();
+        let (pdf, diagnostics) = build(&world);
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+        assert_eq!(xmp_title(&pdf).as_deref(), Some(read), "{title}");
+    }
+}
+
 /// The metadata title of a PDF, from its XMP.
 fn xmp_title(pdf: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(pdf);

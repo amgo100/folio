@@ -767,7 +767,9 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
         out.push(&crate::locale::number_text(&value, &reader.number));
         return;
     }
+    // A link reads as it shows: its body, or else its address (SPEC §11.1).
     if builtin("link")
+        && !matches!(element.field("body"), Some(Value::Content(body)) if !body.is_empty())
         && let Some(Value::Str(dest)) = element.field("dest")
     {
         out.push(dest);
