@@ -8,7 +8,7 @@ It reads the project as `folio check` does, and takes the same `--variant`, `--v
 
 ## The selector
 
-The selector is written as a stylesheet rule's selector (SPEC §5.1), and matches as that rule would:
+The selector is written as a stylesheet rule's selector (SPEC §5.1), and matches as that rule would, with one exception: a number a script shows (`script-number`) is never listed. A selector that ends in it, such as `script-number:first` or `paragraph > script-number`, finds nothing, though the same selector in a stylesheet styles the number (D-648-1). The selector takes:
 
 - element names, built-in (`heading`) or of a component in use, qualified (`exam.question`) or not (`question`);
 - classes (`.hard`), labels (`#{q:ball}`) and attribute tests (`[marks]`, `[marks>=3]`, `[difficulty=extension]`);
