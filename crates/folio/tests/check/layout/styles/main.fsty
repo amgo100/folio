@@ -1,4 +1,4 @@
-page { page-size: (60mm, 40mm); margin-top: 5mm; margin-bottom: 5mm; margin-inner: 5mm; margin-outer: 5mm; }
+page { float-area-max: 100%; text-area-min: 0%; page-size: (60mm, 40mm); margin-top: 5mm; margin-bottom: 5mm; margin-inner: 5mm; margin-outer: 5mm; }
 doc { font: "Source Serif 4"; }
 heading { break-before: page; keep-with-next: false; }
 paragraph { hyphenate: false; justify: false; widows: 1; orphans: 1; }
@@ -9,3 +9,4 @@ section:has(heading.kept) { keep-together: true; }
 section:has(heading.whole) { breakable: false; }
 heading.next { keep-with-next: true; }
 figure { padding: 300mm 0pt 0pt 0pt; placement: here; }
+figure.wrap { padding: 18mm 0pt 0pt 0pt; placement: wrap; }

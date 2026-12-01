@@ -16,7 +16,8 @@ use super::super::flow::{
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
 use super::assemble::assemble;
 use super::container::{Laid, lay_container, lay_whole};
-use super::floats::{DEFER, FloatSet, Limits, Waiting};
+use super::floats::{DEFER, Exclusion, FloatSet, Limits, Waiting};
+use super::super::paragraph::LineSlot;
 use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 
 /// A page to build: where it starts in a flow, and its region.
@@ -50,6 +51,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     /// does not unless the container asks, as its notes go to the foot of
     /// the page (SPEC §3.3, §7.8).
     pub(in crate::layout) places_notes: bool,
+    /// Whether the page's outer side is on the right, where a `wrap` float
+    /// with `side: outer` stands (SPEC §7.7): every page of a one-sided
+    /// document, and the right-hand pages of a two-sided one.
+    pub(in crate::layout) outer_right: bool,
 }
 
 /// A leaf of a page: a line of a paragraph, or an empty block.
@@ -316,6 +321,7 @@ impl<'a> Run<'a> {
             limits: page.limits,
             margin: None,
             places_notes: true,
+            outer_right: self.page.outer_right,
         }
     }
 
@@ -734,6 +740,146 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Wraps leaf `i`, whose top stands `top` below the top of the body,
+    /// around the `wrap` floats placed on the page (SPEC §7.7): the first
+    /// line of a paragraph that meets one breaks the paragraph again with
+    /// the free part of each line beside them, as its lines stand at their
+    /// spacing; a leaf that clears them, or a paragraph whose first line
+    /// would be narrower than their `wrap-min-line`, moves below them.
+    /// Returns how far it moved down.
+    pub(super) fn wrap(&mut self, i: usize, top: Abs, exclusions: &[Exclusion]) -> Abs {
+        if !self.main || exclusions.is_empty() {
+            return Abs::zero();
+        }
+        let Some(leaf) = self.leaves.get(i) else {
+            return Abs::zero();
+        };
+        let item = leaf.item;
+        let clears = self.flow.items[item].clears;
+        let info = match &leaf.line {
+            Some((info, 0)) if !clears => {
+                if !info.line_slots.is_empty() {
+                    return Abs::zero();
+                }
+                info.clone()
+            }
+            Some(_) if !clears => return Abs::zero(),
+            // Only a leaf's first line moves; the rest follow it.
+            Some((_, line)) if *line > 0 => return Abs::zero(),
+            _ => {
+                let height = leaf.height();
+                if height == Abs::zero() {
+                    return Abs::zero();
+                }
+                return self.clear(i, below(exclusions, top, top + height) - top);
+            }
+        };
+        let extent = |layout: &super::super::paragraph::ParagraphLayout, n: usize| -> (Abs, Abs) {
+            let lines = &layout.lines;
+            let first = lines[0].baseline - lines[0].ascent;
+            match lines.get(n) {
+                Some(line) => (
+                    line.baseline - line.ascent - first,
+                    line.baseline + line.descent - first,
+                ),
+                None => {
+                    let last = &lines[lines.len() - 1];
+                    let pitch = if lines.len() >= 2 {
+                        last.baseline - lines[lines.len() - 2].baseline
+                    } else {
+                        last.ascent + last.descent + info.leading
+                    };
+                    let shift = pitch * (n + 1 - lines.len()) as f64;
+                    (
+                        last.baseline - last.ascent - first + shift,
+                        last.baseline + last.descent - first + shift,
+                    )
+                }
+            }
+        };
+        if info.layout.lines.is_empty() {
+            return Abs::zero();
+        }
+        let foot = exclusions
+            .iter()
+            .map(|e| e.bottom)
+            .fold(Abs::zero(), Abs::max);
+        let mut layout = info.layout.clone();
+        let mut wrapped: Option<Arc<ParagraphInfo>> = None;
+        // The lines stand at the spacing of the lines before them, so a
+        // break with taller lines places them again: a few times at most.
+        for _ in 0..4 {
+            let mut slots = Vec::new();
+            let mut n = 0;
+            loop {
+                let (from, to) = extent(&layout, n);
+                if top + from >= foot || n >= MAX_WRAPPED_LINES {
+                    slots.push(info.slot);
+                    break;
+                }
+                match free(info.slot, exclusions, top + from, top + to) {
+                    Some(slot) => slots.push(slot),
+                    // The first line does not fit beside them: the
+                    // paragraph moves below them.
+                    None if n == 0 => {
+                        return self.clear(i, below(exclusions, top + from, top + to) - top);
+                    }
+                    // A later one is set in what is left.
+                    None => slots.push(*slots.last().unwrap_or(&info.slot)),
+                }
+                n += 1;
+            }
+            if slots.iter().all(|s| *s == info.slot) {
+                return Abs::zero();
+            }
+            let next = info.with_slots(&slots, self.page.caches);
+            let moved = (0..slots.len().min(next.layout.lines.len()))
+                .any(|n| extent(&next.layout, n) != extent(&layout, n));
+            layout = next.layout.clone();
+            wrapped = Some(next);
+            if !moved {
+                break;
+            }
+        }
+        let Some(wrapped) = wrapped else {
+            return Abs::zero();
+        };
+        // Its lines take the place of the paragraph's.
+        let end = self.leaves[i..]
+            .iter()
+            .position(|l| l.item != item)
+            .map_or(self.leaves.len(), |n| i + n);
+        let before = self.leaves[i].before.clone();
+        let flow_item = &self.flow.items[item];
+        let lines: Vec<Placed> = (0..wrapped.layout.lines.len())
+            .map(|line| Placed {
+                before: if line == 0 {
+                    before.clone()
+                } else {
+                    flow_item.between(&wrapped, line)
+                },
+                item,
+                line: Some((wrapped.clone(), line)),
+                object: None,
+                rebroken: true,
+                piece: None,
+                container: None,
+                blocked: false,
+            })
+            .collect();
+        self.leaves.splice(i..end, lines);
+        Abs::zero()
+    }
+
+    /// Moves leaf `i` down by `by`, below the `wrap` floats it meets.
+    fn clear(&mut self, i: usize, by: Abs) -> Abs {
+        if by <= Abs::zero() {
+            return Abs::zero();
+        }
+        self.leaves[i].before.parts.push(Part::Solid(by));
+        by
+    }
+
     /// The space leaf `i` reserves at the foot of the page.
     fn reserve(&self, i: usize) -> Abs {
         let leaf = &self.leaves[i];
@@ -742,6 +888,58 @@ impl<'a> Run<'a> {
             _ => Abs::zero(),
         }
     }
+}
+
+/// The most lines of a paragraph set beside `wrap` floats.
+const MAX_WRAPPED_LINES: usize = 10_000;
+
+/// The free part of a line in `slot`, from `from` to `to` below the top of
+/// the body, beside the `wrap` floats that take `exclusions` (SPEC §7.7):
+/// the wider side, or `None` where it is narrower than their
+/// `wrap-min-line`.
+fn free(slot: LineSlot, exclusions: &[Exclusion], from: Abs, to: Abs) -> Option<LineSlot> {
+    let mut parts = vec![(slot.offset, slot.offset + slot.width)];
+    let mut least = Abs::zero();
+    for e in exclusions {
+        if !(from < e.bottom && to > e.top) {
+            continue;
+        }
+        least = least.max(e.rules.min_line);
+        parts = parts
+            .into_iter()
+            .flat_map(|(a, b)| {
+                let mut out = Vec::new();
+                if e.left > a {
+                    out.push((a, e.left.min(b)));
+                }
+                if e.right < b {
+                    out.push((e.right.max(a), b));
+                }
+                out
+            })
+            .filter(|(a, b)| b > a)
+            .collect();
+    }
+    let (a, b) = parts
+        .into_iter()
+        .fold(None, |best: Option<(Abs, Abs)>, part| match best {
+            Some(best) if best.1 - best.0 >= part.1 - part.0 => Some(best),
+            _ => Some(part),
+        })?;
+    (b - a >= least).then_some(LineSlot {
+        offset: a,
+        width: b - a,
+    })
+}
+
+/// How far down the body the `wrap` floats that a leaf from `from` to `to`
+/// below its top meets end: where it is set clear of them.
+fn below(exclusions: &[Exclusion], from: Abs, to: Abs) -> Abs {
+    exclusions
+        .iter()
+        .filter(|e| from < e.bottom && to > e.top)
+        .map(|e| e.bottom)
+        .fold(from, Abs::max)
 }
 
 /// How many times a layout container is laid out again so that its notes
@@ -794,6 +992,9 @@ pub(super) fn break_page<'a>(
     let must = run.fixed;
     let mut k = 0;
     loop {
+        // The leaf wraps around the `wrap` floats placed so far, or moves
+        // below them (SPEC §7.7).
+        y += run.wrap(k, y, &floats.exclusions());
         y += run.leaves[k].height();
         reserved += run.reserve(k);
         if run.page.places_notes {
@@ -1173,6 +1374,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         note_overflow,
         reports,
         inner,
+        wrap_moved: floats.moved(floats.entries.len()).into_iter().collect(),
         floats: floats.left(),
         margin: margin.into_iter().collect(),
     };

@@ -26,7 +26,8 @@ pub(super) fn set_line(
     let text = shaped.text();
     let line = &info.layout.lines[index];
     let rtl = shaped.level % 2 == 1;
-    let mut pen = info.slot.offset + line.x;
+    let slot = info.line_slot(index);
+    let mut pen = slot.offset + line.x;
     if index == 0 && !rtl {
         pen += info.indent;
     }
@@ -41,7 +42,7 @@ pub(super) fn set_line(
     let mut trailer = info
         .trailer
         .filter(|&at| !rtl && line.range.contains(&at) && at < line.content_end)
-        .map(|at| (at, (info.slot.width - line.x - line.width).max(Abs::zero())));
+        .map(|at| (at, (slot.width - line.x - line.width).max(Abs::zero())));
 
     // A hyphen at the left: the repeated one of a left-to-right line, or
     // the inserted one of a right-to-left line.

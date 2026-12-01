@@ -281,6 +281,7 @@ impl LayoutCx for Cx<'_> {
             limits: super::floats::Limits::DEFAULT,
             margin: None,
             places_notes: self.in_regions,
+            outer_right: true,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {

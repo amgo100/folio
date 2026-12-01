@@ -43,7 +43,7 @@ use ecow::{EcoString, EcoVec};
 use folio_component::{Abs, FragmentItem, Point, Size};
 use folio_syntax::Span;
 
-use super::super::flow::{Boundary, Float, FloatPlace, Part, Walk};
+use super::super::flow::{Boundary, Float, FloatPlace, Part, Walk, WrapRules, WrapSide};
 use super::super::footnote::NoteSet;
 use super::run::{PageRequest, Run, layout_page};
 use super::{EPSILON, State};
@@ -108,7 +108,7 @@ pub(in crate::layout) struct Laid {
 fn rank(area: Area) -> u8 {
     match area {
         Area::Top => 0,
-        Area::Here => 1,
+        Area::Here | Area::Wrap { .. } => 1,
         Area::Bottom => 2,
     }
 }
@@ -122,6 +122,21 @@ pub(in crate::layout) enum Area {
     Top,
     /// At the foot of the body.
     Bottom,
+    /// Beside the text, which wraps around it (SPEC §7.7): its top-left
+    /// corner, from the top-left of the body.
+    Wrap { x: Abs, y: Abs },
+}
+
+/// The space a `wrap` float takes from the text beside it (SPEC §7.7),
+/// from the top-left of the body: the float's box widened by its gap on
+/// the sides text takes, with how text wraps around it.
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(in crate::layout) struct Exclusion {
+    pub(in crate::layout) left: Abs,
+    pub(in crate::layout) right: Abs,
+    pub(in crate::layout) top: Abs,
+    pub(in crate::layout) bottom: Abs,
+    pub(in crate::layout) rules: WrapRules,
 }
 
 impl Entry<'_> {
@@ -180,6 +195,11 @@ pub(in crate::layout) struct FloatSet<'a> {
     /// How far below the top of the body the top floats start: on a page
     /// of floats, centred in what its notes leave (D-80-3); else zero.
     offset: Abs,
+    /// The entries of the `wrap` floats that did not fit at their
+    /// paragraphs, to be tried once more at the next (SPEC §7.7).
+    retry: Vec<usize>,
+    /// Those placed when tried again, whose notes join the page.
+    retried: Vec<usize>,
 }
 
 impl<'a> FloatSet<'a> {
@@ -193,6 +213,8 @@ impl<'a> FloatSet<'a> {
             top: Abs::zero(),
             bottom: Abs::zero(),
             offset: Abs::zero(),
+            retry: Vec::new(),
+            retried: Vec::new(),
         };
         for waiting in page.floats {
             let height = page.region.height;
@@ -224,11 +246,15 @@ impl<'a> FloatSet<'a> {
 
     /// Adds to `notes` the notes of the floats placed among the entries
     /// from `from` on (D-80-4), anchored in leaf `k` of the body's run.
-    pub(in crate::layout) fn notes_since(&self, from: usize, notes: &mut NoteSet<'a>, k: usize) {
+    pub(in crate::layout) fn notes_since(&mut self, from: usize, notes: &mut NoteSet<'a>, k: usize) {
         for e in self.entries.get(from..).unwrap_or_default() {
             if e.area.is_some() {
                 notes.float(&e.float.notes, k);
             }
+        }
+        // The `wrap` floats placed when tried again, which joined earlier.
+        for i in std::mem::take(&mut self.retried) {
+            notes.float(&self.entries[i].float.notes, k);
         }
     }
 
@@ -249,10 +275,25 @@ impl<'a> FloatSet<'a> {
     /// the top or foot. The boundary is the one before a leaf the run has
     /// not read yet where `k` is past its last.
     pub(in crate::layout) fn anchor(&mut self, run: &Run<'a>, k: usize, y: Abs, space: Abs) {
+        let top = y + self.walk(run, k, Walk::Through);
+        // A `wrap` float that did not fit at its paragraph is tried at the
+        // next boundary between leaves of the flow, not between lines.
+        if !self.retry.is_empty()
+            && run
+                .leaves
+                .get(k)
+                .is_none_or(|leaf| leaf.line.as_ref().is_none_or(|(_, line)| *line == 0))
+        {
+            self.retry(k, top, space);
+        }
         let Some((floats, boundary)) = floats_at(run, k) else {
             return;
         };
         for (index, float) in floats.iter().enumerate() {
+            if let FloatPlace::Wrap(rules) = float.place {
+                self.wrap(float, rules, k, index, top, space);
+                continue;
+            }
             let waits = self
                 .entries
                 .iter()
@@ -289,9 +330,117 @@ impl<'a> FloatSet<'a> {
     }
 
     /// Whether floats left the flow at the boundary before leaf `k` of
-    /// `run`, which [`FloatSet::anchor`] would add.
+    /// `run`, which [`FloatSet::anchor`] would add, or a `wrap` float waits
+    /// to be tried again there.
     pub(in crate::layout) fn anchors_at(&self, run: &Run<'a>, k: usize) -> bool {
-        floats_at(run, k).is_some()
+        floats_at(run, k).is_some() || !self.retry.is_empty()
+    }
+
+    /// Places a `wrap` float anchored at the boundary before leaf `k`,
+    /// whose top would stand `top` below the top of the body, in a body
+    /// whose content may fill `space` (SPEC §7.7): beside the text where
+    /// it fits whole, its top level with the top of the leaf after the
+    /// boundary. Else it waits: it is tried once more at the next block or
+    /// paragraph of the page, and after that it waits for the top of the
+    /// next page, with a warning.
+    #[allow(clippy::too_many_arguments)]
+    fn wrap(
+        &mut self,
+        float: &'a Arc<Float>,
+        rules: WrapRules,
+        k: usize,
+        index: usize,
+        top: Abs,
+        space: Abs,
+    ) {
+        let laid = measure_at(self.page, float, rules.width);
+        self.entries.push(Entry {
+            float,
+            waited: 0,
+            anchor: Some(k),
+            index,
+            top: laid.clone(),
+            laid,
+            area: None,
+        });
+        let i = self.entries.len() - 1;
+        if !self.place_wrap(i, rules, top, space) {
+            self.retry.push(i);
+        }
+    }
+
+    /// Places `wrap` float `i` beside the text, its top `top` below the top
+    /// of the body, where it fits whole in what the body's content may
+    /// fill, `space`.
+    fn place_wrap(&mut self, i: usize, rules: WrapRules, top: Abs, space: Abs) -> bool {
+        let e = &self.entries[i];
+        let room = space - self.top - self.bottom;
+        let height = e.float.space_before + e.laid.height + e.float.space_after;
+        if (top + height).to_pt() > room.to_pt() + EPSILON {
+            return false;
+        }
+        let width = self.page.width;
+        let right = match rules.side {
+            WrapSide::Right => true,
+            WrapSide::Left => false,
+            WrapSide::Outer => self.page.outer_right,
+            WrapSide::Inner => !self.page.outer_right,
+        };
+        let x = if right {
+            (width - rules.width).max(Abs::zero())
+        } else {
+            Abs::zero()
+        };
+        let y = top + e.float.space_before;
+        self.entries[i].area = Some(Area::Wrap { x, y });
+        true
+    }
+
+    /// Tries the `wrap` floats that did not fit at their paragraphs once
+    /// more at the boundary before leaf `k`, which `top` is below the top
+    /// of the body: the next position they may take (SPEC §7.7).
+    fn retry(&mut self, k: usize, top: Abs, space: Abs) {
+        for i in std::mem::take(&mut self.retry) {
+            let e = &mut self.entries[i];
+            if let FloatPlace::Wrap(rules) = e.float.place {
+                e.anchor = Some(k);
+                if self.place_wrap(i, rules, top, space) {
+                    self.retried.push(i);
+                }
+            }
+        }
+    }
+
+    /// The spaces the `wrap` floats placed so far take from the text.
+    pub(in crate::layout) fn exclusions(&self) -> Vec<Exclusion> {
+        self.entries
+            .iter()
+            .filter_map(|e| match (e.area, e.float.place) {
+                (Some(Area::Wrap { x, y }), FloatPlace::Wrap(rules)) => Some(Exclusion {
+                    left: x - rules.gap,
+                    right: x + rules.width + rules.gap,
+                    top: y - e.float.space_before,
+                    bottom: y + e.laid.height + e.float.space_after,
+                    rules,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The sources of the `wrap` floats anchored on the page that wait for
+    /// the next among its first `count` entries: they fit beside no text of
+    /// it (SPEC §7.7).
+    pub(in crate::layout) fn moved(&self, count: usize) -> Vec<Span> {
+        self.entries[..count.min(self.entries.len())]
+            .iter()
+            .filter(|e| {
+                e.anchor.is_some()
+                    && e.area.is_none()
+                    && matches!(e.float.place, FloatPlace::Wrap(_))
+            })
+            .map(|e| e.float.span)
+            .collect()
     }
 
     /// The height of the boundary before leaf `k` of `run`, walked as
@@ -349,6 +498,10 @@ impl<'a> FloatSet<'a> {
             FloatPlace::Auto if upper => &[Area::Top, Area::Bottom],
             FloatPlace::Auto => &[Area::Bottom, Area::Top],
             FloatPlace::Page => &[],
+            // A `wrap` float that fits beside no text of its anchor's page
+            // stands at the top of the next (SPEC §7.7).
+            FloatPlace::Wrap(_) if anchor.is_none() => &[Area::Top],
+            FloatPlace::Wrap(_) => &[],
         };
         let limits = self.page.limits;
         let after = self.placed_rank(&float.class);
@@ -599,6 +752,39 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         limits: page.limits,
         margin: None,
         places_notes: true,
+        outer_right: page.outer_right,
+    };
+    let (out, _, _) = layout_page(&request);
+    let fragment = &out.fragment;
+    let lined = fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero();
+    Laid {
+        items: fragment.items.clone(),
+        height: out.used,
+        baselines: lined.then_some((fragment.first_baseline, fragment.last_baseline)),
+        reports: out.reports.clone(),
+    }
+}
+
+/// `float` laid out whole in a region `width` wide, or the page's where
+/// `width` is zero: a `wrap` float beside the text (SPEC §7.7).
+pub(in crate::layout) fn measure_at(page: &PageRequest<'_>, float: &Float, width: Abs) -> Laid {
+    if width == Abs::zero() {
+        return measure(page, float, false);
+    }
+    let request = PageRequest {
+        flow: &float.flow,
+        caches: page.caches,
+        region: Size::new(width, Abs::inf()),
+        state: State::START,
+        queue: &[],
+        width,
+        body: float.body,
+        reserve: None,
+        floats: &[],
+        limits: page.limits,
+        margin: None,
+        places_notes: true,
+        outer_right: page.outer_right,
     };
     let (out, _, _) = layout_page(&request);
     let fragment = &out.fragment;

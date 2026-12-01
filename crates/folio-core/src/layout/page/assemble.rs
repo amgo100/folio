@@ -249,6 +249,28 @@ pub(super) fn assemble(
         tops.append(&mut asm.items);
         asm.items = tops;
     }
+    // The floats the text wraps around (SPEC §7.7), where the page builder
+    // placed them, below the floats at the top as the text is.
+    for entry in &floats.entries {
+        if let Some(Area::Wrap { x, y }) = entry.area {
+            let y = floats.top + y;
+            if let Some((first, last)) = entry.laid.baselines {
+                let (first, last) = (y + first, y + last);
+                asm.baselines = Some(match asm.baselines {
+                    None => (first, last),
+                    Some((f, l)) => (f.min(first), l.max(last)),
+                });
+            }
+            used = used.max(y + entry.laid.height);
+            asm.items.extend(
+                entry
+                    .laid
+                    .items
+                    .iter()
+                    .map(|(pos, item)| (Point::new(pos.x + x, pos.y + y), item.clone())),
+            );
+        }
+    }
     // The separator, and the notes carried over, which no line on the page
     // anchors.
     if last.is_some() {

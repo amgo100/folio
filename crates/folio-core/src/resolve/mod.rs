@@ -1196,7 +1196,7 @@ impl Walk<'_> {
         }
         // A float that may leave the flow, as layout lets it (SPEC §7.5):
         // one of the document's own flow, not in a cell, a note, another
-        // float or measured content, placed `auto`, `top`, `bottom` or
+        // float or measured content, placed `auto`, `top`, `bottom`, `wrap` or
         // `page`. Its notes go where it is placed.
         let kept = is_builtin(&element.name, "cell") || crate::text::is_page_note(element);
         let leaves = match node
@@ -1204,7 +1204,9 @@ impl Walk<'_> {
             .value(self.props, self.props.builtin("placement"))
         {
             None | Some(StyleValue::Auto) => true,
-            Some(StyleValue::Keyword(k)) => matches!(k.as_str(), "top" | "bottom" | "page"),
+            Some(StyleValue::Keyword(k)) => {
+                matches!(k.as_str(), "top" | "bottom" | "page" | "wrap")
+            }
             Some(_) => false,
         };
         let float =

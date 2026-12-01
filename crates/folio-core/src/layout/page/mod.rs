@@ -461,6 +461,9 @@ struct PageOut {
     /// the layout containers on it (SPEC §3.3) and page breaks it could not
     /// make, each with its source.
     reports: EcoVec<(Span, EcoString)>,
+    /// The `wrap` floats anchored on the page that fit beside none of its
+    /// text and wait for the top of the next (SPEC §7.7).
+    wrap_moved: EcoVec<Span>,
     /// For each layout container the page sets, its leaf counted from the
     /// page's first, and the leaves of its child flow it sets there.
     inner: EcoVec<(usize, EcoVec<usize>)>,
@@ -1241,6 +1244,7 @@ fn build_pages(
             limits: limits(&style.page),
             margin: page_master.margin_column().map(|r| r.size.width),
             places_notes: true,
+            outer_right: !page_master.inner_right,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         follow = runs
@@ -1896,6 +1900,18 @@ fn report(db: &dyn Db, out: &PageOut) {
         diag::report(
             db,
             Diagnostic::warning(*span, message.clone()).with_code(codes::PAGE_OVERFLOW),
+        );
+    }
+    for &span in &out.wrap_moved {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                span,
+                "this figure does not fit beside the text of its page, so it stands at the top \
+                 of the next page and no text wraps around it",
+            )
+            .with_code(codes::WRAP_MOVED)
+            .with_hint("make it smaller, or anchor it earlier in its section"),
         );
     }
     if let Some((span, by)) = out.note_overflow {

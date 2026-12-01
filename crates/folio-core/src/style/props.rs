@@ -292,7 +292,7 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         && (*value == property.initial
             || (property.name.name.as_str() == "placement"
                 && matches!(value, Value::Keyword(k)
-                    if matches!(k.as_str(), "here" | "top" | "bottom" | "page")))
+                    if matches!(k.as_str(), "here" | "top" | "bottom" | "page" | "wrap")))
             || (property.name.name.as_str() == "marker-position"
                 && matches!(value, Value::Keyword(k) if k.as_str() == "inside")))
     {
@@ -306,11 +306,12 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         // margin columns laid out.
         "extend" => "margin columns",
         // SPEC §7.6, §7.7: margin floats and text wrap.
-        "placement" => match value {
-            Some(Value::Keyword(k)) if k.as_str() == "wrap" => "floats that text wraps around",
-            _ => "floats in the margin",
-        },
-        "side" | "wrap" | "wrap-gap" | "wrap-shape" => "floats in the margin and text wrap",
+        "placement" => "floats in the margin",
+        // SPEC §7.7: text wraps around a rectangle until contour wrap, on
+        // one side, beside the top of the anchor's paragraph.
+        "wrap-shape" => "text that wraps around a figure's outline",
+        "wrap-sides" => "text on both sides of a figure",
+        "wrap-align" => "figures level with their anchor's line",
         "bleed" => "margin figures that reach into the body",
         _ => return by_group(property),
     })
@@ -739,8 +740,33 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // How far a margin figure reaches into the body (`body 20mm`), with
     // the paragraph it starts broken around it: text wrap, #82.
     prop("bleed", Any, Value::None, Layout);
-    prop("wrap", Any, Value::None, Layout);
+    // SPEC §7.7: text wrap. A `wrap` float stands against the side `side`
+    // gives (`auto`: the outer side) and text takes the free side beside
+    // it, the wider unless `wrap-sides: both`, `wrap-gap` from it, where
+    // that is at least `wrap-min-line` of the body. Blocks that meet it are
+    // set below it unless `wrap-clear: none`. It stands level with the top
+    // of its anchor's paragraph, or with `wrap-align: anchor-line` its
+    // anchor's line.
+    prop("wrap-sides", any_of([Auto, kw(&["both"])]), Value::Auto, Layout);
     prop("wrap-gap", Length, pt(6.0), Layout);
+    prop(
+        "wrap-min-line",
+        Ratio,
+        Value::Ratio(folio_component::Ratio::new(0.25)),
+        Layout,
+    );
+    prop(
+        "wrap-clear",
+        any_of([PropertyType::None, kw(&["block"])]),
+        word("block"),
+        Layout,
+    );
+    prop(
+        "wrap-align",
+        any_of([Auto, kw(&["anchor-line"])]),
+        Value::Auto,
+        Layout,
+    );
     prop("wrap-shape", Any, Value::Auto, Layout);
     prop("column-tracks", Any, Value::Auto, Layout);
     // SPEC §7.4: tables. The heights of a grid's rows, as `column-tracks`

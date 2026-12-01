@@ -72,6 +72,8 @@ pub(super) struct Entry {
     limits: Limits,
     /// The width of the page's margin column (SPEC §7.6).
     margin: Option<Abs>,
+    /// Whether the page's outer side is on the right (SPEC §7.7).
+    outer_right: bool,
     /// The width of the body the page's flow was built for
     /// ([`PageRequest::body`]).
     body: Abs,
@@ -215,6 +217,7 @@ impl PageCache {
             floats: page.floats.iter().cloned().collect(),
             limits: page.limits,
             margin: page.margin,
+            outer_right: page.outer_right,
             body: page.body,
             items: flow.items[state.item..stop].to_vec(),
             end: run
@@ -321,6 +324,7 @@ impl Entry {
             || self.floats[..] != *page.floats
             || self.limits != page.limits
             || self.margin != page.margin
+            || self.outer_right != page.outer_right
         {
             return false;
         }
