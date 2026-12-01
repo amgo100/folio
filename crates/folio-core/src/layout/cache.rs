@@ -284,7 +284,9 @@ impl Cache {
     /// The lines of a paragraph in slots: memoised, or broken now. Total
     /// fit runs until `deadline`; a paragraph broken greedily after it is
     /// returned but not kept. Line positions are relative to the slots
-    /// ([`ParagraphLayout`]).
+    /// ([`ParagraphLayout`]). Unlike [`layout_all`](Self::layout_all), it
+    /// does not wait for a call that is breaking the paragraph: it breaks
+    /// it too, and keeps the first lines.
     ///
     /// # Panics
     ///
@@ -342,7 +344,8 @@ impl Cache {
     /// unwind, as a database query that its revision has cancelled does
     /// (SPEC §2.3): the paragraphs whose lines it has not yet been handed
     /// are then dropped, and those it has are kept in the cache for the
-    /// next call.
+    /// next call. Paragraphs it had claimed and not broken are abandoned:
+    /// a call waiting for them breaks them itself, in a further round.
     ///
     /// # Panics
     ///
@@ -425,7 +428,7 @@ impl Cache {
             for &i in left {
                 let ((input, slots), key) = (&paragraphs[i], &keys[i]);
                 if let Some(entry) = entries.get_mut(key) {
-                    entry.used = now;
+                    entry.used = entry.used.max(now);
                     self.hits.fetch_add(1, Ordering::Relaxed);
                     out[i] = Some(entry.layout.clone());
                 } else if let Some(&m) = missing.get(key) {
@@ -503,7 +506,14 @@ impl Cache {
                     if let Some(entry) = lock(&self.entries).get_mut(&keys[at[0]]) {
                         entry.used = entry.used.max(now);
                     }
-                    self.hits.fetch_add(at.len() as u64, Ordering::Relaxed);
+                    // Counted as the breaking call counts them: lines it
+                    // kept are found, greedy ones are broken again later.
+                    let counter = if layout.optimal {
+                        &self.hits
+                    } else {
+                        &self.misses
+                    };
+                    counter.fetch_add(at.len() as u64, Ordering::Relaxed);
                     for i in at {
                         out[i] = Some(layout.clone());
                     }
