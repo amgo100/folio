@@ -1610,7 +1610,9 @@ impl Writer<'_> {
                 // A float drawn at the top of a page leaves the boxes after
                 // it at the top of the page too, so that the content it
                 // stands above continues from the page before (#791).
-                if self.tagger.is_float_box(group.location()) {
+                // A float's parts, such as its caption, share its location
+                // and are drawn inside its node: they advance as any box.
+                if self.tagger.is_float_box(group.location()) && !self.tagger.is_float(node) {
                     self.tagger.set_leading(leading);
                 } else {
                     self.tagger.advance();
