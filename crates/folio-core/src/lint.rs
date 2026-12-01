@@ -436,7 +436,7 @@ pub fn holds_style_values(element: &Element, key: &str) -> bool {
 /// lives: shared storage never changes in place.
 #[derive(Debug, Default)]
 pub struct ContentFinder {
-    known: HashMap<(usize, usize), bool>,
+    known: crate::hash::FastMap<(usize, usize), bool>,
     /// The values remembered, which keep their storage alive.
     kept: Vec<Value>,
 }
