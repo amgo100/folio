@@ -385,14 +385,20 @@ impl LayoutCx for Cx<'_> {
 
 /// Adds to `out` the baselines of the parts in `pieces` that `fragment`
 /// holds, `y` below its top, from the fragment's top: a container places
-/// the parts the core laid out where it chooses, as groups.
+/// the parts the core laid out where it chooses, as groups, and a part is
+/// known by its items, which a group placed unchanged shares.
 fn piece_baselines(
     fragment: &Fragment,
     y: Abs,
     pieces: &[(Fragment, EcoVec<Abs>)],
     out: &mut Vec<Abs>,
 ) {
-    if let Some((_, lines)) = pieces.iter().find(|(piece, _)| piece == fragment) {
+    let same = |piece: &Fragment| {
+        !piece.items.is_empty()
+            && piece.items.as_ptr() == fragment.items.as_ptr()
+            && piece.size == fragment.size
+    };
+    if let Some((_, lines)) = pieces.iter().find(|(piece, _)| same(piece)) {
         out.extend(lines.iter().map(|&b| y + b));
         return;
     }

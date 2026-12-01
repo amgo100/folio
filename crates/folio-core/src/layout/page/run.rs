@@ -308,6 +308,9 @@ pub(in crate::layout) struct Run<'a> {
     /// a layout container, so that the container's regions get the
     /// page's baseline grid as it stands from their top (SPEC §7.3).
     pub(super) at: Abs,
+    /// Where the region of the layout container read last starts, from the
+    /// top of the body, as its grid was worked out from.
+    container_top: Abs,
     /// Space moved before such a block from the line after it, by the
     /// line, the block's first leaf and how far: taken back where the
     /// page ends before the line.
@@ -347,6 +350,7 @@ impl<'a> Run<'a> {
             snap_block: None,
             snap_line: None,
             at: Abs::zero(),
+            container_top: Abs::zero(),
             snap_moves: Vec::new(),
         };
         if let Some(item) = flow.items.get(state.item)
@@ -434,13 +438,20 @@ impl<'a> Run<'a> {
         let room = self.room - top - bottom;
         // The page's grid as it stands from the top of the container's
         // region, so that its child flow's lines land on it (SPEC §7.3).
-        let grid = page.grid.map(|grid| BaselineGrid {
-            step: grid.step,
-            offset: Abs::pt(
-                (grid.offset - (self.at + top))
-                    .to_pt()
-                    .rem_euclid(grid.step.to_pt()),
-            ),
+        self.container_top = self.at + top;
+        let grid = page.grid.map(|grid| {
+            let step = grid.step.to_pt();
+            let offset = (grid.offset - self.container_top).to_pt().rem_euclid(step);
+            BaselineGrid {
+                step: grid.step,
+                // From zero up to the step: float noise near a line of the
+                // grid can make the remainder the step itself.
+                offset: Abs::pt(if offset >= step - EPSILON {
+                    0.0
+                } else {
+                    offset
+                }),
+            }
         });
         let laid = lay_container(
             leaf,
@@ -737,6 +748,35 @@ impl<'a> Run<'a> {
                 .margin
                 .zip(self.page.margin)
                 .is_some_and(|(rules, width)| width >= rules.min_width)
+    }
+
+    /// Lays out again layout container leaf `k`, the last read, where its
+    /// region starts `top` below the top of the body rather than where it
+    /// was laid out, below a float it clears or the document's first
+    /// floats: so that its child flow's lines land on the page's grid
+    /// (SPEC §7.3).
+    pub(super) fn regrid(&mut self, k: usize, top: Abs) {
+        if !self.main
+            || self.page.grid.is_none()
+            || self.leaves.len() != k + 1
+            || self.leaves[k].container.is_none() && !self.leaves[k].blocked
+            || (top - self.container_top).to_pt().abs() <= EPSILON
+        {
+            return;
+        }
+        // The space before it as the container is read: a float it clears
+        // adds to it (`clear`), and so does not count again.
+        let before = &self.leaves[k].before;
+        let old = self.container_top - self.at;
+        let new = if k == 0 && !self.first {
+            before.walk(Walk::Top, |_, _| {})
+        } else {
+            before.gap()
+        };
+        let moved = top - self.container_top;
+        self.at = top - new;
+        let room = self.room - moved + (new - old);
+        self.relay(k, room);
     }
 
     /// Lays out again layout container leaf `k`, the last read, in `room`
@@ -1273,6 +1313,12 @@ impl<'a> Run<'a> {
                 // nothing on the page was placed by where the block stood:
                 // no `wrap` float and no margin figure that reaches into
                 // the body.
+                // Nor where it would move a layout container, whose lines
+                // were set on the grid where it stands.
+                let movable = movable
+                    && block.is_none_or(|(first, _)| {
+                        self.leaves[first..i].iter().all(|l| l.container.is_none())
+                    });
                 let above = match block.filter(|_| movable) {
                     Some((_, GridAlign::Above)) => excess.max(Abs::zero()),
                     Some((_, GridAlign::Centre)) => excess.max(Abs::zero()) / 2.0,
@@ -1534,6 +1580,7 @@ pub(super) fn break_page<'a>(
         let mut exclusions = floats.exclusions();
         exclusions.extend(run.bleeding());
         y += run.wrap(k, y, &exclusions);
+        run.regrid(k, y);
         let movable = exclusions.is_empty() && run.bleeds.is_empty();
         y += run.snap(k, y, movable);
         y += run.leaves[k].height();

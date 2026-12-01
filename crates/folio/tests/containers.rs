@@ -831,3 +831,80 @@ fn without_a_grid_a_columns_lines_keep_their_leading() {
         .count();
     assert!(off > 10);
 }
+
+/// A world of `main` on a 15pt grid, with `style` added and a box 30mm by
+/// 40mm (`box.svg`) for a figure that text wraps around.
+fn grid_world(main: &str, style: &str) -> World {
+    let mut world = world(main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page {{ baseline-grid: 15pt; }}\nfigure {{ placement: wrap; }}\n{style}"
+            ),
+        )
+        .unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30mm\" height=\"40mm\" \
+               viewBox=\"0 0 30 40\"><rect width=\"30\" height=\"40\" fill=\"none\" \
+               stroke=\"black\"/></svg>";
+    world.set_file("box.svg", svg.as_bytes().to_vec()).unwrap();
+    world
+}
+
+/// The lines of a set's paragraphs that stand off the 15pt grid.
+fn off_grid(world: &World) -> Vec<(usize, Point, String)> {
+    pages(world)
+        .pages
+        .iter()
+        .enumerate()
+        .flat_map(|(i, page)| page_runs(page).into_iter().map(move |(p, t)| (i, p, t)))
+        .filter(|(_, at, text)| text.starts_with("Paragraph") && !on_grid(at.y, 15.0))
+        .collect()
+}
+
+#[test]
+fn a_set_that_starts_the_document_inside_its_padding_has_its_lines_on_the_grid() {
+    let mut main = String::from("#cols.set(class: \"two pad\")[\n");
+    for p in 0..4 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 60)));
+    }
+    main.push_str("]\n\nAfter the set.\n");
+    let world = grid_world(&main, ".pad { padding: 7pt; }\n");
+    assert_eq!(off_grid(&world), vec![]);
+}
+
+#[test]
+fn a_set_whose_excess_goes_above_it_is_not_moved_off_the_grid() {
+    for align in ["above", "centre"] {
+        let world = grid_world(
+            &document(3, "two"),
+            &format!(".two {{ grid-snap-align: {align}; }}\n"),
+        );
+        assert_eq!(off_grid(&world), vec![], "{align}");
+    }
+}
+
+#[test]
+fn a_set_that_clears_a_wrapped_figure_has_its_lines_on_the_grid() {
+    let mut main = format!(
+        "#figure[#image(\"box.svg\", alt: \"A box\", width: 30mm)][A box.] {}\n\n\
+         #cols.set(class: \"two\")[\n",
+        prose(3, 12)
+    );
+    for p in 0..4 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 60)));
+    }
+    main.push_str("]\n");
+    let world = grid_world(&main, "");
+    let pages = pages(&world);
+    // The set stands below the figure's caption.
+    let runs = page_runs(&pages.pages[0]);
+    let caption = runs.iter().find(|(_, t)| t.contains("A box")).unwrap().0;
+    let first = runs
+        .iter()
+        .find(|(_, t)| t.starts_with("Paragraph 0"))
+        .unwrap()
+        .0;
+    assert!(first.y > caption.y, "{caption:?} {first:?}");
+    assert_eq!(off_grid(&world), vec![]);
+}
