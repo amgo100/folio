@@ -15,3 +15,4 @@ figure.left { side: left; }
 figure.inner { side: inner; }
 figure.roomy { wrap-gap: 12pt; }
 heading.beside { wrap-clear: none; }
+heading.page { break-before: page; }
