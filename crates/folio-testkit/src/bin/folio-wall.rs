@@ -40,6 +40,13 @@
 //! SPEC §14.1 and in an optimised build: `scripts/bench.sh --wall` runs
 //! this with `--release --check`.
 //!
+//! `variants-three` builds the three variants of a generated project in
+//! parallel in one process, `variants-apart` builds each of them at the
+//! same time in a process of its own (this binary, run with
+//! `--child-variant VARIANT`), and `variants-one` one of them alone: the
+//! three-variant target of SPEC §14.1 compares the first with the second
+//! (1.1×, D-859-1), its limit the first with the third (2×).
+//!
 //! `--only SCENARIO`, which may be given more than once, runs only the
 //! scenarios named and reports them alone, without the reference document,
 //! the ratios, the stages or typing. Among them are `paper-preview`,
@@ -775,39 +782,42 @@ fn compile_one_variant(prepared: Prepared) -> usize {
     compiled.output.map_or(0, |bytes| bytes.len())
 }
 
-/// The argument that runs this binary as a child of `variants-apart`: it
-/// generates the variants project, prints `ready`, waits for a line on its
-/// standard input, then compiles [`ONE_VARIANT`] in a fresh world and
-/// exits.
+/// The argument that runs this binary as a child of `variants-apart`,
+/// followed by the variant to build: it generates the variants project,
+/// compiles the variant once to warm up as the parent's warm-up run does,
+/// prints `ready`, waits for a line on its standard input, then compiles
+/// the variant in a fresh world and exits.
 const CHILD_VARIANT: &str = "--child-variant";
 
-/// How many builds `variants-apart` and `variants-three` run at once.
-const APART: usize = 3;
-
-/// Starts [`APART`] children, each with the variants project generated and
-/// ready to compile one variant.
+/// Starts a child for each variant of the variants project
+/// ([`refdoc::VARIANTS`]), each ready to compile its variant: the builds
+/// `variants-three` makes, each in a process of its own.
 fn apart_processes() -> Prepared {
     use std::io::BufRead;
     use std::process::{Command, Stdio};
     let exe = std::env::current_exe().expect("this binary's path");
-    let children: Vec<_> = (0..APART)
-        .map(|_| {
+    let mut children: Vec<_> = refdoc::VARIANTS
+        .iter()
+        .map(|variant| {
             Command::new(&exe)
-                .arg(CHILD_VARIANT)
+                .args([CHILD_VARIANT, variant])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()
                 .expect("a child starts")
         })
         .collect();
-    let mut children = children;
-    for child in &mut children {
+    let ready = children.iter_mut().all(|child| {
         let mut line = String::new();
         let out = child.stdout.as_mut().expect("piped");
-        std::io::BufReader::new(out)
-            .read_line(&mut line)
-            .expect("a child says it is ready");
-        assert_eq!(line.trim(), "ready");
+        std::io::BufReader::new(out).read_line(&mut line).is_ok() && line.trim() == "ready"
+    });
+    if !ready {
+        for child in &mut children {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        panic!("a child of variants-apart did not get ready");
     }
     Prepared::Processes(children)
 }
@@ -820,23 +830,30 @@ fn compile_apart(prepared: Prepared) -> usize {
     };
     for child in &mut children {
         let stdin = child.stdin.as_mut().expect("piped");
-        stdin.write_all(b"go\n").expect("the child listens");
-        stdin.flush().expect("the child listens");
+        let _ = stdin.write_all(b"go\n").and_then(|()| stdin.flush());
     }
-    children
-        .iter_mut()
-        .map(|child| {
-            let status = child.wait().expect("the child runs");
-            assert!(status.success(), "a child failed: {status}");
-            1
-        })
-        .sum()
+    // Every child is waited for before any failure is reported.
+    let statuses: Vec<_> = children.iter_mut().map(|child| child.wait()).collect();
+    for status in &statuses {
+        let status = status.as_ref().expect("the child runs");
+        assert!(status.success(), "a child failed: {status}");
+    }
+    statuses.len()
 }
 
 /// The child's side of `variants-apart` ([`CHILD_VARIANT`]).
-fn child_variant() -> ! {
+fn child_variant(variant: &str) -> ! {
     use std::io::{BufRead, Write};
-    let project = Prepared::Project(refdoc::generate_variants(&Spec::REFERENCE));
+    let project = refdoc::generate_variants(&Spec::REFERENCE);
+    let variant = Name::new(variant).expect("a variant's name");
+    let compile = || {
+        let world = project.world(BuildMode::Build);
+        let compiled = folio::compile(&world, Target::Pdf, Some(&variant)).expect("not cancelled");
+        std::hint::black_box(compiled);
+        world
+    };
+    // Warmed up as the parent's process is before it times a scenario.
+    drop(compile());
     println!("ready");
     std::io::stdout().flush().expect("the parent listens");
     let mut line = String::new();
@@ -844,9 +861,9 @@ fn child_variant() -> ! {
         .lock()
         .read_line(&mut line)
         .expect("the parent says go");
-    std::hint::black_box(compile_one_variant(project));
-    // Exits without dropping the world, as the parent's timing should not
-    // count tearing it down.
+    let world = compile();
+    // Exits with the world alive: tearing it down is not the build's time.
+    std::mem::forget(world);
     std::process::exit(0)
 }
 
@@ -1047,7 +1064,7 @@ fn scenarios() -> Vec<Scenario> {
         },
         Scenario {
             name: "variants-apart",
-            what: "100 pages and answers, three single-variant builds in processes of their own at once",
+            what: "100 pages and answers, each of the three variants in a process of its own, at once",
             bounds: None,
             setup: apart_processes,
             run: compile_apart,
@@ -1185,8 +1202,9 @@ fn print_reference() {
 }
 
 fn main() -> ExitCode {
-    if std::env::args().nth(1).as_deref() == Some(CHILD_VARIANT) {
-        child_variant();
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some(CHILD_VARIANT) {
+        child_variant(args.get(2).map_or("", String::as_str));
     }
     let mut iterations = 20;
     let mut keystrokes = 40;
