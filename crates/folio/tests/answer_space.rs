@@ -549,7 +549,62 @@ fn hidden_content_keeps_the_boxes_inside_it_at_a_break() {
         let markscheme = pages(&world, "markscheme");
         assert!(!shown(&exam).contains("SECRET"));
         assert_eq!(exam.pages.len(), markscheme.pages.len(), "{lead}");
-        assert_same(find(&exam, "After"), find(&markscheme, "After"), &lead.to_string());
+        assert_same(
+            find(&exam, "After"),
+            find(&markscheme, "After"),
+            &lead.to_string(),
+        );
+    }
+}
+
+#[test]
+fn hidden_tables_break_as_shown_ones_do() {
+    // A hidden table that runs past a page: the shown one sets its header
+    // row again on the next page, and splits a row that may break, so the
+    // hidden one keeps that space and breaks there too (#634).
+    let table = |rows: usize, tall: bool| {
+        let mut out = String::from("#grid(column-tracks: (auto, 1fr), header-rows: 1)[\n");
+        out.push_str("  #cell[Head SECRET] #cell[Value]\n");
+        for i in 1..=rows {
+            let value = if tall && i == rows / 2 {
+                prose(300)
+            } else if i % 7 == 0 {
+                format!("Value {i}#footnote[SECRET note {i}. {}]", prose(12))
+            } else {
+                format!("Value {i}")
+            };
+            out.push_str(&format!("  #cell[Row {i}] #cell[SECRET {value}]\n"));
+        }
+        out.push_str("]\n");
+        out
+    };
+    for (lead, rows, tall, breakable) in [
+        (4, 60, false, ""),
+        (10, 40, false, ""),
+        (6, 20, true, "grid { row-breakable: true; }\n"),
+        (6, 20, true, ""),
+    ] {
+        let mut text = String::new();
+        for i in 0..lead {
+            text.push_str(&format!("Lead {i}. {}\n\n", prose(20)));
+        }
+        text.push_str(&format!(
+            "#figure(class: \"h\")[{}]\n\nAfter.\n",
+            table(rows, tall)
+        ));
+        let world = world(
+            &format!("{breakable}figure.h {{ display: hidden; }}\n"),
+            "figure.h { display: block; }\n",
+            &text,
+        );
+        let exam = pages(&world, "exam");
+        let markscheme = pages(&world, "markscheme");
+        assert!(markscheme.pages.len() > 1);
+        assert!(!shown(&exam).contains("SECRET"));
+        assert!(!shown(&exam).contains("Head"));
+        let what = format!("{lead} {rows} {tall} {breakable}");
+        assert_eq!(exam.pages.len(), markscheme.pages.len(), "{what}");
+        assert_same(find(&exam, "After"), find(&markscheme, "After"), &what);
     }
 }
 
