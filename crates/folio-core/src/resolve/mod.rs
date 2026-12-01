@@ -1445,7 +1445,9 @@ impl Walk<'_> {
         }
         let markers = self.out.markers.len();
         self.marker(element, node, numbered, &counted);
-        if crate::text::is_page_note(element)
+        // Footnotes and sidenotes, which count together (D-81-2); margin
+        // figures count with the figures.
+        if (is_builtin(&element.name, "footnote") || is_builtin(&element.name, "sidenote"))
             && let Some(number) = self.out.numbers.last()
             && number.target.location == element.location
         {

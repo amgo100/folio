@@ -655,6 +655,18 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_hint("shorten the note, or widen the margin column"),
             );
         }
+        for span in &placements.margin_lost {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    *span,
+                    "this margin note is not placed: it does not fit beside its anchor, and no \
+                     later page has a margin column",
+                )
+                .with_code(codes::PAGE_OVERFLOW)
+                .with_hint("shorten the note, or give the pages after it a margin column"),
+            );
+        }
     }
     // Where the masters' bodies differ in width, each paragraph, grid and
     // display is reported at the width of the body its flow was built for,
@@ -1107,6 +1119,8 @@ fn build_pages(
     // The margin notes moved on to the next page (SPEC §7.6).
     let mut margin_queue: Vec<Arc<super::flow::Note>> = Vec::new();
     let mut margin_overflow: Vec<Span> = Vec::new();
+    // The markers of notes moved on, until a page sets them.
+    let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
     // What each flow's pages place first, by the flow (#690).
     let mut placed: Vec<(HashSet<usize>, HashSet<Location>)> = Vec::new();
@@ -1266,9 +1280,9 @@ fn build_pages(
             }
             _ => EcoVec::new(),
         };
-        // The margin notes (SPEC §7.6): those moved from the page before,
-        // then those anchored on the page, with a marker beside the anchor
-        // line of each that moves on to the next.
+        // The margin notes (SPEC §7.6): those moved from the pages before,
+        // then those anchored on the page. The anchor line of each that
+        // moves on gets a marker once a page sets it, naming that page.
         let mut fragment = fragment;
         let mut body_hash = out.hash;
         if let Some(column) = page_master.margin_column()
@@ -1281,37 +1295,36 @@ fn build_pages(
                 mixed.write_u64(content_hash(&group));
                 fragment.push_fragment(column.origin, group);
             }
-            if let Some(furnisher) = furnisher.as_ref()
-                && !placed.moved.is_empty()
-            {
-                let word = if lang.split('-').next().is_some_and(|l| l.eq_ignore_ascii_case("pl")) {
-                    "s."
-                } else {
-                    "p."
-                };
-                let text = eco_format!("\u{2192}\u{a0}{word}\u{a0}{}", pages.len() + 2);
-                if let Some(shaped) = (furnisher.furnish)(&style.page, None, &text) {
-                    let (items, height) = furnisher.set(shaped, column.size.width);
-                    for baseline in &placed.moved {
-                        let mut marker = Fragment::new(Size::new(column.size.width, height));
-                        for (pos, item) in &items {
-                            marker.push(*pos, item.clone());
-                        }
-                        marker.artifact = true;
-                        mixed.write_u64(content_hash(&marker));
-                        // Its baseline level with the anchor line's.
-                        let first = items
-                            .iter()
-                            .find_map(|(pos, item)| {
-                                matches!(item, FragmentItem::Text(_)).then_some(pos.y)
-                            })
-                            .unwrap_or(height);
-                        let y = page_master.body.origin.y + *baseline - first;
-                        fragment.push_fragment(Point::new(column.origin.x, y), marker);
-                    }
+            body_hash = mixed.finish();
+            // The markers of the notes this page sets, on the pages before.
+            let number = pages.len() + 1;
+            let mut waiting = Vec::new();
+            for marker in std::mem::take(&mut margin_markers) {
+                if placed.queue.iter().any(|n| n.location == marker.note) {
+                    waiting.push(marker);
+                    continue;
+                }
+                if let Some(furnisher) = furnisher.as_ref()
+                    && let Some(page) = pages.make_mut().get_mut(marker.page)
+                    && let Some(drawn) = margin::marker(furnisher, &marker, number, &lang)
+                {
+                    let mut mixed = Fx::default();
+                    mixed.write_u64(hashes[marker.page]);
+                    mixed.write_u64(content_hash(&drawn.1));
+                    hashes.make_mut()[marker.page] = mixed.finish();
+                    page.fragment.push_fragment(drawn.0, drawn.1);
                 }
             }
-            body_hash = mixed.finish();
+            margin_markers = waiting;
+            for (note, baseline) in placed.moved {
+                margin_markers.push(margin::Pending {
+                    note: note.location,
+                    page: pages.len(),
+                    at: Point::new(column.origin.x, page_master.body.origin.y + baseline),
+                    width: column.size.width,
+                    style: &style.page,
+                });
+            }
             margin_queue = placed.queue;
             margin_overflow.extend(placed.overflow);
         }
@@ -1380,6 +1393,13 @@ fn build_pages(
         *queue = out.queue.clone();
         *floats = out.floats.clone();
     }
+    // Margin notes moved on past the last page with a margin column are
+    // not placed (SPEC §7.6).
+    let margin_lost: Vec<Span> = if complete {
+        margin_queue.iter().map(|note| note.span).collect()
+    } else {
+        Vec::new()
+    };
     // `page-count-multiple` pads the document with pages of the `blank`
     // master.
     while complete && !pages.len().is_multiple_of(multiple) {
@@ -1425,6 +1445,7 @@ fn build_pages(
             .collect(),
         brokens,
         margin_overflow,
+        margin_lost,
     };
     (pages, complete, placements)
 }
@@ -1439,6 +1460,9 @@ pub(super) struct Placements {
     pub brokens: Vec<(Abs, super::Broken)>,
     /// The margin notes that overflow their column (SPEC §7.6).
     pub margin_overflow: Vec<Span>,
+    /// The margin notes moved on from a page that no later page with a
+    /// margin column sets.
+    pub margin_lost: Vec<Span>,
 }
 
 /// What furniture functions see of page `number`: the marks `carried`

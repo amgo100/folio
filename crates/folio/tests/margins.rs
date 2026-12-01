@@ -137,7 +137,10 @@ fn notes_anchored_close_together_stack() {
         .into_iter()
         .filter(|(_, at, _)| at.x >= column_x() - Abs::pt(0.01) && at.y < second.y)
         .count();
-    assert!(second.y > first.y && lines >= 3, "{first:?} {second:?} {lines}");
+    assert!(
+        second.y > first.y && lines >= 3,
+        "{first:?} {second:?} {lines}"
+    );
 }
 
 #[test]
@@ -145,7 +148,13 @@ fn a_note_near_the_foot_rises_within_its_max_raise_or_moves_on() {
     // Anchored on the page's last line, a note of several lines does not
     // fit below its anchor.
     let note = "Foot note running over several lines of the narrow column here.";
-    let text = |n: usize| format!("{} Last#sidenote[{note}] {}\n", prose("Opening", n), prose("Following", 300));
+    let text = |n: usize| {
+        format!(
+            "{} Last#sidenote[{note}] {}\n",
+            prose("Opening", n),
+            prose("Following", 300)
+        )
+    };
     // Find how many words put the anchor on the first page's last line.
     let mut fill = 0;
     for n in (100..400).step_by(2) {
@@ -172,7 +181,11 @@ fn a_note_near_the_foot_rises_within_its_max_raise_or_moves_on() {
     let (marker_page, marker) = find(&moved, "\u{2192}");
     assert_eq!(marker_page, 0);
     assert!(close(marker.y, anchor.y), "{marker:?} {anchor:?}");
-    assert!(runs(&moved).iter().any(|(p, _, t)| *p == 0 && t.contains("p.\u{a0}2")));
+    assert!(
+        runs(&moved)
+            .iter()
+            .any(|(p, _, t)| *p == 0 && t.contains("p.\u{a0}2"))
+    );
 }
 
 #[test]
@@ -197,7 +210,11 @@ fn without_a_margin_column_a_note_is_a_footnote() {
 
 #[test]
 fn a_note_too_tall_for_the_column_overflows_with_a_warning() {
-    let text = format!("Anchor#sidenote[{}] {}\n", prose("Tall", 400), prose("Following", 10));
+    let text = format!(
+        "Anchor#sidenote[{}] {}\n",
+        prose("Tall", 400),
+        prose("Following", 10)
+    );
     let world = world("", &text);
     let pages = pages(&world);
     assert_eq!(find(&pages, "Tall").0, 0);
@@ -251,8 +268,72 @@ fn a_margin_figure_is_numbered_and_referred_to_as_a_figure() {
                 Anchor#marginfigure[Body][Second caption] <fig:b> and @fig:b.\n";
     let pages = pages(&world("figure, marginfigure { numbering: \"1\"; }\n", text));
     let all = runs(&pages);
-    let shown: String = all.iter().map(|(.., t)| t.as_str()).collect::<Vec<_>>().join(" ");
+    let shown: String = all
+        .iter()
+        .map(|(.., t)| t.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
     assert!(shown.contains("Figure\u{a0}2"), "{shown}");
     let (_, caption) = find(&pages, "Second");
     assert!(caption.x >= column_x() - Abs::pt(0.01), "{caption:?}");
+}
+
+/// A source whose anchor `Last` is on the first page's last line, with
+/// `notes` written after it, `follow` words after them and `after` after
+/// the paragraph.
+fn at_the_foot(notes: &str, follow: usize, after: &str) -> String {
+    let text = |n: usize| {
+        format!(
+            "{} Last{notes} {}\n\n{after}",
+            prose("Opening", n),
+            prose("Following", follow)
+        )
+    };
+    let mut fill = 100;
+    for n in (100..400).step_by(2) {
+        if find(&pages_of(&text(n)), "Last").0 == 1 {
+            break;
+        }
+        fill = n;
+    }
+    text(fill)
+}
+
+#[test]
+fn notes_after_one_that_moves_on_move_with_it() {
+    let source = at_the_foot(
+        "#sidenote[Tall note running over several lines of the narrow column here.]\
+         #sidenote[Short.]",
+        20,
+        "",
+    );
+    let pages = pages_of(&source);
+    let (tall, short) = (find(&pages, "Tall note"), find(&pages, "Short"));
+    // The short note would fit, but keeps its place after the tall one.
+    assert_eq!((tall.0, short.0), (1, 1), "{tall:?} {short:?}");
+    assert!(tall.1.y < short.1.y);
+}
+
+#[test]
+fn a_marker_names_the_page_that_sets_its_note() {
+    // A blank page comes between the anchor's page and the next with a
+    // margin column.
+    let source = at_the_foot(
+        "#sidenote[Tall note running over several lines of the narrow column here.]",
+        0,
+        &format!("= Chapter\n\n{}\n", prose("Later", 40)),
+    );
+    let pages = pages(&world("heading { break-before: odd-page; }\n", &source));
+    let (page, _) = find(&pages, "Tall note");
+    assert_eq!(page, 2);
+    assert!(
+        runs(&pages)
+            .iter()
+            .any(|(p, _, t)| *p == 0 && t.contains("p.\u{a0}3")),
+        "{:?}",
+        runs(&pages)
+            .iter()
+            .filter(|(p, ..)| *p == 0)
+            .collect::<Vec<_>>()
+    );
 }

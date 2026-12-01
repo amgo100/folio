@@ -211,8 +211,13 @@ impl PageMaster {
         } else {
             body.origin.x - column.gap - column.width
         };
-        let x = x.max(Abs::zero());
-        let width = column.width.min((self.size.width - x).max(Abs::zero()));
+        // A column too wide for its margin is cut at the page's edge, never
+        // reaching into the body.
+        let (x, width) = if x < Abs::zero() {
+            (Abs::zero(), (column.width + x).max(Abs::zero()))
+        } else {
+            (x, column.width.min((self.size.width - x).max(Abs::zero())))
+        };
         Some(Rect::new(
             Point::new(x, body.origin.y),
             Size::new(width, body.size.height),

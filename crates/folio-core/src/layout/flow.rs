@@ -1897,9 +1897,9 @@ impl Builder<'_> {
         let margin = (block.element.namespace.is_none()
             && matches!(block.element.name.as_str(), "sidenote" | "marginfigure"))
         .then(|| MarginRules {
-                max_raise: length(&block.style, self.props, "note-max-raise").max(Abs::zero()),
-                min_width: length(&block.style, self.props, "note-min-width").max(Abs::zero()),
-            });
+            max_raise: length(&block.style, self.props, "note-max-raise").max(Abs::zero()),
+            min_width: length(&block.style, self.props, "note-min-width").max(Abs::zero()),
+        });
         Arc::new(Note {
             location: block.location,
             span: block.span,

@@ -236,9 +236,13 @@ impl<'a> NoteSet<'a> {
             return;
         }
         // A blank leaf of hidden content anchors the blank notes of what it
-        // stands for (SPEC §6.3).
+        // stands for (SPEC §6.3), but for margin notes, which take no room
+        // at the page's foot where they are shown.
         if let Leaf::Box(object) = &body.flow.items[leaf.item].leaf {
             for note in &object.notes {
+                if body.in_margin(note) {
+                    continue;
+                }
                 self.push(note, State::START, Some(k));
             }
             return;

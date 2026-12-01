@@ -16,8 +16,9 @@
 //!   than its `note-max-raise` above its anchor nor above the column's top,
 //!   so that it ends at the foot.
 //! - **Moving on.** Where that is not enough, the note moves to the top of
-//!   the next page's column, and its anchor line has a marker in the margin
-//!   beside it, `→ p. N`. A note taller than the column, or one that does
+//!   the next column, on the next page that has one, and so do the notes
+//!   after it; its anchor line has a marker in the margin beside it,
+//!   `→ p. N`, naming that page. A note taller than the column, or one that does
 //!   not fit on the last page, is set anyway, overflowing the column, so
 //!   that every note is placed.
 //!
@@ -32,9 +33,12 @@ use folio_component::{Abs, Fragment, FragmentItem, Point, Rect, Size};
 use folio_syntax::Span;
 
 use super::super::flow::{Caches, Note, Part};
+use super::super::furniture::Furnisher;
+use super::State;
 use super::floats::Limits;
 use super::run::{PageRequest, layout_page};
-use super::State;
+use crate::locate::Location;
+use crate::style::ComputedStyle;
 
 /// Lengths closer than this, in points, are equal.
 const EPSILON: f64 = 1e-6;
@@ -54,9 +58,9 @@ struct Laid {
 pub(super) struct MarginPage {
     /// The notes, as a group in the page's coordinates, if it sets any.
     pub group: Option<Fragment>,
-    /// The baselines of the anchor lines of the notes moved to the next
-    /// page, from the top of the body, for their markers.
-    pub moved: Vec<Abs>,
+    /// The notes anchored on the page and moved on, each with its anchor
+    /// line's baseline from the top of the body, for its marker.
+    pub moved: Vec<(Arc<Note>, Abs)>,
     /// The notes moved to the next page, in order.
     pub queue: Vec<Arc<Note>>,
     /// The notes that overflow the column, by their source.
@@ -101,9 +105,17 @@ pub(super) fn place(
     // how far above that it may move.
     let mut placed: Vec<(Laid, Abs, Abs, Abs)> = Vec::new();
     for (laid, want, raise, anchor) in wanted {
-        let below = placed
-            .last()
-            .map_or(Abs::zero(), |(prev, top, _, _)| *top + prev.height + laid.gap);
+        // Notes keep their order: after one moves on, the rest follow it.
+        if !out.queue.is_empty() {
+            if let Some(baseline) = anchor {
+                out.moved.push((laid.note.clone(), baseline));
+            }
+            out.queue.push(laid.note);
+            continue;
+        }
+        let below = placed.last().map_or(Abs::zero(), |(prev, top, _, _)| {
+            *top + prev.height + laid.gap
+        });
         let top = want.max(below);
         if (top + laid.height).to_pt() <= height.to_pt() + EPSILON {
             placed.push((laid, top, want, raise));
@@ -146,9 +158,9 @@ pub(super) fn place(
             placed.push((laid, top, want, raise));
         } else {
             if let Some(baseline) = anchor {
-                out.moved.push(baseline);
+                out.moved.push((laid.note.clone(), baseline));
             }
-            out.queue.push(laid.note.clone());
+            out.queue.push(laid.note);
         }
     }
     if !placed.is_empty() {
@@ -183,20 +195,16 @@ fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
     let (out, _, _) = layout_page(&request);
     // The space before its first block's box, which parts it from the note
     // above it.
-    let gap = note
-        .flow
-        .items
-        .first()
-        .map_or(Abs::zero(), |item| {
-            item.before
-                .parts
-                .iter()
-                .filter_map(|p| match p {
-                    Part::Space(s) => Some(*s),
-                    _ => None,
-                })
-                .fold(Abs::zero(), Abs::max)
-        });
+    let gap = note.flow.items.first().map_or(Abs::zero(), |item| {
+        item.before
+            .parts
+            .iter()
+            .filter_map(|p| match p {
+                Part::Space(s) => Some(*s),
+                _ => None,
+            })
+            .fold(Abs::zero(), Abs::max)
+    });
     Laid {
         note: note.clone(),
         first: out.fragment.first_baseline,
@@ -204,4 +212,49 @@ fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -> Laid {
         height: out.used,
         gap,
     }
+}
+
+/// The marker of a note moved on from the page it is anchored on, waiting
+/// for the page that sets the note, whose number it shows.
+pub(super) struct Pending<'s> {
+    /// The note.
+    pub note: Location,
+    /// The index of the page of its anchor.
+    pub page: usize,
+    /// Where the marker's line starts on that page: the margin column's
+    /// left edge, and the anchor line's baseline.
+    pub at: Point,
+    /// The margin column's width.
+    pub width: Abs,
+    /// The style of that page, which the marker is set in.
+    pub style: &'s ComputedStyle,
+}
+
+/// A marker that points to page `number`, `→ p. N` in the document's
+/// language `lang`, as a group with where it stands on its page.
+pub(super) fn marker(
+    furnisher: &Furnisher<'_, '_>,
+    pending: &Pending<'_>,
+    number: usize,
+    lang: &str,
+) -> Option<(Point, Fragment)> {
+    let polish = lang
+        .split('-')
+        .next()
+        .is_some_and(|l| l.eq_ignore_ascii_case("pl"));
+    let word = if polish { "s." } else { "p." };
+    let text = ecow::eco_format!("\u{2192}\u{a0}{word}\u{a0}{number}");
+    let shaped = (furnisher.furnish)(pending.style, None, &text)?;
+    let (items, height) = furnisher.set(shaped, pending.width);
+    let mut group = Fragment::new(Size::new(pending.width, height));
+    for (pos, item) in &items {
+        group.push(*pos, item.clone());
+    }
+    group.artifact = true;
+    // Its baseline level with the anchor line's.
+    let first = items
+        .iter()
+        .find_map(|(pos, item)| matches!(item, FragmentItem::Text(_)).then_some(pos.y))
+        .unwrap_or(height);
+    Some((Point::new(pending.at.x, pending.at.y - first), group))
 }
