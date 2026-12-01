@@ -155,8 +155,14 @@ pub struct Regions {
     /// top-left corner: none until floats and wrap (SPEC §7.5, §7.7).
     pub exclusions: EcoVec<crate::geom::Rect>,
     /// The distance between the lines of the baseline grid, when the region
-    /// has one (SPEC §7.3).
+    /// has one (SPEC §7.3). The core sets the child flow's lines on it in
+    /// every region of this width that [`LayoutCx::flow_into`] fills, so
+    /// regions side by side, such as columns, keep their baselines level
+    /// with each other and with the page's body.
     pub baseline_grid: Option<Abs>,
+    /// Where the first line of the baseline grid stands below the region's
+    /// top: from zero up to the grid's step, and zero without a grid.
+    pub grid_offset: Abs,
     /// Whether the region is fresh and empty, so that the container must
     /// place at least a line or a block in it, overflowing it if need be,
     /// rather than return [`ContainerResult::NoFit`].
@@ -172,8 +178,17 @@ impl Regions {
             full,
             exclusions: EcoVec::new(),
             baseline_grid: None,
+            grid_offset: Abs::zero(),
             must_progress,
         }
+    }
+
+    /// The regions with a baseline grid of `step`, whose first line stands
+    /// `offset` below the region's top (SPEC §7.3).
+    pub fn with_grid(mut self, step: Abs, offset: Abs) -> Self {
+        self.baseline_grid = Some(step);
+        self.grid_offset = offset;
+        self
     }
 }
 

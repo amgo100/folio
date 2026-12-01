@@ -762,3 +762,72 @@ fn an_extended_set_breaks_across_pages_and_its_notes_keep_the_body() {
     assert_eq!(self::pages(&world).hashes, self::pages(&fresh).hashes);
     assert_eq!(pdf(&world), pdf(&fresh));
 }
+
+/// Whether `y`, from the page's top, stands on a grid of `step` from the
+/// body's top, 15mm down.
+fn on_grid(y: Abs, step: f64) -> bool {
+    let n = (y - Abs::mm(15.0)).to_pt() / step;
+    (n - n.round()).abs() < 1e-3
+}
+
+#[test]
+fn a_column_set_on_a_page_with_a_grid_sets_every_columns_lines_on_it() {
+    // A set that breaks across pages, with text before and after it, on a
+    // grid of 15pt that the body's lines would not keep by their leading.
+    let mut world = world(&document(14, "two"));
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}page {{ baseline-grid: 15pt; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    assert!(pages.pages.len() > 1);
+    let column = (Abs::mm(118.0) - Abs::pt(12.0)) / 2.0;
+    let mut right = 0;
+    for (i, page) in pages.pages.iter().enumerate() {
+        let left = x_of(page, "Paragraph")
+            .or_else(|| x_of(page, "After"))
+            .unwrap();
+        for (at, text) in page_runs(page) {
+            assert!(
+                on_grid(at.y, 15.0),
+                "page {i}: {text:?} at {at:?} is off the grid"
+            );
+            if at.x > left + column {
+                right += 1;
+            }
+        }
+        // The page keeps every line of the set among its baselines, for
+        // the preview's overlay, each on the grid and in order.
+        for b in &page.baselines {
+            assert!(on_grid(*b, 15.0), "page {i}: baseline {b:?}");
+        }
+        assert!(page.baselines.windows(2).all(|w| w[0] < w[1]));
+        let lines: std::collections::BTreeSet<i64> = page_runs(page)
+            .iter()
+            .map(|(p, _)| (p.y.to_pt() * 1000.0).round() as i64)
+            .collect();
+        let kept: std::collections::BTreeSet<i64> = page
+            .baselines
+            .iter()
+            .map(|b| (b.to_pt() * 1000.0).round() as i64)
+            .collect();
+        assert_eq!(lines, kept, "page {i}");
+    }
+    // The right-hand columns hold lines too.
+    assert!(right > 20);
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn without_a_grid_a_columns_lines_keep_their_leading() {
+    let pages = pages(&world(&document(14, "two")));
+    let off = pages
+        .pages
+        .iter()
+        .flat_map(page_runs)
+        .filter(|(at, _)| !on_grid(at.y, 15.0))
+        .count();
+    assert!(off > 10);
+}

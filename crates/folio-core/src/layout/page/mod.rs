@@ -282,9 +282,9 @@ pub struct Page {
     pub master: PageMaster,
     /// The baselines of the body's lines of text, from the page's top, in
     /// order: what a preview checks against the master's baseline grid
-    /// (SPEC §7.3). The lines of a grid's cells and of layout containers,
-    /// displays, objects and floats are not among them. Not part of the page's content hash,
-    /// which its fragment gives.
+    /// (SPEC §7.3), with those of the layout containers on it. The lines
+    /// of a grid's cells, displays, objects and floats are not among them.
+    /// Not part of the page's content hash, which its fragment gives.
     pub baselines: EcoVec<Abs>,
 }
 

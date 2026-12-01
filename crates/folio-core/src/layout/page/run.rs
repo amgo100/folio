@@ -303,6 +303,11 @@ pub(in crate::layout) struct Run<'a> {
     /// The last line snapped to the grid: its leaf, baseline from the top
     /// of the body, and descent.
     snap_line: Option<(usize, Abs, Abs)>,
+    /// Where the leaf it reads next would start, from the top of the body,
+    /// before the space before it: the page builder says, before it reads
+    /// a layout container, so that the container's regions get the
+    /// page's baseline grid as it stands from their top (SPEC §7.3).
+    pub(super) at: Abs,
     /// Space moved before such a block from the line after it, by the
     /// line, the block's first leaf and how far: taken back where the
     /// page ends before the line.
@@ -341,6 +346,7 @@ impl<'a> Run<'a> {
             unextended: Vec::new(),
             snap_block: None,
             snap_line: None,
+            at: Abs::zero(),
             snap_moves: Vec::new(),
         };
         if let Some(item) = flow.items.get(state.item)
@@ -390,9 +396,19 @@ impl<'a> Run<'a> {
         // one column, and is set as one column if it breaks in it.
         if !self.main {
             let room = leaf.height + Abs::pt(1.0);
-            let laid = lay_container(leaf, page.caches, width, room, room, true, None, false)
-                .filter(|laid| laid.resume.is_none())
-                .unwrap_or_else(|| lay_whole(leaf, page.caches, width));
+            let laid = lay_container(
+                leaf,
+                page.caches,
+                width,
+                room,
+                room,
+                true,
+                None,
+                false,
+                None,
+            )
+            .filter(|laid| laid.resume.is_none())
+            .unwrap_or_else(|| lay_whole(leaf, page.caches, width));
             self.leaves.push(Placed {
                 before,
                 item: k,
@@ -416,6 +432,16 @@ impl<'a> Run<'a> {
         };
         let bottom = self.flow.boundary(k + 1).walk(Walk::Bottom, |_, _| {});
         let room = self.room - top - bottom;
+        // The page's grid as it stands from the top of the container's
+        // region, so that its child flow's lines land on it (SPEC §7.3).
+        let grid = page.grid.map(|grid| BaselineGrid {
+            step: grid.step,
+            offset: Abs::pt(
+                (grid.offset - (self.at + top))
+                    .to_pt()
+                    .rem_euclid(grid.step.to_pt()),
+            ),
+        });
         let laid = lay_container(
             leaf,
             page.caches,
@@ -425,6 +451,7 @@ impl<'a> Run<'a> {
             must,
             resume,
             true,
+            grid,
         );
         let blocked = laid.is_none();
         if let Some(resume) = laid.as_ref().and_then(|l| l.resume.clone()) {
@@ -1567,6 +1594,7 @@ pub(super) fn break_page<'a>(
         // floats and notes before it leave.
         run.room = if run.container_next(k + 1) {
             let here = floats.walk(run, k + 1, Walk::Through) - run.boundary(k + 1).gap();
+            run.at = y + here;
             let left = space - y - here;
             left - notes.place(left, k <= must).height
         } else {
