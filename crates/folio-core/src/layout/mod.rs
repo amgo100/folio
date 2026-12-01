@@ -104,7 +104,9 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, Stats};
 pub use self::flow::{KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
-pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Region, Rules, Sides};
+pub use self::master::{
+    BlockBox, BreakBefore, Extend, MAX_RULE_LINES, PageMaster, Region, Rules, Sides,
+};
 use self::math::maths;
 pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::page::{
@@ -190,13 +192,14 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // grid and display at the width of the body it is laid out in (#690).
     if !build.is_pass(db) && !masters_vary(styled, props) {
         let margin = margin_note_paragraphs(text);
+        let extended = extended_paragraphs(text, props);
         report_broken(
             db,
             build.project(db),
             props,
             text,
             &broken,
-            &|i| !margin.contains(&i),
+            &|i| !margin.contains(&i) && !extended.contains(&i),
             &|_| true,
         );
     }
@@ -249,6 +252,35 @@ pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
             walk(note, &mut out);
         }
     }
+    out
+}
+
+/// The paragraphs of the body's blocks that ask for an extent (`extend`,
+/// SPEC §7.1), by index: the page builder breaks them at the width of
+/// their extent on each page, and reports their lines there. Those of
+/// floats and tables keep the body's width, as their blocks do.
+pub(super) fn extended_paragraphs(text: &Text, props: &Properties) -> HashSet<usize> {
+    fn walk(block: &TextBlock, props: &Properties, extended: bool, out: &mut HashSet<usize>) {
+        if block.float {
+            return;
+        }
+        let extended = extended
+            || matches!(
+                block.style.value(props, builtin(props, "extend")),
+                Some(Value::Keyword(_))
+            );
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) if extended => {
+                    out.insert(*i);
+                }
+                TextFlow::Block(b) if b.table.is_none() => walk(b, props, extended, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = HashSet::new();
+    walk(&text.root, props, false, &mut out);
     out
 }
 
@@ -669,6 +701,13 @@ pub mod codes {
     /// A `wrap` float that fits beside no text of its anchor's page and
     /// stands at the top of the next (SPEC §7.7).
     pub const WRAP_MOVED: &str = "wrap-moved";
+    /// A margin note set below its anchor, past a block that reaches into
+    /// the margin column, or after the one it is anchored in (SPEC §7.6).
+    pub const NOTE_DISPLACED: &str = "note-displaced";
+    /// A block whose `extend` asks for a margin column one of its pages
+    /// does not have on that side, where it keeps the body's width (SPEC
+    /// §7.1).
+    pub const EXTEND_IGNORED: &str = "extend-ignored";
     /// A page that made no progress, a bug of the page builder: layout
     /// left out what it was stuck on to go on (#836).
     pub const LAYOUT_STUCK: &str = "layout-stuck";
@@ -679,7 +718,7 @@ pub mod codes {
 /// unbreakable constraints that a page break relaxed. Content that runs
 /// off its line or page ([`codes::OVERFULL_LINE`],
 /// [`codes::PAGE_OVERFLOW`]) is not among them: it is always shown.
-pub const DETAIL_CODES: [&str; 7] = [
+pub const DETAIL_CODES: [&str; 8] = [
     codes::UNDERFULL_LINE,
     codes::WIDOW,
     codes::ORPHAN,
@@ -687,6 +726,7 @@ pub const DETAIL_CODES: [&str; 7] = [
     codes::BROKEN_KEEP_TOGETHER,
     codes::BROKEN_UNBREAKABLE,
     codes::WRAP_MOVED,
+    codes::NOTE_DISPLACED,
 ];
 
 /// Reports a paragraph's overfull and underfull lines (SPEC §7.9).

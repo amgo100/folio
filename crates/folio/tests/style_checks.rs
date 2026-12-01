@@ -220,15 +220,13 @@ fn fields_evaluation_adds_are_known() {
 }
 
 /// `extend` (SPEC §7.1) is a property of the Extent group: `none`, `outer`,
-/// `inner` or `both`, on blocks. Margin columns are not laid out yet, so a
-/// declaration that widens a block warns that it has no effect.
+/// `inner` or `both`, on blocks, which the page builder lays out across
+/// the margin column on that side (SPEC §7.1).
 #[test]
-fn extend_is_checked_and_warns_until_margin_columns_are_laid_out() {
+fn extend_is_checked() {
     let found = diagnostics("figure { extend: outer; }\n", "Text.\n");
     assert!(
-        found.iter().any(|(s, m, at)| *s == Severity::Warning
-            && m == "`extend` is not implemented yet, so this declaration has no effect"
-            && at == "extend: outer;"),
+        !found.iter().any(|(_, m, _)| m.contains("not implemented")),
         "{found:?}"
     );
     let found = diagnostics("figure { extend: wide; }\n", "Text.\n");

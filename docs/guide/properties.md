@@ -129,11 +129,11 @@ Applies to elements with render templates.
 
 ## Extent
 
-Applies to blocks, and to containers such as column sets. A block widened with `extend` is laid out in the body together with a page's margin column on that side (`margin-column`, under Page).
+Applies to blocks, and to containers such as column sets. A block widened with `extend` is laid out in the body together with a page's margin column on that side (`margin-column`, under Page), and so are the blocks inside it. Margin notes keep out of the stretch of the column it covers: one that would reach beside it moves up before it or down past it, and one anchored inside it stands below it, level with the first line after it (`note-displaced`, shown by `folio check --layout`). On a page without a margin column on that side the block keeps the body's width, with an `extend-ignored` warning. A table inside a widened block keeps the columns it has in the body, and blocks in footnotes, floats and margin notes keep the width they have there.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `extend` | `none`; `outer`, `inner` or `both`: the body together with the margin column on that side. On a two-sided document `outer` and `inner` mirror between left and right pages; on a one-sided one `outer` is the right and `inner` the left. `both` widens each side that has a margin column | `none` | no | warns |
+| `extend` | `none`; `outer`, `inner` or `both`: the body together with the margin column on that side. On a two-sided document `outer` and `inner` mirror between left and right pages; on a one-sided one `outer` is the right and `inner` the left. `both` widens each side that has a margin column | `none` | no | yes |
 
 ## Placement
 
