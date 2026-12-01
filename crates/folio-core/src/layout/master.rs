@@ -580,7 +580,32 @@ mod tests {
             ),
             far: Abs::mm(15.0),
             inner_right: false,
+            margin_column: None,
         }
+    }
+
+    #[test]
+    fn a_margin_column_stands_beside_the_body_and_never_over_it() {
+        let mut master = a4();
+        master.margin_column = Some(MarginColumn {
+            outer: true,
+            width: Abs::mm(10.0),
+            gap: Abs::mm(3.0),
+        });
+        let column = master.margin_column().unwrap();
+        assert_eq!(column.origin.x, Abs::mm(198.0));
+        assert_eq!(column.size.width, Abs::mm(10.0));
+        assert_eq!(column.size.height, master.body.size.height);
+        // An inner column too wide for the inner margin of 30mm is cut at
+        // the page's edge.
+        master.margin_column = Some(MarginColumn {
+            outer: false,
+            width: Abs::mm(40.0),
+            gap: Abs::mm(5.0),
+        });
+        let column = master.margin_column().unwrap();
+        assert_eq!(column.origin.x, Abs::zero());
+        assert!((column.size.width - Abs::mm(25.0)).to_pt().abs() < 1e-9);
     }
 
     #[test]
