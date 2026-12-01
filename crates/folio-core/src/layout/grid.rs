@@ -19,14 +19,18 @@
 //!   `colspan` columns, at most as many as the grid has from its column,
 //!   and `rowspan` rows.
 //! - **Track sizing** ([`size_tracks`]): fixed tracks take their length;
-//!   `auto` tracks start at the largest min-content of the cells that span
-//!   only them, and share the width left, up to their largest
-//!   max-content, in proportion to how far each is below it; one more
-//!   pass gives a spanning cell's missing min-content to the `auto`
-//!   tracks it spans, the cells that span fewest tracks first; what is
-//!   left goes to the `fr` tracks in proportion. When the fixed tracks and
-//!   the min-contents need more than the grid's width, the `fr` tracks
-//!   are empty and the grid is overfull.
+//!   tracks whose least size is `auto` (`auto`, `minmax(auto, ..)`) start
+//!   at the largest min-content of the cells that span only them, and a
+//!   track with a least size of its own (`minmax(2cm, auto)`) starts at
+//!   it, as in CSS, though a cell alone in it needs more; tracks that are
+//!   not fractions share the width left, up to their limit (the largest
+//!   max-content of their cells where it is `auto`), in proportion to how
+//!   far each is below it; one more pass gives a spanning cell's missing
+//!   min-content to the tracks it spans that grow to their content (an
+//!   `auto` least size or limit), else to its fractions, the cells that
+//!   span fewest tracks first; what is left goes to the `fr` tracks in
+//!   proportion. When the fixed tracks and the min-contents need more than
+//!   the grid's width, the `fr` tracks are empty and the grid is overfull.
 //! - **Measures** ([`Measurer`]): a cell's min-content and max-content
 //!   widths are those of its paragraphs ([`super::Cache::measures`]),
 //!   displays and nested grids, with the padding and borders of the cell
@@ -55,11 +59,15 @@ const EPSILON: f64 = 1e-6;
 /// tracks it spans and its measures (see the module's documentation).
 /// Returns the sizes and how far they need more than `width`, or zero.
 ///
-/// Every size is at least zero and finite. A fixed track takes its length,
-/// an `auto` track at least the min-content of every cell that spans only
-/// it, and a cell that spans tracks of which one is `auto` gets its
+/// Every size is at least zero and finite. A fixed track takes its length.
+/// A track whose least size is `auto` is at least the min-content of every
+/// cell that spans only it; a track with a least size of its own
+/// (`minmax(0pt, auto)`) is at least that size, as in CSS, and a cell alone
+/// in it may need more (#829). A cell that spans several tracks, of which
+/// one grows to its content (an `auto` least size or limit), gets its
 /// min-content from them. When the tracks need less than `width`, the
-/// sizes add up to `width` if any track is a fraction.
+/// sizes add up to `width`, within 0.1pt, if any track is a fraction; the
+/// overflow is how far they pass it, or zero within 0.1pt of it.
 pub fn size_tracks(
     tracks: &[Track],
     cells: &[(usize, usize, Measures)],
