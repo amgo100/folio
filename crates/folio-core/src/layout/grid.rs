@@ -50,7 +50,9 @@ use folio_syntax::Span;
 
 use super::cache::Cache;
 use super::master::{BlockBox, length};
+use super::math::Maths;
 use super::paragraph::Measures;
+use super::paragraph::ObjectMetrics;
 use crate::hash::Fx;
 use crate::style::Properties;
 pub use crate::style::{Grow, Place, Track, parse_tracks, place};
@@ -260,7 +262,7 @@ pub(super) struct Measurer<'a> {
     pub(super) grids: HashMap<(Location, Abs), GridLayout>,
     /// The grids earlier builds laid out, and the build's paragraphs,
     /// which key them (#831); `None` lays every grid out.
-    pub(super) memo: Option<(&'a Cache, &'a [TextParagraph])>,
+    pub(super) memo: Option<(&'a Cache, &'a [TextParagraph], &'a Maths)>,
 }
 
 /// What a grid's layout depends on (#831): the grid's block and width, the
@@ -271,7 +273,9 @@ pub(super) struct Measurer<'a> {
 pub(super) struct GridKey {
     block: TextBlock,
     width: Abs,
-    paragraphs: Vec<(usize, TextParagraph)>,
+    /// The paragraphs, each with the sizes of its inline formulas and
+    /// images, which its measures read.
+    paragraphs: Vec<(usize, TextParagraph, EcoVec<ObjectMetrics>)>,
     displays: Vec<(Location, Option<Abs>)>,
 }
 
@@ -284,7 +288,7 @@ impl GridKey {
         self.block.span.hash(&mut hasher);
         self.block.children.len().hash(&mut hasher);
         self.width.hash(&mut hasher);
-        for (i, paragraph) in &self.paragraphs {
+        for (i, paragraph, _) in &self.paragraphs {
             i.hash(&mut hasher);
             (Arc::as_ptr(&paragraph.shaped) as usize).hash(&mut hasher);
             paragraph.location.hash(&mut hasher);
@@ -302,14 +306,14 @@ impl Measurer<'_> {
         if let Some(layout) = self.grids.get(&(grid.location, width)) {
             return layout.clone();
         }
-        let key = self.memo.map(|(cache, paragraphs)| {
+        let key = self.memo.map(|(cache, paragraphs, maths)| {
             let mut key = GridKey {
                 block: grid.clone(),
                 width,
                 paragraphs: Vec::new(),
                 displays: Vec::new(),
             };
-            self.reads(grid, paragraphs, &mut key);
+            self.reads(grid, paragraphs, maths, &mut key);
             (cache, key)
         });
         if let Some((cache, key)) = &key
@@ -328,17 +332,24 @@ impl Measurer<'_> {
 
     /// Collects the paragraphs and displays `block` reads into `key`
     /// (#831).
-    fn reads(&self, block: &TextBlock, paragraphs: &[TextParagraph], key: &mut GridKey) {
+    fn reads(
+        &self,
+        block: &TextBlock,
+        paragraphs: &[TextParagraph],
+        maths: &Maths,
+        key: &mut GridKey,
+    ) {
         key.displays
             .push((block.location, (self.display)(block.location)));
         for child in &block.children {
             match child {
                 TextFlow::Paragraph(i) => {
                     if let Some(paragraph) = paragraphs.get(*i) {
-                        key.paragraphs.push((*i, paragraph.clone()));
+                        let objects = maths.metrics(&paragraph.objects);
+                        key.paragraphs.push((*i, paragraph.clone(), objects));
                     }
                 }
-                TextFlow::Block(b) => self.reads(b, paragraphs, key),
+                TextFlow::Block(b) => self.reads(b, paragraphs, maths, key),
             }
         }
     }

@@ -2272,8 +2272,11 @@ struct SegmentKey {
     last: Option<EcoVec<(Arc<BlockBox>, Location)>>,
     anchored: EcoVec<Arc<Float>>,
     paragraphs: Vec<(usize, Arc<ParagraphLayout>, LineSlot, TextParagraph)>,
+    /// The inline formulas and images of those paragraphs, laid out.
+    objects: Vec<Option<(ObjectMetrics, EcoVec<(Point, FragmentItem)>)>>,
     notes: Vec<(usize, TextBlock, Option<usize>)>,
-    maths: Vec<(usize, TextMath)>,
+    /// The displays, with their formulas laid out.
+    maths: Vec<(usize, TextMath, Option<Arc<Display>>)>,
     grids: Vec<GridLayout>,
     spaces: Vec<(usize, TextSpace)>,
 }
@@ -2335,13 +2338,20 @@ struct Fill {
 impl Builder<'_> {
     /// Whether the children of the block being built are top-level blocks
     /// of the build's flow, which it takes from earlier flows where they
-    /// read the same (#831): the root's, in the build's own flow, without
-    /// test hooks that size objects.
+    /// read the same (#831): the root's, or those of the root's only
+    /// block, in the build's own flow, without test hooks that size
+    /// objects.
     fn memoises(&self) -> bool {
+        // A root that holds one block, such as a document of one section,
+        // has that block's children as its top-level blocks.
+        let depth = match self.text.root.children.as_slice() {
+            [TextFlow::Block(_)] => 2,
+            _ => 1,
+        };
         self.floats
             && !self.in_note
             && !self.in_cell
-            && self.stack.len() == 1
+            && self.stack.len() == depth
             && self.sizes.inline.is_none()
             && self.sizes.block.is_none()
     }
@@ -2454,10 +2464,27 @@ impl Builder<'_> {
                     )
                 })
                 .collect(),
+            objects: reads
+                .paragraphs
+                .iter()
+                .flat_map(|&i| text.paragraphs[i].objects.iter())
+                .map(|o| {
+                    self.sizes
+                        .maths
+                        .object(o)
+                        .map(|(metrics, items)| (metrics, items.clone()))
+                })
+                .collect(),
             maths: reads
                 .maths
                 .iter()
-                .map(|&i| (i, text.maths[i].clone()))
+                .map(|&i| {
+                    (
+                        i,
+                        text.maths[i].clone(),
+                        self.sizes.maths.display(i).cloned(),
+                    )
+                })
                 .collect(),
             grids: reads
                 .grids

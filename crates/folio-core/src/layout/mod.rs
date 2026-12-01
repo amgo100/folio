@@ -444,7 +444,7 @@ pub(super) fn lines_at(
         paragraph: &measure,
         display: &display,
         grids: HashMap::new(),
-        memo: Some((cache, &text.paragraphs[..])),
+        memo: Some((cache, &text.paragraphs[..], &maths)),
     };
     // Grids are sized from the content that their hidden cells measure,
     // as the variant that shows it sizes them (SPEC §6.3).
