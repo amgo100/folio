@@ -412,6 +412,22 @@ fn the_viewer_draws_images() {
     );
 }
 
+#[test]
+fn the_viewer_shows_the_baseline_grid() {
+    // SPEC §7.3: the Grid button shows each page's baseline grid and the
+    // lines off it in Chromium (`tests/grid.cjs`). Needs Node.js with
+    // Playwright, as above; `the_baseline_grid_reaches_clients` checks
+    // the server's part.
+    if !playwright() {
+        eprintln!("skipped: Node.js with Playwright is not installed");
+        return;
+    }
+    let dir = project("grid");
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    updated(&events, |u| u.pages > 0);
+    node("grid.cjs", &[&preview.url()]);
+}
+
 /// Runs a script of this crate's `tests` directory with Node.js and fails
 /// with its output unless it succeeds.
 fn node(script: &str, args: &[&str]) {
@@ -1969,4 +1985,94 @@ fn the_preview_leaves_out_the_layout_details_plain_check_leaves_out() {
         .collect();
     assert!(!codes.contains(&"underfull-line"), "{codes:?}");
     preview.stop();
+}
+
+/// SPEC §7.3: every page's baseline grid, with the body's lines off it,
+/// reaches a new client in its first update.
+#[test]
+fn the_baseline_grid_reaches_clients() {
+    let dir = project("grid");
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let laid_out = updated(&events, |u| u.pages > 0);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let first = receive_from(&mut ws, laid_out.revision);
+    let pages = first.update["pages"].as_u64().unwrap() as usize;
+    let grids = first.update["grids"].as_array().unwrap();
+    assert_eq!(grids.len(), pages);
+    for (i, entry) in grids.iter().enumerate() {
+        assert_eq!(entry["page"], i);
+        let grid = &entry["grid"];
+        assert_eq!(grid["step"], 14.0);
+        assert_eq!(grid["rect"].as_array().unwrap().len(), 4);
+    }
+    // The first page's headings are off the grid.
+    assert!(!grids[0]["grid"]["off"].as_array().unwrap().is_empty());
+}
+
+/// A grid that changes reaches a client even where no page looks
+/// different, as when no line snaps to it; a page without one has none.
+#[test]
+fn a_changed_grid_is_sent_without_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("folio.toml"),
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en\"\nstyles = [\"main.fsty\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("main.fsty"),
+        "page { page-size: A5; }\nparagraph { grid-snap: none; }\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("main.fol"), "A line of text.\n").unwrap();
+    let (preview, events) = start(dir.path(), |o| o.watch(false));
+    let laid_out = updated(&events, |u| u.pages > 0);
+    let mut ws = connect(&preview, preview.token(), None).unwrap();
+    let first = receive_from(&mut ws, laid_out.revision);
+    let revision = first.update["revision"].as_u64().unwrap();
+    let grids = first.update["grids"].as_array().unwrap();
+    assert_eq!(grids.len(), 1);
+    assert!(grids[0]["grid"].is_null());
+
+    let file = edit(
+        dir.path(),
+        "main.fsty",
+        "page { page-size: A5; }",
+        "page { page-size: A5; baseline-grid: 15pt; }",
+    );
+    preview.changed([file]);
+    let edited = updated(&events, |u| u.revision > revision);
+    let next = receive_from(&mut ws, edited.revision);
+    assert!(
+        next.update["lists"].as_array().unwrap().is_empty(),
+        "{}",
+        next.update
+    );
+    let grids = next.update["grids"].as_array().unwrap();
+    assert_eq!(grids.len(), 1, "{}", next.update);
+    assert_eq!(grids[0]["page"], 0);
+    assert_eq!(grids[0]["grid"]["step"], 15.0);
+    // What the client has is not sent again: an edit that changes the
+    // page and not the grid sends the page alone.
+    let file = edit(
+        dir.path(),
+        "main.fol",
+        "A line of text.",
+        "A line of words.",
+    );
+    preview.changed([file]);
+    let again = updated(&events, |u| u.revision > edited.revision);
+    let after = receive_from(&mut ws, again.revision);
+    assert_eq!(
+        after.update["lists"],
+        serde_json::json!([0]),
+        "{}",
+        after.update
+    );
+    assert!(
+        after.update["grids"].as_array().unwrap().is_empty(),
+        "{}",
+        after.update
+    );
 }
