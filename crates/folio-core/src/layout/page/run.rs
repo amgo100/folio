@@ -1551,6 +1551,12 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         inner,
         wrap_moved: floats.moved(floats.entries.len()).into_iter().collect(),
         sided: !bleeds.is_empty() || floats.sided(),
+        margin_unplaced: notes
+            .unplaced
+            .iter()
+            .filter(|(k, _)| *k < found.end)
+            .map(|(_, span)| *span)
+            .collect(),
         floats: floats.left(),
         margin: margin.into_iter().collect(),
         bleeds,

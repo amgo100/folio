@@ -10,6 +10,10 @@ doc { font: "Source Serif 4"; font-size: 10pt; justify: true; hyphenate: true; }
 heading { font-size: 13pt; space-before: 8pt; space-after: 4pt; keep-with-next: true; }
 paragraph { space-after: 4pt; }
 figure, marginfigure { numbering: "1"; }
+// Numbered sidenotes, which do not rise above their anchors unless a
+// rule lets them.
+sidenote { numbering: "1"; font-size: 0.7em; baseline-shift: 0.35em; note-max-raise: 0pt; }
+sidenote > paragraph { font-size: 1.143em; baseline-shift: 0pt; }
 sidenote.raised { note-max-raise: 15mm; }
 marginfigure.bleed { bleed: body 18mm; }
 heading.page { break-before: page; }

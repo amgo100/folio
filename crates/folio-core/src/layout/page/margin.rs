@@ -43,6 +43,9 @@ use crate::locate::Location;
 use crate::style::ComputedStyle;
 use folio_text::Shaped;
 
+/// The space between a moved note's marker and a note above it.
+const MARKER_GAP: Abs = Abs::pt(2.0);
+
 /// Lengths closer than this, in points, are equal.
 const EPSILON: f64 = 1e-6;
 
@@ -76,6 +79,8 @@ pub(super) struct MarginPage {
     /// The paragraphs of the notes it sets, broken at the column's width,
     /// for their line reports (SPEC §7.9).
     pub lines: Vec<(Arc<Shaped>, Span, Arc<ParagraphLayout>)>,
+    /// The tops and feet of the notes it sets, on the page.
+    pub occupied: Vec<(Abs, Abs)>,
 }
 
 /// Places the margin notes of a page whose margin column is `column`, in
@@ -129,6 +134,7 @@ pub(super) fn place(
         queue: Vec::new(),
         overflow: Vec::new(),
         lines: Vec::new(),
+        occupied: Vec::new(),
     };
     // The notes set: each with its top, the top its anchor asks for and
     // how far above that it may move.
@@ -189,6 +195,8 @@ pub(super) fn place(
     if !placed.is_empty() {
         let mut group = Fragment::new(column.size);
         for (laid, top, _, _) in placed {
+            out.occupied
+                .push((column.origin.y + top, column.origin.y + top + laid.height));
             // A figure that reaches into the body on the left of a column
             // on the right starts that far before the column.
             let shift = if right { -laid.bleed } else { Abs::zero() };
@@ -290,6 +298,9 @@ pub(super) struct Pending<'s> {
     pub width: Abs,
     /// The style of that page, which the marker is set in.
     pub style: &'s ComputedStyle,
+    /// The tops and feet of the notes that page sets in its margin column,
+    /// on the page: the marker stands clear of them.
+    pub occupied: Vec<(Abs, Abs)>,
 }
 
 /// A marker that points to page `number`, `→ p. N` in the document's
@@ -318,5 +329,14 @@ pub(super) fn marker(
         .iter()
         .find_map(|(pos, item)| matches!(item, FragmentItem::Text(_)).then_some(pos.y))
         .unwrap_or(height);
-    Some((Point::new(pending.at.x, pending.at.y - first), group))
+    // Beside the anchor line, or else below the notes that stand there.
+    let mut top = pending.at.y - first;
+    let mut boxes = pending.occupied.clone();
+    boxes.sort_by(|a, b| a.0.to_pt().total_cmp(&b.0.to_pt()));
+    for (from, to) in boxes {
+        if top < to && top + height > from {
+            top = to + MARKER_GAP;
+        }
+    }
+    Some((Point::new(pending.at.x, top), group))
 }

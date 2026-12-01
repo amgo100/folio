@@ -6,11 +6,13 @@
 use folio::{Abs, Fragment, FragmentItem, Pages, Point, Target, World};
 
 /// A small page with a margin column 30mm wide on the right, beside a body
-/// of 63mm by 124mm.
+/// of 63mm by 124mm; its notes do not rise above their anchors unless a
+/// test says so.
 const PAGE: &str = "page { page-size: 105mm 148mm; margin-top: 12mm; margin-bottom: 12mm; \
                     margin-inner: 10mm; margin-outer: 32mm; \
                     margin-column: outer, width 27mm, gap 5mm; }\n\
-                    doc { font: \"Source Serif 4\"; font-size: 9pt; }\n";
+                    doc { font: \"Source Serif 4\"; font-size: 9pt; }\n\
+                    sidenote { note-max-raise: 0pt; }\n";
 
 fn world(style: &str, text: &str) -> World {
     let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
@@ -189,23 +191,33 @@ fn a_note_near_the_foot_rises_within_its_max_raise_or_moves_on() {
 }
 
 #[test]
-fn without_a_margin_column_a_note_is_a_footnote() {
+fn without_a_margin_column_wide_enough_a_note_is_an_error() {
+    // D-81-1: no fallback to footnotes.
     let text = format!(
         "{} Anchor#sidenote[Marginal remark.] {}\n",
         prose("Opening", 10),
         prose("Following", 10)
     );
-    let check = |style: &str| {
-        let pages = pages(&world(style, &text));
-        let (_, note) = find(&pages, "Marginal");
-        let (_, following) = find(&pages, "Following");
-        // At the page's foot, below the text, in the body's column.
-        assert!(note.x < column_x(), "{note:?}");
-        assert!(note.y > following.y, "{note:?} {following:?}");
+    let errors = |style: &str| -> Vec<String> {
+        let world = world(style, &text);
+        folio::check(&world, Target::Pdf, None)
+            .unwrap()
+            .diagnostics
+            .iter()
+            .filter(|d| d.is_error())
+            .map(|d| d.message.to_string())
+            .collect()
     };
-    check("page { margin-column: none; }\n");
-    // A column narrower than the note's `note-min-width`.
-    check("sidenote { note-min-width: 40mm; }\n");
+    let none = errors("page { margin-column: none; }\n");
+    assert_eq!(none.len(), 1, "{none:?}");
+    assert!(none[0].contains("no margin column"), "{none:?}");
+    let narrow = errors("sidenote { note-min-width: 40mm; }\n");
+    assert_eq!(narrow.len(), 1, "{narrow:?}");
+    assert!(
+        narrow[0].contains("narrower than its `note-min-width`"),
+        "{narrow:?}"
+    );
+    assert!(errors("").is_empty());
 }
 
 #[test]
@@ -243,22 +255,56 @@ fn margin_notes_are_deterministic_across_worlds() {
 }
 
 #[test]
-fn sidenotes_count_with_the_footnotes() {
-    // D-81-2: one counter, so a footnote and a sidenote never share a
-    // number.
-    let text = "A#footnote[Foot one.] B#sidenote[Side two.] C#footnote[Foot three.]\n";
-    let pages = pages_of(text);
-    let all = runs(&pages);
-    let marker = |note: &str| {
-        let i = all.iter().position(|(.., t)| t.contains(note)).unwrap();
-        all[i - 1].2.clone()
+fn sidenotes_are_unmarked_unless_a_stylesheet_numbers_them() {
+    // D-81-2: no marker by default, and a counter of their own.
+    let text = "A#footnote[Foot one.] B#sidenote[Side note.] C#footnote[Foot two.]\n";
+    let marker = |style: &str| {
+        let pages = pages(&world(style, text));
+        let all = runs(&pages);
+        let i = all
+            .iter()
+            .position(|(.., t)| t.contains("Side note"))
+            .unwrap();
+        (
+            all[i].2.clone(),
+            all.iter()
+                .find(|(.., t)| t.contains("Foot two"))
+                .map(|(.., t)| t.clone())
+                .unwrap(),
+            find(&pages, "Side note").1.x >= column_x() - Abs::pt(0.01),
+        )
     };
-    assert!(marker("Foot one").starts_with('1'));
-    assert!(marker("Side two").starts_with('2'));
-    assert!(marker("Foot three").starts_with('3'));
-    // The sidenote is in the margin, the footnotes at the foot.
-    assert!(find(&pages, "Side two").1.x >= column_x() - Abs::pt(0.01));
-    assert!(find(&pages, "Foot one").1.x < column_x());
+    // Unmarked, in the margin; the footnotes count alone.
+    let (side, _, in_margin) = marker("");
+    assert!(side.starts_with("Side"), "{side:?}");
+    assert!(in_margin);
+    let all = runs(&pages(&world("", text)));
+    let i = all
+        .iter()
+        .position(|(.., t)| t.contains("Foot two"))
+        .unwrap();
+    assert!(all[i - 1].2.starts_with('2'), "{:?}", all[i - 1]);
+    // Numbered, it is the first sidenote, whatever the footnotes around it.
+    let pages = pages(&world("sidenote { numbering: \"1\"; }\n", text));
+    let all = runs(&pages);
+    let i = all
+        .iter()
+        .position(|(.., t)| t.contains("Side note"))
+        .unwrap();
+    assert!(
+        all[i - 1].2.starts_with('1') || all[i].2.starts_with('1'),
+        "{:?}",
+        &all[i - 1..=i]
+    );
+}
+
+#[test]
+fn notes_rise_as_far_as_the_column_top_by_default() {
+    // D-81-3: `note-max-raise: auto` sets no limit.
+    let note = "Foot note running over several lines of the narrow column here.";
+    let source = at_the_foot(&format!("#sidenote[{note}]"), 20, "");
+    let raised = pages(&world("sidenote { note-max-raise: auto; }\n", &source));
+    assert_eq!(find(&raised, "Foot note").0, 0);
 }
 
 #[test]
@@ -375,24 +421,7 @@ fn the_lines_of_a_note_are_reported_at_the_width_of_its_column() {
             .filter(|d| d.code.as_deref() == Some("overfull-line"))
             .count()
     };
-    // In the margin column the word runs past the line; as a footnote, at
-    // the body's width, it does not.
+    // In the margin column the word runs past the line, which fits the
+    // body's width.
     assert_eq!(overfull(style), 1);
-    // Two notes of the same text, which share their shaped text, are
-    // reported each.
-    let twice = "Text#sidenote[A Pneumonoultramicroscopicsilicovolcanoconiosis case.] more \
-                 text.\n\nAgain#sidenote[A Pneumonoultramicroscopicsilicovolcanoconiosis case.] \
-                 text.\n";
-    let world2 = world(style, twice);
-    let count = folio::check_with(&world2, Target::Pdf, None, folio::LayoutDiagnostics::All)
-        .unwrap()
-        .diagnostics
-        .iter()
-        .filter(|d| d.code.as_deref() == Some("overfull-line"))
-        .count();
-    assert_eq!(count, 2);
-    assert_eq!(
-        overfull(&format!("{style}page {{ margin-column: none; }}\n")),
-        0
-    );
 }

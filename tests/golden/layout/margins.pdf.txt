@@ -195,7 +195,7 @@ page 3 419.53 × 595.28, 24 line(s)
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (42.52, 568.53) 249.45 × 10.97
       text (122.72, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "3"
-  box (306.14, 466.80) 96.38 × 15.59 artifact
+  box (306.14, 487.00) 96.38 × 15.59 artifact
     text (0.00, 12.40) NewCM10-Regular 11.00 w 36.67 6 glyph(s) "→\u{a0}p.\u{a0}4"
 page 4 419.53 × 595.28, 18 line(s)
   box (127.56, 42.52) 249.45 × 510.24 main.fol:1:2 baselines 10.36..353.93

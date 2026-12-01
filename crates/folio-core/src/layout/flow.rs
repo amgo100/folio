@@ -2034,7 +2034,14 @@ impl Builder<'_> {
         let margin = (block.element.namespace.is_none()
             && matches!(block.element.name.as_str(), "sidenote" | "marginfigure"))
         .then(|| MarginRules {
-            max_raise: length(&block.style, self.props, "note-max-raise").max(Abs::zero()),
+            // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
+            max_raise: match block
+                .style
+                .value(self.props, super::builtin(self.props, "note-max-raise"))
+            {
+                Some(Value::Length(l)) => (*l).max(Abs::zero()),
+                _ => Abs::inf(),
+            },
             min_width: length(&block.style, self.props, "note-min-width").max(Abs::zero()),
             bleed: match block
                 .style

@@ -189,7 +189,7 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
     // bodies differ in width, the page builder reports each paragraph,
     // grid and display at the width of the body it is laid out in (#690).
     if !build.is_pass(db) && !masters_vary(styled, props) {
-        let margin = margin_note_paragraphs(text, styled, props);
+        let margin = margin_note_paragraphs(text);
         report_broken(
             db,
             build.project(db),
@@ -204,15 +204,10 @@ pub fn lines(db: &dyn Db, build: Build<'_>) -> Option<Lines> {
 }
 
 /// The paragraphs of the margin notes of `text`, sidenotes and margin
-/// figures, by index, where a master of the build has a margin column
-/// (SPEC §7.6): the page builder reports their lines at the width they
-/// are set at, the column's or, where a note is a footnote, the body's.
-/// Empty without a margin column, where every note is a footnote.
-pub(super) fn margin_note_paragraphs(
-    text: &Text,
-    styled: &crate::style::Styled,
-    props: &Properties,
-) -> HashSet<usize> {
+/// figures, by index (SPEC §7.6): the page builder reports their lines at
+/// the width of the margin column they are set in. A margin note no
+/// column sets is an error, and its lines are not reported (D-81-1).
+pub(super) fn margin_note_paragraphs(text: &Text) -> HashSet<usize> {
     fn walk(block: &TextBlock, out: &mut HashSet<usize>) {
         for child in &block.children {
             match child {
@@ -224,10 +219,6 @@ pub(super) fn margin_note_paragraphs(
         }
     }
     let mut out = HashSet::new();
-    let column = |page: &ComputedStyle| PageMaster::of(page, props).margin_column().is_some();
-    if !column(&styled.page) && !styled.masters.iter().any(|m| column(&m.page)) {
-        return out;
-    }
     for note in &text.notes {
         if note.element.namespace.is_none()
             && matches!(note.element.name.as_str(), "sidenote" | "marginfigure")
