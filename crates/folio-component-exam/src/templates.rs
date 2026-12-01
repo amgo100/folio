@@ -42,7 +42,7 @@ const PART_DEFAULT: &str = "
 const TABLE_ROW: &str = "
     body: stack(stack(grid(strong(counter()), slot(), slot(body, markscheme-note),
                            align-end(field(marks)) if field(marks),
-                           columns: 18mm 1fr 45mm 15mm)));
+                           columns: 18mm minmax(auto, 2fr) minmax(auto, 1fr) 15mm)));
 ";
 
 // Each template wraps its grid in a `stack`, and the table's in two, so

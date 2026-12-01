@@ -88,9 +88,6 @@ pub struct Template {
     body: Option<EcoVec<Item>>,
     /// The fields it reads, which its expansion depends on.
     reads: EcoVec<Name>,
-    /// The elements each `slot(s, element)` of it takes from slot `s`,
-    /// which its plain `slot(s)` leaves out (D-478-1).
-    taken: EcoVec<(Name, QualifiedName)>,
 }
 
 impl Template {
@@ -127,8 +124,8 @@ enum Item {
     /// the element's component's, else the core's (SPEC §4.5, §5.3).
     Word(Name, Span),
     /// The content of the body (`slot()`), a slot or a content field, as
-    /// blocks; with an element, only the instances of that element at its
-    /// top (`slot(body, markscheme-note)`, D-478-1).
+    /// blocks; with an element, only the instances of that element in it
+    /// (`slot(body, markscheme-note)`, D-478-1).
     Slot(Name, Option<QualifiedName>),
     /// `strong`, `emph` or `badge`: inline items in a style.
     Inline(Inline, EcoVec<Item>),
@@ -401,13 +398,43 @@ impl Compile<'_> {
                 .with_hint("graphics arrive in a later version (SPEC §9)"),
             );
         }
+        // `slot(s, element)` takes from what the template's `slot(s)`
+        // places, in its body (D-478-1): without them, the rest of the slot
+        // would be kept but shown nowhere.
+        let taken = taken_of(header.iter().chain(&body));
+        if !taken.is_empty() {
+            let mut plain = Vec::new();
+            for items in header.iter().chain(&body) {
+                plain_slots(items, &mut plain);
+            }
+            let missing: Vec<&Name> = taken
+                .iter()
+                .map(|(slot, _)| slot)
+                .filter(|slot| body.is_none() || !plain.contains(slot))
+                .collect();
+            if let Some(slot) = missing.first() {
+                let written = if slot.as_str() == BODY {
+                    "slot()".into()
+                } else {
+                    eco_format!("slot({slot})")
+                };
+                self.error(
+                    span,
+                    eco_format!(
+                        "this template places part of `{slot}` with `slot({slot}, ..)`, but not \
+                         the rest with `{written}` in its body"
+                    ),
+                    Some("`slot(s, element)` takes its element's instances from what `slot(s)` places"),
+                );
+                return None;
+            }
+        }
         Some(Template {
             element,
             name: render.name().and_then(|n| Name::new(n.get())),
             priority,
             span,
             office,
-            taken: taken_of(header.iter().chain(&body)),
             header,
             body,
             reads,
@@ -433,6 +460,14 @@ impl Compile<'_> {
         if !ok || items.is_empty() {
             return None;
         }
+        if !taken_of([&items]).is_empty() {
+            self.error(
+                span,
+                "a trailer cannot place part of a slot with `slot(s, element)`",
+                Some("`slot(s, element)` belongs in a render template's body"),
+            );
+            return None;
+        }
         let mut reads = EcoVec::new();
         let mut office = OfficeClass::Block;
         scan(&items, &mut reads, &mut office);
@@ -443,7 +478,6 @@ impl Compile<'_> {
             span,
             office,
             header: None,
-            taken: taken_of([&items]),
             body: Some(items),
             reads,
         })
@@ -627,7 +661,7 @@ impl Compile<'_> {
             }
             "slot" => {
                 // `slot(body, markscheme-note)`: only the instances of
-                // one element at the top of the slot (D-478-1).
+                // one element in the slot (D-478-1).
                 if let [slot_expr, element_expr] = positional[..] {
                     let Some(slot) = self.ident(slot_expr, "slot") else {
                         return false;
@@ -875,20 +909,39 @@ impl Compile<'_> {
                     .find(|c| c.element(schema.name.as_str()) == Some(schema))
                     .map(|c| c.manifest.namespace())
             });
+        // It places blocks: an inline element stands in its line.
+        let inline = |kind: ElementKind, name: &QualifiedName| {
+            if kind == ElementKind::Inline {
+                self.error(
+                    expr.span(),
+                    eco_format!(
+                        "`{name}` is an inline element, which `slot` cannot take out of its line"
+                    ),
+                    None,
+                );
+                return None;
+            }
+            Some(name.clone())
+        };
         if let (Some(namespace), Some(host)) = (own, host) {
             let qualified = QualifiedName::qualified(namespace, written.name.clone());
-            if host.element(&qualified).is_ok() {
-                return Some(qualified);
+            if let Ok(resolved) = host.element(&qualified) {
+                return inline(resolved.item.kind, &qualified);
             }
         }
-        if written.namespace.is_none() && crate::model::builtin(written.name.as_str()).is_some() {
-            return Some(written);
+        if written.namespace.is_none()
+            && let Some(builtin) = crate::model::builtin(written.name.as_str())
+        {
+            return inline(builtin.schema.kind, &written);
         }
         match host.map(|h| h.element(&written)) {
-            Some(Ok(resolved)) => Some(QualifiedName::qualified(
-                resolved.component.manifest.namespace(),
-                written.name.clone(),
-            )),
+            Some(Ok(resolved)) => inline(
+                resolved.item.kind,
+                &QualifiedName::qualified(
+                    resolved.component.manifest.namespace(),
+                    written.name.clone(),
+                ),
+            ),
             _ => {
                 self.error(
                     expr.span(),
@@ -1099,6 +1152,84 @@ fn text_of(value: &Declared) -> Option<EcoString> {
     }
 }
 
+/// The slots items place whole, with `slot(s)`.
+fn plain_slots(items: &[Item], out: &mut Vec<Name>) {
+    for item in items {
+        match item {
+            Item::Slot(slot, None) => out.push(slot.clone()),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                plain_slots(inner, out);
+            }
+            Item::Layout(_, cells, _, _) => {
+                for cell in cells {
+                    plain_slots(cell, out);
+                }
+            }
+            Item::If(_, then, otherwise) => {
+                plain_slots(then, out);
+                plain_slots(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Sets what each plain `slot(s)` of an expansion leaves out: the
+/// instances that a `slot(s, element)` the expansion holds places
+/// (D-478-1). Only what the expansion holds counts, so a `slot(s, element)`
+/// in a condition that fails, or in a block that is hidden, takes nothing.
+fn fill_except(expansion: &mut Expansion) {
+    fn taken(pieces: &[Piece], out: &mut Vec<(Name, QualifiedName)>) {
+        for piece in pieces {
+            match piece {
+                Piece::Slot {
+                    name,
+                    only: Some(element),
+                    ..
+                } => out.push((name.clone(), element.clone())),
+                Piece::Block(block) => taken(&block.children, out),
+                _ => {}
+            }
+        }
+    }
+    fn fill(pieces: &mut EcoVec<Piece>, taken: &[(Name, QualifiedName)]) {
+        for piece in pieces.make_mut() {
+            match piece {
+                Piece::Slot {
+                    name,
+                    only: None,
+                    except,
+                    ..
+                } => {
+                    *except = taken
+                        .iter()
+                        .filter(|(slot, _)| slot == name)
+                        .map(|(_, element)| element.clone())
+                        .collect();
+                }
+                Piece::Block(block) => fill(&mut block.children, taken),
+                _ => {}
+            }
+        }
+    }
+    let mut all = Vec::new();
+    if let Some(header) = &expansion.header {
+        taken(&header.items, &mut all);
+    }
+    if let Some(body) = &expansion.body {
+        taken(body, &mut all);
+    }
+    if all.is_empty() {
+        return;
+    }
+    if let Some(header) = &mut expansion.header {
+        fill(&mut header.items, &all);
+    }
+    if let Some(body) = &mut expansion.body {
+        fill(body, &all);
+    }
+}
+
 /// The elements the `slot(s, element)` among items take from slot `s`.
 fn taken_of<'a>(
     parts: impl IntoIterator<Item = &'a EcoVec<Item>>,
@@ -1297,10 +1428,10 @@ pub enum Piece {
         name: Name,
         /// The style of the primitives around it.
         style: ComputedStyle,
-        /// With `slot(s, element)`, the element whose instances at the top
-        /// of the slot it places, and only those (D-478-1).
+        /// With `slot(s, element)`, the element whose instances in the slot
+        /// it places, and only those (D-478-1).
         only: Option<QualifiedName>,
-        /// The elements whose instances at the top of the slot another
+        /// The elements whose instances in the slot another
         /// `slot(s, element)` of the template places, which this one
         /// leaves out.
         except: EcoVec<QualifiedName>,
@@ -1467,7 +1598,6 @@ pub(super) fn expand<R: Restyle>(
         restyle,
         element,
         name: &element.element.name,
-        taken: &template.taken,
         hidden: 0,
     };
     let header = template.header.as_ref().map(|items| {
@@ -1509,6 +1639,7 @@ pub(super) fn expand<R: Restyle>(
         body,
         placed: None,
     });
+    fill_except(&mut expansion);
     expansion.find_placed();
     expansion
 }
@@ -1530,8 +1661,6 @@ struct Expander<'r, 'e, R: Restyle> {
     restyle: &'r mut R,
     element: &'e Fields<'e>,
     name: &'e QualifiedName,
-    /// What the template's `slot(s, element)` take from its slots.
-    taken: &'e [(Name, QualifiedName)],
     /// A count that goes up whenever `display: none` hides a node, so
     /// that a block can tell whether hiding removed something from it: a
     /// block hiding leaves with nothing is left out, one empty for other
@@ -1609,19 +1738,13 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     });
                 }
             }
+            // What a plain slot leaves out is known once the expansion is:
+            // [`fill_except`].
             Item::Slot(name, only) => out.push(Piece::Slot {
                 name: name.clone(),
                 style: at.inline.clone(),
                 only: only.clone(),
-                except: match only {
-                    Some(_) => EcoVec::new(),
-                    None => self
-                        .taken
-                        .iter()
-                        .filter(|(slot, _)| slot == name)
-                        .map(|(_, element)| element.clone())
-                        .collect(),
-                },
+                except: EcoVec::new(),
             }),
             Item::Inline(kind, items) => {
                 let name = match kind {

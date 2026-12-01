@@ -734,8 +734,9 @@ struct Collector<'a> {
     continued: Vec<Option<usize>>,
     /// The content fields the template of the innermost templated element
     /// being collected has placed: each is collected where it is first
-    /// placed only, so that no element instance is collected twice.
-    placed: Vec<Name>,
+    /// placed only, so that no element instance is collected twice; with
+    /// the element a `slot(s, element)` took from it (D-478-1).
+    placed: Vec<(Name, Option<QualifiedName>)>,
     /// How many grids the template of the innermost templated element
     /// being collected has made, which tells their locations apart.
     template_grids: u64,
@@ -1059,7 +1060,7 @@ impl Collector<'_> {
                             self.spaces
                                 .contains_key(&(element.location, Some(name.clone())))
                         })
-                        .filter(|name| !self.placed.contains(name))
+                        .filter(|name| !self.placed.contains(&(name.clone(), None)))
                         .collect()
                 };
                 for name in unplaced {
@@ -1145,7 +1146,7 @@ impl Collector<'_> {
                     // A slot is placed once, where it is first; a part of it
                     // that `slot(s, element)` takes is placed there too
                     // (D-478-1).
-                    if only.is_none() && !self.place(name) {
+                    if !self.place_part(name, only.as_ref()) {
                         continue;
                     }
                     self.flush(builder.take(), style, element, &mut anchored);
@@ -1187,10 +1188,17 @@ impl Collector<'_> {
     /// whether it is the first time: a field placed twice is collected the
     /// first time only.
     fn place(&mut self, name: &Name) -> bool {
-        if self.placed.contains(name) {
+        self.place_part(name, None)
+    }
+
+    /// [`Self::place`], for the instances of one element in a field that
+    /// `slot(s, element)` places (D-478-1).
+    fn place_part(&mut self, name: &Name, only: Option<&QualifiedName>) -> bool {
+        let key = (name.clone(), only.cloned());
+        if self.placed.contains(&key) {
             return false;
         }
-        self.placed.push(name.clone());
+        self.placed.push(key);
         true
     }
 
