@@ -6,16 +6,14 @@
 //! finite and not negative; a fixed track takes its length; an `auto`
 //! track is at least as wide as each cell that spans only it needs; a
 //! cell that spans several tracks, one of them `auto`, gets its
-//! min-content; the fractions
-//! take what is left, so the columns fill the grid when they fit; the
+//! min-content; the fractions take what is left, so the columns fill the
+//! grid when they fit; the
 //! overflow is how far they pass it; and without spanning cells or
 //! fractions no track grows past what its cells ask for.
 //!
 //! A cell alone in a track with a least size of its own,
 //! `minmax(0pt, auto)`, is not given its min-content: the least size wins,
-//! as in CSS. `size_tracks`'s documentation says "a cell that spans tracks
-//! of which one is `auto`", which reads as if it were; the tests follow
-//! the code.
+//! as in CSS and as `size_tracks`'s documentation says (#829).
 
 use folio_component::Abs;
 use folio_core::layout::{Grow, Measures, Track, size_tracks};
