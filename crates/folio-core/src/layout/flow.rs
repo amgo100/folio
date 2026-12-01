@@ -1567,6 +1567,11 @@ pub(super) struct Blank {
     height: Abs,
     /// The height before it, dropped at a page break; zero for the first.
     gap: Abs,
+    /// The padding and borders before it of the blocks of the content that
+    /// end there, kept at the foot of the page a break there ends (#634).
+    /// Those of the blocks that start there are in its `height`, at the top
+    /// of the page a break there starts, as in the content.
+    solid: Abs,
     /// What a page break before it costs.
     penalty: f64,
     /// Whether a page break before it is forced.
@@ -1612,11 +1617,18 @@ fn blanks_of(flow: &Flow) -> Blanks {
     let (before, _, after) = extent(flow);
     let mut out: Vec<Blank> = Vec::new();
     for (i, item) in flow.items.iter().enumerate() {
-        let (gap, penalty, forced, parity) = match i {
-            0 => (Abs::zero(), 0.0, false, None),
+        // What lies before the leaf in the content: the padding and borders
+        // of the blocks that end there, kept at the foot of a page that a
+        // break there ends, those of the blocks that start, kept at the top
+        // of the next, and the rest, dropped (#634).
+        let (gap, solid, top, penalty, forced, parity) = match i {
+            0 => (Abs::zero(), Abs::zero(), Abs::zero(), 0.0, false, None),
             _ => {
                 let b = &item.before;
-                (b.gap(), b.penalty, b.forced, b.parity)
+                let bottom = b.walk(Walk::Bottom, |_, _| {});
+                let top = b.walk(Walk::Top, |_, _| {});
+                let gap = (b.gap() - bottom - top).max(Abs::zero());
+                (gap, bottom, top, b.penalty, b.forced, b.parity)
             }
         };
         match &item.leaf {
@@ -1638,8 +1650,9 @@ fn blanks_of(flow: &Flow) -> Blanks {
                         .collect();
                     if l == 0 {
                         out.push(Blank {
-                            height,
+                            height: height + top,
                             gap,
+                            solid,
                             penalty,
                             forced,
                             parity,
@@ -1650,6 +1663,7 @@ fn blanks_of(flow: &Flow) -> Blanks {
                         out.push(Blank {
                             height,
                             gap: between.gap(),
+                            solid: Abs::zero(),
                             penalty: between.penalty,
                             forced: false,
                             parity: None,
@@ -1662,8 +1676,9 @@ fn blanks_of(flow: &Flow) -> Blanks {
                 let mut notes = EcoVec::new();
                 blank_notes(leaf, &mut notes);
                 out.push(Blank {
-                    height: leaf_height(leaf),
+                    height: leaf_height(leaf) + top,
                     gap,
+                    solid,
                     penalty,
                     forced,
                     parity,
@@ -1676,6 +1691,7 @@ fn blanks_of(flow: &Flow) -> Blanks {
         out.push(Blank {
             height: Abs::zero(),
             gap: Abs::zero(),
+            solid: Abs::zero(),
             penalty: 0.0,
             forced: false,
             parity: None,
@@ -1744,6 +1760,7 @@ fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
                     spacing
                 },
                 gap: Abs::zero(),
+                solid: Abs::zero(),
                 penalty,
                 forced: false,
                 parity: None,
@@ -1784,7 +1801,7 @@ impl Blanks {
         let mut sum = self.head_gap + self.foot_gap;
         for (i, b) in self.leaves.iter().enumerate() {
             if i > 0 {
-                sum += b.gap;
+                sum += b.solid + b.gap;
             }
             sum += b.height;
         }
@@ -2944,6 +2961,9 @@ impl Builder<'_> {
                 continue;
             }
             let before = &mut self.items.last_mut().expect("a leaf was added").before;
+            if blank.solid != Abs::zero() {
+                before.parts.push(Part::Solid(blank.solid));
+            }
             before.parts.push(Part::Lead(blank.gap));
             before.penalty += blank.penalty;
             before.forced |= blank.forced;

@@ -519,6 +519,41 @@ fn hidden_content_breaks_where_shown_content_does() {
 }
 
 #[test]
+fn hidden_content_keeps_the_boxes_inside_it_at_a_break() {
+    // A hidden answer holding bordered boxes with padding: a page break at
+    // the top or foot of one keeps its padding and borders on the page they
+    // fall on, as the shown answer does, so both variants break alike
+    // (#634).
+    for lead in 8..20 {
+        let mut text = String::new();
+        for i in 0..lead {
+            text.push_str(&format!("Lead {i}. {}\n\n", prose(20)));
+        }
+        text.push_str("#figure(class: \"h\")[");
+        for i in 0..6 {
+            text.push_str(&format!(
+                "SECRET {i}. {}\n\n#figure(class: \"box\")[{}]\n\n",
+                prose(25),
+                prose(30)
+            ));
+        }
+        text.push_str("]\n\nAfter.\n");
+        let style = "figure.box { padding: 6mm; border: 2pt solid; space-before: 0pt; \
+                     space-after: 0pt; }\n";
+        let world = world(
+            &format!("{style}figure.h {{ display: hidden; }}\n"),
+            "figure.h { display: block; }\n",
+            &text,
+        );
+        let exam = pages(&world, "exam");
+        let markscheme = pages(&world, "markscheme");
+        assert!(!shown(&exam).contains("SECRET"));
+        assert_eq!(exam.pages.len(), markscheme.pages.len(), "{lead}");
+        assert_same(find(&exam, "After"), find(&markscheme, "After"), &lead.to_string());
+    }
+}
+
+#[test]
 fn answer_scale_leaves_min_height_unscaled() {
     let world = world(
         "figure.answer { display: answer-space; answer-scale: 1.5; min-height: 30mm; }\n",
