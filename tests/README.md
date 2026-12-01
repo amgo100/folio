@@ -311,8 +311,9 @@ The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`
 | Benchmark | What it runs |
 | --- | --- |
 | `compile_cold m0_exit` | The M0 exit check: the ten-page document from source to PDF in a fresh world. |
+| `compile_cold reference` | The full compile of SPEC §14.1: the reference document from source to PDF in a fresh world. A warm full compile counts the same instructions, since a process keeps no caches between worlds; `folio-wall`'s `reference-full` times it. |
 | `compile_cold exam`, `notes` | Corpus documents from source to PDF in a fresh world. |
-| `recompile_after_edit m0_exit` | The ten-page document recompiled to PDF after a word in its middle is replaced by a longer one. |
+| `recompile_after_edit m0_exit`, `reference` | The ten-page and the reference document recompiled to PDF after a word in its middle is replaced by a longer one. |
 | `preview_after_edit reference` | The preview path: the reference document laid out again to its pages, without emit, after a word in its middle is replaced by a longer one. |
 | `check_after_edit reference` | The check path (`folio check`): the reference document checked again after the same one-word edit, every stage before Emit and the PDF writer's check, without writing the PDF. |
 | `restyle reference` | The preview path after a stylesheet edit: the reference document's body font size changes from 11pt to 12pt. |
