@@ -640,12 +640,13 @@ impl<'a> Vm<'a> {
     /// of its own ([`super::eval_item`]), so that an edit elsewhere in the
     /// file reuses it (#622): an item of a kind that is worth a query, a
     /// call, an equation, a heading or a list item, that uses no variable
-    /// of the file, nor one whose binding failed. It then reads nothing
-    /// that the items before it bound and changes nothing that the items
-    /// after it read: what it evaluates to depends on its syntax, the
-    /// globals and the files and data it reads, as the query's are.
+    /// of the file, nor one whose binding failed, and binds none where it
+    /// stands. It then reads nothing that the items before it bound and
+    /// changes nothing that the items after it read: what it evaluates to
+    /// depends on its syntax, the globals and the files and data it reads,
+    /// as the query's are.
     fn item_on_its_own(&self, expr: ast::Expr<'_>) -> bool {
-        matches!(
+        if !matches!(
             expr,
             ast::Expr::FuncCall(_)
                 | ast::Expr::Equation(_)
@@ -653,16 +654,23 @@ impl<'a> Vm<'a> {
                 | ast::Expr::ListItem(_)
                 | ast::Expr::EnumItem(_)
                 | ast::Expr::TermItem(_)
-        ) && free_variables_of(expr.to_untyped())
-            .iter()
-            .all(|name| self.scopes.get(name).is_none() && !self.poisoned.contains(name))
+        ) {
+            return false;
+        }
+        let (free, binds) = free_variables_of(expr.to_untyped());
+        !binds
+            && free
+                .iter()
+                .all(|name| self.scopes.get(name).is_none() && !self.poisoned.contains(name))
     }
 
     /// Evaluates a markup item at a file's top level by its query
     /// ([`super::eval_item`]), for all variants first and then for this
-    /// evaluation's if it read `variant`, and counts what it cost: what it
-    /// cost itself, and the calls and imports it made, each once, as
-    /// evaluating it here would have.
+    /// evaluation's if it read `variant`, and counts what it cost, as a
+    /// call's cost is counted: what it cost itself, and the calls and
+    /// imports it made, each once. A limit it reaches on its own is an error
+    /// where it is reached in it; one that it and the rest of the file
+    /// reach together is an error at the item.
     fn memo_item(&mut self, expr: ast::Expr<'_>) -> EvalResult<Content> {
         let node = expr.to_untyped().clone();
         let shared = super::eval_item(
@@ -693,9 +701,10 @@ impl<'a> Vm<'a> {
     }
 
     /// Counts a markup item evaluated by its query against the limits:
-    /// what it cost itself, and each call and import it made the first
-    /// time this evaluation uses it. Unlike a call, the item itself is not
-    /// one of the distinct calls the limit on them counts.
+    /// what it cost itself, which includes looking through the calls and
+    /// imports it made, and each of those the first time this evaluation
+    /// uses it. Unlike a call, the item itself is not one of the distinct
+    /// calls the limit on them counts.
     fn count_item<T>(&mut self, memo: &Memo<T>, span: Span) -> EvalResult<()> {
         let mut added = Cost::default();
         let mut new = 0u64;
@@ -707,8 +716,11 @@ impl<'a> Vm<'a> {
             }
         }
         self.calls_cost = self.calls_cost.plus(added);
+        // The item's own cost includes looking through its calls and the
+        // entries it kept for them; those it adds here are this
+        // evaluation's to keep.
         let merging = Cost {
-            steps: memo.calls.len() as u64,
+            steps: 0,
             bytes: new.saturating_mul(CALL_ENTRY),
         };
         let limit = self.call_limit();

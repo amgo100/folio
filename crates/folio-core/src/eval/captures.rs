@@ -36,16 +36,26 @@ pub(crate) fn free_variables(closure: ast::Closure<'_>) -> BTreeSet<EcoString> {
     visitor.free
 }
 
-/// The variables a piece of syntax uses but does not bind: a markup item
-/// that [`super::eval_item`] may evaluate on its own needs none of the
-/// file's (#622).
-pub(crate) fn free_variables_of(node: &SyntaxNode) -> BTreeSet<EcoString> {
+/// The variables a piece of syntax uses but does not bind, and whether it
+/// binds a variable where it stands, outside any block or function of its
+/// own, or declares an element: a markup item that [`super::eval_item`]
+/// evaluates on its own uses none of the file's variables and binds none
+/// for the items after it (#622). A heading's or a list item's body opens
+/// no scope, so a `let` in it binds for the rest of the file.
+pub(crate) fn free_variables_of(node: &SyntaxNode) -> (BTreeSet<EcoString>, bool) {
     let mut visitor = Visitor {
         bound: vec![BTreeSet::new()],
         free: BTreeSet::new(),
     };
     visitor.visit(node);
-    visitor.free
+    let binds = !visitor.bound[0].is_empty() || declares_element(node);
+    (visitor.free, binds)
+}
+
+/// Whether a piece of syntax holds an element declaration, which binds
+/// the element's name where it stands (D-58-1).
+fn declares_element(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::ElementDecl || node.children().any(declares_element)
 }
 
 struct Visitor {
