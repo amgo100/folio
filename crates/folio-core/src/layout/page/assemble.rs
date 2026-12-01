@@ -7,7 +7,7 @@ use folio_component::{
     Abs, Fragment, FragmentItem, Location, ObjectBox, Path, Point, Shape, Size, Stroke,
 };
 
-use super::super::flow::{KEEP, Part, Walk};
+use super::super::flow::{KEEP, Leaf, Note, Part, Walk};
 use super::super::footnote::{self, NoteSet};
 use super::super::master::BlockBox;
 use super::super::set::set_line;
@@ -46,6 +46,9 @@ pub(super) struct Assembler {
     /// Where the outermost box ends at the least, from the top of the
     /// body: the foot of a cell's row (SPEC §7.4); else zero.
     floor: Abs,
+    /// The sidenotes anchored in the lines laid, each with its anchor
+    /// line's baseline from the top of the body (SPEC §7.6).
+    pub(super) margin: Vec<(Arc<Note>, Abs)>,
 }
 
 impl Assembler {
@@ -127,7 +130,7 @@ pub(super) fn assemble(
     floats: &FloatSet<'_>,
     found: &Break,
     first: bool,
-) -> (Fragment, Abs) {
+) -> (Fragment, Abs, Vec<(Arc<Note>, Abs)>) {
     let page = run.page;
     let widen = page.width - page.body;
     let new_asm = || Assembler {
@@ -136,6 +139,7 @@ pub(super) fn assemble(
         baselines: None,
         widen,
         floor: Abs::zero(),
+        margin: Vec::new(),
     };
 
     // The notes, set from the top of their area at the foot of the body:
@@ -265,7 +269,7 @@ pub(super) fn assemble(
         content.first_baseline = first;
         content.last_baseline = last;
     }
-    (content, used)
+    (content, used, asm.margin)
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of
@@ -395,6 +399,22 @@ pub(super) fn lay_with(
                 asm.add(pos, run);
             }
             asm.baseline(baseline);
+            // The sidenotes anchored in the line, set in the margin column
+            // beside it (SPEC §7.6).
+            if run.is_main()
+                && let Leaf::Paragraph(info) = &run.flow.items[leaf.item].leaf
+            {
+                let range = &paragraph.layout.lines[*line].range;
+                for anchor in &info.notes {
+                    let at = anchor.range.start;
+                    if range.start <= at
+                        && (at < range.end || at == range.start)
+                        && run.in_margin(&anchor.note)
+                    {
+                        asm.margin.push((anchor.note.clone(), baseline));
+                    }
+                }
+            }
         } else if let Some(object) = &leaf.object {
             let stack = &run.flow.items[leaf.item].stack;
             let x = stack
@@ -493,6 +513,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                     baselines: None,
                     widen: Abs::zero(),
                     floor: top + height,
+                    margin: Vec::new(),
                 };
                 sub.close(top + height, !(finished && piece.ends));
                 for (pos, item) in sub.items {
@@ -522,6 +543,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             // page's width.
             widen: Abs::zero(),
             floor,
+            margin: Vec::new(),
         };
         let begin = if start.state == State::START {
             Walk::Start

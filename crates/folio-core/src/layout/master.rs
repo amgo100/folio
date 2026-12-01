@@ -26,6 +26,63 @@ pub struct PageMaster {
     /// Whether the inner margin is on the right of the page, as on a
     /// left-hand page of a two-sided document ([`PageMaster::mirrored`]).
     pub inner_right: bool,
+    /// The margin column, where margin notes are set (SPEC §7.6): its side
+    /// and size (`margin-column`), if the master has one.
+    pub margin_column: Option<MarginColumn>,
+}
+
+/// A master's margin column (SPEC §7.1, §7.6): `margin-column: outer,
+/// width 32mm, gap 6mm`.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct MarginColumn {
+    /// Whether it stands in the outer margin, rather than the inner one.
+    pub outer: bool,
+    /// How wide it is.
+    pub width: Abs,
+    /// How far it stands from the body.
+    pub gap: Abs,
+}
+
+impl MarginColumn {
+    /// The gap from the body where `margin-column` gives none.
+    const GAP: Abs = Abs::mm(5.0);
+
+    /// The margin column `margin-column` gives: `none`, or a side (`outer`
+    /// or `inner`) with `width` and, optionally, `gap` each followed by a
+    /// length, in any order. `None` without a positive width.
+    fn of(value: Option<&Value>) -> Option<Self> {
+        fn flat<'v>(value: &'v Value, out: &mut Vec<&'v Value>) {
+            match value {
+                Value::Array(items) => items.iter().for_each(|v| flat(v, out)),
+                v => out.push(v),
+            }
+        }
+        let mut items = Vec::new();
+        flat(value?, &mut items);
+        let mut column = Self {
+            outer: true,
+            width: Abs::zero(),
+            gap: Self::GAP,
+        };
+        let mut i = 0;
+        while i < items.len() {
+            match (items[i], items.get(i + 1)) {
+                (Value::Keyword(k), _) if k.as_str() == "inner" => column.outer = false,
+                (Value::Keyword(k), _) if k.as_str() == "outer" => column.outer = true,
+                (Value::Keyword(k), Some(Value::Length(l))) if k.as_str() == "width" => {
+                    column.width = *l;
+                    i += 1;
+                }
+                (Value::Keyword(k), Some(Value::Length(l))) if k.as_str() == "gap" => {
+                    column.gap = (*l).max(Abs::zero());
+                    i += 1;
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        (column.width > Abs::zero() && column.width.is_finite()).then_some(column)
+    }
 }
 
 /// A named region of a page master (SPEC §7.1).
@@ -122,6 +179,9 @@ impl PageMaster {
             body: Rect::new(Point::new(inner, top), body),
             far: (size.width - inner - body.width).max(Abs::zero()),
             inner_right: false,
+            margin_column: MarginColumn::of(
+                page.value(props, super::builtin(props, "margin-column")),
+            ),
         };
         (master, clamped)
     }
@@ -136,6 +196,32 @@ impl PageMaster {
             inner_right: !self.inner_right,
             ..self
         }
+    }
+
+    /// The margin column on this page, relative to its top-left corner: as
+    /// tall as the body, beside it on the side of its margin (the outer one
+    /// is on the right but where the inner margin is), and kept on the
+    /// page.
+    pub fn margin_column(&self) -> Option<Rect> {
+        let column = self.margin_column?;
+        let body = self.body;
+        let right = column.outer != self.inner_right;
+        let x = if right {
+            body.origin.x + body.size.width + column.gap
+        } else {
+            body.origin.x - column.gap - column.width
+        };
+        // A column too wide for its margin is cut at the page's edge, never
+        // reaching into the body.
+        let (x, width) = if x < Abs::zero() {
+            (Abs::zero(), (column.width + x).max(Abs::zero()))
+        } else {
+            (x, column.width.min((self.size.width - x).max(Abs::zero())))
+        };
+        Some(Rect::new(
+            Point::new(x, body.origin.y),
+            Size::new(width, body.size.height),
+        ))
     }
 
     /// A region of a page, relative to its top-left corner: the body; the
@@ -494,7 +580,32 @@ mod tests {
             ),
             far: Abs::mm(15.0),
             inner_right: false,
+            margin_column: None,
         }
+    }
+
+    #[test]
+    fn a_margin_column_stands_beside_the_body_and_never_over_it() {
+        let mut master = a4();
+        master.margin_column = Some(MarginColumn {
+            outer: true,
+            width: Abs::mm(10.0),
+            gap: Abs::mm(3.0),
+        });
+        let column = master.margin_column().unwrap();
+        assert_eq!(column.origin.x, Abs::mm(198.0));
+        assert_eq!(column.size.width, Abs::mm(10.0));
+        assert_eq!(column.size.height, master.body.size.height);
+        // An inner column too wide for the inner margin of 30mm is cut at
+        // the page's edge.
+        master.margin_column = Some(MarginColumn {
+            outer: false,
+            width: Abs::mm(40.0),
+            gap: Abs::mm(5.0),
+        });
+        let column = master.margin_column().unwrap();
+        assert_eq!(column.origin.x, Abs::zero());
+        assert!((column.size.width - Abs::mm(25.0)).to_pt().abs() < 1e-9);
     }
 
     #[test]

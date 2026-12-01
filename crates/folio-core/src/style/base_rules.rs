@@ -7,7 +7,7 @@
 
 use super::*;
 
-pub(super) const ITEMS: u32 = 27;
+pub(super) const ITEMS: u32 = 32;
 
 #[rustfmt::skip]
 pub(super) fn rules(b: &mut Builder<'_>) {
@@ -47,4 +47,12 @@ pub(super) fn rules(b: &mut Builder<'_>) {
     b.rule(26, sel(vec![(None, compound(el("footnote"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("terms"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 1.143))), ("baseline-shift", val(len(0.0, 0.0)))]);
     b.rule(26, sel(vec![(None, compound(el("footnote"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("figure"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 1.143))), ("baseline-shift", val(len(0.0, 0.0)))]);
     b.rule(27, sel(vec![(None, compound(el("footnote"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("paragraph"), &[], None, vec![], vec![]))]), vec![("leading", val(len(0.0, 0.65))), ("space-before", val(len(0.0, 0.0))), ("space-after", val(len(0.0, 0.0)))]);
+    b.rule(28, sel(vec![(None, compound(el("sidenote"), &[], None, vec![], vec![]))]), vec![("numbering", val(str("1"))), ("font-size", val(len(0.0, 0.7))), ("baseline-shift", val(len(0.0, 0.35))), ("font-weight", kw("normal")), ("font-style", kw("normal")), ("space-before", val(len(0.0, 0.4)))]);
+    b.rule(29, sel(vec![(None, compound(el("sidenote"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("paragraph"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 1.143))), ("baseline-shift", val(len(0.0, 0.0)))]);
+    b.rule(29, sel(vec![(None, compound(el("sidenote"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("list"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 1.143))), ("baseline-shift", val(len(0.0, 0.0)))]);
+    b.rule(29, sel(vec![(None, compound(el("sidenote"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("enum"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 1.143))), ("baseline-shift", val(len(0.0, 0.0)))]);
+    b.rule(29, sel(vec![(None, compound(el("sidenote"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(el("figure"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 1.143))), ("baseline-shift", val(len(0.0, 0.0)))]);
+    b.rule(30, sel(vec![(None, compound(el("sidenote"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("paragraph"), &[], None, vec![], vec![]))]), vec![("leading", val(len(0.0, 0.65))), ("space-before", val(len(0.0, 0.0))), ("space-after", val(len(0.0, 0.0))), ("justify", val(eval::Value::Bool(false)))]);
+    b.rule(31, sel(vec![(None, compound(el("marginfigure"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 0.8))), ("space-before", val(len(0.0, 0.4)))]);
+    b.rule(32, sel(vec![(None, compound(el("marginfigure"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("paragraph"), &[], None, vec![], vec![]))]), vec![("leading", val(len(0.0, 0.65))), ("space-before", val(len(0.0, 0.0))), ("space-after", val(len(0.0, 0.0))), ("justify", val(eval::Value::Bool(false)))]);
 }

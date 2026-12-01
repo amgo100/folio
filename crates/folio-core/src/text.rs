@@ -2048,13 +2048,15 @@ impl Collector<'_> {
             // (SPEC §7.8, D-350-1); the space after it goes, so that the
             // spaces around it make one.
             ElementKind::Note
-                if is_builtin(&element.name, "footnote")
-                    && self.resolution.is_left_out(element.location) =>
+                if is_page_note(element) && self.resolution.is_left_out(element.location) =>
             {
                 self.left_out_note = out.text.is_empty() || out.text.ends_with(' ');
                 return;
             }
-            ElementKind::Note if is_builtin(&element.name, "footnote") => {
+            // A sidenote is anchored as a footnote is: layout sets it in
+            // the margin column, or at the page's foot where the page has
+            // none wide enough (SPEC §7.6).
+            ElementKind::Note if is_page_note(element) => {
                 if self.in_note {
                     self.report_once(
                         "footnote-in-footnote".into(),
@@ -2139,6 +2141,14 @@ impl Collector<'_> {
             out.push_part(&text, style, element.span, TextSource::WHOLE, false);
             return;
         }
+        // A date a script shows, in the long form of its text's language
+        // (SPEC §4.4, #716).
+        if let Some(date) = eval::script_date(element) {
+            let lang = self.settings(style, element.span).lang;
+            let text = crate::locale::date_form(date, &lang, "long").expect("the long form exists");
+            out.push_part(&text, style, element.span, TextSource::WHOLE, false);
+            return;
+        }
         // A reference shows the text Resolve gave it.
         if is_builtin(&element.name, "ref") {
             let text = self
@@ -2157,34 +2167,14 @@ impl Collector<'_> {
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }
-        // A link shows its body, or else its address, as one run of text of
-        // its own, which the PDF writer finds as the link's (SPEC §11.1).
-        if let Some(text) = crate::model::link_text(self.db, self.build, element) {
-            match element.field(BODY) {
-                Some(eval::Value::Content(body)) if !body.is_empty() => {
-                    // Formatting is an element around text of its own, which
-                    // the reading keeps without it; a reference, a formula
-                    // or a number reads as it shows.
-                    if let Some(Node::Element(inner)) = body.nodes().iter().find(|n| {
-                        matches!(n, Node::Element(e) if matches!(e.field(BODY), Some(eval::Value::Content(_))))
-                    }) && self.laid_out
-                        && self.measuring.is_none()
-                    {
-                        let message = eco_format!(
-                            "the text of a link is set as plain text, so `{}` in it has no \
-                             effect yet",
-                            inner.name
-                        );
-                        self.report_once(
-                            eco_format!("link-plain:{:?}", element.location),
-                            Diagnostic::warning(inner.span, message)
-                                .with_hint("style the whole link in a stylesheet: `link { .. }`"),
-                        );
-                    }
-                    out.push_part(&text, style, element.span, TextSource::WHOLE, false);
-                }
-                _ => out.push(&text, style, element.span),
-            }
+        // A link without text shows its address; one with text sets it as
+        // any inline element's body. The PDF writer finds a link's glyphs
+        // by its instance and those inside it (SPEC §11.1).
+        if is_builtin(&element.name, "link")
+            && !matches!(element.field(BODY), Some(eval::Value::Content(body)) if !body.is_empty())
+            && let Some(text) = crate::model::link_text(self.db, self.build, element)
+        {
+            out.push(&text, style, element.span);
             return;
         }
         if let Some(eval::Value::Content(body)) = element.field(BODY) {
@@ -2769,6 +2759,18 @@ pub(crate) fn is_inline(content: &Content) -> bool {
         Node::Element(element) => matches!(element.kind, ElementKind::Inline | ElementKind::Note),
         _ => false,
     })
+}
+
+/// Whether `element` is a note that layout places by its anchor's page: a
+/// footnote, or a margin note (SPEC §7.6, §7.8).
+pub(crate) fn is_page_note(element: &Element) -> bool {
+    is_builtin(&element.name, "footnote") || is_margin_note(element)
+}
+
+/// Whether `element` is a margin note: a sidenote or a margin figure
+/// (SPEC §7.6).
+pub(crate) fn is_margin_note(element: &Element) -> bool {
+    is_builtin(&element.name, "sidenote") || is_builtin(&element.name, "marginfigure")
 }
 
 /// Whether the template an element is shown with places the instances of

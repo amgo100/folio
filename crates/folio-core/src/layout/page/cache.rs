@@ -70,6 +70,8 @@ pub(super) struct Entry {
     /// gives them.
     floats: EcoVec<Waiting>,
     limits: Limits,
+    /// The width of the page's margin column (SPEC §7.6).
+    margin: Option<Abs>,
     /// The width of the body the page's flow was built for
     /// ([`PageRequest::body`]).
     body: Abs,
@@ -212,6 +214,7 @@ impl PageCache {
             queue: page.queue.iter().cloned().collect(),
             floats: page.floats.iter().cloned().collect(),
             limits: page.limits,
+            margin: page.margin,
             body: page.body,
             items: flow.items[state.item..stop].to_vec(),
             end: run
@@ -317,6 +320,7 @@ impl Entry {
             || self.queue[..] != *page.queue
             || self.floats[..] != *page.floats
             || self.limits != page.limits
+            || self.margin != page.margin
         {
             return false;
         }
