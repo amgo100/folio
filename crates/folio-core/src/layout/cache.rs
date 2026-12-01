@@ -677,6 +677,163 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use super::*;
 
+    /// A paragraph of one object, whose height [`object_input`] sets, so
+    /// that each height is a key of its own.
+    fn object_paragraph() -> Shaped {
+        folio_text::shape(&Paragraph {
+            text: "\u{FFFC}".into(),
+            segments: EcoVec::from([Segment {
+                range: 0..3,
+                kind: SegmentKind::Object,
+                lang: None,
+                hyphenate: false,
+            }]),
+        })
+    }
+
+    fn object_input(shaped: &Shaped, ascent: f64) -> ParagraphInput<'_> {
+        ParagraphInput {
+            shaped,
+            style: ParagraphStyle {
+                leading: Abs::pt(2.0),
+                indent: Abs::zero(),
+                align: super::super::Align::Start,
+                justify: false,
+                protrusion: false,
+                font_size: Abs::pt(10.0),
+            },
+            segments: EcoVec::from([SegmentMetrics {
+                size: Abs::pt(10.0),
+                tracking: Abs::zero(),
+                ascent: Abs::pt(8.0),
+                descent: Abs::pt(2.0),
+                shift: Abs::zero(),
+            }]),
+            objects: EcoVec::from([ObjectMetrics {
+                width: Abs::pt(20.0),
+                ascent: Abs::pt(ascent),
+                descent: Abs::pt(3.0),
+                shift: Abs::zero(),
+                after: None,
+                binds: false,
+            }]),
+        }
+    }
+
+    const SLOTS: [LineSlot; 1] = [LineSlot {
+        offset: Abs::zero(),
+        width: Abs::pt(100.0),
+    }];
+
+    /// Calls that break the same paragraphs at once break each once (#859):
+    /// the others wait for its lines, and all get what one call alone gets.
+    #[test]
+    fn calls_at_once_break_each_paragraph_once() {
+        const COUNT: usize = 300;
+        let cache = Arc::new(Cache::new());
+        let start = Arc::new(std::sync::Barrier::new(3));
+        let calls: Vec<_> = (0..3)
+            .map(|_| {
+                let (cache, start) = (cache.clone(), start.clone());
+                std::thread::spawn(move || {
+                    let shaped = object_paragraph();
+                    let inputs: Vec<_> = (0..COUNT)
+                        .map(|i| (object_input(&shaped, 5.0 + i as f64), &SLOTS[..]))
+                        .collect();
+                    start.wait();
+                    cache
+                        .layout_all(&inputs)
+                        .iter()
+                        .map(|l| l.lines[0].ascent)
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        let results: Vec<_> = calls.into_iter().map(|c| c.join().unwrap()).collect();
+        for result in &results {
+            assert_eq!(result, &results[0]);
+        }
+        assert_eq!(results[0][299], Abs::pt(304.0));
+        assert_eq!(
+            cache.stats(),
+            Stats {
+                hits: 2 * COUNT as u64,
+                misses: COUNT as u64
+            }
+        );
+        assert_eq!(cache.breaking(), 0);
+    }
+
+    /// A call whose check unwinds abandons what it had not broken; a call
+    /// waiting for those paragraphs breaks them itself. A call cancelled
+    /// while it waits unwinds too, and leaves nothing pending.
+    #[test]
+    fn calls_that_stop_leave_nothing_to_wait_for() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        const COUNT: usize = 400;
+        for waiter_cancelled in [false, true] {
+            let cache = Arc::new(Cache::new());
+            let (claimed, started) = mpsc::channel();
+            let (go_on, release) = mpsc::channel::<()>();
+            let first = {
+                let cache = cache.clone();
+                std::thread::spawn(move || {
+                    let shaped = object_paragraph();
+                    let inputs: Vec<_> = (0..COUNT)
+                        .map(|i| (object_input(&shaped, 5.0 + i as f64), &SLOTS[..]))
+                        .collect();
+                    let mut told = false;
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        cache.layout_all_checked(&inputs, &mut || {
+                            if !told {
+                                told = true;
+                                claimed.send(()).unwrap();
+                                let _ = release.recv_timeout(Duration::from_secs(10));
+                                if !waiter_cancelled {
+                                    panic!("cancelled");
+                                }
+                            }
+                        })
+                    }))
+                    .is_ok()
+                })
+            };
+            started.recv().unwrap();
+            let second = {
+                let cache = cache.clone();
+                std::thread::spawn(move || {
+                    let shaped = object_paragraph();
+                    let inputs: Vec<_> = (0..COUNT)
+                        .map(|i| (object_input(&shaped, 5.0 + i as f64), &SLOTS[..]))
+                        .collect();
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        cache.layout_all_checked(&inputs, &mut || {
+                            if waiter_cancelled {
+                                panic!("cancelled");
+                            }
+                        })
+                    }))
+                    .map(|lines| lines.len())
+                })
+            };
+            if waiter_cancelled {
+                // The waiter unwinds at its first check, while the first
+                // call still holds its paragraphs.
+                assert!(second.join().unwrap().is_err());
+                go_on.send(()).unwrap();
+                assert!(first.join().unwrap(), "the first call finishes");
+            } else {
+                std::thread::sleep(Duration::from_millis(200));
+                assert!(cache.breaking() > 0, "the first call holds its paragraphs");
+                go_on.send(()).unwrap();
+                assert!(!first.join().unwrap(), "the first call stops");
+                assert_eq!(second.join().unwrap().unwrap(), COUNT);
+            }
+            assert_eq!(cache.breaking(), 0);
+        }
+    }
+
     /// Objects' heights are part of the key: a paragraph with a taller
     /// object is broken again, and its line is taller, though every width
     /// is the same.
