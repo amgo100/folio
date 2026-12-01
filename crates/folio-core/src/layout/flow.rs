@@ -1449,15 +1449,14 @@ fn first_paragraph(block: &TextBlock) -> Option<usize> {
 /// keeps no break before its first leaf, asks of its row.
 fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
     let first = flow.items.first()?;
-    let own = first.before.parts.iter().find_map(|part| match part {
-        Part::Open(block, _) => match block.break_before {
-            BreakBefore::Page => Some(None),
-            BreakBefore::OddPage => Some(Some(true)),
-            BreakBefore::EvenPage => Some(Some(false)),
-            BreakBefore::Auto | BreakBefore::Named(_) => None,
-        },
-        _ => None,
-    });
+    // Every block that starts there asks, as a boundary forces a break
+    // (`Builder::boundary`): a later odd or even page wins (#849).
+    let mut own = None;
+    for part in first.before.parts.iter() {
+        if let Part::Open(block, _) = part {
+            own = asks(&block.break_before, own);
+        }
+    }
     // A grid at the start of the cell asks for what its first row's cells
     // ask for.
     match (&first.leaf, own) {
@@ -1470,6 +1469,25 @@ fn breaks_at_start(flow: &Flow) -> Option<Option<bool>> {
         }
         (_, own) => own,
     }
+}
+
+/// The page break that a block asking for `break_before` makes with the one
+/// `before` it asks for at the same boundary: forced if either is, on an
+/// odd or even page as the later one asks, or else as the earlier.
+fn asks(break_before: &BreakBefore, before: Option<Option<bool>>) -> Option<Option<bool>> {
+    match break_before {
+        BreakBefore::Page => Some(before.flatten()),
+        BreakBefore::OddPage => Some(Some(true)),
+        BreakBefore::EvenPage => Some(Some(false)),
+        BreakBefore::Auto | BreakBefore::Named(_) => before,
+    }
+}
+
+/// The parity of the page a break makes when a block that asks for `own`
+/// starts with content whose first block asks for `inner`: the inner one's,
+/// or else the block's own.
+fn asks_after(own: Option<Option<bool>>, inner: Option<bool>) -> Option<bool> {
+    inner.or(own.flatten())
 }
 
 /// Adds to `out` the blocks of `flow`, a cell's, that ask for a page break
@@ -1802,7 +1820,6 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         .rposition(|p| matches!(p, Part::Close))
         .unwrap_or(0);
     Blanks {
-        first_break: breaks_at_start(flow),
         head: inside(&first.parts[open..]),
         head_gap: (first.gap() - before).max(Abs::zero()),
         leaves: out,
@@ -1975,10 +1992,6 @@ pub(super) struct Blanks {
     /// For a hidden cell, which is a box as tall as its content, the notes
     /// of the footnotes anchored in the content, blank ([`Note::blank`]).
     notes: EcoVec<Arc<Note>>,
-    /// The page break that the content's first block asks for, with the
-    /// parity of the page it starts, if any ([`breaks_at_start`]): forced
-    /// before the first leaf, as before the block in the content (#849).
-    first_break: Option<Option<bool>>,
 }
 
 impl Blanks {
@@ -2979,6 +2992,20 @@ impl Builder<'_> {
                 sized.min_height = Abs::zero();
                 if let Some(measure) = &space.measure {
                     let flow = self.measure(measure, boxed.width, Bare::Keeps);
+                    // The page break the content's first block asks for is
+                    // made before the space, as at the boundary where the
+                    // content and its first block start (#849), and a cell
+                    // asks its row for it (#593).
+                    if !matches!(sized.break_before, BreakBefore::Named(_))
+                        && let Some(parity) = breaks_at_start(&flow)
+                    {
+                        let own = asks(&sized.break_before, None);
+                        sized.break_before = match asks_after(own, parity) {
+                            Some(true) => BreakBefore::OddPage,
+                            Some(false) => BreakBefore::EvenPage,
+                            None => BreakBefore::Page,
+                        };
+                    }
                     if matches!(measure.table, Some(TableRole::Cell(_))) {
                         // As its band sets it: the spaces at its ends
                         // dropped.
@@ -3136,15 +3163,6 @@ impl Builder<'_> {
             let leaf = blank.leaf(boxed.content().1, block.location);
             self.leaf(leaf, Origin::Empty);
             if i == 0 {
-                // A break the content's first block asks for falls before
-                // the first leaf, unless nothing comes before it (#849).
-                if let Some(parity) = blanks.first_break
-                    && self.items.len() > 1
-                {
-                    let before = &mut self.items.last_mut().expect("a leaf was added").before;
-                    before.forced = true;
-                    before.parity = before.parity.or(parity);
-                }
                 continue;
             }
             let before = &mut self.items.last_mut().expect("a leaf was added").before;

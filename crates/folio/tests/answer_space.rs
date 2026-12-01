@@ -634,6 +634,48 @@ fn a_page_break_the_hidden_contents_first_block_asks_for_is_kept() {
 }
 
 #[test]
+fn hidden_content_asks_its_row_and_its_parity_for_a_break() {
+    // In a grid whose rows may not break: a hidden block at the start of
+    // a cell, and a hidden cell, ask their row for the page break their
+    // content's first block asks for (#593, #849); and nested blocks that
+    // each ask give the parity the inner one asks for.
+    let cases = [
+        (
+            "cell > figure.h { display: hidden; }\n",
+            "cell > figure.h { display: block; }\n",
+            "#grid(column-tracks: (1fr, 1fr))[\n  #cell[Before] #cell[Before]\n  #cell[#figure(class: \"h\")[#figure(class: \"new\")[SECRET {p}]]] #cell[Row]\n]\n",
+        ),
+        (
+            "cell.h { display: hidden; }\n",
+            "cell.h { display: block; }\n",
+            "#grid(column-tracks: (1fr, 1fr))[\n  #cell[Before] #cell[Before]\n  #cell(class: \"h\")[#figure(class: \"new\")[SECRET {p}]] #cell[Row]\n]\n",
+        ),
+        (
+            "figure.h { display: hidden; }\nfigure.outer { break-before: page; }\n",
+            "figure.h { display: block; }\n",
+            "#figure(class: \"h\")[#figure(class: \"outer\")[#figure(class: \"new\")[SECRET {p}]]]\n",
+        ),
+    ];
+    for (hide, show, body) in cases {
+        for breaks in ["page", "odd-page", "even-page"] {
+            let body = body.replace("{p}", &prose(40));
+            let text = format!("Lead. {}\n\n{body}\nAfter.\n", prose(20));
+            let world = world(
+                &format!("figure.new {{ break-before: {breaks}; }}\n{hide}"),
+                show,
+                &text,
+            );
+            let exam = pages(&world, "exam");
+            let markscheme = pages(&world, "markscheme");
+            let what = format!("{hide} {breaks}");
+            assert!(!shown(&exam).contains("SECRET"), "{what}");
+            assert_eq!(exam.pages.len(), markscheme.pages.len(), "{what}");
+            assert_same(find(&exam, "After"), find(&markscheme, "After"), &what);
+        }
+    }
+}
+
+#[test]
 fn answer_scale_leaves_min_height_unscaled() {
     let world = world(
         "figure.answer { display: answer-space; answer-scale: 1.5; min-height: 30mm; }\n",
