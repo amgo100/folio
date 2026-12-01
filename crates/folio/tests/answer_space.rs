@@ -668,6 +668,15 @@ fn hidden_content_asks_its_row_and_its_parity_for_a_break() {
             let exam = pages(&world, "exam");
             let markscheme = pages(&world, "markscheme");
             let what = format!("{hide} {breaks}");
+            // The shown content starts a new page, of the parity asked for
+            // (the first page is odd).
+            let (page, _) = find(&markscheme, "SECRET");
+            assert!(page > 0, "{what}");
+            match breaks {
+                "odd-page" => assert_eq!(page % 2, 0, "{what}"),
+                "even-page" => assert_eq!(page % 2, 1, "{what}"),
+                _ => {}
+            }
             assert!(!shown(&exam).contains("SECRET"), "{what}");
             assert_eq!(exam.pages.len(), markscheme.pages.len(), "{what}");
             assert_same(find(&exam, "After"), find(&markscheme, "After"), &what);
