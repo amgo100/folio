@@ -460,6 +460,22 @@ impl<'a> Styler<'a> {
         }
     }
 
+    /// Whether a declaration's value fits its property, so that a style
+    /// takes it rather than the parent's or the initial value
+    /// ([`Self::declared`]). A value with `em` lengths is taken as fitting
+    /// at any font size.
+    pub(super) fn fits(&self, id: PropId, decl: &DeclValue) -> bool {
+        match decl {
+            DeclValue::Template(_) => true,
+            DeclValue::Value(value) => compute_value(value, Abs::pt(11.0)).is_ok_and(|v| {
+                self.props
+                    .get(id)
+                    .ty
+                    .accepts(&coerce(v, &self.props.get(id).ty, true))
+            }),
+        }
+    }
+
     /// The font size of a style, which `em` lengths are relative to.
     fn size_of(&self, style: &ComputedStyle) -> Abs {
         match style.value(self.props, self.font_size) {

@@ -185,7 +185,7 @@ pub struct Destination {
 }
 
 /// A link: text whose glyphs come from one source, which goes to a named
-/// destination when clicked.
+/// destination of the document, or opens an address, when clicked.
 ///
 /// The glyphs of a link name its source ([`folio_component::Glyph::source`]),
 /// as those of a reference name the `ref` element's node. A source may make
@@ -199,16 +199,51 @@ pub struct Destination {
 pub struct Link {
     /// The source of its glyphs.
     pub source: SourceRef,
-    /// The name of the destination it goes to; `None` for text that goes
-    /// nowhere, such as a reference that does not resolve, which keeps the
-    /// order of the source's links.
-    pub destination: Option<EcoString>,
+    /// Where it goes; `None` for text that goes nowhere, such as a
+    /// reference that does not resolve, which keeps the order of the
+    /// source's links.
+    pub target: Option<LinkTarget>,
     /// The text it shows (`Figure 3`): where a run of its source's glyphs
     /// ends, when they have shown as many bytes, counting a cluster once
     /// and a hyphen that line breaking adds not at all; and its alternative
     /// description, which PDF/UA requires, with plain spaces (or its
     /// destination's name, where it has no words).
     pub text: EcoString,
+}
+
+/// Where a link goes.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum LinkTarget {
+    /// A named destination of the document, by its name ([`Destination`]).
+    Destination(EcoString),
+    /// An address a viewer opens (a URI action), as written: `https://…`.
+    /// Bytes that a URI does not hold as they are (spaces, non-ASCII
+    /// letters) are percent-encoded when it is written.
+    Uri(EcoString),
+}
+
+impl LinkTarget {
+    /// The name of the destination it goes to, if it goes to one.
+    pub fn destination(&self) -> Option<&EcoString> {
+        match self {
+            Self::Destination(name) => Some(name),
+            Self::Uri(_) => None,
+        }
+    }
+}
+
+/// An address as a URI action holds it: printable ASCII as it is, and
+/// every other byte percent-encoded, so that `ö` is `%C3%B6`.
+fn uri_bytes(address: &str) -> String {
+    let mut out = String::with_capacity(address.len());
+    for byte in address.bytes() {
+        if byte.is_ascii_graphic() {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// The label of a page, as a viewer shows it in its page box: a prefix and
@@ -1011,13 +1046,22 @@ fn link_annotation(
     places: &HashMap<EcoString, XyzDestination>,
     area: Rect,
 ) -> Option<Annotation> {
-    let name = link.destination.as_ref()?;
-    let place = places.get(name)?;
-    let target = Target::Destination(krilla::destination::Destination::Named(
-        NamedDestination::new(name.to_string(), place.clone()),
-    ));
+    let (target, name) = match link.target.as_ref()? {
+        LinkTarget::Destination(name) => {
+            let place = places.get(name)?;
+            let target = Target::Destination(krilla::destination::Destination::Named(
+                NamedDestination::new(name.to_string(), place.clone()),
+            ));
+            (target, name)
+        }
+        LinkTarget::Uri(address) => (
+            Target::Action(krilla::action::LinkAction::new(uri_bytes(address)).into()),
+            address,
+        ),
+    };
     // PDF/UA-1 requires a description: the text with plain spaces, for
-    // screen readers, or the label where the text has nothing to read.
+    // screen readers, or the label or address where the text has nothing to
+    // read.
     let words: Vec<&str> = link
         .text
         .split(|c: char| c.is_whitespace() || c == '\u{FFFC}')
@@ -1194,10 +1238,11 @@ impl<'a> Links<'a> {
             0 => usize::MAX,
             n => n,
         };
-        let goes = self.navigation.links[link]
-            .destination
-            .as_ref()
-            .is_some_and(|name| self.places.contains_key(name));
+        let goes = match &self.navigation.links[link].target {
+            Some(LinkTarget::Destination(name)) => self.places.contains_key(name),
+            Some(LinkTarget::Uri(_)) => true,
+            None => false,
+        };
         let run = goes.then(|| {
             self.occurrences.push(link);
             self.occurrences.len() - 1

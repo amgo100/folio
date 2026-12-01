@@ -30,13 +30,16 @@ use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::{Fonts, fonts};
 use folio_core::layout::{GridLayout, Pages, lines, pages};
+use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::pipeline::step_styled;
 use folio_core::pipeline::{resolution, selected_root};
 use folio_core::project::ProjectPath;
 use folio_core::resolve::Resolution;
 use folio_core::span_map::{source_ref, span};
 use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, text};
-use folio_pdf::{Destination, Link, ListKind, Navigation, Preflight, Provenance, Role, Span2, Tag};
+use folio_pdf::{
+    Destination, Link, LinkTarget, ListKind, Navigation, Preflight, Provenance, Role, Span2, Tag,
+};
 use folio_syntax::{DiagSpan, Span, SubRange};
 
 /// What compiling a build produces, without its diagnostics, which
@@ -224,7 +227,13 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         lang: Some(lang.into()),
         provenance,
     };
-    let navigation = resolution(db, build).map(navigation).unwrap_or_default();
+    let navigation = resolution(db, build)
+        .map(|resolution| {
+            navigation(resolution, root, &|link| {
+                folio_core::model::link_text(db, build, link)
+            })
+        })
+        .unwrap_or_default();
     // Problems without a source of their own concern the document.
     let whole = document_span(db, build, root.span);
     let svg_fonts = build_svg_fonts(db, build).clone();
@@ -244,61 +253,7 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
 /// numbers and quotation marks as the document's language writes them,
 /// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
 fn field_reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
-    let default = folio_text::Lang::new(build.project(db).manifest(db).project.lang.v.as_str())
-        .unwrap_or_else(folio_text::Lang::english);
-    let (lang, number) = match step_styled(db, build) {
-        Some(styled) => {
-            let props = &styled.properties;
-            let style = &styled.root.style;
-            let lang = match style.value(props, props.builtin("lang")) {
-                Some(folio_component::Value::Str(tag)) => {
-                    folio_text::Lang::new(tag).unwrap_or(default)
-                }
-                _ => default,
-            };
-            let marker = style.value(props, props.builtin("decimal-marker"));
-            let number = folio_core::locale::number_format(&lang, marker);
-            (lang, number)
-        }
-        None => {
-            let number = folio_core::locale::number_format(&default, None);
-            (default, number)
-        }
-    };
-    let resolution = resolution(db, build);
-    // As the text stage shows them: what Resolve gave them, or `??`.
-    let shown = |element: &Element| {
-        let builtin =
-            |name: &str| element.name.namespace.is_none() && element.name.name.as_str() == name;
-        let unresolved = || EcoString::from(folio_core::resolve::UNRESOLVED);
-        if builtin("cite") {
-            return Some(
-                resolution
-                    .and_then(|r| r.citation(element.location))
-                    .map_or_else(unresolved, |c| c.text.clone()),
-            );
-        }
-        if builtin("ref") {
-            return Some(
-                resolution
-                    .and_then(|r| r.reference(element.location))
-                    .map_or_else(unresolved, |r| r.text.clone()),
-            );
-        }
-        match resolution
-            .and_then(|r| r.query(element.location))
-            .map(|q| &q.result)
-        {
-            Some(folio_core::resolve::QueryResult::Total(text)) => Some(text.clone()),
-            _ => builtin("total").then(unresolved),
-        }
-    };
-    let reader = folio_core::eval::Reader {
-        number,
-        quotes: lang.quotes(),
-        shown: &shown,
-    };
-    content.reading(&reader)
+    folio_core::model::reading(db, build, content)
 }
 
 /// Notes where the text of a block's paragraphs came from: each source
@@ -729,11 +684,17 @@ fn document_span(db: &dyn Db, build: Build<'_>, root: Span) -> DiagSpan {
 /// text Resolve gave it, to its label's destination. A reference that does
 /// not resolve goes nowhere, and so does one to an element whose content
 /// the variant replaces, whose label has no destination, as its name
-/// reaches no output (SPEC §6.4, D-606-1).
+/// reaches no output (SPEC §6.4, D-606-1). Each `link` element the build
+/// shows (`https://…` in text, `#link(..)[..]`) opens its address, over the
+/// text it shows (SPEC §4.2, §11.1).
 ///
 /// Every page is labelled with its plain number, for which the writer
 /// writes no labels.
-fn navigation(resolution: &Resolution) -> Navigation {
+fn navigation(
+    resolution: &Resolution,
+    root: &Element,
+    link_text: &dyn Fn(&Element) -> Option<EcoString>,
+) -> Navigation {
     let mut destinations: Vec<Destination> = resolution
         .labels
         .iter()
@@ -748,23 +709,85 @@ fn navigation(resolution: &Resolution) -> Navigation {
         .iter()
         .map(|reference| Link {
             source: reference.location.source,
-            destination: reference
+            target: reference
                 .target
                 .filter(|_| {
                     resolution
                         .label(&reference.label)
                         .is_some_and(|labelled| !labelled.replaced)
                 })
-                .map(|_| reference.label.clone()),
+                .map(|_| LinkTarget::Destination(reference.label.clone())),
             text: reference.text.clone(),
         })
         .collect();
     entry_links(resolution, &mut destinations, &mut links);
+    address_links(root, link_text, &mut links);
     Navigation {
         destinations,
         links,
         page_labels: Vec::new(),
     }
+}
+
+/// The links of the `link` elements of a document tree, in document order:
+/// each over the text it shows (`link_text`, as the text stage sets it),
+/// to its address.
+fn address_links(
+    root: &Element,
+    link_text: &dyn Fn(&Element) -> Option<EcoString>,
+    links: &mut Vec<Link>,
+) {
+    struct Walk<'a> {
+        link_text: &'a dyn Fn(&Element) -> Option<EcoString>,
+        links: &'a mut Vec<Link>,
+        found: ContentFinder,
+    }
+    impl Walk<'_> {
+        fn content(&mut self, content: &Content) {
+            for node in content.nodes() {
+                match node {
+                    Node::Element(element) => self.element(element),
+                    Node::Slot(slot) => self.content(&slot.body),
+                    _ => {}
+                }
+            }
+        }
+        fn value(&mut self, value: &Value) {
+            match value {
+                Value::Content(content) => self.content(content),
+                // A list or dictionary without content is not walked, as its
+                // shared parts could take exponential time (#491).
+                _ if !self.found.holds(value) => {}
+                Value::Array(items) => items.iter().for_each(|item| self.value(item)),
+                Value::Dict(dict) => dict.iter().for_each(|(_, item)| self.value(item)),
+                _ => {}
+            }
+        }
+        fn element(&mut self, element: &Element) {
+            if let Some(text) = (self.link_text)(element)
+                && let Some(Value::Str(address)) = element.field("dest")
+            {
+                self.links.push(Link {
+                    source: source_ref(element.span),
+                    target: Some(LinkTarget::Uri(address.clone())),
+                    text,
+                });
+                return;
+            }
+            for (key, field) in element.fields.iter() {
+                // Style values hold no content a document shows (D-735-1).
+                if !holds_style_values(element, key) {
+                    self.value(field);
+                }
+            }
+        }
+    }
+    Walk {
+        link_text,
+        links,
+        found: ContentFinder::default(),
+    }
+    .element(root);
 }
 
 /// The links of the entries of outlines and figure lists (SPEC §4.5): each
@@ -801,7 +824,7 @@ fn entry_links(
                 .clone();
             links.push(Link {
                 source: query.location.source,
-                destination: Some(name),
+                target: Some(LinkTarget::Destination(name)),
                 text: entry.text(),
             });
         }

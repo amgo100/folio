@@ -32,6 +32,13 @@ pub(in crate::layout) struct Laid {
     pub(in crate::layout) items: EcoVec<usize>,
     /// What to report: the source of each problem and what it is.
     pub(in crate::layout) reports: EcoVec<(Span, EcoString)>,
+    /// Where in the child flow its part starts and where it ends: the
+    /// footnotes anchored between them are its (SPEC §7.8).
+    pub(in crate::layout) from: State,
+    pub(in crate::layout) to: State,
+    /// Whether its footnotes go to the foot of the page, rather than to
+    /// the foot of the regions it filled, where they are set already.
+    pub(in crate::layout) page_notes: bool,
 }
 
 /// Lays out `leaf` from `resume` (its start when `None`) in a region
@@ -50,6 +57,46 @@ pub(in crate::layout) fn lay_container(
     full: Abs,
     must: bool,
     resume: Option<&ContainerState>,
+    page_notes: bool,
+) -> Option<Laid> {
+    let len = leaf.flow.items.len();
+    let from = resume
+        .and_then(|s| earliest(s, len))
+        .map_or(State::START, |p| decode(&p, len));
+    let laid = lay_from(leaf, caches, width, room, full, must, resume, page_notes)?;
+    let to = laid
+        .resume
+        .as_ref()
+        .and_then(|s| earliest(s, len))
+        .map_or(State::end(len), |p| decode(&p, len));
+    // A state that holds no position the core can read: the part is the
+    // leaves the child flow placed.
+    let unread = |state: Option<&ContainerState>| state.is_some_and(|s| earliest(s, len).is_none());
+    let from = match laid.items.first() {
+        Some(&first) if unread(resume) => State {
+            item: first,
+            ..State::START
+        },
+        _ => from,
+    };
+    let to = match laid.items.last() {
+        Some(&last) if unread(laid.resume.as_ref()) => State::end(last + 1),
+        _ => to,
+    };
+    Some(Laid { from, to, ..laid })
+}
+
+/// [`lay_container`], without where its part starts and ends.
+#[allow(clippy::too_many_arguments)]
+fn lay_from(
+    leaf: &ContainerLeaf,
+    caches: Caches<'_>,
+    width: Abs,
+    room: Abs,
+    full: Abs,
+    must: bool,
+    resume: Option<&ContainerState>,
+    page_notes: bool,
 ) -> Option<Laid> {
     let containers = caches.containers;
     let mut cx = Cx {
@@ -59,6 +106,7 @@ pub(in crate::layout) fn lay_container(
         items: EcoVec::new(),
         reports: EcoVec::new(),
         lost: false,
+        in_regions: !page_notes,
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
     let room = room.max(Abs::zero());
@@ -120,6 +168,7 @@ pub(in crate::layout) fn lay_whole(leaf: &ContainerLeaf, caches: Caches<'_>, wid
         items: EcoVec::new(),
         reports: EcoVec::new(),
         lost: false,
+        in_regions: true,
     };
     let flow = ChildFlow::new(leaf.location, leaf.trigger.clone(), 0);
     let size = Size::new(width, Abs::inf());
@@ -162,6 +211,9 @@ struct Cx<'a> {
     reports: EcoVec<(Span, EcoString)>,
     /// Whether notes were carried past a region.
     lost: bool,
+    /// Whether the footnotes of the child flow are set at the foot of each
+    /// region it fills, rather than at the foot of the page.
+    in_regions: bool,
 }
 
 impl Cx<'_> {
@@ -181,11 +233,15 @@ impl Cx<'_> {
         let mut items: Vec<usize> = self.items.into_iter().collect();
         items.sort_unstable();
         items.dedup();
+        let len = self.leaf.flow.items.len();
         Laid {
             fragment,
             resume,
             items: items.into_iter().collect(),
             reports: self.reports,
+            from: State::START,
+            to: State::end(len),
+            page_notes: !self.in_regions,
         }
     }
 }
@@ -223,6 +279,7 @@ impl LayoutCx for Cx<'_> {
             reserve: None,
             floats: &[],
             limits: super::floats::Limits::DEFAULT,
+            places_notes: self.in_regions,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
@@ -273,6 +330,10 @@ impl LayoutCx for Cx<'_> {
         fragment.last_baseline = inner.last_baseline;
         fragment.push_fragment(Point::new(-leaf.x, Abs::zero()), inner);
         FlowPiece::new(fragment, next, false)
+    }
+
+    fn notes_in_regions(&mut self) {
+        self.in_regions = true;
     }
 
     fn measure(&mut self, _flow: &ChildFlow) -> IntrinsicSizes {

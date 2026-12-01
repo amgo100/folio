@@ -570,7 +570,7 @@ pub fn collect_text(db: &dyn Db, build: Build<'_>) -> Option<Collected> {
 /// A collector of the paragraphs of a build, from its first paragraph.
 fn collector<'a>(
     db: &'a dyn Db,
-    build: Build<'_>,
+    build: Build<'a>,
     styled: &'a crate::style::Styled,
     resolution: &'a Resolution,
     spaces: HashMap<(Location, Option<Name>), &'a Space>,
@@ -581,6 +581,7 @@ fn collector<'a>(
         Lang::new(project.manifest(db).project.lang.v.as_str()).unwrap_or_else(Lang::english);
     Collector {
         db,
+        build,
         width_reported: &styled.width_reported,
         project,
         props: &styled.properties,
@@ -687,6 +688,8 @@ struct Settings {
 
 struct Collector<'a> {
     db: &'a dyn Db,
+    /// The build, for the text a link shows ([`crate::model::link_text`]).
+    build: Build<'a>,
     /// The elements whose `width` the style stage warned of
     /// ([`crate::style::Styled::width_reported`]).
     width_reported: &'a std::collections::BTreeSet<QualifiedName>,
@@ -2154,10 +2157,34 @@ impl Collector<'_> {
             out.push_part(text, style, element.span, TextSource::WHOLE, false);
             return;
         }
-        if is_builtin(&element.name, "link")
-            && let Some(eval::Value::Str(dest)) = element.field("dest")
-        {
-            out.push(dest, style, element.span);
+        // A link shows its body, or else its address, as one run of text of
+        // its own, which the PDF writer finds as the link's (SPEC §11.1).
+        if let Some(text) = crate::model::link_text(self.db, self.build, element) {
+            match element.field(BODY) {
+                Some(eval::Value::Content(body)) if !body.is_empty() => {
+                    // Formatting is an element around text of its own, which
+                    // the reading keeps without it; a reference, a formula
+                    // or a number reads as it shows.
+                    if let Some(Node::Element(inner)) = body.nodes().iter().find(|n| {
+                        matches!(n, Node::Element(e) if matches!(e.field(BODY), Some(eval::Value::Content(_))))
+                    }) && self.laid_out
+                        && self.measuring.is_none()
+                    {
+                        let message = eco_format!(
+                            "the text of a link is set as plain text, so `{}` in it has no \
+                             effect yet",
+                            inner.name
+                        );
+                        self.report_once(
+                            eco_format!("link-plain:{:?}", element.location),
+                            Diagnostic::warning(inner.span, message)
+                                .with_hint("style the whole link in a stylesheet: `link { .. }`"),
+                        );
+                    }
+                    out.push_part(&text, style, element.span, TextSource::WHOLE, false);
+                }
+                _ => out.push(&text, style, element.span),
+            }
             return;
         }
         if let Some(eval::Value::Content(body)) = element.field(BODY) {

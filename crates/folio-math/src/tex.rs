@@ -37,12 +37,16 @@
 //! command, so a formula pasted from an older document says which of its
 //! commands to rewrite.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::num::NonZeroU64;
 use std::ops::Range;
 use std::sync::Arc;
 
 use ecow::{EcoString, eco_format};
 use folio_syntax::Span;
 
+use crate::layout::alphabet::{ALPHABETS, Alphabet, auto, style};
 use crate::{
     Accent, Attach, Binom, Boxed, Cancel, CancelStroke, Cases, ColumnAlign, Decoration,
     DecorationKind, Delimited, Formula, Frac, Label, Limits, Line, MathClass, MathVariant, Matrix,
@@ -92,6 +96,173 @@ impl TexError {
 
 type TexResult<T> = Result<T, TexError>;
 
+/// Where the texts a LaTeX formula sets were written, for warnings about
+/// them (#721). Every node of a LaTeX formula has the span of the whole
+/// formula, so a warning about what it sets, such as a glyph the math font
+/// lacks, narrows its span by this. It reads the source again only when
+/// asked, so the formula's tree stays as it is, and once per formula.
+#[derive(Debug, Default)]
+pub struct Locator {
+    /// Each text, in every math alphabet, with where it was first written
+    /// in the alphabet it is set in, or else in any alphabet (`true`).
+    found: HashMap<String, (bool, Range<usize>)>,
+}
+
+impl Locator {
+    /// The texts LaTeX math `src` sets, if it parses within `max_depth`.
+    pub fn new(src: &str, max_depth: u32) -> Self {
+        let mut parser = Parser {
+            src,
+            pos: 0,
+            span: Span::detached(),
+            depth: 0,
+            max_depth,
+            label: None,
+            trace: true,
+        };
+        let mut locator = Self::default();
+        let Ok(lines) = parser.formula() else {
+            return locator;
+        };
+        // Each row with the alphabet a variant such as `\mathbb` sets it in.
+        let mut stack: Vec<(&Row, Option<Alphabet>)> =
+            lines.iter().map(|line| (&line.row, None)).collect();
+        while let Some((row, alphabet)) = stack.pop() {
+            for node in row.nodes() {
+                match node {
+                    Node::Styled(styled) => {
+                        stack.push((&styled.body, Some(Alphabet::of(styled.variant))));
+                    }
+                    _ => stack.extend(node.rows().into_iter().map(|row| (row, alphabet))),
+                }
+                if let Some(range) = traced(node.span()) {
+                    locator.node(src, node, range, alphabet);
+                }
+            }
+        }
+        locator
+    }
+
+    /// Where `text` was written, as a byte range of the source: the
+    /// character or command that stands for it, such as `☃` for `☃`,
+    /// `\alpha` for `𝛼` or `-` for `−`, or the place inside `\text{..}`
+    /// that holds it. `None` when no node of the formula sets it.
+    pub fn find(&self, text: &str) -> Option<Range<usize>> {
+        self.found.get(text).map(|(_, range)| range.clone())
+    }
+
+    /// Records what a node written at `range` sets.
+    fn node(&mut self, src: &str, node: &Node, range: Range<usize>, alphabet: Option<Alphabet>) {
+        let end = |c: char| range.end - c.len_utf8()..range.end;
+        match node {
+            Node::Ident(atom) | Node::Number(atom) | Node::Symbol(atom) | Node::Middle(atom) => {
+                self.text(src, &atom.text, range, alphabet);
+            }
+            // Text and operator names are upright.
+            Node::Text(atom) => self.text(src, &atom.text, range, Some(Alphabet::Upright)),
+            Node::Operator(op) => {
+                let alphabet = alphabet.or(Some(Alphabet::Upright));
+                self.text(src, &op.name, range, alphabet);
+            }
+            Node::Nary(nary) => self.text(src, &nary.op.to_string(), range, alphabet),
+            Node::Accent(accent) => self.insert(accent.accent.to_string(), range, false),
+            Node::Delimited(delimited) => {
+                let mut chars = src[range.clone()].chars();
+                if let Some(open) = delimited.open
+                    && chars.next() == Some(open)
+                {
+                    self.insert(
+                        open.into(),
+                        range.start..range.start + open.len_utf8(),
+                        false,
+                    );
+                }
+                if let Some(close) = delimited.close
+                    && chars.next_back() == Some(close)
+                {
+                    self.insert(close.into(), end(close), false);
+                }
+            }
+            Node::Attach(attach) => {
+                // Up to four primes are one character; more are set as
+                // single primes.
+                let primes = ["′", "″", "‴", "⁗"];
+                if attach.primes > 0 {
+                    let text = primes.get(usize::from(attach.primes) - 1).unwrap_or(&"′");
+                    self.insert((*text).into(), range, false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Records `written`, set in every math alphabet, written at `range`:
+    /// the whole of it there, and each of its characters at that character
+    /// when the range holds the text as written, else at the whole range,
+    /// the command that sets it. The forms in `alphabet`, or without one as
+    /// written and in the alphabets math sets letters in by default, come
+    /// before the forms in other alphabets.
+    fn text(&mut self, src: &str, written: &str, range: Range<usize>, alphabet: Option<Alphabet>) {
+        let at = &src[range.clone()];
+        let command = at.starts_with('\\');
+        let several = written.chars().nth(1).is_some();
+        let mut forms: Vec<(String, bool)> = match alphabet {
+            Some(alphabet) => vec![(style(written, |_| alphabet), false)],
+            None => vec![(written.into(), false), (style(written, auto), false)],
+        };
+        forms.extend(
+            ALPHABETS
+                .iter()
+                .map(|&other| (style(written, |_| other), true)),
+        );
+        for (form, fallback) in forms {
+            if several {
+                for (c, raw) in form.chars().zip(written.chars()) {
+                    let place = match at.find(raw) {
+                        Some(i) if !command => range.start + i..range.start + i + raw.len_utf8(),
+                        _ => range.clone(),
+                    };
+                    self.insert(c.into(), place, fallback);
+                }
+            }
+            self.insert(form, range.clone(), fallback);
+        }
+    }
+
+    /// Records `text` at `range`, unless it was written earlier, or in
+    /// the alphabet it is set in where this is a `fallback`.
+    fn insert(&mut self, text: String, range: Range<usize>, fallback: bool) {
+        match self.found.entry(text) {
+            Entry::Occupied(mut entry) => {
+                let (was, ref place) = *entry.get();
+                if (fallback, range.start) < (was, place.start) {
+                    entry.insert((fallback, range));
+                }
+            }
+            Entry::Vacant(entry) => {
+                entry.insert((fallback, range));
+            }
+        }
+    }
+}
+
+/// The byte range a span made while tracing (see [`Parser::span_at`])
+/// stands for.
+fn traced(span: Span) -> Option<Range<usize>> {
+    if span.is_detached() {
+        return None;
+    }
+    let raw = span.into_raw().get() - TRACE_BASE;
+    let start = (raw >> TRACE_BITS) as usize;
+    let end = (raw & ((1 << TRACE_BITS) - 1)) as usize;
+    Some(start..end)
+}
+
+/// The bits a traced span gives each end of its range.
+const TRACE_BITS: u32 = 24;
+/// Added to a traced span, so that none is detached.
+const TRACE_BASE: u64 = 2;
+
 /// Reads LaTeX math into a formula. Every node gets `span`, the span of the
 /// whole input; errors point into `src` by byte range. Groups, arguments
 /// and environments may nest at most `max_depth` deep.
@@ -103,6 +274,7 @@ pub fn parse(src: &str, span: Span, max_depth: u32) -> TexResult<Formula> {
         depth: 0,
         max_depth,
         label: None,
+        trace: false,
     };
     let lines = parser.formula()?;
     Ok(Formula::new(lines))
@@ -248,6 +420,25 @@ struct Parser<'s> {
     max_depth: u32,
     /// The label of the line being read, with where it was written.
     label: Option<(EcoString, Range<usize>)>,
+    /// Whether nodes get spans that record where they were written, for
+    /// [`Locator`], instead of `span`.
+    trace: bool,
+}
+
+impl Parser<'_> {
+    /// The span of a node written at `range`: the formula's, or while
+    /// tracing one that records the range.
+    fn span_at(&self, range: &Range<usize>) -> Span {
+        if !self.trace {
+            return self.span;
+        }
+        let limit = 1 << TRACE_BITS;
+        if range.end >= limit {
+            return Span::detached();
+        }
+        let raw = ((range.start as u64) << TRACE_BITS | range.end as u64) + TRACE_BASE;
+        NonZeroU64::new(raw).map_or_else(Span::detached, Span::from_raw)
+    }
 }
 
 /// Lexing.
@@ -840,7 +1031,7 @@ impl<'s> Parser<'s> {
         ctx: Ctx,
         items: &mut Items,
     ) -> TexResult<()> {
-        let span = self.span;
+        let span = self.span_at(&range);
         match tok {
             Tok::Eof | Tok::Close => unreachable!("rows end there"),
             Tok::Open => {
@@ -890,7 +1081,6 @@ impl<'s> Parser<'s> {
         ctx: Ctx,
         items: &mut Items,
     ) -> TexResult<()> {
-        let span = self.span;
         if c.is_numeric() {
             let rest = &self.src[range.start..];
             let mut len = rest
@@ -907,6 +1097,7 @@ impl<'s> Parser<'s> {
                 }
             }
             self.pos = range.start + len;
+            let span = self.span_at(&(range.start..self.pos));
             items.push(Node::number(rest[..len].into(), span));
             return Ok(());
         }
@@ -927,7 +1118,10 @@ impl<'s> Parser<'s> {
             .map_or(rest.len(), |(i, _)| i);
         if marks > 0 {
             self.pos = range.end + marks;
-            return Node::grapheme(self.src[range.start..range.end + marks].into(), self.span);
+            return Node::grapheme(
+                self.src[range.start..range.end + marks].into(),
+                self.span_at(&(range.start..range.end + marks)),
+            );
         }
         Node::symbol(
             match c {
@@ -937,7 +1131,7 @@ impl<'s> Parser<'s> {
                 '~' => '\u{2004}',
                 c => c,
             },
-            self.span,
+            self.span_at(&range),
         )
     }
 
@@ -966,7 +1160,7 @@ impl<'s> Parser<'s> {
         let Some((close, close_end)) = closer else {
             // Without a partner: the bracket is a symbol, and what followed
             // it stays in the row.
-            items.push(Node::symbol(open, self.span));
+            items.push(Node::symbol(open, self.span_at(&range)));
             if let Some(align) = inner.align.clone() {
                 items.align.get_or_insert(align);
             }
@@ -983,7 +1177,7 @@ impl<'s> Parser<'s> {
             open: Some(open),
             body,
             close: Some(close),
-            span: self.span,
+            span: self.span_at(&(range.start..close_end)),
         })));
         Ok(())
     }
@@ -1059,7 +1253,7 @@ impl<'s> Parser<'s> {
     /// Primes, attached to the last item of the row before its
     /// superscript.
     fn primes(&mut self, count: usize, range: Range<usize>, items: &mut Items) -> TexResult<()> {
-        let span = self.span;
+        let span = self.span_at(&range);
         let node = match items.items.pop() {
             Some(Item::Node(Node::Attach(attach))) => {
                 if attach.sup.is_some() || attach.primes > 0 {
@@ -1068,6 +1262,9 @@ impl<'s> Parser<'s> {
                 }
                 let mut attach = (*attach).clone();
                 attach.primes = u8::try_from(count).unwrap_or(u8::MAX);
+                // The formula's span, or while tracing where the primes
+                // were written.
+                attach.span = span;
                 Node::Attach(Arc::new(attach))
             }
             last => {
@@ -1092,12 +1289,14 @@ impl<'s> Parser<'s> {
         };
         match tok {
             Tok::Open => self.group(range),
-            Tok::Char(c) if c.is_numeric() => Ok(Row::new([Node::number(c.into(), self.span)])),
+            Tok::Char(c) if c.is_numeric() => {
+                Ok(Row::new([Node::number(c.into(), self.span_at(&range))]))
+            }
             Tok::Char(c) if c != ']' => Ok(Row::new([self.char_node(c, range)])),
             // A bracket as an argument is one symbol, as in TeX.
             Tok::Cmd(name) if symbol_of(name).is_some_and(|c| is_opener(c) || is_closer(c)) => {
                 let c = symbol_of(name).expect("a symbol");
-                Ok(Row::new([Node::symbol(c, self.span)]))
+                Ok(Row::new([Node::symbol(c, self.span_at(&range))]))
             }
             Tok::Cmd(name)
                 if !matches!(
@@ -1149,7 +1348,7 @@ impl<'s> Parser<'s> {
         ctx: Ctx,
         items: &mut Items,
     ) -> TexResult<()> {
-        let span = self.span;
+        let span = self.span_at(&range);
         let Some(cmd) = command(name) else {
             if name.is_empty() {
                 return Err(TexError::new(range, "a backslash ends the formula"));
@@ -1489,11 +1688,11 @@ impl<'s> Parser<'s> {
                 })));
             }
             Cmd::Text(variant) => {
-                let (text, _) = self.raw_arg(range, "text")?;
+                let (text, inner) = self.raw_arg(range, "text")?;
                 if text.is_empty() {
                     return Ok(());
                 }
-                let node = Node::text(text, span);
+                let node = Node::text(text, self.span_at(&inner));
                 items.push(match variant {
                     None => node,
                     Some(variant) => Node::Styled(Arc::new(Styled {
@@ -2601,5 +2800,40 @@ mod tests {
         assert_eq!(distance("alpah", "alpha"), 1);
         assert_eq!(distance("frac", "frac"), 0);
         assert_eq!(distance("", "ab"), 2);
+    }
+
+    /// Where a formula's text was written, for warnings about it (#721).
+    #[test]
+    fn locate_finds_the_command_or_character() {
+        let at = |src, text| Locator::new(src, 64).find(text);
+        // As set: `x` and `\alpha` in italic.
+        assert_eq!(at(r"x \alpha y", "𝛼"), Some(2..8));
+        assert_eq!(at(r"x \alpha y", "α"), Some(2..8));
+        assert_eq!(at(r"x \alpha y", "𝑦"), Some(9..10));
+        assert_eq!(at(r"\mathbb{R}", "ℝ"), Some(8..9));
+        assert_eq!(at("x ☃ y", "☃"), Some(2..5));
+        assert_eq!(at(r"\max x", "m"), Some(0..4));
+        assert_eq!(at(r"\max x", "max"), Some(0..4));
+        assert_eq!(at(r"\sum x", "∑"), Some(0..4));
+        assert_eq!(at("12 + 3", "2"), Some(1..2));
+        assert_eq!(at("(a]", "]"), Some(2..3));
+        // In the alphabet it is set in.
+        assert_eq!(at(r"x + \mathbb{x}", "𝕩"), Some(12..13));
+        assert_eq!(at(r"\text{a} + a", "𝑎"), Some(11..12));
+        assert_eq!(at(r"\mathbf{x}", "𝑥"), Some(8..9));
+        // Characters the reader rewrites, not a comment that holds them.
+        assert_eq!(at("a - b", "−"), Some(2..3));
+        assert_eq!(at("\\alpha % α\n", "α"), Some(0..6));
+        // Primes, by their number.
+        assert_eq!(at("f' + g''", "″"), Some(6..8));
+        assert_eq!(at("x_1''", "″"), Some(3..5));
+        assert_eq!(at("f'''''", "′"), Some(1..6));
+        // Inside text.
+        assert_eq!(at(r"\text{漢字} + 1", "字"), Some(9..12));
+        assert_eq!(at(r"1 + \text{a漢}", "漢"), Some(11..14));
+        // Not inside arguments read as they are.
+        assert_eq!(at(r"\begin{bmatrix} a \end{bmatrix}", "𝑏"), None);
+        assert_eq!(at(r"\frac{1}{2}", "☃"), None);
+        assert_eq!(at(r"\frac{1}{", "☃"), None);
     }
 }
