@@ -200,6 +200,16 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
                             out.push('\n');
                         }
                     }
+                    // The marker of a margin note moved on, `→ p. 4`, its
+                    // text set directly in the group (SPEC §7.6).
+                    if group
+                        .items
+                        .iter()
+                        .any(|(_, item)| matches!(item, FragmentItem::Text(_)))
+                    {
+                        marked_runs(group, &maths, &mut out);
+                        out.push('\n');
+                    }
                 }
             }
             out
@@ -383,12 +393,27 @@ fn collect_notes(
                 positioned(group, maths, pos, &mut found);
                 let mut text = String::new();
                 let mut y = None;
+                let mut last = String::new();
                 for (line, run) in found {
                     if y != Some(line) {
-                        text.push('\n');
+                        // Narrow notes, such as margin notes, break words
+                        // (SPEC §7.6), and a reader joins their lines: a
+                        // word broken by the line breaker goes on without
+                        // the hyphen it drew, a run of its own; a line that
+                        // ends in a hyphen of the text, after a letter,
+                        // goes on in the next without a space.
+                        let mut end = text.chars().rev();
+                        let joined = end.next() == Some('-')
+                            && end.next().is_some_and(char::is_alphanumeric);
+                        if last == "-" && text.ends_with('-') {
+                            text.pop();
+                        } else if !joined {
+                            text.push('\n');
+                        }
                         y = Some(line);
                     }
                     text.push_str(&run);
+                    last = run;
                 }
                 text.push('\n');
                 out.push((pos.y.to_pt(), text));

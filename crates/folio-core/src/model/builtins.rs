@@ -156,9 +156,19 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .body(content(Blocks))
             .counter()
             .build(),
+        // Margin notes (SPEC §7.6): set in the margin column beside the
+        // line of their anchor, or as footnotes where a page has none. A
+        // margin figure is numbered and referred to as a figure (D-81-5).
         element("sidenote", Note, true)
             .body(content(Blocks))
             .counter()
+            .build(),
+        element("marginfigure", Note, true)
+            .fields([optional("caption", FieldType::Content)])
+            .positional(["body", "caption"])
+            .body(content(Blocks))
+            .counter()
+            .ref_key("figure")
             .build(),
         // A cross-reference (SPEC §4.5): `@label` in markup, or
         // `#ref(<label>, form: "page")` for the page its target is on.

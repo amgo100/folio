@@ -2048,13 +2048,15 @@ impl Collector<'_> {
             // (SPEC §7.8, D-350-1); the space after it goes, so that the
             // spaces around it make one.
             ElementKind::Note
-                if is_builtin(&element.name, "footnote")
-                    && self.resolution.is_left_out(element.location) =>
+                if is_page_note(element) && self.resolution.is_left_out(element.location) =>
             {
                 self.left_out_note = out.text.is_empty() || out.text.ends_with(' ');
                 return;
             }
-            ElementKind::Note if is_builtin(&element.name, "footnote") => {
+            // A sidenote is anchored as a footnote is: layout sets it in
+            // the margin column, or at the page's foot where the page has
+            // none wide enough (SPEC §7.6).
+            ElementKind::Note if is_page_note(element) => {
                 if self.in_note {
                     self.report_once(
                         "footnote-in-footnote".into(),
@@ -2777,6 +2779,18 @@ pub(crate) fn is_inline(content: &Content) -> bool {
         Node::Element(element) => matches!(element.kind, ElementKind::Inline | ElementKind::Note),
         _ => false,
     })
+}
+
+/// Whether `element` is a note that layout places by its anchor's page: a
+/// footnote, or a margin note (SPEC §7.6, §7.8).
+pub(crate) fn is_page_note(element: &Element) -> bool {
+    is_builtin(&element.name, "footnote") || is_margin_note(element)
+}
+
+/// Whether `element` is a margin note: a sidenote or a margin figure
+/// (SPEC §7.6).
+pub(crate) fn is_margin_note(element: &Element) -> bool {
+    is_builtin(&element.name, "sidenote") || is_builtin(&element.name, "marginfigure")
 }
 
 /// Whether the template an element is shown with places the instances of

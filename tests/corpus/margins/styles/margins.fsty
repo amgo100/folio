@@ -1,0 +1,13 @@
+// Margin notes (SPEC §7.6): a wide outer margin with a margin column,
+// on a two-sided document so that the column changes sides.
+page {
+  page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
+  margin-inner: 15mm; margin-outer: 45mm; sides: two;
+  margin-column: outer, width 34mm, gap 5mm;
+}
+page footer { content: page-number(); font-size: 8pt; align: center; }
+doc { font: "Source Serif 4"; font-size: 10pt; justify: true; hyphenate: true; }
+heading { font-size: 13pt; space-before: 8pt; space-after: 4pt; keep-with-next: true; }
+paragraph { space-after: 4pt; }
+figure, marginfigure { numbering: "1"; }
+sidenote.raised { note-max-raise: 15mm; }

@@ -1,11 +1,11 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
 master 419.53 × 595.28, 4 page(s)
-page 1 419.53 × 595.28, 18 line(s)
-  box (45.35, 51.02) 328.82 × 493.23 main.fol:1:2 baselines 20.82..448.60
-    box (0.00, 0.00) 328.82 × 452.12 main.fol:1:2 baselines 20.82..448.60
+page 1 419.53 × 595.28, 17 line(s)
+  box (45.35, 51.02) 328.82 × 493.23 main.fol:1:2 baselines 20.82..422.13
+    box (0.00, 0.00) 328.82 × 425.65 main.fol:1:2 baselines 20.82..422.13
       box (0.00, 0.00) 328.82 × 29.86 main.fol:1:2 baselines 20.82..20.82 keep penalty 10000
         text (0.00, 20.82) SourceSerif4-Bold 16.80 w 176.67 22 glyph(s) "Waves and Oscillations"
-      box (0.00, 46.66) 328.82 × 405.46 main.fol:3:1 baselines 18.41..401.94
+      box (0.00, 46.66) 328.82 × 378.99 main.fol:3:1 baselines 18.41..375.47
         box (0.00, 0.00) 328.82 × 26.71 main.fol:3:1 baselines 18.41..18.41 keep penalty 10000
           text (0.00, 18.41) SourceSans3-Bold 15.00 w 162.91 22 glyph(s) "Simple harmonic motion"
         box (0.00, 31.96) 328.82 × 106.10 main.fol:5:1 baselines 14.29..99.17
@@ -16,16 +16,18 @@ page 1 419.53 × 595.28, 18 line(s)
           text (0.00, 56.73) SourceSerif4-Regular 10.50 w 328.82 70 glyph(s) "towards that point. The defining equation is written as “a equals minus"
           text (0.00, 77.95) SourceSerif4-Regular 10.50 w 328.82 69 glyph(s) "omega squared x”, and every characteristic of the motion follows from"
           text (0.00, 99.17) SourceSerif4-Regular 10.50 w 9.69 3 glyph(s) "it."
-        box (0.00, 143.32) 328.82 × 111.35 main.fol:7:1 baselines 14.29..104.42
-          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 325.54 68 glyph(s) "The period of a simple harmonic oscillator does not depend on its am"
-          text (325.54, 14.29) SourceSerif4-Regular 10.50 w 3.28 1 glyph(s) "-"
-          text (0.00, 35.51) SourceSerif4-Regular 10.50 w 328.82 65 glyph(s) "plitude. This property, called isochronism, made the pendulum the"
-          text (0.00, 56.73) SourceSerif4-Regular 10.50 w 328.82 69 glyph(s) "most accurate timekeeper of the seventeenth and eighteenth centuries."
-          box (0.00, 68.91) 328.82 × 42.44 main.fol:7:205 baselines 14.29..35.51
-            box (0.00, 0.00) 328.82 × 42.44 main.fol:7:214 baselines 14.29..35.51
-              text (0.00, 14.29) SourceSerif4-Regular 10.50 w 328.82 71 glyph(s) "Huygens built the first pendulum clock in 1656; it kept time to within a"
-              text (0.00, 35.51) SourceSerif4-Regular 10.50 w 62.68 13 glyph(s) "minute a day."
-        box (0.00, 264.67) 328.82 × 140.79 main.fol:9:1 baselines 15.91..137.27
+        box (0.00, 143.32) 328.82 × 84.88 main.fol:7:1 baselines 14.29..77.95
+          text (0.00, 14.29) SourceSerif4-Regular 10.50 w 328.82 65 glyph(s) "The period of a simple harmonic oscillator does not depend on its"
+          text (0.00, 35.51) SourceSerif4-Regular 10.50 w 328.82 63 glyph(s) "amplitude. This property, called isochronism, made the pendulum"
+          text (0.00, 56.73) SourceSerif4-Regular 10.50 w 325.54 66 glyph(s) "the most accurate timekeeper of the seventeenth and eighteenth cen"
+          text (325.54, 56.73) SourceSerif4-Regular 10.50 w 3.28 1 glyph(s) "-"
+          text (0.00, 77.95) SourceSerif4-Regular 10.50 w 29.96 7 glyph(s) "turies."
+          text (29.96, 75.38) SourceSerif4-Regular 7.35 w 3.67 1 glyph(s) "1"
+          box (0.00, 290.25) 328.82 × 13.00 main.fol:7:205 baselines 10.19..10.19
+            box (0.00, 0.00) 328.82 × 13.00 main.fol:7:214 baselines 10.19..10.19
+              text (0.00, 7.61) SourceSerif4-Regular 7.35 w 5.39 2 glyph(s) "1\u{a0}"
+              text (5.39, 10.19) SourceSerif4-Regular 8.40 w 314.35 85 glyph(s) "Huygens built the first pendulum clock in 1656; it kept time to within a minute a day."
+        box (0.00, 238.20) 328.82 × 140.79 main.fol:9:1 baselines 15.91..137.27
           box (0.00, 0.00) 328.82 × 23.40 main.fol:9:1 baselines 15.91..15.91 keep penalty 10000
             text (0.00, 15.91) SourceSans3-Bold 12.50 w 126.75 24 glyph(s) "Energy in the oscillator"
           box (0.00, 28.65) 328.82 × 42.44 main.fol:11:1 baselines 14.29..35.51
@@ -44,6 +46,7 @@ page 1 419.53 × 595.28, 18 line(s)
               box (0.00, 0.00) 313.07 × 17.81 main.fol:15:3 baselines 14.29..14.29
                 text (0.00, 14.29) SourceSerif4-Regular 10.50 w 5.65 2 glyph(s) "•\u{a0}"
                 text (5.65, 14.29) SourceSerif4-Regular 10.50 w 218.17 48 glyph(s) "at every point the two add up to the same total."
+    shape (0.00, 477.23) M(0.00, 0.00) L(109.61, 0.00) stroke #000000ff 0.50 Butt Miter
 page 2 419.53 × 595.28, 16 line(s)
   box (45.35, 51.02) 328.82 × 493.23 main.fol:1:2 baselines 10.50..455.37
     box (0.00, 0.00) 328.82 × 458.89 main.fol:1:2 baselines 10.50..455.37

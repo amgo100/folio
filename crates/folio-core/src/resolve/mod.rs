@@ -1195,10 +1195,10 @@ impl Walk<'_> {
             self.lists.push((0, pattern));
         }
         // A float that may leave the flow, as layout lets it (SPEC §7.5):
-        // one of the document's own flow, not in a cell, a footnote, another
+        // one of the document's own flow, not in a cell, a note, another
         // float or measured content, placed `auto`, `top`, `bottom` or
         // `page`. Its notes go where it is placed.
-        let kept = is_builtin(&element.name, "cell") || is_builtin(&element.name, "footnote");
+        let kept = is_builtin(&element.name, "cell") || crate::text::is_page_note(element);
         let leaves = match node
             .style
             .value(self.props, self.props.builtin("placement"))
@@ -1399,7 +1399,16 @@ impl Walk<'_> {
             self.number(element, "enum-item".into(), values, pattern.as_ref());
             numbered = true;
         } else if counted.counter.is_some() {
-            let name: EcoString = element.name.to_string().into();
+            // Margin notes count with the footnotes, so the two never
+            // clash (SPEC §7.6, D-81-2).
+            // Margin figures with the figures (D-81-5).
+            let name: EcoString = if is_builtin(&element.name, "sidenote") {
+                "footnote".into()
+            } else if is_builtin(&element.name, "marginfigure") {
+                "figure".into()
+            } else {
+                element.name.to_string().into()
+            };
             let values = self.step(&name, element);
             let values = self.shared_values(&name, Target::element(element.location), values);
             let pattern = self.pattern(style);
@@ -1436,7 +1445,9 @@ impl Walk<'_> {
         }
         let markers = self.out.markers.len();
         self.marker(element, node, numbered, &counted);
-        if is_builtin(&element.name, "footnote")
+        // Footnotes and sidenotes, which count together (D-81-2); margin
+        // figures count with the figures.
+        if (is_builtin(&element.name, "footnote") || is_builtin(&element.name, "sidenote"))
             && let Some(number) = self.out.numbers.last()
             && number.target.location == element.location
         {
@@ -1907,6 +1918,14 @@ impl Walk<'_> {
     /// An unqualified name resolves as element names do, through the
     /// lockfile's bindings (SPEC §3.6). Fails with the warning's message.
     fn counter_key(&mut self, name: &str) -> Result<EcoString, EcoString> {
+        // Margin notes count with the footnotes (D-81-2).
+        // Margin figures with the figures (D-81-5).
+        if name == "sidenote" {
+            return Ok("footnote".into());
+        }
+        if name == "marginfigure" {
+            return Ok("figure".into());
+        }
         if BUILTIN_COUNTERS.contains(&name) {
             return Ok(name.into());
         }
@@ -1943,7 +1962,8 @@ impl Walk<'_> {
     /// `marker`.
     fn marker(&mut self, element: &Element, node: &StyledNode, numbered: bool, counted: &Counted) {
         let style = &node.style;
-        let figure = is_builtin(&element.name, "figure");
+        let figure =
+            is_builtin(&element.name, "figure") || is_builtin(&element.name, "marginfigure");
         let part = figure.then(|| Name::new("caption").expect("an identifier"));
         let text = match style.value(self.props, self.ids.marker) {
             Some(StyleValue::None) => return,

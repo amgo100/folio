@@ -304,13 +304,14 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "grid-snap" | "baseline-grid" => "the baseline grid",
         // SPEC §7.1: a block widened into a margin column, which needs
         // margin columns laid out.
-        "margin-column" | "extend" => "margin columns",
+        "extend" => "margin columns",
         // SPEC §7.6, §7.7: margin floats and text wrap.
         "placement" => match value {
             Some(Value::Keyword(k)) if k.as_str() == "wrap" => "floats that text wraps around",
             _ => "floats in the margin",
         },
         "side" | "wrap" | "wrap-gap" | "wrap-shape" => "floats in the margin and text wrap",
+        "bleed" => "margin figures that reach into the body",
         _ => return by_group(property),
     })
 }
@@ -730,6 +731,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // floats is forced.
     prop("float-order", Any, Value::Auto, Layout);
     prop("max-defer", Int, Value::Int(2), Layout);
+    // SPEC §7.6: margin notes. How far above its anchor's line a note may
+    // move to make room for the next, and the narrowest margin column it
+    // is set in: below it, it is a footnote.
+    prop("note-max-raise", Length, pt(0.0), Layout);
+    prop("note-min-width", Length, mm(20.0), Layout);
+    // How far a margin figure reaches into the body (`body 20mm`), with
+    // the paragraph it starts broken around it: text wrap, #82.
+    prop("bleed", Any, Value::None, Layout);
     prop("wrap", Any, Value::None, Layout);
     prop("wrap-gap", Length, pt(6.0), Layout);
     prop("wrap-shape", Any, Value::Auto, Layout);

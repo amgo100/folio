@@ -376,6 +376,49 @@ fn lengths<'a>(
     })
 }
 
+/// Checks a `margin-column` (SPEC §7.6): `none`, or a side (`outer` or
+/// `inner`), `width` and a length, and optionally `gap` and a length.
+fn margin_column(computed: &Value) -> Option<EcoString> {
+    fn flat<'v>(value: &'v Value, out: &mut Vec<&'v Value>) {
+        match value {
+            Value::Array(items) => items.iter().for_each(|v| flat(v, out)),
+            v => out.push(v),
+        }
+    }
+    if matches!(computed, Value::None) {
+        return None;
+    }
+    let mut items = Vec::new();
+    flat(computed, &mut items);
+    let mut width = false;
+    let mut i = 0;
+    while i < items.len() {
+        match items[i] {
+            Value::Keyword(k) if matches!(k.as_str(), "outer" | "inner") => {}
+            Value::Keyword(k) if matches!(k.as_str(), "width" | "gap") => match items.get(i + 1) {
+                Some(Value::Length(l)) if *l >= Abs::zero() => {
+                    width |= k.as_str() == "width" && *l > Abs::zero();
+                    i += 1;
+                }
+                _ => {
+                    return Some(eco_format!(
+                        "`{k}` in a `margin-column` is followed by a length that is not negative"
+                    ));
+                }
+            },
+            _ => {
+                return Some(
+                    "a `margin-column` is `none`, or a side, `outer` or `inner`, then `width` \
+                     and a length, and optionally `gap` and a length"
+                        .into(),
+                );
+            }
+        }
+        i += 1;
+    }
+    (!width).then(|| "a `margin-column` needs `width` and a positive length".into())
+}
+
 /// What is wrong with a value of the built-in property `name` that its
 /// type accepts, if anything: `declared` as written, `computed` at a
 /// nominal font size.
@@ -386,6 +429,7 @@ fn out_of_range(
     content: bool,
 ) -> Option<EcoString> {
     match name {
+        "margin-column" => margin_column(computed),
         // Positive at every font size: no part is negative and one is not
         // zero, so `1em - 8pt`, negative under a small font, is refused.
         "font-size" => match signs(declared, computed) {

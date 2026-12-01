@@ -89,7 +89,7 @@ impl Furnisher<'_, '_> {
 
     /// The items of furniture text set in lines `width` wide, from the
     /// top-left of its first line's box, and how tall its lines are.
-    fn set(&self, text: &Text, width: Abs) -> (Vec<(Point, FragmentItem)>, Abs) {
+    pub(super) fn set(&self, text: &Text, width: Abs) -> (Vec<(Point, FragmentItem)>, Abs) {
         let lines = super::lines_at(
             text,
             self.props,
