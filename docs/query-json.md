@@ -1,6 +1,6 @@
 # Query results as JSON
 
-`folio query <selector>` prints the elements of a project's builds that a selector matches, with their fields and resolved numbers, as one JSON document on standard output (SPEC §12.1). Decision recorded: D-74-1 = A. A number a script shows in markup (`script-number`, SPEC §4.4) is not listed, and it is no element's sibling or child for the selector: the query sees it as the text it shows, as positions and `+` do in a stylesheet (D-648-1).
+`folio query <selector>` prints the elements of a project's builds that a selector matches, with their fields and resolved numbers, as one JSON document on standard output (SPEC §12.1). Decision recorded: D-74-1 = A. A number a script shows in markup (`script-number`, SPEC §4.4) is not listed ([The selector](#the-selector)).
 
 The document is the whole of standard output. As for `docs/diagnostics-json.md`, some failures end before it is written, with a plain message on standard error and no document: a selector that is not one (status 2), and handing the command to the compiler version that `folio.toml` pins (SPEC §2.4) when that version cannot run or has no `folio query` (status 1, with a hint to use `--compiler current`).
 
@@ -8,7 +8,7 @@ It reads the project as `folio check` does, and takes the same `--variant`, `--v
 
 ## The selector
 
-The selector is written as a stylesheet rule's selector (SPEC §5.1), and matches as that rule would:
+The selector is written as a stylesheet rule's selector (SPEC §5.1), and matches as that rule would, with one exception: a number a script shows (`script-number`) is never listed. A selector that ends in it, such as `script-number:first` or `paragraph > script-number`, finds nothing, though the same selector in a stylesheet styles the number. Elsewhere in a selector the query sees the number as the text it shows, as a stylesheet does: it is no element's sibling for `+`, `:first`, `:last` or `:nth(n)`, and no child for `:has(..)` (D-648-1). The selector takes:
 
 - element names, built-in (`heading`) or of a component in use, qualified (`exam.question`) or not (`question`);
 - classes (`.hard`), labels (`#{q:ball}`) and attribute tests (`[marks]`, `[marks>=3]`, `[difficulty=extension]`);
