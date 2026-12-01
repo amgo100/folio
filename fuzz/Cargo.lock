@@ -661,12 +661,14 @@ dependencies = [
 name = "folio-testkit"
 version = "0.0.0"
 dependencies = [
+ "ecow",
  "folio",
  "folio-component",
  "folio-fonts",
  "folio-preview",
  "folio-render",
  "folio-syntax",
+ "semver",
  "tempfile",
  "tokio-tungstenite",
 ]

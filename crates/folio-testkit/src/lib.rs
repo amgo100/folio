@@ -2,6 +2,9 @@
 //! golden files, the fuzz harnesses, the reference document generator and
 //! what the benchmarks build.
 //!
+//! - [`columns`] holds the prototype column container (SPEC §3.3), which
+//!   the container tests of `folio` include and the layout golden files
+//!   draw a document with.
 //! - [`corpus`] reads the projects of `tests/corpus`, which the golden,
 //!   PDF, determinism and command-line tests all build.
 //! - [`golden`] compares output with the files in `tests/golden`, and
@@ -23,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod columns;
 pub mod corpus;
 pub mod fuzz;
 pub mod fuzz_image;

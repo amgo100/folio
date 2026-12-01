@@ -639,3 +639,84 @@ pub fn footnotes() -> (World, Pages) {
         .expect("the footnote document has pages");
     (world, pages)
 }
+
+/// A document set partly in columns by the prototype column container
+/// ([`crate::columns`]), on a baseline grid (SPEC §3.3, §7.3, §13.2): a set
+/// of two columns that breaks across pages between paragraphs of body
+/// text, and a set whose notes stand under its columns on the grid of
+/// notes.
+pub const COLUMNS: &str = "\
+#doc(title: [Columns on the grid])\n\n\
+= Projectiles\n\n\
+A column set is laid out by a component through the layout container \
+interface. On a page with a baseline grid, its columns receive the grid with \
+their regions, so their lines stand level with each other and with the body's \
+lines, across the page break and after it.\n\n\
+#cols.set(class: \"two\")[\n\
+The motion of a projectile is easiest to describe in two directions at once. \
+Horizontally nothing pushes the ball once it has left the hand, so its \
+horizontal velocity stays the same for the whole flight, as long as the air \
+does not slow it noticeably.\n\n\
+Vertically the ball falls with the acceleration of free fall. Its vertical \
+velocity grows by about ten metres per second every second, whatever its \
+horizontal speed, so the time it takes to reach the ground depends only on \
+the height it falls from.\n\n\
+The path is a parabola. Doubling the horizontal speed doubles the distance \
+travelled before landing, because the time of flight stays the same and the \
+horizontal distance is the speed multiplied by the time.\n\n\
+A ball thrown upwards at an angle first slows as it rises, stops rising at \
+the top of its path and then falls, while its horizontal speed never \
+changes. The highest point comes halfway through the flight when it lands at \
+the height it was thrown from.\n\n\
+The same ideas describe a stone thrown from a bridge, a jet of water from a \
+hose and a long jumper in the air. In each case the two directions are \
+treated separately and then put together again to find where and when the \
+object lands.\n\n\
+Air resistance changes all of this for light or fast objects. It slows the \
+horizontal motion and limits the vertical speed, so the path is no longer a \
+parabola and the range is shorter than the simple model predicts.\n\n\
+]\n\n\
+Between the sets the body's lines continue on the grid as before, \
+whatever the height the first set took.\n\n\
+#cols.set(class: \"two notes\")[\n\
+A set can place its notes under its columns rather than at the foot of the \
+page.#footnote[A note under the first column, on the grid of notes.] Each \
+column's notes stand below a separator at the foot of that column, on the \
+grid of notes like the page's own footnotes.\n\n\
+The second column has a note too,#footnote[A note under the second \
+column.] which is set under it.\n\n\
+]\n\n\
+After the second set the body's text goes on, again on the grid.\n";
+
+/// The stylesheet of [`COLUMNS`]: A5 pages with a 14pt grid and an 11pt
+/// grid of notes.
+pub const COLUMNS_STYLE: &str = "page { page-size: A5; margin-top: 18mm; margin-bottom: 18mm; \
+margin-inner: 18mm; margin-outer: 18mm; baseline-grid: 14pt; footnote-grid: 11pt; }\n\
+doc { font: \"Source Serif 4\"; font-size: 10pt; leading: 3pt; }\n\
+heading { space-before: 6pt; space-after: 6pt; }\n\
+.two { cols.count: 2; cols.gap: 5mm; space-before: 6pt; space-after: 6pt; }\n\
+.notes { cols.per-column: true; }\n";
+
+/// The world of [`COLUMNS`], with the prototype column container, and its
+/// pages.
+pub fn columns() -> (World, Pages) {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/columns.fsty\"]\n\n\
+                    [components]\ncols = { version = \"0.0.0\" }\n";
+    let mut registry = folio::Registry::new();
+    registry
+        .register(crate::columns::Columns::new(false))
+        .expect("the column component registers");
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .expect("a valid manifest");
+    world.set_source("main.fol", COLUMNS).expect("a source");
+    world
+        .set_source("styles/columns.fsty", COLUMNS_STYLE)
+        .expect("a stylesheet");
+    let pages = folio::pages(&world, Target::Pdf, None)
+        .expect("nothing cancels the build")
+        .expect("the column document has pages");
+    (world, pages)
+}

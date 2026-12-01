@@ -9,12 +9,14 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+ecow.workspace = true
 folio.workspace = true
 folio-component.workspace = true
 folio-fonts.workspace = true
 folio-preview.workspace = true
 folio-render.workspace = true
 folio-syntax.workspace = true
+semver.workspace = true
 # `folio-wall` times the preview through `folio watch`'s server.
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
