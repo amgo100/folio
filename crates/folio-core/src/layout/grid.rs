@@ -22,7 +22,8 @@
 //!   tracks whose least size is `auto` (`auto`, `minmax(auto, ..)`) start
 //!   at the largest min-content of the cells that span only them, and a
 //!   track with a least size of its own (`minmax(2cm, auto)`) starts at
-//!   it, as in CSS, though a cell alone in it needs more; tracks that are
+//!   it, as in CSS, even where a cell of span one in it needs more; tracks
+//!   that are
 //!   not fractions share the width left, up to their limit (the largest
 //!   max-content of their cells where it is `auto`), in proportion to how
 //!   far each is below it; one more pass gives a spanning cell's missing
@@ -61,12 +62,13 @@ const EPSILON: f64 = 1e-6;
 ///
 /// Every size is at least zero and finite. A fixed track takes its length.
 /// A track whose least size is `auto` is at least the min-content of every
-/// cell that spans only it; a track with a least size of its own
-/// (`minmax(0pt, auto)`) is at least that size, as in CSS, and a cell alone
-/// in it may need more (#829). A cell that spans several tracks, of which
-/// one grows to its content (an `auto` least size or limit), gets its
-/// min-content from them. When the tracks need less than `width`, the
-/// sizes add up to `width`, within 0.1pt, if any track is a fraction; the
+/// cell of span one in it; a track with a least size of its own
+/// (`minmax(0pt, auto)`) is at least that size, as in CSS, even where such
+/// a cell needs more (#829). A cell of a greater span, which the last track
+/// may cut to fewer tracks, gets its min-content from the tracks it spans
+/// that grow to their content (an `auto` least size or limit), else from
+/// its fractions. When the tracks need less than `width`, the sizes add up
+/// to `width`, within 0.1pt, if a fraction is greater than zero; the
 /// overflow is how far they pass it, or zero within 0.1pt of it.
 pub fn size_tracks(
     tracks: &[Track],
@@ -79,8 +81,8 @@ pub fn size_tracks(
     } else {
         Abs::zero()
     };
-    // Fixed tracks take their length; `auto` ones start at the largest
-    // min-content of the cells that span only them.
+    // Tracks start at their least size: a fixed one's length, or, where it
+    // is `auto`, the largest min-content of the cells of span one in them.
     let mut sizes: Vec<Abs> = tracks
         .iter()
         .map(|t| t.min.unwrap_or(Abs::zero()))
@@ -125,9 +127,10 @@ pub fn size_tracks(
         }
     }
 
-    // A spanning cell's missing min-content goes to the `auto` tracks it
-    // spans, the cells that span fewest tracks first; where it spans none,
-    // to its fractions.
+    // A spanning cell's missing min-content goes to the tracks it spans
+    // that grow to their content (an `auto` least size or limit), the
+    // cells that span fewest tracks first; where it spans none, to its
+    // fractions.
     let mut spanning: Vec<&(usize, usize, Measures)> = cells
         .iter()
         .filter(|(first, span, _)| *span > 1 && *first < n)
