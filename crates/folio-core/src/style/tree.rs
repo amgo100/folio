@@ -1660,7 +1660,8 @@ impl<'a> Walker<'a> {
     /// The rank of child `i` of `siblings`, counted from 1, among the
     /// children of the body that selectors count with it: the elements
     /// other than script numbers, or the script numbers (D-648-1). The
-    /// ranks of a list are counted once and kept.
+    /// ranks of a list the walk holds are counted once and kept while it
+    /// holds it; any other list is counted each time.
     fn rank(&self, siblings: &[Child<'_>], i: usize) -> u32 {
         let count = || -> Arc<[u32]> {
             let (mut numbers, mut others) = (0u32, 0u32);
