@@ -1094,6 +1094,7 @@ impl Flow {
             .filter(|(_, m)| m.display)
             .map(|(i, m)| (m.location, i))
             .collect();
+        let displays = Arc::new(displays);
         let spaces = RefCell::new(Vec::new());
         let space_at: SpaceIndex = text
             .spaces
@@ -1824,7 +1825,7 @@ struct Builder<'a> {
     check: &'a dyn Fn(),
     /// The displays of the build, by the location of their element, as
     /// indices into [`Text::maths`].
-    displays: HashMap<Location, usize>,
+    displays: Arc<HashMap<Location, usize>>,
     text: &'a Text,
     cache: &'a Cache,
     shared: &'a Shared,
