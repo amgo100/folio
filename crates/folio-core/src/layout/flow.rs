@@ -36,9 +36,10 @@
 //! relax (SPEC §7.2).
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -66,7 +67,10 @@ use super::set::set_line;
 use super::{FaceMetrics, input_with, paragraph_style};
 use crate::fonts::Fonts;
 use crate::style::{ComputedStyle, Properties};
-use crate::text::{SpaceKind, TableRole, Text, TextBlock, TextFlow, TextImage, TextSource};
+use crate::text::{
+    SpaceKind, TableRole, Text, TextBlock, TextFlow, TextImage, TextMath, TextParagraph,
+    TextSource, TextSpace,
+};
 
 /// The cost of a break that leaves a widow or an orphan (TeX's
 /// `\widowpenalty` and `\clubpenalty`).
@@ -98,7 +102,7 @@ pub(super) fn slots(
     props: &Properties,
     width: Abs,
     count: usize,
-    maths: &[crate::text::TextMath],
+    maths: &[TextMath],
 ) -> (Vec<LineSlot>, Vec<(usize, Abs)>) {
     let (slots, widths, _) = slots_with(root, notes, props, width, count, maths, None);
     (slots, widths)
@@ -112,7 +116,7 @@ pub(super) fn slots_with(
     props: &Properties,
     width: Abs,
     count: usize,
-    maths: &[crate::text::TextMath],
+    maths: &[TextMath],
     measurer: Option<&mut Measurer<'_>>,
 ) -> (Vec<LineSlot>, Vec<(usize, Abs)>, Vec<GridLayout>) {
     struct Walk<'a, 'm, 'p> {
@@ -1314,6 +1318,13 @@ impl Flow {
 pub(super) struct Shared {
     paragraphs: Interned<ParagraphInfo>,
     blocks: Interned<BlockBox>,
+    /// What the build's flow made of each top-level block (#831), by a
+    /// fingerprint of what it read.
+    segments: Interned<Segment>,
+    /// How many top-level blocks flows took from earlier ones, and how
+    /// many they built.
+    reused: AtomicU64,
+    built: AtomicU64,
 }
 
 /// Values by a hash of their content, each with the clock when a flow last
@@ -1377,6 +1388,39 @@ impl Shared {
         }
         sweep(&self.paragraphs, now, age);
         sweep(&self.blocks, now, age);
+        sweep(&self.segments, now, age);
+    }
+
+    /// What a recent flow made of a top-level block that read what `key`
+    /// holds, if one did.
+    fn segment(&self, key: &SegmentKey, now: u64) -> Option<Arc<Segment>> {
+        let mut map = lock(&self.segments);
+        let (segment, used) = map
+            .get_mut(&key.fingerprint())?
+            .iter_mut()
+            .find(|(s, _)| s.key == *key)?;
+        *used = (*used).max(now);
+        self.reused.fetch_add(1, Ordering::Relaxed);
+        Some(segment.clone())
+    }
+
+    /// How many top-level blocks flows took from earlier flows, and how
+    /// many they built (#831).
+    pub(super) fn stats(&self) -> FlowStats {
+        FlowStats {
+            reused: self.reused.load(Ordering::Relaxed),
+            built: self.built.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Keeps what a flow made of a top-level block.
+    fn keep_segment(&self, segment: Segment, now: u64) {
+        self.built.fetch_add(1, Ordering::Relaxed);
+        let fingerprint = segment.key.fingerprint();
+        let mut map = lock(&self.segments);
+        let bucket = map.entry(fingerprint).or_default();
+        bucket.retain(|(s, _)| s.key != segment.key);
+        bucket.push((Arc::new(segment), now));
     }
 }
 
@@ -2060,6 +2104,7 @@ impl Blanks {
 }
 
 /// What the boundary being built has seen since the last leaf.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
 enum Event {
     Close(Arc<BlockBox>),
     Open(Arc<BlockBox>, Location),
@@ -2173,8 +2218,115 @@ enum Bare {
 /// The spaces of a text by element instance and part.
 type SpaceIndex = HashMap<(Location, Option<Name>), usize>;
 
+/// How many top-level blocks of the build's flows the page cache's flows
+/// took from earlier flows, and how many they built (#831).
+#[derive(Debug, Copy, Clone, Default, Eq, PartialEq, Hash)]
+pub struct FlowStats {
+    /// Top-level blocks taken from an earlier flow.
+    pub reused: u64,
+    /// Top-level blocks built.
+    pub built: u64,
+}
+
+/// What the build's flow made of one of its top-level blocks (#831): the
+/// leaves it added and what they set, with the indices of leaves counted
+/// from its first, and the builder's state after it. A later flow whose
+/// block reads what [`SegmentKey`] holds, and starts from the same state,
+/// makes the same, so it takes these instead of building them again.
+pub(super) struct Segment {
+    key: SegmentKey,
+    items: Vec<Item>,
+    origins: Vec<Origin>,
+    cells: CellOrigins,
+    marks: Vec<(usize, Mark)>,
+    fills: Vec<Fill>,
+    spaces: Vec<SpaceHeight>,
+    pending: Vec<Event>,
+    prev: Option<Leaf>,
+    anchored: EcoVec<Arc<Float>>,
+}
+
+impl PartialEq for Segment {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+    }
+}
+
+impl Eq for Segment {}
+
+/// Everything a top-level block's leaves depend on (#831): the block and
+/// its box, the bodies it is laid out in, the builder's state before it,
+/// and the parts of the text and of the earlier stages it reads, each
+/// with its index.
+#[derive(Clone, Eq, PartialEq)]
+struct SegmentKey {
+    width: Abs,
+    body: Abs,
+    height: Abs,
+    stack: EcoVec<(Arc<BlockBox>, Location)>,
+    clears: Vec<Option<bool>>,
+    boxed: Arc<BlockBox>,
+    block: TextBlock,
+    pending: Vec<Event>,
+    prev: Option<Leaf>,
+    last: Option<EcoVec<(Arc<BlockBox>, Location)>>,
+    anchored: EcoVec<Arc<Float>>,
+    paragraphs: Vec<(usize, Arc<ParagraphLayout>, LineSlot, TextParagraph)>,
+    /// The inline formulas and images of those paragraphs, laid out.
+    objects: Vec<Option<LaidObject>>,
+    notes: Vec<(usize, TextBlock, Option<usize>)>,
+    /// The displays, with their formulas laid out.
+    maths: Vec<(usize, TextMath, Option<Arc<Display>>)>,
+    grids: Vec<GridLayout>,
+    spaces: Vec<(usize, TextSpace)>,
+}
+
+impl SegmentKey {
+    /// A cheap fingerprint: equal keys of the same shared paragraphs have
+    /// equal ones, and keys that differ in what they hold by pointer only
+    /// are told apart by equality.
+    fn fingerprint(&self) -> u64 {
+        let mut hasher = Fx::default();
+        self.width.hash(&mut hasher);
+        self.body.hash(&mut hasher);
+        self.height.hash(&mut hasher);
+        self.block.location.hash(&mut hasher);
+        self.block.span.hash(&mut hasher);
+        self.block.children.len().hash(&mut hasher);
+        self.pending.len().hash(&mut hasher);
+        self.prev.as_ref().map(Leaf::fingerprint).hash(&mut hasher);
+        self.anchored.len().hash(&mut hasher);
+        for (i, layout, slot, paragraph) in &self.paragraphs {
+            i.hash(&mut hasher);
+            (Arc::as_ptr(layout) as usize).hash(&mut hasher);
+            slot.hash(&mut hasher);
+            (Arc::as_ptr(&paragraph.shaped) as usize).hash(&mut hasher);
+            paragraph.location.hash(&mut hasher);
+        }
+        self.notes.len().hash(&mut hasher);
+        self.maths.len().hash(&mut hasher);
+        self.grids.len().hash(&mut hasher);
+        self.spaces.len().hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
+/// An inline formula or image laid out: its size and what it draws.
+type LaidObject = (ObjectMetrics, EcoVec<(Point, FragmentItem)>);
+
+/// The parts of the text a block reads, by index (#831).
+#[derive(Default)]
+struct Reads {
+    paragraphs: BTreeSet<usize>,
+    notes: BTreeSet<usize>,
+    maths: BTreeSet<usize>,
+    grids: Vec<Location>,
+    spaces: BTreeSet<usize>,
+}
+
 /// A block with a `min-height` (SPEC §6.3): the leaves it holds, and how
 /// deep it is in their stacks.
+#[derive(Clone)]
 struct Fill {
     /// Its first leaf.
     first: usize,
@@ -2187,6 +2339,215 @@ struct Fill {
 }
 
 impl Builder<'_> {
+    /// Whether the children of the block being built are top-level blocks
+    /// of the build's flow, which it takes from earlier flows where they
+    /// read the same (#831): the root's, or those of the root's only
+    /// block, in the build's own flow, without test hooks that size
+    /// objects.
+    fn memoises(&self) -> bool {
+        // A root that holds one block, such as a document of one section,
+        // has that block's children as its top-level blocks.
+        let depth = match self.text.root.children.as_slice() {
+            [TextFlow::Block(_)] => 2,
+            _ => 1,
+        };
+        self.floats
+            && !self.in_note
+            && !self.in_cell
+            && self.stack.len() == depth
+            && self.sizes.inline.is_none()
+            && self.sizes.block.is_none()
+    }
+
+    /// Top-level block `block` with its box `boxed` (#831): its leaves as
+    /// an earlier flow made them where the block read the same and the
+    /// builder was in the same state, or else built and kept.
+    fn segment(&mut self, block: &TextBlock, boxed: Arc<BlockBox>) {
+        let key = self.segment_key(block, &boxed);
+        if let Some(segment) = self.shared.segment(&key, self.now) {
+            (self.check)();
+            let base = self.items.len();
+            self.items.extend(segment.items.iter().cloned());
+            self.origins.extend(segment.origins.iter().copied());
+            self.cells.extend(
+                segment
+                    .cells
+                    .iter()
+                    .map(|(k, cells)| (base + k, cells.clone())),
+            );
+            self.marks.extend(
+                segment
+                    .marks
+                    .iter()
+                    .map(|(k, mark)| (base + k, mark.clone())),
+            );
+            self.fills.extend(segment.fills.iter().map(|fill| Fill {
+                first: base + fill.first,
+                end: base + fill.end,
+                ..fill.clone()
+            }));
+            self.spaces
+                .borrow_mut()
+                .extend(segment.spaces.iter().cloned());
+            self.pending = segment.pending.clone();
+            self.prev = segment.prev.clone();
+            self.anchored = segment.anchored.clone();
+            return;
+        }
+        let base = self.items.len();
+        let (cells, marks, fills) = (self.cells.len(), self.marks.len(), self.fills.len());
+        let spaces = self.spaces.borrow().len();
+        self.block(block, boxed);
+        let segment = Segment {
+            key,
+            items: self.items[base..].to_vec(),
+            origins: self.origins[base..].to_vec(),
+            cells: self.cells[cells..]
+                .iter()
+                .map(|(k, c)| (k - base, c.clone()))
+                .collect(),
+            marks: self.marks[marks..]
+                .iter()
+                .map(|(k, m)| (k - base, m.clone()))
+                .collect(),
+            fills: self.fills[fills..]
+                .iter()
+                .map(|fill| Fill {
+                    first: fill.first - base,
+                    end: fill.end - base,
+                    ..fill.clone()
+                })
+                .collect(),
+            spaces: self.spaces.borrow()[spaces..].to_vec(),
+            pending: self.pending.clone(),
+            prev: self.prev.clone(),
+            anchored: self.anchored.clone(),
+        };
+        self.shared.keep_segment(segment, self.now);
+    }
+
+    /// What top-level block `block`, with its box `boxed`, reads (#831),
+    /// with the builder's state before it.
+    fn segment_key(&self, block: &TextBlock, boxed: &Arc<BlockBox>) -> SegmentKey {
+        let mut reads = Reads::default();
+        self.reads(block, &mut reads);
+        let text = self.text;
+        SegmentKey {
+            width: self.width,
+            body: self.body,
+            height: self.height,
+            stack: self.stack.clone(),
+            clears: self.clears.clone(),
+            boxed: boxed.clone(),
+            block: block.clone(),
+            pending: self.pending.clone(),
+            prev: self.prev.clone(),
+            last: self.items.last().map(|item| item.stack.clone()),
+            anchored: self.anchored.clone(),
+            paragraphs: reads
+                .paragraphs
+                .iter()
+                .map(|&i| {
+                    (
+                        i,
+                        self.layouts[i].clone(),
+                        self.slots[i],
+                        text.paragraphs[i].clone(),
+                    )
+                })
+                .collect(),
+            notes: reads
+                .notes
+                .iter()
+                .map(|&i| {
+                    (
+                        i,
+                        text.notes[i].clone(),
+                        text.continued.get(i).copied().flatten(),
+                    )
+                })
+                .collect(),
+            objects: reads
+                .paragraphs
+                .iter()
+                .flat_map(|&i| text.paragraphs[i].objects.iter())
+                .map(|o| {
+                    self.sizes
+                        .maths
+                        .object(o)
+                        .map(|(metrics, items)| (metrics, items.clone()))
+                })
+                .collect(),
+            maths: reads
+                .maths
+                .iter()
+                .map(|&i| {
+                    (
+                        i,
+                        text.maths[i].clone(),
+                        self.sizes.maths.display(i).cloned(),
+                    )
+                })
+                .collect(),
+            grids: reads
+                .grids
+                .iter()
+                .filter_map(|l| self.grids.get(l).cloned())
+                .collect(),
+            spaces: reads
+                .spaces
+                .iter()
+                .map(|&i| (i, text.spaces[i].clone()))
+                .collect(),
+        }
+    }
+
+    /// Collects what `block` reads of the text (#831): its paragraphs, the
+    /// footnotes they anchor and the marks that continue those, its
+    /// displays and the paragraphs of their markers, its grids, and the
+    /// spaces of its blocks with the content they measure.
+    fn reads(&self, block: &TextBlock, out: &mut Reads) {
+        if let Some(&i) = self.space_at.get(&(block.location, block.part.clone()))
+            && out.spaces.insert(i)
+            && let Some(measure) = &self.text.spaces[i].measure
+        {
+            self.reads(measure, out);
+        }
+        if let Some(&i) = self.displays.get(&block.location)
+            && out.maths.insert(i)
+            && let Some(lead) = self.text.maths[i].lead
+        {
+            self.read_paragraph(lead, out);
+        }
+        if let Some(TableRole::Grid { .. }) = block.table {
+            out.grids.push(block.location);
+        }
+        for child in &block.children {
+            match child {
+                TextFlow::Paragraph(i) => self.read_paragraph(*i, out),
+                TextFlow::Block(b) => self.reads(b, out),
+            }
+        }
+    }
+
+    /// Collects paragraph `index` and the footnotes it anchors (#831).
+    fn read_paragraph(&self, index: usize, out: &mut Reads) {
+        if !out.paragraphs.insert(index) {
+            return;
+        }
+        let text = self.text;
+        for anchor in &text.paragraphs[index].notes {
+            if out.notes.insert(anchor.note) {
+                if let Some(note) = text.notes.get(anchor.note) {
+                    self.reads(note, out);
+                }
+                if let Some(Some(mark)) = text.continued.get(anchor.note) {
+                    self.read_paragraph(*mark, out);
+                }
+            }
+        }
+    }
+
     /// The flow of the blocks of `root`, the outermost a box as wide as the
     /// body.
     fn flow(self, root: &TextBlock) -> Flow {
@@ -2550,13 +2911,18 @@ impl Builder<'_> {
         if let Some((index, trigger)) = container {
             self.container(block, &boxed, index, trigger);
         }
+        let memoises = self.memoises();
         for child in block.children.iter().filter(|_| grid.is_none() && !opens) {
             match child {
                 TextFlow::Paragraph(i) => self.paragraph(*i),
                 TextFlow::Block(b) => {
                     let child = boxed.child(&b.style, self.props, b.span);
                     let child = self.shared.block(child, self.now);
-                    self.block(b, child);
+                    if memoises {
+                        self.segment(b, child);
+                    } else {
+                        self.block(b, child);
+                    }
                 }
             }
         }
@@ -3593,9 +3959,10 @@ impl Builder<'_> {
             return;
         };
         for ((a, at), (b, bt)) in prev.stack.iter().zip(&self.stack[..across]) {
-            // Equal boxes are one `Arc`, so the locations tell two blocks
-            // of one loop or call apart.
-            if !Arc::ptr_eq(a, b) || at != bt {
+            // Equal boxes are compared by content, as those of a top-level
+            // block an earlier flow made (#831) may be other `Arc`s, and
+            // the locations tell two blocks of one loop or call apart.
+            if a != b || at != bt {
                 break;
             }
             breaking(b, out);
