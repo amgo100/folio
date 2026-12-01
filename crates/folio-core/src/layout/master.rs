@@ -311,7 +311,12 @@ impl BlockBox {
             width,
             space_before: length(style, props, "space-before").max(Abs::zero()),
             space_after: length(style, props, "space-after").max(Abs::zero()),
-            padding: padding(value("padding")),
+            padding: logical(
+                padding(value("padding")),
+                value("padding-start"),
+                value("padding-end"),
+                value("lang"),
+            ),
             border: Sides {
                 top: side("border-top"),
                 right: side("border-right"),
@@ -413,6 +418,32 @@ fn padding(value: Option<&Value>) -> Sides<Abs> {
         bottom,
         left,
     }
+}
+
+/// The sides of `padding` with `padding-start` and `padding-end` where
+/// they are lengths: start is the left in a language written left to right
+/// and the right in one written right to left, by the block's `lang`
+/// (D-733-1, D-733-3). Negative lengths count as zero.
+fn logical(
+    mut sides: Sides<Abs>,
+    start: Option<&Value>,
+    end: Option<&Value>,
+    lang: Option<&Value>,
+) -> Sides<Abs> {
+    let rtl = matches!(lang, Some(Value::Str(tag))
+        if folio_text::Lang::new(tag).is_some_and(|lang| lang.dir() == folio_text::Dir::Rtl));
+    let (start_side, end_side) = if rtl {
+        (&mut sides.right, &mut sides.left)
+    } else {
+        (&mut sides.left, &mut sides.right)
+    };
+    if let Some(Value::Length(l)) = start {
+        *start_side = (*l).max(Abs::zero());
+    }
+    if let Some(Value::Length(l)) = end {
+        *end_side = (*l).max(Abs::zero());
+    }
+    sides
 }
 
 /// A border from its value: a thickness, a style keyword (`solid`,
@@ -544,6 +575,32 @@ mod tests {
         );
         assert_eq!(rect(left.region(Region::Header)), [15.0, 0.0, 165.0, 10.0]);
         assert_eq!(left.mirrored(), master);
+    }
+
+    #[test]
+    fn logical_padding_follows_the_language() {
+        let pt = |v: f64| Value::Length(Abs::pt(v));
+        let arr = |v: &[f64]| Value::Array(v.iter().map(|&x| pt(x)).collect::<EcoVec<_>>());
+        let base = padding(Some(&arr(&[1.0, 2.0, 3.0, 4.0])));
+        let start = pt(9.0);
+        let he = Value::Str("he".into());
+        let en = Value::Str("en-GB".into());
+        // Left to right: start is the left.
+        let p = logical(base.clone(), Some(&start), None, Some(&en));
+        assert_eq!((p.left, p.right), (Abs::pt(9.0), Abs::pt(2.0)));
+        let p = logical(base.clone(), Some(&start), None, None);
+        assert_eq!((p.left, p.right), (Abs::pt(9.0), Abs::pt(2.0)));
+        // Right to left: start is the right, end the left.
+        let p = logical(base.clone(), Some(&start), Some(&pt(5.0)), Some(&he));
+        assert_eq!((p.left, p.right), (Abs::pt(5.0), Abs::pt(9.0)));
+        // `auto` keeps `padding`'s sides.
+        let p = logical(
+            base.clone(),
+            Some(&Value::Auto),
+            Some(&Value::Auto),
+            Some(&he),
+        );
+        assert_eq!(p, base);
     }
 
     #[test]

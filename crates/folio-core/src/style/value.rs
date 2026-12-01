@@ -422,6 +422,12 @@ fn out_of_range(
             }
             _ => None,
         },
+        "padding-start" | "padding-end" => match signs(declared, computed) {
+            Some((abs, em)) if abs < 0.0 || em < 0.0 => Some(eco_format!(
+                "`{name}` must not be negative, whatever the size of the font"
+            )),
+            _ => None,
+        },
         "min-height" => match signs(declared, computed) {
             Some((abs, em)) if abs < 0.0 || em < 0.0 => {
                 Some("`min-height` must not be negative, whatever the size of the font".into())

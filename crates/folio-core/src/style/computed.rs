@@ -217,6 +217,9 @@ pub(super) struct Styler<'a> {
     /// The font size `initial` resolves `em` lengths at.
     initial_size: Abs,
     font_size: PropId,
+    /// `padding`, and the logical sides it outranks when declared with a
+    /// higher priority (D-733-1).
+    padding: (PropId, [PropId; 2]),
     /// What each group's properties have in common, by group index.
     kinds: Vec<GroupKind>,
 }
@@ -238,6 +241,10 @@ struct GroupKind {
 impl<'a> Styler<'a> {
     pub(super) fn new(props: &'a Properties) -> Self {
         let font_size = props.builtin("font-size");
+        let padding = (
+            props.builtin("padding"),
+            [props.builtin("padding-start"), props.builtin("padding-end")],
+        );
         let mut this = Self {
             props,
             groups: HashSet::new(),
@@ -245,6 +252,7 @@ impl<'a> Styler<'a> {
             initial: ComputedStyle::new(Vec::new()),
             initial_size: Abs::pt(11.0),
             font_size,
+            padding,
             kinds: (0..props.group_count())
                 .map(|g| {
                     let members = props.members(GroupId(g as u16));
@@ -343,14 +351,30 @@ impl<'a> Styler<'a> {
         decls: impl IntoIterator<Item = (PropId, &'d DeclValue)>,
     ) -> ComputedStyle {
         let props = self.props;
-        let cascaded: BTreeMap<PropId, &DeclValue> = decls.into_iter().collect();
+        // Each property's winning declaration, with its rank.
+        let mut cascaded: BTreeMap<PropId, (usize, &DeclValue)> = decls
+            .into_iter()
+            .enumerate()
+            .map(|(rank, (id, decl))| (id, (rank, decl)))
+            .collect();
+        // `padding` sets every side, so where it outranks `padding-start`
+        // or `padding-end` it sets that side too, as CSS's physical and
+        // logical sides cascade together (D-733-1).
+        let (padding, logical) = self.padding;
+        if let Some(&(rank, _)) = cascaded.get(&padding) {
+            for side in logical {
+                if cascaded.get(&side).is_some_and(|&(other, _)| other < rank) {
+                    cascaded.remove(&side);
+                }
+            }
+        }
         let base = parent.unwrap_or(&self.initial).clone();
 
         // The font size first: `em` lengths of the node are relative to it,
         // and those of its font size to the parent's.
         let parent_size = self.size_of(&base);
         let size = match cascaded.get(&self.font_size) {
-            Some(DeclValue::Value(value)) => match compute_value(value, parent_size) {
+            Some((_, DeclValue::Value(value))) => match compute_value(value, parent_size) {
                 Ok(Value::Length(size)) => size,
                 _ => parent_size,
             },
@@ -395,7 +419,7 @@ impl<'a> Styler<'a> {
                 let mut changed = false;
                 if touched {
                     for (slot, &id) in members.iter().enumerate() {
-                        let Some(decl) = cascaded.get(&id) else {
+                        let Some(&(_, decl)) = cascaded.get(&id) else {
                             continue;
                         };
                         let value = self.declared(id, decl, parent, size);
@@ -415,7 +439,7 @@ impl<'a> Styler<'a> {
             let mut values = EcoVec::with_capacity(members.len());
             for &id in members {
                 values.push(match cascaded.get(&id) {
-                    Some(decl) => self.declared(id, decl, parent, size),
+                    Some(&(_, decl)) => self.declared(id, decl, parent, size),
                     None => self.fallback(id, parent, size),
                 });
             }

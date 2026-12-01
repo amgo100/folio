@@ -69,6 +69,8 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `space-before` | A length | `0pt` | no | yes |
 | `space-after` | A length | `0pt` | no | yes |
 | `padding` | One length for every side, or a list of one to four lengths, as in CSS: `2mm 4mm`; none negative | `0pt` | no | yes |
+| `padding-start` | `auto`, or a length, not negative: the padding at the start of the lines, the left in a language written left to right and the right in one written right to left, by the block's `lang`. `auto` takes the side from `padding`; a `padding` declaration that outranks this one sets the side too | `auto` | no | yes |
+| `padding-end` | As `padding-start`, at the end of the lines | `auto` | no | yes |
 | `border` | `none`, or at most one width, one style and one colour, in any order: `0.5pt solid $accent`, `1pt dashed`. The styles are `solid`, `dashed`, `dotted`, `none` and `hidden`; a width must not be negative | `none` | no | yes |
 | `border-top` | As `border`; `auto` takes `border`'s value | `auto` | no | yes |
 | `border-right` | As `border-top` | `auto` | no | yes |

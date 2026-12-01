@@ -21,7 +21,7 @@ paragraph { space-before: 0.5em; space-after: 0.5em; }
 
 // Lists are indented and set apart from the text around them; their items
 // are closer together than paragraphs.
-list, enum, terms { space-before: 0.5em; space-after: 0.5em; padding: 0pt 0pt 0pt 1.5em; }
+list, enum, terms { space-before: 0.5em; space-after: 0.5em; padding-start: 1.5em; }
 list-item > paragraph, enum-item > paragraph, terms-item > paragraph {
   space-before: 0.2em; space-after: 0.2em;
 }
