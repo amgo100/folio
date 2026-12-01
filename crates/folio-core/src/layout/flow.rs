@@ -276,13 +276,17 @@ pub(super) struct Note {
     pub margin: Option<MarginRules>,
 }
 
-/// What places a sidenote in the margin column (SPEC §7.6): how far above
-/// its anchor's line it may move (`note-max-raise`), and the narrowest
-/// column it is set in (`note-min-width`), below which it is a footnote.
+/// What places a margin note in the margin column (SPEC §7.6): how far
+/// above its anchor's line it may move (`note-max-raise`), and the
+/// narrowest column it is set in (`note-min-width`), below which it is an
+/// error (D-81-1).
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub(super) struct MarginRules {
     pub max_raise: Abs,
     pub min_width: Abs,
+    /// Whether it is a margin figure, which is an error where it is
+    /// taller than its page's whole margin column (D-852-1).
+    pub figure: bool,
     /// How far a margin figure reaches into the body (`bleed: body 20mm`),
     /// with the text beside it wrapping around it (SPEC §7.6, D-82-4).
     pub bleed: Abs,
@@ -2662,6 +2666,7 @@ impl Builder<'_> {
         let margin = (block.element.namespace.is_none()
             && matches!(block.element.name.as_str(), "sidenote" | "marginfigure"))
         .then(|| MarginRules {
+            figure: block.element.name.as_str() == "marginfigure",
             // `auto`: as far as the column's top, as `\marginpar` (D-81-3).
             max_raise: match block
                 .style

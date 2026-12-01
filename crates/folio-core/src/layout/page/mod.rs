@@ -720,22 +720,33 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             if !seen.insert(span) {
                 continue;
             }
-            let (message, hint) = match why {
+            let (message, hint): (EcoString, &str) = match why {
                 Unplaced::NoColumn => (
                     "this margin note has no margin column to stand in: its page sets no \
-                     `margin-column`",
+                     `margin-column`"
+                        .into(),
                     "give the page a margin column, such as \
                      `page { margin-outer: 45mm; margin-column: outer, width 32mm; }`",
                 ),
                 Unplaced::Narrow => (
                     "this margin note does not fit its page's margin column, which is narrower \
-                     than its `note-min-width`",
+                     than its `note-min-width`"
+                        .into(),
                     "widen the `margin-column`, or lower `note-min-width`",
                 ),
                 Unplaced::Nested => (
                     "this margin note is inside another note, a table cell or a layout \
-                     container, where no margin column sets it",
+                     container, where no margin column sets it"
+                        .into(),
                     "move the note out into the text",
+                ),
+                Unplaced::TooTall(height) => (
+                    eco_format!(
+                        "this margin figure does not fit the margin: it is taller than its \
+                         page's margin column, which is {:.1}pt tall",
+                        height.to_pt()
+                    ),
+                    "make the figure smaller, or set it as a figure in the text",
                 ),
             };
             diag::report(db, Diagnostic::error(span, message).with_hint(hint));
@@ -1535,6 +1546,11 @@ fn build_pages(
                     waiting.push(marker);
                     continue;
                 }
+                // A figure that turned out too tall for this page's column
+                // is set nowhere, and its marker names no page.
+                if placed.too_tall.iter().any(|(l, _)| *l == marker.note) {
+                    continue;
+                }
                 if let Some(furnisher) = furnisher.as_ref() {
                     mark(&mut pages, &mut hashes, furnisher, &marker, printed, &lang);
                 }
@@ -1565,6 +1581,12 @@ fn build_pages(
             margin_queue = placed.queue;
             margin_overflow.extend(placed.overflow);
             margin_errors.extend(placed.nested.iter().map(|&span| (span, Unplaced::Nested)));
+            margin_errors.extend(
+                placed
+                    .too_tall
+                    .iter()
+                    .map(|&(_, span)| (span, Unplaced::TooTall(column.size.height))),
+            );
             if !placed.lines.is_empty() {
                 let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));
                 for (note, layouts) in placed.lines {
@@ -1840,6 +1862,9 @@ pub(super) enum Unplaced {
     /// It is anchored inside another note, a table cell or a layout
     /// container.
     Nested,
+    /// It is a margin figure taller than its page's whole margin column,
+    /// which is this tall (D-852-1).
+    TooTall(Abs),
 }
 
 /// What furniture functions see of page `number`: the marks `carried`

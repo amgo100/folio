@@ -242,6 +242,71 @@ fn a_note_too_tall_for_the_column_overflows_with_a_warning() {
 }
 
 #[test]
+fn a_margin_figure_taller_than_the_column_is_an_error() {
+    // D-852-1: a margin figure that no margin column of its page can hold
+    // is an error at the figure, which names the column's height, and it
+    // is not set; a sidenote that tall overflows, as above.
+    let text = format!(
+        "Anchor#marginfigure[][{}] {}\n",
+        prose("Tall", 400),
+        prose("Following", 10)
+    );
+    let world = world("", &text);
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    let errors: Vec<String> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("does not fit the margin"), "{errors:?}");
+    // The column is the body's height: 148mm less 24mm of margins.
+    assert!(errors[0].contains("351.5pt"), "{errors:?}");
+    assert!(
+        !runs(&pages(&world))
+            .iter()
+            .any(|(.., t)| t.contains("Tall"))
+    );
+}
+
+#[test]
+fn a_too_tall_figure_behind_a_note_that_moves_on_is_an_error_without_a_marker() {
+    // The note near the foot moves on, and the figure after it, too tall
+    // for its page's column, is an error on its own page: it moves nowhere,
+    // and no marker points to it.
+    let text = at_the_foot(
+        &format!(
+            "#sidenote[{}]#marginfigure[][{}]",
+            prose("Moving", 30),
+            prose("Tall", 400)
+        ),
+        1,
+        "#heading(class: \"plain\")[Plain]\n\nFollowing text.",
+    );
+    let world = world(
+        "page.plain { margin-column: none; }\nheading.plain { break-before: page(plain); }\n",
+        &text,
+    );
+    let checked = folio::check(&world, Target::Pdf, None).unwrap();
+    let errors: Vec<String> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("does not fit the margin"), "{errors:?}");
+    // The note that moved on has its marker; the figure, set nowhere, has
+    // none.
+    let markers = runs(&pages(&world))
+        .into_iter()
+        .filter(|(.., t)| t.contains("p.\u{a0}"))
+        .count();
+    assert_eq!(markers, 1);
+}
+
+#[test]
 fn margin_notes_are_deterministic_across_worlds() {
     let text = format!(
         "{} A#sidenote[{}] B#sidenote[Second.] {}\n",
