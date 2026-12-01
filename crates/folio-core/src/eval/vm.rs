@@ -9,7 +9,7 @@ use folio_syntax::ast::{self, AstNode, Unit};
 use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 use indexmap::IndexSet;
 
-use super::captures::{captures, free_variables, free_variables_of};
+use super::captures::{captures, free_variables, item_syntax};
 use super::content::{Content, Node, anchor};
 use super::decl;
 use super::element;
@@ -155,6 +155,12 @@ pub(crate) struct Vm<'a> {
     top_items: bool,
 }
 
+/// How deeply the syntax of a markup item may nest for its query to be
+/// keyed by it ([`Vm::item_on_its_own`]): far deeper than any document's
+/// items, and shallow enough for the recursive hash and comparison of a
+/// key to stay within the stack.
+const MAX_ITEM_DEPTH: usize = 128;
+
 /// What an error marker shows (SPEC §12.2).
 const MARKER: &str = "[error]";
 
@@ -187,6 +193,14 @@ impl Scopes {
             .rev()
             .find_map(|layer| layer.get(name))
             .or_else(|| self.captured.get(name))
+    }
+
+    /// Whether a variable of these scopes has a name that `f` accepts.
+    fn any_name(&self, f: impl Fn(&str) -> bool) -> bool {
+        self.layers
+            .iter()
+            .any(|layer| layer.keys().any(|name| f(name)))
+            || self.captured.iter().any(|(name, _)| f(name))
     }
 
     fn get_mut(&mut self, name: &str) -> StrResult<&mut Value> {
@@ -657,11 +671,17 @@ impl<'a> Vm<'a> {
         ) {
             return false;
         }
-        let (free, binds) = free_variables_of(expr.to_untyped());
-        !binds
-            && free
+        let syntax = item_syntax(expr.to_untyped());
+        // Its query is keyed by its syntax, which is hashed and compared
+        // recursively: deeply nested syntax is evaluated in place.
+        syntax.depth <= MAX_ITEM_DEPTH
+            && !syntax.binds
+            && syntax
+                .free
                 .iter()
                 .all(|name| self.scopes.get(name).is_none() && !self.poisoned.contains(name))
+            // An equation's hints name the script's hyphenated bindings.
+            && !(syntax.math && self.scopes.any_name(|name| name.contains('-')))
     }
 
     /// Evaluates a markup item at a file's top level by its query
@@ -696,6 +716,12 @@ impl<'a> Vm<'a> {
         };
         self.reached = self.reached.max(memo.reached);
         self.take_on(&memo.recovered);
+        // A limit the item reached on its own is the error where it was
+        // reached in it, as in place; its cost is counted without a check.
+        if memo.own.steps > self.limits.steps || memo.own.bytes > self.limits.memory {
+            self.cost = self.cost.plus(memo.own);
+            return memo.outcome.clone();
+        }
         self.count_item(memo, expr.span())?;
         memo.outcome.clone()
     }

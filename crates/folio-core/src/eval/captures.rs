@@ -30,39 +30,60 @@ pub(crate) fn captures(
 pub(crate) fn free_variables(closure: ast::Closure<'_>) -> BTreeSet<EcoString> {
     let mut visitor = Visitor {
         bound: vec![BTreeSet::new()],
-        free: BTreeSet::new(),
+        ..Visitor::default()
     };
     visitor.closure(closure);
     visitor.free
 }
 
-/// The variables a piece of syntax uses but does not bind, and whether it
-/// binds a variable where it stands, outside any block or function of its
-/// own, or declares an element: a markup item that [`super::eval_item`]
-/// evaluates on its own uses none of the file's variables and binds none
-/// for the items after it (#622). A heading's or a list item's body opens
-/// no scope, so a `let` in it binds for the rest of the file.
-pub(crate) fn free_variables_of(node: &SyntaxNode) -> (BTreeSet<EcoString>, bool) {
+/// What evaluating a markup item on its own ([`super::eval_item`]) needs to
+/// know of its syntax (#622).
+pub(crate) struct ItemSyntax {
+    /// The variables it uses but does not bind.
+    pub free: BTreeSet<EcoString>,
+    /// Whether it binds a variable where it stands, outside any block or
+    /// function of its own, imports a module there, or declares an
+    /// element: a heading's or a list item's body opens no scope, so such a
+    /// binding is the file's.
+    pub binds: bool,
+    /// Whether it holds math, whose hints read hyphenated names of the
+    /// script that are no variables of its syntax.
+    pub math: bool,
+    /// How deeply its syntax nests.
+    pub depth: usize,
+}
+
+/// What a markup item's syntax uses, binds and holds ([`ItemSyntax`]).
+pub(crate) fn item_syntax(node: &SyntaxNode) -> ItemSyntax {
     let mut visitor = Visitor {
         bound: vec![BTreeSet::new()],
         free: BTreeSet::new(),
+        ..Visitor::default()
     };
     visitor.visit(node);
-    let binds = !visitor.bound[0].is_empty() || declares_element(node);
-    (visitor.free, binds)
+    ItemSyntax {
+        binds: !visitor.bound[0].is_empty() || visitor.imports || visitor.declares,
+        free: visitor.free,
+        math: visitor.math,
+        depth: visitor.deepest,
+    }
 }
 
-/// Whether a piece of syntax holds an element declaration, which binds
-/// the element's name where it stands (D-58-1).
-fn declares_element(node: &SyntaxNode) -> bool {
-    node.kind() == SyntaxKind::ElementDecl || node.children().any(declares_element)
-}
-
+#[derive(Default)]
 struct Visitor {
     /// The names bound inside the closure, by scope.
     bound: Vec<BTreeSet<EcoString>>,
     /// The names used but not bound inside.
     free: BTreeSet<EcoString>,
+    /// Whether an import stands outside any scope of its own.
+    imports: bool,
+    /// Whether an element is declared.
+    declares: bool,
+    /// Whether a name of math is used.
+    math: bool,
+    /// How deeply the node being visited nests, and the deepest so far.
+    depth: usize,
+    deepest: usize,
 }
 
 impl Visitor {
@@ -165,6 +186,9 @@ impl Visitor {
                 }
             }
             SyntaxKind::ModuleImport => {
+                if self.bound.len() == 1 {
+                    self.imports = true;
+                }
                 if let Some(import) = node.cast::<ast::ModuleImport<'_>>() {
                     self.visit(import.source().to_untyped());
                     if let Some(ast::Imports::Items(items)) = import.imports() {
@@ -187,6 +211,7 @@ impl Visitor {
             // A name in an equation reads the script's bindings before the
             // names of math. A dotted name is a symbol.
             SyntaxKind::MathIdent => {
+                self.math = true;
                 let name = node.leaf_text();
                 if !self.bound.iter().any(|scope| scope.contains(name)) {
                     self.free.insert(name.clone());
@@ -195,7 +220,8 @@ impl Visitor {
             SyntaxKind::MathFieldAccess => {}
             // LaTeX math reads no bindings, and rules and element
             // declarations are not evaluated by scripts.
-            SyntaxKind::TexEquation | SyntaxKind::ScopedRule | SyntaxKind::ElementDecl => {}
+            SyntaxKind::ElementDecl => self.declares = true,
+            SyntaxKind::TexEquation | SyntaxKind::ScopedRule => {}
             _ => self.children(node),
         }
     }
@@ -205,9 +231,12 @@ impl Visitor {
     /// syntax as deeply as it is long.
     fn children(&mut self, node: &SyntaxNode) {
         stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
+            self.depth += 1;
+            self.deepest = self.deepest.max(self.depth);
             for child in node.children() {
                 self.visit(child);
             }
+            self.depth -= 1;
         });
     }
 }
