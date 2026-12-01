@@ -487,8 +487,16 @@ struct PageOut {
     margin_unplaced: EcoVec<Span>,
     /// Whether its layout depends on its side: it places a `wrap` float
     /// against its inner or outer side, or a margin figure that reaches
-    /// into the body (SPEC §7.6, §7.7).
+    /// into the body, or a block that reaches into its margin column
+    /// (SPEC §7.1, §7.6, §7.7).
     sided: bool,
+    /// The blocks on the page that ask for a margin column it does not
+    /// have on their side, by their source (SPEC §7.1).
+    unextended: EcoVec<Span>,
+    /// The stretches of the margin column that blocks reaching into it
+    /// cover, from the top of the body: no margin note stands there
+    /// (SPEC §7.6).
+    keepouts: EcoVec<assemble::Keepout>,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -722,6 +730,35 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 ),
             };
             diag::report(db, Diagnostic::error(span, message).with_hint(hint));
+        }
+        // Each block once, where it first meets a page without the margin
+        // column it asks for.
+        let mut seen = HashSet::new();
+        for &span in &placements.unextended {
+            if seen.insert(span) {
+                diag::report(
+                    db,
+                    Diagnostic::warning(
+                        span,
+                        "this block's `extend` has no effect on some of its pages, which have no \
+                         margin column on that side",
+                    )
+                    .with_code(codes::EXTEND_IGNORED)
+                    .with_hint("give those pages' master a `margin-column` on that side"),
+                );
+            }
+        }
+        for &span in &placements.margin_displaced {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    span,
+                    "this margin note stands below its anchor: a block that reaches into the \
+                     margin column takes the place beside it",
+                )
+                .with_code(codes::NOTE_DISPLACED)
+                .with_hint("anchor the note outside the wide block, or before it"),
+            );
         }
         for span in &placements.margin_lost {
             diag::report(
@@ -1214,6 +1251,10 @@ fn build_pages(
     let mut margin_errors: Vec<(Span, Unplaced)> = Vec::new();
     // Where pages made no progress (#836).
     let mut stuck: Vec<Span> = Vec::new();
+    // The margin notes set past a keepout (SPEC §7.6), and the blocks
+    // that ask for a margin column their page does not have (§7.1).
+    let mut margin_displaced: Vec<Span> = Vec::new();
+    let mut unextended: Vec<Span> = Vec::new();
     let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
     // The paragraphs of each note, by index into the build's text, in the
     // order of its flow; made when a margin note is first set.
@@ -1357,10 +1398,12 @@ fn build_pages(
                 }
                 .max(Abs::zero())
             }),
+            margin_outer: page_master.margin_column.is_some_and(|c| c.outer),
             places_notes: true,
             outer_right: !page_master.inner_right,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
+        unextended.extend(out.unextended.iter().copied());
         follow = runs
             .get(&Arc::as_ptr(&out))
             .and_then(|&(r, p)| previous[r].get(p + 1).cloned());
@@ -1458,7 +1501,9 @@ fn build_pages(
                 &out.bleeds,
                 page.margin_right,
                 page.margin_gap,
+                &out.keepouts,
             );
+            margin_displaced.extend(placed.displaced.iter().copied());
             let mut mixed = Fx::default();
             mixed.write_u64(body_hash);
             if let Some(group) = placed.group {
@@ -1486,7 +1531,18 @@ fn build_pages(
                     at: Point::new(column.origin.x, page_master.body.origin.y + baseline),
                     width: column.size.width,
                     style: &style.page,
-                    occupied: placed.occupied.clone(),
+                    // The marker stands clear of the notes the page sets
+                    // and of the blocks that reach into the column.
+                    occupied: placed
+                        .occupied
+                        .iter()
+                        .copied()
+                        .chain(
+                            out.keepouts
+                                .iter()
+                                .map(|k| (column.origin.y + k.from, column.origin.y + k.to)),
+                        )
+                        .collect(),
                     column: (column.origin.y, column.origin.y + column.size.height),
                 });
             }
@@ -1689,6 +1745,8 @@ fn build_pages(
         stuck,
         margin_lines,
         margin_errors,
+        margin_displaced,
+        unextended,
     };
     (pages, complete, placements)
 }
@@ -1742,6 +1800,12 @@ pub(super) struct Placements {
     /// The margin notes that no margin column sets, and why: errors (SPEC
     /// §7.6, D-81-1).
     pub margin_errors: Vec<(Span, Unplaced)>,
+    /// The margin notes set past a keepout, or below the block that
+    /// reaches into the column beside their anchors (SPEC §7.6).
+    pub margin_displaced: Vec<Span>,
+    /// The blocks that ask for a margin column a page they are on does
+    /// not have on their side (SPEC §7.1).
+    pub unextended: Vec<Span>,
 }
 
 /// Why no margin column sets a margin note (SPEC §7.6, D-81-1).
@@ -2220,6 +2284,7 @@ mod tests {
             break_before: crate::layout::BreakBefore::Auto,
             min_height: Abs::zero(),
             rules: None,
+            extend: Default::default(),
         });
         // A paragraph ends (space after 6pt), a section with padding 2pt
         // starts (space before 10pt), then its heading (space before 4pt).

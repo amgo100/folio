@@ -24,3 +24,16 @@ acceleration force field particle displacement energy charge mass time momentum 
 #heading(class: "page")[Reaching into the body]
 
 #marginfigure(class: "bleed")[#image("assets/wave.svg", alt: "A wide sine wave")][A margin figure with `bleed` reaches into the body, and the text beside it wraps around it.]A margin figure anchored at the start of a paragraph may reach into the body. momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity
+
+#element wide() {
+  kind: block
+  body: blocks
+}
+
+#heading(class: "page")[Full width and back]
+
+A wide block reaches across the body and the margin column#sidenote[A note beside the text before the wide block.], and the notes keep out of the column beside it. momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration
+
+#wide[A block with `extend: outer` is laid out across the body and the margin column, so its lines run into the margin. Its anchor#sidenote[A note anchored inside the wide block stands below it, level with the first line after it.] has no margin beside it. wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement]
+
+After the wide block the text returns to the body's width#sidenote[Notes stand in the margin again.], and the margin column holds notes again. energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity

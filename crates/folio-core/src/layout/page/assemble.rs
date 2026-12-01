@@ -13,8 +13,25 @@ use super::super::master::BlockBox;
 use super::super::set::set_line;
 use super::State;
 use super::floats::{Area, FloatSet, Step, walk_here};
-use super::run::{Break, Piece, Run};
+use super::run::{Break, Piece, Reach, Run};
 use crate::span_map::source_ref;
+
+/// A stretch of the margin column that a block reaching into it covers,
+/// from the top of the body (SPEC §7.6).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(in crate::layout) struct Keepout {
+    /// The top of the block's margin box.
+    pub(in crate::layout) from: Abs,
+    /// The foot of its margin box.
+    pub(in crate::layout) to: Abs,
+    /// The baseline of the body's first line below it on the page, if any.
+    pub(in crate::layout) next: Option<Abs>,
+}
+
+/// A page's body assembled: its fragment, how tall its content is, the
+/// sidenotes anchored in its lines with their anchor lines' baselines, and
+/// the keepouts of its margin column.
+pub(super) type Assembled = (Fragment, Abs, Vec<(Arc<Note>, Abs)>, Vec<Keepout>);
 
 /// Items positioned from the top-left of the body.
 pub(super) type Items = Vec<(Point, FragmentItem)>;
@@ -28,6 +45,9 @@ pub(super) struct OpenBox {
     top: Abs,
     /// Whether it started on an earlier page.
     continued: bool,
+    /// Whether it, or a block around it, takes in the page's margin
+    /// column (SPEC §7.1): its box is widened into the column.
+    extended: bool,
     /// Its content, positioned from the top-left of the body.
     items: Vec<(Point, FragmentItem)>,
     /// Its first and last baselines, from the top of the body.
@@ -49,23 +69,63 @@ pub(super) struct Assembler {
     /// The sidenotes anchored in the lines laid, each with its anchor
     /// line's baseline from the top of the body (SPEC §7.6).
     pub(super) margin: Vec<(Arc<Note>, Abs)>,
+    /// How far the blocks that take in the page's margin column reach
+    /// into it, and whether the column is in the outer margin (SPEC §7.1);
+    /// `None` where blocks keep their widths: in notes and cells, and on a
+    /// page without a margin column.
+    extent: Option<(Reach, bool)>,
+    /// The stretches of the margin column the blocks that reach into it
+    /// cover, from their margin boxes' tops to their feet, from the top of
+    /// the body: the column's keepouts (SPEC §7.6).
+    pub(super) keepouts: Vec<(Abs, Abs)>,
+    /// The baselines of the body's lines, from the top of the body, where
+    /// blocks reach into a margin column: a note moved past a keepout is
+    /// level with the first line after it.
+    lines: Vec<Abs>,
 }
 
 impl Assembler {
     /// Handles a block that ends or starts at `y`.
     fn event(&mut self, part: &Part, y: Abs) {
         match part {
-            Part::Open(block, location) => self.open.push(OpenBox {
-                block: block.clone(),
-                location: *location,
-                top: y,
-                continued: false,
-                items: Vec::new(),
-                baselines: None,
-            }),
+            Part::Open(block, location) => self.open_box(block, *location, y, false),
             Part::Close => self.close(y, false),
             _ => {}
         }
+    }
+
+    /// Opens a block at `y`, which started on an earlier page where
+    /// `continued`: widened into the margin column where it or a block
+    /// around it takes the column in (SPEC §7.1).
+    fn open_box(&mut self, block: &Arc<BlockBox>, location: Location, y: Abs, continued: bool) {
+        let around = self.open.last().is_some_and(|o| o.extended);
+        let (block, extended) = match self.extent {
+            Some((reach, outer)) if around || block.extend.covers(outer) => {
+                (reach.widen(block), true)
+            }
+            _ => (block.clone(), false),
+        };
+        self.open.push(OpenBox {
+            block,
+            location,
+            top: y,
+            continued,
+            extended,
+            items: Vec::new(),
+            baselines: None,
+        });
+    }
+
+    /// The innermost of the blocks `stack`, widened as the blocks open on
+    /// the page are (SPEC §7.1).
+    fn innermost(&self, stack: &[(Arc<BlockBox>, Location)]) -> Option<Arc<BlockBox>> {
+        let (last, _) = stack.last()?;
+        Some(match self.extent {
+            Some((reach, outer)) if stack.iter().any(|(b, _)| b.extend.covers(outer)) => {
+                reach.widen(last)
+            }
+            _ => last.clone(),
+        })
     }
 
     /// Ends the innermost block at `y`: where its box ends, or the foot of
@@ -81,6 +141,17 @@ impl Assembler {
         };
         let block = &open.block;
         let top = open.top;
+        // The outermost block that reaches into the margin column keeps
+        // notes out of the column beside its margin box (SPEC §7.6).
+        if open.extended && !self.open.last().is_some_and(|o| o.extended) {
+            let from = if open.continued {
+                top
+            } else {
+                top - block.space_before
+            };
+            let to = if continues { y } else { y + block.space_after };
+            self.keepouts.push((from.max(Abs::zero()), to));
+        }
         let height = (y - top).max(Abs::zero());
         let size = Size::new((block.width + self.widen).max(Abs::zero()), height);
         let mut fragment = Fragment::new(size).with_location(open.location);
@@ -117,20 +188,25 @@ impl Assembler {
             mark(&mut open.baselines);
         }
         mark(&mut self.baselines);
+        if self.extent.is_some() {
+            self.lines.push(y);
+        }
     }
 }
 
 /// Assembles the body of the page `found` breaks `run` at, with its notes,
 /// `notes` placed as it says: the page's master places it (`dress`). With
 /// it, how tall its content is: to the foot of the last block it holds, or
-/// the whole region where it sets notes at its foot.
+/// the whole region where it sets notes at its foot; the sidenotes its
+/// lines anchor; and the stretches of the margin column that its blocks
+/// reaching into the column cover (SPEC §7.1, §7.6).
 pub(super) fn assemble(
     run: &Run<'_>,
     notes: &NoteSet<'_>,
     floats: &FloatSet<'_>,
     found: &Break,
     first: bool,
-) -> (Fragment, Abs, Vec<(Arc<Note>, Abs)>) {
+) -> Assembled {
     let page = run.page;
     let widen = page.width - page.body;
     let new_asm = || Assembler {
@@ -140,6 +216,9 @@ pub(super) fn assemble(
         widen,
         floor: Abs::zero(),
         margin: Vec::new(),
+        extent: None,
+        keepouts: Vec::new(),
+        lines: Vec::new(),
     };
 
     // The notes, set from the top of their area at the foot of the body:
@@ -190,6 +269,10 @@ pub(super) fn assemble(
     }
 
     let mut asm = new_asm();
+    // The body's blocks reach into the margin column (SPEC §7.1).
+    if run.is_main() && page.margin.is_some() {
+        asm.extent = Some((page.column_reach(), page.margin_outer));
+    }
     let mut used = Abs::zero();
     if found.end > 0 {
         let mut attach = |k: usize, asm: &mut Assembler| {
@@ -269,7 +352,22 @@ pub(super) fn assemble(
         content.first_baseline = first;
         content.last_baseline = last;
     }
-    (content, used, asm.margin)
+    // Each keepout with the first of the body's baselines below it.
+    let keepouts = asm
+        .keepouts
+        .iter()
+        .map(|&(from, to)| Keepout {
+            from,
+            to,
+            next: asm
+                .lines
+                .iter()
+                .copied()
+                .filter(|&b| b >= to)
+                .min_by(|a, b| a.to_pt().total_cmp(&b.to_pt())),
+        })
+        .collect();
+    (content, used, asm.margin, keepouts)
 }
 
 /// Lays the first `end` leaves of `run` into `asm` from `y`, the top of
@@ -352,14 +450,7 @@ pub(super) fn lay_with(
         let stack = &run.flow.items[head.item].stack;
         let continued = stack.len().saturating_sub(head.before.opens());
         for (block, location) in &stack[..continued] {
-            asm.open.push(OpenBox {
-                block: block.clone(),
-                location: *location,
-                top: y,
-                continued: true,
-                items: Vec::new(),
-                baselines: None,
-            });
+            asm.open_box(block, *location, y, true);
         }
         let base = y;
         y += walk(0, Walk::Top, base, asm);
@@ -399,9 +490,9 @@ pub(super) fn lay_with(
             // A layout container's part, from the left of its element's
             // content box (SPEC §3.3).
             let stack = &run.flow.items[leaf.item].stack;
-            let x = stack
-                .last()
-                .map_or(Abs::zero(), |(block, _)| block.content().0);
+            let x = asm
+                .innermost(stack)
+                .map_or(Abs::zero(), |block| block.content().0);
             let fragment = &laid.fragment;
             if fragment.first_baseline != Abs::zero() || fragment.last_baseline != Abs::zero() {
                 asm.baseline(y + fragment.first_baseline);
@@ -435,12 +526,13 @@ pub(super) fn lay_with(
             }
         } else if let Some(object) = &leaf.object {
             let stack = &run.flow.items[leaf.item].stack;
-            let x = stack
-                .last()
-                .map_or(Abs::zero(), |(block, _)| block.content().0);
+            let innermost = asm.innermost(stack);
+            let x = innermost
+                .as_ref()
+                .map_or(Abs::zero(), |block| block.content().0);
             // A ruled line draws its rule at its foot, across its block's
             // content (SPEC §6.3).
-            if let (Some(stroke), Some((block, _))) = (&object.rule, stack.last()) {
+            if let (Some(stroke), Some(block)) = (&object.rule, &innermost) {
                 let width = (block.content().1 + asm.widen).max(Abs::zero());
                 let at = y + object.size.height - stroke.thickness / 2.0;
                 let mut path = Path::new();
@@ -524,6 +616,7 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                         location: *location,
                         top: top + start.wait,
                         continued: true,
+                        extended: false,
                         items: Vec::new(),
                         baselines: None,
                     }],
@@ -532,6 +625,9 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
                     widen: Abs::zero(),
                     floor: top + height,
                     margin: Vec::new(),
+                    extent: None,
+                    keepouts: Vec::new(),
+                    lines: Vec::new(),
                 };
                 sub.close(top + height, !(finished && piece.ends));
                 for (pos, item) in sub.items {
@@ -562,6 +658,9 @@ pub(super) fn draw_band(run: &Run<'_>, piece: &Piece, top: Abs, asm: &mut Assemb
             widen: Abs::zero(),
             floor,
             margin: Vec::new(),
+            extent: None,
+            keepouts: Vec::new(),
+            lines: Vec::new(),
         };
         let begin = if start.state == State::START {
             Walk::Start

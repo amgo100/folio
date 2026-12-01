@@ -302,9 +302,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         // Markers are set inside the first line until layout hangs them.
         "marker-position" => "hanging markers",
         "grid-snap" | "baseline-grid" => "the baseline grid",
-        // SPEC §7.1: a block widened into a margin column, which needs
-        // margin columns laid out.
-        "extend" => "margin columns",
         // SPEC §7.6, §7.7: margin floats and text wrap.
         "placement" => "floats in the margin",
         // SPEC §7.7: text wraps around a rectangle until contour wrap, on

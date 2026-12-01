@@ -1,3 +1,8 @@
+#element wide() {
+  kind: block
+  body: blocks
+}
+
 A Pneumonoultramicroscopicsilicovolcanoconiosis case.
 
 #heading(class: "ragged")[Ragged]
@@ -23,6 +28,10 @@ The whole section has many words so that it runs over several lines of the small
 #heading(class: "wrap")[Wrap]
 
 A figure too tall to wrap#figure(class: "wrap")[W] beside these words.
+
+#heading(class: "displaced")[Displaced]
+
+#wide[A note#sidenote[N.] in a wide block.]
 
 #heading(class: "next")[Next]
 

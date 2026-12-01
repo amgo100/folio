@@ -17,3 +17,6 @@ sidenote > paragraph { font-size: 1.143em; baseline-shift: 0pt; }
 sidenote.raised { note-max-raise: 15mm; }
 marginfigure.bleed { bleed: body 18mm; }
 heading.page { break-before: page; }
+// A block across the body and the margin column (SPEC §7.1), and the
+// notes that keep out of the column beside it (§7.6).
+wide { extend: outer; space-before: 6pt; space-after: 6pt; }

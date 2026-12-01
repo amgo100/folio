@@ -104,7 +104,9 @@ use folio_syntax::{DiagSpan, SubRange};
 pub use self::cache::{Cache, Stats};
 pub use self::flow::{KEEP, UNBREAKABLE, WIDOW};
 pub use self::grid::{GridLayout, Grow, Place, Track, parse_tracks, place, size_tracks};
-pub use self::master::{BlockBox, BreakBefore, MAX_RULE_LINES, PageMaster, Region, Rules, Sides};
+pub use self::master::{
+    BlockBox, BreakBefore, Extend, MAX_RULE_LINES, PageMaster, Region, Rules, Sides,
+};
 use self::math::maths;
 pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::page::{
@@ -669,6 +671,13 @@ pub mod codes {
     /// A `wrap` float that fits beside no text of its anchor's page and
     /// stands at the top of the next (SPEC §7.7).
     pub const WRAP_MOVED: &str = "wrap-moved";
+    /// A margin note set below its anchor, past a block that reaches into
+    /// the margin column, or after the one it is anchored in (SPEC §7.6).
+    pub const NOTE_DISPLACED: &str = "note-displaced";
+    /// A block whose `extend` asks for a margin column one of its pages
+    /// does not have on that side, where it keeps the body's width (SPEC
+    /// §7.1).
+    pub const EXTEND_IGNORED: &str = "extend-ignored";
     /// A page that made no progress, a bug of the page builder: layout
     /// left out what it was stuck on to go on (#836).
     pub const LAYOUT_STUCK: &str = "layout-stuck";
@@ -679,7 +688,7 @@ pub mod codes {
 /// unbreakable constraints that a page break relaxed. Content that runs
 /// off its line or page ([`codes::OVERFULL_LINE`],
 /// [`codes::PAGE_OVERFLOW`]) is not among them: it is always shown.
-pub const DETAIL_CODES: [&str; 7] = [
+pub const DETAIL_CODES: [&str; 8] = [
     codes::UNDERFULL_LINE,
     codes::WIDOW,
     codes::ORPHAN,
@@ -687,6 +696,7 @@ pub const DETAIL_CODES: [&str; 7] = [
     codes::BROKEN_KEEP_TOGETHER,
     codes::BROKEN_UNBREAKABLE,
     codes::WRAP_MOVED,
+    codes::NOTE_DISPLACED,
 ];
 
 /// Reports a paragraph's overfull and underfull lines (SPEC §7.9).

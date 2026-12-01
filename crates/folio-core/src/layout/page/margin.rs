@@ -36,6 +36,7 @@ use super::super::flow::{Caches, Leaf, Note, Part};
 use super::super::furniture::Furnisher;
 use super::super::paragraph::ParagraphLayout;
 use super::State;
+use super::assemble::Keepout;
 use super::floats::Limits;
 use super::run::{PageRequest, layout_page};
 use crate::locate::Location;
@@ -85,6 +86,10 @@ pub(super) struct MarginPage {
     pub nested: Vec<Span>,
     /// The tops and feet of the notes it sets, on the page.
     pub occupied: Vec<(Abs, Abs)>,
+    /// The notes anchored on the page that it sets past a keepout, or
+    /// below the block that reaches into the column beside their anchors
+    /// (SPEC §7.6), by their source.
+    pub displaced: Vec<Span>,
 }
 
 /// Places the margin notes of a page whose margin column is `column`, in
@@ -92,7 +97,9 @@ pub(super) struct MarginPage {
 /// from the page before (`carried`), then those anchored on the page, each
 /// with its anchor line's baseline from the body's top. The notes were
 /// built for a body `body` wide. On the last page (`last`) no note moves
-/// on.
+/// on. No note stands in the column's `keepouts`, the stretches that
+/// blocks reaching into the column cover, from the column's top: a note
+/// moved past one is level with the first line below it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn place(
     carried: &[Arc<Note>],
@@ -104,8 +111,10 @@ pub(super) fn place(
     bleeds: &[(Location, Abs)],
     right: bool,
     gutter: Abs,
+    keepouts: &[Keepout],
 ) -> MarginPage {
     let height = column.size.height;
+    let free = free_intervals(height, keepouts);
     // Each note with where its top would stand by its anchor, and how far
     // above that it may move.
     let mut wanted: Vec<(Laid, Abs, Abs, Option<Abs>)> = Vec::new();
@@ -140,6 +149,7 @@ pub(super) fn place(
         lines: Vec::new(),
         nested: Vec::new(),
         occupied: Vec::new(),
+        displaced: Vec::new(),
     };
     // The notes set: each with its top, the top its anchor asks for and
     // how far above that it may move.
@@ -160,7 +170,12 @@ pub(super) fn place(
         // around it leaves it room: the notes before move up as far as they
         // need and may, and where they cannot, it stands over them.
         if laid.bleed > Abs::zero() {
-            if let Some(tops) = raise_before(&placed, want, laid.gap) {
+            let floor = free
+                .iter()
+                .rev()
+                .find(|(from, ..)| from.to_pt() <= want.to_pt() + EPSILON)
+                .map_or(Abs::zero(), |(from, ..)| *from);
+            if let Some(tops) = raise_before(&placed, want, laid.gap, floor) {
                 for (i, t) in tops.into_iter().enumerate() {
                     placed[i].1 = t;
                 }
@@ -168,27 +183,74 @@ pub(super) fn place(
             placed.push((laid, want, want, raise));
             continue;
         }
-        let top = want.max(below);
-        if (top + laid.height).to_pt() <= height.to_pt() + EPSILON {
-            placed.push((laid, top, want, raise));
-            continue;
+        // In the free stretch of the column it reaches, or the first after
+        // it: one that ends at a keepout ends there as at the column's foot.
+        let mut top = want.max(below);
+        let mut displaced = false;
+        let mut at = None;
+        // A note anchored inside a block that reaches into the column has
+        // no place beside its anchor: it stands in the first free stretch
+        // after the block, level with the first line there.
+        let mut jump = false;
+        if let Some(cut) = anchor.and_then(|baseline| {
+            keepouts.iter().find(|k| {
+                k.from.to_pt() <= baseline.to_pt() + EPSILON
+                    && baseline.to_pt() <= k.to.to_pt() + EPSILON
+            })
+        }) {
+            top = top.max(cut.to);
+            jump = true;
         }
-        // Ending at the column's foot, the notes before move up as far as
-        // they need and may.
-        let foot = height - laid.height;
-        let lowest = (want - raise).max(Abs::zero());
-        let raised = (foot.to_pt() + EPSILON >= lowest.to_pt())
-            .then(|| raise_before(&placed, foot, laid.gap))
-            .flatten();
-        if let Some(tops) = raised {
-            for (i, t) in tops.into_iter().enumerate() {
-                placed[i].1 = t;
+        let mut i = free
+            .iter()
+            .position(|(_, to, _)| top.to_pt() + EPSILON < to.to_pt());
+        while let Some(j) = i {
+            let (from, to, _) = free[j];
+            if jump || top.to_pt() + EPSILON < from.to_pt() {
+                top = level(free[j], &laid).max(top);
+                displaced = anchor.is_some();
+                jump = false;
             }
-            placed.push((laid, foot.max(Abs::zero()), want, raise));
+            if (top + laid.height).to_pt() <= to.to_pt() + EPSILON {
+                at = Some(top);
+                break;
+            }
+            // Ending at the stretch's foot, the notes before in it move up
+            // as far as they need and may.
+            let foot = to - laid.height;
+            let lowest = if displaced {
+                from
+            } else {
+                (want - raise).max(from)
+            };
+            let raised = (foot.to_pt() + EPSILON >= lowest.to_pt())
+                .then(|| raise_before(&placed, foot, laid.gap, from))
+                .flatten();
+            if let Some(tops) = raised {
+                for (i, t) in tops.into_iter().enumerate() {
+                    placed[i].1 = t;
+                }
+                at = Some(foot.max(from));
+                break;
+            }
+            i = (j + 1 < free.len()).then_some(j + 1);
+            if let Some(next) = i {
+                top = level(free[next], &laid);
+                displaced = anchor.is_some();
+            }
+        }
+        if let Some(top) = at {
+            if displaced {
+                out.displaced.push(laid.note.span);
+            }
+            placed.push((laid, top, want, raise));
         } else if last || laid.height.to_pt() > height.to_pt() + EPSILON {
             // The last page's column, or a note taller than a whole
             // column: set it anyway.
             out.overflow.push(laid.note.span);
+            if displaced {
+                out.displaced.push(laid.note.span);
+            }
             placed.push((laid, top, want, raise));
         } else {
             if let Some(baseline) = anchor {
@@ -220,15 +282,25 @@ pub(super) fn place(
 /// `gap` below the last: each moved up as far as it needs to end above the
 /// one after it, none more than its `note-max-raise` above where its anchor
 /// puts it nor above the column's top; `None` where they cannot.
-fn raise_before(placed: &[(Laid, Abs, Abs, Abs)], mut next: Abs, mut gap: Abs) -> Option<Vec<Abs>> {
+fn raise_before(
+    placed: &[(Laid, Abs, Abs, Abs)],
+    mut next: Abs,
+    mut gap: Abs,
+    floor: Abs,
+) -> Option<Vec<Abs>> {
     let mut tops: Vec<Abs> = placed.iter().map(|(_, t, _, _)| *t).collect();
     for i in (0..placed.len()).rev() {
         let (prev, top, prev_want, prev_raise) = &placed[i];
+        // The notes above the stretch's top are parted from it by a
+        // keepout, and stay.
+        if top.to_pt() + EPSILON < floor.to_pt() {
+            break;
+        }
         let limit = next - gap - prev.height;
         if limit.to_pt() + EPSILON >= top.to_pt() {
             break;
         }
-        if limit.to_pt() + EPSILON < (*prev_want - *prev_raise).max(Abs::zero()).to_pt() {
+        if limit.to_pt() + EPSILON < (*prev_want - *prev_raise).max(floor).to_pt() {
             return None;
         }
         tops[i] = limit;
@@ -236,6 +308,44 @@ fn raise_before(placed: &[(Laid, Abs, Abs, Abs)], mut next: Abs, mut gap: Abs) -
         gap = prev.gap;
     }
     Some(tops)
+}
+
+/// The free stretches of a column `height` tall, from its top, between
+/// its `keepouts` (SPEC §7.6), in order: each with its top and foot, and
+/// the baseline of the body's first line in it below a keepout.
+fn free_intervals(height: Abs, keepouts: &[Keepout]) -> Vec<(Abs, Abs, Option<Abs>)> {
+    let mut cuts: Vec<Keepout> = keepouts.to_vec();
+    cuts.sort_by(|a, b| a.from.to_pt().total_cmp(&b.from.to_pt()));
+    let mut out = Vec::new();
+    let mut start = Abs::zero();
+    let mut line = None;
+    for cut in cuts {
+        let from = cut.from.min(height);
+        if from.to_pt() > start.to_pt() + EPSILON {
+            out.push((start, from, line));
+        }
+        if cut.to.to_pt() > start.to_pt() {
+            start = cut.to;
+            line = cut.next;
+        }
+    }
+    if height.to_pt() > start.to_pt() + EPSILON {
+        out.push((start, height, line));
+    }
+    out
+}
+
+/// Where the top of `laid` stands in a free stretch below a keepout: its
+/// first baseline level with the stretch's first line, where that leaves
+/// it in the stretch, or else at the stretch's top.
+fn level(stretch: (Abs, Abs, Option<Abs>), laid: &Laid) -> Abs {
+    let (from, _, line) = stretch;
+    match line {
+        Some(baseline) if (baseline - laid.first).to_pt() + EPSILON >= from.to_pt() => {
+            baseline - laid.first
+        }
+        _ => from,
+    }
 }
 
 /// `note` laid out whole in a column `width` wide: built for a body `body`
@@ -255,6 +365,7 @@ pub(super) fn lay(note: &Arc<Note>, width: Abs, body: Abs, caches: Caches<'_>) -
         margin: None,
         margin_right: false,
         margin_gap: Abs::zero(),
+        margin_outer: false,
         places_notes: true,
         outer_right: true,
     };
