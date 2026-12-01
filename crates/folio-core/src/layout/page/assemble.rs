@@ -426,7 +426,8 @@ pub(super) fn lay_with(
                     let at = anchor.range.start;
                     if range.start <= at
                         && (at < range.end || at == range.start)
-                        && run.in_margin(&anchor.note)
+                        && run.is_main()
+                        && anchor.note.margin.is_some()
                     {
                         asm.margin.push((anchor.note.clone(), baseline));
                     }

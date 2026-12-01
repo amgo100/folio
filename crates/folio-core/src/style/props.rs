@@ -738,9 +738,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("float-order", Any, Value::Auto, Layout);
     prop("max-defer", Int, Value::Int(2), Layout);
     // SPEC §7.6: margin notes. How far above its anchor's line a note may
-    // move to make room for the next, and the narrowest margin column it
-    // is set in: below it, it is a footnote.
-    prop("note-max-raise", Length, pt(0.0), Layout);
+    // move to make room for the next (`auto`: as far as the column's top,
+    // D-81-3), and the narrowest margin column it is set in: in a narrower
+    // one, or on a page without one, it is an error (D-81-1).
+    prop(
+        "note-max-raise",
+        any_of([Auto, Length]),
+        Value::Auto,
+        Layout,
+    );
     prop("note-min-width", Length, mm(20.0), Layout);
     // How far a margin figure anchored at the start of a paragraph reaches
     // into the body (`bleed: body 20mm`), the text beside it wrapping

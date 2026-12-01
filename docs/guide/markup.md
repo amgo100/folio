@@ -153,11 +153,12 @@ over all three words. Style links as a whole in a stylesheet:
 the page, as in the example above. Notes are numbered through the
 document. A note too long for its page continues on the next one.
 
-`#sidenote[...]` is a margin note: on pages whose stylesheet gives them a
+`#sidenote[...]` is a margin note, without a number: it stands in the
 margin column (`margin-column`, see the [property reference](properties.md))
-it stands in the margin beside the line it is anchored on, and elsewhere it
-is a footnote. `#marginfigure[...][caption]` is a figure set there in the
-same way, numbered with the figures and referred to as one.
+beside the line it is anchored on. A page without a margin column cannot set
+it, and the build stops with an error at the note.
+`#marginfigure[...][caption]` is a figure set there in the same way,
+numbered with the figures and referred to as one.
 
 ## Maths
 

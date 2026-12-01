@@ -1401,12 +1401,10 @@ impl Walk<'_> {
             self.number(element, "enum-item".into(), values, pattern.as_ref());
             numbered = true;
         } else if counted.counter.is_some() {
-            // Margin notes count with the footnotes, so the two never
-            // clash (SPEC §7.6, D-81-2).
-            // Margin figures with the figures (D-81-5).
-            let name: EcoString = if is_builtin(&element.name, "sidenote") {
-                "footnote".into()
-            } else if is_builtin(&element.name, "marginfigure") {
+            // Margin figures count with the figures (D-81-5); sidenotes,
+            // unmarked unless a stylesheet numbers them, have a counter of
+            // their own (D-81-2).
+            let name: EcoString = if is_builtin(&element.name, "marginfigure") {
                 "figure".into()
             } else {
                 element.name.to_string().into()
@@ -1447,9 +1445,7 @@ impl Walk<'_> {
         }
         let markers = self.out.markers.len();
         self.marker(element, node, numbered, &counted);
-        // Footnotes and sidenotes, which count together (D-81-2); margin
-        // figures count with the figures.
-        if (is_builtin(&element.name, "footnote") || is_builtin(&element.name, "sidenote"))
+        if is_builtin(&element.name, "footnote")
             && let Some(number) = self.out.numbers.last()
             && number.target.location == element.location
         {
@@ -1920,11 +1916,7 @@ impl Walk<'_> {
     /// An unqualified name resolves as element names do, through the
     /// lockfile's bindings (SPEC §3.6). Fails with the warning's message.
     fn counter_key(&mut self, name: &str) -> Result<EcoString, EcoString> {
-        // Margin notes count with the footnotes (D-81-2).
-        // Margin figures with the figures (D-81-5).
-        if name == "sidenote" {
-            return Ok("footnote".into());
-        }
+        // Margin figures count with the figures (D-81-5).
         if name == "marginfigure" {
             return Ok("figure".into());
         }
