@@ -63,6 +63,7 @@ impl Component for Columns {
         declarations.properties = EcoVec::from([
             PropertyDecl::new(name("count"), PropertyType::Int, Value::Int(1)),
             PropertyDecl::new(name("gap"), PropertyType::Length, Value::Length(GAP)),
+            PropertyDecl::new(name("per-column"), PropertyType::Bool, Value::Bool(false)),
         ]);
         declarations.containers =
             EcoVec::from([ContainerDecl::new(name("columns"), name("count"))]);
@@ -89,6 +90,10 @@ impl LayoutContainer for ColumnSet {
             Value::Int(n) => n.clamp(1, MAX_COLUMNS),
             _ => 1,
         };
+        // Notes under each column, as `footnote-columns: per-column` asks.
+        if matches!(cx.value(flow, "per-column"), Some(Value::Bool(true))) {
+            cx.notes_in_regions();
+        }
         let gap = match cx.value(flow, "gap") {
             Some(Value::Length(gap)) => gap.max(Abs::zero()),
             _ => GAP,
@@ -444,13 +449,79 @@ fn a_container_that_never_fits_cannot_stop_layout() {
     }
 }
 
-/// A footnote anchored in a column is set at the foot of the column's
-/// region, below the column's text (D-84-1).
+/// The footnotes anchored in a column set go to the foot of the page,
+/// below the set and the text after it, in the order of their anchors
+/// (SPEC §7.8, #739).
+#[test]
+fn the_notes_of_a_set_are_set_at_the_page_foot_in_order() {
+    let main = document(2, "two")
+        .replace(
+            "Paragraph 0:",
+            "Paragraph 0#footnote[First note, in the first column.]:",
+        )
+        .replace(
+            "Paragraph 1:",
+            "Paragraph 1#footnote[Second note, in the second column.]:",
+        );
+    let world = world(&main);
+    let pages = pages(&world);
+    let runs = page_runs(&pages.pages[0]);
+    let y = |needle: &str| {
+        runs.iter()
+            .find(|(_, t)| t.contains(needle))
+            .map(|(p, _)| p.y)
+            .unwrap_or_else(|| panic!("no {needle:?} on the first page"))
+    };
+    let (first, second, after) = (y("First note"), y("Second note"), y("After the set"));
+    assert!(
+        after < first && first < second,
+        "{after:?} {first:?} {second:?}"
+    );
+    // Both notes stand at the body's foot, not under their columns.
+    assert!(first > Abs::mm(120.0), "{first:?}");
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
+/// Notes of a set that do not fit at the page's foot shrink the set, and
+/// a note too long for the page continues on the next.
+#[test]
+fn long_notes_of_a_set_shrink_it_and_continue() {
+    let note = prose(7, 400);
+    let main = document(12, "two").replace(
+        "Paragraph 2:",
+        &format!("Paragraph 2#footnote[Long note. {note} Its last words.]:"),
+    );
+    let world = world(&main);
+    let pages = pages(&world);
+    let text: Vec<String> = pages.pages.iter().map(page_text).collect();
+    let starts = text.iter().position(|t| t.contains("Long note.")).unwrap();
+    let ends = text
+        .iter()
+        .position(|t| t.contains("Its last words."))
+        .unwrap();
+    assert!(ends > starts, "the note continues on a later page");
+    let all = text.concat();
+    // Every paragraph of the set is set once, the one with the note too.
+    for p in (0..12).filter(|&p| p != 2) {
+        assert_eq!(all.matches(&format!("Paragraph {p}:")).count(), 1, "{p}");
+    }
+    assert_eq!(all.matches("Paragraph 2").count(), 1);
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
+/// A container that asks for notes in its regions sets each column's
+/// notes under the column (D-84-1).
 #[test]
 fn a_footnote_in_a_column_is_set() {
     let main =
         document(4, "two").replace("Paragraph 1:", "Paragraph 1#footnote[A note in a column.]:");
-    let world = world(&main);
+    let mut world = world(&main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}.two {{ cols.per-column: true; }}\n"),
+        )
+        .unwrap();
     let pages = pages(&world);
     let all: String = pages.pages.iter().map(page_text).collect();
     assert!(all.contains("A note in a column."), "{all}");

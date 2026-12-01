@@ -297,20 +297,20 @@ pub struct LineRef {
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub(super) struct State {
     /// The leaf of the flow the page starts in.
-    item: usize,
+    pub(in crate::layout) item: usize,
     /// The line of that leaf's paragraph the page starts at: zero at the
     /// start of a leaf.
-    line: usize,
+    pub(in crate::layout) line: usize,
     /// The width of the region the paragraph was broken in when the page
     /// starts inside it, else zero: a paragraph keeps the breaks of the
     /// region it starts in.
-    width: Abs,
+    pub(in crate::layout) width: Abs,
     /// When the page starts inside a band of a grid (SPEC §7.4), where
     /// each of its cells continues; else empty.
-    band: EcoVec<CellAt>,
+    pub(in crate::layout) band: EcoVec<CellAt>,
     /// When the page starts inside a layout container that broke on the
     /// page before (SPEC §3.3), where it continues.
-    container: Option<ContainerState>,
+    pub(in crate::layout) container: Option<ContainerState>,
 }
 
 /// The layout part of the flow state coming into a page (SPEC §2.3): what
@@ -1195,6 +1195,7 @@ fn build_pages(
             reserve: reserve.as_ref().map(|f| f as &dyn Fn(usize, usize) -> Abs),
             floats,
             limits: limits(&style.page),
+            places_notes: true,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         follow = runs
