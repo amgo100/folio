@@ -360,7 +360,7 @@ fn own(
             );
             folio_core::pipeline::select::accumulated::<Reported>(db, each)
         } else {
-            folio_core::model::document::accumulated::<Reported>(
+            model::document::accumulated::<Reported>(
                 db,
                 project,
                 name,
