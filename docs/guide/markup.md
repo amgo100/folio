@@ -402,8 +402,9 @@ the command line:
 today = 2026-11-24
 ```
 
-Shown in text, a date is written out in the document's language (`lang`
-in `folio.toml`), and `display` writes it in another form:
+Shown in text, a date is written out in the language of the text around
+it (`lang` in `folio.toml`, or a `lang` a stylesheet or `#styled` sets),
+and `display` writes it in another form, in the document's language:
 
 ```fol
 Written up on #today. Hand in by #today.display("numeric").
