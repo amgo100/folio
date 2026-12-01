@@ -140,3 +140,50 @@ fn the_footnote_separator_starts_at_the_right() {
     assert!((ltr - 10.0 * 72.0 / 25.4).abs() < 1e-6, "{ltr}");
     assert!((rtl - ltr - body * 2.0 / 3.0).abs() < 1e-6, "{rtl}");
 }
+
+#[test]
+fn lists_are_inset_at_the_start_of_their_language() {
+    // The base sheet insets lists by `padding-start: 1.5em`, 15pt at
+    // 10pt: on the right in Hebrew, on the left in English (#733). The
+    // marker moves by the inset against a list without one.
+    for (lang, item, shift) in [("he", "תודה", -15.0), ("en", "Thanks", 15.0)] {
+        let marker = |extra: &str| {
+            let world = world_in(lang, &format!("- {item}\n"));
+            let mut world = world;
+            if !extra.is_empty() {
+                let style = format!(
+                    "{PAGE}doc {{ font: \"New Computer Modern\"; font-size: 10pt; }}\n\
+                     paragraph {{ justify: false; }}\n{extra}"
+                );
+                world.set_source("styles/main.fsty", &style).unwrap();
+            }
+            at(&runs(&world), '•').x
+        };
+        let moved = marker("") - marker("list { padding-start: 0pt; }\n");
+        assert!((moved.to_pt() - shift).abs() < 0.01, "{lang}: {moved:?}");
+        // `lang: auto` is the project's language too.
+        let moved = marker("doc { lang: auto; }\n")
+            - marker("doc { lang: auto; }\nlist { padding-start: 0pt; }\n");
+        assert!((moved.to_pt() - shift).abs() < 0.01, "{lang}: {moved:?}");
+    }
+}
+
+#[test]
+fn physical_padding_that_comes_later_sets_the_start_side_too() {
+    // An author's `padding` outranks the base sheet's `padding-start`, so
+    // a list keeps the physical sides it is given (D-733-1); a later
+    // `padding-start` wins its side again.
+    let marker = |extra: &str| {
+        let mut world = world_in("en", "- Thanks\n");
+        let style = format!(
+            "{PAGE}doc {{ font: \"New Computer Modern\"; font-size: 10pt; }}\n\
+             paragraph {{ justify: false; }}\n{extra}"
+        );
+        world.set_source("styles/main.fsty", &style).unwrap();
+        at(&runs(&world), '•').x.to_pt()
+    };
+    let none = marker("list { padding: 0pt; }\n");
+    assert!((marker("list { padding: 0pt 0pt 0pt 30pt; }\n") - none - 30.0).abs() < 0.01);
+    assert!((marker("list { padding: 0pt; padding-start: 5pt; }\n") - none - 5.0).abs() < 0.01);
+    assert!((marker("list { padding-start: 5pt; padding: 0pt; }\n") - none).abs() < 0.01);
+}
