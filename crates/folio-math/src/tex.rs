@@ -46,6 +46,7 @@ use std::sync::Arc;
 use ecow::{EcoString, eco_format};
 use folio_syntax::Span;
 
+use crate::layout::alphabet::{ALPHABETS, Alphabet, auto, style};
 use crate::{
     Accent, Attach, Binom, Boxed, Cancel, CancelStroke, Cases, ColumnAlign, Decoration,
     DecorationKind, Delimited, Formula, Frac, Label, Limits, Line, MathClass, MathVariant, Matrix,
@@ -102,8 +103,9 @@ type TexResult<T> = Result<T, TexError>;
 /// asked, so the formula's tree stays as it is, and once per formula.
 #[derive(Debug, Default)]
 pub struct Locator {
-    /// Each text, in every math alphabet, with where it was first written.
-    found: HashMap<String, Range<usize>>,
+    /// Each text, in every math alphabet, with where it was first written
+    /// in the alphabet it is set in, or else in any alphabet (`true`).
+    found: HashMap<String, (bool, Range<usize>)>,
 }
 
 impl Locator {
@@ -122,12 +124,19 @@ impl Locator {
         let Ok(lines) = parser.formula() else {
             return locator;
         };
-        let mut stack: Vec<&Row> = lines.iter().map(|line| &line.row).collect();
-        while let Some(row) = stack.pop() {
+        // Each row with the alphabet a variant such as `\mathbb` sets it in.
+        let mut stack: Vec<(&Row, Option<Alphabet>)> =
+            lines.iter().map(|line| (&line.row, None)).collect();
+        while let Some((row, alphabet)) = stack.pop() {
             for node in row.nodes() {
-                stack.extend(node.rows());
+                match node {
+                    Node::Styled(styled) => {
+                        stack.push((&styled.body, Some(Alphabet::of(styled.variant))));
+                    }
+                    _ => stack.extend(node.rows().into_iter().map(|row| (row, alphabet))),
+                }
                 if let Some(range) = traced(node.span()) {
-                    locator.node(src, node, range);
+                    locator.node(src, node, range, alphabet);
                 }
             }
         }
@@ -139,38 +148,48 @@ impl Locator {
     /// `\alpha` for `𝛼` or `-` for `−`, or the place inside `\text{..}`
     /// that holds it. `None` when no node of the formula sets it.
     pub fn find(&self, text: &str) -> Option<Range<usize>> {
-        self.found.get(text).cloned()
+        self.found.get(text).map(|(_, range)| range.clone())
     }
 
     /// Records what a node written at `range` sets.
-    fn node(&mut self, src: &str, node: &Node, range: Range<usize>) {
+    fn node(&mut self, src: &str, node: &Node, range: Range<usize>, alphabet: Option<Alphabet>) {
         let end = |c: char| range.end - c.len_utf8()..range.end;
         match node {
-            Node::Ident(atom)
-            | Node::Number(atom)
-            | Node::Symbol(atom)
-            | Node::Text(atom)
-            | Node::Middle(atom) => self.text(src, &atom.text, range),
-            Node::Operator(op) => self.text(src, &op.name, range),
-            Node::Nary(nary) => self.text(src, &nary.op.to_string(), range),
-            Node::Accent(accent) => self.insert(accent.accent.to_string(), range),
+            Node::Ident(atom) | Node::Number(atom) | Node::Symbol(atom) | Node::Middle(atom) => {
+                self.text(src, &atom.text, range, alphabet);
+            }
+            // Text and operator names are upright.
+            Node::Text(atom) => self.text(src, &atom.text, range, Some(Alphabet::Upright)),
+            Node::Operator(op) => {
+                let alphabet = alphabet.or(Some(Alphabet::Upright));
+                self.text(src, &op.name, range, alphabet);
+            }
+            Node::Nary(nary) => self.text(src, &nary.op.to_string(), range, alphabet),
+            Node::Accent(accent) => self.insert(accent.accent.to_string(), range, false),
             Node::Delimited(delimited) => {
                 let mut chars = src[range.clone()].chars();
                 if let Some(open) = delimited.open
                     && chars.next() == Some(open)
                 {
-                    self.insert(open.into(), range.start..range.start + open.len_utf8());
+                    self.insert(
+                        open.into(),
+                        range.start..range.start + open.len_utf8(),
+                        false,
+                    );
                 }
                 if let Some(close) = delimited.close
                     && chars.next_back() == Some(close)
                 {
-                    self.insert(close.into(), end(close));
+                    self.insert(close.into(), end(close), false);
                 }
             }
             Node::Attach(attach) => {
+                // Up to four primes are one character; more are set as
+                // single primes.
                 let primes = ["′", "″", "‴", "⁗"];
-                if let Some(text) = primes.get(usize::from(attach.primes).wrapping_sub(1)) {
-                    self.insert((*text).into(), range);
+                if attach.primes > 0 {
+                    let text = primes.get(usize::from(attach.primes) - 1).unwrap_or(&"′");
+                    self.insert((*text).into(), range, false);
                 }
             }
             _ => {}
@@ -180,37 +199,48 @@ impl Locator {
     /// Records `written`, set in every math alphabet, written at `range`:
     /// the whole of it there, and each of its characters at that character
     /// when the range holds the text as written, else at the whole range,
-    /// the command that sets it.
-    fn text(&mut self, src: &str, written: &str, range: Range<usize>) {
-        use crate::layout::alphabet::{ALPHABETS, map};
+    /// the command that sets it. The forms in `alphabet`, or without one as
+    /// written and in the alphabets math sets letters in by default, come
+    /// before the forms in other alphabets.
+    fn text(&mut self, src: &str, written: &str, range: Range<usize>, alphabet: Option<Alphabet>) {
         let at = &src[range.clone()];
         let command = at.starts_with('\\');
         let several = written.chars().nth(1).is_some();
-        for alphabet in ALPHABETS {
-            let form: String = written.chars().map(|c| map(c, alphabet)).collect();
+        let mut forms: Vec<(String, bool)> = match alphabet {
+            Some(alphabet) => vec![(style(written, |_| alphabet), false)],
+            None => vec![(written.into(), false), (style(written, auto), false)],
+        };
+        forms.extend(
+            ALPHABETS
+                .iter()
+                .map(|&other| (style(written, |_| other), true)),
+        );
+        for (form, fallback) in forms {
             if several {
                 for (c, raw) in form.chars().zip(written.chars()) {
                     let place = match at.find(raw) {
                         Some(i) if !command => range.start + i..range.start + i + raw.len_utf8(),
                         _ => range.clone(),
                     };
-                    self.insert(c.into(), place);
+                    self.insert(c.into(), place, fallback);
                 }
             }
-            self.insert(form, range.clone());
+            self.insert(form, range.clone(), fallback);
         }
     }
 
-    /// Records `text` at `range`, unless it was written earlier.
-    fn insert(&mut self, text: String, range: Range<usize>) {
+    /// Records `text` at `range`, unless it was written earlier, or in
+    /// the alphabet it is set in where this is a `fallback`.
+    fn insert(&mut self, text: String, range: Range<usize>, fallback: bool) {
         match self.found.entry(text) {
             Entry::Occupied(mut entry) => {
-                if range.start < entry.get().start {
-                    entry.insert(range);
+                let (was, ref place) = *entry.get();
+                if (fallback, range.start) < (was, place.start) {
+                    entry.insert((fallback, range));
                 }
             }
             Entry::Vacant(entry) => {
-                entry.insert(range);
+                entry.insert((fallback, range));
             }
         }
     }
@@ -2787,12 +2817,17 @@ mod tests {
         assert_eq!(at(r"\sum x", "∑"), Some(0..4));
         assert_eq!(at("12 + 3", "2"), Some(1..2));
         assert_eq!(at("(a]", "]"), Some(2..3));
+        // In the alphabet it is set in.
+        assert_eq!(at(r"x + \mathbb{x}", "𝕩"), Some(12..13));
+        assert_eq!(at(r"\text{a} + a", "𝑎"), Some(11..12));
+        assert_eq!(at(r"\mathbf{x}", "𝑥"), Some(8..9));
         // Characters the reader rewrites, not a comment that holds them.
         assert_eq!(at("a - b", "−"), Some(2..3));
         assert_eq!(at("\\alpha % α\n", "α"), Some(0..6));
         // Primes, by their number.
         assert_eq!(at("f' + g''", "″"), Some(6..8));
         assert_eq!(at("x_1''", "″"), Some(3..5));
+        assert_eq!(at("f'''''", "′"), Some(1..6));
         // Inside text.
         assert_eq!(at(r"\text{漢字} + 1", "字"), Some(9..12));
         assert_eq!(at(r"1 + \text{a漢}", "漢"), Some(11..14));
