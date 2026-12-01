@@ -852,6 +852,42 @@ fn strong_and_emph_in_a_cell_end_at_its_pipe() {
     assert_eq!(rows(text)[0].len(), 3);
 }
 
+/// The time to parse `text`, the least of three runs.
+fn parse_time(text: &str) -> std::time::Duration {
+    (0..3)
+        .map(|_| {
+            let start = std::time::Instant::now();
+            std::hint::black_box(parse(text));
+            start.elapsed()
+        })
+        .min()
+        .expect("three runs")
+}
+
+/// The hint on an unclosed `[` takes time linear in the block (#802): with
+/// four times the content, parsing takes about four times as long, where it
+/// took sixteen times as long when each block inside searched its line and
+/// each unclosed block walked the ones inside it again. The ratio, not a
+/// time, is bounded, so the test does not depend on the machine's speed.
+#[test]
+fn unclosed_brackets_parse_in_linear_time() {
+    let cases: [fn(usize) -> String; 2] = [
+        // Many blocks on one long line inside an unclosed one.
+        |n| format!("#q[{}", "#f[x]".repeat(n)),
+        // Unclosed blocks inside one another, each holding a block.
+        |n| "#q[#f[x]".repeat(n),
+    ];
+    for (i, case) in cases.iter().enumerate() {
+        let small = parse_time(&case(8_000));
+        let large = parse_time(&case(32_000));
+        let ratio = large.as_secs_f64() / small.as_secs_f64().max(1e-6);
+        assert!(
+            ratio < 8.0,
+            "case {i}: 4x the input took {ratio:.1}x the time ({small:?}, {large:?})"
+        );
+    }
+}
+
 /// The messages of all syntax warnings in `text`.
 fn warnings(text: &str) -> Vec<String> {
     let (_, warnings) = parse(text).errors_and_warnings();

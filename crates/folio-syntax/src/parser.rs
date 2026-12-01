@@ -2221,6 +2221,9 @@ fn pattern_leaf<'s>(
 struct Parser<'s> {
     /// The source text shared with the lexer.
     text: &'s str,
+    /// Where each line of the text starts, with its indentation: made the
+    /// first time a hint on an unclosed `[` needs them (#802).
+    lines: std::cell::OnceCell<Vec<(usize, usize)>>,
     /// A lexer over the source text with multiple modes. Defines the boundaries
     /// of tokens and determines their [`SyntaxKind`]. Contains the [`SyntaxMode`]
     /// defining our current Folio mode.
@@ -2386,6 +2389,7 @@ impl<'s> Parser<'s> {
             split_signs: false,
             in_cell: false,
             block_start: None,
+            lines: std::cell::OnceCell::new(),
         }
     }
 
@@ -2840,6 +2844,34 @@ impl Parser<'_> {
     }
 }
 
+/// Where each line of `text` starts, with the spaces and tabs it starts
+/// with, in order.
+fn line_index(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let indent = |start: usize| {
+        bytes[start..]
+            .iter()
+            .take_while(|&&b| b == b' ' || b == b'\t')
+            .count()
+    };
+    let mut lines = vec![(0, indent(0))];
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'\n' {
+            lines.push((i + 1, indent(i + 1)));
+        }
+    }
+    lines
+}
+
+/// Whether `node` is a content block whose `[` was left unclosed.
+fn is_unclosed_block(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::ContentBlock
+        && node
+            .children()
+            .next()
+            .is_some_and(|first| first.kind().is_error())
+}
+
 /// Functions for eating expected or unexpected tokens and generating errors if
 /// we don't get what we expect.
 impl Parser<'_> {
@@ -2880,29 +2912,55 @@ impl Parser<'_> {
     /// likely written for the outer block, and the inner `[` is the one left
     /// open, as in `#question[` … `#answer[` … `]` (#600). A hint that says
     /// so, naming the lines.
+    ///
+    /// It takes time linear in the nodes inside the block, which it walks
+    /// once, but not into a block inside that is itself unclosed, which had
+    /// its own hint: nested unclosed blocks walk each node once in all. Lines
+    /// and indentation are looked up in an index made once per parse
+    /// (#802).
     fn misplaced_bracket(&self, open: Marker) -> Option<EcoString> {
         // Trivia the lexer read past the block is not part of it.
         let end = self.before_trivia().0;
         let total: usize = self.nodes[open.0..end].iter().map(SyntaxNode::len).sum();
         let start = self.prev_end().checked_sub(total)?;
         let text = self.text;
-        let line_of = |offset: usize| text[..offset].matches('\n').count() + 1;
-        let indent = |offset: usize| {
-            let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
-            let line = &text[line_start..];
-            (
-                line_start,
-                line.len() - line.trim_start_matches([' ', '\t']).len(),
-            )
+        let bytes = text.as_bytes();
+        // The `]` at `close`, first on its line: the indentation before it.
+        let close_indent = |close: usize| {
+            let before = &bytes[..close];
+            let indent = before
+                .iter()
+                .rev()
+                .take_while(|&&b| b == b' ' || b == b'\t')
+                .count();
+            let at = close - indent;
+            (at == 0 || bytes[at - 1] == b'\n').then_some(indent)
         };
-        // The last block inside whose `]` stands first on its line, less
+        // The number and indentation of the line that holds `offset`.
+        let line = |offset: usize| {
+            let lines = self.lines.get_or_init(|| line_index(text));
+            let i = lines.partition_point(|&(line_start, _)| line_start <= offset) - 1;
+            (i + 1, lines[i].1)
+        };
+        // A block that closes where its `]` stands first on its line, less
         // indented than the line of its `[`.
+        let check = |from: usize, to: usize| {
+            if to == 0 || bytes.get(to - 1) != Some(&b']') {
+                return false;
+            }
+            close_indent(to - 1).is_some_and(|close| close < line(from).1)
+        };
+        // The last such block inside, not looking into the blocks inside
+        // that are unclosed.
         fn walk(
             node: &SyntaxNode,
             offset: usize,
             found: &mut Option<(usize, usize)>,
             check: &dyn Fn(usize, usize) -> bool,
         ) {
+            if is_unclosed_block(node) {
+                return;
+            }
             let mut at = offset;
             for child in node.children() {
                 if child.kind() == SyntaxKind::ContentBlock && check(at, at + child.len()) {
@@ -2912,14 +2970,6 @@ impl Parser<'_> {
                 at += child.len();
             }
         }
-        let check = |from: usize, to: usize| {
-            if to == 0 || text.as_bytes().get(to - 1) != Some(&b']') {
-                return false;
-            }
-            let (close_line, close_indent) = indent(to - 1);
-            let (_, open_indent) = indent(from);
-            to - 1 == close_line + close_indent && close_indent < open_indent
-        };
         let mut found = None;
         let mut at = start;
         for (i, node) in self.nodes[open.0..end].iter().enumerate() {
@@ -2933,9 +2983,9 @@ impl Parser<'_> {
         Some(eco_format!(
             "the `]` on line {} closes the `[` of line {}, though it is indented less than that \
              line: the `[` of line {} is likely the one left open",
-            line_of(inner_close - 1),
-            line_of(inner_open),
-            line_of(inner_open)
+            line(inner_close - 1).0,
+            line(inner_open).0,
+            line(inner_open).0
         ))
     }
 
