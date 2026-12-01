@@ -19,8 +19,8 @@ pub struct GridOverlay {
     /// The area its lines cross, `[x, y, width, height]`: the body, and
     /// the margin column, which shares the grid.
     pub rect: [f32; 4],
-    /// The baselines of the body's lines that are not on a grid line, from
-    /// the page's top, in order ([`Page::baselines`]).
+    /// The baselines of the body's lines of text that are not on a grid
+    /// line, from the page's top, in order ([`Page::baselines`]).
     pub off: Vec<f32>,
 }
 

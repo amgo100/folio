@@ -85,8 +85,8 @@ pub(super) struct Assembler {
     lines: Vec<Abs>,
     /// The baselines of the lines of text it sets itself, from the top of
     /// the body, in order (`Page::baselines`): not those of a grid's cells,
-    /// a display, an object or a float, which other assemblers set or which
-    /// are not lines of text.
+    /// a layout container, a display, an object or a float, which other
+    /// assemblers set or which are not lines of text.
     all: Vec<Abs>,
 }
 
@@ -190,7 +190,9 @@ impl Assembler {
     /// (`Page::baselines`).
     fn line(&mut self, y: Abs) {
         self.baseline(y);
-        self.all.push(y);
+        if self.all.last() != Some(&y) {
+            self.all.push(y);
+        }
     }
 
     /// Records a baseline in every open block and the body.

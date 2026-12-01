@@ -159,7 +159,7 @@ Press Ctrl-C to stop.
 The preview shows the pages and redraws the ones that change each time you
 save a file. Errors are marked on the pages they concern. On a page with
 a baseline grid (`baseline-grid`), the Grid button, or the `g` key, shows
-the grid's lines and marks in red the lines of text that are off it. The
+the grid's lines and marks in red the lines of body text that are off it. The
 first variant is previewed; `--variant markscheme` previews the mark
 scheme.
 Once you stop typing for a second, `folio watch` also writes the PDFs to

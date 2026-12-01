@@ -282,8 +282,8 @@ pub struct Page {
     pub master: PageMaster,
     /// The baselines of the body's lines of text, from the page's top, in
     /// order: what a preview checks against the master's baseline grid
-    /// (SPEC §7.3). The lines of a grid's cells, displays, objects and
-    /// floats are not among them. Not part of the page's content hash,
+    /// (SPEC §7.3). The lines of a grid's cells and of layout containers,
+    /// displays, objects and floats are not among them. Not part of the page's content hash,
     /// which its fragment gives.
     pub baselines: EcoVec<Abs>,
 }
@@ -443,8 +443,8 @@ type PageLine = (usize, usize, Option<EcoVec<(usize, usize)>>);
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 struct PageOut {
     fragment: Fragment,
-    /// The baselines of the body's lines, from the top of the body, in
-    /// order ([`Page::baselines`]).
+    /// The baselines of the body's lines of text, from the top of the body,
+    /// in order ([`Page::baselines`]).
     baselines: EcoVec<Abs>,
     /// How tall the content is, from the top of the body: to the foot of
     /// its last block, or the whole body where notes are set at its foot.
