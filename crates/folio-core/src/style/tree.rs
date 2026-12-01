@@ -1128,9 +1128,20 @@ impl<'a> Walker<'a> {
                 .flat_map(|&r| &cascade.rules[r as usize].declarations)
                 .chain(local)
         };
-        let style = self
-            .styler
-            .compute(parent, all().map(|d| (d.prop, &d.value)));
+        // The root takes the manifest's language below every declaration,
+        // so that its blocks know their direction (D-733-4).
+        let root_lang = parent.is_none().then(|| {
+            let tag = EcoString::from(self.default_lang.to_string());
+            DeclValue::Value(Declared::Value(Value::Str(tag)))
+        });
+        let lang = cascade.properties.builtin("lang");
+        let style = self.styler.compute(
+            parent,
+            root_lang
+                .iter()
+                .map(|value| (lang, value))
+                .chain(all().map(|d| (d.prop, &d.value))),
+        );
         // The last `font` declaration sets the font where its value fits;
         // one that does not leaves the parent's (`Styler::fits`).
         let declared = if self.record_fonts {
