@@ -8,7 +8,10 @@
 //! inline and as a block ([`folio_testkit::golden::boxes`]), in
 //! `boxes.pdf.txt` and `boxes.pdf-<page>.png`; and for a document with
 //! footnotes ([`folio_testkit::golden::footnotes`]), in `footnotes.pdf.txt`
-//! and `footnotes.pdf-<page>.png`. Each page's display list
+//! and `footnotes.pdf-<page>.png`; and for a document set partly in
+//! columns on a baseline grid by the prototype column container
+//! ([`folio_testkit::golden::columns`]), in `columns.pdf.txt` and
+//! `columns.pdf-<page>.png`. Each page's display list
 //! also goes through the wire format and back unchanged.
 //!
 //! After a change meant to alter layout or drawing, run `scripts/bless.sh`
@@ -57,6 +60,15 @@ fn layout() {
     check_build(
         &dir,
         "footnotes.pdf.txt",
+        &world,
+        &pages,
+        &mut expected,
+        &mut failures,
+    );
+    let (world, pages) = golden::columns();
+    check_build(
+        &dir,
+        "columns.pdf.txt",
         &world,
         &pages,
         &mut expected,
