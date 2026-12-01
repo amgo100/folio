@@ -32,10 +32,12 @@
 //! structure follows its anchor (§11.1), and those of a continued note in
 //! the body.
 //!
-//! The queue holds positions and small data only, never fragments, so a
-//! layout container can negotiate the space of the notes anchored in it
-//! (`cx.place_footnotes`, §3.3), and a column's own footnote area is another
-//! set of notes placed against the column's height.
+//! The queue holds positions and small data only, never fragments. The
+//! notes anchored in a layout container's child flow join a page's notes
+//! at the container's leaf, and `run::break_page` lays the container out
+//! again in less room where they do not fit (§3.3); a container that asks
+//! for its notes in its regions (`LayoutCx::notes_in_regions`) has another
+//! set of notes placed against each region's height.
 
 use std::sync::Arc;
 
@@ -43,7 +45,7 @@ use ecow::EcoVec;
 
 use folio_component::{Abs, Color, FragmentItem, Paint, Path, Point, Shape, SourceRef, Stroke};
 
-use super::flow::{Boundary, Note, Walk};
+use super::flow::{Boundary, Flow, Leaf, Note, Walk};
 use super::page::{PageRequest, Run, State};
 
 /// The space between the body's content and the first note: the separator
@@ -160,8 +162,8 @@ impl<'a> NoteSet<'a> {
         // A part of a band of a grid anchors the notes of the lines of its
         // cells it places, in the order of the cells (SPEC §7.4).
         if let Some(piece) = &leaf.piece {
-            let flow: &'a super::flow::Flow = body.flow;
-            let super::flow::Leaf::Band(band) = &flow.items[leaf.item].leaf else {
+            let flow: &'a Flow = body.flow;
+            let Leaf::Band(band) = &flow.items[leaf.item].leaf else {
                 return;
             };
             if piece.repeat {
@@ -177,7 +179,7 @@ impl<'a> NoteSet<'a> {
                         break;
                     };
                     match &leaf.leaf {
-                        super::flow::Leaf::Band(inner) if n + 1 < cell_line.path.len() => {
+                        Leaf::Band(inner) if n + 1 < cell_line.path.len() => {
                             band = inner;
                         }
                         leaf if n + 1 == cell_line.path.len() => found = Some(leaf),
@@ -185,9 +187,9 @@ impl<'a> NoteSet<'a> {
                     }
                 }
                 let info = match (found, cell_line.line) {
-                    (Some(super::flow::Leaf::Paragraph(info)), Some(_)) => info,
+                    (Some(Leaf::Paragraph(info)), Some(_)) => info,
                     // A blank leaf of hidden content in the cell (SPEC §6.3).
-                    (Some(super::flow::Leaf::Box(object)), None) => {
+                    (Some(Leaf::Box(object)), None) => {
                         for note in &object.notes {
                             let key = (leaf.item, cell_line.path.to_vec(), 0, 0);
                             self.insert(note, k, key);
@@ -214,9 +216,28 @@ impl<'a> NoteSet<'a> {
             }
             return;
         }
+        // A layout container's part anchors the notes of the child flow
+        // between where it starts and where it ends, which go to the foot
+        // of the page (SPEC §3.3, §7.8).
+        if let (Some(laid), Leaf::Container(container)) =
+            (&leaf.container, &body.flow.items[leaf.item].leaf)
+        {
+            if laid.page_notes {
+                for note in notes_between(
+                    &container.flow,
+                    &laid.from,
+                    &laid.to,
+                    container.body,
+                    self.page,
+                ) {
+                    self.push(note, State::START, Some(k));
+                }
+            }
+            return;
+        }
         // A blank leaf of hidden content anchors the blank notes of what it
         // stands for (SPEC §6.3).
-        if let super::flow::Leaf::Box(object) = &body.flow.items[leaf.item].leaf {
+        if let Leaf::Box(object) = &body.flow.items[leaf.item].leaf {
             for note in &object.notes {
                 self.push(note, State::START, Some(k));
             }
@@ -228,7 +249,7 @@ impl<'a> NoteSet<'a> {
         let range = &paragraph.layout.lines[*line].range;
         // The notes of the flow's paragraph, which outlives the run: a
         // paragraph broken again at another width has the same.
-        let super::flow::Leaf::Paragraph(info) = &body.flow.items[leaf.item].leaf else {
+        let Leaf::Paragraph(info) = &body.flow.items[leaf.item].leaf else {
             return;
         };
         for anchor in &info.notes {
@@ -501,6 +522,87 @@ impl<'a> NoteSet<'a> {
             });
         }
         out
+    }
+}
+
+/// The notes anchored in `flow`, a layout container's child flow built
+/// for a body `body` wide, from `from` to `to`, in the order of their
+/// anchors: in the lines of a paragraph the part starts or ends inside,
+/// broken at the width the part broke it at, those of the lines between;
+/// of a band or nested container the part starts with, all.
+fn notes_between<'a>(
+    flow: &'a Flow,
+    from: &State,
+    to: &State,
+    body: Abs,
+    page: &PageRequest<'_>,
+) -> Vec<&'a Arc<Note>> {
+    let mut out = Vec::new();
+    let end = to.item.min(flow.items.len());
+    let inside =
+        |state: &State| state.line > 0 || !state.band.is_empty() || state.container.is_some();
+    let last = if inside(to) { end + 1 } else { end };
+    for i in from.item..last.min(flow.items.len()) {
+        let continued = i == from.item && inside(from);
+        match &flow.items[i].leaf {
+            Leaf::Paragraph(info) => {
+                let lo = if i == from.item { from.line } else { 0 };
+                let hi = if i == to.item && to.line > 0 {
+                    Some(to.line)
+                } else {
+                    None
+                };
+                if lo == 0 && hi.is_none() {
+                    out.extend(info.notes.iter().map(|a| &a.note));
+                    continue;
+                }
+                let width = if hi.is_some() { to.width } else { from.width };
+                let (broken, _) = info.at_width(body, width, page.caches);
+                let lines = &broken.layout.lines;
+                let hi = hi.unwrap_or(lines.len()).min(lines.len());
+                let (Some(start), Some(stop)) = (
+                    lines.get(lo).map(|l| l.range.start),
+                    hi.checked_sub(1)
+                        .and_then(|h| lines.get(h))
+                        .map(|l| l.range.end),
+                ) else {
+                    continue;
+                };
+                out.extend(
+                    info.notes
+                        .iter()
+                        .filter(|a| start <= a.range.start && a.range.start < stop.max(start + 1))
+                        .map(|a| &a.note),
+                );
+            }
+            leaf if !continued => all_notes(leaf, &mut out),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// The notes anchored anywhere in `leaf`, in order.
+fn all_notes<'a>(leaf: &'a Leaf, out: &mut Vec<&'a Arc<Note>>) {
+    match leaf {
+        Leaf::Paragraph(info) => out.extend(info.notes.iter().map(|a| &a.note)),
+        Leaf::Box(object) => out.extend(object.notes.iter()),
+        // A container in a cell sets its notes in its own region.
+        Leaf::Band(band) => {
+            for cell in &band.cells {
+                for item in &cell.flow.items {
+                    if !matches!(item.leaf, Leaf::Container(_)) {
+                        all_notes(&item.leaf, out);
+                    }
+                }
+            }
+        }
+        Leaf::Container(container) => {
+            for item in &container.flow.items {
+                all_notes(&item.leaf, out);
+            }
+        }
+        Leaf::Empty => {}
     }
 }
 

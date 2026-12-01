@@ -22,7 +22,7 @@ use super::{CellAt, EPSILON, FILL, PageOut, State, content_hash};
 /// A page to build: where it starts in a flow, and its region.
 pub(in crate::layout) struct PageRequest<'a> {
     pub(super) flow: &'a Flow,
-    pub(super) caches: Caches<'a>,
+    pub(in crate::layout) caches: Caches<'a>,
     /// The size of the page's body: its master's body.
     pub(super) region: Size,
     /// Where the page starts.
@@ -41,6 +41,11 @@ pub(in crate::layout) struct PageRequest<'a> {
     pub(in crate::layout) floats: &'a [Waiting],
     /// What its master gives its floats.
     pub(in crate::layout) limits: Limits,
+    /// Whether it places the footnotes anchored in its lines at its foot:
+    /// a page's, a note's and a cell's do; a layout container's region
+    /// does not unless the container asks, as its notes go to the foot of
+    /// the page (SPEC §3.3, §7.8).
+    pub(in crate::layout) places_notes: bool,
 }
 
 /// A leaf of a page: a line of a paragraph, or an empty block.
@@ -111,6 +116,12 @@ pub(in crate::layout) struct CellLine {
 }
 
 impl Placed {
+    /// Whether it is a layout container's part whose notes go to the
+    /// page's foot.
+    fn page_notes(&self) -> bool {
+        self.container.as_ref().is_some_and(|laid| laid.page_notes)
+    }
+
     /// How tall it is: a line from its ascent to its descent.
     pub(in crate::layout) fn height(&self) -> Abs {
         if let Some(piece) = &self.piece {
@@ -232,7 +243,7 @@ impl<'a> Run<'a> {
         // one column, and is set as one column if it breaks in it.
         if !self.main {
             let room = leaf.height + Abs::pt(1.0);
-            let laid = lay_container(leaf, page.caches, width, room, room, true, None)
+            let laid = lay_container(leaf, page.caches, width, room, room, true, None, false)
                 .filter(|laid| laid.resume.is_none())
                 .unwrap_or_else(|| lay_whole(leaf, page.caches, width));
             self.leaves.push(Placed {
@@ -265,6 +276,7 @@ impl<'a> Run<'a> {
             page.region.height,
             must,
             resume,
+            true,
         );
         let blocked = laid.is_none();
         if let Some(resume) = laid.as_ref().and_then(|l| l.resume.clone()) {
@@ -298,6 +310,7 @@ impl<'a> Run<'a> {
             reserve: None,
             floats: &[],
             limits: page.limits,
+            places_notes: true,
         }
     }
 
@@ -506,6 +519,21 @@ impl<'a> Run<'a> {
                 .is_some_and(|item| matches!(item.leaf, Leaf::Container(_)))
     }
 
+    /// Lays out again layout container leaf `k`, the last read, in `room`
+    /// (SPEC §3.3): from where it starts on the page.
+    pub(super) fn relay(&mut self, k: usize, room: Abs) {
+        let before = self.leaves[k].before.clone();
+        let item = self.leaves[k].item;
+        self.leaves.truncate(k);
+        self.broken = None;
+        self.next = item + 1;
+        self.room = room;
+        let resume = (k == 0)
+            .then(|| self.page.state.container.clone())
+            .flatten();
+        self.read_container(item, resume.as_ref(), before);
+    }
+
     /// Whether a layout container broke on the page: the run reads no leaf
     /// after it.
     pub(in crate::layout) fn broken(&self) -> bool {
@@ -696,6 +724,10 @@ impl<'a> Run<'a> {
     }
 }
 
+/// How many times a layout container is laid out again so that its notes
+/// fit at the page's foot.
+const NEGOTIATE: usize = 2;
+
 /// Where a page ends.
 pub(super) struct Break {
     /// The leaf of the run after the page's last.
@@ -744,7 +776,46 @@ pub(super) fn break_page<'a>(
     loop {
         y += run.leaves[k].height();
         reserved += run.reserve(k);
-        notes.anchor(run, k);
+        if run.page.places_notes {
+            notes.anchor(run, k);
+            // The notes of a layout container go to the page's foot: where
+            // they do not fit below it, it is laid out again in less room,
+            // twice at most (SPEC §3.3, §7.8).
+            for _ in 0..NEGOTIATE {
+                if !run.leaves[k].page_notes() {
+                    break;
+                }
+                let space = height - reserved - floats.top - floats.bottom;
+                let bottom = y + floats.walk(run, k + 1, Walk::Bottom);
+                let placed = notes.place(space - bottom, k <= must);
+                if placed.ok && !placed.split {
+                    break;
+                }
+                // What the notes need: set whole where they fit on the
+                // page, else room for each to start, split.
+                let whole = notes.place(Abs::inf(), false).height;
+                let excess = if whole <= space {
+                    bottom + whole - space
+                } else {
+                    notes.place(space - bottom, true).overflow
+                };
+                let old = run.leaves[k].height();
+                // The room the container had, from the space left above it.
+                let top = if k == 0 && !run.first {
+                    run.leaves[k].before.walk(Walk::Top, |_, _| {})
+                } else {
+                    run.leaves[k].before.gap()
+                };
+                let room = run.room.min(space - (y - old) + top) - excess;
+                if excess.to_pt() <= EPSILON || room <= Abs::zero() {
+                    break;
+                }
+                notes.keep_before(k);
+                run.relay(k, room);
+                y += run.leaves[k].height() - old;
+                notes.anchor(run, k);
+            }
+        }
         // The floats that left the flow after the leaf join the page; those
         // placed here stand in the boundary after it (SPEC §7.5).
         // A float is placed beside the content and the notes anchored
