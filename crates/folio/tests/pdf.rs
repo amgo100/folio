@@ -1947,6 +1947,53 @@ fn nested_markers_beside_a_display_are_each_items_label() {
     );
 }
 
+/// The floats of the floats corpus, drawn here, at the tops and feet of
+/// pages, on later pages and on pages of floats, each keep a `Figure` with
+/// its alternate description, in document order, in its section, and no
+/// section loses its heading to a float drawn above it (SPEC §7.5, §11.1,
+/// #791).
+#[test]
+fn floats_keep_their_figures_in_document_order() {
+    let world = project(&corpus().join("floats"));
+    let (pdf, diagnostics) = build(&world);
+    assert!(
+        diagnostics.iter().all(|d| d.severity != Severity::Error),
+        "{diagnostics:#?}"
+    );
+    let tree = structure_tree(&pdf);
+    let figures: Vec<&str> = tree
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("Figure alt="))
+        .collect();
+    assert_eq!(
+        figures,
+        [
+            "\"A short box\"",
+            "\"A tall box\"",
+            "\"A short box at the top\"",
+            "\"A short box at the foot\"",
+            "\"A box of middle height\"",
+            "\"Another box of middle height\"",
+            "\"A box on a page of its own\"",
+            "\"A box taller than the top area of a page\"",
+            "\"A short box kept where it is written\"",
+        ],
+        "{tree}"
+    );
+    // Each section starts with its heading.
+    let lines: Vec<&str> = tree.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        if line.trim() == "Sect" {
+            assert!(
+                lines
+                    .get(i + 1)
+                    .is_some_and(|next| next.trim().starts_with("H1")),
+                "a section without its heading first:\n{tree}"
+            );
+        }
+    }
+}
+
 /// An equation's number, set at the end of its line, is read after the
 /// `Formula`, in a `P` of its own, not inside it: the formula's alternate
 /// description is a reading of its math tree, which would hide the number

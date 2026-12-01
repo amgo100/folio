@@ -85,17 +85,10 @@ pub(crate) struct Tagger<'a> {
     /// The `Reference` of each footnote's anchor, by the footnote's
     /// location: its `Note` goes right after it.
     anchors: HashMap<Location, usize>,
-    /// The nodes of the input that are floats ([`Tag::float`]), by source,
-    /// with their instances.
-    floats: HashMap<SourceRef, Vec<u64>>,
-    /// The nodes of the input around each float, the float's own last, by
-    /// its location, so that a float's box finds its way down the tree
-    /// without searching it.
+    /// The nodes of the input around each float ([`Tag::float`]), the
+    /// float's own last, by its location, so that a float's box finds its
+    /// way down the tree without searching it.
     float_paths: HashMap<Location, Vec<&'a Tag>>,
-    /// The children opened out of reading order for a float drawn before
-    /// them, as `(node, index)`: the child's own boxes, met later in
-    /// reading order, continue the node opened then (#791).
-    early: std::collections::HashSet<(usize, usize)>,
 }
 
 /// What the tagger gives: the tag tree, the headings for the outline, and
@@ -143,6 +136,10 @@ struct Out<'a> {
     label: Option<usize>,
     /// For a display, whether its lead has been entered.
     led: bool,
+    /// Whether it was opened out of reading order, for a float drawn
+    /// before it: its own boxes, met later in reading order, continue it
+    /// (#791).
+    early: bool,
     /// For a display, the `P` of its equation numbers.
     number: Option<usize>,
     /// For a list item whose marker ([`Tag::text`]) its `Lbl` is still
@@ -206,9 +203,7 @@ impl<'a> Tagger<'a> {
             note_pages: HashMap::new(),
             reference: None,
             anchors: HashMap::new(),
-            floats: HashMap::new(),
             float_paths: HashMap::new(),
-            early: std::collections::HashSet::new(),
         };
         fn feet(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
             if tag.foot {
@@ -222,12 +217,10 @@ impl<'a> Tagger<'a> {
         fn floats<'t>(
             tag: &'t Tag,
             path: &mut Vec<&'t Tag>,
-            out: &mut HashMap<SourceRef, Vec<u64>>,
             paths: &mut HashMap<Location, Vec<&'t Tag>>,
         ) {
             path.push(tag);
             if tag.float {
-                out.entry(tag.source).or_default().push(tag.instance);
                 let location = Location {
                     source: tag.source,
                     instance: tag.instance,
@@ -235,16 +228,11 @@ impl<'a> Tagger<'a> {
                 paths.entry(location).or_insert_with(|| path.clone());
             }
             for child in &tag.children {
-                floats(child, path, out, paths);
+                floats(child, path, paths);
             }
             path.pop();
         }
-        floats(
-            root,
-            &mut Vec::new(),
-            &mut tagger.floats,
-            &mut tagger.float_paths,
-        );
+        floats(root, &mut Vec::new(), &mut tagger.float_paths);
         tagger.push(Kind::Top, std::slice::from_ref(root), 0, None);
         tagger
     }
@@ -266,6 +254,7 @@ impl<'a> Tagger<'a> {
             body: None,
             label: None,
             led: false,
+            early: false,
             number: None,
             marker: match kind {
                 Kind::Input(tag) if is_marked(tag) => Some(0),
@@ -318,9 +307,7 @@ impl<'a> Tagger<'a> {
     /// Whether `node` was opened early, out of reading order, for a float
     /// drawn before it ([`Self::early`]).
     fn is_early(&self, node: usize) -> bool {
-        self.early
-            .iter()
-            .any(|&(parent, index)| self.nodes[parent].entered.get(index) == Some(&Some(node)))
+        self.nodes[node].early
     }
 
     /// Whether `node` is a float ([`Tag::float`]).
@@ -427,8 +414,8 @@ impl<'a> Tagger<'a> {
         // A child opened out of reading order for a float drawn before it
         // goes on in the node opened then.
         if let Some(index) = found
-            && self.early.contains(&(node, index))
             && let Some(entered) = self.nodes[node].entered[index]
+            && self.nodes[entered].early
         {
             self.nodes[node].cursor = Some(index);
             return entered;
@@ -690,10 +677,8 @@ impl<'a> Tagger<'a> {
 
     /// Whether a box of the element instance at `location` is a float's
     /// ([`Tag::float`]).
-    fn is_float_box(&self, location: Location) -> bool {
-        self.floats
-            .get(&location.source)
-            .is_some_and(|instances| instances.contains(&location.instance))
+    pub(crate) fn is_float_box(&self, location: Location) -> bool {
+        self.float_paths.contains_key(&location)
     }
 
     /// The node of the float at `location` drawn in a box of `node`, which
@@ -711,14 +696,14 @@ impl<'a> Tagger<'a> {
             Some(entered) => entered,
             None => {
                 let opened = self.open(node, index, false, y);
-                self.early.insert((node, index));
+                self.nodes[opened].early = true;
                 opened
             }
         };
         if is_box_of(&children[index], location) {
             return Some(child);
         }
-        self.enter_float(child, location, y).or(Some(child))
+        self.enter_float(child, location, y)
     }
 
     /// Whether a box of the element instance at `location` is a footnote's
