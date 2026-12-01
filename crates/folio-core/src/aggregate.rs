@@ -14,9 +14,9 @@
 //! calls the component, keyed by the view, so the component runs again
 //! only when the instances or the fields it reads change.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use folio_component::{Instance, InstanceTree, Location, Name, Value};
+use folio_component::{Instance, InstanceTree, Location, Name, Part, Value};
 
 use crate::eval::{self, Element};
 
@@ -115,19 +115,25 @@ pub fn computed_fields(
                     for variant in variants {
                         if Some(&variant) == build.variant(db).as_ref() {
                             per_variant.push(own.clone());
-                        } else if let Some(other) = group_views(
-                            db,
-                            project,
-                            Some(variant),
-                            build.version(db).clone(),
-                            namespace.clone(),
-                            decl.element.clone(),
-                            decl.name.clone(),
-                        )
-                        .get(&element.location)
-                        .filter(|other| other.name == element.name)
-                        {
-                            per_variant.push(other.clone());
+                        } else {
+                            // A variant whose document fails leaves the
+                            // field unset rather than a total without it.
+                            let views = group_views(
+                                db,
+                                project,
+                                Some(variant),
+                                build.version(db).clone(),
+                                namespace.clone(),
+                                decl.element.clone(),
+                                decl.name.clone(),
+                            )
+                            .as_ref()?;
+                            if let Some(other) = views
+                                .get(&element.location)
+                                .filter(|other| other.name == element.name)
+                            {
+                                per_variant.push(other.clone());
+                            }
                         }
                     }
                 }
@@ -170,7 +176,7 @@ fn group_variants(db: &dyn Db, build: Build<'_>) -> Option<Vec<Name>> {
 /// document before Select, by location, holding the fields that computed
 /// field `field` reads: where [`computed_fields`] finds an instance as
 /// each variant of a group has it. Instances without a location are left
-/// out.
+/// out. `None` when the variant's document could not be built.
 #[salsa::tracked(returns(ref))]
 fn group_views(
     db: &dyn Db,
@@ -180,16 +186,16 @@ fn group_views(
     namespace: Name,
     element: Name,
     field: Name,
-) -> HashMap<Location, Instance> {
+) -> Option<HashMap<Location, Instance>> {
     let mut out = HashMap::new();
     let Some(host) = component_host(db, project).as_ref() else {
-        return out;
+        return Some(out);
     };
     let Some(component) = host
         .components()
         .find(|c| c.manifest.namespace() == namespace)
     else {
-        return out;
+        return Some(out);
     };
     let Some(decl) = component
         .declarations
@@ -197,11 +203,9 @@ fn group_views(
         .iter()
         .find(|d| d.element == element && d.name == field)
     else {
-        return out;
+        return Some(out);
     };
-    let Some(doc) = document(db, project, variant, version).as_ref() else {
-        return out;
-    };
+    let doc = document(db, project, variant, version).as_ref()?;
     let reads = |f: &str| decl.reads.iter().any(|r| r.as_str() == f);
     let tree = view(component, &doc.root, &reads, &mut HashMap::new());
     for instance in tree.iter() {
@@ -210,71 +214,112 @@ fn group_views(
                 .or_insert_with(|| instance.clone());
         }
     }
-    out
+    Some(out)
 }
 
 /// Merges another variant's view of an instance into `into`, by location
-/// (D-794-1): its parts' instances that `into` lacks are added after the
-/// instance that comes before them in it, and those both have are merged
-/// in turn. An instance that `into` holds elsewhere, which a variant
-/// placed under another parent, is not added again. `into`'s own fields
-/// stand: the first variant of the group gives them.
+/// (D-794-1). An instance of `other` that `into` holds anywhere, also under
+/// another parent a variant placed it in, is merged where `into` holds it;
+/// one `into` lacks is added after the instance that comes before it in
+/// the same part, without the instances under it that `into` holds
+/// already. So every location counts once. `into`'s own fields stand: the
+/// first variant of the group gives them.
 fn merge_instance(into: &mut Instance, other: Instance) {
-    let mut seen = HashSet::new();
-    locations(into, &mut seen);
-    merge_parts(into, other, &mut seen);
+    let at = into.location;
+    merge_at(into, at, other);
 }
 
-/// The locations of an instance and those in its parts.
-fn locations(instance: &Instance, out: &mut HashSet<Location>) {
-    out.insert(instance.location);
-    for part in &instance.parts {
-        for child in &part.children {
-            locations(child, out);
-        }
-    }
-}
-
-/// [`merge_instance`] with the locations `into`'s whole tree holds.
-fn merge_parts(into: &mut Instance, other: Instance, seen: &mut HashSet<Location>) {
+/// Merges `other` into the instance at `at` in `root`'s tree.
+fn merge_at(root: &mut Instance, at: Location, other: Instance) {
     for part in other.parts {
-        match into
+        // The part, made empty where `into` lacks it.
+        let Some(target) = find_mut(root, at) else {
+            return;
+        };
+        if !target.parts.iter().any(|p| p.name == part.name) {
+            target
+                .parts
+                .push(Part::new(part.name.clone(), []).with_empty(true));
+        }
+        let mut cursor = 0;
+        let empty = part.empty;
+        for child in part.children {
+            if holds(root, child.location) {
+                let target = find_mut(root, at).expect("found above");
+                let mine = target
+                    .parts
+                    .make_mut()
+                    .iter_mut()
+                    .find(|p| p.name == part.name);
+                if let Some(i) =
+                    mine.and_then(|p| p.children.iter().position(|c| c.location == child.location))
+                {
+                    cursor = i + 1;
+                }
+                let location = child.location;
+                merge_at(root, location, child);
+            } else {
+                let child = strip(root, child);
+                let target = find_mut(root, at).expect("found above");
+                let mine = target
+                    .parts
+                    .make_mut()
+                    .iter_mut()
+                    .find(|p| p.name == part.name)
+                    .expect("added above");
+                mine.children.insert(cursor.min(mine.children.len()), child);
+                cursor += 1;
+            }
+        }
+        let target = find_mut(root, at).expect("found above");
+        if let Some(mine) = target
             .parts
             .make_mut()
             .iter_mut()
             .find(|p| p.name == part.name)
         {
-            Some(mine) => {
-                mine.empty &= part.empty;
-                // Where the last instance both have stands in `mine`.
-                let mut cursor = 0;
-                for instance in part.children {
-                    match mine
-                        .children
-                        .iter()
-                        .position(|i| i.location == instance.location)
-                    {
-                        Some(at) => {
-                            merge_parts(&mut mine.children.make_mut()[at], instance, seen);
-                            cursor = at + 1;
-                        }
-                        None if seen.contains(&instance.location) => {}
-                        None => {
-                            locations(&instance, seen);
-                            mine.children.insert(cursor, instance);
-                            cursor += 1;
-                        }
-                    }
-                }
-            }
-            None => {
-                for child in &part.children {
-                    locations(child, seen);
-                }
-                into.parts.push(part);
+            mine.empty &= empty;
+        }
+    }
+}
+
+/// `instance` without the instances under it that `root` holds, which are
+/// merged where `root` holds them instead.
+fn strip(root: &mut Instance, mut instance: Instance) -> Instance {
+    for part in instance.parts.make_mut() {
+        let children = std::mem::take(&mut part.children);
+        for child in children {
+            if holds(root, child.location) {
+                let location = child.location;
+                merge_at(root, location, child);
+            } else {
+                let child = strip(root, child);
+                part.children.push(child);
             }
         }
     }
+    instance
+}
+
+/// Whether `root`'s tree holds an instance at `location`.
+fn holds(root: &Instance, location: Location) -> bool {
+    root.location == location
+        || root
+            .parts
+            .iter()
+            .any(|p| p.children.iter().any(|c| holds(c, location)))
+}
+
+/// The instance at `location` in `root`'s tree.
+fn find_mut(root: &mut Instance, location: Location) -> Option<&mut Instance> {
+    if root.location == location {
+        return Some(root);
+    }
+    root.parts
+        .make_mut()
+        .iter_mut()
+        .flat_map(|p| p.children.make_mut().iter_mut())
+        .find_map(|c| find_mut(c, location))
 }
 
 /// Runs a component's computation of a field for one instance: a query
