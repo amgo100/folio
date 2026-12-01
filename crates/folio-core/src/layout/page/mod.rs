@@ -1535,6 +1535,11 @@ fn build_pages(
                     waiting.push(marker);
                     continue;
                 }
+                // A figure that turned out too tall for this page's column
+                // is set nowhere, and its marker names no page.
+                if placed.too_tall.iter().any(|(l, _)| *l == marker.note) {
+                    continue;
+                }
                 if let Some(furnisher) = furnisher.as_ref() {
                     mark(&mut pages, &mut hashes, furnisher, &marker, printed, &lang);
                 }
@@ -1569,7 +1574,7 @@ fn build_pages(
                 placed
                     .too_tall
                     .iter()
-                    .map(|&span| (span, Unplaced::TooTall(column.size.height))),
+                    .map(|&(_, span)| (span, Unplaced::TooTall(column.size.height))),
             );
             if !placed.lines.is_empty() {
                 let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));

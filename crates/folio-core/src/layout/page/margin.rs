@@ -79,8 +79,8 @@ pub(super) struct MarginPage {
     /// The notes that overflow the column, by their source.
     pub overflow: Vec<Span>,
     /// The margin figures taller than the whole column, which it does not
-    /// set, by their source: errors (D-852-1).
-    pub too_tall: Vec<Span>,
+    /// set, by their element instance and source: errors (D-852-1).
+    pub too_tall: Vec<(Location, Span)>,
     /// The paragraphs of the notes it sets, broken at the column's width,
     /// for their line reports (SPEC §7.9).
     pub lines: Vec<(Location, Vec<Arc<ParagraphLayout>>)>,
@@ -159,20 +159,23 @@ pub(super) fn place(
     // how far above that it may move.
     let mut placed: Vec<(Laid, Abs, Abs, Abs)> = Vec::new();
     for (laid, want, raise, anchor) in wanted {
+        // A margin figure taller than this page's whole column, the one
+        // it is anchored on or the one it moved to, is an error, and not
+        // set (D-852-1); the notes anchored inside it are errors of their
+        // own as ever.
+        if laid.note.margin.is_some_and(|m| m.figure)
+            && laid.height.to_pt() > height.to_pt() + EPSILON
+        {
+            out.too_tall.push((laid.note.location, laid.note.span));
+            out.nested.extend(laid.nested.iter().copied());
+            continue;
+        }
         // Notes keep their order: after one moves on, the rest follow it.
         if !out.queue.is_empty() {
             if let Some(baseline) = anchor {
                 out.moved.push((laid.note.clone(), baseline));
             }
             out.queue.push(laid.note);
-            continue;
-        }
-        // A margin figure taller than the whole column fits on no page
-        // with it: an error, and not set (D-852-1).
-        if laid.note.margin.is_some_and(|m| m.figure)
-            && laid.height.to_pt() > height.to_pt() + EPSILON
-        {
-            out.too_tall.push(laid.note.span);
             continue;
         }
         let below = placed.last().map_or(Abs::zero(), |(prev, top, _, _)| {
