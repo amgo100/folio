@@ -84,12 +84,14 @@ struct Model<'a> {
 }
 
 /// An element of evaluated content with its structure ([`Model::element`]),
-/// for each block element of the document's top-level content on its own:
-/// an edit leaves most of them as they were, and the evaluated content of
-/// those evaluated as items is then the very value it was
-/// ([`crate::eval::eval_item`]), so their structure is found again rather
-/// than made again (#647). Inline elements, which paragraphs hold and
-/// which take little structuring, are structured in place.
+/// for each element of the document's top-level content on its own: an
+/// edit leaves most of them as they were, and their structure is found
+/// again rather than made again (#647). The content of those evaluated as
+/// items is then the very value it was ([`crate::eval::eval_item`]); that
+/// of inline elements evaluated in place is equal but new, and is read
+/// once to find it, which still costs less than structuring it again
+/// (on the reference document, 227M instructions for a word edit's
+/// preview against 232M with only block elements found so).
 #[salsa::tracked(returns(ref))]
 fn model_element(db: &dyn Db, project: Project, element: Element) -> Element {
     Model {
@@ -294,7 +296,7 @@ impl Model<'_> {
                 Node::Rule(_) => blocks.rules.push(node.clone()),
                 Node::Slot(slot) => self.misplaced(slot),
                 Node::Element(element) => {
-                    let element = if top && is_block(element.kind) {
+                    let element = if top {
                         model_element(self.db, self.project, element.clone()).clone()
                     } else {
                         self.element(element)
