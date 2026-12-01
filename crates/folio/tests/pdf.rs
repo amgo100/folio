@@ -1104,6 +1104,49 @@ fn a_link_has_its_own_text() {
     assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
     assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
 
+    // Wider parts stacked on the line, a footnote's marker in the link's
+    // text, an image as a link, and a link in a footnote inside a link.
+    world
+        .set_file(
+            "a.png",
+            include_bytes!("../../../tests/corpus/figures/assets/wave.png").to_vec(),
+        )
+        .unwrap();
+    for (main, links, uris) in [
+        (
+            "#link(\"https://a.org\")[$1/(a+b+c)$ energy] now.",
+            1,
+            &["https://a.org"][..],
+        ),
+        (
+            "#link(\"https://a.org\")[the energy#footnote[A note.] here] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
+            "See #link(\"https://a.org\")[#image(\"a.png\", alt: \"wave\", width: 1cm)] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
+            "#link(\"https://a.org\")[energy#footnote[See #link(\"https://b.org\")[here].]] now.",
+            2,
+            &["https://a.org", "https://b.org"],
+        ),
+    ] {
+        world
+            .set_source("main.fol", &format!("#doc(title: [Links])\n\n{main}\n"))
+            .unwrap();
+        let (pdf, diagnostics) = build(&world);
+        assert!(diagnostics.is_empty(), "{main}: {diagnostics:#?}");
+        let text = String::from_utf8_lossy(&pdf);
+        assert_eq!(text.matches("/Subtype/Link").count(), links, "{main}");
+        assert_eq!(text.matches("/S/Link").count(), links, "{main}");
+        for uri in uris {
+            assert!(text.contains(&format!("/URI({uri})")), "{main}: {uri}");
+        }
+    }
+
     // Links of one source made by a loop stay apart, each over its own
     // formatted text.
     world

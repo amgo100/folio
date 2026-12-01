@@ -1161,6 +1161,10 @@ struct Writer<'a> {
     /// The instance of the box being drawn, that of a glyph of no instance
     /// of its own.
     box_location: Location,
+    /// The footnote whose box link assignment is in, if any.
+    assigning_foot: Option<Location>,
+    /// The footnote whose box is being drawn, if any.
+    drawing_foot: Option<Location>,
 }
 
 /// The links of a document as the pages draw them: which link each run of
@@ -1318,28 +1322,41 @@ impl<'a> Links<'a> {
             self.areas.push((run, vec![area]));
             return;
         };
-        // An area of the line of the last one, whose middle is within it
-        // whatever the extents of their fonts, joins it where it does not
-        // start before it: a link's glyphs on a line are all its own,
-        // apart by the spacing around a formula or stacked in one, as a
-        // fraction's denominator is.
-        let middle = (area.top() + area.bottom()) / 2.0;
-        if let Some(last) = areas.last_mut()
-            && area.left() > last.left() - 0.5
-            && last.top() <= middle
-            && middle <= last.bottom()
-            && let Some(joined) = Rect::from_ltrb(
-                last.left(),
-                last.top().min(area.top()),
-                last.right().max(area.right()),
-                last.bottom().max(area.bottom()),
-            )
-        {
-            *last = joined;
-        } else {
-            areas.push(area);
+        areas.push(area);
+        // The last area joins the one before it while they are of one line,
+        // so that the parts of a formula, drawn in any order, make one.
+        while areas.len() > 1 {
+            let n = areas.len();
+            let Some(joined) = join(&areas[n - 2], &areas[n - 1]) else {
+                break;
+            };
+            areas[n - 2] = joined;
+            areas.pop();
         }
     }
+}
+
+/// Two areas of a link joined, if they are of one line: the middle of
+/// either is within the other, whatever the extents of their fonts, and
+/// they are no further apart than a line is high. A link's glyphs on a line
+/// are all its own, apart by the spacing around a formula or stacked in
+/// one, as a fraction's parts are.
+fn join(a: &Rect, b: &Rect) -> Option<Rect> {
+    let middle = |r: &Rect| (r.top() + r.bottom()) / 2.0;
+    let within = |r: &Rect, y: f32| r.top() <= y && y <= r.bottom();
+    let gap = a.height().max(b.height());
+    if !(within(a, middle(b)) || within(b, middle(a)))
+        || b.left() > a.right() + gap
+        || a.left() > b.right() + gap
+    {
+        return None;
+    }
+    Rect::from_ltrb(
+        a.left().min(b.left()),
+        a.top().min(b.top()),
+        a.right().max(b.right()),
+        a.bottom().max(b.bottom()),
+    )
 }
 
 /// Where each named destination of a document is: the top left corner of
@@ -1525,6 +1542,8 @@ impl<'a> Writer<'a> {
             assigned: HashMap::new(),
             assigning: None,
             box_location: Location::DETACHED,
+            assigning_foot: None,
+            drawing_foot: None,
         }
     }
 }
@@ -1607,7 +1626,9 @@ impl Writer<'_> {
         self.in_feet = true;
         for (note, at, node) in deferred {
             self.tagger.start_note(node);
+            self.drawing_foot = Some(note.location());
             self.fragment(surface, &note, at, node);
+            self.drawing_foot = None;
             self.tagger.advance();
         }
         self.in_feet = false;
@@ -1627,14 +1648,17 @@ impl Writer<'_> {
                 FragmentItem::Group(group) if group.artifact => {}
                 FragmentItem::Group(group) if self.tagger.is_foot_box(group.location()) => {
                     let before = (self.assigning.take(), self.links.current);
+                    let foot = self.assigning_foot.replace(group.location());
                     self.assign(group, at);
+                    self.assigning_foot = foot;
                     (self.assigning, self.links.current) = before;
                 }
                 FragmentItem::Group(group) => self.assign(group, at),
                 FragmentItem::Text(run) => {
                     let repeated = repeated_hyphen(run, self.assigning.as_ref());
                     self.assigning = run.glyphs.last().map(|g| g.source.clone());
-                    let links = self.run_links(run, repeated, fragment.location());
+                    let links =
+                        self.run_links(run, repeated, fragment.location(), self.assigning_foot);
                     self.assigned.insert(RunAt::new(run, at), links);
                 }
                 _ => {}
@@ -1646,8 +1670,17 @@ impl Writer<'_> {
     /// ([`Links::instance`]), where a link is found by it, or else as
     /// [`Links::glyph`] gives them in order. `repeated` for a hyphen that a
     /// line repeats, whose bytes do not count; `outer` the instance of the
-    /// box around the run.
-    fn run_links(&mut self, run: &GlyphRun, repeated: bool, outer: Location) -> Vec<Option<usize>> {
+    /// box around the run; `foot` the footnote whose box holds the run, if
+    /// any, whose glyphs drawn there a link around its anchor does not
+    /// take: only the anchor's marker is in that link, and links inside
+    /// the note are their own.
+    fn run_links(
+        &mut self,
+        run: &GlyphRun,
+        repeated: bool,
+        outer: Location,
+        foot: Option<Location>,
+    ) -> Vec<Option<usize>> {
         let mut cluster = None;
         let mut instance = outer;
         let mut entries = run.instances.iter().peekable();
@@ -1670,6 +1703,9 @@ impl Writer<'_> {
                 // that a reference inside a link's text leaves the next
                 // reference of its source its own link.
                 let by_source = self.links.glyph(g.source.0, bytes);
+                if foot == Some(instance) {
+                    return by_source;
+                }
                 self.links.instance(instance).unwrap_or(by_source)
             })
             .collect()
@@ -1799,7 +1835,23 @@ impl Writer<'_> {
         }
         surface.end_tagged();
         if !artifact {
-            self.tagger.content(node, id, None, None);
+            // An image inside a link's text is part of the link.
+            let link = if self.links.any() && self.drawing_foot != Some(image.location) {
+                self.links.instance(image.location).flatten()
+            } else {
+                None
+            };
+            if let Some(link) = link
+                && let Some(area) = Rect::from_xywh(
+                    pt(at.x),
+                    pt(at.y),
+                    pt(image.size.width),
+                    pt(image.size.height),
+                )
+            {
+                self.links.area(link, area);
+            }
+            self.tagger.content(node, id, link, None);
         }
     }
 
@@ -1861,7 +1913,7 @@ impl Writer<'_> {
                 // Assigned in the page's order before it was drawn.
                 match self.assigned.get(&RunAt::new(run, at)) {
                     Some(links) => links.clone(),
-                    None => self.run_links(run, repeated, self.box_location),
+                    None => self.run_links(run, repeated, self.box_location, self.drawing_foot),
                 }
             } else {
                 vec![None; run.glyphs.len()]

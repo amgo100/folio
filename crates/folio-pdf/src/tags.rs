@@ -69,6 +69,10 @@ pub(crate) struct Tagger<'a> {
     undescribed: Vec<SourceRef>,
     /// The `Link` node of each run of a link's glyphs, by the run's index.
     links: Vec<Option<usize>>,
+    /// For a run whose content so far is only inside an inline formula
+    /// or image, the first such node: where its `Link` goes if no text
+    /// around it has one, to hold its annotations.
+    link_homes: HashMap<usize, usize>,
     /// The nodes of the input that are footnotes' notes ([`Tag::foot`]),
     /// by source, with their instances.
     feet: HashMap<SourceRef, Vec<u64>>,
@@ -190,6 +194,7 @@ impl<'a> Tagger<'a> {
             untitled: Vec::new(),
             undescribed: Vec::new(),
             links: Vec::new(),
+            link_homes: HashMap::new(),
             feet: HashMap::new(),
             notes: HashMap::new(),
             note_pages: HashMap::new(),
@@ -666,22 +671,47 @@ impl<'a> Tagger<'a> {
         if self.links.len() <= link {
             self.links.resize(link + 1, None);
         }
+        // A formula or an image inside a link's text keeps its content in
+        // its own node, whose alternate description reads it; the `Link`
+        // holds the text around it.
         let out = match self.links[link] {
-            Some(out) => out,
-            None => {
-                let sections = self.nodes[target].sections;
-                let out = self.push(Kind::Link, &[], sections, Some(target));
-                self.nodes[target].kids.push(Kid::Node(out));
-                self.links[link] = Some(out);
-                out
+            Some(out) if self.nodes[out].parent == Some(target) => out,
+            Some(_) => {
+                self.nodes[target].kids.push(Kid::Content(id));
+                return;
             }
+            None if is_object(self.nodes[target].kind) => {
+                self.link_homes.entry(link).or_insert(target);
+                self.nodes[target].kids.push(Kid::Content(id));
+                return;
+            }
+            None => self.link_node(link, target),
         };
         self.nodes[out].kids.push(Kid::Content(id));
+    }
+
+    /// Makes the `Link` of run `link`, the last kid of `target` so far.
+    fn link_node(&mut self, link: usize, target: usize) -> usize {
+        let sections = self.nodes[target].sections;
+        let out = self.push(Kind::Link, &[], sections, Some(target));
+        self.nodes[target].kids.push(Kid::Node(out));
+        self.links[link] = Some(out);
+        out
     }
 
     /// Adds an annotation of run `link` to its `Link`, after the
     /// annotations it has, before its content.
     pub(crate) fn annotation(&mut self, link: usize, id: Identifier) {
+        // A link that is only a formula or an image has its `Link` in its
+        // node, for its annotations.
+        if self.links.get(link).copied().flatten().is_none()
+            && let Some(&home) = self.link_homes.get(&link)
+        {
+            if self.links.len() <= link {
+                self.links.resize(link + 1, None);
+            }
+            self.link_node(link, home);
+        }
         let Some(Some(out)) = self.links.get(link).copied() else {
             return;
         };
@@ -844,6 +874,12 @@ fn holds(tag: &Tag, location: Location) -> bool {
 }
 
 /// Whether PDF allows text directly in a node of a kind.
+/// Whether a node is that of an inline formula or image, whose content
+/// its alternate description reads.
+fn is_object(kind: Kind<'_>) -> bool {
+    matches!(kind, Kind::Input(tag) if matches!(tag.role, Role::Formula | Role::Figure))
+}
+
 fn holds_text(kind: Kind<'_>) -> bool {
     match kind {
         Kind::Text | Kind::ListLabel => true,

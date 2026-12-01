@@ -768,10 +768,18 @@ fn address_links(
         }
         fn element(&mut self, element: &Element) {
             if let Some(inside) = &mut self.inside {
-                // A footnote or a float is drawn away from the link's text
-                // and is not part of it; a link inside a link is part of
-                // the outer one, as links do not nest.
+                // A footnote's marker is part of the link, but its note,
+                // drawn at the page's foot, is not, nor is a float, drawn
+                // away from the link's text: links inside them are links of
+                // their own. A link inside a link is part of the outer one,
+                // as links do not nest.
                 if matches!(element.kind, ElementKind::Note | ElementKind::Float) {
+                    if element.kind == ElementKind::Note {
+                        inside.push(element.location);
+                    }
+                    let outer = self.inside.take();
+                    self.fields(element);
+                    self.inside = outer;
                     return;
                 }
                 inside.push(element.location);
