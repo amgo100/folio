@@ -504,6 +504,14 @@ pub struct Regions<'a> {
     /// display will have: the block's content is then a box of that size,
     /// at the start of its content box.
     pub block: Option<&'a SizeBlock<'a>>,
+    /// The pages, by index, that make no progress, as a mistake of the
+    /// page builder would (#836): such a page is laid out, but layout goes
+    /// on from where it started, so that the check for pages that make no
+    /// progress takes over.
+    pub stall: Option<&'a dyn Fn(usize) -> bool>,
+    /// Where the check for pages that make no progress left something out
+    /// (#836), which the queries report as `layout-stuck`.
+    pub stuck: Option<&'a std::cell::RefCell<Vec<Span>>>,
 }
 
 /// A hook that sizes an inline object by the element it stands for
@@ -1413,6 +1421,9 @@ fn build_pages(
         };
         *queue = out.queue.clone();
         *floats = out.floats.clone();
+        if regions.stall.is_some_and(|stall| stall(pages.len() - 1)) {
+            layout = start.clone();
+        }
         // A page that leaves where it started as it was would be followed by
         // the same page without end: a mistake of the page builder (#836).
         // Progress is the flow's state, the notes carried and the floats
@@ -1513,6 +1524,9 @@ fn build_pages(
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
     };
+    if let Some(out) = regions.stuck {
+        out.borrow_mut().extend(stuck.iter().copied());
+    }
     let placements = Placements {
         placed: placed
             .into_iter()
