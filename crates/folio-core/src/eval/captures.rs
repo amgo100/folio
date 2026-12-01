@@ -36,6 +36,18 @@ pub(crate) fn free_variables(closure: ast::Closure<'_>) -> BTreeSet<EcoString> {
     visitor.free
 }
 
+/// The variables a piece of syntax uses but does not bind: a markup item
+/// that [`super::eval_item`] may evaluate on its own needs none of the
+/// file's (#622).
+pub(crate) fn free_variables_of(node: &SyntaxNode) -> BTreeSet<EcoString> {
+    let mut visitor = Visitor {
+        bound: vec![BTreeSet::new()],
+        free: BTreeSet::new(),
+    };
+    visitor.visit(node);
+    visitor.free
+}
+
 struct Visitor {
     /// The names bound inside the closure, by scope.
     bound: Vec<BTreeSet<EcoString>>,
