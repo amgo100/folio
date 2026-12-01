@@ -16,6 +16,7 @@
 
 use std::collections::HashMap;
 
+use ecow::eco_format;
 use folio_component::{Instance, InstanceTree, Location, Name, Part, Value};
 
 use crate::eval::{self, Element};
@@ -121,13 +122,27 @@ pub fn computed_fields(
                             let views = group_views(
                                 db,
                                 project,
-                                Some(variant),
+                                Some(variant.clone()),
                                 build.version(db).clone(),
                                 namespace.clone(),
                                 decl.element.clone(),
                                 decl.name.clone(),
                             )
-                            .as_ref()?;
+                            .as_ref();
+                            let Some(views) = views else {
+                                crate::diag::report(
+                                    db,
+                                    crate::diag::Diagnostic::warning(
+                                        element.span,
+                                        eco_format!(
+                                            "`{}` is not computed: it counts the variant `{variant}` \
+                                             too, whose document could not be built",
+                                            decl.name
+                                        ),
+                                    ),
+                                );
+                                return None;
+                            };
                             if let Some(other) = views
                                 .get(&element.location)
                                 .filter(|other| other.name == element.name)
@@ -144,14 +159,13 @@ pub fn computed_fields(
             for other in per_variant {
                 merge_instance(&mut merged, other);
             }
-            let merged = Some(merged);
             let value = run_computed(
                 db,
                 project,
                 namespace.clone(),
                 decl.element.clone(),
                 decl.name.clone(),
-                merged?,
+                merged,
             );
             // A value of another type than the declaration's is left
             // unset, as a field that cannot hold it would be.
@@ -176,7 +190,8 @@ fn group_variants(db: &dyn Db, build: Build<'_>) -> Option<Vec<Name>> {
 /// document before Select, by location, holding the fields that computed
 /// field `field` reads: where [`computed_fields`] finds an instance as
 /// each variant of a group has it. Instances without a location are left
-/// out. `None` when the variant's document could not be built.
+/// out, as they are when another variant's instance is merged
+/// ([`merge_at`]). `None` when the variant's document could not be built.
 #[salsa::tracked(returns(ref))]
 fn group_views(
     db: &dyn Db,
@@ -244,6 +259,10 @@ fn merge_at(root: &mut Instance, at: Location, other: Instance) {
         let mut cursor = 0;
         let empty = part.empty;
         for child in part.children {
+            // An instance without a location pairs with none.
+            if child.location == Location::DETACHED {
+                continue;
+            }
             if holds(root, child.location) {
                 let target = find_mut(root, at).expect("found above");
                 let mine = target
@@ -289,6 +308,9 @@ fn strip(root: &mut Instance, mut instance: Instance) -> Instance {
     for part in instance.parts.make_mut() {
         let children = std::mem::take(&mut part.children);
         for child in children {
+            if child.location == Location::DETACHED {
+                continue;
+            }
             if holds(root, child.location) {
                 let location = child.location;
                 merge_at(root, location, child);
@@ -311,15 +333,21 @@ fn holds(root: &Instance, location: Location) -> bool {
 }
 
 /// The instance at `location` in `root`'s tree.
+/// Only the instances on the path to it are copied out of shared storage.
 fn find_mut(root: &mut Instance, location: Location) -> Option<&mut Instance> {
     if root.location == location {
         return Some(root);
     }
-    root.parts
-        .make_mut()
-        .iter_mut()
-        .flat_map(|p| p.children.make_mut().iter_mut())
-        .find_map(|c| find_mut(c, location))
+    let (part, child) = root.parts.iter().enumerate().find_map(|(i, p)| {
+        p.children
+            .iter()
+            .position(|c| holds(c, location))
+            .map(|j| (i, j))
+    })?;
+    find_mut(
+        &mut root.parts.make_mut()[part].children.make_mut()[child],
+        location,
+    )
 }
 
 /// Runs a component's computation of a field for one instance: a query

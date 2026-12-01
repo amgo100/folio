@@ -360,12 +360,7 @@ fn own(
             );
             folio_core::pipeline::select::accumulated::<Reported>(db, each)
         } else {
-            model::document::accumulated::<Reported>(
-                db,
-                project,
-                name,
-                build.version(db).clone(),
-            )
+            model::document::accumulated::<Reported>(db, project, name, build.version(db).clone())
         }
     };
     let mine: HashSet<&Diagnostic> = selected(variant.clone())

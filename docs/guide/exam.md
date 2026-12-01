@@ -101,8 +101,7 @@ marks work: `marks: 1.5`.
 - A question or part without `marks:` counts the marks of its parts.
 - The paper and the mark scheme show the same totals: a part that only
   one of them has, through `#if variant == ..`, `#in-variant` or
-  `#except-variant`, counts
-  in both, once.
+  `#except-variant`, counts in both, once.
 
 You can give a question's total and its parts' marks both. If they
 disagree, Folio warns, and says what the parts add up to:
