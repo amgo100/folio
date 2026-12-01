@@ -655,6 +655,18 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_hint("shorten the note, or widen the margin column"),
             );
         }
+        for span in &placements.stuck {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    *span,
+                    "the page builder made no progress here, so layout moved on and left \
+                     content out from here",
+                )
+                .with_code(codes::LAYOUT_STUCK)
+                .with_hint("this is a bug in Folio: please report it with this document"),
+            );
+        }
         for span in &placements.margin_lost {
             diag::report(
                 db,
@@ -1119,6 +1131,8 @@ fn build_pages(
     // The margin notes moved on to the next page (SPEC §7.6).
     let mut margin_queue: Vec<Arc<super::flow::Note>> = Vec::new();
     let mut margin_overflow: Vec<Span> = Vec::new();
+    // Where pages made no progress (#836).
+    let mut stuck: Vec<Span> = Vec::new();
     // The markers of notes moved on, until a page sets them.
     let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
@@ -1209,6 +1223,12 @@ fn build_pages(
             // flow.
             continue;
         }
+        // What the page starts from, to tell whether it made progress.
+        let start = LayoutPart {
+            state: state.clone(),
+            queue: queue.clone(),
+            floats: floats.clone(),
+        };
         let dressing = furniture(pages.len(), name.as_ref());
         page_master = master_of(&dressing);
         let style = master_style(&dressing);
@@ -1394,6 +1414,47 @@ fn build_pages(
         };
         *queue = out.queue.clone();
         *floats = out.floats.clone();
+        // A page that leaves where it started as it was would be followed by
+        // the same page without end: a mistake of the page builder (#836).
+        // Layout moves past the leaf it is stuck at, or, at the end of the
+        // flow, past the notes and floats it cannot place, and reports it.
+        if layout == start {
+            let flow = &flows[current].1;
+            let LayoutPart {
+                state,
+                queue,
+                floats,
+            } = &mut layout;
+            // At the grid of a band, or else the innermost block around
+            // the leaf, that has a place in a source: a render template's
+            // grid has none.
+            let span = match flow.items.get(state.item) {
+                Some(item) => {
+                    let band = match &item.leaf {
+                        super::flow::Leaf::Band(band) => Some(band.span),
+                        _ => None,
+                    };
+                    band.into_iter()
+                        .chain(item.stack.iter().rev().map(|(block, _)| block.span))
+                        .find(|span| !span.is_detached())
+                        .unwrap_or_else(Span::detached)
+                }
+                None => queue
+                    .first()
+                    .map(|note| note.note.span)
+                    .unwrap_or_else(Span::detached),
+            };
+            stuck.push(span);
+            if state.item < flow.items.len() {
+                *state = State {
+                    item: state.item + 1,
+                    ..State::START
+                };
+            } else {
+                queue.clear();
+                floats.clear();
+            }
+        }
     }
     // Margin notes moved on past the last page with a margin column are
     // not placed (SPEC §7.6).
@@ -1448,6 +1509,7 @@ fn build_pages(
         brokens,
         margin_overflow,
         margin_lost,
+        stuck,
     };
     (pages, complete, placements)
 }
@@ -1492,6 +1554,9 @@ pub(super) struct Placements {
     /// The margin notes moved on from a page that no later page with a
     /// margin column sets.
     pub margin_lost: Vec<Span>,
+    /// Where a page made no progress and layout moved on past what it was
+    /// stuck at (#836).
+    pub stuck: Vec<Span>,
 }
 
 /// What furniture functions see of page `number`: the marks `carried`

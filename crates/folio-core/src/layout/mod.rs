@@ -616,6 +616,9 @@ pub mod codes {
     pub const BROKEN_UNBREAKABLE: &str = "broken-unbreakable";
     /// Content taller than the space a page has for it.
     pub const PAGE_OVERFLOW: &str = "page-overflow";
+    /// A page that made no progress, which layout moved on from, leaving
+    /// content out: a bug of the page builder (#836).
+    pub const LAYOUT_STUCK: &str = "layout-stuck";
 }
 
 /// The codes of the layout diagnostics that a front end shows only when
