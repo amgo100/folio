@@ -1081,9 +1081,43 @@ impl FromIterator<(EcoString, Value)> for Dict {
 struct Pairs {
     /// The pairs in insertion order, `None` where one was removed.
     slots: Vec<Option<(EcoString, Value)>>,
-    /// The slot of each key. Only looked up, never iterated, so its order
-    /// does not matter.
-    index: HashMap<EcoString, usize>,
+    /// The slot of each key.
+    index: KeyIndex,
+}
+
+/// The slot of each key of [`Pairs`], hashed with [`Fx`](crate::hash::Fx).
+///
+/// It offers no way to iterate its keys, so the order of its hash table,
+/// which a faster hasher than the standard library's could make depend on
+/// anything, can never reach a script or an output (SPEC §2.4): only
+/// lookups read it, and [`Pairs::slots`] keeps the insertion order.
+#[derive(Clone, Default)]
+struct KeyIndex(HashMap<EcoString, usize, std::hash::BuildHasherDefault<crate::hash::Fx>>);
+
+impl KeyIndex {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn get(&self, key: &str) -> Option<&usize> {
+        self.0.get(key)
+    }
+
+    fn get_mut(&mut self, key: &str) -> Option<&mut usize> {
+        self.0.get_mut(key)
+    }
+
+    fn insert(&mut self, key: EcoString, slot: usize) -> Option<usize> {
+        self.0.insert(key, slot)
+    }
+
+    fn remove(&mut self, key: &str) -> Option<usize> {
+        self.0.remove(key)
+    }
 }
 
 impl Pairs {
