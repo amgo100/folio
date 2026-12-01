@@ -2805,7 +2805,7 @@ mod tests {
     /// Where a formula's text was written, for warnings about it (#721).
     #[test]
     fn locate_finds_the_command_or_character() {
-        let at = |src, text| super::Locator::new(src, 64).find(text);
+        let at = |src, text| Locator::new(src, 64).find(text);
         // As set: `x` and `\alpha` in italic.
         assert_eq!(at(r"x \alpha y", "𝛼"), Some(2..8));
         assert_eq!(at(r"x \alpha y", "α"), Some(2..8));
