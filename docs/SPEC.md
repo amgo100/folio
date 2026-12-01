@@ -926,7 +926,8 @@ Margin notes are elements of kind `note`: the built-in `sidenote` and `marginfig
   - A note anchored inside an extended block has no margin beside its anchor line. It goes to the first free interval after the block, aligned with the first line there, with a detail diagnostic (`note-displaced`) at the note.
   - A note, or a margin figure without `bleed`, never changes the body's line breaks or the position of an extended block, so the keepout is known before notes are placed. A figure with `bleed` breaks the paragraph it starts around it, as above, and its bleed ends where the next keepout starts.
   - A margin figure taller than every free interval of the page is placed on the next page that has one, and where none exists it is a block in the flow, with a warning.
-- **Narrow margins**: below `note-min-width` notes fall back to footnotes in PDF. In DOCX they are anchored text boxes in the margin by default (§11.2).
+- **Narrow margins**: below `note-min-width` notes fall back to footnotes in PDF. In DOCX they are anchored text boxes in the margin by default (§11.2). A page whose master has no `margin-column` sets its notes as footnotes too.
+- **Placement after breaking**: the page builder breaks a page without its margin notes and records each note anchored on it with its anchor line's baseline. The notes are placed after, page by page, in a column as wide as `margin-column` and as tall as the body, so a note never moves a body line. The notes moved from the page before stand at the top of the column, before the page's own. A note taller than the whole column, or one that does not fit on the last page, is set anyway, overflowing the column, with a `page-overflow` warning.
 
 ### 7.7 Text wrap
 

@@ -597,6 +597,7 @@ pub(in crate::layout) fn measure(page: &PageRequest<'_>, float: &Float, top: boo
         reserve: None,
         floats: &[],
         limits: page.limits,
+        margin: None,
     };
     let (out, _, _) = layout_page(&request);
     let fragment = &out.fragment;

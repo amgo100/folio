@@ -133,6 +133,12 @@ such as *page 2*.
 the page, as in the example above. Notes are numbered through the
 document. A note too long for its page continues on the next one.
 
+`#sidenote[...]` is a margin note: on pages whose stylesheet gives them a
+margin column (`margin-column`, see the [property reference](properties.md))
+it stands in the margin beside the line it is anchored on, and elsewhere it
+is a footnote. `#marginfigure[...][caption]` is a figure set there in the
+same way, numbered with the figures and referred to as one.
+
 ## Maths
 
 Maths goes between dollar signs. With no spaces inside the dollar signs it

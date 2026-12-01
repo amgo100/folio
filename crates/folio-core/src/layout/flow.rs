@@ -259,6 +259,18 @@ pub(super) struct Note {
     /// the space at the page's foot that the note would, but draws
     /// nothing.
     pub blank: bool,
+    /// For a sidenote, what places it in the margin column (SPEC §7.6);
+    /// `None` for a footnote.
+    pub margin: Option<MarginRules>,
+}
+
+/// What places a sidenote in the margin column (SPEC §7.6): how far above
+/// its anchor's line it may move (`note-max-raise`), and the narrowest
+/// column it is set in (`note-min-width`), below which it is a footnote.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) struct MarginRules {
+    pub max_raise: Abs,
+    pub min_width: Abs,
 }
 
 impl Note {
@@ -1882,12 +1894,19 @@ impl Builder<'_> {
             (Some(mark), Some(slot)) if mark.slot != slot => Some(self.reslot(&mark, slot)),
             (mark, _) => mark,
         };
+        let margin = (block.element.namespace.is_none()
+            && matches!(block.element.name.as_str(), "sidenote" | "marginfigure"))
+        .then(|| MarginRules {
+                max_raise: length(&block.style, self.props, "note-max-raise").max(Abs::zero()),
+                min_width: length(&block.style, self.props, "note-min-width").max(Abs::zero()),
+            });
         Arc::new(Note {
             location: block.location,
             span: block.span,
             flow,
             mark,
             blank: false,
+            margin,
         })
     }
     /// `block`, whose box is `boxed`, as a float that leaves the flow

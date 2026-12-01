@@ -233,7 +233,11 @@ impl<'a> NoteSet<'a> {
         };
         for anchor in &info.notes {
             let at = anchor.range.start;
-            if range.start <= at && (at < range.end || at == range.start) {
+            // A sidenote set in the margin column is not at the foot.
+            if range.start <= at
+                && (at < range.end || at == range.start)
+                && !body.in_margin(&anchor.note)
+            {
                 self.push(&anchor.note, State::START, Some(k));
             }
         }

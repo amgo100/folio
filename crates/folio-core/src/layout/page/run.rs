@@ -10,7 +10,7 @@ use folio_component::{Abs, ContainerState, Size};
 use folio_syntax::Span;
 
 use super::super::flow::{
-    Band, BlockObject, Boundary, Caches, Constraint, Flow, KEEP, Leaf, ParagraphInfo, Part,
+    Band, BlockObject, Boundary, Caches, Constraint, Flow, KEEP, Leaf, Note, ParagraphInfo, Part,
     UNBREAKABLE, Walk,
 };
 use super::super::footnote::{Carried, NOTE_SPLIT, NoteSet, Placement};
@@ -37,6 +37,10 @@ pub(in crate::layout) struct PageRequest<'a> {
     pub(super) body: Abs,
     /// The space a line reserves at the page's foot, by its leaf and line.
     pub(super) reserve: Option<&'a dyn Fn(usize, usize) -> Abs>,
+    /// The width of the page's margin column, where sidenotes are set
+    /// (SPEC §7.6), if it has one: a sidenote whose `note-min-width` it
+    /// reaches is not one of the page's footnotes.
+    pub(in crate::layout) margin: Option<Abs>,
     /// The floats waiting for it (SPEC §7.5).
     pub(in crate::layout) floats: &'a [Waiting],
     /// What its master gives its floats.
@@ -298,6 +302,7 @@ impl<'a> Run<'a> {
             reserve: None,
             floats: &[],
             limits: page.limits,
+            margin: None,
         }
     }
 
@@ -504,6 +509,21 @@ impl<'a> Run<'a> {
                 .items
                 .get(self.next)
                 .is_some_and(|item| matches!(item.leaf, Leaf::Container(_)))
+    }
+
+    /// Whether it reads the body's flow.
+    pub(in crate::layout) fn is_main(&self) -> bool {
+        self.main
+    }
+
+    /// Whether a note anchored in the body is set in the page's margin
+    /// column rather than at its foot (SPEC §7.6).
+    pub(in crate::layout) fn in_margin(&self, note: &Note) -> bool {
+        self.main
+            && note
+                .margin
+                .zip(self.page.margin)
+                .is_some_and(|(rules, width)| width >= rules.min_width)
     }
 
     /// Whether a layout container broke on the page: the run reads no leaf
@@ -960,7 +980,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
             }
         }
     };
-    let (fragment, used) = assemble(&run, &notes, &floats, &found, first);
+    let (fragment, used, margin) = assemble(&run, &notes, &floats, &found, first);
     let relaxed = if found.forced {
         EcoVec::new()
     } else {
@@ -1083,6 +1103,7 @@ pub(super) fn layout_page<'a>(page: &'a PageRequest<'a>) -> (PageOut, Run<'a>, u
         reports,
         inner,
         floats: floats.left(),
+        margin: margin.into_iter().collect(),
     };
     (out, run, found.read)
 }
