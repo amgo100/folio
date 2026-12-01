@@ -424,3 +424,23 @@ fn a_margin_notes_lines_stand_on_the_grid_of_notes_below_its_anchor() {
         "{plain:?}"
     );
 }
+
+#[test]
+fn changing_the_grid_of_notes_lays_out_as_a_fresh_world_does() {
+    let mut text = String::new();
+    for i in 0..3 {
+        text.push_str(&format!(
+            "{}#footnote[Note{i} {}]\n\n",
+            prose("Body", 20),
+            prose("text", 30)
+        ));
+    }
+    let mut live = world("page { footnote-grid: 11pt; }\n", &text);
+    let before = pages(&live);
+    let changed = format!("{PAGE}page {{ footnote-grid: 13pt; }}\n");
+    live.set_source("main.fsty", &changed).unwrap();
+    let after = pages(&live);
+    let fresh = pages(&world("page { footnote-grid: 13pt; }\n", &text));
+    assert_eq!(after.hashes, fresh.hashes);
+    assert_ne!(before.hashes, after.hashes);
+}
