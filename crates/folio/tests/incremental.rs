@@ -454,9 +454,16 @@ fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
     }
     let (mut world, counts) = counted(&main);
     let first = folio::document(&world, None).unwrap().unwrap();
-    let items = counts.lock().unwrap().get("eval_item").copied();
-    // Six headings and twelve items, each evaluated by its query.
-    assert_eq!(items, Some(18), "{:?}", counts.lock().unwrap());
+    {
+        let counts = counts.lock().unwrap();
+        // Six headings and twelve items, each evaluated by its query and
+        // structured by another (#647).
+        assert_eq!(counts.get("eval_item"), Some(&18), "{counts:?}");
+        assert_eq!(counts.get("model_element"), Some(&18), "{counts:?}");
+        // The six sections, and the heading, list and paragraph of each,
+        // each located on its own.
+        assert_eq!(counts.get("located"), Some(&24), "{counts:?}");
+    }
     counts.lock().unwrap().clear();
 
     let range = find(&main, "says little");
@@ -467,7 +474,17 @@ fn a_word_edit_reuses_the_top_level_items_it_left_alone() {
     let counts = counts.lock().unwrap();
     assert_eq!(counts.get("eval_file"), Some(&1), "{counts:?}");
     assert_eq!(counts.get("eval_item"), None, "{counts:?}");
+    assert_eq!(counts.get("model_element"), None, "{counts:?}");
+    // The edited paragraph and the section that holds it are located
+    // again; the other blocks are found as they were.
+    assert_eq!(counts.get("located"), Some(&2), "{counts:?}");
     assert_ne!(first, second);
+    // As a fresh world makes it.
+    let fresh = counted(&main.replacen("says little", "said little", 1)).0;
+    assert_eq!(
+        folio::document(&fresh, None).unwrap().unwrap().repr(),
+        second.repr()
+    );
 }
 
 /// A `let` or an import in a heading's or a list item's body binds for the

@@ -346,7 +346,31 @@ pub(crate) struct Locator {
     made: BTreeMap<(u64, Made, u64), u64>,
 }
 
+/// What a [`Locator`] counted: each key it counted with the count it
+/// reached, in key order.
+pub(crate) type Counted = Vec<((u64, Made, u64), u64)>;
+
 impl Locator {
+    /// What this locator counted, for [`Self::adopt`].
+    pub(crate) fn counted(self) -> Counted {
+        self.made.into_iter().collect()
+    }
+
+    /// Takes over what another locator counted from a fresh start, when
+    /// this one has counted none of its keys: the instances the other
+    /// numbered then have the numbers this one would give them, as each
+    /// count starts where a fresh one does, and the instances after them
+    /// are numbered as if this one had counted them. Returns whether it
+    /// took them; it changes nothing otherwise. The document model locates
+    /// a block once this way and finds it again after an edit (#647).
+    pub(crate) fn adopt(&mut self, counted: &Counted) -> bool {
+        if counted.iter().any(|(key, _)| self.made.contains_key(key)) {
+            return false;
+        }
+        self.made.extend(counted.iter().copied());
+        true
+    }
+
     /// The most an instance number of the root origin counts to: below the
     /// bit that marks a key of another origin, and far beyond evaluation's
     /// step and memory limits.

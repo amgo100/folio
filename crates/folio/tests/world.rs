@@ -147,7 +147,9 @@ fn early_cutoff_on_a_whitespace_edit() {
     // file set of the build and the build's checks are not re-run. The file
     // is evaluated again, because its text spans changed, and so are the
     // stages that carry those spans to the pages' glyphs (SPEC §12.2). The
-    // PDF is the same, so the build query is cut off.
+    // paragraph, whose spans changed, is located again; the document's
+    // other blocks are found as they were (#647). The PDF is the same, so
+    // the build query is cut off.
     let edited = MAIN.replace("ball is", "ball   is");
     logged.world.set_source("main.fol", &edited).unwrap();
     let after = logged.compile("exam");
@@ -159,6 +161,7 @@ fn early_cutoff_on_a_whitespace_edit() {
             "check_source",
             "variant_conditions",
             "file_elements",
+            "located",
             EVAL
         ])
     );
@@ -185,6 +188,8 @@ fn early_cutoff_on_a_whitespace_edit() {
             "source_file",
             "match_node",
             "compile_build",
+            "model_element",
+            "located",
             EVAL
         ])
     );
@@ -234,8 +239,8 @@ fn diagnostics_change_while_the_build_is_cut_off() {
     assert!(compiled.output.is_some());
     // The marker is a new node, matched against the rules, and the PDF
     // shows it, so the build query runs again. The broken call is a
-    // top-level item of its own, evaluated by its own query; fixing it
-    // below finds the item's earlier result.
+    // top-level item of its own, evaluated by its own query, and the marker
+    // a top-level element, structured and located by their own (#647).
     assert_eq!(
         logged.take(),
         set(&[
@@ -246,12 +251,16 @@ fn diagnostics_change_while_the_build_is_cut_off() {
             "match_node",
             "compile_build",
             "eval_item",
+            "model_element",
+            "located",
             EVAL
         ])
     );
 
     // Fixing it removes the diagnostic, again without re-running the build's
-    // checks; the PDF loses the marker.
+    // checks; the PDF loses the marker. No item is evaluated or structured
+    // again, but the paragraph that held the call, whose spans the reparse
+    // numbered anew, is located again.
     logged.world.set_source("main.fol", MAIN).unwrap();
     let compiled = logged.compile("exam");
     assert!(
@@ -267,6 +276,7 @@ fn diagnostics_change_while_the_build_is_cut_off() {
             "variant_conditions",
             "file_elements",
             "compile_build",
+            "located",
             EVAL
         ])
     );
