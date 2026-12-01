@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use ecow::EcoString;
-use folio_component::{Abs, Color, Dash, LineCap, Paint, Point, Rect, Size, Stroke, Value};
+use folio_component::{Abs, Color, Dash, LineCap, Paint, Point, Rect, Scalar, Size, Stroke, Value};
 use folio_syntax::Span;
 
 use crate::style::{ComputedStyle, Properties};
@@ -31,6 +31,9 @@ pub struct PageMaster {
     pub margin_column: Option<MarginColumn>,
     /// The baseline grid of the body (SPEC §7.3), if the master has one.
     pub grid: Option<BaselineGrid>,
+    /// The step of the secondary grid of footnotes and margin notes
+    /// (`footnote-grid`, SPEC §7.3), if the master has one.
+    pub note_grid: Option<Abs>,
 }
 
 /// A master's baseline grid (SPEC §7.3): `baseline-grid` and
@@ -56,6 +59,20 @@ impl BaselineGrid {
         let offset = length(page, props, "grid-offset");
         let offset = Abs::pt(offset.to_pt().rem_euclid(step.to_pt()));
         Some(Self { step, offset })
+    }
+
+    /// The finer grid of `fraction` of the step, from the same offset.
+    pub fn fraction(self, fraction: Scalar) -> Self {
+        Self {
+            step: (self.step * fraction.get()).max(Abs::pt(0.01)),
+            offset: self.offset,
+        }
+    }
+
+    /// `height` rounded up to a whole number of the grid's steps.
+    pub fn whole(self, height: Abs) -> Abs {
+        let steps = (height.to_pt() / self.step.to_pt() - 1e-6).ceil().max(0.0);
+        self.step * steps
     }
 
     /// The first line of the grid at or below `y`, from the body's top.
@@ -217,6 +234,10 @@ impl PageMaster {
                 page.value(props, super::builtin(props, "margin-column")),
             ),
             grid: BaselineGrid::of(page, props),
+            note_grid: match page.value(props, super::builtin(props, "footnote-grid")) {
+                Some(Value::Length(step)) if *step > Abs::zero() => Some(*step),
+                _ => None,
+            },
         };
         (master, clamped)
     }
@@ -373,6 +394,12 @@ pub enum GridSnap {
     Lines,
     /// The block snaps as a whole: the line after it lands on the grid.
     Block,
+    /// A table's rows are whole grid lines tall; any other block snaps as
+    /// `auto` does.
+    Rows,
+    /// Every baseline snaps to a finer grid: this fraction of the page's
+    /// step, above 0 and at most 1, its lines from the same offset.
+    Fraction(Scalar),
 }
 
 /// Where the excess of a block that snaps as a whole goes
@@ -555,6 +582,16 @@ impl BlockBox {
                 Some(Value::None) => GridSnap::None,
                 Some(Value::Keyword(k)) if k.as_str() == "lines" => GridSnap::Lines,
                 Some(Value::Keyword(k)) if k.as_str() == "block" => GridSnap::Block,
+                Some(Value::Keyword(k)) if k.as_str() == "rows" => GridSnap::Rows,
+                Some(Value::Ratio(r)) if r.get() > 0.0 && r.get() <= 1.0 => {
+                    GridSnap::Fraction(Scalar::new(r.get()))
+                }
+                Some(v @ (Value::Int(_) | Value::Number(_))) => {
+                    match crate::style::number(v).filter(|&n| n > 0.0 && n <= 1.0) {
+                        Some(n) => GridSnap::Fraction(Scalar::new(n)),
+                        None => GridSnap::Auto,
+                    }
+                }
                 _ => GridSnap::Auto,
             },
             grid_align: match value("grid-snap-align") {
@@ -757,6 +794,7 @@ mod tests {
             inner_right: false,
             margin_column: None,
             grid: None,
+            note_grid: None,
         }
     }
 

@@ -280,17 +280,6 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     if property.name.namespace.is_some() {
         return None;
     }
-    // SPEC §7.3: table rows and fractions of the grid come with the
-    // baseline grid's second part (#861).
-    if property.name.name.as_str() == "grid-snap" {
-        return match value {
-            Some(Value::Keyword(k)) if k.as_str() == "rows" => Some("table rows on the grid"),
-            Some(Value::Ratio(_)) => Some("fractional grids"),
-            Some(_) => None,
-            // Asked whether it is ever reported: it may be.
-            None => Some("table rows on the grid"),
-        };
-    }
     // A column break where there is one column falls where it would.
     if property.name.name.as_str() == "break-before" {
         return match value {
@@ -570,7 +559,9 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §7.3: how a block's lines meet the page's baseline grid:
     // `auto` snaps a paragraph's lines and any other leaf as a block,
     // `lines` every baseline, `block` the line after the block, `none`
-    // nothing; `rows` and a fraction of the grid come later (D-79-2).
+    // nothing, `rows` a table's rows to whole grid lines, and a ratio
+    // (`1/2`, a number, or `50%`) every baseline to that fraction of the
+    // grid (D-79-2).
     // Not inherited, so that a block that snaps as a whole leaves the
     // paragraphs inside it their own. With `block`, where the excess goes.
     prop(
@@ -580,6 +571,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
             PropertyType::None,
             kw(&["lines", "block", "rows"]),
             Ratio,
+            Number,
         ]),
         Value::Auto,
         Layout,
@@ -883,6 +875,13 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     );
     // SPEC §7.3: where the grid's lines start, from the body's top.
     prop("grid-offset", Length, Value::Length(Abs::zero()), Layout);
+    // SPEC §7.3: the secondary grid of footnotes and margin notes.
+    prop(
+        "footnote-grid",
+        any_of([PropertyType::None, Length]),
+        Value::None,
+        Layout,
+    );
     // What a page's header and footer print, and a `blank` page in its
     // body (D-77-4): text, `page-number()`, running marks and the
     // furniture functions of the components in use (SPEC §7.8), which

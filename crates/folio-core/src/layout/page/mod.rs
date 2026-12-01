@@ -1426,6 +1426,8 @@ fn build_pages(
             }),
             margin_outer: page_master.margin_column.is_some_and(|c| c.outer),
             grid: page_master.grid,
+            note_grid: page_master.note_grid,
+            note: false,
             places_notes: true,
             outer_right: !page_master.inner_right,
         };
@@ -1524,6 +1526,7 @@ fn build_pages(
                 column,
                 body,
                 caches,
+                page.note_grid,
                 last,
                 &out.bleeds,
                 page.margin_right,
