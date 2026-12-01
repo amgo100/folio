@@ -660,7 +660,7 @@ impl Generator {
     fn note(&mut self) -> String {
         self.footnotes -= 1;
         self.footnote += 1;
-        let n = if self.footnote % 10 == 0 {
+        let n = if self.footnote.is_multiple_of(10) {
             6
         } else {
             1 + self.footnote % 2
