@@ -14,8 +14,10 @@
 # or the commit before HEAD when HEAD is on main), records their counts as
 # a baseline, then runs them here and fails when one executes more than 3%
 # more instructions, or when a benchmark on either side records none (when
-# Callgrind counted nothing). Run it before pushing a branch, and after each merge
-# to main. It needs Valgrind and gungraun-runner of the version in
+# Callgrind counted nothing). Run it on a branch that is performance work or
+# changes the incremental machinery (query boundaries, cache keys, what is
+# memoised), and on main at the end of each epic with --base <main at the
+# epic's start> (CLAUDE.md). It needs Valgrind and gungraun-runner of the version in
 # Cargo.lock:
 #   cargo install gungraun-runner --version <version> --locked
 #
