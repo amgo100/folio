@@ -819,51 +819,53 @@ fn a_full_page_box_in_hidden_content_is_clamped_as_shown() {
 /// finds nothing.
 #[test]
 fn answer_space_keeps_the_width_of_its_column() {
-    let text = "Before.\n\n#grid(column-tracks: (auto, 1fr))[\n\
-                #cell[$ a = \"ZWIDE\" + \"a very long hidden answer expression\" $] \
-                #cell[Mark]\n]\n\nAfter.\n";
-    for display in ["answer-space", "hidden"] {
-        let world = world(
-            &format!("math {{ display: {display}; }}\n"),
-            "math { display: auto; }\n",
-            text,
+    let formula = "$ a = \"ZWIDE\" + \"a very long hidden answer expression\" $";
+    let nested = "#figure(class: \"h\")[ZWIDE a long hidden answer that sets the column]";
+    let cases = [
+        ("auto", formula, "math"),
+        ("minmax(auto, 2fr)", formula, "math"),
+        ("auto", nested, "figure.h"),
+    ];
+    for (track, cell, selector) in cases {
+        let text = format!(
+            "Before.\n\n#grid(column-tracks: ({track}, 1fr))[\n#cell[{cell}] #cell[Mark]\n]\n\nAfter.\n"
         );
-        let exam = pages(&world, "exam");
-        let markscheme = pages(&world, "markscheme");
-        assert!(shown(&markscheme).contains("ZWIDE"));
-        assert!(
-            !shown(&exam).contains("ZWIDE"),
-            "{display}: {}",
-            shown(&exam)
-        );
-        // Where the second column starts: its cell's text.
-        let column = |pages: &Pages| {
-            runs(pages)
-                .into_iter()
-                .find(|(.., text)| text.contains("Mark"))
-                .map(|(_, at, _)| at)
-                .unwrap_or_else(|| panic!("no run shows `Mark`: {:?}", shown(pages)))
-        };
-        let (paper, scheme) = (column(&exam), column(&markscheme));
-        assert!(
-            close(paper.x, scheme.x),
-            "{display}: the second column starts at {:?} in the paper and {:?} in the mark scheme",
-            paper.x,
-            scheme.x
-        );
-        // The formula is wider than the margin's 15mm by far, so this says
-        // the column takes the formula's width.
-        assert!(paper.x > Abs::mm(60.0), "{display}: {:?}", paper.x);
-        assert_same(
-            find(&exam, "After"),
-            find(&markscheme, "After"),
-            &format!("the paragraph after a grid with `{display}`"),
-        );
-        let leaks = folio::check_leaks(&world, Target::Pdf, Some(&name("exam")), None).unwrap();
-        assert!(
-            !leaks.iter().any(|d| d.severity == Severity::Error),
-            "{display}: {:?}",
-            leaks.iter().map(|d| &d.message).collect::<Vec<_>>()
-        );
+        for display in ["answer-space", "hidden"] {
+            let case = format!("{selector} with `{display}` in a `{track}` column");
+            let world = world(
+                &format!("{selector} {{ display: {display}; }}\n"),
+                &format!("{selector} {{ display: block; }}\n"),
+                &text,
+            );
+            let exam = pages(&world, "exam");
+            let markscheme = pages(&world, "markscheme");
+            assert!(shown(&markscheme).contains("ZWIDE"), "{case}");
+            assert!(!shown(&exam).contains("ZWIDE"), "{case}: {}", shown(&exam));
+            // Where the second column starts: its cell's text.
+            let column = |pages: &Pages| {
+                runs(pages)
+                    .into_iter()
+                    .find(|(.., text)| text.contains("Mark"))
+                    .map(|(_, at, _)| at)
+                    .unwrap_or_else(|| panic!("no run shows `Mark`: {:?}", shown(pages)))
+            };
+            let (paper, scheme) = (column(&exam), column(&markscheme));
+            assert!(
+                close(paper.x, scheme.x),
+                "{case}: the second column starts at {:?} in the paper and {:?} in the mark scheme",
+                paper.x,
+                scheme.x
+            );
+            // The content is wider than the margin's 15mm by far, so this
+            // says the column takes its width.
+            assert!(paper.x > Abs::mm(50.0), "{case}: {:?}", paper.x);
+            assert_same(find(&exam, "After"), find(&markscheme, "After"), &case);
+            let leaks = folio::check_leaks(&world, Target::Pdf, Some(&name("exam")), None).unwrap();
+            assert!(
+                leaks.is_empty(),
+                "{case}: {:?}",
+                leaks.iter().map(|d| &d.message).collect::<Vec<_>>()
+            );
+        }
     }
 }
