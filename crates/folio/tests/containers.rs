@@ -596,3 +596,131 @@ fn a_broken_set_keeps_its_box_open() {
         .position(|p| page_text(p).contains("Paragraph 39:"));
     assert_eq!(closing, last);
 }
+
+#[test]
+fn a_set_in_an_extended_block_spans_the_margin_column_and_keeps_notes_out() {
+    // A Tufte-style page (SPEC §7.1, §13.2): a body 83mm wide with a margin
+    // column 30mm wide 5mm to its right, notes in the margin, then a
+    // two-column set across the body and the column, then notes again.
+    let sheet = format!(
+        "{SHEET}page {{ margin-outer: 50mm; margin-column: outer, width 30mm, gap 5mm; }}\n\
+         .wide {{ extend: outer; }}\n\
+         sidenote {{ note-max-raise: 0pt; }}\n"
+    );
+    let mut main = format!(
+        "Before the set#sidenote[First note.]. {}\n\n#cols.set(class: \"two wide\")[\n",
+        prose(0, 30)
+    );
+    for p in 0..2 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 50)));
+    }
+    main.push_str("]\n\nAfter the set#sidenote[Second note.]. ");
+    main.push_str(&prose(99, 30));
+    main.push('\n');
+    let mut world = world(&main);
+    world.set_source("main.fsty", &sheet).unwrap();
+    let pages = pages(&world);
+    assert_eq!(pages.pages.len(), 1);
+    let page = &pages.pages[0];
+    let runs = page_runs(page);
+    // The columns share the body and the margin column: the second starts
+    // half the widened width, past the gap, right of the first.
+    let left = x_of(page, "Before the set").unwrap();
+    assert_eq!(x_of(page, "Paragraph 0"), Some(left));
+    let column = (Abs::mm(83.0 + 35.0) - Abs::pt(12.0)) / 2.0;
+    let right = left + column + Abs::pt(12.0);
+    assert!(
+        runs.iter().any(|(p, _)| (p.x - right).to_pt().abs() < 0.5),
+        "{runs:?}"
+    );
+    // The notes stand in the margin column, above and below the set,
+    // never beside it.
+    let margin = left + Abs::mm(83.0 + 5.0);
+    let set: Vec<Abs> = runs
+        .iter()
+        .filter(|(p, _)| (p.x - right).to_pt().abs() < 0.5)
+        .map(|(p, _)| p.y)
+        .collect();
+    let (top, bottom) = (
+        set.iter().copied().reduce(Abs::min).unwrap(),
+        set.iter().copied().reduce(Abs::max).unwrap(),
+    );
+    for note in ["First note.", "Second note."] {
+        let (at, _) = runs
+            .iter()
+            .find(|(_, t)| t.contains(note))
+            .unwrap_or_else(|| panic!("{note} is set: {runs:?}"));
+        assert!((at.x - margin).to_pt().abs() < 0.5, "{note} at {at:?}");
+        assert!(
+            at.y < top || at.y > bottom,
+            "{note} at {at:?} beside the set"
+        );
+    }
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn an_extended_set_breaks_across_pages_and_its_notes_keep_the_body() {
+    let sheet = format!(
+        "{SHEET}page {{ margin-outer: 50mm; margin-column: outer, width 30mm, gap 5mm; }}\n\
+         .wide {{ extend: outer; }}\n"
+    );
+    let note = prose(5, 60);
+    let main = document(12, "two wide").replace(
+        "Paragraph 3:",
+        &format!("Paragraph 3#footnote[Footnote. {note}]:"),
+    );
+    let mut world = world(&main);
+    world.set_source("main.fsty", &sheet).unwrap();
+    let pages = pages(&world);
+    assert!(pages.pages.len() > 1);
+    // On every page the set's second column starts past the body, in the
+    // widened width; the footnote stays within the body.
+    let left = x_of(&pages.pages[0], "Before the set").unwrap();
+    let column = (Abs::mm(83.0 + 35.0) - Abs::pt(12.0)) / 2.0;
+    let right = left + column + Abs::pt(12.0);
+    let body_right = left + Abs::mm(83.0);
+    for page in &pages.pages {
+        let runs = page_runs(page);
+        if runs.iter().any(|(_, t)| t.starts_with("Paragraph")) {
+            assert!(
+                runs.iter().any(|(p, _)| (p.x - right).to_pt().abs() < 0.5),
+                "{runs:?}"
+            );
+        }
+    }
+    let page = pages
+        .pages
+        .iter()
+        .find(|p| page_text(p).contains("Footnote."))
+        .unwrap();
+    let runs = page_runs(page);
+    let (at, _) = runs.iter().find(|(_, t)| t.contains("Footnote.")).unwrap();
+    // After its number, at the body's left, and its lines, the lowest on
+    // the page, within the body.
+    assert!(at.x >= left && at.x < left + Abs::pt(12.0), "{at:?}");
+    let past: Vec<_> = runs
+        .iter()
+        .filter(|(p, _)| p.y >= at.y && p.x >= body_right)
+        .collect();
+    assert!(past.is_empty(), "{past:?}");
+    assert!(overflows(&diagnostics(&world)).is_empty());
+
+    // An edit inside the set lays the pages out as a fresh world does.
+    let at = main.find("Paragraph 5:").unwrap();
+    world
+        .edit_source("main.fol", at..at + "Paragraph".len(), "Passage")
+        .unwrap();
+    let edited = main.replacen("Paragraph 5:", "Passage 5:", 1);
+    let mut fresh = World::builder()
+        .components({
+            let mut registry = Registry::new();
+            registry.register(Columns::default()).unwrap();
+            registry
+        })
+        .build(MANIFEST, None)
+        .unwrap();
+    fresh.set_source("main.fsty", &sheet).unwrap();
+    fresh.set_source("main.fol", &edited).unwrap();
+    assert_eq!(self::pages(&world).hashes, self::pages(&fresh).hashes);
+}
