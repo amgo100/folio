@@ -121,7 +121,9 @@ use folio_component::Name;
 use folio_syntax::ast;
 
 pub use self::content::{Content, Element, Node, Reader, Slot};
-pub(crate) use self::content::{SCRIPT_NUMBER, script_number};
+pub(crate) use self::content::{
+    SCRIPT_DATE, SCRIPT_NUMBER, is_script_value, link_address, script_date, script_number,
+};
 pub use self::decl::{
     Declared, PROJECT, ProjectElements, Schema, file_elements, is_project, project_component,
     project_elements,

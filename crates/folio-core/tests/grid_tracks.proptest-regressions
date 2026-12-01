@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6ad0f6109a53b630b55c44f04c8caf13f5a3748b2b578207ba121483ec9671ef # shrinks to (kinds, cells, width) = ([MinAuto(0.0)], [(0, 1, Measures { min: 143.64433523783245pt, max: 143.64433523783245pt })], 0.0)

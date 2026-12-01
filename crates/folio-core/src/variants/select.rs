@@ -1012,7 +1012,7 @@ fn replaced(element: &Element, body: Content) -> Element {
             "math" => &["tree", "tex"],
             "image" => &["path", "alt"],
             "link" => &["dest"],
-            crate::eval::SCRIPT_NUMBER => &["value"],
+            crate::eval::SCRIPT_NUMBER | crate::eval::SCRIPT_DATE => &["value"],
             _ => &[],
         };
         for key in shown {

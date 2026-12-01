@@ -669,3 +669,18 @@ fn cuts_go_back_to_the_last_space_across_formulas() {
         [vec![cut.clone(), cut, "1 |Real title".to_string()]]
     );
 }
+
+/// A link in a title shows as it does in the document: its text, or else
+/// its address (#815).
+#[test]
+fn a_link_in_a_title_shows_its_text_or_address() {
+    let world = world(
+        false,
+        "#outline(heading)\n\n= See #link(\"https://a.org\")[the *notes*]\n\n\
+         = Visit https://b.org\n",
+    );
+    assert_eq!(
+        results(&world, "exam"),
+        [vec!["1 1.~|See the notes", "1 2.~|Visit https://b.org"]]
+    );
+}

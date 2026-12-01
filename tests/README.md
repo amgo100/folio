@@ -23,7 +23,8 @@ from the scripts in `scripts/`.
 | When | Command | What it checks |
 | --- | --- | --- |
 | Before every push | `scripts/check.sh` | Build, every test (golden files, fuzz regressions and seeds on stable, determinism, PDF/UA-1), clippy, rustfmt, rustdoc, the wasm32 build of `folio-render`, MSRV, cargo-deny for both workspaces. |
-| Before pushing a branch, and after each merge to main | `scripts/bench.sh` | The regression gate: instruction counts of the benchmarks against where the branch started; fails above 3%. Needs Valgrind and `gungraun-runner`. |
+| Before pushing a branch, and after each merge to main | `scripts/bench.sh` | The regression gate: instruction counts of the benchmarks of the group `compile` against where the branch started; fails above 3%. Needs Valgrind and `gungraun-runner`. |
+| Before pushing a branch that may change the cost of a whole compile, and at each milestone's close | `scripts/bench.sh --reference` | The same for the group `reference`: the full compiles of the reference document, which take long under Callgrind. |
 | On a schedule (nightly or weekly) | `scripts/fuzz.sh [seconds]` | The fuzz smoke job: each target for 60 s by default. Needs nightly Rust and `cargo-fuzz`. |
 | Nightly, on the reference machine | `scripts/bench.sh --wall` | Wall-clock times of the M0 exit check (gated: 200 ms), the M1 exit check through `folio watch` (gated: 80 ms) and of the reference document against the targets of SPEC §14.1 (reported). |
 | After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's PDF/UA-1 profile and text extraction (`tests/pdf/README.md`). |
@@ -271,15 +272,22 @@ and commit the input to `fuzz/regressions/<target>/` with the fix;
 ## Benchmarks and the reference document
 
 `folio_testkit::refdoc` generates the reference document of SPEC §14.1
-(100 A4 pages, 30 figures, 400 display equations, 20 tables) and smaller
+(100 A4 pages, 30 figures, 400 display equations, 20 tables, and
+footnotes) and smaller
 documents in the same proportions, the same on every machine. Equations
 are numbered display formulas, and running text holds inline ones. Tables
 are `#grid` tables with a `|---|` header row; every fourth table, from the
 second, has 45 rows, more than the 35 or so a page holds, so it breaks
-across pages and its header repeats. Figures' bodies are text, stand-ins
-of about their size until graphics (M4) land; replace the stand-in when
-they do, and re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p
-folio-testkit --test refdoc` says the page count is off.
+across pages and its header repeats. Figures are floats (SPEC §7.5): most
+are placed where they stand when they fit (`auto`), every fifth from the
+first at the top of a page and every fifth from the third at its foot.
+Their bodies are text, stand-ins of about their size until graphics (M4)
+land; replace the stand-in when they do. Sixty footnotes hang from
+sentences of the running text, one in ten long enough that it may split
+across pages. Re-tune `refdoc::CHARS_PER_PAGE` if `cargo test -p
+folio-testkit --test refdoc` says the page count is off; the reference
+document itself, which that test does not build, had 100 pages when it
+was last tuned (#85).
 
 `refdoc::generate_paper` generates an exam paper written with the exam
 component (SPEC §13.1), built as `exam` and `markscheme` in one numbering
@@ -299,19 +307,21 @@ two show (they run a little longer); the exam is `refdoc::generate`'s
 document unchanged. `refdoc::Edit` holds the edits the benchmarks make:
 a word in the middle, and the body's font size.
 
-The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`):
+The instruction-count benchmarks (`cargo bench -p folio-testkit --bench compile`), in two groups. `scripts/bench.sh` runs the group `compile`, and `scripts/bench.sh --reference` the group `reference`; Gungraun takes the filter `compile::<group>::*`.
 
-| Benchmark | What it runs |
-| --- | --- |
-| `compile_cold m0_exit` | The M0 exit check: the ten-page document from source to PDF in a fresh world. |
-| `compile_cold exam`, `notes` | Corpus documents from source to PDF in a fresh world. |
-| `recompile_after_edit m0_exit` | The ten-page document recompiled to PDF after a word in its middle is replaced by a longer one. |
-| `preview_after_edit reference` | The preview path: the reference document laid out again to its pages, without emit, after a word in its middle is replaced by a longer one. |
-| `check_after_edit reference` | The check path (`folio check`): the reference document checked again after the same one-word edit, every stage before Emit and the PDF writer's check, without writing the PDF. |
-| `restyle reference` | The preview path after a stylesheet edit: the reference document's body font size changes from 11pt to 12pt. |
-| `compile_variants one`, `three` | The ten-page document with three variants from source to PDF in a fresh world: the teacher's variant alone, and all three one after another. |
-| `compile_paper exam_and_markscheme` | The generated exam paper (15 questions, about ten pages) and its mark scheme from source to PDF, one after the other, in a fresh CI world, which runs the leak check in every compile: tables, render templates, answer space and hidden blocks measured in discarded layouts, the common tree, and the exam component's lints and aggregate. |
-| `parse reference` | Parsing the reference document's markup. |
+| Benchmark | Group | What it runs |
+| --- | --- | --- |
+| `compile_cold m0_exit` | `compile` | The M0 exit check: the ten-page document from source to PDF in a fresh world. |
+| `compile_cold exam`, `notes` | `compile` | Corpus documents from source to PDF in a fresh world. |
+| `recompile_after_edit m0_exit` | `compile` | The ten-page document recompiled to PDF after a word in its middle is replaced by a longer one. |
+| `compile_reference_cold reference` | `reference` | The full compile of SPEC §14.1: the reference document from source to PDF in a fresh world. A warm full compile, in a fresh world of a process that has compiled once, counted within 0.5% of it (#85), so it has no benchmark of its own; `folio-wall`'s `reference-full` times it. |
+| `recompile_reference_after_edit reference` | `reference` | The reference document recompiled to PDF after the same one-word edit. |
+| `preview_after_edit reference` | `compile` | The preview path: the reference document laid out again to its pages, without emit, after a word in its middle is replaced by a longer one. |
+| `check_after_edit reference` | `compile` | The check path (`folio check`): the reference document checked again after the same one-word edit, every stage before Emit and the PDF writer's check, without writing the PDF. |
+| `restyle reference` | `compile` | The preview path after a stylesheet edit: the reference document's body font size changes from 11pt to 12pt. |
+| `compile_variants one`, `three` | `compile` | The ten-page document with three variants from source to PDF in a fresh world: the teacher's variant alone, and all three one after another. |
+| `compile_paper exam_and_markscheme` | `compile` | The generated exam paper (15 questions, about ten pages) and its mark scheme from source to PDF, one after the other, in a fresh CI world, which runs the leak check in every compile: tables, render templates, answer space and hidden blocks measured in discarded layouts, the common tree, and the exam component's lints and aggregate. |
+| `parse reference` | `compile` | Parsing the reference document's markup. |
 
 Callgrind counts only the benchmark's own thread. The benchmarks run with
 one `rayon` thread (`RAYON_NUM_THREADS=1`), and with one thread

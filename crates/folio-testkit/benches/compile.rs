@@ -15,6 +15,23 @@
 //! instructions: the ten-page document compiled from source in a fresh
 //! world. `folio-wall` times it against its 200 ms limit.
 //!
+//! The group `reference` holds the full compiles of SPEC §14.1 on the
+//! reference document, which take long under Callgrind, so the gate runs
+//! them only when asked (`scripts/bench.sh --reference`):
+//! `compile_reference_cold` from source in a fresh world, and
+//! `recompile_reference_after_edit` to PDF after the one-word edit. The
+//! group `compile` holds the rest, the reference document's edits to its
+//! pages and its check among them. The two reference benchmarks repeat the
+//! bodies of `compile_cold` and `recompile_after_edit` rather than call a
+//! shared function, which Gungraun would stop counting in.
+//!
+//! A warm full compile, in a fresh world of a process that has compiled
+//! the document once, counted within 0.5% of a cold one when it was tried
+//! (#85): what a process keeps between worlds (the built-in schemas, the
+//! property registry, citation styles) is small next to a compile, so it
+//! is not a benchmark of its own; `folio-wall`'s
+//! `reference-full` times it.
+//!
 //! `preview_after_edit` and `restyle` count the preview path (SPEC §14.1,
 //! the M1 exit check of §15): the reference document laid out again after
 //! an edit, up to its pages and without emit. Both go through [`preview`].
@@ -58,6 +75,11 @@ fn m0_exit() -> Project {
     refdoc::generate(&Spec::M0_EXIT)
 }
 
+/// The reference document of SPEC §14.1.
+fn reference() -> Project {
+    refdoc::generate(&Spec::REFERENCE)
+}
+
 /// A corpus project, by name.
 fn corpus_project(name: &str) -> Project {
     corpus::projects()
@@ -99,6 +121,11 @@ fn compiled(project: Project) -> (World, String, Range<usize>) {
 /// The M0 exit document, compiled, with a word to edit.
 fn compiled_m0_exit() -> (World, String, Range<usize>) {
     compiled(m0_exit())
+}
+
+/// The reference document, compiled, with a word to edit.
+fn compiled_reference() -> (World, String, Range<usize>) {
+    compiled(reference())
 }
 
 // Recompiles after an edit that adds a word to a paragraph in the middle
@@ -268,6 +295,37 @@ fn parse(text: String) -> usize {
     black_box(folio_syntax::parse(&text).len())
 }
 
+// The reference document compiled from source in a fresh world: the full
+// compile of SPEC §14.1, everything from parsing to the PDF's bytes.
+#[library_benchmark]
+#[bench::reference(setup = reference)]
+fn compile_reference_cold(project: Project) -> usize {
+    let world = project.world(BuildMode::Build);
+    let (variant, target) = first_build(&world);
+    let compiled = folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
+    black_box(compiled.output.map_or(0, |bytes| bytes.len()))
+}
+
+// The reference document recompiled to PDF after the one-word edit, with
+// the memoised queries and the caches warm.
+#[library_benchmark]
+#[bench::reference(setup = compiled_reference)]
+fn recompile_reference_after_edit(
+    (mut world, entry, range): (World, String, Range<usize>),
+) -> usize {
+    world
+        .edit_source(&entry, range, "This")
+        .expect("a valid edit");
+    let (variant, target) = first_build(&world);
+    let compiled = folio::compile(&world, target, variant.as_ref()).expect("not cancelled");
+    black_box(compiled.output.map_or(0, |bytes| bytes.len()))
+}
+
+library_benchmark_group!(
+    name = reference,
+    benchmarks = [compile_reference_cold, recompile_reference_after_edit]
+);
+
 library_benchmark_group!(
     name = compile,
     benchmarks = [
@@ -288,5 +346,5 @@ main!(
         // out.
         .env("RAYON_NUM_THREADS", "1")
         .tool(Callgrind::default().soft_limits([(EventKind::Ir, LIMIT)])),
-    library_benchmark_groups = compile
+    library_benchmark_groups = [compile, reference]
 );

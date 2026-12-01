@@ -846,6 +846,24 @@ fn metadata_title_as_shown() {
     assert!(text.contains("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">The \u{201C}ideal\u{201D} gas</rdf:li>"), "{text}");
 }
 
+/// A link in the title reads in the metadata as the document shows it:
+/// its text, or else its address (#815).
+#[test]
+fn a_link_in_the_metadata_title_reads_as_shown() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n";
+    let mut world = World::new(manifest).unwrap();
+    for (title, read) in [
+        ("See #link(\"https://a.org\")[the *notes*]", "See the notes"),
+        ("See #link(\"https://a.org\")", "See https://a.org"),
+    ] {
+        let main = format!("#doc(title: [{title}])\n\nA ball falls.\n");
+        world.set_source("main.fol", &main).unwrap();
+        let (pdf, diagnostics) = build(&world);
+        assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+        assert_eq!(xmp_title(&pdf).as_deref(), Some(read), "{title}");
+    }
+}
+
 /// The metadata title of a PDF, from its XMP.
 fn xmp_title(pdf: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(pdf);
@@ -1089,15 +1107,155 @@ fn a_link_has_its_own_text() {
             "#doc(title: [Links])\n\nSee #link(\"https://example.org\")[the *notes*].\n",
         )
         .unwrap();
+    // Formatting inside the text is kept (#781): the link is one `Link`
+    // over all its words, with one annotation on its one line.
     let (pdf, diagnostics) = build(&world);
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
-    assert!(
-        diagnostics[0]
-            .message
-            .contains("set as plain text, so `strong` in it has no effect yet"),
-        "{diagnostics:#?}"
-    );
-    assert!(String::from_utf8_lossy(&pdf).contains("/Contents(the notes)"));
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+    assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
+    assert!(text.contains("/Contents(the notes)"));
+    assert!(text.contains("Bold"), "the strong word is set in bold");
+    let pages = folio_pdf::extract_text(&pdf).unwrap().pages.concat();
+    assert!(pages.contains("See the notes."), "{pages}");
+
+    // So is a formula inside it: one annotation over the whole line.
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nSee #link(\"https://example.org\")[the $x^2$ notes].\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+    assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
+
+    // A fraction stacks its parts on the line; a footnote inside the link
+    // is not part of it.
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nSee #link(\"https://example.org\")[the $1/2 m v^2$ \
+             energy#footnote[Treat the ball as a particle.]].\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+    assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
+
+    // Wider parts stacked on the line, a footnote's marker in the link's
+    // text, an image as a link, a link over two lines that ends in a tall
+    // image, and a link in a footnote inside a link.
+    world
+        .set_file(
+            "a.png",
+            include_bytes!("../../../tests/corpus/figures/assets/wave.png").to_vec(),
+        )
+        .unwrap();
+    for (main, annotations, uris) in [
+        (
+            "#link(\"https://a.org\")[$1/(a+b+c)$ energy] now.",
+            1,
+            &["https://a.org"][..],
+        ),
+        (
+            "#link(\"https://a.org\")[speed $(m v - m u)/(Delta t)/(1/2)$ here] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
+            "#link(\"https://a.org\")[a `code` b $x$ c] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
+            "#styled(tracking: 1pt)[#link(\"https://a.org\")[$x$ energy $y$]] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
+            "#link(\"https://a.org\")[the energy#footnote[A note.] here] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
+            "See #link(\"https://a.org\")[#image(\"a.png\", alt: \"wave\", width: 1cm)] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
+            "#link(\"https://a.org\")[Energy is conserved in every collision of the two balls, and momentum too, so the speeds after it follow from the speeds before it. #image(\"a.png\", alt: \"wave\", width: 3cm)] now.",
+            2,
+            &["https://a.org"],
+        ),
+        (
+            "#link(\"https://a.org\")[energy#footnote[See #link(\"https://b.org\")[here].]] now.",
+            2,
+            &["https://a.org", "https://b.org"],
+        ),
+    ] {
+        world
+            .set_source("main.fol", &format!("#doc(title: [Links])\n\n{main}\n"))
+            .unwrap();
+        let (pdf, diagnostics) = build(&world);
+        assert!(diagnostics.is_empty(), "{main}: {diagnostics:#?}");
+        let text = String::from_utf8_lossy(&pdf);
+        // One annotation for each line, in one `Link` for each link.
+        assert_eq!(text.matches("/Subtype/Link").count(), annotations, "{main}");
+        assert_eq!(text.matches("/S/Link").count(), uris.len(), "{main}");
+        for uri in uris {
+            assert!(text.contains(&format!("/URI({uri})")), "{main}: {uri}");
+        }
+    }
+
+    // The `Link` holds a formula in its text, where the text has it,
+    // after a footnote's marker too.
+    for main in [
+        "See #link(\"https://a.org\")[a $x$ c] now.",
+        "See #link(\"https://a.org\")[$x$ c] now.",
+        "See #link(\"https://a.org\")[a#footnote[A note.] $x$ c] now.",
+        "See #link(\"https://a.org\")[$x$] now.",
+    ] {
+        world
+            .set_source("main.fol", &format!("#doc(title: [Links])\n\n{main}\n"))
+            .unwrap();
+        let (pdf, diagnostics) = build(&world);
+        assert!(diagnostics.is_empty(), "{main}: {diagnostics:#?}");
+        let text = String::from_utf8_lossy(&pdf);
+        assert_eq!(text.matches("/S/Link").count(), 1, "{main}");
+        assert_eq!(
+            parent_role(&text, "/S/Formula").as_deref(),
+            Some("Link"),
+            "{main}"
+        );
+    }
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nSee $x$ #link(\"https://a.org\")[c] now.\n",
+        )
+        .unwrap();
+    let (pdf, _) = build(&world);
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(parent_role(&text, "/S/Formula").as_deref(), Some("P"));
+
+    // Links of one source made by a loop stay apart, each over its own
+    // formatted text.
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\n#for u in (\"https://a.org\", \"https://b.org\") [#link(u)[*site*] ]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Subtype/Link").count(), 2, "{text}");
+    assert!(text.contains("/URI(https://a.org)") && text.contains("/URI(https://b.org)"));
 }
 
 /// A link's text reads as the rest of the text does: a reference in it
@@ -2193,4 +2351,28 @@ fn a_marker_beside_a_display_is_read_before_it() {
         tree, "Document\n  Title\n  Div\n    P\n    Formula alt=\"F = m a\"\n",
         "{tree}"
     );
+}
+
+/// The structure type of the parent of the first structure element of
+/// type `role` (`/S/Formula`) in a written file.
+fn parent_role(text: &str, role: &str) -> Option<String> {
+    let at = text.find(role)?;
+    let start = text[..at].rfind(" obj")?;
+    let end = at + text[at..].find("endobj")?;
+    let object = &text[start..end];
+    let p = object.find("/P ")? + 3;
+    let number: String = object[p..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    let header = format!("\n{number} 0 obj");
+    let parent = text.find(&header)? + header.len();
+    let parent = &text[parent..parent + text[parent..].find("endobj")?];
+    let s = parent.find("/S/")? + 3;
+    Some(
+        parent[s..]
+            .chars()
+            .take_while(char::is_ascii_alphanumeric)
+            .collect(),
+    )
 }

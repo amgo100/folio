@@ -196,13 +196,10 @@ fn strong(p: &mut Parser<'_>) {
             // `**bold**`, written as in Markdown: the `**` before the word
             // is reported once, with the Markdown hint, and the one after
             // it is left alone (#600).
-            let after_text = m.0 > 0 && p.nodes[m.0 - 1].kind() == SyntaxKind::Text;
-            if p.markdown_strong && after_text {
+            if closes_markdown_strong(&p.nodes[..m.0]) {
                 // The `**` that closes `**bold**`.
-                p.markdown_strong = false;
             } else if p.at(SyntaxKind::Text) {
-                p.markdown_strong = true;
-                p[m].warn("`**` is strong text with nothing in it");
+                p[m].warn(MARKDOWN_STRONG);
                 p[m].hint("strong text is written with one star on each side: `*bold*`");
             } else {
                 p[m].warn("no text within stars");
@@ -212,6 +209,53 @@ fn strong(p: &mut Parser<'_>) {
             }
         }
     });
+}
+
+/// The warning on the `**` that opens a word, as Markdown's bold does.
+const MARKDOWN_STRONG: &str = "`**` is strong text with nothing in it";
+
+/// Whether an empty `**` after `nodes`, the nodes before it, closes a word
+/// that one reported as Markdown's bold opened: text stands right before
+/// it, and the last empty `**` before it in its paragraph, at its level of
+/// markup, is such an opening one (#600).
+///
+/// It is decided from the nodes alone, not from parser state, so that a
+/// reparse from a paragraph's start decides it as a full parse does, and
+/// an opening `**` left unclosed is forgotten at the paragraph's end
+/// (#801). The scan stops at the empty `**` before it, so the scans of a
+/// paragraph's `**`s together look at each node once.
+fn closes_markdown_strong(nodes: &[SyntaxNode]) -> bool {
+    if nodes
+        .last()
+        .is_none_or(|node| node.kind() != SyntaxKind::Text)
+    {
+        return false;
+    }
+    for node in nodes.iter().rev() {
+        match node.kind() {
+            SyntaxKind::Strong if node.len() == 2 => {
+                return node.warning_message() == Some(MARKDOWN_STRONG);
+            }
+            // The paragraph's start, and where a level of markup starts or
+            // a block ends.
+            SyntaxKind::Parbreak
+            | SyntaxKind::LeftBracket
+            | SyntaxKind::Star
+            | SyntaxKind::Underscore
+            | SyntaxKind::HeadingMarker
+            | SyntaxKind::ListMarker
+            | SyntaxKind::EnumMarker
+            | SyntaxKind::TermMarker
+            | SyntaxKind::TablePipe
+            | SyntaxKind::Heading
+            | SyntaxKind::ListItem
+            | SyntaxKind::EnumItem
+            | SyntaxKind::TermItem
+            | SyntaxKind::TableRow => return false,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Parses emphasized content: `_Emphasized_`.
@@ -2177,6 +2221,9 @@ fn pattern_leaf<'s>(
 struct Parser<'s> {
     /// The source text shared with the lexer.
     text: &'s str,
+    /// Where each line of the text starts, with its indentation: made the
+    /// first time a hint on an unclosed `[` needs them (#802).
+    lines: std::cell::OnceCell<Vec<(usize, usize)>>,
     /// A lexer over the source text with multiple modes. Defines the boundaries
     /// of tokens and determines their [`SyntaxKind`]. Contains the [`SyntaxMode`]
     /// defining our current Folio mode.
@@ -2216,10 +2263,6 @@ struct Parser<'s> {
     /// Whether the parser is in a cell of a table row, where strong and
     /// emphasized text end at a pipe, as the cell does.
     in_cell: bool,
-    /// Whether an empty `**` that opens a word was reported as Markdown's
-    /// bold, so that the `**` that closes the word is not reported again
-    /// (#600).
-    markdown_strong: bool,
     /// Where the markup of the innermost content block being parsed starts,
     /// just after its `[`; `None` at the top level. A list marker on the
     /// line of the `[` takes its column from there (`current_column`).
@@ -2345,8 +2388,8 @@ impl<'s> Parser<'s> {
             style_values: false,
             split_signs: false,
             in_cell: false,
-            markdown_strong: false,
             block_start: None,
+            lines: std::cell::OnceCell::new(),
         }
     }
 
@@ -2801,6 +2844,34 @@ impl Parser<'_> {
     }
 }
 
+/// Where each line of `text` starts, with the spaces and tabs it starts
+/// with, in order.
+fn line_index(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let indent = |start: usize| {
+        bytes[start..]
+            .iter()
+            .take_while(|&&b| b == b' ' || b == b'\t')
+            .count()
+    };
+    let mut lines = vec![(0, indent(0))];
+    for (i, &b) in bytes.iter().enumerate() {
+        if b == b'\n' {
+            lines.push((i + 1, indent(i + 1)));
+        }
+    }
+    lines
+}
+
+/// Whether `node` is a content block whose `[` was left unclosed.
+fn is_unclosed_block(node: &SyntaxNode) -> bool {
+    node.kind() == SyntaxKind::ContentBlock
+        && node
+            .children()
+            .next()
+            .is_some_and(|first| first.kind().is_error())
+}
+
 /// Functions for eating expected or unexpected tokens and generating errors if
 /// we don't get what we expect.
 impl Parser<'_> {
@@ -2841,29 +2912,55 @@ impl Parser<'_> {
     /// likely written for the outer block, and the inner `[` is the one left
     /// open, as in `#question[` … `#answer[` … `]` (#600). A hint that says
     /// so, naming the lines.
+    ///
+    /// It takes time linear in the nodes inside the block, which it walks
+    /// once, but not into a block inside that is itself unclosed, which had
+    /// its own hint: nested unclosed blocks walk each node once in all. Lines
+    /// and indentation are looked up in an index made once per parse
+    /// (#802).
     fn misplaced_bracket(&self, open: Marker) -> Option<EcoString> {
         // Trivia the lexer read past the block is not part of it.
         let end = self.before_trivia().0;
         let total: usize = self.nodes[open.0..end].iter().map(SyntaxNode::len).sum();
         let start = self.prev_end().checked_sub(total)?;
         let text = self.text;
-        let line_of = |offset: usize| text[..offset].matches('\n').count() + 1;
-        let indent = |offset: usize| {
-            let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
-            let line = &text[line_start..];
-            (
-                line_start,
-                line.len() - line.trim_start_matches([' ', '\t']).len(),
-            )
+        let bytes = text.as_bytes();
+        // The `]` at `close`, first on its line: the indentation before it.
+        let close_indent = |close: usize| {
+            let before = &bytes[..close];
+            let indent = before
+                .iter()
+                .rev()
+                .take_while(|&&b| b == b' ' || b == b'\t')
+                .count();
+            let at = close - indent;
+            (at == 0 || bytes[at - 1] == b'\n').then_some(indent)
         };
-        // The last block inside whose `]` stands first on its line, less
+        // The number and indentation of the line that holds `offset`.
+        let line = |offset: usize| {
+            let lines = self.lines.get_or_init(|| line_index(text));
+            let i = lines.partition_point(|&(line_start, _)| line_start <= offset) - 1;
+            (i + 1, lines[i].1)
+        };
+        // A block that closes where its `]` stands first on its line, less
         // indented than the line of its `[`.
+        let check = |from: usize, to: usize| {
+            if to == 0 || bytes.get(to - 1) != Some(&b']') {
+                return false;
+            }
+            close_indent(to - 1).is_some_and(|close| close < line(from).1)
+        };
+        // The last such block inside, not looking into the blocks inside
+        // that are unclosed.
         fn walk(
             node: &SyntaxNode,
             offset: usize,
             found: &mut Option<(usize, usize)>,
             check: &dyn Fn(usize, usize) -> bool,
         ) {
+            if is_unclosed_block(node) {
+                return;
+            }
             let mut at = offset;
             for child in node.children() {
                 if child.kind() == SyntaxKind::ContentBlock && check(at, at + child.len()) {
@@ -2873,14 +2970,6 @@ impl Parser<'_> {
                 at += child.len();
             }
         }
-        let check = |from: usize, to: usize| {
-            if to == 0 || text.as_bytes().get(to - 1) != Some(&b']') {
-                return false;
-            }
-            let (close_line, close_indent) = indent(to - 1);
-            let (_, open_indent) = indent(from);
-            to - 1 == close_line + close_indent && close_indent < open_indent
-        };
         let mut found = None;
         let mut at = start;
         for (i, node) in self.nodes[open.0..end].iter().enumerate() {
@@ -2894,9 +2983,9 @@ impl Parser<'_> {
         Some(eco_format!(
             "the `]` on line {} closes the `[` of line {}, though it is indented less than that \
              line: the `[` of line {} is likely the one left open",
-            line_of(inner_close - 1),
-            line_of(inner_open),
-            line_of(inner_open)
+            line(inner_close - 1).0,
+            line(inner_open).0,
+            line(inner_open).0
         ))
     }
 

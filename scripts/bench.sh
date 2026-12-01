@@ -2,6 +2,11 @@
 # Benchmarks (SPEC §14.1). Usage:
 #   scripts/bench.sh [--base <rev>]  the regression gate: instruction counts
 #                                    of this checkout against <rev>
+#   scripts/bench.sh --reference [--base <rev>]
+#                                    the same for the full compiles of the
+#                                    reference document (the benchmark group
+#                                    `reference`), which the gate leaves out:
+#                                    they take long under Callgrind
 #   scripts/bench.sh --wall          wall-clock times against the limits
 #
 # The gate builds the benchmarks of crates/folio-testkit/benches at <rev>
@@ -35,14 +40,26 @@ if [[ "${1:-}" == "--wall" ]]; then
 fi
 
 base=""
-if [[ "${1:-}" == "--base" ]]; then
-    base=${2:?"--base needs a revision"}
-    shift 2
-fi
-if (( $# > 0 )); then
-    echo "usage: scripts/bench.sh [--base <rev>] | --wall" >&2
-    exit 2
-fi
+# The benchmark group to run: `compile` by default, `reference` with
+# --reference. Gungraun filters benchmarks by FILE::GROUP::FUNCTION::ID.
+group=compile
+while (( $# > 0 )); do
+    case "$1" in
+        --base)
+            base=${2:?"--base needs a revision"}
+            shift 2
+            ;;
+        --reference)
+            group=reference
+            shift
+            ;;
+        *)
+            echo "usage: scripts/bench.sh [--reference] [--base <rev>] | --wall" >&2
+            exit 2
+            ;;
+    esac
+done
+filter="compile::$group::*"
 
 if ! command -v valgrind >/dev/null; then
     echo "Valgrind is not installed" >&2
@@ -132,20 +149,31 @@ check_counts() {
 }
 
 bench=(cargo bench --locked -p folio-testkit --bench compile --)
-step "baseline: $(git log -1 --format='%h %s' "$base")"
+step "baseline: $(git log -1 --format='%h %s' "$base") (group $group)"
 git worktree add --detach "$worktree" "$base" >/dev/null
-if [[ -f "$worktree/crates/folio-testkit/benches/compile.rs" ]]; then
-    (cd "$worktree" && CARGO_TARGET_DIR="$base_target" "${bench[@]}" --save-baseline=base --home="$home")
+base_benches="$worktree/crates/folio-testkit/benches/compile.rs"
+# A baseline from before the group `reference` existed (#85) has every
+# benchmark in `compile`, and none of the reference group's: the gate's
+# baseline then also runs that commit's full compiles of the reference
+# document, which this checkout no longer compares, until the branch's
+# merge base has the group.
+if [[ -f "$base_benches" ]] \
+    && { [[ "$group" == compile ]] || grep -q "name = $group," "$base_benches"; }; then
+    (cd "$worktree" && CARGO_TARGET_DIR="$base_target" "${bench[@]}" --save-baseline=base --home="$home" "$filter")
     check_counts 'out.base@base'
     compare=(--baseline=base)
 else
-    echo "the baseline has no benchmarks; recording this checkout only"
+    echo "the baseline has no benchmarks of the group $group; recording this checkout only"
     compare=()
 fi
 
-step "this checkout: $(git log -1 --format='%h %s' HEAD)$(git diff --quiet HEAD || echo ' (with changes)')"
+step "this checkout: $(git log -1 --format='%h %s' HEAD)$(git diff --quiet HEAD || echo ' (with changes)') (group $group)"
 # Gungraun exits with code 3 when a benchmark exceeds its regression limit
 # of 3% more instructions, which the benchmarks set.
-"${bench[@]}" ${compare[@]+"${compare[@]}"} --home="$home"
+"${bench[@]}" ${compare[@]+"${compare[@]}"} --home="$home" "$filter"
 check_counts out
-step "no regressions"
+if (( ${#compare[@]} > 0 )); then
+    step "no regressions"
+else
+    step "recorded this checkout; nothing was compared"
+fi

@@ -565,6 +565,12 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     prop("space-before", Length, pt(0.0), Layout);
     prop("space-after", Length, pt(0.0), Layout);
     prop("padding", any_of([Length, list(Length)]), pt(0.0), Layout);
+    // The start and end sides by the block's direction (D-733-1, D-733-3):
+    // `auto` takes the side from `padding`, and a `padding` declaration
+    // that outranks one of these makes it `auto`.
+    for side in ["padding-start", "padding-end"] {
+        prop(side, any_of([Auto, Length]), Value::Auto, Layout);
+    }
     prop("border", Any, Value::None, Layout);
     // `auto` takes `border`'s value; `none` draws no border on the side.
     for side in ["border-top", "border-right", "border-bottom", "border-left"] {

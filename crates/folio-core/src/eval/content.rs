@@ -113,7 +113,7 @@ impl Content {
             .iter()
             .rposition(|node| !matches!(node, Node::Space(_)))?;
         match &self.nodes[index] {
-            Node::Element(element) if !is_script_number(element) => {}
+            Node::Element(element) if !is_script_value(element) => {}
             _ => return None,
         }
         self.changed();
@@ -282,7 +282,8 @@ impl Content {
     /// language's form, an element that shows text Resolve gave it (a
     /// reference, a citation, a total) as that text, a formula as its math
     /// tree's reading ([`folio_math::Formula::reading`]), an image as its
-    /// `alt` text, code as its text and a number a script shows as the text
+    /// `alt` text, a link as its body or else its address
+    /// (`link_address`), code as its text and a number a script shows as the text
     /// stage writes it, each as [`Reader`] says; an element that is not
     /// inline, such as a note, which shows only its anchor, or a float, is
     /// left out, and an inline element shows its body. It is what the text
@@ -630,6 +631,28 @@ impl Element {
 /// its text.
 pub(crate) const SCRIPT_NUMBER: &str = "script-number";
 
+/// The name of the element a date a script shows in markup becomes (SPEC
+/// §4.4, #716), which the text stage writes in the language of its text.
+pub(crate) const SCRIPT_DATE: &str = "script-date";
+
+/// Whether an element is a number or a date a script shows
+/// ([`SCRIPT_NUMBER`], [`SCRIPT_DATE`]): it stands for its text.
+pub(crate) fn is_script_value(element: &Element) -> bool {
+    element.name.namespace.is_none()
+        && matches!(element.name.name.as_str(), SCRIPT_NUMBER | SCRIPT_DATE)
+}
+
+/// The date a `script-date` element shows, if it is one.
+pub(crate) fn script_date(element: &Element) -> Option<crate::project::Date> {
+    if !(element.name.namespace.is_none() && element.name.name.as_str() == SCRIPT_DATE) {
+        return None;
+    }
+    match element.field("value") {
+        Some(Value::Str(text)) => crate::project::Date::parse(text),
+        _ => None,
+    }
+}
+
 /// Whether an element is a number a script shows ([`SCRIPT_NUMBER`]).
 pub(crate) fn is_script_number(element: &Element) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == SCRIPT_NUMBER
@@ -745,10 +768,9 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
         out.push(&crate::locale::number_text(&value, &reader.number));
         return;
     }
-    if builtin("link")
-        && let Some(Value::Str(dest)) = element.field("dest")
-    {
-        out.push(dest);
+    // A link reads as it shows: its body, or else its address (SPEC §11.1).
+    if let Some(address) = link_address(element) {
+        out.push(address);
         return;
     }
     // Code without the line breaks at its end, as the text stage sets it.
@@ -773,6 +795,22 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
             Some(Value::Str(alt)) => out.object(alt),
             _ => out.object(""),
         }
+    }
+}
+
+/// The address a built-in `link` element shows, which it does where it has
+/// no text of its own (SPEC §11.1); `None` for one with text, and for any
+/// other element.
+pub(crate) fn link_address(element: &Element) -> Option<&EcoString> {
+    if element.name.namespace.is_some() || element.name.name.as_str() != "link" {
+        return None;
+    }
+    if matches!(element.field("body"), Some(Value::Content(body)) if !body.is_empty()) {
+        return None;
+    }
+    match element.field("dest") {
+        Some(Value::Str(address)) => Some(address),
+        _ => None,
     }
 }
 
