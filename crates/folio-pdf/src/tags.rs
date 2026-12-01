@@ -692,11 +692,14 @@ impl<'a> Tagger<'a> {
             // it started in or into the paragraph of the next page, has a
             // `Link` there, which takes its annotations from then on.
             Some(_) => match self.link_nodes.get(&(link, target)) {
-                Some(&out) => {
+                // Its `Link` there takes it while nothing came after it, so
+                // that the tree keeps the order of the text.
+                Some(&out) if matches!(self.nodes[target].kids.last(), Some(Kid::Node(n)) if *n == out) =>
+                {
                     self.links[link] = Some(out);
                     out
                 }
-                None => self.link_node(link, target),
+                _ => self.link_node(link, target),
             },
             None if is_object(self.nodes[target].kind) => {
                 self.link_homes.entry(link).or_insert(target);

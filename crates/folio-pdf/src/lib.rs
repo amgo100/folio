@@ -981,7 +981,7 @@ fn render_checked(
         // whole rectangle around them.
         for (occurrence, areas) in writer.links.areas.drain(..) {
             let link = &document.navigation.links[writer.links.occurrences[occurrence]];
-            for (area, _) in areas {
+            for Area { rect: area, .. } in areas {
                 let Some(annotation) = link_annotation(link, &writer.links.places, area) else {
                     continue;
                 };
@@ -1195,7 +1195,7 @@ struct Links<'a> {
     current: Option<(SourceRef, Option<usize>, usize)>,
     /// The areas of the runs on the page being drawn, in the order they
     /// start.
-    areas: Vec<(usize, Vec<(Rect, f32)>)>,
+    areas: Vec<(usize, Vec<Area>)>,
     navigation: &'a Navigation,
 }
 
@@ -1320,17 +1320,17 @@ impl<'a> Links<'a> {
     /// Adds an area of the page to run `run`, joined to the run's last
     /// area where it continues it on the same line, so that a link has an
     /// annotation for each line however many glyph runs draw it.
-    fn area(&mut self, run: usize, area: Rect, size: f32) {
+    fn area(&mut self, run: usize, area: Area) {
         let Some((_, areas)) = self.areas.iter_mut().find(|(r, _)| *r == run) else {
-            self.areas.push((run, vec![(area, size)]));
+            self.areas.push((run, vec![area]));
             return;
         };
-        areas.push((area, size));
+        areas.push(area);
         // The last area joins the one before it while they are of one
         // line, so that pieces drawn in any order make one.
         while areas.len() > 1 {
             let n = areas.len();
-            let Some(joined) = join(areas[n - 2], areas[n - 1]) else {
+            let Some(joined) = areas[n - 2].join(&areas[n - 1]) else {
                 break;
             };
             areas[n - 2] = joined;
@@ -1339,33 +1339,55 @@ impl<'a> Links<'a> {
     }
 }
 
-/// Two areas of a link joined, each with the size of its text (0 for the
-/// box of a formula or an image), if they are side by side on one line. A
-/// formula or an image in a link is one area, its box, standing on the
-/// line as the text around it does, so areas of one line end within half
-/// an em of each other, whatever the extents of their fonts and the depth
-/// of a formula, which lines a line apart do not, even beside a tall
-/// image. Side by side, they are no further apart, or into each other,
-/// than a quarter of an em, as letter-spacing after a formula or an image
-/// sets them. Two boxes take the lower one's height as their em.
-fn join((a, a_size): (Rect, f32), (b, b_size): (Rect, f32)) -> Option<(Rect, f32)> {
-    let size = a_size.max(b_size);
-    let em = if size > 0.0 {
-        size
-    } else {
-        a.height().min(b.height())
-    };
-    let gap = (b.left() - a.right()).max(a.left() - b.right());
-    if (a.bottom() - b.bottom()).abs() > em / 2.0 || gap.abs() > (em / 4.0).max(0.5) {
-        return None;
+/// An area of a link on a page, which an annotation covers.
+#[derive(Copy, Clone)]
+struct Area {
+    rect: Rect,
+    /// The baseline it stands on: a run's own, and the bottom of the box
+    /// of a formula or an image, which stands on its line's.
+    baseline: f32,
+    /// The size of its text; 0 for the box of a formula or an image.
+    size: f32,
+}
+
+impl Area {
+    /// The two areas joined, if they are side by side on one line: their
+    /// baselines are within three quarters of an em, as text raised or
+    /// lowered on one line is and lines a line apart are not, even beside
+    /// a tall image, and they are no further apart, or into each other,
+    /// than a quarter of an em, as letter-spacing after a formula or an
+    /// image sets them. Two boxes take the lower one's height as their em.
+    /// A formula deeper than that below its line is an area of its own.
+    fn join(&self, other: &Self) -> Option<Self> {
+        let (a, b) = (self.rect, other.rect);
+        let size = self.size.max(other.size);
+        let em = if size > 0.0 {
+            size
+        } else {
+            a.height().min(b.height())
+        };
+        let gap = (b.left() - a.right()).max(a.left() - b.right());
+        if (self.baseline - other.baseline).abs() > em * 0.75 || gap.abs() > (em / 4.0).max(0.5) {
+            return None;
+        }
+        let rect = Rect::from_ltrb(
+            a.left().min(b.left()),
+            a.top().min(b.top()),
+            a.right().max(b.right()),
+            a.bottom().max(b.bottom()),
+        )?;
+        // Text gives the line's baseline, which a box only nears.
+        let baseline = if self.size >= other.size {
+            self.baseline
+        } else {
+            other.baseline
+        };
+        Some(Self {
+            rect,
+            baseline,
+            size,
+        })
     }
-    let joined = Rect::from_ltrb(
-        a.left().min(b.left()),
-        a.top().min(b.top()),
-        a.right().max(b.right()),
-        a.bottom().max(b.bottom()),
-    )?;
-    Some((joined, size))
 }
 
 /// Where each named destination of a document is: the top left corner of
@@ -1761,11 +1783,7 @@ impl Writer<'_> {
                     };
                 // The box of a formula or an image in a link's text is an
                 // area of the link, whose glyphs inside it add none.
-                let link = if !foot
-                    && self.links.any()
-                    && self.tagger.is_object(child)
-                    && self.drawing_foot != Some(group.location())
-                {
+                let link = if !foot && self.links.any() && self.tagger.is_object(child) {
                     self.links.instance(group.location()).flatten()
                 } else {
                     None
@@ -1779,7 +1797,14 @@ impl Writer<'_> {
                         pt(group.size.height),
                     )
                 {
-                    self.links.area(link, area, 0.0);
+                    self.links.area(
+                        link,
+                        Area {
+                            rect: area,
+                            baseline: area.bottom(),
+                            size: 0.0,
+                        },
+                    );
                 }
                 if foot {
                     self.deferred.push((group.clone(), at, child));
@@ -1887,7 +1912,14 @@ impl Writer<'_> {
                     pt(image.size.height),
                 )
             {
-                self.links.area(link, area, 0.0);
+                self.links.area(
+                    link,
+                    Area {
+                        rect: area,
+                        baseline: area.bottom(),
+                        size: 0.0,
+                    },
+                );
             }
             self.tagger.content(node, id, link, None);
         }
@@ -2082,7 +2114,14 @@ impl Writer<'_> {
                 let top = pt(at.y) - ascender * size;
                 let height = (ascender - descender) * size;
                 if let Some(area) = Rect::from_xywh(x, top, width.max(0.0), height) {
-                    self.links.area(link, area, size);
+                    self.links.area(
+                        link,
+                        Area {
+                            rect: area,
+                            baseline: pt(at.y),
+                            size,
+                        },
+                    );
                 }
             }
             x += width;
