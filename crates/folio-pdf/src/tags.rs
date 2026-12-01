@@ -560,6 +560,19 @@ impl<'a> Tagger<'a> {
             .flatten()
             .copied()
             .collect();
+        // A node entered later that a `Link` took in (a formula in a link's
+        // text) stands for that `Link`, which the note follows, as it
+        // follows the text around a marker in a link (SPEC §11.1).
+        let lifted: Vec<(usize, bool)> = later
+            .iter()
+            .filter_map(|&l| {
+                let mut n = l;
+                while self.nodes[n].parent != Some(parent) {
+                    n = self.nodes[n].parent?;
+                }
+                Some((n, n != l && matches!(self.nodes[n].kind, Kind::Link)))
+            })
+            .collect();
         let reference = reference.map(|(_, r)| r);
         let kids = &mut self.nodes[parent].kids;
         let after = reference.and_then(|r| {
@@ -569,7 +582,14 @@ impl<'a> Tagger<'a> {
         });
         let at = after.unwrap_or_else(|| {
             kids.iter()
-                .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
+                .enumerate()
+                .find_map(|(i, kid)| match kid {
+                    Kid::Node(n) => lifted
+                        .iter()
+                        .find(|(m, _)| m == n)
+                        .map(|&(_, link)| i + usize::from(link)),
+                    _ => None,
+                })
                 .filter(|_| !moves)
                 .unwrap_or(kids.len())
         });
@@ -683,9 +703,9 @@ impl<'a> Tagger<'a> {
             let objects = self.link_objects.entry(link).or_default();
             if !objects.contains(&target) {
                 objects.push(target);
-            }
-            if let Some(out) = self.links[link] {
-                self.adopt(link, out);
+                if let Some(out) = self.links[link] {
+                    self.adopt(link, out);
+                }
             }
             self.nodes[target].kids.push(Kid::Content(id));
             return;

@@ -1372,7 +1372,10 @@ fn line_baseline(fragment: &Fragment, index: usize) -> Option<Abs> {
             .iter()
             .map(|g| g.x_advance.at(run.size).to_pt())
             .sum();
-        match widths.iter_mut().find(|(y, _)| *y == pos.y) {
+        match widths
+            .iter_mut()
+            .find(|(y, _)| (*y - pos.y).to_pt().abs() < 0.01)
+        {
             Some((_, total)) => *total += width,
             None => widths.push((pos.y, width)),
         }
