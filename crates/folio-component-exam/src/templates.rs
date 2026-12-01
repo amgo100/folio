@@ -33,13 +33,16 @@ const PART_DEFAULT: &str = "
     body: stack(grid(counter(), slot(), columns: 9mm 1fr));
 ";
 
-/// A row of the mark scheme's table: the number, what the variant shows
-/// of the body (its answers and notes, with `show-only`), and the marks it
+/// A row of the mark scheme's table, in four columns as exam boards set
+/// it: the number, what the variant shows of the body (its answers, with
+/// `show-only`) but its notes for the marker, those notes in a column of
+/// their own (`slot(body, markscheme-note)`, D-478-1), and the marks it
 /// gives. A question that gives none leaves its marks to its parts' rows,
 /// so the column adds up to the paper's total.
 const TABLE_ROW: &str = "
-    body: stack(stack(grid(strong(counter()), slot(), align-end(field(marks)) if field(marks),
-                           columns: 18mm 1fr 15mm)));
+    body: stack(stack(grid(strong(counter()), slot(), slot(body, markscheme-note),
+                           align-end(field(marks)) if field(marks),
+                           columns: 18mm minmax(auto, 2fr) minmax(auto, 1fr) 15mm)));
 ";
 
 // Each template wraps its grid in a `stack`, and the table's in two, so
