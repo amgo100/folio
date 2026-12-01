@@ -58,7 +58,8 @@ Applies to blocks that hold text, and inherits into them.
 | `protrusion` | `true`, `false`: punctuation and hyphens hang into the margin | `false` | yes | yes |
 | `widows` | A whole number of lines, not negative | `2` | yes | yes |
 | `orphans` | A whole number of lines, not negative | `2` | yes | yes |
-| `grid-snap` | `true`, `false` | `true` | yes | warns |
+| `grid-snap` | `auto`, `none`, `lines` or `block`: how a block's lines meet the page's baseline grid. `lines` puts every baseline on the grid; `block` leaves the block where it falls and puts the line after it on the grid; `auto` is `lines` for a paragraph's lines and `block` for anything else, and headings snap as a block | `auto` | yes | yes |
+| `grid-snap-align` | `below`, `above` or `centre`: where the space a block that snaps as a whole leaves goes, after it, before it or half each | `below` | yes | yes |
 
 ## Block
 
@@ -176,7 +177,8 @@ Applies to pages only: page properties go in the `page { .. }` rule, or in a rul
 | `text-area-min` | A percentage: the least of the body that a page with floats at its top or foot leaves its text | `20%` | no | yes |
 | `max-floats-top` | A whole number: the most floats at a page's top | `2` | no | yes |
 | `margin-column` | `none`, or a column for margin notes in the margin beside the body: its side, `outer` or `inner`, then `width` and a length, then optionally `gap` and a length (`5mm` unless given): `outer, width 32mm, gap 5mm`. A column that would pass the edge of the page is cut there | `none` | no | yes |
-| `baseline-grid` | `none`, or a length | `none` | no | warns |
+| `baseline-grid` | `none`, or a length: the body's baseline grid, whose lines body text stands on. Margin notes start level with their anchors, on it; footnotes, table cells and floats keep their own spacing | `none` | no | yes |
+| `grid-offset` | A length: where the grid's first line stands below the body's top, within one line of the grid | `0pt` | no | yes |
 | `content` | `none`, text, `page-number()`, `first-mark(..)`, `last-mark(..)`, a component's furniture function such as `turn-over()`, or several of them: `"Page " page-number()`. `first-mark(section)` is the first section that starts on the page, or the last before it; `last-mark(heading)` the last heading on it, or the last before it; a component's element is named as a string, `"exam.question"`. What a header or footer prints, and a `blank` page in its body | `none` | no | yes |
 
 ## Graphics

@@ -12,7 +12,7 @@ doc > title { font-size: 1.6em; font-weight: bold; space-after: 1em; keep-with-n
 
 // Headings: bold, sized by level, with more space above than below, and
 // kept with what follows.
-heading { font-weight: bold; space-before: 1.2em; space-after: 0.5em; keep-with-next: true; }
+heading { font-weight: bold; space-before: 1.2em; space-after: 0.5em; keep-with-next: true; grid-snap: block; }
 heading[level=1] { font-size: 1.4em; }
 heading[level=2] { font-size: 1.2em; }
 

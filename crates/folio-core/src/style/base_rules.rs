@@ -12,7 +12,7 @@ pub(super) const ITEMS: u32 = 31;
 #[rustfmt::skip]
 pub(super) fn rules(b: &mut Builder<'_>) {
     b.rule(1, sel(vec![(None, compound(el("doc"), &[], None, vec![], vec![])), (Some(Combinator::Child), compound(part("title"), &[], None, vec![], vec![]))]), vec![("font-size", val(len(0.0, 1.6))), ("font-weight", kw("bold")), ("space-after", val(len(0.0, 1.0))), ("keep-with-next", val(eval::Value::Bool(true)))]);
-    b.rule(2, sel(vec![(None, compound(el("heading"), &[], None, vec![], vec![]))]), vec![("font-weight", kw("bold")), ("space-before", val(len(0.0, 1.2))), ("space-after", val(len(0.0, 0.5))), ("keep-with-next", val(eval::Value::Bool(true)))]);
+    b.rule(2, sel(vec![(None, compound(el("heading"), &[], None, vec![], vec![]))]), vec![("font-weight", kw("bold")), ("space-before", val(len(0.0, 1.2))), ("space-after", val(len(0.0, 0.5))), ("keep-with-next", val(eval::Value::Bool(true))), ("grid-snap", kw("block"))]);
     b.rule(3, sel(vec![(None, compound(el("heading"), &[], None, vec![attr("level", Some((AttrOp::Eq, eval::Value::Int(1))))], vec![]))]), vec![("font-size", val(len(0.0, 1.4)))]);
     b.rule(4, sel(vec![(None, compound(el("heading"), &[], None, vec![attr("level", Some((AttrOp::Eq, eval::Value::Int(2))))], vec![]))]), vec![("font-size", val(len(0.0, 1.2)))]);
     b.rule(5, sel(vec![(None, compound(el("paragraph"), &[], None, vec![], vec![]))]), vec![("space-before", val(len(0.0, 0.5))), ("space-after", val(len(0.0, 0.5)))]);
