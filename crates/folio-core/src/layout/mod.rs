@@ -616,6 +616,9 @@ pub mod codes {
     pub const BROKEN_UNBREAKABLE: &str = "broken-unbreakable";
     /// Content taller than the space a page has for it.
     pub const PAGE_OVERFLOW: &str = "page-overflow";
+    /// A `wrap` float that fits beside no text of its anchor's page and
+    /// stands at the top of the next (SPEC §7.7).
+    pub const WRAP_MOVED: &str = "wrap-moved";
     /// A page that made no progress, a bug of the page builder: layout
     /// left out what it was stuck on to go on (#836).
     pub const LAYOUT_STUCK: &str = "layout-stuck";
@@ -626,13 +629,14 @@ pub mod codes {
 /// unbreakable constraints that a page break relaxed. Content that runs
 /// off its line or page ([`codes::OVERFULL_LINE`],
 /// [`codes::PAGE_OVERFLOW`]) is not among them: it is always shown.
-pub const DETAIL_CODES: [&str; 6] = [
+pub const DETAIL_CODES: [&str; 7] = [
     codes::UNDERFULL_LINE,
     codes::WIDOW,
     codes::ORPHAN,
     codes::BROKEN_KEEP_WITH_NEXT,
     codes::BROKEN_KEEP_TOGETHER,
     codes::BROKEN_UNBREAKABLE,
+    codes::WRAP_MOVED,
 ];
 
 /// Reports a paragraph's overfull and underfull lines (SPEC §7.9).

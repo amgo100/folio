@@ -312,6 +312,10 @@ pub(super) struct State {
     /// When the page starts inside a layout container that broke on the
     /// page before (SPEC §3.3), where it continues.
     pub(in crate::layout) container: Option<ContainerState>,
+    /// When the page starts inside a paragraph that the page before wrapped
+    /// around a float (SPEC §7.7), the slot of each of its lines, which
+    /// keep their breaks; else empty.
+    pub(in crate::layout) slots: EcoVec<super::paragraph::LineSlot>,
 }
 
 /// The layout part of the flow state coming into a page (SPEC §2.3): what
@@ -411,6 +415,7 @@ impl State {
         width: Abs::zero(),
         band: EcoVec::new(),
         container: None,
+        slots: EcoVec::new(),
     };
 
     /// The end of a flow of `len` leaves.
@@ -461,6 +466,9 @@ struct PageOut {
     /// the layout containers on it (SPEC §3.3) and page breaks it could not
     /// make, each with its source.
     reports: EcoVec<(Span, EcoString)>,
+    /// The `wrap` floats anchored on the page that fit beside none of its
+    /// text and wait for the top of the next (SPEC §7.7).
+    wrap_moved: EcoVec<Span>,
     /// For each layout container the page sets, its leaf counted from the
     /// page's first, and the leaves of its child flow it sets there.
     inner: EcoVec<(usize, EcoVec<usize>)>,
@@ -470,6 +478,14 @@ struct PageOut {
     /// The sidenotes anchored on the page, set in its margin column, each
     /// with its anchor line's baseline from the top of the body (SPEC §7.6).
     margin: EcoVec<(Arc<super::flow::Note>, Abs)>,
+    /// The margin figures anchored on the page that reach into the body
+    /// (`bleed`, SPEC §7.6): the margin column sets them where their
+    /// anchors put them, as the text beside them wraps around them.
+    bleeds: EcoVec<(Location, Abs)>,
+    /// Whether its layout depends on its side: it places a `wrap` float
+    /// against its inner or outer side, or a margin figure that reaches
+    /// into the body (SPEC §7.6, §7.7).
+    sided: bool,
 }
 
 /// Test hooks for the regions the page builder fills, standing in for
@@ -1271,7 +1287,20 @@ fn build_pages(
             floats,
             limits: limits(&style.page),
             margin: page_master.margin_column().map(|r| r.size.width),
+            margin_right: page_master
+                .margin_column()
+                .is_some_and(|r| r.origin.x > page_master.body.origin.x),
+            margin_gap: page_master.margin_column().map_or(Abs::zero(), |r| {
+                let body = page_master.body;
+                if r.origin.x > body.origin.x {
+                    r.origin.x - (body.origin.x + body.size.width)
+                } else {
+                    body.origin.x - (r.origin.x + r.size.width)
+                }
+                .max(Abs::zero())
+            }),
             places_notes: true,
+            outer_right: !page_master.inner_right,
         };
         let (key, out) = cache.page(&page, follow.as_ref());
         follow = runs
@@ -1328,7 +1357,17 @@ fn build_pages(
         if let Some(column) = page_master.margin_column()
             && (!out.margin.is_empty() || !margin_queue.is_empty())
         {
-            let placed = margin::place(&margin_queue, &out.margin, column, body, caches, last);
+            let placed = margin::place(
+                &margin_queue,
+                &out.margin,
+                column,
+                body,
+                caches,
+                last,
+                &out.bleeds,
+                page.margin_right,
+                page.margin_gap,
+            );
             let mut mixed = Fx::default();
             mixed.write_u64(body_hash);
             if let Some(group) = placed.group {
@@ -1995,6 +2034,18 @@ fn report(db: &dyn Db, out: &PageOut) {
         diag::report(
             db,
             Diagnostic::warning(*span, message.clone()).with_code(codes::PAGE_OVERFLOW),
+        );
+    }
+    for &span in &out.wrap_moved {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                span,
+                "this figure does not fit beside the text of its page, so it stands at the top \
+                 of the next page and no text wraps around it",
+            )
+            .with_code(codes::WRAP_MOVED)
+            .with_hint("make it smaller, or anchor it earlier in its section"),
         );
     }
     if let Some((span, by)) = out.note_overflow {

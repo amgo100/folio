@@ -1,0 +1,29 @@
+#doc(title: [Text wrap], subject: "Figures that text wraps around, cleared, and moved on")
+
+= Beside the text
+
+wave velocity time momentum particle acceleration force field mass displacement wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time
+
+#figure[#image("assets/wave.svg", alt: "A sine wave")][A wave on the outer side.] <fig:wave> The paragraph after a figure placed `wrap` is broken around it: its lines beside the figure are as wide as the side it leaves, and those below it take the body's width again, as @fig:wave shows. displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time
+
+#heading(class: "page")[A heading clears]
+
+#figure(class: "left roomy")[#image("assets/circle.svg", alt: "A circle in a box")][On the left, with a wider gap.] field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge
+
+= Cleared below the figure
+
+A heading that meets a figure is set below it. velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum
+
+#heading(class: "page")[A heading beside]
+
+#figure(class: "inner")[#image("assets/circle.svg", alt: "A circle in a box")][On the inner side.] energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement
+
+#heading(class: "beside")[Set beside it]
+
+With `wrap-clear: none` a heading is set beside the figure. particle acceleration force field mass displacement
+
+#heading(class: "page")[Moved on]
+
+time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement energy charge velocity time momentum wave acceleration force field particle displacement energy charge mass time momentum wave velocity force field particle acceleration energy charge mass displacement momentum wave velocity time field particle acceleration force charge mass displacement energy wave velocity
+
+#figure[#image("assets/wave.svg", alt: "A tall wave", width: 40mm)][A figure that fits beside no text of its page stands at the top of the next.] charge mass displacement energy wave velocity time momentum particle acceleration force field mass displacement wave velocity force field particle acceleration energy charge mass displacement

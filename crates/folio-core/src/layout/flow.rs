@@ -229,6 +229,10 @@ pub(super) struct ParagraphInfo {
     /// text (SPEC §5.1, §5.2), which its line sets flush with the end of
     /// the slot.
     pub trailer: Option<usize>,
+    /// The slot of each line, from the left of the body, where text wraps
+    /// around a float (SPEC §7.7): the last repeats for the lines past it.
+    /// Empty where every line is in `slot`.
+    pub line_slots: EcoVec<LineSlot>,
 }
 
 /// A footnote anchored in a paragraph: where its anchor is, and its note.
@@ -271,6 +275,11 @@ pub(super) struct Note {
 pub(super) struct MarginRules {
     pub max_raise: Abs,
     pub min_width: Abs,
+    /// How far a margin figure reaches into the body (`bleed: body 20mm`),
+    /// with the text beside it wrapping around it (SPEC §7.6, D-82-4).
+    pub bleed: Abs,
+    /// The space between the part in the body and the text beside it.
+    pub gap: Abs,
 }
 
 impl Note {
@@ -286,9 +295,9 @@ impl Note {
     }
 }
 
-/// Where a float may be placed (SPEC §7.5): its `placement`, of those the
-/// page builder makes. A float with `here`, `wrap` or `margin` stays in the
-/// flow, the last two until text wrap and margin floats are laid out.
+/// Where a float may be placed (SPEC §7.5, §7.7): its `placement`, of
+/// those the page builder makes. A float with `here` or `margin` stays in
+/// the flow, the last until margin floats are laid out.
 #[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
 pub(super) enum FloatPlace {
     /// Here where it fits, else at the top or foot of a page, or on a page
@@ -300,6 +309,59 @@ pub(super) enum FloatPlace {
     Bottom,
     /// On a page of floats.
     Page,
+    /// Beside the text of its anchor's paragraph, which wraps around it
+    /// (SPEC §7.7).
+    Wrap(WrapRules),
+}
+
+/// The width of the widest image or block object of `flow`, whose lines
+/// are `body` wide, if it has one: what a `wrap` float holds (D-82-2).
+fn content_width(flow: &Flow, body: Abs) -> Option<Abs> {
+    let mut widest: Option<Abs> = None;
+    let mut see = |w: Abs| widest = Some(widest.map_or(w, |m| m.max(w)));
+    for item in &flow.items {
+        match &item.leaf {
+            Leaf::Paragraph(info) => {
+                for object in &info.objects {
+                    if let Some(image) = &object.image {
+                        see(super::math::image_size(image, info.slot.width, Abs::zero()).width);
+                    }
+                }
+            }
+            Leaf::Box(object) => see(object.size.width.min(body)),
+            _ => {}
+        }
+    }
+    widest
+}
+
+/// How text wraps around a `wrap` float (SPEC §7.7).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) struct WrapRules {
+    /// The side of the body it stands against (`side`).
+    pub side: WrapSide,
+    /// How wide it is: its content's width, within what leaves the text
+    /// beside it `min_line`.
+    pub width: Abs,
+    /// The distance between it and the text beside it (`wrap-gap`).
+    pub gap: Abs,
+    /// The narrowest line set beside it (`wrap-min-line` of the body).
+    pub min_line: Abs,
+    /// Whether text takes both sides of it (`wrap-sides: both`), not only
+    /// the wider.
+    pub both: bool,
+    /// Whether it stands level with its anchor's line rather than the top
+    /// of its anchor's paragraph (`wrap-align: anchor-line`).
+    pub anchor_line: bool,
+}
+
+/// The side a `wrap` float stands against (`side`).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub(super) enum WrapSide {
+    Left,
+    Right,
+    Inner,
+    Outer,
 }
 
 /// A float that left the flow at its anchor (SPEC §7.5): the flow of its
@@ -516,6 +578,71 @@ impl ParagraphInfo {
             ..(**self).clone()
         };
         (caches.shared.paragraph(info, caches.now), true)
+    }
+
+    /// The slot of line `index`, from the left of the body.
+    pub(super) fn line_slot(&self, index: usize) -> LineSlot {
+        match self.line_slots.get(index).or(self.line_slots.last()) {
+            Some(slot) => *slot,
+            None => self.slot,
+        }
+    }
+
+    /// The paragraph broken again with a slot per line, from the left of
+    /// the body (SPEC §7.7), through the line-break cache, with the hyphens
+    /// its new lines need.
+    pub(super) fn with_slots(
+        self: &Arc<Self>,
+        slots: &[LineSlot],
+        caches: Caches<'_>,
+    ) -> Arc<Self> {
+        // Images are sized again in its narrowest line, so that they fit
+        // whichever line they fall on.
+        let narrowest = slots
+            .iter()
+            .map(|s| s.width)
+            .fold(self.slot.width, Abs::min);
+        let objects: EcoVec<InlineObject> = if self.objects.iter().any(|o| o.image.is_some()) {
+            self.objects
+                .iter()
+                .map(|o| match &o.image {
+                    Some(image) => {
+                        let laid = laid_image(image, o.location, narrowest, self.indent);
+                        InlineObject {
+                            metrics: Some(laid.metrics),
+                            content: Some(laid.items),
+                            ..o.clone()
+                        }
+                    }
+                    None => o.clone(),
+                })
+                .collect()
+        } else {
+            self.objects.clone()
+        };
+        let input = ParagraphInput {
+            shaped: &self.shaped,
+            style: self.style,
+            segments: self.metrics.clone(),
+            objects: object_metrics(&objects),
+        };
+        let relative: Vec<LineSlot> = slots
+            .iter()
+            .map(|s| LineSlot {
+                offset: Abs::zero(),
+                width: s.width,
+            })
+            .collect();
+        let layout = caches.cache.layout(&input, &relative, None);
+        let segments = paints(caches.cache, &self.shaped, &layout, &self.segments);
+        let info = Self {
+            layout,
+            segments,
+            objects,
+            line_slots: slots.iter().copied().collect(),
+            ..(**self).clone()
+        };
+        caches.shared.paragraph(info, caches.now)
     }
 
     /// The source of the bytes `range` of the paragraph's text, as a glyph
@@ -832,6 +959,9 @@ pub(super) struct Item {
     /// The floats anchored before it, which left the flow there (SPEC
     /// §7.5), in order.
     pub floats: EcoVec<Arc<Float>>,
+    /// Whether it is set below the `wrap` floats it meets rather than
+    /// beside them (SPEC §7.7).
+    pub clears: bool,
 }
 
 impl Item {
@@ -1004,6 +1134,7 @@ impl Flow {
             marks: Vec::new(),
             floats: true,
             anchored: EcoVec::new(),
+            clears: Vec::new(),
         };
         let mut flow = builder.flow(&text.root);
         // A page break comes where the named master of the pages changes
@@ -1754,6 +1885,11 @@ struct Builder<'a> {
     /// The floats that left the flow since the last leaf, anchored before
     /// the next ([`Item::floats`], [`Flow::floats`]).
     anchored: EcoVec<Arc<Float>>,
+    /// For each block open, whether the leaves in it clear `wrap` floats
+    /// (SPEC §7.7): `Some(true)` for a heading, code, a table, display
+    /// maths or a layout container with `wrap-clear: block`, `Some(false)`
+    /// for one with `wrap-clear: none`, `None` for other blocks.
+    clears: Vec<Option<bool>>,
 }
 
 /// What the box of measured content leaves out (SPEC §6.3).
@@ -1881,6 +2017,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             anchored: EcoVec::new(),
+            clears: Vec::new(),
         };
         let mark = continued.and_then(|i| builder.paragraph_info(i));
         let mut flow = builder.flow(block);
@@ -1899,6 +2036,21 @@ impl Builder<'_> {
         .then(|| MarginRules {
             max_raise: length(&block.style, self.props, "note-max-raise").max(Abs::zero()),
             min_width: length(&block.style, self.props, "note-min-width").max(Abs::zero()),
+            bleed: match block
+                .style
+                .value(self.props, super::builtin(self.props, "bleed"))
+            {
+                Some(Value::Array(items)) if block.element.name.as_str() == "marginfigure" => {
+                    match items.as_slice() {
+                        [Value::Keyword(k), Value::Length(l)] if k.as_str() == "body" => {
+                            (*l).clamp(Abs::zero(), self.width / 2.0)
+                        }
+                        _ => Abs::zero(),
+                    }
+                }
+                _ => Abs::zero(),
+            },
+            gap: length(&block.style, self.props, "wrap-gap").max(Abs::zero()),
         });
         Arc::new(Note {
             location: block.location,
@@ -1925,12 +2077,38 @@ impl Builder<'_> {
                 .style
                 .value(self.props, super::builtin(self.props, name))
         };
-        let place = match value("placement") {
+        let mut place = match value("placement") {
             None | Some(Value::Auto) => FloatPlace::Auto,
             Some(Value::Keyword(k)) => match k.as_str() {
                 "top" => FloatPlace::Top,
                 "bottom" => FloatPlace::Bottom,
                 "page" => FloatPlace::Page,
+                // Its width is known once its flow is built.
+                "wrap" => FloatPlace::Wrap(WrapRules {
+                    side: match value("side") {
+                        Some(Value::Keyword(k)) => match k.as_str() {
+                            "left" => WrapSide::Left,
+                            "right" => WrapSide::Right,
+                            "inner" => WrapSide::Inner,
+                            _ => WrapSide::Outer,
+                        },
+                        _ => WrapSide::Outer,
+                    },
+                    width: Abs::zero(),
+                    gap: match value("wrap-gap") {
+                        Some(Value::Length(l)) => (*l).max(Abs::zero()),
+                        _ => Abs::pt(6.0),
+                    },
+                    min_line: match value("wrap-min-line") {
+                        Some(Value::Ratio(r)) => self.width * r.get().clamp(0.0, 1.0),
+                        _ => self.width * 0.25,
+                    },
+                    both: matches!(value("wrap-sides"), Some(Value::Keyword(k)) if k.as_str() == "both"),
+                    anchor_line: matches!(
+                        value("wrap-align"),
+                        Some(Value::Keyword(k)) if k.as_str() == "anchor-line"
+                    ),
+                }),
                 _ => return None,
             },
             Some(_) => return None,
@@ -1983,10 +2161,19 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             anchored: EcoVec::new(),
+            clears: Vec::new(),
         };
         let mut flow = builder.flow_in(block, (**boxed).clone());
         if holds_container(&flow) {
             return None;
+        }
+        if let FloatPlace::Wrap(rules) = &mut place {
+            // As wide as its content, within what leaves the text beside
+            // it its narrowest line (D-82-2): the widest of its images and
+            // block objects, or half the body where it has none.
+            let most = (self.width - rules.gap - rules.min_line).max(Abs::zero());
+            let content = content_width(&flow, self.width).unwrap_or(self.width * 0.5);
+            rules.width = content.min(most);
         }
         let mut notes = EcoVec::new();
         take_notes(&mut flow, &mut notes);
@@ -2051,6 +2238,20 @@ impl Builder<'_> {
         }
         let (boxed, space) = self.space(block, boxed);
         self.stack.push((boxed.clone(), block.location));
+        let clearing = block.element.namespace.is_none()
+            && matches!(
+                block.element.name.as_str(),
+                "heading" | "raw" | "grid" | "math"
+            )
+            || block.table.is_some()
+            || self.containers.find(&block.style, self.props).is_some();
+        let clear = !matches!(
+            block
+                .style
+                .value(self.props, super::builtin(self.props, "wrap-clear")),
+            Some(Value::None)
+        );
+        self.clears.push(clearing.then_some(clear));
         self.pending
             .push(Event::Open(boxed.clone(), block.location));
         let before = self.items.len();
@@ -2138,6 +2339,7 @@ impl Builder<'_> {
             });
         }
         self.stack.pop();
+        self.clears.pop();
         self.pending.push(Event::Close(boxed));
     }
 
@@ -2346,6 +2548,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             anchored: EcoVec::new(),
+            clears: Vec::new(),
         };
         match child {
             TextFlow::Block(b) => {
@@ -2421,6 +2624,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             anchored: EcoVec::new(),
+            clears: Vec::new(),
         };
         let content = self
             .shared
@@ -2705,6 +2909,7 @@ impl Builder<'_> {
             marks: Vec::new(),
             floats: false,
             anchored: EcoVec::new(),
+            clears: Vec::new(),
         };
         let mut root = BlockBox::of(&block.style, self.props, block.span, Abs::zero(), width);
         match bare {
@@ -2824,6 +3029,7 @@ impl Builder<'_> {
         );
         let segments = paints(self.cache, &info.shaped, &layout, &info.segments);
         Arc::new(ParagraphInfo {
+            line_slots: EcoVec::new(),
             layout,
             slot,
             segments,
@@ -2946,6 +3152,7 @@ impl Builder<'_> {
         };
         let info = self.shared.paragraph(
             ParagraphInfo {
+                line_slots: EcoVec::new(),
                 shaped: paragraph.shaped.clone(),
                 layout,
                 slot: self.slots[index],
@@ -2976,12 +3183,22 @@ impl Builder<'_> {
                 breaking(b, &mut inside);
             }
         }
+        // A paragraph wraps around a `wrap` float unless a block it is in
+        // clears them; another leaf clears them unless the innermost such
+        // block says `wrap-clear: none` (SPEC §7.7).
+        let named = self.clears.iter().rev().find_map(|c| *c);
+        let clears = match leaf {
+            Leaf::Paragraph(_) => named == Some(true),
+            Leaf::Empty => false,
+            _ => named != Some(false),
+        };
         self.items.push(Item {
             before,
             leaf: leaf.clone(),
             stack: self.stack.clone(),
             inside,
             floats: std::mem::take(&mut self.anchored),
+            clears,
         });
         self.origins.push(origin);
         self.prev = Some(leaf);

@@ -1,0 +1,18 @@
+// Text wrap (SPEC §7.7): figures placed `wrap` stand against a side of
+// the body, beside the paragraph that follows them, on a two-sided
+// document, so that the outer side changes from page to page.
+page {
+  page-size: A5; margin-top: 15mm; margin-bottom: 15mm;
+  margin-inner: 18mm; margin-outer: 15mm; sides: two;
+}
+page footer { content: page-number(); font-size: 8pt; align: center; }
+doc { font: "Source Serif 4"; font-size: 10pt; justify: true; hyphenate: true; }
+heading { font-size: 13pt; space-before: 8pt; space-after: 4pt; keep-with-next: true; }
+paragraph { space-after: 4pt; }
+figure { numbering: "1"; placement: wrap; }
+caption { font-size: 8pt; }
+figure.left { side: left; }
+figure.inner { side: inner; }
+figure.roomy { wrap-gap: 12pt; }
+heading.beside { wrap-clear: none; }
+heading.page { break-before: page; }

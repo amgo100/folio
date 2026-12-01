@@ -280,7 +280,10 @@ impl LayoutCx for Cx<'_> {
             floats: &[],
             limits: super::floats::Limits::DEFAULT,
             margin: None,
+            margin_right: false,
+            margin_gap: Abs::zero(),
             places_notes: self.in_regions,
+            outer_right: true,
         };
         let (out, _, _) = layout_page(&page);
         if out.overflow.is_some() && !force {
@@ -424,6 +427,7 @@ fn decode_from(code: &mut impl Iterator<Item = u64>) -> Option<State> {
         width,
         band,
         container,
+        slots: EcoVec::new(),
     })
 }
 
@@ -442,6 +446,7 @@ mod tests {
                 EcoVec::from([FlowPosition::new(EcoVec::from([4, 5]))]),
                 EcoVec::from([-3]),
             )),
+            slots: EcoVec::new(),
         };
         let state = State {
             item: 7,
@@ -452,6 +457,7 @@ mod tests {
                 wait: Abs::pt(3.0),
             }]),
             container: None,
+            slots: EcoVec::new(),
         };
         assert_eq!(decode(&encode(&state), 9), state);
         assert_eq!(

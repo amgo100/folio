@@ -20,6 +20,10 @@ The kept section has many words so that it runs over several lines of the small 
 
 The whole section has many words so that it runs over several lines of the small page and must be broken across a page.
 
+#heading(class: "wrap")[Wrap]
+
+A figure too tall to wrap#figure(class: "wrap")[W] beside these words.
+
 #heading(class: "next")[Next]
 
 #figure[Tall]

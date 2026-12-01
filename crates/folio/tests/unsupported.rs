@@ -62,7 +62,7 @@ fn lists_the_warnings_for_what_is_not_supported() {
     let style = "page:nth(2) { margin-top: 1cm; }\n\
                  page[size] { margin-top: 1cm; }\n\
                  page:has(heading) { margin-top: 1cm; }\n\
-                 figure { side: outer; }\n\
+                 figure { wrap-sides: both; }\n\
                  enum-item { marker-position: hanging 8mm; }\n\
                  paragraph { width: 50%; grid-snap: false; }\n\
                  page { baseline-grid: 12pt; }\n\
@@ -96,7 +96,7 @@ fn lists_the_warnings_for_what_is_not_supported() {
             "`page:has(..)` cannot match yet: a page has no children or steps, so the rule is ignored",
             ":has(heading)",
         ),
-        warning(&not_implemented("side"), "side: outer;"),
+        warning(&not_implemented("wrap-sides"), "wrap-sides: both;"),
         warning(
             &not_implemented("marker-position"),
             "marker-position: hanging 8mm;",
@@ -150,7 +150,7 @@ fn rules_of_other_targets_and_other_pseudo_classes() {
         "@target docx { heading { marker-position: hanging; } }\n\
          page:foo { margin-top: 1cm; }\n\
          page:nth(0) { margin-top: 1cm; }\n\
-         figure { wrap-gap: 0.6em; }\n",
+         figure { wrap-shape: contour; }\n",
         "Text.\n",
     );
     let messages: Vec<String> = compile(&world, Target::Pdf)
@@ -166,7 +166,7 @@ fn rules_of_other_targets_and_other_pseudo_classes() {
             "unknown pseudo-class `:foo`; the rule is ignored",
             // 6pt at a 10pt font size, as the initial value, but not at
             // every size.
-            "`wrap-gap` is not implemented yet, so this declaration has no effect",
+            "`wrap-shape` is not implemented yet, so this declaration has no effect",
         ]
     );
 }
@@ -217,16 +217,16 @@ fn scoped_rules_warn_only_when_they_apply() {
     let world = world(
         "",
         "#rule @target docx heading { marker-position: hanging; }\n\
-         #rule @variant markscheme emph { side: outer; }\n\
-         #rule strong { side: outer; }\n\
+         #rule @variant markscheme emph { wrap-sides: both; }\n\
+         #rule strong { wrap-sides: both; }\n\
          Text.\n",
     );
     let compiled = compile(&world, Target::Pdf);
     assert_eq!(
         located(&world, &compiled),
         [warning(
-            "`side` is not implemented yet, so this declaration has no effect",
-            "side: outer;"
+            "`wrap-sides` is not implemented yet, so this declaration has no effect",
+            "wrap-sides: both;"
         )]
     );
     // The same rules in a DOCX build: the first applies there.
@@ -240,7 +240,7 @@ fn scoped_rules_warn_only_when_they_apply() {
         docx,
         [
             "`marker-position` is not implemented yet, so this declaration has no effect",
-            "`side` is not implemented yet, so this declaration has no effect",
+            "`wrap-sides` is not implemented yet, so this declaration has no effect",
         ]
     );
 }

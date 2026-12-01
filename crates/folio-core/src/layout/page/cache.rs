@@ -72,6 +72,12 @@ pub(super) struct Entry {
     limits: Limits,
     /// The width of the page's margin column (SPEC §7.6).
     margin: Option<Abs>,
+    /// Where the page's layout depends on its side, the side its outer
+    /// margin and its margin column are on (SPEC §7.6, §7.7): a page that
+    /// places a `wrap` float against its inner or outer side, or a margin
+    /// figure that reaches into the body. A page that does not is found
+    /// on either side, so that a mirrored page keeps its body (§2.3).
+    sided: Option<(bool, bool)>,
     /// The width of the body the page's flow was built for
     /// ([`PageRequest::body`]).
     body: Abs,
@@ -215,6 +221,7 @@ impl PageCache {
             floats: page.floats.iter().cloned().collect(),
             limits: page.limits,
             margin: page.margin,
+            sided: out.sided.then_some((page.outer_right, page.margin_right)),
             body: page.body,
             items: flow.items[state.item..stop].to_vec(),
             end: run
@@ -315,12 +322,16 @@ impl Entry {
             && self.state.line == state.line
             && self.state.width == state.width
             && self.state.band == state.band
-            && self.state.container == state.container;
+            && self.state.container == state.container
+            && self.state.slots == state.slots;
         if !same
             || self.queue[..] != *page.queue
             || self.floats[..] != *page.floats
             || self.limits != page.limits
             || self.margin != page.margin
+            || self
+                .sided
+                .is_some_and(|sides| sides != (page.outer_right, page.margin_right))
         {
             return false;
         }

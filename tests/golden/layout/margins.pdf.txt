@@ -1,5 +1,5 @@
 # Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
-master 419.53 × 595.28, 4 page(s)
+master 419.53 × 595.28, 5 page(s)
 page 1 419.53 × 595.28, 22 line(s)
   box (42.52, 42.52) 249.45 × 510.24 main.fol:1:2 baselines 19.83..476.36
     box (0.00, 0.00) 249.45 × 479.71 main.fol:1:2 baselines 19.83..476.36
@@ -239,3 +239,35 @@ page 4 419.53 × 595.28, 18 line(s)
   box (0.00, 0.00) 419.53 × 595.28 artifact
     box (127.56, 568.53) 249.45 × 10.97
       text (122.72, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "4"
+page 5 419.53 × 595.28, 8 line(s)
+  box (42.52, 42.52) 249.45 × 510.24 main.fol:1:2 baselines 13.47..160.94
+    box (0.00, 0.00) 249.45 × 164.29 main.fol:1:2 baselines 13.47..160.94
+      box (0.00, 0.00) 249.45 × 164.29 main.fol:24:2 baselines 13.47..160.94
+        box (0.00, 0.00) 249.45 × 21.07 main.fol:24:2 baselines 13.47..13.47 keep penalty 10000
+          text (0.00, 13.47) SourceSerif4-Bold 13.00 w 137.63 22 glyph(s) "Reaching into the body"
+        box (0.00, 26.07) 249.45 × 138.22 main.fol:26:2 baselines 13.61..134.87
+          text (0.00, 13.61) SourceSerif4-Regular 10.00 w 192.43 39 glyph(s) "A margin figure anchored at the start of"
+          text (0.00, 33.82) SourceSerif4-Regular 10.00 w 189.31 39 glyph(s) "a paragraph may reach into the body. mo"
+          text (189.31, 33.82) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 54.03) SourceSerif4-Regular 10.00 w 189.31 42 glyph(s) "mentum wave velocity time field particle ac"
+          text (189.31, 54.03) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 74.24) SourceSerif4-Regular 10.00 w 192.43 41 glyph(s) "celeration force charge mass displacement"
+          text (0.00, 94.45) SourceSerif4-Regular 10.00 w 189.31 38 glyph(s) "energy wave velocity time momentum par"
+          text (189.31, 94.45) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 114.66) SourceSerif4-Regular 10.00 w 189.31 43 glyph(s) "ticle acceleration force field mass displace"
+          text (189.31, 114.66) SourceSerif4-Regular 10.00 w 3.12 1 glyph(s) "-"
+          text (0.00, 134.87) SourceSerif4-Regular 10.00 w 125.83 27 glyph(s) "ment energy charge velocity"
+  box (306.14, 42.52) 96.38 × 510.24
+    box (-65.20, 32.52) 161.57 × 104.95 main.fol:26:2 baselines 47.60..102.27
+      box (0.00, 0.00) 161.57 × 51.80 main.fol:26:32 baselines 47.60..47.60
+        box (0.00, 2.60) 90.00 × 45.00 main.fol:26:32
+          image (0.00, 0.00) 90.00 × 45.00 SVG c1bee49a6ff0cfe2 main.fol:26:32
+      box (0.00, 55.80) 161.57 × 49.15 main.fol:26:2 baselines 11.54..46.47
+        text (0.00, 11.54) SourceSerif4-Regular 8.00 w 110.32 30 glyph(s) "Figure\u{a0}2: A margin figure with "
+        text (110.32, 11.54) SourceCodePro-Regular 7.20 w 21.60 5 glyph(s) "bleed"
+        text (131.92, 11.54) SourceSerif4-Regular 8.00 w 29.65 8 glyph(s) " reaches"
+        text (0.00, 29.01) SourceSerif4-Regular 8.00 w 161.57 43 glyph(s) "into the body, and the text beside it wraps"
+        text (0.00, 46.47) SourceSerif4-Regular 8.00 w 34.94 10 glyph(s) "around it."
+  box (0.00, 0.00) 419.53 × 595.28 artifact
+    box (42.52, 568.53) 249.45 × 10.97
+      text (122.72, 8.29) SourceSerif4-Regular 8.00 w 4.00 1 glyph(s) "5"

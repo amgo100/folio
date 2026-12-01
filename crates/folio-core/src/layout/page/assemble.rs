@@ -307,6 +307,23 @@ pub(super) fn lay_with(
     // Walks the boundary before leaf `k` from `base`, with the floats
     // placed here before it.
     let walk = |k: usize, how: Walk, base: Abs, asm: &mut Assembler| -> Abs {
+        // The floats the text after the boundary wraps around (SPEC §7.7),
+        // where the page builder placed them, drawn before that text as a
+        // reader reads them.
+        for entry in floats.iter().flat_map(|f| f.entries.iter()) {
+            if let (Some(Area::Wrap { x, y }), Some(anchor)) = (entry.area, entry.anchor)
+                && anchor == k
+            {
+                let top = floats.map_or(Abs::zero(), |f| f.top) + y;
+                for (pos, item) in &entry.laid.items {
+                    asm.add(Point::new(pos.x + x, pos.y + top), item.clone());
+                }
+                if let Some((first, last)) = entry.laid.baselines {
+                    asm.baseline(top + first);
+                    asm.baseline(top + last);
+                }
+            }
+        }
         let boundary = run.boundary(k);
         let here = floats.map(|f| f.here(k)).unwrap_or_default();
         if here.is_empty() {
