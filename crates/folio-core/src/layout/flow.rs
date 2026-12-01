@@ -1802,6 +1802,7 @@ fn blanks_of(flow: &Flow, location: Location) -> Blanks {
         .rposition(|p| matches!(p, Part::Close))
         .unwrap_or(0);
     Blanks {
+        first_break: breaks_at_start(flow),
         head: inside(&first.parts[open..]),
         head_gap: (first.gap() - before).max(Abs::zero()),
         leaves: out,
@@ -1974,6 +1975,10 @@ pub(super) struct Blanks {
     /// For a hidden cell, which is a box as tall as its content, the notes
     /// of the footnotes anchored in the content, blank ([`Note::blank`]).
     notes: EcoVec<Arc<Note>>,
+    /// The page break that the content's first block asks for, with the
+    /// parity of the page it starts, if any ([`breaks_at_start`]): forced
+    /// before the first leaf, as before the block in the content (#849).
+    first_break: Option<Option<bool>>,
 }
 
 impl Blanks {
@@ -3131,6 +3136,15 @@ impl Builder<'_> {
             let leaf = blank.leaf(boxed.content().1, block.location);
             self.leaf(leaf, Origin::Empty);
             if i == 0 {
+                // A break the content's first block asks for falls before
+                // the first leaf, unless nothing comes before it (#849).
+                if let Some(parity) = blanks.first_break
+                    && self.items.len() > 1
+                {
+                    let before = &mut self.items.last_mut().expect("a leaf was added").before;
+                    before.forced = true;
+                    before.parity = before.parity.or(parity);
+                }
                 continue;
             }
             let before = &mut self.items.last_mut().expect("a leaf was added").before;

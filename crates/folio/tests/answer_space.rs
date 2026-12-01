@@ -609,6 +609,31 @@ fn hidden_tables_break_as_shown_ones_do() {
 }
 
 #[test]
+fn a_page_break_the_hidden_contents_first_block_asks_for_is_kept() {
+    // The first block inside a hidden answer asks for a new page: the
+    // shown answer starts it there, and so the hidden one breaks there too
+    // (#849). Odd and even pages keep their parity.
+    for breaks in ["page", "odd-page", "even-page"] {
+        let text = format!(
+            "Lead. {}\n\n#figure(class: \"h\")[#figure(class: \"new\")[SECRET {}]\n\nSECRET more.]\n\nAfter.\n",
+            prose(20),
+            prose(40)
+        );
+        let world = world(
+            &format!("figure.new {{ break-before: {breaks}; }}\nfigure.h {{ display: hidden; }}\n"),
+            "figure.h { display: block; }\n",
+            &text,
+        );
+        let exam = pages(&world, "exam");
+        let markscheme = pages(&world, "markscheme");
+        assert!(markscheme.pages.len() > 1, "{breaks}");
+        assert!(!shown(&exam).contains("SECRET"));
+        assert_eq!(exam.pages.len(), markscheme.pages.len(), "{breaks}");
+        assert_same(find(&exam, "After"), find(&markscheme, "After"), breaks);
+    }
+}
+
+#[test]
 fn answer_scale_leaves_min_height_unscaled() {
     let world = world(
         "figure.answer { display: answer-space; answer-scale: 1.5; min-height: 30mm; }\n",
