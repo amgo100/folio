@@ -77,6 +77,10 @@ pub const WIDOW: f64 = 150.0;
 pub const KEEP: f64 = 10_000.0;
 /// The cost of a break inside a block with `breakable: false`.
 pub const UNBREAKABLE: f64 = 100_000.0;
+/// What a break costs between two blank leaves of hidden content that the
+/// content sets with no break between them (#634): more than any break the
+/// content has, so that it falls there only where nothing else fits.
+const GLUED: f64 = 100.0 * UNBREAKABLE;
 
 /// The width and offset of every paragraph's lines: the content width of
 /// the block whose content it is, from the left of the body; and the
@@ -1094,6 +1098,7 @@ impl Flow {
             .filter(|(_, m)| m.display)
             .map(|(i, m)| (m.location, i))
             .collect();
+        let displays = Arc::new(displays);
         let spaces = RefCell::new(Vec::new());
         let space_at: SpaceIndex = text
             .spaces
@@ -1567,6 +1572,11 @@ pub(super) struct Blank {
     height: Abs,
     /// The height before it, dropped at a page break; zero for the first.
     gap: Abs,
+    /// The padding and borders before it of the blocks of the content that
+    /// end there, kept at the foot of the page a break there ends (#634).
+    /// Those of the blocks that start there are in its `height`, at the top
+    /// of the page a break there starts, as in the content.
+    solid: Abs,
     /// What a page break before it costs.
     penalty: f64,
     /// Whether a page break before it is forced.
@@ -1575,6 +1585,29 @@ pub(super) struct Blank {
     parity: Option<bool>,
     /// The notes of the footnotes anchored in it, blank ([`Note::blank`]).
     notes: EcoVec<Arc<Note>>,
+    /// For a band of a grid in the content, the band blank
+    /// ([`blank_band`]), which breaks as the band does and repeats its
+    /// header bands as blank space (#634).
+    band: Option<Arc<Band>>,
+}
+
+impl Blank {
+    /// Its leaf: the blank band, or a box `width` wide that draws nothing,
+    /// for the element at `location`.
+    fn leaf(&self, width: Abs, location: Location) -> Leaf {
+        if let Some(band) = &self.band {
+            return Leaf::Band(band.clone());
+        }
+        Leaf::Box(Arc::new(BlockObject {
+            size: Size::new(width, self.height),
+            location,
+            content: Some(EcoVec::new()),
+            baselines: None,
+            display: None,
+            rule: None,
+            notes: self.notes.clone(),
+        }))
+    }
 }
 
 /// The notes of the footnotes anchored in `leaf`, in order, blank
@@ -1608,20 +1641,43 @@ fn blank_notes(leaf: &Leaf, out: &mut EcoVec<Arc<Note>>) {
 /// lies above the first leaf inside the flow's box, the last what lies
 /// below the last, but for the spaces that collapse through its edges
 /// ([`extent`]).
-fn blanks_of(flow: &Flow) -> Blanks {
+fn blanks_of(flow: &Flow, location: Location) -> Blanks {
     let (before, _, after) = extent(flow);
     let mut out: Vec<Blank> = Vec::new();
+    // The blank header bands of the flow's grids, made once each and shared
+    // by the bands that set them again, as the shown grid shares them.
+    let mut headers: HashMap<usize, Arc<Band>> = HashMap::new();
     for (i, item) in flow.items.iter().enumerate() {
-        let (gap, penalty, forced, parity) = match i {
-            0 => (Abs::zero(), 0.0, false, None),
+        // What lies before the leaf in the content: the padding and borders
+        // of the blocks that end there, kept at the foot of a page that a
+        // break there ends, those of the blocks that start, kept at the top
+        // of the next, and the rest, dropped (#634).
+        let (gap, solid, top, penalty, forced, parity) = match i {
+            0 => (Abs::zero(), Abs::zero(), Abs::zero(), 0.0, false, None),
             _ => {
                 let b = &item.before;
-                (b.gap(), b.penalty, b.forced, b.parity)
+                let bottom = b.walk(Walk::Bottom, |_, _| {});
+                let top = b.walk(Walk::Top, |_, _| {});
+                let gap = (b.gap() - bottom - top).max(Abs::zero());
+                (gap, bottom, top, b.penalty, b.forced, b.parity)
             }
         };
         match &item.leaf {
             Leaf::Paragraph(paragraph) => {
                 let lines = &paragraph.layout.lines;
+                if lines.is_empty() {
+                    // A paragraph with no lines keeps what lies before it.
+                    out.push(Blank {
+                        height: top,
+                        gap,
+                        solid,
+                        penalty,
+                        forced,
+                        parity,
+                        notes: EcoVec::new(),
+                        band: None,
+                    });
+                }
                 for (l, line) in lines.iter().enumerate() {
                     let height = line.ascent + line.descent;
                     // The notes anchored in the line, as the page builder
@@ -1638,36 +1694,73 @@ fn blanks_of(flow: &Flow) -> Blanks {
                         .collect();
                     if l == 0 {
                         out.push(Blank {
-                            height,
+                            height: height + top,
                             gap,
+                            solid,
                             penalty,
                             forced,
                             parity,
                             notes,
+                            band: None,
                         });
                     } else {
                         let between = item.between(paragraph, l);
                         out.push(Blank {
                             height,
                             gap: between.gap(),
+                            solid: Abs::zero(),
                             penalty: between.penalty,
                             forced: false,
                             parity: None,
                             notes,
+                            band: None,
                         });
                     }
                 }
+            }
+            Leaf::Band(band) => {
+                // The padding and borders of the blocks that start before
+                // the band, such as a grid's top border, stand above it.
+                // The content has no break between them and the band, so
+                // one here costs more than any break the content has.
+                let (gap, solid, penalty) = if top != Abs::zero() {
+                    out.push(Blank {
+                        height: top,
+                        gap,
+                        solid,
+                        penalty,
+                        forced,
+                        parity,
+                        notes: EcoVec::new(),
+                        band: None,
+                    });
+                    (Abs::zero(), Abs::zero(), GLUED)
+                } else {
+                    (gap, solid, penalty)
+                };
+                out.push(Blank {
+                    height: band.height,
+                    gap,
+                    solid,
+                    penalty,
+                    forced: forced && top == Abs::zero(),
+                    parity: if top == Abs::zero() { parity } else { None },
+                    notes: EcoVec::new(),
+                    band: Some(blank_band(band, location, &mut headers)),
+                });
             }
             leaf => {
                 let mut notes = EcoVec::new();
                 blank_notes(leaf, &mut notes);
                 out.push(Blank {
-                    height: leaf_height(leaf),
+                    height: leaf_height(leaf) + top,
                     gap,
+                    solid,
                     penalty,
                     forced,
                     parity,
                     notes,
+                    band: None,
                 });
             }
         }
@@ -1676,10 +1769,12 @@ fn blanks_of(flow: &Flow) -> Blanks {
         out.push(Blank {
             height: Abs::zero(),
             gap: Abs::zero(),
+            solid: Abs::zero(),
             penalty: 0.0,
             forced: false,
             parity: None,
             notes: EcoVec::new(),
+            band: None,
         });
     }
     // What lies inside the flow's box above its first leaf and below its
@@ -1716,6 +1811,107 @@ fn blanks_of(flow: &Flow) -> Blanks {
     }
 }
 
+/// A band of hidden content, blank (#634): its cells' flows blank
+/// ([`blank_flow`]), and its header bands too, so that it breaks as the band
+/// does, and a page that continues its grid starts with the header bands'
+/// space, but draws nothing: no boxes, no header rule, and no page breaks
+/// that its blocks asked for to report.
+fn blank_band(
+    band: &Arc<Band>,
+    location: Location,
+    headers: &mut HashMap<usize, Arc<Band>>,
+) -> Arc<Band> {
+    let key = Arc::as_ptr(band) as usize;
+    if let Some(blank) = headers.get(&key) {
+        return blank.clone();
+    }
+    let cells = band
+        .cells
+        .iter()
+        .map(|cell| BandCell {
+            flow: blank_flow(&cell.flow, location),
+            top: cell.top,
+            bottom: cell.bottom,
+            last: cell.last,
+        })
+        .collect();
+    let mut out = Band {
+        cells,
+        height: band.height,
+        breakable: band.breakable,
+        span: band.span,
+        header: band.header,
+        headers: band
+            .headers
+            .iter()
+            .map(|h| blank_band(h, location, headers))
+            .collect(),
+        rule: None,
+        dropped: EcoVec::new(),
+        hash: 0,
+    };
+    let mut hasher = Fx::default();
+    out.hash(&mut hasher);
+    out.hash = hasher.finish();
+    let out = Arc::new(out);
+    if band.header {
+        headers.insert(key, out.clone());
+    }
+    out
+}
+
+/// The flow of a cell of hidden content, blank: its blank leaves
+/// ([`blanks_of`]) without its boxes, the padding and borders inside its
+/// own box above the first and below the last, as the cell's flow has them.
+fn blank_flow(flow: &Flow, location: Location) -> Flow {
+    let width = flow
+        .items
+        .first()
+        .and_then(|item| item.stack.first())
+        .map_or(Abs::zero(), |(b, _)| b.content().1);
+    let blanks = blanks_of(flow, location);
+    let items: Vec<Item> = blanks
+        .leaves
+        .iter()
+        .enumerate()
+        .map(|(i, blank)| {
+            let mut before = Boundary::default();
+            if i == 0 {
+                before.parts.extend(blanks.head.iter().cloned());
+            } else {
+                if blank.solid != Abs::zero() {
+                    before.parts.push(Part::Solid(blank.solid));
+                }
+                before.parts.push(Part::Lead(blank.gap));
+                before.penalty = blank.penalty;
+                before.forced = blank.forced;
+                before.parity = blank.parity;
+            }
+            Item {
+                before,
+                leaf: blank.leaf(width, location),
+                stack: EcoVec::new(),
+                inside: Boundary::default(),
+                floats: EcoVec::new(),
+                clears: false,
+            }
+        })
+        .collect();
+    let origins = vec![Origin::Empty; items.len()];
+    Flow {
+        items,
+        end: Boundary {
+            parts: blanks.foot.iter().cloned().collect(),
+            ..Boundary::default()
+        },
+        origins,
+        cells: Vec::new(),
+        spaces: EcoVec::new(),
+        marks: Vec::new(),
+        floats: EcoVec::new(),
+    }
+}
+
 /// The blank leaves of answer space that may break across pages (SPEC
 /// §6.3): `height` in slices `spacing` tall, but no taller than the body,
 /// `body`, the last what is left, where a break that leaves fewer than two
@@ -1744,10 +1940,12 @@ fn slices(height: Abs, spacing: Abs, body: Abs) -> Blanks {
                     spacing
                 },
                 gap: Abs::zero(),
+                solid: Abs::zero(),
                 penalty,
                 forced: false,
                 parity: None,
                 notes: EcoVec::new(),
+                band: None,
             }
         })
         .collect();
@@ -1784,7 +1982,7 @@ impl Blanks {
         let mut sum = self.head_gap + self.foot_gap;
         for (i, b) in self.leaves.iter().enumerate() {
             if i > 0 {
-                sum += b.gap;
+                sum += b.solid + b.gap;
             }
             sum += b.height;
         }
@@ -1824,7 +2022,7 @@ struct Builder<'a> {
     check: &'a dyn Fn(),
     /// The displays of the build, by the location of their element, as
     /// indices into [`Text::maths`].
-    displays: HashMap<Location, usize>,
+    displays: Arc<HashMap<Location, usize>>,
     text: &'a Text,
     cache: &'a Cache,
     shared: &'a Shared,
@@ -2787,7 +2985,7 @@ impl Builder<'_> {
                         let (before, _, after) = extent(&flow);
                         sized.space_before = before;
                         sized.space_after = after;
-                        blanks = blanks_of(&flow);
+                        blanks = blanks_of(&flow, block.location);
                     }
                 }
                 // A hidden cell is set whole, as tall as the shown cell.
@@ -2930,20 +3128,15 @@ impl Builder<'_> {
             self.pending.push(Event::Parts(blanks.head.clone()));
         }
         for (i, blank) in blanks.leaves.iter().enumerate() {
-            let object = BlockObject {
-                size: Size::new(boxed.content().1, blank.height),
-                location: block.location,
-                content: Some(EcoVec::new()),
-                baselines: None,
-                display: None,
-                rule: None,
-                notes: blank.notes.clone(),
-            };
-            self.leaf(Leaf::Box(Arc::new(object)), Origin::Empty);
+            let leaf = blank.leaf(boxed.content().1, block.location);
+            self.leaf(leaf, Origin::Empty);
             if i == 0 {
                 continue;
             }
             let before = &mut self.items.last_mut().expect("a leaf was added").before;
+            if blank.solid != Abs::zero() {
+                before.parts.push(Part::Solid(blank.solid));
+            }
             before.parts.push(Part::Lead(blank.gap));
             before.penalty += blank.penalty;
             before.forced |= blank.forced;

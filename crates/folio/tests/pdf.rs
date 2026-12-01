@@ -2376,3 +2376,51 @@ fn parent_role(text: &str, role: &str) -> Option<String> {
             .collect(),
     )
 }
+
+/// A table that the exam hides keeps its space across pages, its header
+/// rows set again as blank space (#634), but nothing of it reaches the
+/// exam's PDF: no `Table` in the structure tree, no text for the leak check
+/// to find, and the file still claims PDF/UA-1.
+#[test]
+fn a_hidden_table_reaches_no_pdf() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"paper.fsty\"]\n\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "paper.fsty",
+            "figure { placement: here; }\n@variant exam { figure.h { display: hidden; } }\n",
+        )
+        .unwrap();
+    let mut main = String::from(
+        "#doc(title: [Results])\n\nThe results follow.\n\n#figure(class: \"h\")[#grid(column-tracks: (auto, 1fr), header-rows: 1)[\n  #cell[Trial] #cell[Reading]\n",
+    );
+    for i in 1..=80 {
+        let note = if i % 20 == 0 {
+            format!("#footnote[Repeated reading {i} after recalibration.]")
+        } else {
+            String::new()
+        };
+        main.push_str(&format!(
+            "  #cell[Trial {i}] #cell[Measured voltage {i}{note}]\n"
+        ));
+    }
+    main.push_str("]]\n\nAfter the table.\n");
+    world.set_source("main.fol", &main).unwrap();
+
+    let exam = Name::new("exam").unwrap();
+    let (pdf, diagnostics) = build_variant(&world, Some(&exam));
+    let errors: Vec<_> = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    assert!(String::from_utf8_lossy(&pdf).contains("<pdfuaid:part>1</pdfuaid:part>"));
+    let tree = structure_tree(&pdf);
+    assert!(!tree.contains("Table"), "{tree}");
+    let leaks = folio::check_leaks(&world, Target::Pdf, Some(&exam), None).unwrap();
+    assert!(leaks.is_empty(), "{leaks:#?}");
+
+    let markscheme = Name::new("markscheme").unwrap();
+    let (pdf, _) = build_variant(&world, Some(&markscheme));
+    assert!(structure_tree(&pdf).contains("Table"));
+}
