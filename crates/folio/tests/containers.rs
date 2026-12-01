@@ -762,3 +762,185 @@ fn an_extended_set_breaks_across_pages_and_its_notes_keep_the_body() {
     assert_eq!(self::pages(&world).hashes, self::pages(&fresh).hashes);
     assert_eq!(pdf(&world), pdf(&fresh));
 }
+
+/// Whether `y`, from the page's top, stands on a grid of `step` from the
+/// body's top, 15mm down.
+fn on_grid(y: Abs, step: f64) -> bool {
+    let n = (y - Abs::mm(15.0)).to_pt() / step;
+    (n - n.round()).abs() < 1e-3
+}
+
+#[test]
+fn a_column_set_on_a_page_with_a_grid_sets_every_columns_lines_on_it() {
+    // A set that breaks across pages, with text before and after it, on a
+    // grid of 15pt that the body's lines would not keep by their leading.
+    let mut world = world(&document(14, "two"));
+    world
+        .set_source(
+            "main.fsty",
+            &format!("{SHEET}page {{ baseline-grid: 15pt; }}\n"),
+        )
+        .unwrap();
+    let pages = pages(&world);
+    assert!(pages.pages.len() > 1);
+    let column = (Abs::mm(118.0) - Abs::pt(12.0)) / 2.0;
+    let mut right = 0;
+    for (i, page) in pages.pages.iter().enumerate() {
+        let left = x_of(page, "Paragraph")
+            .or_else(|| x_of(page, "After"))
+            .unwrap();
+        for (at, text) in page_runs(page) {
+            assert!(
+                on_grid(at.y, 15.0),
+                "page {i}: {text:?} at {at:?} is off the grid"
+            );
+            if at.x > left + column {
+                right += 1;
+            }
+        }
+        // The page keeps every line of the set among its baselines, for
+        // the preview's overlay, each on the grid and in order.
+        for b in &page.baselines {
+            assert!(on_grid(*b, 15.0), "page {i}: baseline {b:?}");
+        }
+        assert!(page.baselines.windows(2).all(|w| w[0] < w[1]));
+        let lines: std::collections::BTreeSet<i64> = page_runs(page)
+            .iter()
+            .map(|(p, _)| (p.y.to_pt() * 1000.0).round() as i64)
+            .collect();
+        let kept: std::collections::BTreeSet<i64> = page
+            .baselines
+            .iter()
+            .map(|b| (b.to_pt() * 1000.0).round() as i64)
+            .collect();
+        assert_eq!(lines, kept, "page {i}");
+    }
+    // The right-hand columns hold lines too.
+    assert!(right > 20);
+    assert!(overflows(&diagnostics(&world)).is_empty());
+}
+
+#[test]
+fn without_a_grid_a_columns_lines_keep_their_leading() {
+    let pages = pages(&world(&document(14, "two")));
+    let off = pages
+        .pages
+        .iter()
+        .flat_map(page_runs)
+        .filter(|(at, _)| !on_grid(at.y, 15.0))
+        .count();
+    assert!(off > 10);
+}
+
+/// A world of `main` on a 15pt grid, with `style` added and a box 30mm by
+/// 40mm (`box.svg`) for a figure that text wraps around.
+fn grid_world(main: &str, style: &str) -> World {
+    let mut world = world(main);
+    world
+        .set_source(
+            "main.fsty",
+            &format!(
+                "{SHEET}page {{ baseline-grid: 15pt; }}\nfigure {{ placement: wrap; }}\n{style}"
+            ),
+        )
+        .unwrap();
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30mm\" height=\"40mm\" \
+               viewBox=\"0 0 30 40\"><rect width=\"30\" height=\"40\" fill=\"none\" \
+               stroke=\"black\"/></svg>";
+    world.set_file("box.svg", svg.as_bytes().to_vec()).unwrap();
+    world
+}
+
+/// The lines of a set's paragraphs that stand off the 15pt grid.
+fn off_grid(world: &World) -> Vec<(usize, Point, String)> {
+    pages(world)
+        .pages
+        .iter()
+        .enumerate()
+        .flat_map(|(i, page)| page_runs(page).into_iter().map(move |(p, t)| (i, p, t)))
+        .filter(|(_, at, text)| text.starts_with("Paragraph") && !on_grid(at.y, 15.0))
+        .collect()
+}
+
+#[test]
+fn a_set_that_starts_the_document_inside_its_padding_has_its_lines_on_the_grid() {
+    let mut main = String::from("#cols.set(class: \"two pad\")[\n");
+    for p in 0..4 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 60)));
+    }
+    main.push_str("]\n\nAfter the set.\n");
+    let world = grid_world(&main, ".pad { padding: 7pt; }\n");
+    assert_eq!(off_grid(&world), vec![]);
+}
+
+#[test]
+fn a_set_whose_excess_goes_above_it_is_not_moved_off_the_grid() {
+    for align in ["above", "centre"] {
+        let world = grid_world(
+            &document(3, "two"),
+            &format!(".two {{ grid-snap-align: {align}; }}\n"),
+        );
+        assert_eq!(off_grid(&world), vec![], "{align}");
+    }
+}
+
+#[test]
+fn a_set_that_clears_a_wrapped_figure_has_its_lines_on_the_grid() {
+    let mut main = format!(
+        "#figure[#image(\"box.svg\", alt: \"A box\", width: 30mm)][A box.] {}\n\n\
+         #cols.set(class: \"two\")[\n",
+        prose(3, 12)
+    );
+    for p in 0..4 {
+        main.push_str(&format!("Paragraph {p}: {}\n\n", prose(p + 1, 60)));
+    }
+    main.push_str("]\n");
+    let world = grid_world(&main, "");
+    let pages = pages(&world);
+    // The set stands below the figure's caption.
+    let runs = page_runs(&pages.pages[0]);
+    let caption = runs.iter().find(|(_, t)| t.contains("A box")).unwrap().0;
+    let first = runs
+        .iter()
+        .find(|(_, t)| t.starts_with("Paragraph 0"))
+        .unwrap()
+        .0;
+    assert!(first.y > caption.y, "{caption:?} {first:?}");
+    assert_eq!(off_grid(&world), vec![]);
+}
+
+#[test]
+fn notes_under_a_column_stand_on_the_grid_of_notes() {
+    let note = vec!["notetext"; 40].join(" ");
+    let main =
+        document(4, "two").replace("Paragraph 1:", &format!("Paragraph 1#footnote[{note}]:"));
+    let lines = |style: &str| {
+        let mut world = world(&main);
+        world
+            .set_source(
+                "main.fsty",
+                &format!("{SHEET}.two {{ cols.per-column: true; }}\n{style}"),
+            )
+            .unwrap();
+        let mut ys: Vec<Abs> = page_runs(&pages(&world).pages[0])
+            .into_iter()
+            .filter(|(_, t)| t.contains("notetext"))
+            .map(|(p, _)| p.y)
+            .collect();
+        ys.sort_by(|a, b| a.to_pt().total_cmp(&b.to_pt()));
+        ys.dedup();
+        ys
+    };
+    let plain = lines("");
+    let gridded = lines("page { footnote-grid: 14pt; }\n");
+    assert!(gridded.len() > 2, "{gridded:?}");
+    for w in gridded.windows(2) {
+        assert!(((w[1] - w[0]).to_pt() - 14.0).abs() < 1e-3, "{gridded:?}");
+    }
+    assert!(
+        plain
+            .windows(2)
+            .all(|w| ((w[1] - w[0]).to_pt() - 14.0).abs() > 1e-3),
+        "{plain:?}"
+    );
+}
