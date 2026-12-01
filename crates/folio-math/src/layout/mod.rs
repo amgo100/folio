@@ -32,7 +32,7 @@
 //! §2.4).
 
 mod accent;
-mod alphabet;
+pub(crate) mod alphabet;
 mod enclose;
 mod fenced;
 mod font;

@@ -702,7 +702,7 @@ fn tex_span(db: &dyn Db, build: Build<'_>, span: Span, text: &str) -> Option<Dia
     if node.kind() != SyntaxKind::TexText {
         return None;
     }
-    let range = folio_math::tex::locate(node.leaf_text(), text)?;
+    let range = folio_math::tex::locate(node.leaf_text(), text, crate::eval::MAX_NESTING)?;
     Some(DiagSpan::from_span(
         span,
         SubRange::new(range.start, range.end),
