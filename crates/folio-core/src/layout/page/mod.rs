@@ -716,9 +716,9 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                     "widen the `margin-column`, or lower `note-min-width`",
                 ),
                 Unplaced::Nested => (
-                    "this margin note is in a table cell or a layout container, where no margin \
-                     column sets it",
-                    "move the note out of the cell or container",
+                    "this margin note is inside another note, a table cell or a layout \
+                     container, where no margin column sets it",
+                    "move the note out into the text",
                 ),
             };
             diag::report(db, Diagnostic::error(span, message).with_hint(hint));
@@ -1215,10 +1215,9 @@ fn build_pages(
     // Where pages made no progress (#836).
     let mut stuck: Vec<Span> = Vec::new();
     let mut margin_lines: HashMap<usize, Arc<ParagraphLayout>> = HashMap::new();
-    // The build's paragraphs by their shaped text, which a note's
-    // paragraphs share, and their element, as paragraphs of the same text
-    // share their shaped text; made when a margin note is first set.
-    let mut by_shaped: Option<HashMap<(*const folio_text::Shaped, Span), usize>> = None;
+    // The paragraphs of each note, by index into the build's text, in the
+    // order of its flow; made when a margin note is first set.
+    let mut by_note: Option<HashMap<Location, Vec<usize>>> = None;
     // The markers of notes moved on, until a page sets them.
     let mut margin_markers: Vec<margin::Pending<'_>> = Vec::new();
     let mut run: Vec<RunPage> = Vec::new();
@@ -1432,6 +1431,15 @@ fn build_pages(
             };
             margin_errors.push((note.span, why));
         }
+        // The notes moved on from the pages before go where this page's
+        // column is wide enough for them, as those anchored here do.
+        let (fitting, narrow): (Vec<_>, Vec<_>) = std::mem::take(&mut margin_queue)
+            .into_iter()
+            .partition(|note| {
+                column_width.is_none_or(|w| note.margin.is_none_or(|m| w >= m.min_width))
+            });
+        margin_queue = fitting;
+        margin_errors.extend(narrow.iter().map(|note| (note.span, Unplaced::Narrow)));
         margin_errors.extend(
             out.margin_unplaced
                 .iter()
@@ -1479,21 +1487,19 @@ fn build_pages(
                     width: column.size.width,
                     style: &style.page,
                     occupied: placed.occupied.clone(),
+                    column: (column.origin.y, column.origin.y + column.size.height),
                 });
             }
             margin_queue = placed.queue;
             margin_overflow.extend(placed.overflow);
+            margin_errors.extend(placed.nested.iter().map(|&span| (span, Unplaced::Nested)));
             if !placed.lines.is_empty() {
-                let index = by_shaped.get_or_insert_with(|| {
-                    text.paragraphs
-                        .iter()
-                        .enumerate()
-                        .map(|(i, p)| ((Arc::as_ptr(&p.shaped), p.span), i))
-                        .collect()
-                });
-                for (shaped, span, layout) in placed.lines {
-                    if let Some(&i) = index.get(&(Arc::as_ptr(&shaped), span)) {
-                        margin_lines.insert(i, layout);
+                let index = by_note.get_or_insert_with(|| super::note_paragraphs(text));
+                for (note, layouts) in placed.lines {
+                    if let Some(paragraphs) = index.get(&note) {
+                        for (&i, layout) in paragraphs.iter().zip(layouts) {
+                            margin_lines.insert(i, layout);
+                        }
                     }
                 }
             }
@@ -1745,7 +1751,8 @@ pub(super) enum Unplaced {
     NoColumn,
     /// Its page's margin column is narrower than its `note-min-width`.
     Narrow,
-    /// It is anchored in a table cell or a layout container.
+    /// It is anchored inside another note, a table cell or a layout
+    /// container.
     Nested,
 }
 
