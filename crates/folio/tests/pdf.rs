@@ -1120,6 +1120,11 @@ fn a_link_has_its_own_text() {
             &["https://a.org"][..],
         ),
         (
+            "#styled(tracking: 1pt)[#link(\"https://a.org\")[$x$ energy $y$]] now.",
+            1,
+            &["https://a.org"],
+        ),
+        (
             "#link(\"https://a.org\")[the energy#footnote[A note.] here] now.",
             1,
             &["https://a.org"],

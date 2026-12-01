@@ -595,6 +595,11 @@ impl<'a> Tagger<'a> {
         matches!(self.nodes[node].kind, Kind::Input(tag) if tag.foot)
     }
 
+    /// Whether `node` is that of an inline formula or image.
+    pub(crate) fn is_object(&self, node: usize) -> bool {
+        is_object(self.nodes[node].kind)
+    }
+
     /// Whether a box of the element instance at `location` is a footnote's
     /// note, whether or not its node could be entered.
     pub(crate) fn is_foot_box(&self, location: Location) -> bool {
@@ -676,21 +681,14 @@ impl<'a> Tagger<'a> {
         // holds the text around it.
         let out = match self.links[link] {
             Some(out) if self.nodes[out].parent == Some(target) => out,
-            // A link that started in a formula or an image, whose `Link`
-            // is there for the annotations of a page before, has one in the
-            // text that goes on from it, for its annotations from now on.
-            Some(out)
-                if !is_object(self.nodes[target].kind)
-                    && self.nodes[out]
-                        .parent
-                        .is_some_and(|parent| is_object(self.nodes[parent].kind)) =>
-            {
-                self.link_node(link, target)
-            }
-            Some(_) => {
+            Some(_) if is_object(self.nodes[target].kind) => {
                 self.nodes[target].kids.push(Kid::Content(id));
                 return;
             }
+            // A link whose text goes on in another node, as from a formula
+            // it started in or into the paragraph of the next page, has a
+            // `Link` there, for its annotations from then on.
+            Some(_) => self.link_node(link, target),
             None if is_object(self.nodes[target].kind) => {
                 self.link_homes.entry(link).or_insert(target);
                 self.nodes[target].kids.push(Kid::Content(id));
