@@ -786,15 +786,28 @@ pub(super) fn break_page<'a>(
                     break;
                 }
                 let space = height - reserved - floats.top - floats.bottom;
-                let bottom = y + run.boundary(k + 1).walk(Walk::Bottom, |_, _| {});
-                let placed = notes.place(space - bottom, true);
-                let excess = (bottom + placed.height - space).max(placed.overflow);
-                if excess.to_pt() <= EPSILON {
+                let bottom = y + floats.walk(run, k + 1, Walk::Bottom);
+                let placed = notes.place(space - bottom, k <= must);
+                if placed.ok && !placed.split {
                     break;
                 }
+                // What the notes need: set whole where they fit on the
+                // page, else room for each to start, split.
+                let whole = notes.place(Abs::inf(), false).height;
+                let excess = if whole <= space {
+                    bottom + whole - space
+                } else {
+                    notes.place(space - bottom, true).overflow
+                };
                 let old = run.leaves[k].height();
-                let room = run.room - excess;
-                if room <= Abs::zero() {
+                // The room the container had, from the space left above it.
+                let top = if k == 0 && !run.first {
+                    run.leaves[k].before.walk(Walk::Top, |_, _| {})
+                } else {
+                    run.leaves[k].before.gap()
+                };
+                let room = run.room.min(space - (y - old) + top) - excess;
+                if excess.to_pt() <= EPSILON || room <= Abs::zero() {
                     break;
                 }
                 notes.keep_before(k);

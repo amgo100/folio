@@ -69,6 +69,20 @@ pub(in crate::layout) fn lay_container(
         .as_ref()
         .and_then(|s| earliest(s, len))
         .map_or(State::end(len), |p| decode(&p, len));
+    // A state that holds no position the core can read: the part is the
+    // leaves the child flow placed.
+    let unread = |state: Option<&ContainerState>| state.is_some_and(|s| earliest(s, len).is_none());
+    let from = match laid.items.first() {
+        Some(&first) if unread(resume) => State {
+            item: first,
+            ..State::START
+        },
+        _ => from,
+    };
+    let to = match laid.items.last() {
+        Some(&last) if unread(laid.resume.as_ref()) => State::end(last + 1),
+        _ => to,
+    };
     Some(Laid { from, to, ..laid })
 }
 

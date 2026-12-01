@@ -32,10 +32,12 @@
 //! structure follows its anchor (§11.1), and those of a continued note in
 //! the body.
 //!
-//! The queue holds positions and small data only, never fragments, so a
-//! layout container can negotiate the space of the notes anchored in it
-//! (`cx.place_footnotes`, §3.3), and a column's own footnote area is another
-//! set of notes placed against the column's height.
+//! The queue holds positions and small data only, never fragments. The
+//! notes anchored in a layout container's child flow join a page's notes
+//! at the container's leaf, and `run::break_page` lays the container out
+//! again in less room where they do not fit (§3.3); a container that asks
+//! for its notes in its regions (`LayoutCx::notes_in_regions`) has another
+//! set of notes placed against each region's height.
 
 use std::sync::Arc;
 
@@ -585,10 +587,13 @@ fn all_notes<'a>(leaf: &'a Leaf, out: &mut Vec<&'a Arc<Note>>) {
     match leaf {
         Leaf::Paragraph(info) => out.extend(info.notes.iter().map(|a| &a.note)),
         Leaf::Box(object) => out.extend(object.notes.iter()),
+        // A container in a cell sets its notes in its own region.
         Leaf::Band(band) => {
             for cell in &band.cells {
                 for item in &cell.flow.items {
-                    all_notes(&item.leaf, out);
+                    if !matches!(item.leaf, Leaf::Container(_)) {
+                        all_notes(&item.leaf, out);
+                    }
                 }
             }
         }
