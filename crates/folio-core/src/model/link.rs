@@ -9,7 +9,8 @@ use crate::eval::{Content, Element};
 use crate::pipeline::{resolution, step_styled};
 
 /// Content as a shown block of it would read ([`Content::reading`]): its
-/// formulas by their readings, its images by their `alt` text, its
+/// formulas by their readings, its images by their `alt` text, its links
+/// by their text or else their addresses, its
 /// references, citations and totals by the text Resolve gave them, and its
 /// numbers and quotation marks as the document's language writes them,
 /// with the `decimal-marker` of its root (SPEC §4.4, §11.1).
@@ -76,14 +77,17 @@ pub fn reading(db: &dyn Db, build: Build<'_>, content: &Content) -> EcoString {
 /// The text stage sets it as one run of the link's own (SPEC §11.1), and
 /// the PDF writer's link covers as many bytes of it.
 pub fn link_text(db: &dyn Db, build: Build<'_>, element: &Element) -> Option<EcoString> {
+    if let Some(address) = crate::eval::link_address(element) {
+        return Some(address.clone());
+    }
     if element.name.namespace.is_some() || element.name.name.as_str() != "link" {
         return None;
     }
-    let Some(Value::Str(address)) = element.field("dest") else {
+    let Some(Value::Str(_)) = element.field("dest") else {
         return None;
     };
-    Some(match element.field(folio_component::BODY) {
-        Some(Value::Content(body)) if !body.is_empty() => reading(db, build, body),
-        _ => address.clone(),
-    })
+    match element.field(folio_component::BODY) {
+        Some(Value::Content(body)) => Some(reading(db, build, body)),
+        _ => None,
+    }
 }

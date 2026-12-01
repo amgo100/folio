@@ -282,7 +282,8 @@ impl Content {
     /// language's form, an element that shows text Resolve gave it (a
     /// reference, a citation, a total) as that text, a formula as its math
     /// tree's reading ([`folio_math::Formula::reading`]), an image as its
-    /// `alt` text, code as its text and a number a script shows as the text
+    /// `alt` text, a link as its body or else its address
+    /// (`link_address`), code as its text and a number a script shows as the text
     /// stage writes it, each as [`Reader`] says; an element that is not
     /// inline, such as a note, which shows only its anchor, or a float, is
     /// left out, and an inline element shows its body. It is what the text
@@ -767,10 +768,9 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
         out.push(&crate::locale::number_text(&value, &reader.number));
         return;
     }
-    if builtin("link")
-        && let Some(Value::Str(dest)) = element.field("dest")
-    {
-        out.push(dest);
+    // A link reads as it shows: its body, or else its address (SPEC §11.1).
+    if let Some(address) = link_address(element) {
+        out.push(address);
         return;
     }
     // Code without the line breaks at its end, as the text stage sets it.
@@ -795,6 +795,22 @@ fn element_reading(element: &Element, reader: &Reader<'_>, out: &mut Reading) {
             Some(Value::Str(alt)) => out.object(alt),
             _ => out.object(""),
         }
+    }
+}
+
+/// The address a built-in `link` element shows, which it does where it has
+/// no text of its own (SPEC §11.1); `None` for one with text, and for any
+/// other element.
+pub(crate) fn link_address(element: &Element) -> Option<&EcoString> {
+    if element.name.namespace.is_some() || element.name.name.as_str() != "link" {
+        return None;
+    }
+    if matches!(element.field("body"), Some(Value::Content(body)) if !body.is_empty()) {
+        return None;
+    }
+    match element.field("dest") {
+        Some(Value::Str(address)) => Some(address),
+        _ => None,
     }
 }
 
