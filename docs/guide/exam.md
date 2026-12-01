@@ -160,7 +160,8 @@ By default the mark scheme is the paper with its answers: every question
 and part with its text, and each answer in a box under it.
 
 Exam boards often set the mark scheme as a table instead: a row for each
-question and part, with its number, its answer and its marks. The
+question and part, with its number, its answer, the notes for the marker
+and its marks. The
 `markscheme-table` template does this. Add a stylesheet for the mark
 scheme:
 
@@ -172,22 +173,24 @@ styles = ["styles/markscheme.fsty"]
 
 ```fsty
 @variant markscheme {
-  question, part { template: markscheme-table; show-only: answer part; }
+  question, part {
+    template: markscheme-table;
+    show-only: answer markscheme-note part;
+  }
 }
 ```
 
 `template: markscheme-table` sets each question and part as a row.
-`show-only: answer part` keeps their answers and parts and leaves out the
-question's own text, so a row holds the number, the answer and the marks.
+`show-only: answer markscheme-note part` keeps their answers, notes and
+parts and leaves out the question's own text, so a row holds the number,
+the answer, the notes for the marker, in a column of their own, and the
+marks.
 
 ## Known limits at present
 
 - In the mark-scheme table (`template: markscheme-table`), a question
   that gives no `marks:` of its own shows no marks in its row: its parts'
   rows show them, so the column adds up to the paper's total.
-- The mark-scheme table has three columns: number, answer and marks. It
-  cannot yet split the answer into separate columns for the answer, the
-  marks awarded and guidance.
 - *Turn over* at the foot of a page and *Question N continues on the next
   page* are not set yet.
 - The exam component builds PDF only.

@@ -23,7 +23,7 @@
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{BODY, Body, ElementSchema, FieldType, Name, QualifiedName};
+use folio_component::{BODY, Body, ElementKind, ElementSchema, FieldType, Name, QualifiedName};
 use folio_syntax::Span;
 use folio_syntax::ast::{self, AstNode};
 
@@ -124,8 +124,9 @@ enum Item {
     /// the element's component's, else the core's (SPEC §4.5, §5.3).
     Word(Name, Span),
     /// The content of the body (`slot()`), a slot or a content field, as
-    /// blocks.
-    Slot(Name),
+    /// blocks; with an element, only the instances of that element in it
+    /// (`slot(body, markscheme-note)`, D-478-1).
+    Slot(Name, Option<QualifiedName>),
     /// `strong`, `emph` or `badge`: inline items in a style.
     Inline(Inline, EcoVec<Item>),
     /// `row`, `stack` or `grid`: blocks of items. A grid's `columns`
@@ -397,6 +398,37 @@ impl Compile<'_> {
                 .with_hint("graphics arrive in a later version (SPEC §9)"),
             );
         }
+        // `slot(s, element)` takes from what the template's `slot(s)`
+        // places, in its body (D-478-1): without them, the rest of the slot
+        // would be kept but shown nowhere.
+        let taken = taken_of(header.iter().chain(&body));
+        if !taken.is_empty() {
+            let mut plain = Vec::new();
+            if let Some(items) = &body {
+                plain_slots(items, &mut plain);
+            }
+            let missing: Vec<&Name> = taken
+                .iter()
+                .map(|(slot, _)| slot)
+                .filter(|slot| body.is_none() || !plain.contains(slot))
+                .collect();
+            if let Some(slot) = missing.first() {
+                let written = if slot.as_str() == BODY {
+                    "slot()".into()
+                } else {
+                    eco_format!("slot({slot})")
+                };
+                self.error(
+                    span,
+                    eco_format!(
+                        "this template places part of `{slot}` with `slot({slot}, ..)`, but not \
+                         the rest with `{written}` in its body"
+                    ),
+                    Some("`slot(s, element)` takes its element's instances from what `slot(s)` places"),
+                );
+                return None;
+            }
+        }
         Some(Template {
             element,
             name: render.name().and_then(|n| Name::new(n.get())),
@@ -426,6 +458,14 @@ impl Compile<'_> {
             ok &= self.push(expr, &mut items);
         }
         if !ok || items.is_empty() {
+            return None;
+        }
+        if !taken_of([&items]).is_empty() {
+            self.error(
+                span,
+                "a trailer cannot place part of a slot with `slot(s, element)`",
+                Some("`slot(s, element)` belongs in a render template's body"),
+            );
             return None;
         }
         let mut reads = EcoVec::new();
@@ -620,6 +660,30 @@ impl Compile<'_> {
                 }
             }
             "slot" => {
+                // `slot(body, markscheme-note)`: only the instances of
+                // one element in the slot (D-478-1).
+                if let [slot_expr, element_expr] = positional[..] {
+                    let Some(slot) = self.ident(slot_expr, "slot") else {
+                        return false;
+                    };
+                    if !self.check_slot(&slot, span) {
+                        return false;
+                    }
+                    if self.schema.is_some_and(|s| s.kind == ElementKind::Inline) {
+                        self.error(
+                            span,
+                            "`slot` with an element places blocks, which an inline element's \
+                             template cannot",
+                            Some("write `slot(..)` with one name in an inline element's template"),
+                        );
+                        return false;
+                    }
+                    let Some(element) = self.slot_element(element_expr) else {
+                        return false;
+                    };
+                    out.push(Item::Slot(slot, Some(element)));
+                    return true;
+                }
                 let slot = match positional[..] {
                     [] => Name::new(BODY).expect("an identifier"),
                     [expr] => match self.ident(expr, "slot") {
@@ -627,14 +691,17 @@ impl Compile<'_> {
                         None => return false,
                     },
                     _ => {
-                        return self
-                            .arity(span, "`slot` takes one slot name, or none for the body");
+                        return self.arity(
+                            span,
+                            "`slot` takes a slot name, or none for the body, and an element \
+                             to place only its instances",
+                        );
                     }
                 };
                 if !self.check_slot(&slot, span) {
                     return false;
                 }
-                Item::Slot(slot)
+                Item::Slot(slot, None)
             }
             "field" => {
                 let [expr] = positional[..] else {
@@ -800,6 +867,85 @@ impl Compile<'_> {
                 self.error(
                     expr.span(),
                     eco_format!("`{primitive}` takes a name, without quotes"),
+                    None,
+                );
+                None
+            }
+        }
+    }
+
+    /// The element `slot(s, element)` names: `exam.markscheme-note`, or an
+    /// unqualified name resolved in the namespace of the template's
+    /// element first, then as a built-in element, then through the
+    /// lockfile's bindings, as content resolves it. `None` after an error,
+    /// which is reported.
+    fn slot_element(&self, expr: ast::Expr<'_>) -> Option<QualifiedName> {
+        let written = match expr {
+            ast::Expr::Ident(ident) => QualifiedName::new(ident.get()),
+            ast::Expr::FieldAccess(access) => match access.target() {
+                ast::Expr::Ident(namespace) => {
+                    QualifiedName::new(&format!("{}.{}", namespace.get(), access.field().get()))
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(written) = written else {
+            self.error(
+                expr.span(),
+                "`slot` takes an element's name second, without quotes",
+                None,
+            );
+            return None;
+        };
+        let host = crate::db::component_host(self.db, self.values.project).as_ref();
+        // The component whose element the template renders.
+        let own = self
+            .schema
+            .filter(|_| written.namespace.is_none())
+            .and_then(|schema| {
+                host?
+                    .components()
+                    .find(|c| c.element(schema.name.as_str()) == Some(schema))
+                    .map(|c| c.manifest.namespace())
+            });
+        // It places blocks: an inline element stands in its line.
+        let inline = |kind: ElementKind, name: &QualifiedName| {
+            if kind == ElementKind::Inline {
+                self.error(
+                    expr.span(),
+                    eco_format!(
+                        "`{name}` is an inline element, which `slot` cannot take out of its line"
+                    ),
+                    None,
+                );
+                return None;
+            }
+            Some(name.clone())
+        };
+        if let (Some(namespace), Some(host)) = (own, host) {
+            let qualified = QualifiedName::qualified(namespace, written.name.clone());
+            if let Ok(resolved) = host.element(&qualified) {
+                return inline(resolved.item.kind, &qualified);
+            }
+        }
+        if written.namespace.is_none()
+            && let Some(builtin) = crate::model::builtin(written.name.as_str())
+        {
+            return inline(builtin.schema.kind, &written);
+        }
+        match host.map(|h| h.element(&written)) {
+            Some(Ok(resolved)) => inline(
+                resolved.item.kind,
+                &QualifiedName::qualified(
+                    resolved.component.manifest.namespace(),
+                    written.name.clone(),
+                ),
+            ),
+            _ => {
+                self.error(
+                    expr.span(),
+                    eco_format!("unknown element `{written}`, so `slot` would place nothing"),
                     None,
                 );
                 None
@@ -1006,6 +1152,156 @@ fn text_of(value: &Declared) -> Option<EcoString> {
     }
 }
 
+/// The slots items place whole, with `slot(s)`.
+fn plain_slots(items: &[Item], out: &mut Vec<Name>) {
+    for item in items {
+        match item {
+            Item::Slot(slot, None) => out.push(slot.clone()),
+            Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                plain_slots(inner, out);
+            }
+            Item::Layout(_, cells, _, _) => {
+                for cell in cells {
+                    plain_slots(cell, out);
+                }
+            }
+            Item::If(_, then, otherwise) => {
+                plain_slots(then, out);
+                plain_slots(otherwise, out);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Sets what each plain `slot(s)` of an expansion leaves out: the
+/// instances that a `slot(s, element)` the expansion holds places
+/// (D-478-1). Only what the expansion holds counts: a `slot(s, element)`
+/// in a condition that fails, or in a block that is hidden, takes nothing,
+/// and one whose plain `slot(s)` the expansion does not hold places
+/// nothing, as the slot it takes from is not placed.
+fn fill_except(expansion: &mut Expansion) {
+    fn plain(pieces: &[Piece], out: &mut Vec<Name>) {
+        for piece in pieces {
+            match piece {
+                Piece::Slot {
+                    name, only: None, ..
+                } => out.push(name.clone()),
+                Piece::Block(block) => plain(&block.children, out),
+                _ => {}
+            }
+        }
+    }
+    fn prune(pieces: &mut EcoVec<Piece>, plain: &[Name]) {
+        pieces.retain(|piece| {
+            !matches!(piece, Piece::Slot { name, only: Some(_), .. } if !plain.contains(name))
+        });
+        for piece in pieces.make_mut() {
+            if let Piece::Block(block) = piece {
+                prune(&mut block.children, plain);
+            }
+        }
+    }
+    fn taken(pieces: &[Piece], out: &mut Vec<(Name, QualifiedName)>) {
+        for piece in pieces {
+            match piece {
+                Piece::Slot {
+                    name,
+                    only: Some(element),
+                    ..
+                } => out.push((name.clone(), element.clone())),
+                Piece::Block(block) => taken(&block.children, out),
+                _ => {}
+            }
+        }
+    }
+    fn fill(pieces: &mut EcoVec<Piece>, taken: &[(Name, QualifiedName)]) {
+        for piece in pieces.make_mut() {
+            match piece {
+                Piece::Slot {
+                    name,
+                    only: None,
+                    except,
+                    ..
+                } => {
+                    *except = taken
+                        .iter()
+                        .filter(|(slot, _)| slot == name)
+                        .map(|(_, element)| element.clone())
+                        .collect();
+                }
+                Piece::Block(block) => fill(&mut block.children, taken),
+                _ => {}
+            }
+        }
+    }
+    let mut placed = Vec::new();
+    if let Some(header) = &expansion.header {
+        plain(&header.items, &mut placed);
+    }
+    if let Some(body) = &expansion.body {
+        plain(body, &mut placed);
+    }
+    if let Some(header) = &mut expansion.header {
+        prune(&mut header.items, &placed);
+    }
+    if let Some(body) = &mut expansion.body {
+        prune(body, &placed);
+    }
+    let mut all = Vec::new();
+    if let Some(header) = &expansion.header {
+        taken(&header.items, &mut all);
+    }
+    if let Some(body) = &expansion.body {
+        taken(body, &mut all);
+    }
+    if all.is_empty() {
+        return;
+    }
+    if let Some(header) = &mut expansion.header {
+        fill(&mut header.items, &all);
+    }
+    if let Some(body) = &mut expansion.body {
+        fill(body, &all);
+    }
+}
+
+/// The elements the `slot(s, element)` among items take from slot `s`.
+fn taken_of<'a>(
+    parts: impl IntoIterator<Item = &'a EcoVec<Item>>,
+) -> EcoVec<(Name, QualifiedName)> {
+    fn walk(items: &[Item], out: &mut EcoVec<(Name, QualifiedName)>) {
+        for item in items {
+            match item {
+                Item::Slot(slot, Some(element)) => {
+                    let pair = (slot.clone(), element.clone());
+                    if !out.contains(&pair) {
+                        out.push(pair);
+                    }
+                }
+                Item::Inline(_, inner) | Item::Box(inner) | Item::Align(_, inner, _) => {
+                    walk(inner, out);
+                }
+                Item::Layout(_, cells, _, _) => {
+                    for cell in cells {
+                        walk(cell, out);
+                    }
+                }
+                Item::If(_, then, otherwise) => {
+                    walk(then, out);
+                    walk(otherwise, out);
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = EcoVec::new();
+    for items in parts {
+        walk(items, &mut out);
+    }
+    out
+}
+
 /// Collects the words items show, with where each is written.
 fn collect_words(items: &[Item], out: &mut Vec<(Name, Span)>) {
     for item in items {
@@ -1059,7 +1355,7 @@ fn scan(items: &[Item], reads: &mut EcoVec<Name>, office: &mut OfficeClass) {
             | Item::Counter
             | Item::Term
             | Item::Word(..)
-            | Item::Slot(_)
+            | Item::Slot(..)
             | Item::Rule(..)
             | Item::Space(..)
             | Item::Image(..) => {}
@@ -1168,6 +1464,13 @@ pub enum Piece {
         name: Name,
         /// The style of the primitives around it.
         style: ComputedStyle,
+        /// With `slot(s, element)`, the element whose instances in the slot
+        /// it places, and only those (D-478-1).
+        only: Option<QualifiedName>,
+        /// The elements whose instances in the slot another
+        /// `slot(s, element)` of the template places, which this one
+        /// leaves out.
+        except: EcoVec<QualifiedName>,
     },
     /// An image of the project.
     Image {
@@ -1372,6 +1675,7 @@ pub(super) fn expand<R: Restyle>(
         body,
         placed: None,
     });
+    fill_except(&mut expansion);
     expansion.find_placed();
     expansion
 }
@@ -1470,9 +1774,13 @@ impl<R: Restyle> Expander<'_, '_, R> {
                     });
                 }
             }
-            Item::Slot(name) => out.push(Piece::Slot {
+            // What a plain slot leaves out is known once the expansion is:
+            // [`fill_except`].
+            Item::Slot(name, only) => out.push(Piece::Slot {
                 name: name.clone(),
                 style: at.inline.clone(),
+                only: only.clone(),
+                except: EcoVec::new(),
             }),
             Item::Inline(kind, items) => {
                 let name = match kind {
