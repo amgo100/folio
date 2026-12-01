@@ -2034,3 +2034,21 @@ fn top_level_items_keep_what_they_bind_and_the_hints_they_give() {
     .errors();
     assert!(call.contains("main.fol:1:41"), "{call}");
 }
+
+/// A top-level item that reads `variant` is evaluated for each variant,
+/// and one whose syntax nests more deeply than an item's query may be
+/// keyed by is evaluated in place, without exhausting the stack (#622).
+#[test]
+fn top_level_items_that_read_the_variant_or_nest_deeply_are_evaluated_as_before() {
+    let logged = Logged::new(VARIANTS, &[("main.fol", "= For the #variant\n\nText.\n")]);
+    assert!(logged.text(Some("exam")).contains("the exam"));
+    assert!(logged.text(Some("markscheme")).contains("the markscheme"));
+
+    let deep = format!("= Deep {}x{}\n", "#[".repeat(70), "]".repeat(70));
+    let height = folio_syntax::parse(&deep)
+        .children()
+        .next()
+        .map(|h| h.height());
+    assert!(height.is_some_and(|h| h > 128), "{height:?}");
+    assert!(text(&deep).contains('x'));
+}

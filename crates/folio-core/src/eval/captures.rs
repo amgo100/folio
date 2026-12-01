@@ -48,7 +48,7 @@ pub(crate) struct ItemSyntax {
     pub binds: bool,
 }
 
-/// What a markup item's syntax uses, binds and holds ([`ItemSyntax`]).
+/// What a markup item's syntax uses and binds ([`ItemSyntax`]).
 pub(crate) fn item_syntax(node: &SyntaxNode) -> ItemSyntax {
     let mut visitor = Visitor {
         bound: vec![BTreeSet::new()],
@@ -207,8 +207,9 @@ impl Visitor {
             SyntaxKind::MathFieldAccess => {}
             // LaTeX math reads no bindings, and rules and element
             // declarations are not evaluated by scripts.
-            SyntaxKind::ElementDecl => self.declares = true,
             SyntaxKind::TexEquation | SyntaxKind::ScopedRule => {}
+            // A declaration binds the element's name where it stands.
+            SyntaxKind::ElementDecl => self.declares = true,
             _ => self.children(node),
         }
     }

@@ -561,7 +561,10 @@ impl SyntaxNode {
     }
 
     /// The height of the node's subtree: 1 for a leaf, one more than its
-    /// tallest child for an inner node. The parser bounds it (#380).
+    /// tallest child for an inner node, counting every level of every kind
+    /// of node. The parser bounds it (#380). Evaluation relies on it being
+    /// exact to bound how deeply the syntax it keys a query by is hashed
+    /// and compared (#622).
     pub fn height(&self) -> usize {
         match self.node_ref() {
             NodeRef::Leaf(_) | NodeRef::Error(_) => 1,
