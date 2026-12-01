@@ -1995,9 +1995,11 @@ fn a_limit_reached_in_a_top_level_item_points_inside_it() {
 }
 
 /// A top-level heading or list item that imports binds for the rest of
-/// the file, a wildcard import too, as its body opens no scope; and an
-/// equation in one keeps the hint that names the script's hyphenated
-/// binding (#622).
+/// the file, a wildcard import too, as its body opens no scope; and one
+/// that fails gives the errors, hints and places it gives in place: an
+/// equation's hint that names the script's hyphenated binding, an unknown
+/// name's that names the file's variable, and a limit reached in a call
+/// it makes (#622).
 #[test]
 fn top_level_items_keep_what_they_bind_and_the_hints_they_give() {
     let logged = Logged::with(
@@ -2017,4 +2019,18 @@ fn top_level_items_keep_what_they_bind_and_the_hints_they_give() {
     let item = errors("#let range-of(a, b) = a * b\n\n- Range: $qty(range-of(3, 4), m)$\n");
     assert!(inline.contains("write `#range-of"), "{inline}");
     assert!(item.contains("write `#range-of"), "{item}");
+
+    // An unknown name's hint names the file's variable it is close to.
+    let typo = errors("#let helper = [x]\n\n= Intro #helpr\n");
+    assert!(typo.contains("helper"), "{typo}");
+    // A limit reached in a call an item makes is an error at the call.
+    let call = limited(
+        SMALL,
+        &[(
+            "main.fol",
+            "= Title #{ let f() = { while true {} }; f() }\n",
+        )],
+    )
+    .errors();
+    assert!(call.contains("main.fol:1:41"), "{call}");
 }

@@ -46,9 +46,6 @@ pub(crate) struct ItemSyntax {
     /// element: a heading's or a list item's body opens no scope, so such a
     /// binding is the file's.
     pub binds: bool,
-    /// Whether it holds math, whose hints read hyphenated names of the
-    /// script that are no variables of its syntax.
-    pub math: bool,
     /// How deeply its syntax nests.
     pub depth: usize,
 }
@@ -64,7 +61,6 @@ pub(crate) fn item_syntax(node: &SyntaxNode) -> ItemSyntax {
     ItemSyntax {
         binds: !visitor.bound[0].is_empty() || visitor.imports || visitor.declares,
         free: visitor.free,
-        math: visitor.math,
         depth: visitor.deepest,
     }
 }
@@ -79,8 +75,6 @@ struct Visitor {
     imports: bool,
     /// Whether an element is declared.
     declares: bool,
-    /// Whether a name of math is used.
-    math: bool,
     /// How deeply the node being visited nests, and the deepest so far.
     depth: usize,
     deepest: usize,
@@ -140,6 +134,14 @@ impl Visitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode) {
+        // Every node is a level, whichever way the visit goes down.
+        self.depth += 1;
+        self.deepest = self.deepest.max(self.depth);
+        self.visit_node(node);
+        self.depth -= 1;
+    }
+
+    fn visit_node(&mut self, node: &SyntaxNode) {
         match node.kind() {
             SyntaxKind::Ident => {
                 if let Some(ident) = node.cast() {
@@ -211,7 +213,6 @@ impl Visitor {
             // A name in an equation reads the script's bindings before the
             // names of math. A dotted name is a symbol.
             SyntaxKind::MathIdent => {
-                self.math = true;
                 let name = node.leaf_text();
                 if !self.bound.iter().any(|scope| scope.contains(name)) {
                     self.free.insert(name.clone());
@@ -221,7 +222,11 @@ impl Visitor {
             // LaTeX math reads no bindings, and rules and element
             // declarations are not evaluated by scripts.
             SyntaxKind::ElementDecl => self.declares = true,
-            SyntaxKind::TexEquation | SyntaxKind::ScopedRule => {}
+            // Their syntax counts toward the depth all the same.
+            SyntaxKind::TexEquation | SyntaxKind::ScopedRule => {
+                let height = self.depth + height(node);
+                self.deepest = self.deepest.max(height);
+            }
             _ => self.children(node),
         }
     }
@@ -231,12 +236,16 @@ impl Visitor {
     /// syntax as deeply as it is long.
     fn children(&mut self, node: &SyntaxNode) {
         stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
-            self.depth += 1;
-            self.deepest = self.deepest.max(self.depth);
             for child in node.children() {
                 self.visit(child);
             }
-            self.depth -= 1;
         });
     }
+}
+
+/// How many levels a piece of syntax nests: one for a leaf.
+fn height(node: &SyntaxNode) -> usize {
+    stacker::maybe_grow(STACK_RED_ZONE, STACK_SEGMENT, || {
+        1 + node.children().map(height).max().unwrap_or(0)
+    })
 }

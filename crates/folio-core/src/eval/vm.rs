@@ -195,14 +195,6 @@ impl Scopes {
             .or_else(|| self.captured.get(name))
     }
 
-    /// Whether a variable of these scopes has a name that `f` accepts.
-    fn any_name(&self, f: impl Fn(&str) -> bool) -> bool {
-        self.layers
-            .iter()
-            .any(|layer| layer.keys().any(|name| f(name)))
-            || self.captured.iter().any(|(name, _)| f(name))
-    }
-
     fn get_mut(&mut self, name: &str) -> StrResult<&mut Value> {
         if let Some(value) = self.layers.iter_mut().rev().find_map(|l| l.get_mut(name)) {
             return Ok(value);
@@ -680,16 +672,13 @@ impl<'a> Vm<'a> {
                 .free
                 .iter()
                 .all(|name| self.scopes.get(name).is_none() && !self.poisoned.contains(name))
-            // An equation's hints name the script's hyphenated bindings.
-            && !(syntax.math && self.scopes.any_name(|name| name.contains('-')))
     }
 
     /// Evaluates a markup item at a file's top level by its query
     /// ([`super::eval_item`]), for all variants first and then for this
     /// evaluation's if it read `variant`, and counts what it cost, as a
     /// call's cost is counted: what it cost itself, and the calls and
-    /// imports it made, each once. A limit it reaches on its own is an error
-    /// where it is reached in it; one that it and the rest of the file
+    /// imports it made, each once. A limit that it and the rest of the file
     /// reach together is an error at the item.
     fn memo_item(&mut self, expr: ast::Expr<'_>) -> EvalResult<Content> {
         let node = expr.to_untyped().clone();
@@ -714,14 +703,15 @@ impl<'a> Vm<'a> {
             ),
             _ => shared,
         };
-        self.reached = self.reached.max(memo.reached);
-        self.take_on(&memo.recovered);
-        // A limit the item reached on its own is the error where it was
-        // reached in it, as in place; its cost is counted without a check.
-        if memo.own.steps > self.limits.steps || memo.own.bytes > self.limits.memory {
-            self.cost = self.cost.plus(memo.own);
-            return memo.outcome.clone();
+        // An item that failed, or whose markup recovered from an error, is
+        // evaluated again in place: its errors' hints may name the file's
+        // variables, and a limit it reached is reached where the file's
+        // counts say, as before. What an item without errors evaluates to
+        // depends only on its syntax, the globals and what it reads.
+        if memo.outcome.is_err() || !memo.recovered.is_empty() {
+            return self.markup_expr(expr);
         }
+        self.reached = self.reached.max(memo.reached);
         self.count_item(memo, expr.span())?;
         memo.outcome.clone()
     }
@@ -742,11 +732,10 @@ impl<'a> Vm<'a> {
             }
         }
         self.calls_cost = self.calls_cost.plus(added);
-        // The item's own cost includes looking through its calls and the
-        // entries it kept for them; those it adds here are this
-        // evaluation's to keep.
+        // Looking through the item's calls takes a step per call, and this
+        // evaluation's memo keeps the ones it adds, as for a call's.
         let merging = Cost {
-            steps: 0,
+            steps: memo.calls.len() as u64,
             bytes: new.saturating_mul(CALL_ENTRY),
         };
         let limit = self.call_limit();
