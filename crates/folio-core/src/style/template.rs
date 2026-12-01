@@ -404,7 +404,7 @@ impl Compile<'_> {
         let taken = taken_of(header.iter().chain(&body));
         if !taken.is_empty() {
             let mut plain = Vec::new();
-            for items in header.iter().chain(&body) {
+            for items in &body {
                 plain_slots(items, &mut plain);
             }
             let missing: Vec<&Name> = taken
@@ -1176,9 +1176,32 @@ fn plain_slots(items: &[Item], out: &mut Vec<Name>) {
 
 /// Sets what each plain `slot(s)` of an expansion leaves out: the
 /// instances that a `slot(s, element)` the expansion holds places
-/// (D-478-1). Only what the expansion holds counts, so a `slot(s, element)`
-/// in a condition that fails, or in a block that is hidden, takes nothing.
+/// (D-478-1). Only what the expansion holds counts: a `slot(s, element)`
+/// in a condition that fails, or in a block that is hidden, takes nothing,
+/// and one whose plain `slot(s)` the expansion does not hold places
+/// nothing, as the slot it takes from is not placed.
 fn fill_except(expansion: &mut Expansion) {
+    fn plain(pieces: &[Piece], out: &mut Vec<Name>) {
+        for piece in pieces {
+            match piece {
+                Piece::Slot {
+                    name, only: None, ..
+                } => out.push(name.clone()),
+                Piece::Block(block) => plain(&block.children, out),
+                _ => {}
+            }
+        }
+    }
+    fn prune(pieces: &mut EcoVec<Piece>, plain: &[Name]) {
+        pieces.retain(|piece| {
+            !matches!(piece, Piece::Slot { name, only: Some(_), .. } if !plain.contains(name))
+        });
+        for piece in pieces.make_mut() {
+            if let Piece::Block(block) = piece {
+                prune(&mut block.children, plain);
+            }
+        }
+    }
     fn taken(pieces: &[Piece], out: &mut Vec<(Name, QualifiedName)>) {
         for piece in pieces {
             match piece {
@@ -1211,6 +1234,19 @@ fn fill_except(expansion: &mut Expansion) {
                 _ => {}
             }
         }
+    }
+    let mut placed = Vec::new();
+    if let Some(header) = &expansion.header {
+        plain(&header.items, &mut placed);
+    }
+    if let Some(body) = &expansion.body {
+        plain(body, &mut placed);
+    }
+    if let Some(header) = &mut expansion.header {
+        prune(&mut header.items, &placed);
+    }
+    if let Some(body) = &mut expansion.body {
+        prune(body, &placed);
     }
     let mut all = Vec::new();
     if let Some(header) = &expansion.header {

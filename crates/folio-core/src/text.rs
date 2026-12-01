@@ -1162,13 +1162,23 @@ impl Collector<'_> {
                             (Some(only), Some(host)) => {
                                 let mut found = Vec::new();
                                 instances_in(content, host, only, &mut found);
+                                // Taken from a part, they stand in a block of
+                                // the part, as `slot(s)` sets its content.
+                                let part = name.as_str() != BODY;
+                                if part {
+                                    self.open(&host.style, element, Some(name.clone()));
+                                }
                                 for (instance, styled) in found {
                                     self.element(&instance, styled);
+                                }
+                                if part {
+                                    self.close();
                                 }
                             }
                             (Some(_), None) => {}
                             (None, Some(host)) => {
-                                let content = without(content, host, except);
+                                let content = without(content, host, except)
+                                    .unwrap_or_else(|| content.clone());
                                 self.slot(element, node, name, &content);
                             }
                             (None, None) => self.slot(element, node, name, content),
@@ -2798,9 +2808,10 @@ fn instances_in<'a>(
 /// an element whose own template places them. Elements that hold one are
 /// copied with it left out; their locations stay, so their styled nodes
 /// still pair with them. The spaces around what is left out collapse.
-fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Content {
+/// `None` when nothing is left out.
+fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Option<Content> {
     if except.is_empty() {
-        return content.clone();
+        return None;
     }
     let mut kids = StyledChildren::new(host);
     let mut changed = false;
@@ -2816,9 +2827,11 @@ fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Co
                     out.push(node.clone());
                     continue;
                 };
-                let keep: Vec<&QualifiedName> =
-                    except.iter().filter(|x| !takes(styled, x)).collect();
-                let keep: Vec<QualifiedName> = keep.into_iter().cloned().collect();
+                let keep: Vec<QualifiedName> = except
+                    .iter()
+                    .filter(|x| !takes(styled, x))
+                    .cloned()
+                    .collect();
                 let mut copy: Option<Element> = None;
                 for (key, value) in e.fields.iter() {
                     let eval::Value::Content(inner) = value else {
@@ -2832,8 +2845,7 @@ fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Co
                     let Some(inner_host) = inner_host else {
                         continue;
                     };
-                    let stripped = without(inner, inner_host, &keep);
-                    if stripped != *inner {
+                    if let Some(stripped) = without(inner, inner_host, &keep) {
                         copy.get_or_insert_with(|| e.clone())
                             .fields
                             .insert(key.clone(), eval::Value::Content(stripped));
@@ -2856,10 +2868,10 @@ fn without(content: &Content, host: &StyledNode, except: &[QualifiedName]) -> Co
         out.push(node);
     }
     if !changed {
-        return content.clone();
+        return None;
     }
     while matches!(out.last(), Some(Node::Space(_))) {
         out.pop();
     }
-    out.into_iter().collect()
+    Some(out.into_iter().collect())
 }

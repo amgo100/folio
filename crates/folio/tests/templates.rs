@@ -1348,6 +1348,21 @@ fn slot_with_an_element_places_only_its_instances() {
         shown.iter().any(|p| p.ends_with("Middle item")),
         "{shown:?}"
     );
+    // Where the plain `slot()` is left out, `slot(body, list)` places
+    // nothing either: no content is set twice, or kept but not shown.
+    let style = "render boxed { body: slot() if field(flag) slot(body, list); }\n";
+    let world = crate::world(style, content);
+    let shown: Vec<String> = text(&world)
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect();
+    assert!(
+        !shown
+            .iter()
+            .any(|p| p.ends_with("Middle item") || p == "First words."),
+        "{shown:?}"
+    );
     assert!(
         inline
             .iter()
