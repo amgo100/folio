@@ -183,6 +183,10 @@ impl ComputedStyle {
     }
 
     /// Whether two styles are the same allocation.
+    ///
+    /// Only a shortcut for equality: which allocation a style is depends on
+    /// the style runs before it ([`StyleInterner`]), so no output may read a
+    /// style's or a group's address.
     pub fn ptr_eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)
     }
@@ -219,7 +223,7 @@ impl Hash for ComputedStyle {
 /// by every handle of the database (#622).
 ///
 /// A style run shares equal groups and equal styles among its own nodes
-/// ([`Styler`]). Without this, the groups of a run after an edit are new
+/// (`Styler`). Without this, the groups of a run after an edit are new
 /// allocations equal to the last run's, and salsa's comparison of the new
 /// styled tree with the old one, which decides whether the stages after
 /// it rerun, compares every value of every group. A run that looks up
@@ -232,8 +236,8 @@ impl Hash for ComputedStyle {
 /// effects decide a group's layout hash), and nothing reads a group or a
 /// style by its address. Groups that hold a render template, and the
 /// styles that hold them, are left out, so that no syntax tree of an
-/// earlier revision is kept alive. Entries no run has used in
-/// [`INTERNED_MAX_AGE`] runs are forgotten.
+/// earlier revision is kept alive. Entries no run has used in 1024 runs
+/// are forgotten.
 #[derive(Default)]
 pub struct StyleInterner {
     /// What earlier runs made, by the property registry they ran under.
@@ -454,7 +458,21 @@ impl<'a> Styler<'a> {
                 .styles
                 .get_key_value(&style)
                 .map(|(earlier, _)| earlier.clone());
-            let style = earlier.unwrap_or(style);
+            let style = match earlier {
+                // An earlier style's groups, which may have aged out of the
+                // interner, are this run's too, so that the styles it makes
+                // from them share them.
+                Some(earlier) => {
+                    for group in &earlier.0.groups {
+                        if !self.groups.contains(group) {
+                            self.groups.insert(group.clone());
+                            self.used_groups.insert(group.clone());
+                        }
+                    }
+                    earlier
+                }
+                None => style,
+            };
             self.used_styles.insert(style.clone());
             style
         };
