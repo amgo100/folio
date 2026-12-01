@@ -30,9 +30,13 @@ pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
     // the id found last for them is checked by the name it stands for, as
     // the table's is, and kept for the next call (#622). A name at a new
     // address, or another name at an old one, is looked up in the table.
+    // At a thread's end, once the cache is gone, the table answers alone.
     let key = (name.as_ptr() as usize, name.len());
-    let entry = &RECENT.with(|recent| recent[slot(key)].get());
-    if let Some((address, len, id)) = *entry
+    let entry = RECENT
+        .try_with(|recent| recent[slot(key)].get())
+        .ok()
+        .flatten();
+    if let Some((address, len, id)) = entry
         && (address, len) == key
         && is_named(props.get(id), name)
     {
@@ -43,7 +47,7 @@ pub(crate) fn builtin(props: &Properties, name: &str) -> PropId {
         Some(&id) if is_named(props.get(id), name) => id,
         _ => props.builtin(name),
     };
-    RECENT.with(|recent| recent[slot(key)].set(Some((key.0, key.1, id))));
+    let _ = RECENT.try_with(|recent| recent[slot(key)].set(Some((key.0, key.1, id))));
     id
 }
 
@@ -61,8 +65,9 @@ thread_local! {
 fn slot((address, len): (usize, usize)) -> usize {
     // String literals are laid out next to one another: their addresses
     // differ in the low bits, which a multiplication spreads.
-    let mixed = (address ^ len.rotate_left(17)).wrapping_mul(0x9e37_79b9_7f4a_7c15_u64 as usize);
-    (mixed >> (usize::BITS - RECENT_SLOTS.trailing_zeros())) % RECENT_SLOTS
+    let mixed =
+        ((address as u64) ^ (len as u64).rotate_left(17)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    (mixed >> (u64::BITS - RECENT_SLOTS.trailing_zeros())) as usize
 }
 
 /// Whether a property is the built-in one of a name.
@@ -95,7 +100,7 @@ mod tests {
     /// the name comes: as a literal, at the same address each time, or in a
     /// string made anew, whose address another name may have had before
     /// (#622). Every built-in name is looked up three times in turn, so
-    /// that every slot is filled, replaced and hit.
+    /// that slots are filled, replaced and hit.
     #[test]
     fn the_cache_finds_every_name_wherever_it_is() {
         let props = Properties::new(None, std::iter::empty());
@@ -117,5 +122,21 @@ mod tests {
         assert_eq!(builtin(&props, "padding"), props.builtin("padding"));
         assert_eq!(builtin(&props, "padding"), props.builtin("padding"));
         assert_eq!(builtin(&props, "font-size"), props.builtin("font-size"));
+    }
+
+    /// An entry of the cache whose address and length match a name but
+    /// whose id stands for another name, as when a string takes the place
+    /// of another of the same length, is not taken: the name it stands for
+    /// is checked.
+    #[test]
+    fn the_cache_checks_the_name_an_id_stands_for() {
+        let props = Properties::new(None, std::iter::empty());
+        let name = String::from("padding");
+        let wrong = props.builtin("font-size");
+        let key = (name.as_ptr() as usize, name.len());
+        RECENT.with(|recent| recent[slot(key)].set(Some((key.0, key.1, wrong))));
+        assert_eq!(builtin(&props, &name), props.builtin("padding"));
+        // The right id has taken the entry's place.
+        assert_eq!(builtin(&props, &name), props.builtin("padding"));
     }
 }
