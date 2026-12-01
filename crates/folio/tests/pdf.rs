@@ -1064,15 +1064,44 @@ fn a_link_has_its_own_text() {
             "#doc(title: [Links])\n\nSee #link(\"https://example.org\")[the *notes*].\n",
         )
         .unwrap();
+    // Formatting inside the text is kept (#781): the link is one `Link`
+    // over all its words, with one annotation on its one line.
     let (pdf, diagnostics) = build(&world);
-    assert_eq!(diagnostics.len(), 1, "{diagnostics:#?}");
-    assert!(
-        diagnostics[0]
-            .message
-            .contains("set as plain text, so `strong` in it has no effect yet"),
-        "{diagnostics:#?}"
-    );
-    assert!(String::from_utf8_lossy(&pdf).contains("/Contents(the notes)"));
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+    assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
+    assert!(text.contains("/Contents(the notes)"));
+    assert!(text.contains("Bold"), "the strong word is set in bold");
+    let pages = folio_pdf::extract_text(&pdf).unwrap().pages.concat();
+    assert!(pages.contains("See the notes."), "{pages}");
+
+    // So is a formula inside it: one annotation over the whole line.
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\nSee #link(\"https://example.org\")[the $x^2$ notes].\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Subtype/Link").count(), 1, "{text}");
+    assert_eq!(text.matches("/S/Link").count(), 1, "{text}");
+
+    // Links of one source made by a loop stay apart, each over its own
+    // formatted text.
+    world
+        .set_source(
+            "main.fol",
+            "#doc(title: [Links])\n\n#for u in (\"https://a.org\", \"https://b.org\") [#link(u)[*site*] ]\n",
+        )
+        .unwrap();
+    let (pdf, diagnostics) = build(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Subtype/Link").count(), 2, "{text}");
+    assert!(text.contains("/URI(https://a.org)") && text.contains("/URI(https://b.org)"));
 }
 
 /// A link's text reads as the rest of the text does: a reference in it

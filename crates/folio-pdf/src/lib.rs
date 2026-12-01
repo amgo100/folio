@@ -184,10 +184,17 @@ pub struct Destination {
     pub location: Location,
 }
 
-/// A link: text whose glyphs come from one source, which goes to a named
-/// destination of the document, or opens an address, when clicked.
+/// A link: text whose glyphs come from one source, or from element
+/// instances of its own, which goes to a named destination of the
+/// document, or opens an address, when clicked.
 ///
-/// The glyphs of a link name its source ([`folio_component::Glyph::source`]),
+/// A link with [`Link::instances`] is the glyphs of those instances (a
+/// glyph of no instance being of the box around its run), wherever they
+/// are drawn: a `link` element's text, formatting inside it included. A
+/// glyph of one of them is the link's even where it names another link's
+/// source, as a reference inside a link's text does, as links do not nest.
+///
+/// Any other link's glyphs name its source ([`folio_component::Glyph::source`]),
 /// as those of a reference name the `ref` element's node. A source may make
 /// several links, as a reference in a loop does: the writer gives each run
 /// of glyphs of the source, one after another in the order drawn, the next
@@ -209,6 +216,10 @@ pub struct Link {
     /// description, which PDF/UA requires, with plain spaces (or its
     /// destination's name, where it has no words).
     pub text: EcoString,
+    /// The element instances whose glyphs are the link's, such as a `link`
+    /// element and the instances inside it; empty for a link found by its
+    /// source.
+    pub instances: Vec<Location>,
 }
 
 /// Where a link goes.
@@ -1159,6 +1170,12 @@ struct Links<'a> {
     /// [`Navigation::links`], and how many runs of its glyphs have been
     /// drawn.
     sources: HashMap<SourceRef, (Vec<usize>, usize)>,
+    /// The link of each element instance that a link is found by
+    /// ([`Link::instances`]), by index into [`Navigation::links`].
+    by_instance: HashMap<Location, usize>,
+    /// The run of each link found by its instances, once its first glyph
+    /// is drawn; `None` for one that goes nowhere.
+    instance_runs: HashMap<usize, Option<usize>>,
     /// The link of each run of glyphs drawn that goes somewhere, by index
     /// into [`Navigation::links`]; a run's index here names it.
     occurrences: Vec<usize>,
@@ -1177,9 +1194,21 @@ impl<'a> Links<'a> {
     fn new(document: &Document<'a>, drawn: bool) -> Self {
         let navigation = document.navigation;
         let mut sources: HashMap<SourceRef, (Vec<usize>, usize)> = HashMap::new();
-        // Glyphs from no node are no link's.
+        let mut by_instance = HashMap::new();
         for (i, link) in navigation.links.iter().enumerate() {
-            if drawn && !link.source.is_detached() {
+            if !drawn {
+                break;
+            }
+            if !link.instances.is_empty() {
+                // The outermost link of an instance takes it: it comes
+                // first in document order.
+                for &location in &link.instances {
+                    if location != Location::DETACHED {
+                        by_instance.entry(location).or_insert(i);
+                    }
+                }
+            } else if !link.source.is_detached() {
+                // Glyphs from no node are no link's.
                 sources.entry(link.source).or_default().0.push(i);
             }
         }
@@ -1190,10 +1219,42 @@ impl<'a> Links<'a> {
                 HashMap::new()
             },
             sources,
+            by_instance,
+            instance_runs: HashMap::new(),
             occurrences: Vec::new(),
             current: None,
             areas: Vec::new(),
             navigation,
+        }
+    }
+
+    /// Whether the document has links that glyphs drawn can be.
+    fn any(&self) -> bool {
+        !self.sources.is_empty() || !self.by_instance.is_empty()
+    }
+
+    /// The run of the link a glyph of element instance `location` is in,
+    /// if a link is found by that instance: `Some(None)` for one that goes
+    /// nowhere. Every glyph of the link is in one run.
+    fn instance(&mut self, location: Location) -> Option<Option<usize>> {
+        let &link = self.by_instance.get(&location)?;
+        if let Some(&run) = self.instance_runs.get(&link) {
+            return Some(run);
+        }
+        let run = self.goes(link).then(|| {
+            self.occurrences.push(link);
+            self.occurrences.len() - 1
+        });
+        self.instance_runs.insert(link, run);
+        Some(run)
+    }
+
+    /// Whether link `link` goes somewhere the document has.
+    fn goes(&self, link: usize) -> bool {
+        match &self.navigation.links[link].target {
+            Some(LinkTarget::Destination(name)) => self.places.contains_key(name),
+            Some(LinkTarget::Uri(_)) => true,
+            None => false,
         }
     }
 
@@ -1238,12 +1299,7 @@ impl<'a> Links<'a> {
             0 => usize::MAX,
             n => n,
         };
-        let goes = match &self.navigation.links[link].target {
-            Some(LinkTarget::Destination(name)) => self.places.contains_key(name),
-            Some(LinkTarget::Uri(_)) => true,
-            None => false,
-        };
-        let run = goes.then(|| {
+        let run = self.goes(link).then(|| {
             self.occurrences.push(link);
             self.occurrences.len() - 1
         });
@@ -1259,10 +1315,11 @@ impl<'a> Links<'a> {
             self.areas.push((run, vec![area]));
             return;
         };
-        // Areas of one line touch and overlap, whatever the extents of
-        // their fonts.
+        // Areas of one line overlap, whatever the extents of their fonts,
+        // and follow one another, touching or apart by the spacing around
+        // a formula: a link's glyphs on a line are all its own.
         if let Some(last) = areas.last_mut()
-            && (last.right() - area.left()).abs() < 0.5
+            && area.left() > last.right() - 0.5
             && area.top() < last.bottom()
             && last.top() < area.bottom()
             && let Some(joined) = Rect::from_ltrb(
@@ -1525,7 +1582,7 @@ impl Writer<'_> {
     /// and then its notes, as they are seen (SPEC §7.8, §11.1).
     fn page(&mut self, surface: &mut Surface<'_>, page: &Fragment) {
         self.assigned.clear();
-        if !self.links.sources.is_empty() {
+        if self.links.any() {
             self.assign(page, Point::zero());
         }
         for (offset, item) in page.items.iter() {
@@ -1570,7 +1627,7 @@ impl Writer<'_> {
                 FragmentItem::Text(run) => {
                     let repeated = repeated_hyphen(run, self.assigning.as_ref());
                     self.assigning = run.glyphs.last().map(|g| g.source.clone());
-                    let links = self.run_links(run, repeated);
+                    let links = self.run_links(run, repeated, fragment.location());
                     self.assigned.insert(RunAt::new(run, at), links);
                 }
                 _ => {}
@@ -1578,20 +1635,35 @@ impl Writer<'_> {
         }
     }
 
-    /// The link of each glyph of a run, as [`Links::glyph`] gives them in
-    /// order. `repeated` for a hyphen that a line repeats, whose bytes do
-    /// not count.
-    fn run_links(&mut self, run: &GlyphRun, repeated: bool) -> Vec<Option<usize>> {
+    /// The link of each glyph of a run: that of its element instance
+    /// ([`Links::instance`]), where a link is found by it, or else as
+    /// [`Links::glyph`] gives them in order. `repeated` for a hyphen that a
+    /// line repeats, whose bytes do not count; `outer` the instance of the
+    /// box around the run.
+    fn run_links(&mut self, run: &GlyphRun, repeated: bool, outer: Location) -> Vec<Option<usize>> {
         let mut cluster = None;
+        let mut instance = outer;
+        let mut entries = run.instances.iter().peekable();
         run.glyphs
             .iter()
-            .map(|g| {
+            .enumerate()
+            .map(|(i, g)| {
+                while let Some(&(_, location)) = entries.next_if(|(from, _)| *from as usize <= i) {
+                    instance = match location {
+                        Location::DETACHED => outer,
+                        location => location,
+                    };
+                }
                 // A cluster's bytes count once; an inserted or a repeated
                 // hyphen's not at all.
                 let new = cluster != Some(&g.range) && !g.source.1.is_empty() && !repeated;
                 cluster = Some(&g.range);
                 let bytes = if new { g.range.len() } else { 0 };
-                self.links.glyph(g.source.0, bytes)
+                // The glyph counts toward its source's links either way, so
+                // that a reference inside a link's text leaves the next
+                // reference of its source its own link.
+                let by_source = self.links.glyph(g.source.0, bytes);
+                self.links.instance(instance).unwrap_or(by_source)
             })
             .collect()
     }
@@ -1751,7 +1823,7 @@ impl Writer<'_> {
         // marker or of none.
         let mut pieces: Vec<Piece> = Vec::with_capacity(1);
         // A copy's text links nowhere and is no anchor: it is an artifact.
-        let linked = !self.links.sources.is_empty() && self.in_artifact == 0;
+        let linked = self.links.any() && self.in_artifact == 0;
         // The glyphs of an anchor's marker name the footnote's instance; a
         // note's own marker, drawn with the notes, is no anchor's.
         let anchored = self.in_artifact == 0
@@ -1780,7 +1852,7 @@ impl Writer<'_> {
                 // Assigned in the page's order before it was drawn.
                 match self.assigned.get(&RunAt::new(run, at)) {
                     Some(links) => links.clone(),
-                    None => self.run_links(run, repeated),
+                    None => self.run_links(run, repeated, Location::DETACHED),
                 }
             } else {
                 vec![None; run.glyphs.len()]

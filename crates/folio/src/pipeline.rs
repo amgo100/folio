@@ -718,6 +718,7 @@ fn navigation(
                 })
                 .map(|_| LinkTarget::Destination(reference.label.clone())),
             text: reference.text.clone(),
+            instances: Vec::new(),
         })
         .collect();
     entry_links(resolution, &mut destinations, &mut links);
@@ -730,8 +731,8 @@ fn navigation(
 }
 
 /// The links of the `link` elements of a document tree, in document order:
-/// each over the text it shows (`link_text`, as the text stage sets it),
-/// to its address.
+/// each over the glyphs of its instance and the instances inside it, with
+/// the text it shows (`link_text`) as its description, to its address.
 fn address_links(
     root: &Element,
     link_text: &dyn Fn(&Element) -> Option<EcoString>,
@@ -741,6 +742,8 @@ fn address_links(
         link_text: &'a dyn Fn(&Element) -> Option<EcoString>,
         links: &'a mut Vec<Link>,
         found: ContentFinder,
+        /// The instances inside the link being walked.
+        inside: Option<Vec<Location>>,
     }
     impl Walk<'_> {
         fn content(&mut self, content: &Content) {
@@ -764,16 +767,34 @@ fn address_links(
             }
         }
         fn element(&mut self, element: &Element) {
+            if let Some(inside) = &mut self.inside {
+                inside.push(element.location);
+            }
             if let Some(text) = (self.link_text)(element)
                 && let Some(Value::Str(address)) = element.field("dest")
             {
+                // The link's glyphs are those of its instance and of the
+                // instances inside it, its formatting (SPEC §11.1), found
+                // before any link inside it, which it takes the glyphs of.
+                let at = self.links.len();
                 self.links.push(Link {
                     source: source_ref(element.span),
                     target: Some(LinkTarget::Uri(address.clone())),
                     text,
+                    instances: Vec::new(),
                 });
+                let outer = self.inside.replace(vec![element.location]);
+                self.fields(element);
+                let inside = std::mem::replace(&mut self.inside, outer).unwrap_or_default();
+                if let Some(outer) = &mut self.inside {
+                    outer.extend_from_slice(&inside);
+                }
+                self.links[at].instances = inside;
                 return;
             }
+            self.fields(element);
+        }
+        fn fields(&mut self, element: &Element) {
             for (key, field) in element.fields.iter() {
                 // Style values hold no content a document shows (D-735-1).
                 if !holds_style_values(element, key) {
@@ -786,6 +807,7 @@ fn address_links(
         link_text,
         links,
         found: ContentFinder::default(),
+        inside: None,
     }
     .element(root);
 }
@@ -826,6 +848,7 @@ fn entry_links(
                 source: query.location.source,
                 target: Some(LinkTarget::Destination(name)),
                 text: entry.text(),
+                instances: Vec::new(),
             });
         }
     }

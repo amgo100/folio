@@ -1965,6 +1965,7 @@ mod tests {
                 source: SourceRef::DETACHED,
                 target: Some(folio_pdf::LinkTarget::Destination("ans".into())),
                 text: "Figure 1".into(),
+                instances: Vec::new(),
             }],
             ..folio_pdf::Navigation::default()
         };

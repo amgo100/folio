@@ -141,10 +141,11 @@ A link opens a web page (`https://…` or `http://…`) or writes an email
 computer (`file:…`), or one without its `https://`, is an error: a PDF
 handed to students should open nothing else.
 
-The text of a link is set as plain text, in the link's style: its words,
-references and numbers show, but emphasis or strong text inside it is not
-kept yet, and Folio warns where it is left out.
-Style a link as a whole in a stylesheet: `link { color: $accent; }`.
+The text of a link is set as any other text is, so emphasis, strong text,
+maths and references inside it show as they do elsewhere:
+`#link("https://phet.colorado.edu")[the *PhET* simulations]` is one link
+over all three words. Style links as a whole in a stylesheet:
+`link { color: $accent; }`.
 
 ## Footnotes
 
