@@ -5,7 +5,8 @@
 // decoded from the bytes in the list, SVG and PDF figures as the SVG the
 // server makes of them (`/figure/`). A click asks the server for
 // the source it shows; the server tells it where an editor's cursor is
-// (`reveal`) and where the diagnostics point (`overlays`). The protocol is
+// (`reveal`) and where the diagnostics point (`overlays`), and it shows
+// each page's baseline grid on request (`grids`). The protocol is
 // documented in `folio-preview`'s crate documentation.
 "use strict";
 
@@ -909,7 +910,7 @@ function pageElement(i) {
   pagesEl.appendChild(el);
   observer.observe(el);
   page = {
-    list: null, el, canvas, img: null, size: null, marks: [], drawn: 0, images: false,
+    list: null, el, canvas, img: null, size: null, marks: [], drawn: 0, images: false, grid: null,
     // The size of the frame without holes the canvas shows, the list it
     // shows, whether that has holes, and since when a frame with holes
     // has waited to replace it (`draw`).
@@ -957,6 +958,8 @@ function showImage(page, i, revision) {
       page.size = { width: page.img.naturalWidth * 0.75, height: page.img.naturalHeight * 0.75 };
       layoutPage(page);
       placeMarks();
+      // The grid is drawn over the page's size, known now.
+      showGrid(i);
     });
     page.el.insertBefore(page.img, page.canvas.nextSibling);
   }
@@ -1043,6 +1046,82 @@ function scrollToMark(el) {
   }
 }
 
+// ---------------------------------------------------------------------
+// The baseline grid (SPEC §7.3): each page's lines, and the body's lines
+// off it, shown on request.
+
+const SVG = "http://www.w3.org/2000/svg";
+// The most grid lines drawn on a page.
+const MAX_GRID_LINES = 2000;
+const gridButton = q("grid");
+// Each page's grid as the server last sent it, or null.
+let grids = [];
+let gridShown = false;
+try {
+  gridShown = localStorage.getItem("folio.grid") === "1";
+} catch (e) {
+  // Storage may be blocked; the grid starts hidden.
+}
+gridButton.setAttribute("aria-pressed", String(gridShown));
+
+function setGrid(on) {
+  gridShown = on;
+  gridButton.setAttribute("aria-pressed", String(on));
+  try {
+    localStorage.setItem("folio.grid", on ? "1" : "0");
+  } catch (e) {
+    // Not remembered.
+  }
+  showGrids();
+}
+
+function svgLine(svg, className, x1, x2, y) {
+  const line = document.createElementNS(SVG, "line");
+  line.setAttribute("class", className);
+  line.setAttribute("x1", String(x1));
+  line.setAttribute("x2", String(x2));
+  line.setAttribute("y1", String(y));
+  line.setAttribute("y2", String(y));
+  svg.appendChild(line);
+}
+
+function showGrids() {
+  for (let i = 0; i < pages.length; i++) showGrid(i);
+}
+
+// Draws page i's grid, if it has one and the grid is shown.
+function showGrid(i) {
+  const page = pages[i];
+  if (!page) return;
+  if (page.grid) {
+    page.grid.remove();
+    page.grid = null;
+  }
+  const grid = grids[i];
+  if (!gridShown || !grid) return;
+  const size = page.list || page.size || { width: 595, height: 842 };
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "grid");
+  svg.setAttribute("viewBox", `0 0 ${size.width} ${size.height}`);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.setAttribute("aria-hidden", "true");
+  const [x, y, w, h] = grid.rect;
+  for (let k = 0; k < MAX_GRID_LINES; k++) {
+    const line = grid.first + k * grid.step;
+    if (line > y + h + 0.01) break;
+    svgLine(svg, "grid-line", x, x + w, line);
+  }
+  // A line off the grid is marked across the area, with a tick beside it.
+  for (const off of grid.off) {
+    svgLine(svg, "off-line", x, x + w, off);
+    svgLine(svg, "off-tick", Math.max(0, x - 10), Math.max(0, x - 2), off);
+  }
+  page.el.appendChild(svg);
+  page.grid = svg;
+}
+
+gridButton.addEventListener("click", () => setGrid(!gridShown));
+
 function showOverlays() {
   clearMarks("error");
   clearMarks("warning");
@@ -1123,8 +1202,9 @@ function connect() {
   ws.onclose = () => {
     socket = null;
     incoming = null;
-    // A new connection is sent every image again.
+    // A new connection is sent every image again, and every grid.
     knownImages = new Map();
+    grids = [];
     // The server may come back as another process, with other fonts.
     fontGeneration = null;
     figureGeneration = null;
@@ -1228,6 +1308,9 @@ function apply({ update, frames }) {
   retryFailedImages();
   if (fitting || !zoom) zoom = fitZoom();
   for (const page of pages) if (page) layoutPage(page);
+  for (const entry of update.grids || []) grids[entry.page] = entry.grid;
+  grids.length = update.pages;
+  showGrids();
   diagnostics = update.diagnostics || [];
   overlays = update.overlays || [];
   showDiagnostics(showOverlays());
@@ -1263,6 +1346,13 @@ q("zoom-fit").addEventListener("click", () => {
   setZoom(fitZoom());
 });
 window.addEventListener("keydown", (event) => {
+  if ((event.key || "").toLowerCase() === "g" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const target = event.target;
+    if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return;
+    setGrid(!gridShown);
+    event.preventDefault();
+    return;
+  }
   if (!(event.ctrlKey || event.metaKey)) return;
   if (event.key === "+" || event.key === "=") zoomBy(1.25);
   else if (event.key === "-") zoomBy(0.8);

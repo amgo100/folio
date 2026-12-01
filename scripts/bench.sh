@@ -21,7 +21,8 @@
 #
 # --wall times the M0 exit check, the M1 exit check and the reference
 # document with an optimised build: full compile, edits, the preview path
-# (edit to pages), a stylesheet edit, three variants, times per stage and a
+# (edit to pages), a stylesheet edit, three variants against the same builds in processes of their
+# own (target 1.1×, D-859-1), times per stage and a
 # typing session. The M1 exit check is an edit written to the acceptance
 # exam (tests/corpus/acceptance) while `folio watch`'s preview serves it, timed until a websocket client
 # has the changed pages' display lists. It fails only when the M0 exit

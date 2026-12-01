@@ -80,7 +80,8 @@
 //!    "revision": r, "variant": v | null, "version": w | null, "target":
 //!    "pdf", "pages": n,
 //!    "lists": [..], "spans": [..], "banner": text | null, "diagnostics":
-//!    [..], "overlays": [..], "fonts": g, "figures": f, "partial": p}`:
+//!    [..], "overlays": [..], "grids": [..], "fonts": g, "figures": f,
+//!    "partial": p}`:
 //!    `variant` and `version` name the build previewed (the version of a shuffled paper,
 //!    null for a project without versions), `pages` is how many pages the
 //!    document has now (pages the
@@ -96,7 +97,14 @@
 //!    diagnostics point, as `{"diagnostic": i, "page": n, "rects": [[x, y,
 //!    w, h], ..]}` with `i` an index into `diagnostics` and the rectangles
 //!    in points from the page's top-left corner, for the first hundred
-//!    diagnostics, and `fonts` a number that changes whenever the font ids
+//!    diagnostics, `grids` the baseline grids of the pages (SPEC §7.3) that
+//!    changed since the client was last sent them, every page's on a new
+//!    connection, as `{"page": n, "grid": {"step": s, "first": y, "rect":
+//!    [x, y, w, h], "off": [y, ..]} | null}`: the distance between its lines,
+//!    where the first stands, the area they cross (the body and the margin
+//!    column) and the baselines of the body's lines that are off it, in
+//!    points from the page's top-left corner, or `null` for a page without
+//!    one (`folio::grid_overlay`), and `fonts` a number that changes whenever the font ids
 //!    of glyph runs may name other fonts, when a client drops the glyphs it
 //!    has, `figures` a number that changes whenever the fonts that the
 //!    text of SVG figures is set in change (SPEC §11.1), when a client

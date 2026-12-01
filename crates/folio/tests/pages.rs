@@ -152,6 +152,7 @@ fn strip(pages: &Pages) -> Pages {
             fragment: fragment(&p.fragment),
             lines: p.lines.clone(),
             master: p.master,
+            baselines: p.baselines.clone(),
         })
         .collect();
     out
