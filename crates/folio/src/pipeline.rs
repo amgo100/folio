@@ -922,8 +922,9 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
     let role = role(&block.element, block.part.as_ref().map(|p| p.as_str()));
     // The node of its span, as its boxes name it, with its instance.
     let mut tag = Tag::new(role, located(block.span, block.location));
-    // A float may be drawn out of reading order (SPEC §7.5, #791).
-    tag.float = block.float;
+    // A float may be drawn out of reading order (SPEC §7.5, #791); its
+    // parts, such as its caption, are drawn inside its box.
+    tag.float = block.float && block.part.is_none();
     match role {
         Role::Heading => tag.text = block_text(block, text),
         // A space shows no formula, though it shares its location with the

@@ -88,6 +88,10 @@ pub(crate) struct Tagger<'a> {
     /// The nodes of the input that are floats ([`Tag::float`]), by source,
     /// with their instances.
     floats: HashMap<SourceRef, Vec<u64>>,
+    /// The nodes of the input around each float, the float's own last, by
+    /// its location, so that a float's box finds its way down the tree
+    /// without searching it.
+    float_paths: HashMap<Location, Vec<&'a Tag>>,
     /// The children opened out of reading order for a float drawn before
     /// them, as `(node, index)`: the child's own boxes, met later in
     /// reading order, continue the node opened then (#791).
@@ -203,6 +207,7 @@ impl<'a> Tagger<'a> {
             reference: None,
             anchors: HashMap::new(),
             floats: HashMap::new(),
+            float_paths: HashMap::new(),
             early: std::collections::HashSet::new(),
         };
         fn feet(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
@@ -214,15 +219,32 @@ impl<'a> Tagger<'a> {
             }
         }
         feet(root, &mut tagger.feet);
-        fn floats(tag: &Tag, out: &mut HashMap<SourceRef, Vec<u64>>) {
+        fn floats<'t>(
+            tag: &'t Tag,
+            path: &mut Vec<&'t Tag>,
+            out: &mut HashMap<SourceRef, Vec<u64>>,
+            paths: &mut HashMap<Location, Vec<&'t Tag>>,
+        ) {
+            path.push(tag);
             if tag.float {
                 out.entry(tag.source).or_default().push(tag.instance);
+                let location = Location {
+                    source: tag.source,
+                    instance: tag.instance,
+                };
+                paths.entry(location).or_insert_with(|| path.clone());
             }
             for child in &tag.children {
-                floats(child, out);
+                floats(child, path, out, paths);
             }
+            path.pop();
         }
-        floats(root, &mut tagger.floats);
+        floats(
+            root,
+            &mut Vec::new(),
+            &mut tagger.floats,
+            &mut tagger.float_paths,
+        );
         tagger.push(Kind::Top, std::slice::from_ref(root), 0, None);
         tagger
     }
@@ -293,6 +315,14 @@ impl<'a> Tagger<'a> {
         self.leading = leading;
     }
 
+    /// Whether `node` was opened early, out of reading order, for a float
+    /// drawn before it ([`Self::early`]).
+    fn is_early(&self, node: usize) -> bool {
+        self.early
+            .iter()
+            .any(|&(parent, index)| self.nodes[parent].entered.get(index) == Some(&Some(node)))
+    }
+
     /// Whether `node` is a float ([`Tag::float`]).
     pub(crate) fn is_float(&self, node: usize) -> bool {
         matches!(self.nodes[node].kind, Kind::Input(tag) if tag.float)
@@ -322,8 +352,16 @@ impl<'a> Tagger<'a> {
         // among all the node holds, not only after its cursor, and entered
         // without moving the cursor, so the content around it in reading
         // order is still found where it is drawn (SPEC §7.5, #791).
+        // A float drawn in a box that does not hold it is found from the
+        // top of the tree.
+        // A box of the float's own element drawn inside its box, such as its
+        // caption, is a part found as other boxes are.
+        let inside = matches!(self.nodes[node].kind, Kind::Input(tag) if is_box_of(tag, location));
         if self.is_float_box(location)
-            && let Some(entered) = self.enter_float(node, location, y)
+            && !inside
+            && let Some(entered) = self
+                .enter_float(node, location, y)
+                .or_else(|| self.enter_float(0, location, y))
         {
             return entered;
         }
@@ -611,6 +649,10 @@ impl<'a> Tagger<'a> {
             .flatten()
             .copied()
             .collect();
+        // Moving on, a node goes after what is entered, unless what comes
+        // after it in document order is a float or a node opened early for
+        // one, drawn before it (#791).
+        let before_early = later.iter().any(|&n| self.is_float(n) || self.is_early(n));
         let reference = reference.map(|(_, r)| r);
         let kids = &mut self.nodes[parent].kids;
         let after = reference.and_then(|r| {
@@ -621,6 +663,7 @@ impl<'a> Tagger<'a> {
         let at = after.unwrap_or_else(|| {
             kids.iter()
                 .position(|kid| matches!(kid, Kid::Node(n) if later.contains(n)))
+                .filter(|_| !moves || before_early)
                 .unwrap_or(kids.len())
         });
         kids.insert(at, Kid::Node(child));
@@ -660,7 +703,10 @@ impl<'a> Tagger<'a> {
     /// `node` does not hold it.
     fn enter_float(&mut self, node: usize, location: Location, y: Abs) -> Option<usize> {
         let children = self.nodes[node].children;
-        let index = children.iter().position(|child| holds(child, location))?;
+        let path = self.float_paths.get(&location)?;
+        let index = children
+            .iter()
+            .position(|child| path.iter().any(|on| std::ptr::eq(*on, child)))?;
         let child = match self.nodes[node].entered[index] {
             Some(entered) => entered,
             None => {

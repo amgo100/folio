@@ -488,7 +488,9 @@ L Decimal
 /// A float keeps its place in the structure, in document order, wherever
 /// the page builder draws it (SPEC §7.5, #791): one drawn at the top of a
 /// page, before the rest of its section, which goes on from the page
-/// before, and one drawn on a page of floats after the next section.
+/// before, and one drawn on a page of floats after the next section. A
+/// float's caption, a part of its element drawn in its box with the same
+/// location, stays its `Caption`.
 #[test]
 fn floats_keep_their_place_wherever_they_are_drawn() {
     let float = |source, paragraph| Tag {
@@ -496,7 +498,10 @@ fn floats_keep_their_place_wherever_they_are_drawn() {
         ..tag(
             Role::Group,
             source,
-            vec![tag(Role::Paragraph, paragraph, vec![])],
+            vec![
+                tag(Role::Paragraph, paragraph, vec![]),
+                tag(Role::Caption, source, vec![]),
+            ],
         )
     };
     let structure = tag(
@@ -540,7 +545,13 @@ fn floats_keep_their_place_wherever_they_are_drawn() {
         page(vec![boxed(
             1,
             vec![
-                boxed(5, vec![boxed(7, vec![run("first float", 7)])]),
+                boxed(
+                    5,
+                    vec![
+                        boxed(7, vec![run("first float", 7)]),
+                        boxed(5, vec![run("one", 5)]),
+                    ],
+                ),
                 boxed(2, vec![boxed(6, vec![run("after", 6)])]),
                 boxed(
                     8,
@@ -554,7 +565,13 @@ fn floats_keep_their_place_wherever_they_are_drawn() {
         // A page of floats.
         page(vec![boxed(
             1,
-            vec![boxed(11, vec![boxed(12, vec![run("second float", 12)])])],
+            vec![boxed(
+                11,
+                vec![
+                    boxed(12, vec![run("second float", 12)]),
+                    boxed(11, vec![run("two", 11)]),
+                ],
+            )],
         )]),
     ];
     let (tree, _) = tagged(&document(&pages, &structure));
@@ -569,10 +586,83 @@ Section
   Div
     P
       ·
+    Caption
+      ·
   P
     ·
 Section
   H1 Two
+    ·
+  Div
+    P
+      ·
+    Caption
+      ·
+  P
+    ·
+"
+    );
+}
+
+/// The page builder draws the floats at the top and foot of a page in the
+/// body, beside the document's box rather than in it: one at the top of
+/// the first page, before anything of the document is entered, and one at
+/// the foot of the next keep their places in the structure too (#791).
+#[test]
+fn floats_beside_the_documents_box_keep_their_place() {
+    let float = |source, paragraph| Tag {
+        float: true,
+        ..tag(
+            Role::Group,
+            source,
+            vec![tag(Role::Paragraph, paragraph, vec![])],
+        )
+    };
+    let structure = tag(
+        Role::Document,
+        1,
+        vec![tag(
+            Role::Section,
+            2,
+            vec![
+                heading(3, "One"),
+                float(5, 7),
+                tag(Role::Paragraph, 4, vec![]),
+                float(11, 12),
+                tag(Role::Paragraph, 6, vec![]),
+            ],
+        )],
+    );
+    let pages = [
+        page(vec![
+            boxed(5, vec![boxed(7, vec![run("top float", 7)])]),
+            boxed(
+                1,
+                vec![boxed(
+                    2,
+                    vec![
+                        boxed(3, vec![run("One", 3)]),
+                        boxed(4, vec![run("text", 4)]),
+                    ],
+                )],
+            ),
+        ]),
+        page(vec![
+            boxed(1, vec![boxed(2, vec![boxed(6, vec![run("more", 6)])])]),
+            boxed(11, vec![boxed(12, vec![run("foot float", 12)])]),
+        ]),
+    ];
+    let (tree, _) = tagged(&document(&pages, &structure));
+    assert_eq!(
+        tree,
+        "\
+Section
+  H1 One
+    ·
+  Div
+    P
+      ·
+  P
     ·
   Div
     P
