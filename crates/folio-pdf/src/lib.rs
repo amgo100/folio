@@ -422,6 +422,12 @@ pub struct Tag {
     /// the page's body before its notes. Its place in the structure, where
     /// its anchor is, does not change.
     pub foot: bool,
+    /// Whether it is a float (SPEC §7.5), which the page builder may draw
+    /// out of reading order: at the top of its anchor's page, above the
+    /// text before it, at the top or foot of a later page, or on a page of
+    /// floats. Its box is found by its location wherever it is drawn, and
+    /// its place in the structure, in document order, does not change.
+    pub float: bool,
     /// Whether the node has no box of its own, as a row of a table and the
     /// cell around a block that stands for one (SPEC §7.4): the boxes of
     /// the nodes it holds are found through it.
@@ -439,6 +445,7 @@ impl Tag {
             text: None,
             children: Vec::new(),
             foot: false,
+            float: false,
             boxless: false,
         }
     }
@@ -1623,12 +1630,20 @@ impl Writer<'_> {
                 self.tagger.advance();
             }
             FragmentItem::Group(group) => {
+                let leading = self.tagger.leading();
                 let child = self.tagger.enter(node, group.location(), at.y);
+                // A float's box in a region of the page, beside the
+                // document's, is one placed out of the flow.
+                if node == Tagger::TOP && child != node && self.tagger.is_float(child) {
+                    self.tagger.set_moved(child);
+                }
                 // A note's box is drawn last whether or not its node was
                 // found, so that content order never breaks a sentence.
                 let foot = !self.in_feet
                     && if child != node {
-                        self.tagger.is_foot(child)
+                        // The note of a float is drawn in the body, as
+                        // the page builder places it (D-80-4).
+                        self.tagger.is_foot(child) && !self.tagger.in_moved_float(child)
                     } else {
                         self.tagger.is_foot_box(group.location())
                     };
@@ -1637,7 +1652,16 @@ impl Writer<'_> {
                 } else {
                     self.fragment(surface, group, at, child);
                 }
-                self.tagger.advance();
+                // A float drawn at the top of a page leaves the boxes after
+                // it at the top of the page too, so that the content it
+                // stands above continues from the page before (#791).
+                // A float's parts, such as its caption, share its location
+                // and are drawn inside its node: they advance as any box.
+                if self.tagger.is_float_box(group.location()) && !self.tagger.is_float(node) {
+                    self.tagger.set_leading(leading);
+                } else {
+                    self.tagger.advance();
+                }
             }
             FragmentItem::Text(run) => self.text(surface, run, at, node),
             FragmentItem::Shape { .. } if self.dry.is_some() => {}
