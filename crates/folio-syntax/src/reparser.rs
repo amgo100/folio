@@ -455,6 +455,7 @@ fn expand_and_reparse_markup(
             // must match its previous value.
             if (at_end || at_start == prev_at_start_after)
                 && ((at_end && top_level) || nesting == prev_nesting_after)
+                && keeps_markdown_strong(children, start, end, &newborns)
             {
                 // Reparsing succeeded, but we can still fail if we're out of
                 // span numbers to assign to nodes (this is rare).
@@ -475,6 +476,40 @@ fn expand_and_reparse_markup(
     }
 
     Err(Failure::NotHere)
+}
+
+/// Whether replacing `children[start..end]` with `newborns` decides every
+/// empty `**` as a full parse would (#801).
+///
+/// Whether an empty `**` closes a word that one reported as Markdown's bold
+/// opened depends on the `**`s before it in its paragraph
+/// (`parser::closes_markdown_strong`). A reparse that starts inside a
+/// paragraph cannot see them, so it must not make an empty `**` before its
+/// first paragraph break; and one that ends inside a paragraph leaves the
+/// empty `**`s after it as they were, so there must be none before the
+/// paragraph's end. A reparse that starts at the start of the markup or
+/// after a paragraph break, or ends at the end or before one, needs no
+/// check on that side.
+fn keeps_markdown_strong(
+    children: &[SyntaxNode],
+    start: usize,
+    end: usize,
+    newborns: &[SyntaxNode],
+) -> bool {
+    let empty_strong = |node: &SyntaxNode| node.kind() == SyntaxKind::Strong && node.len() == 2;
+    let parbreak = |node: &SyntaxNode| node.kind() == SyntaxKind::Parbreak;
+    let left = start == 0
+        || parbreak(&children[start - 1])
+        || !newborns
+            .iter()
+            .take_while(|node| !parbreak(node))
+            .any(empty_strong);
+    let right = end == children.len()
+        || !children[end..]
+            .iter()
+            .take_while(|node| !parbreak(node))
+            .any(empty_strong);
+    left && right
 }
 
 /// Where a markup reparse of `children[start..end]`, which start at `offset`,
@@ -1191,6 +1226,34 @@ mod tests {
         );
         // Error-free text is still reparsed incrementally.
         test("a #f(x) b~c~d~e", Edit::Match("x"), "y", Incr("a #f(y) "));
+    }
+
+    /// Whether an empty `**` closes a Markdown-style bold depends on the
+    /// `**`s before it in its paragraph, so a reparse takes the paragraph
+    /// in whole (#801).
+    #[test]
+    fn test_reparse_markdown_strong() {
+        use Reparse::*;
+        test(
+            "**bold** more words here",
+            Edit::Match("words"),
+            "things",
+            All,
+        );
+        test("**bold** more", Edit::Match("bold"), "", Incr("**** "));
+        test("a **bold", Edit::End, " x**", All);
+        test(
+            "**bold** more words\n\nother words here",
+            Edit::Match("here"),
+            "there",
+            Incr("more words\n\nother words there"),
+        );
+        test(
+            "a\n\nb\n\nc\n\n**bold** more words",
+            Edit::Match("more"),
+            "less",
+            Incr("c\n\n**bold** less words"),
+        );
     }
 
     #[track_caller]

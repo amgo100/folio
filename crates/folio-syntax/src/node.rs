@@ -302,6 +302,14 @@ impl SyntaxNode {
         }
     }
 
+    /// The message of the warning on this node itself, if it has one.
+    pub(crate) fn warning_message(&self) -> Option<&str> {
+        match &self.data {
+            Node::Warning(warn, _) => Some(&warn.message),
+            _ => None,
+        }
+    }
+
     /// The error and warning diagnostics for this node and its descendants.
     pub fn errors_and_warnings(&self) -> (Vec<SyntaxDiagnostic>, Vec<SyntaxDiagnostic>) {
         let mut errors = Vec::new();
