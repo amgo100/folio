@@ -12,3 +12,4 @@ paragraph { space-after: 4pt; }
 figure, marginfigure { numbering: "1"; }
 sidenote.raised { note-max-raise: 15mm; }
 marginfigure.bleed { bleed: body 18mm; }
+heading.page { break-before: page; }
