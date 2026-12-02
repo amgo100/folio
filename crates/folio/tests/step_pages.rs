@@ -303,3 +303,17 @@ fn transitions_take_duration_and_skip_handouts() {
     assert!(!slides.contains("/S/Box"), "the empty slide's zoom");
     assert!(!pdf("handout").contains("/Type/Trans"));
 }
+
+/// Text after a `#pause` in its paragraph is left out on the steps before
+/// the pause, on its line and on later lines, with the text before it
+/// kept (#910).
+#[test]
+fn text_after_a_pause_in_its_paragraph_waits_for_its_step() {
+    let world = world(
+        "",
+        "#slide[A. #pause B. #pause C. And a long sentence that runs on past the \
+         end of its line, so that what follows the pause is on more than one \
+         line of the slide, which a narrow page makes sure of.]\n",
+    );
+    check("pause-in-paragraph", &dump(&world, "slides"));
+}

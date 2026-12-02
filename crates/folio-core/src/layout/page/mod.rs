@@ -1057,6 +1057,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             }
             let (pages, ranges, tree) = &laid[&key];
             let hidden = crate::pipeline::steps::hidden(slide, at, &tree.root);
+            let after_pause = after_pauses(db, build, key, &slide.state(at).pauses);
             let copy = !flat[s] && at < slide.steps;
             // A slide of which the step lays nothing out is a blank page of
             // its master, as the plain build places it.
@@ -1086,8 +1087,8 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             }
             for i in ranges[s].clone() {
                 let mut page = pages.pages[i].clone();
-                if !hidden.is_empty() {
-                    page.fragment = hide(&page.fragment, &hidden, Location::DETACHED);
+                if !hidden.is_empty() || !after_pause.is_empty() {
+                    page.fragment = hide(&page.fragment, &hidden, &after_pause);
                 }
                 if copy {
                     for (_, item) in page.fragment.items.make_mut() {
@@ -1096,7 +1097,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                         }
                     }
                 }
-                let hash = if hidden.is_empty() && !copy {
+                let hash = if hidden.is_empty() && after_pause.is_empty() && !copy {
                     pages.hashes[i]
                 } else {
                     page_hash(content_hash(&page.fragment), &page.master)
@@ -1193,7 +1194,8 @@ fn report_animation(db: &dyn Db, styled: &Styled, slides: &Slides) {
 /// instances of one node (a loop's), a hidden one may keep its shapes, but
 /// a shown one never loses them. `around` is the element the fragment is
 /// in.
-fn hide(fragment: &Fragment, hidden: &HashSet<Location>, around: Location) -> Fragment {
+fn hide(fragment: &Fragment, hidden: &HashSet<Location>, after_pause: &AfterPause) -> Fragment {
+    let around = Location::DETACHED;
     let mut shown = HashSet::new();
     shown_sources(fragment, hidden, around, &mut shown);
     let sources: HashSet<folio_component::SourceRef> = hidden
@@ -1201,7 +1203,65 @@ fn hide(fragment: &Fragment, hidden: &HashSet<Location>, around: Location) -> Fr
         .map(|location| location.source)
         .filter(|source| !shown.contains(source))
         .collect();
-    hide_in(fragment, hidden, &sources, around)
+    let cx = HideCx {
+        hidden,
+        sources: &sources,
+        after_pause,
+    };
+    hide_in(fragment, &cx, around, None)
+}
+
+/// The text a step leaves out after the pauses it has not reached (SPEC
+/// §10.1): for each paragraph that holds such a pause, by its location,
+/// the source nodes of its text after the first of them. A pause splits
+/// the text around it into nodes of their own, so the glyphs that name
+/// one of these nodes, in the paragraph's box, follow the pause (#910).
+type AfterPause = HashMap<Location, HashSet<folio_component::SourceRef>>;
+
+/// [`AfterPause`] for the pauses `pauses` of the build of step `key` of a
+/// deck (0 for the build itself).
+fn after_pauses(db: &dyn Db, build: Build<'_>, key: u32, pauses: &[Location]) -> AfterPause {
+    let mut out = AfterPause::new();
+    if pauses.is_empty() {
+        return out;
+    }
+    let pauses: HashSet<Location> = pauses.iter().copied().collect();
+    let stepped = if key == 0 {
+        build
+    } else {
+        build.base(db).with_step(db, key)
+    };
+    let Some(collected) = crate::text::collect_text(db, stepped).as_ref() else {
+        return out;
+    };
+    for paragraph in &collected.paragraphs {
+        let Some(from) = paragraph
+            .pauses
+            .iter()
+            .filter(|(_, pause)| pauses.contains(pause))
+            .map(|(at, _)| *at)
+            .min()
+        else {
+            continue;
+        };
+        let nodes: HashSet<folio_component::SourceRef> = paragraph
+            .sources
+            .iter()
+            .filter(|source| source.range.start >= from)
+            .map(|source| crate::span_map::source_ref(source.span))
+            .collect();
+        if !nodes.is_empty() {
+            out.entry(paragraph.location).or_default().extend(nodes);
+        }
+    }
+    out
+}
+
+/// What [`hide_in`] leaves out.
+struct HideCx<'a> {
+    hidden: &'a HashSet<Location>,
+    sources: &'a HashSet<folio_component::SourceRef>,
+    after_pause: &'a AfterPause,
 }
 
 /// The source nodes of the instances `fragment` shows that `hidden` does
@@ -1248,14 +1308,19 @@ fn shown_sources(
 /// [`hide`], with the source nodes of `hidden`.
 fn hide_in(
     fragment: &Fragment,
-    hidden: &HashSet<Location>,
-    sources: &HashSet<folio_component::SourceRef>,
+    cx: &HideCx<'_>,
     around: Location,
+    paused: Option<&HashSet<folio_component::SourceRef>>,
 ) -> Fragment {
+    let hidden = cx.hidden;
+    let sources = cx.sources;
     let own = match fragment.location() {
         Location::DETACHED => around,
         location => location,
     };
+    // The text after an unreached pause of the paragraph this box is, or
+    // is in.
+    let paused = cx.after_pause.get(&own).or(paused);
     let mut out = fragment.clone();
     let mut items = EcoVec::new();
     for (pos, item) in &fragment.items {
@@ -1264,10 +1329,7 @@ fn hide_in(
                 if hidden.contains(&group.location()) {
                     continue;
                 }
-                items.push((
-                    *pos,
-                    FragmentItem::Group(hide_in(group, hidden, sources, own)),
-                ));
+                items.push((*pos, FragmentItem::Group(hide_in(group, cx, own, paused))));
             }
             FragmentItem::Text(run) => {
                 let shown = |i: usize| {
@@ -1276,6 +1338,7 @@ fn hide_in(
                         location => location,
                     };
                     !hidden.contains(&location)
+                        && !paused.is_some_and(|nodes| nodes.contains(&run.glyphs[i].source.0))
                 };
                 if (0..run.glyphs.len()).all(shown) {
                     items.push((*pos, item.clone()));
