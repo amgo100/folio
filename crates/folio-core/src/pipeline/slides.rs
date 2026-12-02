@@ -445,6 +445,35 @@ impl Slide {
     }
 }
 
+impl Slides {
+    /// Whether each slide shows once, at its last step, as a handout does
+    /// (SPEC §10.4): where `animation` is `flatten` on the `doc` element of
+    /// `styled`, the sequenced tree, or on the `#slide` element that is the
+    /// slide.
+    pub fn flattened(&self, styled: &Styled) -> Vec<bool> {
+        let flatten = |node: &StyledNode| {
+            matches!(
+                styled.value(node, "animation"),
+                Some(folio_component::Value::Keyword(k)) if k.as_str() == "flatten"
+            )
+        };
+        let whole = flatten(&styled.root);
+        let starts: HashMap<Location, &StyledNode> = styled
+            .nodes()
+            .into_iter()
+            .filter(|node| matches!(node.name, NodeName::Element(_)))
+            .map(|node| (node.location, node))
+            .collect();
+        self.slides
+            .iter()
+            .map(|slide| {
+                whole
+                    || (slide.element && starts.get(&slide.start).is_some_and(|node| flatten(node)))
+            })
+            .collect()
+    }
+}
+
 /// What a step of a slide leaves out, hides and emphasises (SPEC §10.1).
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct StepState {

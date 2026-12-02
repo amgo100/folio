@@ -229,7 +229,7 @@ Applies to slides, lists, dynamic elements and live regions.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `reveal` | `true`, `false`: on a list, whether its items appear one per step, their space kept | `false` | no | yes |
-| `animation` | Not settled yet | `none` | no | warns |
+| `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout does | `none` | no | yes |
 | `live-static` | Not settled yet | `auto` | no | warns |
 | `overflow` | Not settled yet | `auto` | no | warns |
 | `reserve` | Not settled yet | `auto` | no | warns |

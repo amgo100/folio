@@ -40,7 +40,7 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Location, Name, Value};
 use folio_syntax::Span;
 
-use super::slides::Slides;
+use super::slides::{Slide, Slides};
 use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
@@ -511,6 +511,21 @@ pub(crate) fn style(
     let mut layouts: Vec<Vec<LayoutKey>> = vec![Vec::new(); slides.slides.len()];
     for step in 1..=highest {
         let mut decls: HashMap<Location, EcoVec<Decl>> = HashMap::new();
+        // An `#alert` on its steps shows the state its emphasis leaves it
+        // in (SPEC §10.2, §10.4), below the `:step` rules.
+        for slide in slides.slides.iter().filter(|s| s.steps >= step) {
+            for control in &slide.controls {
+                if control.kind == ControlKind::Alert
+                    && control.steps.contains(step)
+                    && let Some(effect) = &control.effects.emphasis
+                {
+                    let emphasis = emphasis_decls(effect, control.span);
+                    if !emphasis.is_empty() {
+                        decls.entry(control.location).or_default().extend(emphasis);
+                    }
+                }
+            }
+        }
         for location in &order {
             let (Some(&s), Some(found)) = (on_slide.get(location), matched.get(location)) else {
                 continue;
@@ -527,12 +542,10 @@ pub(crate) fn style(
                 continue;
             }
             active.sort_by_key(|rule| rule.rule.priority);
-            decls.insert(
-                *location,
+            decls.entry(*location).or_default().extend(
                 active
                     .iter()
-                    .flat_map(|rule| rule.rule.declarations.iter().cloned())
-                    .collect(),
+                    .flat_map(|rule| rule.rule.declarations.iter().cloned()),
             );
         }
         let restyled_root = if decls.is_empty() {
@@ -675,9 +688,192 @@ impl Diff<'_, '_> {
     }
 }
 
+/// The declarations of the state an emphasis effect leaves its element in
+/// (SPEC §10.2): `color(c)` its colour, `bold` its weight. The others,
+/// growing and pulsing, are motion that a still page does not show.
+fn emphasis_decls(effect: &Effect, span: Span) -> EcoVec<Decl> {
+    use crate::style::{DeclValue, Declared};
+    let value = match (effect.name.as_str(), effect.args.as_slice()) {
+        ("color", [Value::Color(color)]) => Some(("color", crate::eval::Value::Color(*color))),
+        ("bold", _) => Some(("font-weight", crate::eval::Value::Int(700))),
+        _ => None,
+    };
+    value
+        .into_iter()
+        .map(|(name, value)| Decl {
+            prop: crate::style::builtin_id_of(name),
+            value: DeclValue::Value(Declared::Value(value)),
+            span,
+        })
+        .collect()
+}
+
 /// What decides a step's layout: the elements it leaves out, and those whose
 /// layout-affecting properties its rules change, with a hash of them.
 type LayoutKey = (Vec<Location>, Vec<(Location, u64)>);
+
+/// The styled tree of a deck at step `step` (SPEC §10.4), or, for
+/// [`HANDOUT`], at the last step of every slide as a handout shows it:
+/// each slide at that step, or at its last where it has fewer, with what
+/// `#only` leaves out of that step removed and the styles its `:step` rules
+/// and alerts give. What the step hides keeps its space: the page builder
+/// lays it out, and the deck's pages leave it out ([`hidden`]). A handout
+/// keeps what `handout: keep` marks, and warns of what it leaves out.
+///
+/// [`HANDOUT`]: crate::db::HANDOUT
+pub(crate) fn at_step(
+    db: &dyn Db,
+    styled: &Styled,
+    slides: &Slides,
+    styles: &StepStyles,
+    root: &Element,
+    step: u32,
+) -> Styled {
+    let handout = step == crate::db::HANDOUT;
+    let mut kept = HashSet::new();
+    if handout {
+        let mut keep = HashSet::new();
+        handout_keep(root, &mut keep);
+        let flat = slides.flattened(styled);
+        for (slide, _) in slides.slides.iter().zip(&flat).filter(|(_, flat)| **flat) {
+            for control in &slide.controls {
+                if control.kind != ControlKind::Only || control.steps.contains(slide.steps) {
+                    continue;
+                }
+                if keep.contains(&control.location) {
+                    kept.insert(control.location);
+                } else {
+                    diag::report(
+                        db,
+                        Diagnostic::warning(
+                            control.span,
+                            eco_format!(
+                                "this content shows on step {} of its slide only, and \
+                                 the slide is flattened to its last step, which leaves it out",
+                                control.steps
+                            ),
+                        )
+                        .with_hint("write `handout: \"keep\"` on it to keep it on the handout"),
+                    );
+                }
+            }
+        }
+    }
+    let mut absent = HashSet::new();
+    let mut restyled: HashMap<Location, &ComputedStyle> = HashMap::new();
+    for (s, slide) in slides.slides.iter().enumerate() {
+        let at = if handout {
+            slide.steps
+        } else {
+            step.min(slide.steps)
+        };
+        absent.extend(
+            slide
+                .state(at)
+                .absent
+                .into_iter()
+                .filter(|location| !kept.contains(location)),
+        );
+        if let Some(on) = styles
+            .slides
+            .get(s)
+            .and_then(|steps| steps.steps.get((at as usize).checked_sub(1)?))
+        {
+            restyled.extend(on.restyled.iter().map(|(l, style)| (*l, style)));
+        }
+    }
+    Styled {
+        root: restyle(&styled.root, &absent, &restyled),
+        ..styled.clone()
+    }
+}
+
+/// The elements of a document tree whose `handout` field is `keep`.
+fn handout_keep(element: &Element, out: &mut HashSet<Location>) {
+    if matches!(element.field("handout"), Some(crate::eval::Value::Str(word)) if word == "keep") {
+        out.insert(element.location);
+    }
+    for (_, value) in element.fields.iter() {
+        keep_in(value, out);
+    }
+}
+
+/// [`handout_keep`] for the elements a field's value holds, in content,
+/// arrays and dictionaries, as the slides walk them.
+fn keep_in(value: &crate::eval::Value, out: &mut HashSet<Location>) {
+    match value {
+        crate::eval::Value::Content(content) => {
+            for child in crate::style::content_elements(content) {
+                handout_keep(child, out);
+            }
+        }
+        crate::eval::Value::Array(items) => {
+            for item in items.iter() {
+                keep_in(item, out);
+            }
+        }
+        crate::eval::Value::Dict(dict) => {
+            for (_, item) in dict.iter() {
+                keep_in(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `node` without the elements of `absent` and with the styles of
+/// `restyled`.
+fn restyle(
+    node: &StyledNode,
+    absent: &HashSet<Location>,
+    restyled: &HashMap<Location, &ComputedStyle>,
+) -> StyledNode {
+    let element = matches!(node.name, NodeName::Element(_));
+    let style = match restyled.get(&node.location) {
+        Some(style) if element => (*style).clone(),
+        _ => node.style.clone(),
+    };
+    StyledNode {
+        style,
+        children: node
+            .children
+            .iter()
+            .filter(|child| {
+                !(matches!(child.name, NodeName::Element(_)) && absent.contains(&child.location))
+            })
+            .map(|child| restyle(child, absent, restyled))
+            .collect(),
+        ..node.clone()
+    }
+}
+
+/// What step `step` of a slide hides with its space kept (SPEC §10.1):
+/// every element of the slide's hidden elements, with all they hold, by
+/// location. `tree` is the styled tree of the step.
+pub fn hidden(slide: &Slide, step: u32, tree: &StyledNode) -> HashSet<Location> {
+    let roots: HashSet<Location> = slide.state(step).hidden.into_iter().collect();
+    let mut out = HashSet::new();
+    if roots.is_empty() {
+        return out;
+    }
+    fn walk(
+        node: &StyledNode,
+        roots: &HashSet<Location>,
+        inside: bool,
+        out: &mut HashSet<Location>,
+    ) {
+        let element = matches!(node.name, NodeName::Element(_));
+        let inside = inside || (element && roots.contains(&node.location));
+        if inside && element {
+            out.insert(node.location);
+        }
+        for child in &node.children {
+            walk(child, roots, inside, out);
+        }
+    }
+    walk(tree, &roots, false, &mut out);
+    out
+}
 
 /// Matches the `:step` rules against child `i` of `siblings` and what it
 /// holds, below the context views `chain` of its ancestors, outermost
