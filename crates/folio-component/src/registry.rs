@@ -198,6 +198,17 @@ impl Registered {
         self.component.furniture(name, page)
     }
 
+    /// The drawing of an instance of one of the component's generator
+    /// elements ([`Component::generate`]); `None` if it draws none.
+    pub fn generate(
+        &self,
+        element: &str,
+        instance: &Instance,
+        cx: &mut dyn crate::graphic::GraphicCx,
+    ) -> Option<crate::graphic::Graphic> {
+        self.component.generate(element, instance, cx)
+    }
+
     /// The aggregate with a name, within the component's namespace.
     pub fn aggregate_decl(&self, name: &str) -> Option<&AggregateDecl> {
         self.declarations

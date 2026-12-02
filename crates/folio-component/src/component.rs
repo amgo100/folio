@@ -6,6 +6,7 @@ use crate::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 use crate::container::{ContainerDecl, LayoutContainer};
 use crate::element::{ElementSchema, LocaleString};
 use crate::furniture::{FurnitureDecl, PageView};
+use crate::graphic::{GeneratorDecl, Graphic, GraphicCx};
 use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
 use crate::names::{ComponentName, Name, Target};
@@ -83,6 +84,25 @@ pub trait Component: Send + Sync {
     /// a component is (SPEC §3.5).
     fn furniture(&self, name: &str, page: &PageView) -> Option<EcoString> {
         let _ = (name, page);
+        None
+    }
+
+    /// The drawing of an instance of one of the component's generator
+    /// elements (SPEC §3.2), named as [`Declarations::generators`] declares
+    /// it: graphic primitives computed from the instance's fields and its
+    /// children's, which `instance` holds with every field that has a plain
+    /// value. `cx` samples the functions its children hold and measures
+    /// text. The core calls it when it evaluates the instance, and an
+    /// instance whose view and functions are unchanged is not drawn again.
+    /// `None` for an element it does not draw; a component without
+    /// generators keeps the default.
+    fn generate(
+        &self,
+        element: &str,
+        instance: &Instance,
+        cx: &mut dyn GraphicCx,
+    ) -> Option<Graphic> {
+        let _ = (element, instance, cx);
         None
     }
 }
@@ -165,6 +185,9 @@ pub struct Declarations {
     /// The component's page-furniture functions (SPEC §3.2, §7.8), which
     /// headers and footers call in `content`.
     pub furniture: EcoVec<FurnitureDecl>,
+    /// The component's graphic generators (SPEC §3.2): the elements whose
+    /// instances it draws.
+    pub generators: EcoVec<GeneratorDecl>,
 }
 
 impl Declarations {

@@ -957,9 +957,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Paint,
     );
     let symbols: Vec<&str> = folio_draw::SymbolKind::NAMES.to_vec();
+    // `symbol: cross 3pt`: a kind and, optionally, its size.
     prop(
         "symbol",
-        any_of([PropertyType::None, Auto, kw(&symbols)]),
+        any_of([
+            PropertyType::None,
+            Auto,
+            kw(&symbols),
+            list(any_of([kw(&symbols), Length])),
+        ]),
         Value::Auto,
         Layout,
     );

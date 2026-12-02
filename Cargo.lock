@@ -664,6 +664,7 @@ dependencies = [
  "ed25519-dalek",
  "folio-component",
  "folio-component-exam",
+ "folio-component-plot",
  "folio-core",
  "folio-fonts",
  "folio-pdf",
@@ -709,6 +710,16 @@ dependencies = [
 
 [[package]]
 name = "folio-component-exam"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio",
+ "folio-component",
+ "semver",
+]
+
+[[package]]
+name = "folio-component-plot"
 version = "0.0.0"
 dependencies = [
  "ecow",

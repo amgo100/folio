@@ -1,0 +1,7 @@
+// The default look of plots (SPEC §13.3): series in a palette of colours
+// that print apart in greyscale too, axes in ink, gridlines (graph paper)
+// left out until a rule shows them.
+plot     { palette: #1f5fa8, #c0392b, #2e8540, #7d3c98; font-size: 9pt; }
+series   { stroke-width: 1pt; line-join: round; }
+plot axis { stroke: 0.6pt #1a1a1a; }
+gridline { display: none; stroke: 0.3pt #b0b0b0; }

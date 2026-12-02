@@ -2412,6 +2412,16 @@ impl<'a> Vm<'a> {
     fn call_value(&mut self, callee: Value, args: Args, span: Span) -> EvalResult<Value> {
         match callee {
             Value::Func(func) => self.call(func, args, span),
+            // A component's namespace that has an element of its own name,
+            // such as `plot`, is called as that element: `#plot(..)` (SPEC
+            // §13.3), while `plot.series` still names its other elements.
+            Value::Module(ref module)
+                if let Some(Value::Func(func @ Func::Element(_))) =
+                    module.scope().get(module.name()) =>
+            {
+                let func = func.clone();
+                self.call(func, args, span)
+            }
             v => bail!(span, "{} is not a function", a_type(v.type_name())),
         }
     }

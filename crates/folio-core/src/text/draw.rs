@@ -8,7 +8,9 @@
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, BODY, Color, LineCap, LineJoin, Location, Name, Scalar, Value};
+use folio_component::{
+    Abs, BODY, Color, LineCap, LineJoin, Location, Name, QualifiedName, Scalar, Value,
+};
 use folio_draw::{HeadKind, Side, SymbolKind};
 use folio_syntax::Span;
 
@@ -17,6 +19,11 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{self, Content, Element};
 use crate::locate::StyledChildren;
 use crate::style::{Child, ComputedStyle, StyledNode, content_elements, styled_children};
+
+/// The width of a generated drawing, such as a plot, that `width` does not
+/// set, in centimetres; its height is two thirds of it unless `height` sets
+/// it.
+const GENERATED_WIDTH_CM: f64 = 8.0;
 
 /// The most ticks one axis has; more are left out with a warning.
 const MAX_TICKS: usize = 200;
@@ -131,6 +138,9 @@ pub enum LabelAt {
 pub struct Look {
     /// The colour and width of its line; `None` for no line.
     pub stroke: Option<(Color, Abs)>,
+    /// Its colour, faded by its opacity, whether or not it has a line:
+    /// what its symbols are drawn in where no fill is set.
+    pub color: Color,
     /// Dash and gap lengths; empty for a solid line.
     pub dash: EcoVec<Abs>,
     /// The shape of open ends.
@@ -179,7 +189,7 @@ impl Collector<'_> {
         let mut items = Vec::new();
         if let Some(eval::Value::Content(body)) = element.field(BODY) {
             let mut kids = StyledChildren::new(node);
-            self.draw_children(body, &mut kids, &mut items);
+            self.draw_children(body, &mut kids, &mut items, None);
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -211,7 +221,16 @@ impl Collector<'_> {
                 None
             }
         };
-        let height = size(self, "height");
+        let mut height = size(self, "height");
+        // A generated drawing, such as a plot, has a size of its own: its
+        // geometry is in the units of its data (SPEC §13.3).
+        let width = if self.is_generated(&element.name) {
+            let width = width.unwrap_or(Abs::cm(GENERATED_WIDTH_CM));
+            height = Some(height.unwrap_or(width * (2.0 / 3.0)));
+            Some(width)
+        } else {
+            width
+        };
         let aspect = match self.value(style, "aspect").and_then(number) {
             Some(a) if a > 0.0 && a.is_finite() => Scalar::new(a),
             Some(_) => {
@@ -244,6 +263,26 @@ impl Collector<'_> {
         self.finish(builder, style, element);
     }
 
+    /// Whether an element is one a component draws (SPEC §3.2): a drawing
+    /// whose primitives its generator made.
+    pub(super) fn is_generated(&self, name: &QualifiedName) -> bool {
+        let Some(namespace) = &name.namespace else {
+            return false;
+        };
+        crate::db::component_host(self.db, self.project)
+            .as_ref()
+            .and_then(|host| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+            })
+            .is_some_and(|c| {
+                c.declarations
+                    .generators
+                    .iter()
+                    .any(|g| g.element == name.name)
+            })
+    }
+
     /// A graphic primitive outside a drawing: drawn nowhere, with a warning.
     pub(super) fn stray_primitive(&mut self, element: &Element) {
         self.draw_warning(
@@ -257,17 +296,43 @@ impl Collector<'_> {
 
     /// The primitives of a drawing's or group's body, in order, each with
     /// its palette colour by its place among its siblings (`:nth`).
+    /// `place`, where given, is the palette place of every primitive of
+    /// the body: that of the component's element that holds it.
     fn draw_children<'a>(
         &mut self,
         body: &'a Content,
         kids: &mut StyledChildren<'a>,
         out: &mut Vec<DrawItem>,
+        place: Option<usize>,
     ) {
         let mut nth = 0;
+        // How many of each component element came before, for their places.
+        let mut of_name: Vec<(QualifiedName, usize)> = Vec::new();
         for child in content_elements(body) {
             let Some(node) = kids.element(child) else {
                 continue;
             };
+            // A component's element in a drawing its generator made, such
+            // as a series or a gridline, holds primitives as a group does;
+            // they take the palette entry of its place among the elements
+            // of its name, as the first series takes the first colour.
+            if child.name.namespace.is_some() {
+                let seen = match of_name.iter_mut().find(|(n, _)| *n == child.name) {
+                    Some((_, count)) => {
+                        *count += 1;
+                        *count - 1
+                    }
+                    None => {
+                        of_name.push((child.name.clone(), 1));
+                        0
+                    }
+                };
+                if let Some(eval::Value::Content(inner)) = child.field(BODY) {
+                    let mut inner_kids = StyledChildren::new(node);
+                    self.draw_children(inner, &mut inner_kids, out, Some(seen));
+                }
+                continue;
+            }
             if !eval::is_graphic_primitive(&child.name) {
                 // Blank paragraphs between calls are no content.
                 if !(is_builtin(&child.name, "paragraph") && blank(child)) {
@@ -281,7 +346,7 @@ impl Collector<'_> {
                 }
                 continue;
             }
-            let index = nth;
+            let index = place.unwrap_or(nth);
             nth += 1;
             // A primitive that a variant hides is not drawn (SPEC §6.4),
             // but keeps its place (§6.3).
@@ -289,7 +354,7 @@ impl Collector<'_> {
             if is_builtin(&child.name, "group") {
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
-                    self.draw_children(inner, &mut inner_kids, out);
+                    self.draw_children(inner, &mut inner_kids, out, None);
                 }
                 continue;
             }
@@ -704,8 +769,20 @@ impl Collector<'_> {
                 }
             }
         };
+        let mut symbol_size = self.length(style, "symbol-size");
         let symbol = match self.value(style, "symbol") {
             Some(Value::Keyword(k)) => SymbolKind::from_name(k.as_str()),
+            Some(Value::Array(items)) => {
+                let mut kind = None;
+                for item in items {
+                    match item {
+                        Value::Keyword(k) => kind = SymbolKind::from_name(k.as_str()),
+                        Value::Length(l) => symbol_size = *l,
+                        _ => {}
+                    }
+                }
+                kind
+            }
             _ => None,
         };
         let head_size = match self.value(style, "head-size") {
@@ -716,13 +793,14 @@ impl Collector<'_> {
         let tail = head_spec(self.value(style, "tail"), head_size);
         Look {
             stroke,
+            color: fade(color),
             dash,
             cap,
             join,
             fill,
             hatch,
             symbol,
-            symbol_size: self.length(style, "symbol-size"),
+            symbol_size,
             head,
             tail,
         }

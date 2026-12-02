@@ -228,7 +228,7 @@ impl Vm<'_> {
             }
             _ => schema.kind,
         };
-        Ok(Content::node(Node::Element(Element {
+        let element = Element {
             name: name.clone(),
             kind,
             fields,
@@ -236,7 +236,10 @@ impl Vm<'_> {
             span,
             location: Location::DETACHED,
             origin: self.origin,
-        })))
+        };
+        // An element a component draws gets its drawing (SPEC §3.2).
+        let element = self.generated(element)?;
+        Ok(Content::node(Node::Element(element)))
     }
 
     /// Makes a slot's sub-block: `#statement[..]` in `#example[..]`.
@@ -644,6 +647,10 @@ fn coerce(ty: &FieldType, value: Value, span: Span) -> StrResult<Value> {
         (FieldType::Ref, Value::Str(text)) => {
             return Err(eco_format!("a reference is a label; write `<{text}>`"));
         }
+        // A function, which a graphic generator samples (SPEC §3.2).
+        (FieldType::Function, Value::Func(_)) => value,
+        // Any plain value, which the element's component checks.
+        (FieldType::Any, v) if super::generate::is_plain(v) => value,
         (FieldType::Array(item), Value::Array(items)) => {
             let mut out = Array::with_capacity(items.len());
             for (i, v) in items.iter().enumerate() {
@@ -680,6 +687,8 @@ fn describe(ty: &FieldType) -> EcoString {
         FieldType::Length => "a length".into(),
         FieldType::Color => "a colour".into(),
         FieldType::Element => "an element".into(),
+        FieldType::Function => "a function".into(),
+        FieldType::Any => "a value".into(),
     }
 }
 
@@ -696,6 +705,8 @@ fn plural(ty: &FieldType) -> EcoString {
         FieldType::Length => "lengths".into(),
         FieldType::Color => "colours".into(),
         FieldType::Element => "elements".into(),
+        FieldType::Function => "functions".into(),
+        FieldType::Any => "values".into(),
     }
 }
 

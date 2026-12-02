@@ -1,0 +1,413 @@
+//! Graphic generators in evaluation (SPEC §3.2, §9, §13.3): an instance of
+//! an element that a component draws is handed to the component when it is
+//! made, with a view of its fields and its children's, and what the
+//! component draws becomes built-in graphic primitives in its content.
+//!
+//! A primitive drawn inside one of the instance's children joins that
+//! child's body, so it takes the child's style (`series.measured { .. }`);
+//! one wrapped in an element of the component is an instance of that
+//! element, so rules address it by name (`plot gridline { .. }`). The text
+//! stage then collects the instance as a drawing (`crate::text`), its
+//! children and wrappers as groups. Evaluation is memoised per item, so an
+//! edit to a data file one plot reads draws only that plot again.
+
+use ecow::EcoVec;
+use folio_component::{
+    Abs, BODY, GraphicCx, GraphicItem, Instance, Name, Part, Primitive, QualifiedName, Size,
+    Value as Plain,
+};
+use folio_syntax::Span;
+use folio_text::{Paragraph, Segment, SegmentKind};
+
+use super::content::{Content, Element, Node};
+use super::error::{EvalError, EvalResult};
+use super::value::{Arg, Args, Func, Value};
+use super::vm::Vm;
+use crate::db::component_host;
+
+/// The first family of the initial `font` chain (SPEC §2.5), which text
+/// measurement sets text in.
+const INITIAL_FAMILY: &str = "New Computer Modern";
+
+/// The most samples a generator takes of the functions of one instance,
+/// so that a generator cannot make a drawing of millions of points.
+const MAX_SAMPLES: usize = 20_000;
+
+impl Vm<'_> {
+    /// The instance `element` with what its component draws for it added
+    /// to its content, when the element is one a component draws; else
+    /// the instance as it is.
+    pub(super) fn generated(&mut self, element: Element) -> EvalResult<Element> {
+        let Some(namespace) = element.name.namespace.clone() else {
+            return Ok(element);
+        };
+        let Some(host) = component_host(self.db, self.project) else {
+            return Ok(element);
+        };
+        let Some(component) = host.components().find(|c| {
+            c.manifest.namespace() == namespace
+                && c.declarations
+                    .generators
+                    .iter()
+                    .any(|g| g.element == element.name.name)
+        }) else {
+            return Ok(element);
+        };
+        let span = element.span;
+        let children = children(&element, &namespace);
+        let view = view(&element, &children);
+        let graphic = {
+            let mut cx = Cx {
+                vm: self,
+                children: &children,
+                span,
+                samples: 0,
+            };
+            component.generate(element.name.name.as_str(), &view, &mut cx)
+        };
+        let Some(graphic) = graphic else {
+            return Ok(element);
+        };
+        for problem in &graphic.problems {
+            let at = problem
+                .within
+                .and_then(|i| children.get(i))
+                .map_or(span, |c| c.span);
+            self.warn(EvalError::warning(at, problem.message.clone()));
+        }
+        // The primitives of the instance, and of each child, in order.
+        let mut own = Content::new();
+        let mut theirs: Vec<Content> = vec![Content::new(); children.len()];
+        for item in &graphic.items {
+            let content = self.primitive(item, &namespace, span)?;
+            match item.within.filter(|&i| i < children.len()) {
+                Some(i) => theirs[i].extend(content),
+                None => own.extend(content),
+            }
+        }
+        // The children with their primitives, in the instance's body.
+        let body = match element.fields.get(BODY) {
+            Some(Value::Content(body)) => body.clone(),
+            _ => Content::new(),
+        };
+        let mut next = 0;
+        let mut out = Content::new();
+        for node in body.nodes() {
+            match node {
+                Node::Element(child) if is_child(child, &namespace) => {
+                    let mut child = child.clone();
+                    if let Some(extra) = theirs.get(next) {
+                        let mut inner = match child.fields.get(BODY) {
+                            Some(Value::Content(inner)) => inner.clone(),
+                            _ => Content::new(),
+                        };
+                        inner.extend(extra.clone());
+                        child.fields.insert(BODY.into(), Value::Content(inner));
+                    }
+                    next += 1;
+                    out.extend(Content::node(Node::Element(child)));
+                }
+                other => out.extend(Content::node(other.clone())),
+            }
+        }
+        // Gridlines and axes are drawn first, the children's lines over them.
+        let mut drawn = own;
+        drawn.extend(out);
+        let mut element = element;
+        element.fields.insert(BODY.into(), Value::Content(drawn));
+        Ok(element)
+    }
+
+    /// A primitive a generator drew, as a built-in primitive element,
+    /// wrapped in the component's element where the item asks for one.
+    fn primitive(
+        &mut self,
+        item: &GraphicItem,
+        namespace: &Name,
+        span: Span,
+    ) -> EvalResult<Content> {
+        let point = |(x, y): (f64, f64)| -> Value {
+            Value::Array(
+                [Value::Float(x.into()), Value::Float(y.into())]
+                    .into_iter()
+                    .collect(),
+            )
+        };
+        let mut fields: Vec<(&str, Value)> = Vec::new();
+        let name = match &item.primitive {
+            Primitive::Path {
+                points,
+                closed,
+                smooth,
+            } => {
+                fields.push((
+                    "points",
+                    Value::Array(points.iter().copied().map(point).collect()),
+                ));
+                fields.push(("closed", Value::Bool(*closed)));
+                fields.push(("smooth", Value::Bool(*smooth)));
+                "path"
+            }
+            Primitive::Axis {
+                from,
+                to,
+                range,
+                ticks,
+                title,
+            } => {
+                fields.push((
+                    "points",
+                    Value::Array([point(*from), point(*to)].into_iter().collect()),
+                ));
+                fields.push((
+                    "range",
+                    Value::Array(
+                        [Value::Float(range.0.into()), Value::Float(range.1.into())]
+                            .into_iter()
+                            .collect(),
+                    ),
+                ));
+                fields.push((
+                    "ticks",
+                    Value::Array(ticks.iter().map(|t| Value::Float((*t).into())).collect()),
+                ));
+                if let Some(title) = title {
+                    let content = self.axis_title(&title.quantity, title.unit.as_deref(), span)?;
+                    fields.push(("label", Value::Content(content)));
+                }
+                "axis"
+            }
+            Primitive::Label { at, text } => {
+                fields.push(("at", point(*at)));
+                fields.push((
+                    "body",
+                    Value::Content(Content::node(Node::Text {
+                        text: text.clone(),
+                        span,
+                    })),
+                ));
+                "label"
+            }
+            _ => return Ok(Content::new()),
+        };
+        if let Some(class) = &item.class {
+            fields.push(("class", Value::Str(class.clone())));
+        }
+        let content = self.builtin(name, fields, span)?;
+        let Some(wrapper) = &item.element else {
+            return Ok(content);
+        };
+        let name = QualifiedName::qualified(namespace.clone(), wrapper.clone());
+        let args = Args::new(
+            span,
+            [Arg {
+                span,
+                name: Some(BODY.into()),
+                scope: None,
+                value: Value::Content(content),
+                spelling: None,
+            }]
+            .into_iter()
+            .collect(),
+        );
+        self.instantiate(&name, args, span)
+    }
+
+    /// The title of an axis: its quantity as a variable of maths, a
+    /// slash, and its unit as `unit(..)` sets it (SPEC §13.3).
+    fn axis_title(
+        &mut self,
+        quantity: &str,
+        unit: Option<&str>,
+        span: Span,
+    ) -> EvalResult<Content> {
+        let row = folio_math::Row::new(
+            quantity
+                .chars()
+                .map(|c| folio_math::Node::symbol(c, span))
+                .collect::<Vec<_>>(),
+        );
+        let formula = folio_math::Formula::new([folio_math::Line {
+            row,
+            label: None,
+            span,
+        }]);
+        let mut content = self.math_content(formula, false, span)?;
+        if let Some(unit) = unit {
+            content.extend(Content::node(Node::Text {
+                text: " / ".into(),
+                span,
+            }));
+            let mut args = Args::new(
+                span,
+                [Arg {
+                    span,
+                    name: None,
+                    scope: None,
+                    value: Value::Str(unit.into()),
+                    spelling: None,
+                }]
+                .into_iter()
+                .collect(),
+            );
+            if let Value::Content(unit) = super::library::unit_value(self, &mut args)? {
+                content.extend(unit);
+            }
+        }
+        Ok(content)
+    }
+}
+
+/// The children of an instance that a generator reads: the elements of its
+/// component directly in its body, in order.
+fn children(element: &Element, namespace: &Name) -> Vec<Element> {
+    match element.fields.get(BODY) {
+        Some(Value::Content(body)) => body
+            .nodes()
+            .iter()
+            .filter_map(|node| match node {
+                Node::Element(child) if is_child(child, namespace) => Some(child.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn is_child(element: &Element, namespace: &Name) -> bool {
+    element.name.namespace.as_ref() == Some(namespace)
+}
+
+/// The view of an instance and its children: their fields with plain
+/// values; functions and content are left out.
+fn view(element: &Element, children: &[Element]) -> Instance {
+    let mut out = flat(element);
+    out.parts = EcoVec::from([Part::new(
+        Name::new(BODY).expect("an identifier"),
+        children.iter().map(flat),
+    )]);
+    out
+}
+
+fn flat(element: &Element) -> Instance {
+    let mut out = Instance::new(element.name.clone(), element.location);
+    out.label = element.label.clone();
+    out.fields = element
+        .fields
+        .iter()
+        .filter_map(|(key, value)| Some((Name::new(key)?, plain(value)?)))
+        .collect();
+    out
+}
+
+/// Whether a value has a plain form, as a field of type `any` holds
+/// (SPEC §3.2).
+pub(super) fn is_plain(value: &Value) -> bool {
+    plain(value).is_some()
+}
+
+/// A value as plain data, if it has a plain form.
+fn plain(value: &Value) -> Option<Plain> {
+    Some(match value {
+        Value::None => Plain::None,
+        Value::Auto => Plain::Auto,
+        Value::Bool(b) => Plain::Bool(*b),
+        Value::Int(i) => Plain::Int(*i),
+        Value::Float(f) => Plain::Number(*f),
+        Value::Str(s) | Value::Label(s) => Plain::Str(s.clone()),
+        Value::Length(length) if length.em.is_zero() => Plain::Length(length.abs),
+        Value::Ratio(ratio) => Plain::Ratio(*ratio),
+        Value::Color(color) => Plain::Color(*color),
+        Value::Array(items) => {
+            Plain::Array(items.as_slice().iter().map(plain).collect::<Option<_>>()?)
+        }
+        Value::Dict(dict) => Plain::Dict(
+            dict.iter()
+                .map(|(k, v)| Some((Name::new(k)?, plain(v)?)))
+                .collect::<Option<_>>()?,
+        ),
+        _ => return None,
+    })
+}
+
+/// What the core offers a generator: the instance's functions sampled with
+/// the evaluator, and text measured in the initial text font.
+struct Cx<'a, 'v> {
+    vm: &'a mut Vm<'v>,
+    children: &'a [Element],
+    span: Span,
+    samples: usize,
+}
+
+impl GraphicCx for Cx<'_, '_> {
+    fn sample(&mut self, child: usize, field: &str, x: f64) -> Option<f64> {
+        let Some(Value::Func(func)) = self.children.get(child)?.field(field) else {
+            return None;
+        };
+        if self.samples >= MAX_SAMPLES || !x.is_finite() {
+            return None;
+        }
+        self.samples += 1;
+        let func: Func = func.clone();
+        let args = Args::new(
+            self.span,
+            [Arg {
+                span: self.span,
+                name: None,
+                scope: None,
+                value: Value::Float(x.into()),
+                spelling: None,
+            }]
+            .into_iter()
+            .collect(),
+        );
+        match self.vm.call(func, args, self.span) {
+            Ok(Value::Int(n)) => Some(n as f64),
+            Ok(Value::Float(f)) => Some(f.get()).filter(|f| f.is_finite()),
+            _ => None,
+        }
+    }
+
+    fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {
+        measure(self.vm, text, size)
+    }
+}
+
+/// `text` shaped on one line in the initial text font (SPEC §2.5): its
+/// advance, and the font's ascender and descender at `size`.
+fn measure(vm: &Vm<'_>, text: &str, size: Abs) -> Option<Size> {
+    let fonts = crate::fonts::fonts(vm.db, vm.project);
+    let face = fonts.select(INITIAL_FAMILY, folio_fonts::FontVariant::default())?;
+    let font = fonts.faces()[face].font()?;
+    let shaping = vm.db.text_cache().font(font.data(), font.index())?;
+    let metrics = font.metrics();
+    let height = metrics.to_em(metrics.ascender) - metrics.to_em(metrics.descender);
+    if text.is_empty() {
+        return Some(Size::new(Abs::zero(), size * height));
+    }
+    let paragraph = Paragraph {
+        text: text.into(),
+        segments: EcoVec::from([Segment {
+            range: 0..text.len(),
+            kind: SegmentKind::Text {
+                font: Some(shaping),
+                features: EcoVec::new(),
+            },
+            lang: None,
+            hyphenate: false,
+        }]),
+    };
+    let shaped = vm.db.text_cache().shape(&paragraph);
+    let mut advance = 0.0;
+    for item in &shaped.items {
+        if let folio_text::ItemKind::Glyphs {
+            glyphs,
+            units_per_em,
+        } = &item.kind
+        {
+            let units: i64 = glyphs.iter().map(|g| i64::from(g.x_advance)).sum();
+            advance += units as f64 / f64::from((*units_per_em).max(1));
+        }
+    }
+    Some(Size::new(size * advance, size * height))
+}
