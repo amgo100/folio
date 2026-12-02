@@ -275,6 +275,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             // A picture without an image (a drawing, a formula, a table) is
             // written as the body writes it.
             let mut with_images = Vec::new();
+            let mut placed = Vec::new();
             for location in &slide.pictures {
                 if let Some(block) = cx.blocks.get(location).copied() {
                     let mut pictures = Vec::new();
@@ -288,6 +289,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                             continue;
                         }
                         if out.pictures.len() < placeholders {
+                            placed.push(location);
                             out.pictures.push((picture, body_frame));
                         } else {
                             free.push(Free {
@@ -317,8 +319,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if !notes.is_empty() {
                 out.notes = Some(notes);
             }
+            // What leaves the body, whose boxes are not its text's.
+            let elsewhere = placed
+                .into_iter()
+                .chain(free.iter().map(|f| f.location))
+                .collect();
             deck_slides.push(Draft {
                 out,
+                elsewhere,
                 free,
                 body_frame,
                 owners,
@@ -328,6 +336,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     cx.blocks.get(&slide.start).map(|b| &b.style),
                 ),
                 span: slide.span,
+                group: index,
             });
         }
         cx.step = None;
@@ -363,7 +372,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         .chain(
             deck_slides
                 .iter()
-                .flat_map(|made| made.owners.iter().copied()),
+                .flat_map(|made| made.owners.iter().chain(&made.elsewhere).copied()),
         )
         .collect();
     let (boxes, pages_of) = match wanted.is_empty() {
@@ -388,30 +397,31 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
     };
     let mut fitted = Vec::with_capacity(deck_slides.len());
-    for made in deck_slides {
-        let Draft {
-            mut out,
-            free,
-            body_frame,
-            owners,
-            fitting,
-            span,
-        } = made;
-        place(&mut out, free, body_frame, &boxes, &mut cx.render);
-        let measured = Measured {
-            boxes: &boxes,
-            pages: &pages_of,
-        };
-        fit(
-            db,
-            out,
-            &owners,
-            body_frame,
-            fitting,
-            span,
-            measured,
-            &mut fitted,
-        );
+    let measured = Measured {
+        boxes: &boxes,
+        pages: &pages_of,
+    };
+    // The slides of one source slide's steps are fitted together.
+    let mut drafts = deck_slides.into_iter().peekable();
+    while let Some(first) = drafts.next() {
+        let (frame, fitting, span, group) =
+            (first.body_frame, first.fitting, first.span, first.group);
+        let mut steps = Vec::new();
+        for made in std::iter::once(first)
+            .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
+        {
+            let Draft {
+                mut out,
+                free,
+                body_frame,
+                owners,
+                elsewhere,
+                ..
+            } = made;
+            place(&mut out, free, body_frame, &boxes, &mut cx.render);
+            steps.push((out, owners, elsewhere));
+        }
+        fit(db, steps, frame, fitting, span, measured, &mut fitted);
     }
     let deck_slides = fitted;
 
@@ -444,8 +454,12 @@ struct Draft {
     body_frame: Frame,
     /// The block each body paragraph is the content of.
     owners: Vec<Location>,
+    /// The pictures, tables and formulas that leave the body.
+    elsewhere: Vec<Location>,
     fitting: Fitting,
     span: Span,
+    /// The index of the source slide, whose steps are fitted together.
+    group: usize,
 }
 
 /// What a slide does with text too long for its body placeholder (SPEC
@@ -481,17 +495,10 @@ const INSET_X: i64 = 91_440;
 
 impl Fitting {
     /// The fitting of a slide: the values on the block that starts it,
-    /// else those on the document (neither property is inherited).
+    /// which inherits them from the document.
     fn of(props: &Properties, root: &ComputedStyle, start: Option<&ComputedStyle>) -> Self {
-        let read = |name: &str| {
-            let id = props.builtin(name);
-            let initial = &props.get(id).initial;
-            start
-                .and_then(|s| s.value(props, id))
-                .filter(|v| *v != initial)
-                .or_else(|| root.value(props, id))
-                .cloned()
-        };
+        let style = start.unwrap_or(root);
+        let read = |name: &str| style.value(props, props.builtin(name)).cloned();
         let overflow = match read("slide-overflow") {
             Some(Value::Keyword(k)) => match k.as_str() {
                 "shrink" => Overflow::Shrink,
@@ -522,8 +529,10 @@ impl Measured<'_> {
     /// top of a paragraph's block to the next paragraph's on the same page,
     /// the last of a page to its block's foot. A paragraph whose block has
     /// no box measures nothing. Also the widest of the blocks, the width
-    /// layout set the text at.
-    fn heights(&self, owners: &[Location]) -> (Vec<i64>, i64) {
+    /// layout set the text at. What lies in a paragraph's stretch but
+    /// leaves the body (`elsewhere`: a picture in a figure whose caption
+    /// is the paragraph, a display formula in its block) is taken out.
+    fn heights(&self, owners: &[Location], elsewhere: &[Location]) -> (Vec<i64>, i64) {
         let at = |l: &Location| {
             self.boxes
                 .get(l)
@@ -549,53 +558,84 @@ impl Measured<'_> {
             // Paragraphs of one block share its height: the last of them
             // takes it, the earlier ones measure nothing.
             let last_of_block = owners.get(i + 1) != Some(owner);
-            heights.push(if last_of_block { end - frame.y } else { 0 });
+            if !last_of_block {
+                heights.push(0);
+                continue;
+            }
+            // The stretches of what leaves the body, merged, within this
+            // paragraph's.
+            let mut away: Vec<(i64, i64)> = elsewhere
+                .iter()
+                .filter_map(at)
+                .filter(|(p, _)| *p == page)
+                .map(|(_, f)| (f.y.max(frame.y), (f.y + f.height).min(end)))
+                .filter(|(top, bottom)| bottom > top)
+                .collect();
+            away.sort_unstable();
+            let mut taken = 0;
+            let mut reached = frame.y;
+            for (top, bottom) in away {
+                let top = top.max(reached);
+                if bottom > top {
+                    taken += bottom - top;
+                    reached = bottom;
+                }
+            }
+            heights.push((end - frame.y - taken).max(0));
         }
         (heights, width)
     }
 }
 
-/// Fits a slide's body text to its placeholder (SPEC §11.3) and adds the
-/// slide, or the slides it is split into, to `out`: the text as Folio lays
-/// it out, at the width of the placeholder, against the placeholder's
-/// height less `slide-fit-margin`.
-#[allow(clippy::too_many_arguments)]
+/// Fits a slide's body text to its placeholder (SPEC §11.3) and adds its
+/// slides, one per step, or the slides they are split into, to `out`: the
+/// text as Folio lays it out, at the width of the placeholder, against the
+/// placeholder's height less `slide-fit-margin`. The steps of a slide are
+/// fitted as their tallest is: they shrink by one scale and split at the
+/// same blocks, each part a slide per step, so that the steps still build
+/// one slide up.
 fn fit(
     db: &dyn Db,
-    mut slide: DeckSlide,
-    owners: &[Location],
+    steps: Vec<(DeckSlide, Vec<Location>, Vec<Location>)>,
     frame: Frame,
     fitting: Fitting,
     span: Span,
     measured: Measured<'_>,
     out: &mut Vec<DeckSlide>,
 ) {
-    let Some(body) = &slide.body else {
-        out.push(slide);
-        return;
-    };
-    if owners.len() != body.paragraphs.len() {
-        out.push(slide);
-        return;
-    }
-    let (mut heights, laid_width) = measured.heights(owners);
-    // Text set in a narrower placeholder than layout's body takes more
-    // lines, in proportion.
-    let width = (frame.width - 2 * INSET_X).max(1);
-    if laid_width > width {
-        let ratio = laid_width as f64 / width as f64;
-        for h in &mut heights {
-            *h = (*h as f64 * ratio).ceil() as i64;
-        }
-    }
     let available =
         ((frame.height - 2 * INSET_Y).max(0) as f64 * (1.0 - fitting.margin)).floor() as i64;
-    let needed: i64 = heights.iter().sum();
-    if needed <= available {
-        out.push(slide);
+    // Each step's paragraphs' heights: text set in a narrower placeholder
+    // than layout's body takes more lines, in proportion.
+    let width = (frame.width - 2 * INSET_X).max(1);
+    let heights: Vec<Option<Vec<i64>>> = steps
+        .iter()
+        .map(|(slide, owners, elsewhere)| {
+            let body = slide.body.as_ref()?;
+            if owners.len() != body.paragraphs.len() {
+                return None;
+            }
+            let (mut heights, laid_width) = measured.heights(owners, elsewhere);
+            if laid_width > width {
+                let ratio = laid_width as f64 / width as f64;
+                for h in &mut heights {
+                    *h = (*h as f64 * ratio).ceil() as i64;
+                }
+            }
+            Some(heights)
+        })
+        .collect();
+    let needed = |h: &Option<Vec<i64>>| h.as_ref().map_or(0, |h| h.iter().sum::<i64>());
+    let Some(tallest) = (0..steps.len()).max_by_key(|&i| (needed(&heights[i]), usize::MAX - i))
+    else {
+        return;
+    };
+    let most = needed(&heights[tallest]);
+    if most <= available {
+        out.extend(steps.into_iter().map(|(slide, ..)| slide));
         return;
     }
-    let scale = shrink_scale(available, needed);
+    let scale = shrink_scale(available, most);
     match fitting.overflow {
         Overflow::Error => {
             diag::report(
@@ -605,7 +645,7 @@ fn fit(
                     eco_format!(
                         "the text of this slide does not fit its placeholder: it needs {}% \
                          of the placeholder's height",
-                        needed.saturating_mul(100) / available.max(1),
+                        most.saturating_mul(100) / available.max(1),
                     ),
                 )
                 .with_hint(
@@ -614,21 +654,109 @@ fn fit(
                 )
                 .with_code("pptx-slide-overflow"),
             );
-            out.push(slide);
+            out.extend(steps.into_iter().map(|(slide, ..)| slide));
         }
-        Overflow::Shrink => {
-            shrink(&mut slide, scale.max(MIN_SCALE));
-            out.push(slide);
+        Overflow::Shrink | Overflow::Auto
+            if fitting.overflow == Overflow::Shrink || scale >= MIN_AUTO_SCALE =>
+        {
+            for (mut slide, ..) in steps {
+                shrink(&mut slide, scale.max(MIN_SCALE));
+                out.push(slide);
+            }
         }
-        Overflow::Auto if scale >= MIN_AUTO_SCALE => {
-            shrink(&mut slide, scale);
-            out.push(slide);
-        }
-        Overflow::Auto | Overflow::Split => {
+        Overflow::Auto | Overflow::Shrink | Overflow::Split => {
             let auto = fitting.overflow == Overflow::Auto;
-            split(slide, &heights, available, auto, out);
+            let heights = heights[tallest].as_deref().unwrap_or_default();
+            split(steps, tallest, heights, available, auto, out);
         }
     }
+}
+
+/// Splits the slides of a slide's steps whose body is too long into parts
+/// that each hold what fits, between paragraphs, as the tallest step's
+/// `heights` fit: each part a slide per step, with the slide's title and
+/// notes, the first part with its pictures and shapes. A paragraph taller
+/// than the placeholder is a part of its own, shrunk where `shrink_rest`
+/// says.
+fn split(
+    steps: Vec<(DeckSlide, Vec<Location>, Vec<Location>)>,
+    tallest: usize,
+    heights: &[i64],
+    available: i64,
+    shrink_rest: bool,
+    out: &mut Vec<DeckSlide>,
+) {
+    // Where each part starts in the tallest step, and how tall it is.
+    let mut starts = vec![0];
+    let mut used = vec![0];
+    for (i, height) in heights.iter().enumerate() {
+        let last = used.last_mut().expect("never empty");
+        if i > 0 && *last > 0 && *last + height > available {
+            starts.push(i);
+            used.push(*height);
+        } else {
+            *last += height;
+        }
+    }
+    // The part of each block in the tallest step, which places the
+    // paragraphs of the other steps, whose blocks are its or fewer.
+    let reference = steps[tallest].1.clone();
+    let mut part_of: HashMap<Location, usize> = HashMap::new();
+    for (i, owner) in reference.iter().enumerate() {
+        let part = starts.partition_point(|&s| s <= i) - 1;
+        part_of.entry(*owner).or_insert(part);
+    }
+    let mut parts: Vec<Vec<DeckSlide>> = (0..starts.len()).map(|_| Vec::new()).collect();
+    for (slide, owners, _) in steps {
+        let DeckSlide {
+            layout,
+            title,
+            body,
+            pictures,
+            shapes,
+            notes,
+        } = slide;
+        let mut bodies: Vec<Vec<Paragraph>> = (0..starts.len()).map(|_| Vec::new()).collect();
+        let same = owners == reference;
+        let mut part = 0;
+        for (i, paragraph) in body
+            .map(|b| b.paragraphs)
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+        {
+            part = match same {
+                true => starts.partition_point(|&s| s <= i) - 1,
+                false => owners
+                    .get(i)
+                    .and_then(|o| part_of.get(o))
+                    .copied()
+                    .unwrap_or(part)
+                    .max(part),
+            };
+            bodies[part].push(paragraph);
+        }
+        for (k, paragraphs) in bodies.into_iter().enumerate() {
+            let mut slide = DeckSlide::new(layout);
+            slide.title = title.clone();
+            slide.notes = notes.clone();
+            if k == 0 {
+                slide.pictures = pictures.clone();
+                slide.shapes = shapes.clone();
+            }
+            if !paragraphs.is_empty() {
+                slide.body = Some(TextBody {
+                    paragraphs,
+                    shrink: None,
+                });
+            }
+            if used[k] > available && shrink_rest {
+                shrink(&mut slide, shrink_scale(available, used[k]));
+            }
+            parts[k].push(slide);
+        }
+    }
+    out.extend(parts.into_iter().flatten());
 }
 
 /// The scale text set `needed` tall shrinks by to be `available` tall:
@@ -647,57 +775,6 @@ fn shrink(slide: &mut DeckSlide, scale: f64) {
             font_scale: steps * 2_500,
             line_reduction: 0,
         });
-    }
-}
-
-/// Splits a slide whose body is too long into slides that each hold what
-/// fits, between paragraphs: each has the slide's title and notes, the
-/// first its pictures and shapes. A paragraph taller than the placeholder
-/// is a slide of its own, shrunk where `shrink` says.
-fn split(
-    slide: DeckSlide,
-    heights: &[i64],
-    available: i64,
-    shrink_rest: bool,
-    out: &mut Vec<DeckSlide>,
-) {
-    let DeckSlide {
-        layout,
-        title,
-        body,
-        pictures,
-        shapes,
-        notes,
-    } = slide;
-    let body = body.expect("a slide that is split has a body");
-    let mut chunks: Vec<(Vec<Paragraph>, i64)> = vec![(Vec::new(), 0)];
-    for (paragraph, height) in body.paragraphs.into_iter().zip(heights) {
-        let (chunk, used) = chunks.last_mut().expect("never empty");
-        if !chunk.is_empty() && *used + height > available {
-            chunks.push((vec![paragraph], *height));
-        } else {
-            chunk.push(paragraph);
-            *used += height;
-        }
-    }
-    let mut first = true;
-    for (paragraphs, used) in chunks {
-        let mut part = DeckSlide::new(layout);
-        part.title = title.clone();
-        part.notes = notes.clone();
-        if first {
-            part.pictures = pictures.clone();
-            part.shapes = shapes.clone();
-            first = false;
-        }
-        part.body = Some(TextBody {
-            paragraphs,
-            shrink: None,
-        });
-        if used > available && shrink_rest {
-            shrink(&mut part, shrink_scale(available, used));
-        }
-        out.push(part);
     }
 }
 

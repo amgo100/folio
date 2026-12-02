@@ -617,3 +617,46 @@ fn overflow_as_an_error() {
         compiled.diagnostics
     );
 }
+
+#[test]
+fn a_slide_of_steps_splits_part_by_part() {
+    // 40 items, the second half after a pause: two steps, split into
+    // parts of which each is a slide per step.
+    let mut text = String::from("#slide[\n  == Many\n\n");
+    for i in 1..=40 {
+        if i == 21 {
+            text.push_str("  #pause\n");
+        }
+        text.push_str(&format!("  - Item number {i} of the list.\n"));
+    }
+    text.push_str("]\n");
+    let (parts, messages) = compile(&world(MASTER, &text));
+    assert!(messages.is_empty(), "{messages:?}");
+    let count = slide_count(&parts);
+    assert!(count >= 4 && count % 2 == 0, "{count} slides");
+    // Slides 2k-1 and 2k are the two steps of part k: the same items,
+    // and every item in one part only.
+    let items_of = |n: usize| -> Vec<usize> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        (1..=40)
+            .filter(|i| slide.contains(&format!(">Item number {i} of the list.<")))
+            .collect()
+    };
+    let mut seen = Vec::new();
+    for k in 1..=count / 2 {
+        assert_eq!(items_of(2 * k - 1), items_of(2 * k), "part {k}");
+        seen.extend(items_of(2 * k));
+    }
+    assert_eq!(seen, (1..=40).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_slide_sets_its_own_overflow() {
+    // The document's `error`, and a slide's own `auto`.
+    let styles = format!(
+        "{MASTER}\ndoc {{ slide-overflow: error; }}\nheading[level=2] {{ slide-overflow: auto; }}\n"
+    );
+    let (parts, messages) = compile(&world(&styles, &items(16)));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(font_scale(part(&parts, "ppt/slides/slide1.xml")) < 100_000);
+}
