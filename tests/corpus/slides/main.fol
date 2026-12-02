@@ -1,0 +1,24 @@
+#doc(title: [Kinematics], subject: "Year 12 physics")
+
+= Kinematics
+
+Describing motion without asking what causes it.
+
+== Velocity
+
+Velocity is the rate of change of displacement.#footnote[Remind them that displacement is a vector.]
+
+- It has a magnitude and a direction.
+- Its unit is the metre per second.
+
+== Acceleration
+
+Acceleration is the rate of change of velocity, $a = (Delta v) / (Delta t)$.
+
+#slide[
+  == Summary
+
+  Velocity and acceleration are both vectors.
+]
+
+Questions?

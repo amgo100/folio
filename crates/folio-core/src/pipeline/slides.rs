@@ -37,7 +37,7 @@ use crate::db::{Build, Db, Project};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
 use crate::style::{
-    Child, Compound, Decl, Needs, NodeName, NodeView, Restyler, Role, Selector, Styled, StyledNode,
+    Child, Compound, Decl, Needs, NodeName, Restyler, Role, Selector, Styled, StyledNode,
     plain_view, slide_masters,
 };
 
@@ -295,7 +295,7 @@ pub(crate) fn split(
         whole: HashSet::new(),
     };
     let siblings = [Child::Element(root)];
-    find.visit(&siblings, 0, &mut Vec::new(), &mut Vec::new());
+    find.visit(&siblings, 0, &mut Vec::new());
     if find.starts.is_empty() {
         return None;
     }
@@ -422,27 +422,25 @@ struct Find<'a> {
 }
 
 impl Find<'_> {
-    /// Visits child `i` of `siblings`, below the context views `chain`
-    /// (outermost first) of the nodes `above`.
-    fn visit(
-        &mut self,
-        siblings: &[Child<'_>],
-        i: usize,
-        chain: &mut Vec<NodeView>,
-        above: &mut Vec<Key>,
-    ) {
+    /// Visits child `i` of `siblings`, below the nodes `above`. The
+    /// selectors of `slide-break` are single compounds, so a node is
+    /// matched by its own view, made only for a node whose name one of
+    /// them may match.
+    fn visit(&mut self, siblings: &[Child<'_>], i: usize, above: &mut Vec<Key>) {
         let child = siblings[i];
         let key = match child {
             Child::Element(element) => {
+                let name = NodeName::Element(element.name.clone());
+                let named = self
+                    .selectors
+                    .iter()
+                    .any(|s| s.subject().name.as_ref().is_none_or(|n| *n == name));
                 let kind = crate::model::schema(self.db, self.project, &element.name)
                     .map(|schema| schema.kind);
-                let block = kind.is_some_and(crate::model::is_block);
-                let key = (element.location, NodeName::Element(element.name.clone()));
-                if block && !above.is_empty() {
+                let key = (element.location, name);
+                if named && !above.is_empty() && kind.is_some_and(crate::model::is_block) {
                     let view = plain_view(siblings, i, Role::Subject, self.needs);
-                    let views: Vec<&NodeView> =
-                        std::iter::once(&view).chain(chain.iter().rev()).collect();
-                    if self.selectors.iter().any(|s| s.matches(&views)) {
+                    if self.selectors.iter().any(|s| s.matches(&[&view])) {
                         self.holds.extend(above.iter().cloned());
                         self.starts.insert(key.clone());
                         // A `#slide` is one slide, whatever its blocks are.
@@ -470,13 +468,11 @@ impl Find<'_> {
         if children.is_empty() {
             return;
         }
-        chain.push(plain_view(siblings, i, Role::Context, self.needs));
         above.push(key);
         for j in 0..children.len() {
-            self.visit(&children, j, chain, above);
+            self.visit(&children, j, above);
         }
         above.pop();
-        chain.pop();
     }
 }
 

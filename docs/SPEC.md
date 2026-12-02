@@ -109,7 +109,7 @@ Parsing and the variant-independent part of evaluation run once per build. Every
 2. **Evaluate**: run the scripting layer (functions, loops, imports, data loading) and produce the *content tree*, a tree of element instances with typed fields. The active variant is a tracked input: only code that reads `variant` is evaluated per variant.
 3. **Style**: match stylesheet rules, including overlays and local overrides, and compute a style for every node; expand render templates (§5.3). Visibility, numbering formats, `slide-break` and `reveal` are computed here. Rules with `:step(...)` are collected, not yet applied.
 4. **Select**: remove nodes whose computed `display` is `none`, and substitute answer space or placeholders (§6.3).
-5. **Sequence**: split the selected tree into slides (explicit `#slide` elements and `slide-break` rules, §11.3), then number the steps of each slide in document order (§10.1). Content hidden in a variant never becomes a step.
+5. **Sequence**: split the selected tree into slides (explicit `#slide` elements and `slide-break` rules, §11.3), then number the steps of each slide in document order (§10.1). Content hidden in a variant is on no slide and never becomes a step. A build in which no block starts a slide is a document of pages and passes on unchanged. The slides are a structure the later stages read: each with the block that starts it, its blocks, its layout, title, pictures and speaker notes; the fixed-layout targets find each slide's blocks on pages of its slide master (§7.1).
 6. **Resolve**: counters, cross-references, citations and queries. Shared counters of a numbering group are resolved on the group's common tree (§6.1); everything else uses the variant's own tree.
 7. **Step styling**: apply the collected `:step` rules as a style delta per step. Paint-only changes alter a step's appearance; a change to a layout-affecting property makes that step a distinct layout (§10.2).
 8. **Layout** (PDF, live, preview; measurement for DOCX and PPTX): break the step-styled tree into fragments on pages or slides (§7). Page-number references iterate with layout to a bounded fixpoint (§2.3).
@@ -813,6 +813,7 @@ Layout turns the resolved tree into pages of positioned fragments in two levels:
 ### 7.1 Pages, masters and regions
 
 - A **page master** defines the page size and named regions: `body`, `header`, `footer`, `margin-inner`, `margin-outer`. The header is the top margin and the footer the bottom margin, each as wide as the body; the inner and outer margins are beside the body, as tall as it. Slides are pages with a slide master (§11.3).
+- **Slide masters**: in a build of slides (§11.3), each slide's blocks are on pages of a master that its slide master and layout make: the page is the master's `slide-size`, and the body is the smallest rectangle that holds the layout's areas, so the title flows first and the body after it; without a layout, the slide less 5% of its width and height at each edge, or the margins the master's own page properties set. The rules of the default master's pages apply under the slide master's declarations, and its header and footer stay the default master's. Consecutive slides are on masters of different names, so each slide starts a page, as a change of master does (D-77-2). A slide whose content is taller than its body takes more pages of its master, with a `page-overflow` warning at the slide. The paragraph builder breaks lines first at the width of the first slide's body.
 - Masters are chosen by rules (`page:first`, `page:left`, `page:right`) or by name: `page.landscape { ... }` defines a master and `break-before: page(landscape)` starts one. Pages count from 1, so the first page is a right-hand page and the even pages are left-hand pages. `page:first` is the build's first page. `page:last` and `page:nth(n)` cannot match, since a page's place is known only once the pages are, and a page has one master's name: such a selector is a warning and its rule is ignored. A master no rule names is the default master.
 - **Named masters** last as long as the element that asks for one (as CSS named pages do): the pages of an element with `break-before: page(landscape)` are pages of the `landscape` master, and a page break comes wherever the master changes, so consecutive elements that ask for the same master share pages and the content after them starts a new page of the master before. A page has the master of the leaf it starts at. Decision recorded: D-77-2 = A.
 - **Two-sided documents** mirror inner and outer regions on left-hand pages; a note with `side: outer` always lands in the outer margin. A document is two-sided with `page { sides: two; }`; with `sides: one`, the initial value, the inner margin is on the left of every page. Decision recorded: D-77-1 = A.
@@ -1065,7 +1066,7 @@ Animation is a sequence of discrete **steps** on a slide, declared in content; h
 
 ### 10.1 Slides and steps
 
-Slides come from `#slide` elements or from a slide-break rule (§11.3). Each slide has steps 1 to *n*.
+Slides come from `#slide` elements or from a slide-break rule (§11.3). `#slide[..]` holds the blocks of one slide: where `slide-break` names `slide`, as its initial value does, each `#slide` is a slide of its own, whatever it holds, and the blocks after it start the next slide. Each slide has steps 1 to *n*.
 
 ```
 #slide[
@@ -1295,13 +1296,17 @@ With `docx-template: "school.dotx"`, styles that already exist in the template (
 
 ```
 @variant slides, handout {
-  document         { slide-break: heading[level=2], slide; }
+  doc              { slide-break: heading[level=2], slide; }
   heading[level=1] { slide-layout: "Section Header"; }
   heading[level=2] { slide-role: title; }
   figure           { slide-role: picture; }
   sidenote         { slide-role: notes; }          // speaker notes
 }
 ```
+
+- **`slide-break`** is read on the `doc` element. It is `none` or a list of selectors separated by commas, each one element's compound selector without combinators (`heading[level=2]`, `heading.part`, `slide`); its initial value is `slide`, so a document with `#slide` elements is a deck unless a variant sets `slide-break: none` (as the notes of a lecture do). Anything else is an error at the declaration.
+- **Splitting.** The Sequence stage (§2.1) matches the selectors against the blocks of the selected tree, in document order. Each block one matches starts a slide, unless the slide before it has no block yet (a section whose first block is a matched heading starts one slide). A `#slide` that starts a slide is that one slide, whatever it holds, and the block after it starts the next. The blocks before the first block that starts a slide make the first slide. A block that holds a block starting a slide is split: its blocks go to their slides. Content that Select left out is on no slide, so it neither starts nor joins one. Inline content, floats and notes do not start slides.
+- **Roles and layouts.** A slide's layout is the first `slide-layout` its blocks ask for, in document order; a slide that asks for none, or for a layout no stylesheet defines (a warning), takes the first layout defined. Its title is the first of its elements whose `slide-role` is `title`, its pictures those whose role is `picture`, and its speaker notes those whose role is `notes`, which the pages of slides leave out. The roles and layout are recorded on the slide for the PPTX writer and handouts (§10.4).
 
 **Masters and layouts** are defined in the stylesheet and become a `slideMaster` with typed placeholders in its `slideLayout`s:
 
@@ -1315,6 +1320,9 @@ slide-master "Akademeia" {
 slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
 ```
 
+- **Which master**: a build's slides are pages of the last slide master its stylesheets define in cascade order, as a later rule wins; with none, slides are 16:9. `slide-size` takes a ratio (`16:9`, `4:3`), giving a slide 7.5 inches high as PowerPoint makes them, or a width and a height; anything else is an error at the declaration. A master's page properties apply to its slides' pages (§7.1); its other declarations, such as `background`, and its placeholders other than `title` and `body` are for the Office writer, and a warning says they are not shown on PDF slides yet.
+- **Layouts**: each declaration of a `slide-layout` is an area, `area(x, y, width, height)`, its left and top edges, width and height as percentages of the slide; an area outside its slide, or any other value, is an error at the declaration.
+- **Placeholder text styles**: the master's `body` placeholder styles the slides as a rule on the `doc` element would, and its `title` placeholder styles each element whose `slide-role` is `title`, both where the master stands in the cascade: a rule of a later origin, or of the same origin and higher specificity or later order, wins over them.
 - **What restyles from the master**: PowerPoint has no named paragraph, character or shape styles. Only text in placeholders follows the master's text styles; colours and fonts everywhere follow the theme. Folio puts as much as possible into placeholders, and gives other content the theme's object defaults for shapes and text boxes where possible, formatting it directly with theme colours and fonts otherwise.
 - **Slide fitting**: to handle overflow, Folio lays out each placeholder's text at its size with the master's styles. This estimates PowerPoint's line breaking, so a margin applies (`slide-fit-margin: 5%`). `slide-overflow` then splits the slide, shrinks the text (`normAutofit` with the computed scale) or reports an error.
 - **Animation**: steps become the slide's timing and build sequence, following the mapping order of §10.4 (native effect, shape swap, slide split).
