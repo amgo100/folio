@@ -531,6 +531,11 @@ pub struct CollectedParagraph {
     pub notes: EcoVec<TextAnchor>,
     /// As [`TextParagraph::trailer`].
     pub trailer: Option<usize>,
+    /// Where each `#pause` in it stands in its text, with the pause's
+    /// instance (SPEC §10.1): a pause shows nothing, so the targets that
+    /// show steps by hiding the text after it (PPTX's split slides) find
+    /// its place here.
+    pub pauses: EcoVec<(usize, Location)>,
 }
 
 /// The paragraphs of a build, collected from the styled tree and set in
@@ -785,6 +790,8 @@ struct Builder {
     objects: Vec<TextObject>,
     /// The anchors of its footnotes.
     anchors: Vec<TextAnchor>,
+    /// Where each `#pause` stands in its text.
+    pauses: Vec<(usize, Location)>,
     /// A quotation mark whose form waits for the character after it.
     quote: Option<Quote>,
     /// The innermost inline element instance that text appended now is
@@ -2225,8 +2232,9 @@ impl Collector<'_> {
             return;
         }
         // A pause shows nothing: it marks where its slide's next step
-        // starts (SPEC §10.1).
+        // starts (SPEC §10.1), which the paragraph records.
         if is_builtin(&element.name, "pause") {
+            out.pauses.push((out.text.len(), node.location));
             return;
         }
         self.not_laid_out(element);
@@ -2446,6 +2454,7 @@ impl Collector<'_> {
             objects: builder.objects.into_iter().collect(),
             notes: builder.anchors.into_iter().collect(),
             trailer: None,
+            pauses: builder.pauses.into_iter().collect(),
         });
     }
 

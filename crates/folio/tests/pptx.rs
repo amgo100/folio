@@ -437,3 +437,48 @@ fn pauses_hide_the_rest_of_their_paragraph() {
     let slide = part(&parts, "ppt/slides/slide5.xml");
     assert!(!slide.contains("<a:noFill/>"), "{slide}");
 }
+
+#[test]
+fn pauses_by_their_place() {
+    let world = world(
+        MASTER,
+        "#slide[\n  == Places\n\n  #let x = [bound here]\n  A #pause B #x\n\n  \
+         \"C #pause D\"\n\n  E#footnote[note #pause more] F\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .filter(|(t, _)| !t.is_empty())
+            .collect()
+    };
+    // Whether every run holding `text` on step `n` is hidden, or shown.
+    let all = |n: usize, text: &str, hidden: bool| {
+        let runs = runs(n);
+        runs.iter().any(|(t, _)| t.contains(text))
+            && runs
+                .iter()
+                .filter(|(t, _)| t.contains(text))
+                .all(|(_, h)| *h == hidden)
+    };
+    // Step 1: a `#let` inside the slide placed after the pause is hidden
+    // with what follows it.
+    assert!(all(1, "A", false), "{:?}", runs(1));
+    assert!(all(1, "bound here", true), "{:?}", runs(1));
+    // Step 2: a pause in quotation marks hides the rest, the closing mark
+    // too.
+    assert!(all(2, "bound here", false), "{:?}", runs(2));
+    assert!(runs(2).contains(&("“C".to_owned(), false)), "{:?}", runs(2));
+    assert!(all(2, "D”", true), "{:?}", runs(2));
+    // Step 3: a pause in a footnote does not hide the text its note is
+    // anchored in.
+    assert!(all(3, "E", false), "{:?}", runs(3));
+    assert!(all(3, "F", false), "{:?}", runs(3));
+}
