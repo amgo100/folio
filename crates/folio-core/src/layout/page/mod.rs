@@ -1008,6 +1008,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     }
 
     let mut laid: HashMap<u32, (&Pages, Vec<std::ops::Range<usize>>, &Styled)> = HashMap::new();
+    let mut pause_index: HashMap<u32, PauseIndex<'_>> = HashMap::new();
     let mut out = EcoVec::new();
     let mut hashes = EcoVec::new();
     let mut labels = EcoVec::new();
@@ -1057,7 +1058,20 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             }
             let (pages, ranges, tree) = &laid[&key];
             let hidden = crate::pipeline::steps::hidden(slide, at, &tree.root);
-            let after_pause = after_pauses(db, build, key, &slide.state(at).pauses);
+            let state = slide.state(at);
+            let after_pause = if state.pauses.is_empty() || ranges[s].is_empty() {
+                AfterPause::new()
+            } else {
+                let stepped = if key == 0 {
+                    build
+                } else {
+                    build.base(db).with_step(db, key)
+                };
+                pause_index
+                    .entry(key)
+                    .or_insert_with(|| PauseIndex::new(db, stepped))
+                    .after(&state.pauses)
+            };
             let copy = !flat[s] && at < slide.steps;
             // A slide of which the step lays nothing out is a blank page of
             // its master, as the plain build places it.
@@ -1192,8 +1206,9 @@ fn report_animation(db: &dyn Db, styled: &Styled, slides: &Slides) {
 /// its source node, not its instance, so a shape is left out by its source
 /// only when no instance the page still shows shares that source: of the
 /// instances of one node (a loop's), a hidden one may keep its shapes, but
-/// a shown one never loses them. `around` is the element the fragment is
-/// in.
+/// a shown one never loses them. `after_pause` is the text that pauses
+/// the step has not reached leave out, in their paragraphs
+/// ([`AfterPause`]).
 fn hide(fragment: &Fragment, hidden: &HashSet<Location>, after_pause: &AfterPause) -> Fragment {
     let around = Location::DETACHED;
     let mut shown = HashSet::new();
@@ -1212,49 +1227,97 @@ fn hide(fragment: &Fragment, hidden: &HashSet<Location>, after_pause: &AfterPaus
 }
 
 /// The text a step leaves out after the pauses it has not reached (SPEC
-/// §10.1): for each paragraph that holds such a pause, by its location,
-/// the source nodes of its text after the first of them. A pause splits
-/// the text around it into nodes of their own, so the glyphs that name
-/// one of these nodes, in the paragraph's box, follow the pause (#910).
-type AfterPause = HashMap<Location, HashSet<folio_component::SourceRef>>;
+/// §10.1), for each paragraph that holds such a pause, by its location. A
+/// pause splits the text around it into nodes of their own, so the glyphs
+/// that name a node after the first such pause, in the paragraph's box,
+/// follow it (#910).
+type AfterPause = HashMap<Location, PausedText>;
 
-/// [`AfterPause`] for the pauses `pauses` of the build of step `key` of a
-/// deck (0 for the build itself).
-fn after_pauses(db: &dyn Db, build: Build<'_>, key: u32, pauses: &[Location]) -> AfterPause {
-    let mut out = AfterPause::new();
-    if pauses.is_empty() {
-        return out;
+/// The text of a paragraph after its first unreached pause, by the source
+/// nodes that give it ([`AfterPause`]).
+#[derive(Debug, Default)]
+struct PausedText {
+    /// For each such node, how many of its occurrences in the paragraph
+    /// stand before the pause: a node that the paragraph holds more than
+    /// once, as a loop's text or a variable shown twice does, is left out
+    /// from that occurrence on, counted in reading order.
+    skip: HashMap<folio_component::SourceRef, usize>,
+}
+
+impl PausedText {
+    /// Whether the glyph of node `node` in occurrence `occurrence` of it
+    /// is left out.
+    fn hides(&self, node: folio_component::SourceRef, occurrence: usize) -> bool {
+        self.skip.get(&node).is_some_and(|skip| occurrence >= *skip)
     }
-    let pauses: HashSet<Location> = pauses.iter().copied().collect();
-    let stepped = if key == 0 {
-        build
-    } else {
-        build.base(db).with_step(db, key)
-    };
-    let Some(collected) = crate::text::collect_text(db, stepped).as_ref() else {
-        return out;
-    };
-    for paragraph in &collected.paragraphs {
-        let Some(from) = paragraph
-            .pauses
+}
+
+/// The paragraphs of a step build of a deck that hold pauses, by pause.
+struct PauseIndex<'db> {
+    paragraphs: &'db [crate::text::CollectedParagraph],
+    /// Each pause's paragraph, as an index, and its place in its text.
+    pauses: HashMap<Location, (usize, usize)>,
+}
+
+impl<'db> PauseIndex<'db> {
+    fn new(db: &'db dyn Db, build: Build<'db>) -> Self {
+        let paragraphs: &[crate::text::CollectedParagraph] =
+            match crate::text::collect_text(db, build).as_ref() {
+                Some(collected) => &collected.paragraphs,
+                None => &[],
+            };
+        let pauses = paragraphs
             .iter()
-            .filter(|(_, pause)| pauses.contains(pause))
-            .map(|(at, _)| *at)
-            .min()
-        else {
-            continue;
-        };
-        let nodes: HashSet<folio_component::SourceRef> = paragraph
-            .sources
-            .iter()
-            .filter(|source| source.range.start >= from)
-            .map(|source| crate::span_map::source_ref(source.span))
+            .enumerate()
+            .flat_map(|(i, paragraph)| {
+                paragraph
+                    .pauses
+                    .iter()
+                    .map(move |(at, pause)| (*pause, (i, *at)))
+            })
             .collect();
-        if !nodes.is_empty() {
-            out.entry(paragraph.location).or_default().extend(nodes);
-        }
+        Self { paragraphs, pauses }
     }
-    out
+
+    /// [`AfterPause`] for the unreached pauses `pauses`.
+    fn after(&self, pauses: &[Location]) -> AfterPause {
+        let mut first: HashMap<usize, usize> = HashMap::new();
+        for pause in pauses {
+            if let Some(&(i, at)) = self.pauses.get(pause) {
+                let from = first.entry(i).or_insert(at);
+                *from = (*from).min(at);
+            }
+        }
+        let mut out = AfterPause::new();
+        for (i, from) in first {
+            let paragraph = &self.paragraphs[i];
+            let mut before: HashMap<folio_component::SourceRef, usize> = HashMap::new();
+            let mut after: HashSet<folio_component::SourceRef> = HashSet::new();
+            for source in &paragraph.sources {
+                let node = crate::span_map::source_ref(source.span);
+                // Detached text has no node of its own to tell apart.
+                if node == folio_component::SourceRef::DETACHED {
+                    continue;
+                }
+                if source.range.start >= from {
+                    after.insert(node);
+                } else if source.within.start == 0
+                    || source.within == crate::text::TextSource::WHOLE
+                {
+                    *before.entry(node).or_default() += 1;
+                }
+            }
+            if after.is_empty() {
+                continue;
+            }
+            let skip = after
+                .into_iter()
+                .map(|node| (node, before.get(&node).copied().unwrap_or(0)))
+                .collect();
+            out.insert(paragraph.location, PausedText { skip });
+        }
+        out
+    }
 }
 
 /// What [`hide_in`] leaves out.
@@ -1262,6 +1325,39 @@ struct HideCx<'a> {
     hidden: &'a HashSet<Location>,
     sources: &'a HashSet<folio_component::SourceRef>,
     after_pause: &'a AfterPause,
+}
+
+/// Where [`hide_in`] is in a paragraph that a pause cuts: its text after
+/// the pause, and the occurrence of each node it has reached, with the
+/// last byte of the node's text seen, in reading order.
+struct Paused<'a> {
+    text: &'a PausedText,
+    seen: HashMap<folio_component::SourceRef, (usize, u32)>,
+}
+
+impl Paused<'_> {
+    /// Whether the glyph of node `node` that shows bytes from `start` of
+    /// its text is left out: a glyph that starts at or before the last one
+    /// of its node starts the node's next occurrence.
+    fn hides(&mut self, node: folio_component::SourceRef, start: u32) -> bool {
+        if !self.text.skip.contains_key(&node) {
+            return false;
+        }
+        let occurrence = match self.seen.get_mut(&node) {
+            Some((occurrence, last)) => {
+                if start <= *last {
+                    *occurrence += 1;
+                }
+                *last = start;
+                *occurrence
+            }
+            None => {
+                self.seen.insert(node, (0, start));
+                0
+            }
+        };
+        self.text.hides(node, occurrence)
+    }
 }
 
 /// The source nodes of the instances `fragment` shows that `hidden` does
@@ -1306,11 +1402,11 @@ fn shown_sources(
 }
 
 /// [`hide`], with the source nodes of `hidden`.
-fn hide_in(
+fn hide_in<'a>(
     fragment: &Fragment,
-    cx: &HideCx<'_>,
+    cx: &HideCx<'a>,
     around: Location,
-    paused: Option<&HashSet<folio_component::SourceRef>>,
+    paused: Option<&mut Paused<'a>>,
 ) -> Fragment {
     let hidden = cx.hidden;
     let sources = cx.sources;
@@ -1320,7 +1416,17 @@ fn hide_in(
     };
     // The text after an unreached pause of the paragraph this box is, or
     // is in.
-    let paused = cx.after_pause.get(&own).or(paused);
+    let mut local = match fragment.location() {
+        Location::DETACHED => None,
+        location => cx.after_pause.get(&location).map(|text| Paused {
+            text,
+            seen: HashMap::new(),
+        }),
+    };
+    let mut paused = match local.as_mut() {
+        Some(local) => Some(local),
+        None => paused,
+    };
     let mut out = fragment.clone();
     let mut items = EcoVec::new();
     for (pos, item) in &fragment.items {
@@ -1329,16 +1435,29 @@ fn hide_in(
                 if hidden.contains(&group.location()) {
                     continue;
                 }
-                items.push((*pos, FragmentItem::Group(hide_in(group, cx, own, paused))));
+                items.push((
+                    *pos,
+                    FragmentItem::Group(hide_in(group, cx, own, paused.as_deref_mut())),
+                ));
             }
             FragmentItem::Text(run) => {
+                // Every glyph is counted, in order, so that the occurrences
+                // of a node after a pause are told apart.
+                let after: Vec<bool> = run
+                    .glyphs
+                    .iter()
+                    .map(|glyph| {
+                        paused.as_deref_mut().is_some_and(|paused| {
+                            paused.hides(glyph.source.0, glyph.source.1.start)
+                        })
+                    })
+                    .collect();
                 let shown = |i: usize| {
                     let location = match run.instance(i) {
                         Location::DETACHED => own,
                         location => location,
                     };
-                    !hidden.contains(&location)
-                        && !paused.is_some_and(|nodes| nodes.contains(&run.glyphs[i].source.0))
+                    !hidden.contains(&location) && !after[i]
                 };
                 if (0..run.glyphs.len()).all(shown) {
                     items.push((*pos, item.clone()));
