@@ -230,7 +230,7 @@ Applies to slides, lists, dynamic elements and live regions.
 | --- | --- | --- | --- | --- |
 | `reveal` | `true`, `false`: on a list, whether its items appear one per step, their space kept | `false` | no | yes |
 | `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout does | `none` | no | yes |
-| `live-static` | `auto` or `samples` (a live region's samples on pages, or slides, of their own after its slide), `default` (its defaults alone), or `grid` (not settled yet: the defaults) | `auto` | no | yes |
+| `live-static` | `auto` or `samples` (a live region's samples on pages, or slides, of their own after its slide), `default` (its defaults alone), or `grid` (its defaults and samples side by side, at most three to a row, each captioned with its values) | `auto` | no | yes |
 | `overflow` | `auto`, `error`, `clip` or `shrink`: whether a rendering larger than its `reserve` is accepted (`clip`, `shrink`) or not: for a live region an error (`auto`, `error`), for a dynamic element a warning (`auto`) or an error | `auto` | no | checked; layout does not clip or shrink yet |
 | `reserve` | `auto`, a length, a width and a height (`6cm 2cm`), or a string measured in the element's font (`"00:00"`): the box a dynamic element occupies. `auto` is its largest rendering; a smaller box is a warning (an error with `overflow: error`) | `auto` | no | checked; layout does not keep the box yet |
 | `fallback` | On a dynamic element, what PDF, DOCX and PPTX show: `auto` (its component's: a countdown's time, a slider's caption), `caption` (its label and value), `none`, or text (`text("5 minutes")` or a string) | `auto` | no | yes |

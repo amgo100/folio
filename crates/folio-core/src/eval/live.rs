@@ -53,6 +53,14 @@ pub(crate) const CHECK: &str = "check";
 /// The field of a live region whose overflow check renders only some
 /// combinations of its values.
 pub(crate) const PARTIAL: &str = "partial";
+/// The field of a rendering that holds a region's small multiples.
+pub(crate) const GRID: &str = "grid";
+
+/// Whether an element is a rendering of a region's small multiples,
+/// which a build of the defaults shows where `live-static` is `grid`.
+pub(crate) fn is_grid(element: &Element) -> bool {
+    is(element, RENDERING) && matches!(element.field(GRID), Some(Value::Bool(true)))
+}
 
 /// Whether a build that shows sample `sample` (0 for the defaults) shows
 /// the rendering `element`: the rendering at that sample, or the one at
@@ -87,6 +95,8 @@ struct Input {
     default: Value,
     /// The values the overflow check renders it at.
     values: Vec<Value>,
+    /// The input, whose caption the small multiples show.
+    element: Element,
 }
 
 /// A parameter of a region's function, with where it is written.
@@ -240,6 +250,7 @@ impl Vm<'_> {
             name: name.clone(),
             default,
             values,
+            element: element.clone(),
         })
     }
 
@@ -365,6 +376,7 @@ impl Vm<'_> {
         let mut defaults: Vec<Value> = Vec::with_capacity(params.len());
         let mut checked: Vec<Vec<Value>> = Vec::with_capacity(params.len());
         let mut sources: Vec<Option<EcoString>> = Vec::with_capacity(params.len());
+        let mut inputs: Vec<Option<Element>> = Vec::with_capacity(params.len());
         for param in &params {
             if let Some(input) = scopes
                 .iter()
@@ -374,11 +386,13 @@ impl Vm<'_> {
                 defaults.push(input.default.clone());
                 checked.push(input.values.clone());
                 sources.push(Some(input.name.clone()));
+                inputs.push(Some(input.element.clone()));
             } else if let Some(Value::Dict(reference)) = bind.get(&param.name) {
                 let (default, values) = self.bound_default(reference, &cx.labelled, span)?;
                 defaults.push(default);
                 checked.push(values);
                 sources.push(None);
+                inputs.push(None);
             } else {
                 let mut names: Vec<String> = scopes
                     .iter()
@@ -454,6 +468,14 @@ impl Vm<'_> {
         let numbers: Vec<u32> = (0..samples.len())
             .map(|i| cx.next_sample + u32::try_from(i).unwrap_or(u32::MAX))
             .collect();
+        // The small multiples (`live-static: grid`): the defaults and each
+        // sample, captioned with the values of the inputs the samples set.
+        let set: Vec<usize> = (0..params.len())
+            .filter(|&i| {
+                inputs[i].is_some() && samples.iter().any(|s| s.get(&params[i].name).is_some())
+            })
+            .collect();
+        let mut cells = vec![(default.clone(), defaults.clone(), set.clone())];
         let mut body = Content::node(Node::Element(rendering(0, &numbers, default, block, span)));
         for sample in samples {
             let mut values = defaults.clone();
@@ -479,6 +501,10 @@ impl Vm<'_> {
                 }
             }
             let content = self.render_at(&func, &values, span)?;
+            let named: Vec<usize> = (0..params.len())
+                .filter(|&i| inputs[i].is_some() && sample.get(&params[i].name).is_some())
+                .collect();
+            cells.push((content.clone(), values.clone(), named));
             body.extend(Content::node(Node::Element(rendering(
                 cx.next_sample,
                 &[],
@@ -488,6 +514,8 @@ impl Vm<'_> {
             ))));
             cx.next_sample += 1;
         }
+        let multiples = self.multiples(cells, &inputs, span)?;
+        body.extend(Content::node(Node::Element(multiples)));
         body.extend(checks);
         element.fields.insert(BODY.into(), Value::Content(body));
         Ok(())
@@ -632,6 +660,83 @@ impl Vm<'_> {
             }
             other => other,
         })
+    }
+
+    /// The small multiples of a region (SPEC §10.6, decision D-101-1):
+    /// each of `cells`, a rendering with the values it was made at and the
+    /// parameters whose inputs its caption names, in a cell of a grid of
+    /// equal columns, at most three to a row, its caption below it.
+    fn multiples(
+        &mut self,
+        cells: Vec<(Content, Vec<Value>, Vec<usize>)>,
+        inputs: &[Option<Element>],
+        span: Span,
+    ) -> EvalResult<Element> {
+        let arg = |name: Option<&str>, value: Value| Arg {
+            span,
+            name: name.map(Into::into),
+            scope: None,
+            value,
+            spelling: None,
+        };
+        let columns = cells.len().min(3);
+        let mut grid_body = Content::new();
+        for (content, values, named) in cells {
+            let mut caption = Content::new();
+            for (k, &i) in named.iter().enumerate() {
+                let Some(input) = &inputs[i] else {
+                    continue;
+                };
+                if k > 0 {
+                    caption.extend(Content::node(Node::Text {
+                        text: ", ".into(),
+                        span,
+                    }));
+                }
+                caption.extend(self.caption_of(input, &values[i], span)?);
+            }
+            let mut cell = content;
+            cell.extend(Content::node(Node::Parbreak(span)));
+            cell.extend(caption);
+            let made = self.instantiate(
+                &QualifiedName::unqualified(Name::new("cell").expect("a name")),
+                Args::new(span, [arg(None, Value::Content(cell))].into_iter().collect()),
+                span,
+            )?;
+            grid_body.extend(made);
+        }
+        let tracks: Value = Value::Array(
+            (0..columns)
+                .map(|_| Value::Fraction(super::value::Fraction(1.0.into())))
+                .collect(),
+        );
+        let grid = self.instantiate(
+            &QualifiedName::unqualified(Name::new("grid").expect("a name")),
+            Args::new(
+                span,
+                [
+                    arg(Some("column-tracks"), tracks),
+                    arg(None, Value::Content(grid_body)),
+                ]
+                .into_iter()
+                .collect(),
+            ),
+            span,
+        )?;
+        let mut element = rendering(0, &[], grid, true, span);
+        element.fields.insert(GRID.into(), Value::Bool(true));
+        Ok(element)
+    }
+
+    /// An input's caption at a value: *Launch angle: 30°*.
+    fn caption_of(&mut self, input: &Element, value: &Value, span: Span) -> EvalResult<Content> {
+        let Some(behaviour) = behaviour(self.db, self.project, input) else {
+            return Ok(Content::new());
+        };
+        let mut at = input.clone();
+        at.fields.insert("value".into(), value.clone());
+        let fallback = super::runtime::fallback(behaviour, &super::instance_view(&at));
+        self.fallback_content(&fallback, &at, span)
     }
 
     /// Makes an input's body its caption at its default, sample 0, and at

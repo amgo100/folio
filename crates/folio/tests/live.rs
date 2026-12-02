@@ -336,3 +336,20 @@ fn shared_values_with_a_region_are_walked_once() {
         start.elapsed()
     );
 }
+
+#[test]
+fn a_grid_shows_the_defaults_and_samples_as_small_multiples() {
+    let w = world("live { live-static: grid; }\n", SAMPLED);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let shown = pages(&w);
+    // No sample pages: the slide and the next.
+    assert_eq!(shown.len(), 2, "{shown:?}");
+    // Each rendering, with a caption of its values beneath.
+    for phrase in [
+        "Range at 45 degrees. Angle: 45°",
+        "Range at 30 degrees. Angle: 30°",
+        "Range at 60 degrees. Angle: 60°",
+    ] {
+        assert!(shown[0].contains(phrase), "{phrase:?} not in {:?}", shown[0]);
+    }
+}

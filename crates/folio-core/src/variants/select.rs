@@ -132,6 +132,7 @@ pub fn select(
         manifest,
         variant,
         sample,
+        grid: false,
         props,
         display: builtin_id!("display"),
         show_only: builtin_id!("show-only"),
@@ -282,6 +283,9 @@ struct Select<'a> {
     variant: Option<&'a Name>,
     /// The sample of live regions the build shows, 0 for the defaults.
     sample: u32,
+    /// Whether the live region Select is in shows its small multiples
+    /// (`live-static: grid`).
+    grid: bool,
     props: &'a Properties,
     display: PropId,
     show_only: PropId,
@@ -305,6 +309,17 @@ impl Select<'_> {
             }
             Shown::Space(kind) => return self.space(element, node, only, kind),
             Shown::Kept => {}
+        }
+        // A live region shown as small multiples (SPEC §10.6).
+        if element.name.namespace.is_none() && element.name.name.as_str() == "live" {
+            let grid = matches!(
+                node.style.value(self.props, self.props.builtin("live-static")),
+                Some(Style::Keyword(k)) if k.as_str() == "grid"
+            );
+            let outer = std::mem::replace(&mut self.grid, grid);
+            let out = self.kept(element, node, only);
+            self.grid = outer;
+            return out;
         }
         self.kept(element, node, only)
     }
@@ -785,7 +800,14 @@ impl Select<'_> {
             return true;
         }
         if element.name.name.as_str() == crate::eval::RENDERING && !crate::eval::is_check(element) {
-            return crate::eval::rendering_shown(element, self.sample);
+            // Of a region whose `live-static` is `grid`, the build of the
+            // defaults shows its small multiples in place of its rendering
+            // at the defaults; of any other, it never shows them.
+            let multiples = crate::eval::is_grid(element);
+            if self.grid && self.sample == 0 {
+                return multiples;
+            }
+            return !multiples && crate::eval::rendering_shown(element, self.sample);
         }
         let inside = match element.name.name.as_str() {
             "in-variant" => true,

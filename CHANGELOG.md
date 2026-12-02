@@ -65,7 +65,9 @@ published (SPEC §16.1).
   starting values on paper, and with `samples: ((angle: 30), (angle:
   60))` each sample gets a page of its own after the slide (`4-s1`,
   `4-s2`), or a slide of its own in PowerPoint, with the controls'
-  captions showing the sample's values. Folio renders the region at
+  captions showing the sample's values; `live { live-static: grid; }`
+  shows them side by side on the slide instead, for a handout. Folio
+  renders the region at
   every value it can take and stops the build, naming the values, when
   one would not fit the height its `reserve` gives it.
 - **Cite sources** from a BibTeX or CSL-JSON file, in a built-in citation

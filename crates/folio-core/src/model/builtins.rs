@@ -345,6 +345,7 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 FieldDecl::required(name("sample"), FieldType::Int),
                 optional("except", FieldType::Any),
                 optional("check", FieldType::Any),
+                optional("grid", FieldType::Bool),
             ])
             .body(content(Blocks))
             .build(),
