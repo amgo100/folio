@@ -397,10 +397,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
     };
     let mut fitted = Vec::with_capacity(deck_slides.len());
-    let measured = Measured {
-        boxes: &boxes,
-        extents: &extents,
-    };
+    let measured = Measured { extents: &extents };
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
@@ -516,10 +513,9 @@ impl Fitting {
     }
 }
 
-/// The boxes of the settled layout pass and the page each is on.
+/// Every box of the settled layout pass, with its page.
 #[derive(Clone, Copy)]
 struct Measured<'a> {
-    boxes: &'a Boxes,
     extents: &'a Extents,
 }
 
@@ -548,7 +544,10 @@ impl Measured<'_> {
         }
         // What leaves the body, within each page's stretch, merged.
         let mut away: BTreeMap<usize, Vec<(i64, i64)>> = BTreeMap::new();
-        for (page, frame) in elsewhere.iter().flat_map(boxes) {
+        // A block whose paragraphs are the body's stays, though a part of
+        // it leaves (a component's table, a block's display formula).
+        let elsewhere = elsewhere.iter().filter(|l| !owners.contains(l));
+        for (page, frame) in elsewhere.flat_map(boxes) {
             if let Some((top, bottom)) = stretches.get(page) {
                 let cut = (frame.y.max(*top), (frame.y + frame.height).min(*bottom));
                 if cut.1 > cut.0 {
@@ -675,27 +674,24 @@ fn fit(
             out.push(slide);
         }
     } else {
-        let (starts, total) = measures[tallest].clone().unwrap_or_default();
-        let auto = fitting.overflow == Overflow::Auto;
-        split(steps, tallest, &starts, total, available, auto, out);
+        split(steps, &measures, tallest, available, out);
     }
 }
 
 /// Splits the slides of a slide's steps whose body is too long into parts
 /// that each hold what fits, between blocks, as the tallest step fits
-/// (where its paragraphs start, `starts`, and its text's height): each
-/// part a slide per step, with the slide's title and notes, the first part
-/// with its pictures and shapes. A block taller than the placeholder is a
-/// part of its own, shrunk where `shrink_rest` says.
+/// (`measures`: where each step's paragraphs start and how tall its text
+/// is): each part a slide per step, with the slide's title and notes, the
+/// first part with its pictures and shapes. A block taller than the
+/// placeholder is a part of its own, shrunk to fit.
 fn split(
     steps: Vec<(DeckSlide, Vec<Location>, Vec<Location>)>,
+    measures: &[Option<(Vec<i64>, i64)>],
     tallest: usize,
-    starts: &[i64],
-    total: i64,
     available: i64,
-    shrink_rest: bool,
     out: &mut Vec<DeckSlide>,
 ) {
+    let (starts, total) = measures[tallest].clone().unwrap_or_default();
     // The part each block of the tallest step is in: a new part starts at
     // a block, not at a later paragraph of one, when what the current part
     // holds and the paragraph would not fit.
@@ -710,6 +706,16 @@ fn split(
             tops.push(starts[i]);
         }
         part_of.entry(*owner).or_insert(tops.len() - 1);
+    }
+    // The blocks only other steps show go in the part where they start in
+    // their own step.
+    for ((_, owners, _), measure) in steps.iter().zip(measures) {
+        let Some((starts, _)) = measure else { continue };
+        for (owner, start) in owners.iter().zip(starts) {
+            part_of
+                .entry(*owner)
+                .or_insert_with(|| tops.partition_point(|t| t <= start).max(1) - 1);
+        }
     }
     let heights: Vec<i64> = tops
         .iter()
@@ -749,7 +755,7 @@ fn split(
                     shrink: None,
                 });
             }
-            if heights[k] > available && shrink_rest {
+            if heights[k] > available {
                 shrink(&mut slide, shrink_scale(available, heights[k]));
             }
             parts[k].push(slide);
@@ -2123,22 +2129,21 @@ fn boxes(
     ) {
         let location = fragment.location();
         if wanted.contains(&location) {
-            if !out.contains_key(&location) {
-                out.insert(location, (origin, fragment.size, fragment.clone()));
-            }
+            out.entry(location)
+                .or_insert_with(|| (origin, fragment.size, fragment.clone()));
             on.push((location, page, origin, fragment.size));
         }
         for (at, item) in &fragment.items {
             match item {
                 FragmentItem::Group(group) => walk(group, origin + *at, wanted, out, page, on),
                 FragmentItem::Image(image) if wanted.contains(&image.location) => {
-                    if !out.contains_key(&image.location) {
+                    out.entry(image.location).or_insert_with(|| {
                         let mut boxed = Fragment::new(image.size);
                         boxed
                             .items
                             .push((folio_component::Point::zero(), item.clone()));
-                        out.insert(image.location, (origin + *at, image.size, boxed));
-                    }
+                        (origin + *at, image.size, boxed)
+                    });
                     on.push((image.location, page, origin + *at, image.size));
                 }
                 _ => {}
@@ -2171,8 +2176,8 @@ fn boxes(
         }
     }
     let mut extents: Extents = HashMap::new();
+    // Text is measured at its own size, which PowerPoint does not scale.
     for (location, page, origin, size) in on {
-        let (origin, size) = scaled(origin, size);
         extents
             .entry(location)
             .or_default()

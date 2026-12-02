@@ -633,7 +633,7 @@ fn a_slide_of_steps_splits_part_by_part() {
     let (parts, messages) = compile(&world(MASTER, &text));
     assert!(messages.is_empty(), "{messages:?}");
     let count = slide_count(&parts);
-    assert!(count >= 4 && count % 2 == 0, "{count} slides");
+    assert!(count >= 4 && count.is_multiple_of(2), "{count} slides");
     // Slides 2k-1 and 2k are the two steps of part k: the same items,
     // and every item in one part only.
     let items_of = |n: usize| -> Vec<usize> {
