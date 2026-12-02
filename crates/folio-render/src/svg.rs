@@ -7,7 +7,7 @@ use folio_component::{Color, FillRule, FontId, LineCap, LineJoin};
 use tiny_skia::PathSegment;
 
 use crate::list::{Command, DisplayList, FRAME_THICKNESS, PathShape, Segment};
-use crate::raster::{Fonts, Outlines};
+use crate::raster::{Fonts, MAX_SIDE, Outlines};
 
 /// A display list as an SVG document, one unit per point.
 ///
@@ -31,6 +31,16 @@ pub(crate) struct Style<'a> {
     pub standalone: bool,
     /// A `<title>`, the drawing's description.
     pub title: Option<&'a str>,
+    /// With `standalone`, the pixels per point that an image other than a
+    /// PNG or an upright JPEG is rendered at, as a PNG.
+    pub raster_scale: f32,
+}
+
+/// The size in pixels of a box at a scale, at least one pixel and at most
+/// [`MAX_SIDE`] a side.
+fn pixels(width: f32, height: f32, scale: f32) -> (u32, u32) {
+    let side = |v: f32| (v * scale).ceil().clamp(1.0, MAX_SIDE as f32) as u32;
+    (side(width), side(height))
 }
 
 /// A display list as an SVG document, in a style.
@@ -70,8 +80,8 @@ pub(crate) fn write(
                     };
                     let transform = format!(
                         "matrix({} 0 0 {} {} {})",
-                        num(k),
-                        num(-k),
+                        fine(k),
+                        fine(-k),
                         num(at.x),
                         num(at.y)
                     );
@@ -107,8 +117,14 @@ pub(crate) fn write(
                 );
             }
             Command::Image(item) => {
-                if let Some(uri) = crate::image::data_uri(&item.image, fonts.svg_fonts()) {
-                    let r = item.rect;
+                let r = item.rect;
+                let uri = if style.standalone {
+                    let size = pixels(r.width, r.height, style.raster_scale);
+                    crate::image::raster_data_uri(&item.image, fonts.svg_fonts(), size)
+                } else {
+                    crate::image::data_uri(&item.image, fonts.svg_fonts())
+                };
+                if let Some(uri) = uri {
                     let _ = write!(
                         body,
                         "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" \
@@ -148,6 +164,18 @@ pub(crate) fn write(
 /// negative zero.
 fn num(value: f32) -> String {
     let text = format!("{value:.3}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".into()
+    } else {
+        text.into()
+    }
+}
+
+/// A scale, such as a font size over its units per em, with seven
+/// decimals, so that a glyph keeps its size to a millionth of an em.
+fn fine(value: f32) -> String {
+    let text = format!("{value:.7}");
     let text = text.trim_end_matches('0').trim_end_matches('.');
     if text == "-0" {
         "0".into()

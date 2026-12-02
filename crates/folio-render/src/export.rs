@@ -92,8 +92,9 @@ impl From<RenderError> for ExportError {
 /// # Errors
 ///
 /// [`ExportError::NoAlt`] when `options.require_alt` is set and there is
-/// no alternative text; [`ExportError::Render`] when the fragment has no
-/// area at the resolution, or its fallback cannot be encoded.
+/// no alternative text; [`ExportError::Render`] when its fallback cannot
+/// be encoded. A fragment with no area exports, its fallback one
+/// transparent pixel.
 pub fn export(
     fragment: &Fragment,
     alt: Option<&str>,
@@ -105,18 +106,24 @@ pub fn export(
     if alt.is_none() && options.require_alt {
         return Err(ExportError::NoAlt);
     }
-    let list = DisplayList::from_fragment(fragment);
+    let mut list = DisplayList::from_fragment(fragment);
+    let scale = scale(&list, options.dpi);
     let style = Style {
         standalone: true,
         title: alt,
+        raster_scale: scale,
     };
     let svg = write(&list, fonts, outlines, &style).into_bytes();
+    // A drawing with no area, such as an empty one, has a fallback of one
+    // transparent pixel, so that every drawing exports.
+    list.width = list.width.max(1.0 / scale);
+    list.height = list.height.max(1.0 / scale);
     let image = render(
         &list,
         fonts,
         outlines,
         &Options {
-            scale: scale(&list, options.dpi),
+            scale,
             background: None,
         },
     )?;
@@ -129,11 +136,15 @@ pub fn export(
     })
 }
 
+/// The most pixels a fallback has, about: 256 MB of RGBA, the most the
+/// core decodes for one image.
+pub const MAX_FALLBACK_PIXELS: f32 = 8_192.0 * 8_192.0;
+
 /// Pixels per point at a resolution, lowered so that neither side is more
-/// than [`MAX_SIDE`] pixels. A resolution that is not a positive number is
-/// 72 dpi.
+/// than [`MAX_SIDE`] pixels and the whole about [`MAX_FALLBACK_PIXELS`].
+/// A resolution that is not a positive number is 72 dpi.
 fn scale(list: &DisplayList, dpi: f32) -> f32 {
-    let scale = if dpi.is_finite() && dpi > 0.0 {
+    let mut scale = if dpi.is_finite() && dpi > 0.0 {
         dpi / 72.0
     } else {
         1.0
@@ -142,10 +153,14 @@ fn scale(list: &DisplayList, dpi: f32) -> f32 {
     let limit = MAX_SIDE as f32;
     if side > 0.0 && (side * scale).ceil() > limit {
         // The largest scale whose rounded-up side still fits.
-        limit.floor() / side
-    } else {
-        scale
+        scale = limit.floor() / side;
     }
+    let area = list.width * list.height;
+    if area > 0.0 && area * scale * scale > MAX_FALLBACK_PIXELS {
+        // `sqrt` is correctly rounded on every platform (IEEE 754).
+        scale = (MAX_FALLBACK_PIXELS / area).sqrt();
+    }
+    scale
 }
 
 #[cfg(test)]
@@ -226,16 +241,56 @@ mod tests {
         assert!((list.width * scale).ceil() <= MAX_SIDE as f32);
         assert!(scale > 1.6);
         assert_eq!(super::scale(&list, f32::NAN), 1.0);
-        let empty = Fragment::new(Size::new(Abs::zero(), Abs::pt(5.0)));
-        assert!(matches!(
-            export(
-                &empty,
-                None,
-                &fonts(),
-                &mut Outlines::new(),
-                &ExportOptions::default()
-            ),
-            Err(ExportError::Render(RenderError::Size(..)))
-        ));
+        let square = DisplayList::from_fragment(&Fragment::new(Size::new(
+            Abs::pt(5_000.0),
+            Abs::pt(5_000.0),
+        )));
+        let scale = super::scale(&square, 300.0);
+        assert!(square.width * square.width * scale * scale <= MAX_FALLBACK_PIXELS * 1.001);
+    }
+
+    #[test]
+    fn an_empty_drawing_exports() {
+        let empty = Fragment::new(Size::new(Abs::zero(), Abs::pt(5.4)));
+        let out = export(
+            &empty,
+            None,
+            &fonts(),
+            &mut Outlines::new(),
+            &ExportOptions::default(),
+        )
+        .unwrap();
+        assert_eq!((out.png_width, out.png_height), (1, 23));
+        let png = crate::Image::from_png(&out.png).unwrap();
+        assert!(png.rgba.chunks_exact(4).all(|p| p[3] == 0));
+    }
+
+    #[test]
+    fn images_other_than_png_and_jpeg_become_png() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="#ff0000"/></svg>"##;
+        let image = folio_component::Image::new(
+            std::sync::Arc::from(svg.as_bytes()),
+            folio_component::ImageFormat::Svg,
+        );
+        let size = Size::new(Abs::pt(4.0), Abs::pt(4.0));
+        let mut fragment = Fragment::new(size);
+        fragment.push(
+            Point::new(Abs::zero(), Abs::zero()),
+            FragmentItem::Image(folio_component::ImageBox::new(
+                size,
+                image,
+                folio_component::Location::DETACHED,
+            )),
+        );
+        let options = ExportOptions {
+            dpi: 144.0,
+            require_alt: false,
+        };
+        let out = export(&fragment, None, &fonts(), &mut Outlines::new(), &options).unwrap();
+        let svg = String::from_utf8(out.svg).unwrap();
+        assert!(svg.contains("xlink:href=\"data:image/png;base64,"), "{svg}");
+        assert!(!svg.contains("image/svg+xml"), "{svg}");
+        let png = crate::Image::from_png(&out.png).unwrap();
+        assert_eq!(&png.rgba[..4], &[255, 0, 0, 255]);
     }
 }
