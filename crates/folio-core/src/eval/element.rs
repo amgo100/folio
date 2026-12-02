@@ -205,7 +205,7 @@ impl Vm<'_> {
         let mut fields = canonical_fields(schema, fields);
         // Content for some variants that is inline drops the blank lines a
         // body written on lines of its own starts and ends with.
-        if (is_builtin(name, "in-variant") || is_builtin(name, "except-variant"))
+        if is_either(name)
             && let Some(Value::Content(body)) = fields.get(BODY)
             && !body_holds_blocks(body)
         {
@@ -220,7 +220,7 @@ impl Vm<'_> {
             STYLED if name.namespace.is_none() && holds_blocks(&fields) => ElementKind::Block,
             // Content for some variants is a block where it holds blocks,
             // and inline otherwise (SPEC §6.2).
-            "in-variant" | "except-variant"
+            "in-variant" | "except-variant" | "only" | "uncover" | "alert"
                 if name.namespace.is_none()
                     && matches!(fields.get(BODY), Some(Value::Content(body)) if body_holds_blocks(body)) =>
             {
@@ -357,9 +357,7 @@ impl Vm<'_> {
                 check_slots(&content)?;
                 // `styled`, `#in-variant` and `#except-variant` hold blocks
                 // too.
-                let either = is_builtin(name, STYLED)
-                    || is_builtin(name, "in-variant")
-                    || is_builtin(name, "except-variant");
+                let either = is_builtin(name, STYLED) || is_either(name);
                 if *kind == ContentKind::Inline && !either {
                     check_inline(&content, || eco_format!("the body of `{name}`"), span)?;
                 }
@@ -915,6 +913,17 @@ fn check_classes(names: &[Value], span: Span) -> EvalResult<()> {
 
 /// Checks a step specification (SPEC §10.1): comma-separated items, each a
 /// step (`3`, `+`, `.`), a range (`2-4`), or an open range (`2-`, `-3`).
+/// Whether an element is inline where its body is inline and a block where
+/// its body holds blocks: content for some variants (SPEC §6.2) and the
+/// step controls `only`, `uncover` and `alert` (§10.1).
+fn is_either(name: &QualifiedName) -> bool {
+    name.namespace.is_none()
+        && matches!(
+            name.name.as_str(),
+            "in-variant" | "except-variant" | "only" | "uncover" | "alert"
+        )
+}
+
 fn check_steps(steps: &str) -> StrResult<()> {
     let number =
         |s: &str| s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().is_ok_and(|n| n >= 1);

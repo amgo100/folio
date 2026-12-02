@@ -1,0 +1,13 @@
+slide 1: 4 steps, transition fade 0.3s
+  pause 4:39 "pause" on 2-
+  paused 5:4 "+ Vertical acceleration is $g$ …" on 2-
+  pause 5:36 "pause" on 3-
+  paused 6:5 "only(\"3\")[#figure[A parabola.]]" on 3-
+  only 6:5 "only(\"3\")[#figure[A parabola.]]" on 3
+  paused 7:5 "uncover(\"3-\")[The path is a par…" on 3-
+  uncover 7:5 "uncover(\"3-\")[The path is a par…" on 3-
+  alert 8:5 "alert(\"4\")[Air resistance is ne…" on 4, emphasis color(Color(Color { r: 214, g: 39, b: 40, a: 255 }))
+  step 1: layout 0; absent 6:5 "only(\"3\")[#figure[A parabola.]]"; hidden 5:4 "+ Vertical acceleration is $g$ …", 6:5 "only(\"3\")[#figure[A parabola.]]", 7:5 "uncover(\"3-\")[The path is a par…", 7:5 "uncover(\"3-\")[The path is a par…"
+  step 2: layout 0; absent 6:5 "only(\"3\")[#figure[A parabola.]]"; hidden 6:5 "only(\"3\")[#figure[A parabola.]]", 7:5 "uncover(\"3-\")[The path is a par…", 7:5 "uncover(\"3-\")[The path is a par…"
+  step 3: layout 1
+  step 4: layout 0; absent 6:5 "only(\"3\")[#figure[A parabola.]]"; alerted 8:5 "alert(\"4\")[Air resistance is ne…"

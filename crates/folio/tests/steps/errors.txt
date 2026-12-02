@@ -1,0 +1,6 @@
+error: `.` stands for the step of a `+` before it on its slide, and there is none
+error: `3-1` in `3-1` ends before it starts
+error: `reveal` cannot be set in a `:step` rule
+error: wrong value for `entrance`: `spin` is not an effect of `entrance`, which takes `appear`, `fade`, `wipe`, `fly-in`, `zoom`, each followed by a duration where given
+slide 1: 1 step
+  step 1: layout 0

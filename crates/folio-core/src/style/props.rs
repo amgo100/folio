@@ -319,17 +319,18 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
     }
-    // The Sequence stage reads these (SPEC §11.3).
+    // The Sequence stage reads these (SPEC §10.1, §11.3).
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
-            "slide-break" | "slide-role" | "slide-layout"
+            "slide-break" | "slide-role" | "slide-layout" | "reveal"
         )
     {
         return None;
     }
+    // Effects are stored with the steps they play on, for the targets that
+    // play them; PDF shows the states between them (SPEC §10.2, §10.4).
     Some(match property.group {
-        GroupId::ANIMATION => "animation effects",
         GroupId::SLIDES => "slides",
         _ => return None,
     })

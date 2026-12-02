@@ -242,16 +242,19 @@ fn scoped_rules_warn_only_when_they_apply() {
     );
 }
 
-/// Animation and slide properties are read by no target yet: each is
-/// reported once per build, at its first declaration, however many rules
-/// set it, and not where it keeps its initial value. Drawing properties are
+/// The slide properties no stage reads yet (`animation`) are reported once
+/// per build, at their first declaration, however many rules set them, and
+/// not where they keep their initial value. Effects (`entrance`) are stored
+/// with the steps they play on (SPEC §10.2), and `reveal` is read by the
+/// Sequence stage (§10.1), so neither is reported. Drawing properties are
 /// read by drawings (SPEC §9.2), and inherit into them from any element, so
 /// they are reported nowhere. A column break in a body of one column falls
 /// where it would, with a warning (#346).
 #[test]
 fn properties_no_target_reads_warn_once_per_build() {
-    let style = "paragraph { stroke: #ff0000; fill: #ff0000; reveal: true; entrance: fade; }\n\
-                 heading { stroke: #0000ff; reveal: false; }\n\
+    let style = "paragraph { stroke: #ff0000; fill: #ff0000; animation: flatten; reveal: true; \
+                 entrance: fade; }\n\
+                 heading { stroke: #0000ff; animation: none; }\n\
                  figure { break-before: column; }\n\
                  list { break-before: page; }\n";
     // Nor is a drawing property in content.
@@ -267,8 +270,7 @@ fn properties_no_target_reads_warn_once_per_build() {
             .collect();
         got.sort();
         let mut expected = vec![
-            warning(&not_implemented("reveal"), "reveal: true;"),
-            warning(&not_implemented("entrance"), "entrance: fade;"),
+            warning(&not_implemented("animation"), "animation: flatten;"),
             warning(&not_implemented("break-before"), "break-before: column;"),
         ];
         expected.sort();

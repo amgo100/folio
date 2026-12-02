@@ -1,0 +1,11 @@
+warning: this rule styles step 9 of a slide that has 4 steps, so it has no effect there
+slide 1: 4 steps
+  pause 3:28 "pause" on 2-
+  paused 5:2 "More." on 2-
+  pause 5:9 "pause" on 3-
+  paused 7:3 "only(\"4\")[Only on four.]" on 3-
+  only 7:3 "only(\"4\")[Only on four.]" on 4
+  step 1: layout 0; absent 7:3 "only(\"4\")[Only on four.]"; hidden 5:2 "More.", 7:3 "only(\"4\")[Only on four.]"
+  step 2: layout 0; absent 7:3 "only(\"4\")[Only on four.]"; hidden 7:3 "only(\"4\")[Only on four.]"; restyled 1
+  step 3: layout 1; absent 7:3 "only(\"4\")[Only on four.]"; restyled 1
+  step 4: layout 2

@@ -1,0 +1,262 @@
+//! Steps (SPEC §10.1, §10.2): the step controls of each slide numbered by
+//! the Sequence stage with Beamer's pause counter, and the `:step` rules
+//! applied per step by the Step styling stage. Each case is a golden file
+//! of its step sequence in `tests/steps/`; `FOLIO_BLESS=1` rewrites them.
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use folio::diag::Files;
+use folio::{Diagnostic, Name, Span, Target, World};
+
+/// A world of one slides variant, with `sheet` as its stylesheet.
+fn world(sheet: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pdf\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", sheet).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+fn slides() -> Option<Name> {
+    Some(Name::new("slides").unwrap())
+}
+
+/// Where a span is, and the source text it starts with.
+fn at(world: &World, span: Span) -> String {
+    let resolved = folio::diag::resolve(world, &Diagnostic::warning(span, ""));
+    let Some(location) = resolved.location else {
+        return "?".into();
+    };
+    let text = Files::source(world, location.id)
+        .map(|source| source.text()[location.bytes.clone()].to_string())
+        .unwrap_or_default();
+    let mut snippet: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if snippet.chars().count() > 32 {
+        snippet = snippet.chars().take(31).collect::<String>() + "…";
+    }
+    format!(
+        "{}:{} {snippet:?}",
+        location.start.line + 1,
+        location.start.column + 1
+    )
+}
+
+/// The step sequence of a world's slides, as the golden files write it.
+fn dump(world: &World) -> String {
+    let mut out = String::new();
+    let compiled = folio::compile(world, Target::Pdf, slides().as_ref()).unwrap();
+    for diagnostic in &compiled.diagnostics {
+        writeln!(
+            out,
+            "{}: {}",
+            diagnostic.severity.name(),
+            diagnostic.message
+        )
+        .unwrap();
+    }
+    let Some(found) = folio::slides(world, Target::Pdf, slides().as_ref()).unwrap() else {
+        out.push_str("no slides\n");
+        return out;
+    };
+    let styles = folio::steps(world, Target::Pdf, slides().as_ref())
+        .unwrap()
+        .expect("slides have steps");
+    let name = |location: folio_component::Location| -> String {
+        found
+            .slides
+            .iter()
+            .flat_map(|s| &s.controls)
+            .find(|c| c.location == location)
+            .map_or_else(|| "?".into(), |c| at(world, c.span))
+    };
+    for (i, slide) in found.slides.iter().enumerate() {
+        write!(out, "slide {}: {} step", i + 1, slide.steps).unwrap();
+        if slide.steps != 1 {
+            out.push('s');
+        }
+        if let Some(transition) = &slide.transition {
+            write!(out, ", transition {}", effect(transition)).unwrap();
+        }
+        out.push('\n');
+        for control in &slide.controls {
+            write!(
+                out,
+                "  {} {} on {}",
+                control.kind.name(),
+                at(world, control.span),
+                control.steps
+            )
+            .unwrap();
+            for (what, effect_of) in [
+                ("entrance", &control.effects.entrance),
+                ("exit", &control.effects.exit),
+                ("emphasis", &control.effects.emphasis),
+            ] {
+                if let Some(e) = effect_of {
+                    write!(out, ", {what} {}", effect(e)).unwrap();
+                }
+            }
+            out.push('\n');
+        }
+        for step in 1..=slide.steps {
+            let state = slide.state(step);
+            let style = &styles.slides[i].steps[step as usize - 1];
+            write!(out, "  step {step}: layout {}", style.layout).unwrap();
+            for (what, list) in [
+                ("absent", &state.absent),
+                ("hidden", &state.hidden),
+                ("alerted", &state.alerted),
+            ] {
+                if !list.is_empty() {
+                    let names: Vec<String> = list.iter().map(|l| name(*l)).collect();
+                    write!(out, "; {what} {}", names.join(", ")).unwrap();
+                }
+            }
+            if !style.restyled.is_empty() {
+                write!(out, "; restyled {}", style.restyled.len()).unwrap();
+            }
+            out.push('\n');
+        }
+    }
+    out
+}
+
+fn effect(effect: &folio::Effect) -> String {
+    let mut out = effect.name.as_str().to_string();
+    if !effect.args.is_empty() {
+        let args: Vec<String> = effect.args.iter().map(|a| format!("{a:?}")).collect();
+        write!(out, "({})", args.join(", ")).unwrap();
+    }
+    if let Some(d) = effect.duration {
+        write!(out, " {}s", d.get()).unwrap();
+    }
+    out
+}
+
+/// Checks a case against its golden file, or writes it with `FOLIO_BLESS`.
+fn check(name: &str, sheet: &str, text: &str) {
+    let world = world(sheet, text);
+    let actual = dump(&world);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/steps")
+        .join(format!("{name}.txt"));
+    if std::env::var_os("FOLIO_BLESS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &actual).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("no golden file {}: run with FOLIO_BLESS=1", path.display()));
+    assert_eq!(
+        actual, expected,
+        "{name}: the step sequence differs from its golden file"
+    );
+}
+
+/// The example of SPEC §10.1, with the effects of §10.2.
+#[test]
+fn the_example_of_the_spec() {
+    check(
+        "example",
+        "slide                { transition: fade 300ms; }\n\
+         list > list-item     { entrance: fade 250ms; }\n\
+         figure               { entrance: wipe(from-left) 400ms; }\n\
+         alert                { emphasis-effect: color(#d62728); }\n",
+        "#slide[\n\
+         \x20 = Projectile motion\n\
+         \x20 + Horizontal velocity is constant #pause\n\
+         \x20 + Vertical acceleration is $g$ #pause\n\
+         \x20 #only(\"3\")[#figure[A parabola.]]\n\
+         \x20 #uncover(\"3-\")[The path is a parabola.]\n\
+         \x20 #alert(\"4\")[Air resistance is neglected.]\n\
+         ]\n",
+    );
+}
+
+/// `+` stands for the counter and advances it; `.` repeats the last `+`.
+#[test]
+fn plus_and_dot() {
+    check(
+        "plus-and-dot",
+        "",
+        "#slide[\n\
+         #uncover(\"+-\")[First.]\n\n\
+         #uncover(\"+-\")[Second.]\n\n\
+         #alert(\".\")[With the second.]\n\n\
+         #only(\"+\")[Third only.]\n\
+         ]\n",
+    );
+}
+
+/// A pause between `+` steps: the counter is shared, and each slide starts
+/// its own.
+#[test]
+fn pauses_and_pluses_share_the_counter() {
+    check(
+        "pause-and-plus",
+        "",
+        "#slide[\n\
+         Before. #pause After the pause.\n\n\
+         #uncover(\"+-\")[At the counter.]\n\n\
+         #pause\n\n\
+         Last.\n\
+         ]\n\n\
+         #slide[\n\
+         #uncover(\"+-\")[A new slide starts at one.]\n\
+         ]\n",
+    );
+}
+
+/// Ranges open at either end, lists, the `steps:` field, a revealed list,
+/// and a pause inside an element.
+#[test]
+fn ranges_lists_fields_and_reveal() {
+    check(
+        "ranges",
+        "list { reveal: true; }\n",
+        "#slide[\n\
+         #only(\"-2\")[Up to two.]\n\n\
+         #uncover(\"1,3-4\")[One, three and four.]\n\n\
+         - Item one\n\
+         - Item two\n\n\
+         #figure(steps: \"5\")[On five.]\n\n\
+         #uncover(\"1-\")[Inside #pause after.]\n\
+         ]\n",
+    );
+}
+
+/// Paint-only `:step` rules keep the layout; layout-affecting ones and
+/// `#only` make layouts of their own. A rule beyond the last step warns.
+#[test]
+fn step_rules_and_layouts() {
+    check(
+        "step-rules",
+        "emph:step(2) { color: #d62728; }\n\
+         strong:step(3) { font-size: 20pt; }\n\
+         paragraph:step(9) { color: #1f77b4; }\n",
+        "#slide[\n\
+         Some _paint_ and *size*. #pause\n\n\
+         More. #pause\n\n\
+         #only(\"4\")[Only on four.]\n\
+         ]\n",
+    );
+}
+
+/// Errors: `.` before any `+`, a malformed specification, `reveal` in a
+/// `:step` rule and an effect outside the vocabulary.
+#[test]
+fn errors() {
+    check(
+        "errors",
+        "list:step(2) { reveal: true; }\n\
+         figure { entrance: spin; }\n",
+        "#slide[\n\
+         #uncover(\".\")[No plus yet.]\n\n\
+         #only(\"3-1\")[Backwards.]\n\n\
+         #figure[A figure.]\n\
+         ]\n",
+    );
+}

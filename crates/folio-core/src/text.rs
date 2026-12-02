@@ -2221,6 +2221,11 @@ impl Collector<'_> {
             out.object_with(style, element, node.location, None, image);
             return;
         }
+        // A pause shows nothing: it marks where its slide's next step
+        // starts (SPEC §10.1).
+        if is_builtin(&element.name, "pause") {
+            return;
+        }
         self.not_laid_out(element);
         out.object(style, element, node.location);
     }
