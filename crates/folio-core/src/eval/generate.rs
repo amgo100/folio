@@ -100,7 +100,15 @@ impl Vm<'_> {
         let mut own = Content::new();
         let mut theirs: Vec<Content> = vec![Content::new(); children.len()];
         for item in &graphic.items {
-            let content = self.primitive(item, &namespace, span)?;
+            // A child's primitives come from the child: its span, as the
+            // source of the shapes they draw. A step that hides the child
+            // (`#uncover`) removes the shapes of its source from its page,
+            // and a click on its line finds it (SPEC §10.1).
+            let at = item
+                .within
+                .and_then(|i| children.get(i))
+                .map_or(span, |c| c.span);
+            let content = self.primitive(item, &namespace, at)?;
             match item.within.filter(|&i| i < children.len()) {
                 Some(i) => theirs[i].extend(content),
                 None => own.extend(content),
@@ -278,9 +286,11 @@ impl Vm<'_> {
 /// The children of an instance that a generator reads: the elements of its
 /// component in its body, in order, including those inside content for
 /// some variants (`#in-variant`, `#except-variant`), which Select keeps
-/// or leaves out per variant after the generator has drawn them.
-/// Each child is given with whether it stands in content for some
-/// variants.
+/// or leaves out per variant after the generator has drawn them, and inside
+/// step controls and styled spans (`#only`, `#uncover`, `#alert`,
+/// `#styled`), which the steps of a slide show or hide as they do any
+/// content (SPEC §10.1). Each child is given with whether it stands in
+/// content for some variants.
 fn children(element: &Element, namespace: &Name) -> Vec<(Element, bool)> {
     let mut out = Vec::new();
     if let Some(Value::Content(body)) = element.fields.get(BODY) {
@@ -293,9 +303,9 @@ fn collect(body: &Content, namespace: &Name, some: bool, out: &mut Vec<(Element,
     for node in body.nodes() {
         match node {
             Node::Element(child) if is_child(child, namespace) => out.push((child.clone(), some)),
-            Node::Element(wrapper) if is_variant_block(wrapper) => {
+            Node::Element(wrapper) if is_wrapper(wrapper) => {
                 if let Some(Value::Content(inner)) = wrapper.fields.get(BODY) {
-                    collect(inner, namespace, true, out);
+                    collect(inner, namespace, some || is_variant_block(wrapper), out);
                 }
             }
             _ => {}
@@ -322,7 +332,7 @@ fn splice(body: &Content, namespace: &Name, theirs: &[Content], next: &mut usize
                 *next += 1;
                 out.extend(Content::node(Node::Element(child)));
             }
-            Node::Element(wrapper) if is_variant_block(wrapper) => {
+            Node::Element(wrapper) if is_wrapper(wrapper) => {
                 let mut wrapper = wrapper.clone();
                 if let Some(Value::Content(inner)) = wrapper.fields.get(BODY) {
                     let inner = splice(inner, namespace, theirs, next);
@@ -339,6 +349,18 @@ fn splice(body: &Content, namespace: &Name, theirs: &[Content], next: &mut usize
 fn is_variant_block(element: &Element) -> bool {
     element.name.namespace.is_none()
         && matches!(element.name.name.as_str(), "in-variant" | "except-variant")
+}
+
+/// Whether an element wraps the children of a generated graphic as content
+/// around them does: content for some variants, a step control or a styled
+/// span.
+pub(crate) fn is_wrapper(element: &Element) -> bool {
+    is_variant_block(element)
+        || (element.name.namespace.is_none()
+            && matches!(
+                element.name.name.as_str(),
+                "only" | "uncover" | "alert" | "styled"
+            ))
 }
 
 fn is_child(element: &Element, namespace: &Name) -> bool {

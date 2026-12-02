@@ -66,13 +66,37 @@ impl Counts {
     }
 }
 
+/// Whether an element is content for some variants.
+fn is_variant_block(element: &Element) -> bool {
+    is_builtin(&element.name, "in-variant") || is_builtin(&element.name, "except-variant")
+}
+
+/// Counts the places the primitives and the component's children in
+/// `body` take, which a step leaves out, as [`Collector::draw_children`]
+/// would count them.
+fn count_absent(body: &Content, within: Option<&Element>, counts: &mut Counts) {
+    for child in content_elements(body) {
+        if eval::is_wrapper(child) {
+            if !is_variant_block(child)
+                && let Some(eval::Value::Content(inner)) = child.field(BODY)
+            {
+                count_absent(inner, within, counts);
+            }
+            continue;
+        }
+        match within {
+            Some(owner) if is_own(owner, child) => {
+                counts.of(&child.name);
+            }
+            _ if eval::is_graphic_primitive(&child.name) => counts.nth += 1,
+            _ => {}
+        }
+    }
+}
+
 /// Whether `child` is an element of the component that made `owner`.
 fn is_own(owner: &Element, child: &Element) -> bool {
     child.name.namespace.is_some() && child.name.namespace == owner.name.namespace
-}
-
-fn is_variant_block(element: &Element) -> bool {
-    is_builtin(&element.name, "in-variant") || is_builtin(&element.name, "except-variant")
 }
 
 /// A drawing, as layout reads it (SPEC §9.1).
@@ -376,10 +400,11 @@ impl Collector<'_> {
         counts: &mut Counts,
     ) {
         for child in content_elements(body) {
-            // Content for some variants holds siblings of the elements
-            // around it, which take their places among them where the
-            // variant shows them.
-            if is_variant_block(child) {
+            // Content for some variants, a step control or a styled span
+            // holds siblings of the elements around it, which take their
+            // places among them where the variant and the step show them
+            // (SPEC §10.1).
+            if eval::is_wrapper(child) {
                 let inner = match child.field(BODY) {
                     Some(eval::Value::Content(inner)) => inner,
                     _ => continue,
@@ -388,6 +413,12 @@ impl Collector<'_> {
                     let hidden = hidden || self.left_out(node.location);
                     let mut inner_kids = StyledChildren::new(node);
                     self.draw_children(inner, &mut inner_kids, out, place, hidden, within, counts);
+                } else if !is_variant_block(child) {
+                    // A step control a step leaves out (`#only`) keeps the
+                    // places of what it holds, so the colours of the rest
+                    // stay the same from step to step; content for other
+                    // variants takes none (SPEC §13.3).
+                    count_absent(inner, within, counts);
                 }
                 continue;
             }
