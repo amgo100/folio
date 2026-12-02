@@ -1600,10 +1600,15 @@
             <p:ph idx="1"/>
           </p:nvPr>
         </p:nvSpPr>
-        <p:spPr/>
+        <p:spPr>
+          <a:xfrm>
+            <a:off x="609600" y="4592726"/>
+            <a:ext cx="10972800" cy="1716634"/>
+          </a:xfrm>
+        </p:spPr>
         <p:txBody>
           <a:bodyPr>
-            <a:normAutofit/>
+            <a:normAutofit fontScale="97500"/>
           </a:bodyPr>
           <a:lstStyle/>
           <a:p>

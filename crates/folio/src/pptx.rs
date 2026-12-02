@@ -406,9 +406,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
-        let (frame, fitting, span, group) =
+        let (mut frame, fitting, span, group) =
             (first.body_frame, first.fitting, first.span, first.group);
         let mut steps = Vec::new();
+        // The body starts below the pictures above all its text, on every
+        // step at the lowest place a step needs (D-907-1).
+        let mut lifted: Option<Frame> = None;
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -420,8 +423,24 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 elsewhere,
                 ..
             } = made;
+            if out.body.is_some() {
+                let laid: Vec<Location> = free.iter().map(|f| f.location).collect();
+                if let Some(below) = below_pictures(body_frame, &owners, &laid, measured, scale)
+                    && lifted.is_none_or(|l| below.y > l.y)
+                {
+                    lifted = Some(below);
+                }
+            }
             place(&mut out, free, body_frame, &boxes, &mut cx.render);
             steps.push((out, owners, elsewhere));
+        }
+        if let Some(lifted) = lifted {
+            frame = lifted;
+            for (out, ..) in &mut steps {
+                if out.body.is_some() {
+                    out.body_frame = Some(lifted);
+                }
+            }
         }
         fit(db, steps, frame, fitting, span, measured, &mut fitted);
     }
@@ -604,6 +623,70 @@ impl Measured<'_> {
     }
 }
 
+/// Where a slide's body starts below the pictures, tables and drawings
+/// layout sets above all its text, beside the body (D-907-1): its frame
+/// from the foot of the lowest of them to where it ends, or `None` where
+/// nothing is above the text, or what is leaves the body too little room.
+/// `laid` are the slide's free items, placed where layout puts them.
+/// How far below the top of a block what is laid out there may start and
+/// still open it, such as a figure's padding above its picture: 12pt, in
+/// EMU.
+const OPENS: i64 = 152_400;
+
+fn below_pictures(
+    frame: Frame,
+    owners: &[Location],
+    laid: &[Location],
+    measured: Measured<'_>,
+    scale: (f64, f64),
+) -> Option<Frame> {
+    let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
+    let laid: Vec<(usize, Frame)> = laid
+        .iter()
+        .filter(|l| !owners.contains(l))
+        .flat_map(boxes)
+        .copied()
+        .collect();
+    // The top of the text, on the first page it is on: below what is laid
+    // out at the top of its block, such as the picture of a figure whose
+    // caption is the text.
+    let (page, top) = owners
+        .iter()
+        .flat_map(boxes)
+        .map(|(page, f)| {
+            let mut top = f.y;
+            while let Some(below) = laid
+                .iter()
+                .filter(|(p, l)| p == page && l.y <= top + OPENS && l.y + l.height > top)
+                .map(|(_, l)| l.y + l.height)
+                .max()
+            {
+                top = below;
+            }
+            (*page, top)
+        })
+        .min()?;
+    // Layout's positions on the slide, as `boxes` scales them.
+    let x = |v: i64| (v as f64 * scale.0).round() as i64;
+    let y = |v: i64| (v as f64 * scale.1).round() as i64;
+    let foot = laid
+        .iter()
+        .filter(|(p, f)| {
+            *p == page
+                && f.y + f.height <= top
+                && x(f.x) < frame.x + frame.width
+                && x(f.x + f.width) > frame.x
+        })
+        .map(|(_, f)| y(f.y + f.height))
+        .max()?;
+    let end = frame.y + frame.height;
+    (foot > frame.y && end - foot > 2 * INSET_Y + 457_200).then_some(Frame {
+        y: foot,
+        height: end - foot,
+        ..frame
+    })
+}
+
 /// Fits a slide's body text to its placeholder (SPEC §11.3) and adds its
 /// slides, one per step, or the slides they are split into, to `out`: the
 /// text as Folio lays it out, at the width of the placeholder, against the
@@ -760,6 +843,7 @@ fn split(
             layout,
             title,
             body,
+            body_frame,
             pictures,
             shapes,
             notes,
@@ -782,6 +866,7 @@ fn split(
             if k == 0 {
                 slide.pictures = pictures.clone();
                 slide.shapes = shapes.clone();
+                slide.body_frame = body_frame;
             }
             if !paragraphs.is_empty() {
                 slide.body = Some(TextBody {

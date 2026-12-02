@@ -695,3 +695,43 @@ fn far_shrunk_text_is_warned_of() {
         "{messages:?}"
     );
 }
+
+#[test]
+fn the_body_starts_below_a_picture_above_its_text() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="teal"/></svg>"#;
+    let text = "== Above\n\n#figure[#image(\"box.svg\", alt: \"A box\", width: 50%)][A box]\n\n\
+                The text below it.\n\n== Beside\n\nText first.\n\n\
+                #figure[#image(\"box.svg\", alt: \"A box\", width: 50%)][A box]\n";
+    let mut world = world(MASTER, text);
+    world.set_file("box.svg", svg.as_bytes().to_vec()).unwrap();
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The picture is above all the text: the body placeholder starts below
+    // it, on this slide only, and keeps its text.
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let body = &slide[slide.find(r#"<p:ph idx="1"/>"#).expect("a body placeholder")..];
+    let y: i64 = body
+        .split(r#"<a:off x=""#)
+        .nth(1)
+        .and_then(|r| r.split(r#"y=""#).nth(1))
+        .and_then(|r| r.split('"').next())
+        .unwrap_or_else(|| panic!("no frame of its own: {body}"))
+        .parse()
+        .unwrap();
+    let picture = &slide[slide.find("<p:pic>").expect("a picture")..];
+    let off = |s: &str, key: &str| -> i64 {
+        s.split(&format!(r#"{key}=""#))
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let (top, height) = (off(picture, "y"), off(picture, "cy"));
+    assert!(y >= top + height, "body at {y}, picture to {}", top + height);
+    assert!(body.contains("The text below it."), "{body}");
+    // Text above the picture: the body stays where the layout puts it.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    let body = &slide[slide.find(r#"<p:ph idx="1"/>"#).expect("a body placeholder")..];
+    assert!(body.starts_with(r#"<p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>"#), "{body}");
+}
