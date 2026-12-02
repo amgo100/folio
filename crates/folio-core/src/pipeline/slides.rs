@@ -437,6 +437,7 @@ impl Slide {
                     state.hidden.push(control.location)
                 }
                 ControlKind::Alert if on => state.alerted.push(control.location),
+                ControlKind::Pause if !on => state.pauses.push(control.location),
                 _ => {}
             }
         }
@@ -455,17 +456,40 @@ pub struct StepState {
     pub hidden: Vec<Location>,
     /// The elements this step emphasises (`#alert`).
     pub alerted: Vec<Location>,
+    /// The pauses this step has not reached: the text after each in its
+    /// paragraph is hidden, its space kept, as the elements after it are
+    /// ([`Self::hidden`]).
+    pub pauses: Vec<Location>,
 }
 
 /// Every element of a document tree, by location.
 fn collect_elements<'a>(element: &'a Element, out: &mut HashMap<Location, &'a Element>) {
     out.insert(element.location, element);
     for (_, value) in element.fields.iter() {
-        if let crate::eval::Value::Content(content) = value {
+        collect_value(value, out);
+    }
+}
+
+/// The elements a field's value holds: content, or content in arrays and
+/// dictionaries.
+fn collect_value<'a>(value: &'a crate::eval::Value, out: &mut HashMap<Location, &'a Element>) {
+    match value {
+        crate::eval::Value::Content(content) => {
             for child in crate::style::content_elements(content) {
                 collect_elements(child, out);
             }
         }
+        crate::eval::Value::Array(items) => {
+            for item in items.iter() {
+                collect_value(item, out);
+            }
+        }
+        crate::eval::Value::Dict(dict) => {
+            for (_, item) in dict.iter() {
+                collect_value(item, out);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -576,6 +600,11 @@ impl Numbering<'_> {
             entrance: effect("entrance"),
             exit: effect("exit"),
             emphasis: effect("emphasis-effect"),
+            state: effect("state-effect"),
+            duration: match self.styled.value(node, "duration") {
+                Some(folio_component::Value::Duration(d)) => Some(*d),
+                _ => None,
+            },
         };
         self.slides[slide].controls.push(StepControl {
             kind,

@@ -96,18 +96,14 @@ pub struct Resolved {
 }
 
 /// The resolved tree after Step styling (SPEC §2.1, §10.2): the collected
-/// `:step` rules applied as a style delta per step of each slide
-/// ([`steps`]). The tree is every step's, as the stages before gave it:
-/// layout reads it, and the Office targets will map it. Each step's delta
-/// and layout are in [`StepStyled::steps`], for the targets that show
-/// slides step by step (§10.4).
+/// `:step` rules applied as a style delta per step of each slide. The tree
+/// is every step's, as the stages before gave it: layout reads it, and the
+/// Office targets will map it. Each step's delta and layout are those of
+/// [`step_styles`], for the targets that show slides step by step (§10.4).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct StepStyled {
     /// The tree.
     pub styled: Styled,
-    /// The style of each step of each slide, or `None` for a build that is
-    /// not split into slides.
-    pub steps: Option<Arc<steps::StepStyles>>,
 }
 
 /// Selects the content of a build (stage 4), or `None` when the document
@@ -348,21 +344,33 @@ pub fn resolution<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Resolu
 #[salsa::tracked(returns(ref))]
 pub fn step_style(db: &dyn Db, build: Build<'_>) -> Option<StepStyled> {
     let resolved = resolve(db, build).as_ref()?;
-    let slides = sequence(db, build).as_ref()?.slides.clone();
-    let steps = match (slides, selected_root(db, build)) {
-        (Some(slides), Some(root)) => Some(Arc::new(steps::style(
-            db,
-            build,
-            &resolved.styled,
-            &slides,
-            root,
-        ))),
-        _ => None,
-    };
+    // The steps are styled with the tree, so that a build reports what
+    // styling them finds; the tree does not depend on them.
+    let _ = step_styles(db, build);
     Some(StepStyled {
         styled: resolved.styled.clone(),
-        steps,
     })
+}
+
+/// The style of each step of each slide of a build (stage 7, SPEC §10.2),
+/// or `None` for a build that is not split into slides or could not be
+/// styled ([`steps::style`]). A query of its own, beside [`step_style`],
+/// so that an edit that changes only the steps leaves the tree that
+/// layout reads as it was; and made for the build itself, which its
+/// layout passes share.
+#[salsa::tracked(returns(ref))]
+pub fn step_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<steps::StepStyles>> {
+    let build = build.base(db);
+    let resolved = resolve_counters(db, build).as_ref()?;
+    let slides = sequence(db, build).as_ref()?.slides.clone()?;
+    let root = selected_root(db, build)?;
+    Some(Arc::new(steps::style(
+        db,
+        build,
+        &resolved.styled,
+        &slides,
+        root,
+    )))
 }
 
 /// The tree a build lays out or maps: the styled tree after every stage up

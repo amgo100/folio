@@ -5,7 +5,7 @@ slide 1: 4 steps
   pause 5:9 "pause" on 3-
   paused 7:3 "only(\"4\")[Only on four.]" on 3-
   only 7:3 "only(\"4\")[Only on four.]" on 4
-  step 1: layout 0; absent 7:3 "only(\"4\")[Only on four.]"; hidden 5:2 "More.", 7:3 "only(\"4\")[Only on four.]"
-  step 2: layout 0; absent 7:3 "only(\"4\")[Only on four.]"; hidden 7:3 "only(\"4\")[Only on four.]"; restyled 1
+  step 1: layout 0; absent 7:3 "only(\"4\")[Only on four.]"; hidden 5:2 "More.", 7:3 "only(\"4\")[Only on four.]"; text hidden after 3:28 "pause", 5:9 "pause"
+  step 2: layout 0; absent 7:3 "only(\"4\")[Only on four.]"; hidden 7:3 "only(\"4\")[Only on four.]"; text hidden after 5:9 "pause"; restyled 1
   step 3: layout 1; absent 7:3 "only(\"4\")[Only on four.]"; restyled 1
   step 4: layout 2

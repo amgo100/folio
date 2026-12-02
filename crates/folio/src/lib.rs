@@ -691,9 +691,7 @@ pub fn steps(
     stage(world, || {
         let db = world.db();
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
-        folio_core::pipeline::step_style(db, build)
-            .as_ref()
-            .and_then(|styled| styled.steps.clone())
+        folio_core::pipeline::step_styles(db, build).clone()
     })
 }
 

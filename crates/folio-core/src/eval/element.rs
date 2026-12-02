@@ -911,8 +911,6 @@ fn check_classes(names: &[Value], span: Span) -> EvalResult<()> {
     Ok(())
 }
 
-/// Checks a step specification (SPEC §10.1): comma-separated items, each a
-/// step (`3`, `+`, `.`), a range (`2-4`), or an open range (`2-`, `-3`).
 /// Whether an element is inline where its body is inline and a block where
 /// its body holds blocks: content for some variants (SPEC §6.2) and the
 /// step controls `only`, `uncover` and `alert` (§10.1).
@@ -924,6 +922,8 @@ fn is_either(name: &QualifiedName) -> bool {
         )
 }
 
+/// Checks a step specification (SPEC §10.1): comma-separated items, each a
+/// step (`3`, `+`, `.`), a range (`2-4`), or an open range (`2-`, `-3`).
 fn check_steps(steps: &str) -> StrResult<()> {
     let number =
         |s: &str| s.bytes().all(|b| b.is_ascii_digit()) && s.parse::<u32>().is_ok_and(|n| n >= 1);

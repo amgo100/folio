@@ -145,6 +145,15 @@ impl Counter {
     /// (`3`), ranges (`2-4`), open ranges (`2-`, `-3`) and lists of them
     /// (`1,3-4`), where `+` and `.` stand for steps of the counter.
     pub(crate) fn resolve(&mut self, text: &str) -> Result<StepSet, EcoString> {
+        // A specification that fails leaves the counter as it was.
+        let mut counter = self.clone();
+        let set = counter.resolve_on(text)?;
+        *self = counter;
+        Ok(set)
+    }
+
+    /// [`Self::resolve`], advancing the counter as it goes.
+    fn resolve_on(&mut self, text: &str) -> Result<StepSet, EcoString> {
         let malformed = || {
             eco_format!(
                 "`{text}` is not a step specification; write steps such as `\"3\"`, `\"2-4\"`, \
@@ -265,6 +274,11 @@ pub struct Effects {
     pub exit: Option<Effect>,
     /// How it is emphasised: `emphasis-effect`.
     pub emphasis: Option<Effect>,
+    /// How it changes state: `state-effect` (SPEC §13.4).
+    pub state: Option<Effect>,
+    /// How long its effects take where they give no duration: `duration`,
+    /// in seconds.
+    pub duration: Option<folio_component::Scalar>,
 }
 
 /// An effect (SPEC §10.2): `fade 250ms`, `wipe(from-left) 400ms`,
@@ -417,15 +431,24 @@ pub(crate) fn style(
             .collect(),
     };
 
-    // Which rules match which elements.
+    // Which rules match which elements, and the elements in document order.
     let mut matched: HashMap<Location, Vec<usize>> = HashMap::new();
+    let mut order: Vec<Location> = Vec::new();
     if !rules.is_empty() {
         let mut needs = Needs::default();
         for rule in &rules {
             needs.add(&rule.rule.selector);
         }
         let siblings = [Child::Element(root)];
-        match_rules(&siblings, 0, &rules, &needs, &mut Vec::new(), &mut matched);
+        match_rules(
+            &siblings,
+            0,
+            &rules,
+            &needs,
+            &mut Vec::new(),
+            &mut matched,
+            &mut order,
+        );
     }
 
     // The blocks of each slide, with their parents' styles, and the slide
@@ -448,8 +471,8 @@ pub(crate) fn style(
 
     // A rule naming steps beyond the last of a slide it matches on.
     let mut warned = vec![false; rules.len()];
-    for (location, found) in &matched {
-        let Some(&slide) = on_slide.get(location) else {
+    for location in &order {
+        let (Some(&slide), Some(found)) = (on_slide.get(location), matched.get(location)) else {
             continue;
         };
         let last = slides.slides[slide].steps;
@@ -529,6 +552,7 @@ fn match_rules(
     needs: &Needs,
     chain: &mut Vec<NodeView>,
     out: &mut HashMap<Location, Vec<usize>>,
+    order: &mut Vec<Location>,
 ) {
     let child = siblings[i];
     if let Child::Element(element) = child {
@@ -536,7 +560,11 @@ fn match_rules(
         let views: Vec<&NodeView> = std::iter::once(&view).chain(chain.iter().rev()).collect();
         for (r, rule) in rules.iter().enumerate() {
             if rule.rule.selector.matches(&views) {
-                out.entry(element.location).or_default().push(r);
+                let found = out.entry(element.location).or_default();
+                if found.is_empty() {
+                    order.push(element.location);
+                }
+                found.push(r);
             }
         }
     }
@@ -546,7 +574,7 @@ fn match_rules(
     }
     chain.push(plain_view(siblings, i, Role::Context, needs));
     for j in 0..children.len() {
-        match_rules(&children, j, rules, needs, chain, out);
+        match_rules(&children, j, rules, needs, chain, out, order);
     }
     chain.pop();
 }

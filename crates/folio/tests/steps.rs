@@ -94,10 +94,14 @@ fn dump(world: &World) -> String {
                 ("entrance", &control.effects.entrance),
                 ("exit", &control.effects.exit),
                 ("emphasis", &control.effects.emphasis),
+                ("state", &control.effects.state),
             ] {
                 if let Some(e) = effect_of {
                     write!(out, ", {what} {}", effect(e)).unwrap();
                 }
+            }
+            if let Some(duration) = control.effects.duration {
+                write!(out, ", duration {}s", duration.get()).unwrap();
             }
             out.push('\n');
         }
@@ -109,6 +113,7 @@ fn dump(world: &World) -> String {
                 ("absent", &state.absent),
                 ("hidden", &state.hidden),
                 ("alerted", &state.alerted),
+                ("text hidden after", &state.pauses),
             ] {
                 if !list.is_empty() {
                     let names: Vec<String> = list.iter().map(|l| name(*l)).collect();
@@ -245,8 +250,9 @@ fn step_rules_and_layouts() {
     );
 }
 
-/// Errors: `.` before any `+`, a malformed specification, `reveal` in a
-/// `:step` rule and an effect outside the vocabulary.
+/// Errors: `.` before any `+`, a malformed specification, which leaves the
+/// counter as it was, `reveal` in a `:step` rule and an effect outside the
+/// vocabulary.
 #[test]
 fn errors() {
     check(
@@ -256,6 +262,8 @@ fn errors() {
         "#slide[\n\
          #uncover(\".\")[No plus yet.]\n\n\
          #only(\"3-1\")[Backwards.]\n\n\
+         #only(\"+,x\")[A failed plus does not count.]\n\n\
+         #uncover(\"+-\")[So this is from one.]\n\n\
          #figure[A figure.]\n\
          ]\n",
     );
