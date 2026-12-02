@@ -13,12 +13,12 @@
 //! function's body do not depend on `t` (`independent`): a pure analysis of
 //! its syntax, which never evaluates it.
 
-use ecow::{EcoString, eco_format};
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, ElementKind};
 use folio_syntax::ast::{self, AstNode};
 use folio_syntax::{Span, SyntaxKind, SyntaxNode};
 
-use super::content::{Content, Element, Node};
+use super::content::Element;
 use super::error::{EvalError, EvalResult};
 use super::value::{Arg, Args, Func, Value};
 use super::vm::Vm;
@@ -41,6 +41,13 @@ impl Vm<'_> {
             return Ok(element);
         }
         let span = element.span;
+        if element.field(INDEPENDENT).is_some() {
+            return Err(EvalError::new(
+                span,
+                "an animation's `independent` is what Folio finds of its function, not a field to set",
+            )
+            .into());
+        }
         if let Some(Value::Content(body)) = element.field(BODY)
             && !body.is_empty()
         {
@@ -92,7 +99,12 @@ impl Vm<'_> {
         }
         let from = seconds("from").unwrap_or(0.0);
         let Some(to) = seconds("to") else {
-            return Ok(element);
+            return Err(EvalError::new(
+                span,
+                "an animation needs `to`, the time it ends at, which static targets show it at",
+            )
+            .with_hint("give it as `to: 2.4s`")
+            .into());
         };
         if to < from {
             return Err(EvalError::new(
@@ -134,30 +146,43 @@ impl Vm<'_> {
             return Ok(element);
         };
         let param = time_param(&func, span)?;
-        // The final state, at `t = to`.
+        // The final state, at `t = to`; a function without a parameter is
+        // called with none.
+        let time = Arg {
+            span,
+            name: None,
+            scope: None,
+            value: Value::Duration(super::value::Duration(to.into())),
+            spelling: None,
+        };
         let args = Args::new(
             span,
-            [Arg {
-                span,
-                name: None,
-                scope: None,
-                value: Value::Duration(super::value::Duration(to.into())),
-                spelling: None,
-            }]
-            .into_iter()
-            .collect(),
+            match param {
+                Param::None => EcoVec::new(),
+                Param::Unnamed | Param::Named(_) => EcoVec::from([time]),
+            },
         );
         let value = self.call(func.clone(), args, span)?;
         let content = match value {
             Value::Content(content) => content,
             other => self.display(other, span)?,
         };
-        if holds_blocks(&content) {
+        // A block where its content holds blocks, as `#only`'s is; an
+        // inline one drops the breaks its body starts and ends with.
+        let content = if super::element::body_holds_blocks(&content) {
             element.kind = ElementKind::Block;
-        }
+            content
+        } else {
+            super::element::trim_breaks(&content)
+        };
         element.fields.insert(BODY.into(), Value::Content(content));
-        if let Some(param) = param {
-            let items: Vec<Value> = independent(&func, &param)
+        let analysed = match &param {
+            Param::Named(name) => Some(independent(&func, name)),
+            // Nothing depends on a time the function does not name.
+            Param::None | Param::Unnamed => Some(every_item(&func)),
+        };
+        if let Some(analysed) = analysed {
+            let items: Vec<Value> = analysed
                 .into_iter()
                 .map(|i| Value::Int(i64::try_from(i).unwrap_or(i64::MAX)))
                 .collect();
@@ -170,10 +195,18 @@ impl Vm<'_> {
     }
 }
 
-/// The name of an animation's time parameter: its function's one plain
-/// parameter, `t`; `None` for a function without parameters, which does
-/// not depend on the time.
-fn time_param(func: &Func, span: Span) -> EvalResult<Option<EcoString>> {
+/// An animation's time parameter.
+enum Param {
+    /// None: the function takes no argument.
+    None,
+    /// `_`: the function takes the time and does not name it.
+    Unnamed,
+    /// A plain parameter, `t`.
+    Named(EcoString),
+}
+
+/// The time parameter of an animation's function.
+fn time_param(func: &Func, span: Span) -> EvalResult<Param> {
     let Func::Closure(closure) = func else {
         return Err(EvalError::new(
             span,
@@ -182,17 +215,19 @@ fn time_param(func: &Func, span: Span) -> EvalResult<Option<EcoString>> {
         .into());
     };
     let Some(node) = closure.node().cast::<ast::Closure<'_>>() else {
-        return Ok(None);
+        return Ok(Param::None);
     };
     let params: Vec<ast::Param<'_>> = node.params().children().collect();
     match params.as_slice() {
-        [] => Ok(None),
+        [] => Ok(Param::None),
         [ast::Param::Pos(ast::Pattern::Normal(ast::Expr::Ident(ident)))] => {
-            Ok(Some(ident.get().clone()))
+            Ok(Param::Named(ident.get().clone()))
         }
+        [ast::Param::Pos(ast::Pattern::Placeholder(_))] => Ok(Param::Unnamed),
         _ => Err(EvalError::new(
             node.params().to_untyped().span(),
-            "an animation's function takes one parameter, the time: `t => [..]`",
+            "an animation's function takes one parameter, the time, by a plain name: \
+             `t => [..]`",
         )
         .into()),
     }
@@ -232,8 +267,12 @@ pub(crate) fn independent(func: &Func, param: &str) -> Vec<usize> {
     let mut tainted = false;
     for (i, item) in items(markup).enumerate() {
         let syntax = super::captures::item_syntax(item);
-        let depends = tainted || syntax.free.contains(param);
-        if depends && syntax.binds {
+        // A scoped rule styles what follows it, and its values are not
+        // among an item's free variables: it and every item after it
+        // count as depending.
+        let rule = item.kind() == SyntaxKind::ScopedRule;
+        let depends = tainted || rule || syntax.free.contains(param);
+        if depends && (syntax.binds || rule || assigns(item)) {
             tainted = true;
         }
         if !depends {
@@ -241,6 +280,38 @@ pub(crate) fn independent(func: &Func, param: &str) -> Vec<usize> {
         }
     }
     out
+}
+
+/// Every item of the body of an animation's function, which nothing in it
+/// makes depend on the time.
+fn every_item(func: &Func) -> Vec<usize> {
+    let Func::Closure(closure) = func else {
+        return Vec::new();
+    };
+    let Some(node) = closure.node().cast::<ast::Closure<'_>>() else {
+        return Vec::new();
+    };
+    let body = node.body().to_untyped();
+    match body
+        .children()
+        .find(|child| child.kind() == SyntaxKind::Markup)
+        .filter(|_| body.kind() == SyntaxKind::ContentBlock)
+    {
+        Some(markup) => (0..items(markup).count()).collect(),
+        None => vec![0],
+    }
+}
+
+/// Whether an item assigns a variable, which an item after it may read.
+fn assigns(node: &SyntaxNode) -> bool {
+    matches!(
+        node.kind(),
+        SyntaxKind::Eq
+            | SyntaxKind::PlusEq
+            | SyntaxKind::HyphEq
+            | SyntaxKind::StarEq
+            | SyntaxKind::SlashEq
+    ) || node.children().any(assigns)
 }
 
 /// The items of markup: its children but spaces, paragraph breaks and the
@@ -251,14 +322,6 @@ fn items(markup: &SyntaxNode) -> impl Iterator<Item = &SyntaxNode> {
             child.kind(),
             SyntaxKind::Space | SyntaxKind::Parbreak | SyntaxKind::Hash
         )
-    })
-}
-
-fn holds_blocks(content: &Content) -> bool {
-    content.nodes().iter().any(|node| match node {
-        Node::Parbreak(_) => true,
-        Node::Element(element) => crate::model::is_block(element.kind),
-        _ => false,
     })
 }
 

@@ -783,7 +783,7 @@ fn holds_blocks(fields: &Dict) -> bool {
 /// Whether content holds blocks: a block element (a float too), or a
 /// paragraph break between two pieces of content. Breaks at its start or
 /// end, as a body written on lines of its own has, do not count.
-fn body_holds_blocks(content: &Content) -> bool {
+pub(super) fn body_holds_blocks(content: &Content) -> bool {
     let nodes = content.nodes();
     let filled = |node: &Node| !matches!(node, Node::Space(_) | Node::Parbreak(_));
     let (Some(first), Some(last)) = (
@@ -802,7 +802,7 @@ fn body_holds_blocks(content: &Content) -> bool {
 /// Content without the blank lines it starts or ends with: a run of
 /// spaces and paragraph breaks at either end that holds a break goes; any
 /// other space there stays.
-fn trim_breaks(content: &Content) -> Content {
+pub(super) fn trim_breaks(content: &Content) -> Content {
     let nodes = content.nodes();
     let blank = |node: &Node| matches!(node, Node::Space(_) | Node::Parbreak(_));
     let lead = nodes.iter().take_while(|n| blank(n)).count();

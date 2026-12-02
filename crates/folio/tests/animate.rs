@@ -111,6 +111,11 @@ fn fields_are_checked() {
         ("#animate(to: 1s, (a, b) => [x])", "takes one parameter"),
         ("#animate(to: 1s, t => [x])[body]", "takes no content"),
         ("#animate(to: 1, t => [x])", "duration"),
+        ("#animate(to: none, t => [x])", "needs a value for `to`"),
+        (
+            "#animate(to: 1s, independent: (0,), t => [x])",
+            "not a field to set",
+        ),
     ] {
         let w = world(&format!("#slide[{call}]\n"));
         assert!(
@@ -198,6 +203,22 @@ fn the_parts_that_do_not_depend_on_the_time_are_found() {
         independent(
             "#slide[#animate(to: 1s, t => [\n  #strong[Before]\n  #let x = t\n  #strong[a]\n  #emph[#x]\n])]\n"
         ),
+        [0]
+    );
+    // An assignment that depends on `t` makes every item after it depend.
+    assert_eq!(
+        independent(
+            "#slide[#animate(to: 1s, t => [\n  #let x = 0\n  #(x = t)\n  #strong[a]\n])]\n"
+        ),
+        [0]
+    );
+    // A function that does not name the time, or takes none.
+    assert_eq!(
+        independent("#slide[#animate(to: 1s, _ => [#strong[a] #strong[b]])]\n"),
+        [0, 1]
+    );
+    assert_eq!(
+        independent("#slide[#animate(to: 1s, () => [#strong[a]])]\n"),
         [0]
     );
     // A function whose body is no markup, and does not use `t`.
