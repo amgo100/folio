@@ -54,3 +54,24 @@
     Range: $R = qty(#calc.round(range-of(speed, angle), digits: 1), "m")$
   ])
 ]
+
+// SPEC §10.3: an animation of the ball's flight, which PDF and PowerPoint
+// show at its end, 2.4 s after it starts.
+
+#let position(u: 1, angle: 45, at: 0s) = {
+  let t = at / 1s
+  let a = angle * calc.pi / 180
+  (u * calc.cos(a) * t, u * calc.sin(a) * t - g * t * t / 2)
+}
+#let trajectory(u: 1, angle: 45, until: 0s) = range(0, 25).map(k => position(u: u, angle: angle, at: until * k / 24))
+
+#slide[
+  = The path of a ball
+
+  #animate(from: 0s, to: 2.4s, duration: 4s, start: on-step(1), t => [
+    #draw(unit: 0.5cm, alt: "The path of a ball launched at 50 degrees at 12 metres per second, until it lands.")[
+      #path(..trajectory(u: 12, angle: 50, until: t), class: "trajectory")
+      #shape(circle(position(u: 12, angle: 50, at: t), 0.3), class: "ball")
+    ]
+  ])
+]

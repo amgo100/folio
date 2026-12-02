@@ -101,6 +101,7 @@
 //! runs low, so deep expressions in deep calls do not exhaust the stack of
 //! the thread that compiles.
 
+mod animate;
 mod captures;
 mod content;
 mod decl;
