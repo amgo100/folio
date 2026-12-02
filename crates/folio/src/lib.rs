@@ -336,22 +336,23 @@ fn strict_a11y(
     if !world.strict_a11y() {
         return;
     }
-    let errors = pipeline::missing_alt(world.db(), build);
-    if errors.is_empty() {
+    let found = pipeline::missing_alt(world.db(), build);
+    if found.errors.is_empty() {
         return;
     }
-    // An error at a template's image names the element it is shown for,
-    // where the PDF writer warns.
-    let spans: Vec<_> = errors
+    // A template's image is warned of at each element it is shown for.
+    let spans: std::collections::HashSet<_> = found
+        .errors
         .iter()
-        .flat_map(|e| std::iter::once(e.span).chain(e.related.iter().map(|r| r.span)))
+        .map(|e| e.span)
+        .chain(found.shown.iter().copied())
         .collect();
     diagnostics.retain(|d| {
         !(d.severity == Severity::Warning
             && d.message.ends_with("has no alt text")
             && spans.contains(&d.span))
     });
-    diagnostics.extend(errors.iter().cloned());
+    diagnostics.extend(found.errors.iter().cloned());
 }
 
 /// The diagnostics of a build without those that only the other variants

@@ -148,7 +148,7 @@ fn template_images_and_loops() {
     world
         .set_source(
             "main.fol",
-            "#doc(title: [Motion])\n\n= Motion\n\n\
+            "#doc(title: [Motion])\n\n= Motion\n\n= Forces\n\n\
              #for i in range(3) [#image(\"ball.svg\", width: 1cm)]\n\n\
              #draw(unit: 1cm, alt: \"A ball and its path.\")[\n\
              #label((0, 0))[#image(\"ball.svg\", width: 5mm)]\n]\n",

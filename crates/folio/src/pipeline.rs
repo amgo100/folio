@@ -37,7 +37,7 @@ use folio_core::pipeline::{resolution, selected_root};
 use folio_core::project::ProjectPath;
 use folio_core::resolve::Resolution;
 use folio_core::span_map::{source_ref, span};
-use folio_core::style::{Piece, StyledNode};
+use folio_core::style::{NodeName, Piece, StyledNode};
 use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, text};
 use folio_pdf::{
     Destination, Link, LinkTarget, ListKind, Navigation, Preflight, Provenance, Role, Span2, Tag,
@@ -1216,6 +1216,16 @@ impl folio_pdf::FontTable for FontTable<'_> {
     }
 }
 
+/// What [`missing_alt`] finds.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub(crate) struct MissingAlt {
+    /// An error at each image and drawing without alt text.
+    pub(crate) errors: EcoVec<Diagnostic>,
+    /// Every element a template image without alt text is shown for, where
+    /// the PDF writer warns of it.
+    pub(crate) shown: EcoVec<DiagSpan>,
+}
+
 /// The code of the errors that `--strict-a11y` reports (SPEC §9.4, §11.1).
 pub(crate) const STRICT_A11Y: &str = "strict-a11y";
 
@@ -1233,16 +1243,21 @@ pub(crate) const STRICT_A11Y: &str = "strict-a11y";
 /// stands for every instance made from one place, as a loop makes them.
 /// Empty when the document cannot be styled, as nothing is written then.
 #[salsa::tracked(returns(ref))]
-pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
+pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
     struct Walk {
         found: ContentFinder,
+        /// The lists and dictionaries walked, by the address and length of
+        /// their storage, which clones share: shared parts are walked once
+        /// (#491). The tree walked keeps the storage alive.
+        walked: HashSet<(usize, usize)>,
         reported: HashSet<Span>,
-        out: EcoVec<Diagnostic>,
+        out: MissingAlt,
     }
     impl Walk {
         fn report(&mut self, span: Span, noun: &str) {
-            if self.reported.insert(span) {
-                self.out.push(
+            // A detached span names no place, so each such element counts.
+            if self.reported.insert(span) || span.is_detached() {
+                self.out.errors.push(
                     Diagnostic::error(span, eco_format!("this {noun} has no alt text"))
                         .with_code(STRICT_A11Y)
                         .with_hint(
@@ -1257,8 +1272,9 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
         /// element it is shown for as a related span (where layout and the
         /// PDF writer place it).
         fn report_template(&mut self, primitive: Span, element: Span) {
+            self.out.shown.push(element.into());
             if self.reported.insert(primitive) {
-                self.out.push(
+                self.out.errors.push(
                     Diagnostic::error(primitive, "this template image has no alt text")
                         .with_code(STRICT_A11Y)
                         .with_related(element, "shown here")
@@ -1308,12 +1324,31 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
                 // A list or dictionary without content is not walked, as
                 // its shared parts could take exponential time (#491).
                 _ if !self.found.holds(value) => {}
-                Value::Array(items) => items.iter().for_each(|item| self.value(item)),
-                Value::Dict(dict) => dict.iter().for_each(|(_, item)| self.value(item)),
+                Value::Array(items) | Value::Call(_, items) => {
+                    let slice = items.as_slice();
+                    if self.walked.insert((slice.as_ptr() as usize, slice.len())) {
+                        slice.iter().for_each(|item| self.value(item));
+                    }
+                }
+                Value::Dict(dict) => {
+                    let first = dict
+                        .iter()
+                        .next()
+                        .map(|(_, v)| std::ptr::from_ref(v) as usize);
+                    if self.walked.insert((first.unwrap_or(0), dict.len())) {
+                        dict.iter().for_each(|(_, item)| self.value(item));
+                    }
+                }
                 _ => {}
             }
         }
         fn styled(&mut self, node: &StyledNode) {
+            // A drawing is one picture, which its own `alt` describes.
+            if matches!(&node.name, NodeName::Element(name)
+                if name.namespace.is_none() && name.name.as_str() == "draw")
+            {
+                return;
+            }
             for expansion in [&node.template, &node.trailer].into_iter().flatten() {
                 if let Some(header) = &expansion.header {
                     self.pieces(&header.items, node.span);
@@ -1345,8 +1380,9 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
     }
     let mut walk = Walk {
         found: ContentFinder::default(),
+        walked: HashSet::new(),
         reported: HashSet::new(),
-        out: EcoVec::new(),
+        out: MissingAlt::default(),
     };
     if let Some(root) = selected_root(db, build) {
         walk.element(root);
