@@ -71,6 +71,9 @@ pub struct World {
     /// In a long-lived world, what the last compilation of each build that
     /// did not panic gave, shared by every handle.
     kept: Option<Arc<Kept>>,
+    /// Whether alt text is required, as `--strict-a11y` asks (SPEC §9.4,
+    /// §11.1); [`World::set_strict_a11y`].
+    strict_a11y: bool,
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
@@ -354,6 +357,7 @@ impl WorldBuilder {
             lockfile_text: lockfile_text.map(|text| Lines::new(text.to_owned())),
             text_starts: Arc::default(),
             kept: self.long_lived.then(Arc::default),
+            strict_a11y: false,
         })
     }
 }
@@ -465,6 +469,25 @@ impl World {
         if let Some(kept) = &self.kept {
             kept.forget(&self.versioned_builds());
         }
+    }
+
+    /// Requires alt text, as `folio build --strict-a11y` does (SPEC §9.4,
+    /// §11.1): each image and drawing a build shows without `alt` is then
+    /// an error of the build in every target, which a compile or check
+    /// reports beside the build's own diagnostics. The Office writers read
+    /// it as `folio_render::ExportOptions::require_alt`.
+    pub fn set_strict_a11y(&mut self, strict: bool) {
+        if self.strict_a11y != strict {
+            self.strict_a11y = strict;
+            if let Some(kept) = &self.kept {
+                kept.forget(&self.versioned_builds());
+            }
+        }
+    }
+
+    /// Whether alt text is required ([`World::set_strict_a11y`]).
+    pub fn strict_a11y(&self) -> bool {
+        self.strict_a11y
     }
 
     /// Sets the date scripts see as `today`, as `folio build --today` does,

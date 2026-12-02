@@ -1,0 +1,129 @@
+//! `--strict-a11y` (SPEC §9.4, §11.1): with alt text required, each image
+//! and drawing a build shows without `alt` is an error at its element, in
+//! every target, in place of the PDF writer's warning; with every one
+//! described, the build has no such error.
+
+use folio::{Diagnostic, Name, Severity, Target, World};
+
+const MANIFEST: &str = "\
+[project]
+entry = \"main.fol\"
+edition = \"2027\"
+compiler = \"0.0.0\"
+lang = \"en\"
+
+[variants.paper]
+targets = [\"pdf\", \"docx\", \"pptx\"]
+";
+
+const SVG: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\">\
+                   <rect width=\"20\" height=\"10\"/></svg>";
+
+/// A document with a title (so the PDF claims PDF/UA-1 when it can), an
+/// image and a drawing, each described or not.
+fn world(image_alt: &str, draw_alt: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_file("ball.svg", SVG.as_bytes()).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            &format!(
+                "#doc(title: [Motion])\n\n\
+                 #image(\"ball.svg\", width: 2cm{image_alt})\n\n\
+                 #draw(unit: 1cm{draw_alt})[\n#path((0, 0), (1, 1))\n]\n"
+            ),
+        )
+        .unwrap();
+    world
+}
+
+fn diagnostics(world: &World, target: Target) -> Vec<Diagnostic> {
+    folio::compile(world, target, Some(&Name::new("paper").unwrap()))
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+fn checked(world: &World, target: Target) -> Vec<Diagnostic> {
+    folio::check(world, target, Some(&Name::new("paper").unwrap()))
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+/// The messages of the build's `strict-a11y` errors.
+fn strict(diagnostics: &[Diagnostic]) -> Vec<String> {
+    diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("strict-a11y"))
+        .inspect(|d| assert_eq!(d.severity, Severity::Error))
+        .map(|d| d.message.to_string())
+        .collect()
+}
+
+#[test]
+fn undescribed_images_and_drawings_are_errors_in_every_target() {
+    let mut world = world("", "");
+    world.set_strict_a11y(true);
+    for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+        let expected = ["this image has no alt text", "this drawing has no alt text"];
+        assert_eq!(strict(&diagnostics(&world, target)), expected, "{target}");
+        assert_eq!(strict(&checked(&world, target)), expected, "{target}");
+    }
+    // The PDF writer's warning about the image gives way to the error.
+    assert!(
+        !diagnostics(&world, Target::Pdf)
+            .iter()
+            .any(|d| d.severity == Severity::Warning && d.message.ends_with("has no alt text")),
+    );
+}
+
+#[test]
+fn described_images_and_drawings_pass() {
+    let mut world = world(", alt: \"A ball.\"", ", alt: \"A line.\"");
+    world.set_strict_a11y(true);
+    for target in [Target::Pdf, Target::Docx, Target::Pptx] {
+        assert_eq!(strict(&diagnostics(&world, target)), Vec::<String>::new());
+    }
+    // Alt text of only spaces describes nothing.
+    let mut world = world(", alt: \"  \"", ", alt: \"A line.\"");
+    world.set_strict_a11y(true);
+    assert_eq!(
+        strict(&diagnostics(&world, Target::Pdf)),
+        ["this image has no alt text"]
+    );
+}
+
+#[test]
+fn without_the_flag_nothing_is_required() {
+    let world = world("", "");
+    assert!(!world.strict_a11y());
+    assert_eq!(
+        strict(&diagnostics(&world, Target::Pdf)),
+        Vec::<String>::new()
+    );
+    // The PDF writer still warns that the file cannot claim PDF/UA-1.
+    assert!(
+        diagnostics(&world, Target::Pdf)
+            .iter()
+            .any(|d| d.severity == Severity::Warning && d.message.ends_with("has no alt text")),
+    );
+}
+
+/// What a variant does not show needs no description.
+#[test]
+fn hidden_images_need_none() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_file("ball.svg", SVG.as_bytes()).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#except-variant(\"paper\")[#image(\"ball.svg\", width: 2cm)]\n\nText.\n",
+        )
+        .unwrap();
+    world.set_strict_a11y(true);
+    assert_eq!(
+        strict(&diagnostics(&world, Target::Pdf)),
+        Vec::<String>::new()
+    );
+}

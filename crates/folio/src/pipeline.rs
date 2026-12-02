@@ -1213,3 +1213,55 @@ impl folio_pdf::FontTable for FontTable<'_> {
         self.0.faces().get(usize::try_from(id.0).ok()?)?.font()
     }
 }
+
+/// The code of the errors that `--strict-a11y` reports (SPEC §9.4, §11.1).
+pub(crate) const STRICT_A11Y: &str = "strict-a11y";
+
+/// The images and drawings a build shows without alt text, each an error
+/// at its element, as `--strict-a11y` reports them (SPEC §9.4, §11.1),
+/// whatever the target: PDF/UA-1 requires a description of each, and an
+/// Office writer would export each without one. Only what the variant
+/// shows counts: the document tree after Select. `alt` that is empty or
+/// only spaces describes nothing, and counts as none. Empty when the
+/// document cannot be styled, as nothing is written then.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
+    fn element(element: &Element, out: &mut EcoVec<Diagnostic>) {
+        if element.name.namespace.is_none()
+            && let what @ ("image" | "draw") = element.name.name.as_str()
+        {
+            let described = match element.fields.get("alt") {
+                Some(Value::Str(text)) => !text.trim().is_empty(),
+                _ => false,
+            };
+            if !described {
+                let noun = if what == "image" { "image" } else { "drawing" };
+                out.push(
+                    Diagnostic::error(element.span, eco_format!("this {noun} has no alt text"))
+                        .with_code(STRICT_A11Y)
+                        .with_hint(
+                            "`--strict-a11y` requires a description of every image and drawing: \
+                             describe what it shows with `alt: \"..\"`",
+                        ),
+                );
+            }
+        }
+        for (_, value) in element.fields.iter() {
+            if let Value::Content(content) = value {
+                walk(content, out);
+            }
+        }
+    }
+    fn walk(content: &Content, out: &mut EcoVec<Diagnostic>) {
+        for node in content.nodes() {
+            if let Node::Element(child) = node {
+                element(child, out);
+            }
+        }
+    }
+    let mut out = EcoVec::new();
+    if let Some(root) = selected_root(db, build) {
+        element(root, &mut out);
+    }
+    out
+}

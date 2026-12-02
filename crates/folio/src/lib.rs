@@ -171,6 +171,7 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
     );
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, true));
+    strict_a11y(world, build, &mut diagnostics);
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
     read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
@@ -309,6 +310,7 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
     );
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, false));
+    strict_a11y(world, build, &mut diagnostics);
     Checked {
         sources: checked.sources.clone(),
         files: files({
@@ -320,6 +322,31 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
         writes: checked.writes,
         diagnostics,
     }
+}
+
+/// Adds to a build's diagnostics, where the world requires alt text
+/// ([`World::set_strict_a11y`]), an error at each image and drawing it
+/// shows without one (SPEC §9.4, §11.1), in place of the PDF writer's
+/// warning that such an image keeps the file from claiming PDF/UA-1.
+fn strict_a11y(
+    world: &World,
+    build: folio_core::db::Build<'_>,
+    diagnostics: &mut EcoVec<Diagnostic>,
+) {
+    if !world.strict_a11y() {
+        return;
+    }
+    let errors = pipeline::missing_alt(world.db(), build);
+    if errors.is_empty() {
+        return;
+    }
+    let spans: Vec<_> = errors.iter().map(|e| e.span).collect();
+    diagnostics.retain(|d| {
+        !(d.severity == Severity::Warning
+            && d.message.ends_with("has no alt text")
+            && spans.contains(&d.span))
+    });
+    diagnostics.extend(errors.iter().cloned());
 }
 
 /// The diagnostics of a build without those that only the other variants
@@ -1072,6 +1099,7 @@ pub fn compile_versioned(
         );
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, true));
+        strict_a11y(world, build, &mut diagnostics);
         let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, true));
         read.extend(version_pairing_reads(world, variant, version));
@@ -1118,6 +1146,7 @@ pub fn check_versioned(
         );
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, false));
+        strict_a11y(world, build, &mut diagnostics);
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));

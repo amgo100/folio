@@ -40,6 +40,7 @@ pub(crate) fn check(
     layout: bool,
     leaks: bool,
     ci: bool,
+    strict_a11y: bool,
     overrides: bool,
 ) -> ExitCode {
     let layout = if layout {
@@ -52,8 +53,7 @@ pub(crate) fn check(
         args,
         Mode::Check,
         layout,
-        leaks,
-        ci,
+        (leaks, ci, strict_a11y),
         overrides.then_some(report),
     )
 }

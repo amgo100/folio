@@ -69,6 +69,9 @@ published (SPEC §16.1).
   of the source and a hint, and `--diagnostics json` gives them to an AI
   coding agent or another tool. The language server (`folio lsp`) shows
   them in your editor as you type.
+- **Require alt text** with `folio build --strict-a11y` or `folio check
+  --strict-a11y`: each image and drawing without `alt` is then an error,
+  in every output format, and no file is written until each is described.
 - **Keep sources tidy**: `folio fmt` formats content and stylesheets;
   strict mode forbids formatting written in content, and `folio promote`
   moves such a local override into a stylesheet.
