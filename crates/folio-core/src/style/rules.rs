@@ -403,7 +403,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
         if let Some(block) = pending.node.cast::<ast::ExportBlock<'_>>() {
             let mut own = super::ExportTheme::default();
-            cx.export_block(&values, block, &mut own);
+            cx.export_block(&values, block, pending.applies, &mut own);
             if pending.applies {
                 for (slot, color) in own.colors.iter() {
                     theme.set_color(slot, *color);
@@ -1822,6 +1822,7 @@ impl<'a> Compiler<'a> {
         &self,
         values: &Values<'_>,
         block: ast::ExportBlock<'_>,
+        applies: bool,
         theme: &mut super::ExportTheme,
     ) {
         let target = block.target();
@@ -1836,6 +1837,13 @@ impl<'a> Compiler<'a> {
             );
             return;
         }
+        // A value is checked where the block applies: another variant's or
+        // target's tokens may give it another kind.
+        let error = |span: Span, message: EcoString| {
+            if applies {
+                self.error(span, message);
+            }
+        };
         for decl in block.declarations() {
             if decl.to_untyped().diagnosis().errors {
                 continue;
@@ -1843,8 +1851,10 @@ impl<'a> Compiler<'a> {
             let span = decl.to_untyped().span();
             let name = decl.property().get();
             let slot = super::export::color_slot(name);
-            let font = super::FONT_SLOTS.contains(&name.as_str());
-            if slot.is_none() && !font {
+            let font = super::FONT_SLOTS
+                .into_iter()
+                .find(|f| f.eq_ignore_ascii_case(name));
+            if decl.namespace().is_some() || (slot.is_none() && font.is_none()) {
                 self.warn(
                     decl.property().span(),
                     eco_format!(
@@ -1865,23 +1875,38 @@ impl<'a> Compiler<'a> {
             let value = match compute(&declared, folio_component::Abs::pt(12.0)) {
                 Ok(value) => value,
                 Err(message) => {
-                    self.error(span, eco_format!("wrong value for `{name}`: {message}"));
+                    error(span, eco_format!("wrong value for `{name}`: {message}"));
                     continue;
                 }
             };
-            match (slot, value) {
-                (Some(slot), folio_component::Value::Color(color)) => theme.set_color(slot, color),
-                (Some(_), _) => {
-                    self.error(
+            // A font chain names the theme's font first.
+            let family = match &value {
+                folio_component::Value::Str(family) => Some(family.clone()),
+                folio_component::Value::Array(items) => match items.first() {
+                    Some(folio_component::Value::Str(family)) => Some(family.clone()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            match (slot, value, family) {
+                (Some(slot), folio_component::Value::Color(color), _) if color.a == 255 => {
+                    theme.set_color(slot, color);
+                }
+                (Some(_), folio_component::Value::Color(_), _) => error(
+                    span,
+                    eco_format!("`{name}` of the Office theme takes an opaque colour"),
+                ),
+                (Some(_), _, _) => {
+                    error(
                         span,
                         eco_format!("`{name}` of the Office theme takes a colour"),
                     );
                 }
-                (None, folio_component::Value::Str(family)) => match name.as_str() {
-                    "major-font" => theme.major_font = Some(family),
+                (None, _, Some(family)) => match font {
+                    Some("major-font") => theme.major_font = Some(family),
                     _ => theme.minor_font = Some(family),
                 },
-                (None, _) => self.error(
+                (None, _, None) => error(
                     span,
                     eco_format!("`{name}` of the Office theme takes a font family, as a string"),
                 ),

@@ -216,7 +216,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     // What the stylesheets map to the theme (SPEC §11.2) wins over the
     // fonts the master implies.
-    let exported = &styled.theme;
+    let exported = &folio_core::style::cascade(db, build).theme;
     if let Some(major) = &exported.major_font {
         theme.set_font(FontSlot::Major, major);
     }
@@ -627,7 +627,21 @@ fn mapped_slots(theme: &folio_core::style::ExportTheme) -> Vec<(ColorSlot, Rgb)>
         .colors
         .iter()
         .filter_map(|(name, c)| Some((ColorSlot::from_name(name)?, Rgb(c.r, c.g, c.b))))
-        .collect()
+        // Where two slots share a colour, the first in the theme's order.
+        .sorted_by_slot()
+}
+
+/// Slots in the theme's order ([`ColorSlot::ALL`]).
+trait SortedBySlot {
+    fn sorted_by_slot(self) -> Vec<(ColorSlot, Rgb)>;
+}
+
+impl<I: Iterator<Item = (ColorSlot, Rgb)>> SortedBySlot for I {
+    fn sorted_by_slot(self) -> Vec<(ColorSlot, Rgb)> {
+        let mut slots: Vec<_> = self.collect();
+        slots.sort_by_key(|(slot, _)| ColorSlot::ALL.iter().position(|s| s == slot));
+        slots
+    }
 }
 
 /// Writes each fixed colour of a deck that is the colour of a mapped slot

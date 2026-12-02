@@ -968,7 +968,7 @@ fn the_theme_comes_from_export_theme() {
     // Tokens mapped to the Office theme (SPEC §11.2): the theme carries
     // them, and text in a mapped colour refers to its slot.
     let styles = format!(
-        "$accent: #c0392b;\n$heading: \"Source Serif 4\";\n\
+        "$accent: #c0392b;\n$heading: \"Source Serif 4\", \"Noto Serif\";\n\
          @export theme {{ accent2: $accent; major-font: $heading; minor-font: \"Source Sans 3\"; }}\n\
          {MASTER}\nstrong {{ color: $accent; }}\n"
     );
