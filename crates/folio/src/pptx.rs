@@ -64,6 +64,10 @@ pub(crate) struct Made {
     pub deck: Deck,
     /// Each [`ProvenanceId`]'s source node and element instance.
     pub provenance: Vec<(Span, Location)>,
+    /// The deck's slides that each slide of the build made, by the
+    /// slide's index, with its number of steps: a slide per step of each
+    /// part a slide too long for its body is split into, part by part.
+    pub groups: Vec<(usize, std::ops::Range<usize>, usize)>,
     /// The boxes of Folio's layout drawn as pictures on the slides, in
     /// order: drawings, formulas and fallbacks (D-92-2), which the leak
     /// check reads as it reads a PDF's pages (SPEC §6.4).
@@ -416,14 +420,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             // the build out for measurement and reports nothing (SPEC
             // §2.3); the PPTX build itself reports no layout warnings.
             let settled = folio_core::pipeline::settle(db, build).clone();
-            let pass = Build::with_pass(
-                db,
-                build.project(db),
-                build.target(db),
-                build.variant(db).clone(),
-                build.version(db).clone(),
-                Some(settled),
-            );
+            // A sample's build keeps its sample (SPEC §10.6).
+            let pass = build.pass_of(db, settled);
             folio_core::layout::pages(db, pass)
                 .as_ref()
                 .map(|pages| boxes(pages, &wanted, &measured, scale))
@@ -431,6 +429,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
     };
     let mut fitted = Vec::with_capacity(deck_slides.len());
+    let mut groups = Vec::new();
     let measured = Measured { extents: &extents };
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
@@ -473,6 +472,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             }
         }
+        let start = fitted.len();
         fit(
             db,
             steps,
@@ -482,8 +482,27 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             measured,
             &mut fitted,
         );
+        let steps = slides.slides.get(group).map_or(1, |s| s.steps.max(1)) as usize;
+        groups.push((group, start..fitted.len(), steps));
     }
-    let deck_slides = fitted;
+    // A slide of each sample of its live regions after its steps (SPEC
+    // §10.6).
+    let deck_slides = samples::insert(
+        db,
+        build,
+        &slides,
+        fitted,
+        &mut groups,
+        &mut samples::Joined {
+            provenance: &mut cx.provenance,
+            exported: &mut cx.render.exported,
+            pieces: &mut cx.pieces,
+        },
+    );
+    // The overflow check of live regions (SPEC §10.6).
+    if build.sample(db).is_none() {
+        folio_core::live::check_overflow(db, build);
+    }
 
     let language = lang(db, build, styled, props);
     Some(Made {
@@ -503,6 +522,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
         },
         provenance: cx.provenance,
+        groups,
         exported: cx.render.exported,
         pieces: cx.pieces,
     })
@@ -2727,5 +2747,136 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
                 (!fonts.is_empty()).then(|| fonts.database())
             })
             .clone()
+    }
+}
+
+/// The extra slides of live regions' samples (SPEC §10.6): a slide per
+/// sample of a region whose `live-static` is `samples`, after the slides
+/// of its slide's steps, each the slide from the deck of the build of that
+/// sample, at the step its region is last visible on.
+mod samples {
+    use std::collections::HashMap;
+    use std::ops::Range;
+
+    use folio_core::db::{Build, Db};
+    use folio_core::pipeline::slides::Slides;
+    use folio_ooxml::deck::{DeckSlide, Shape, TableCell, TextBody};
+    use folio_ooxml::provenance::ProvenanceId;
+    use folio_syntax::Span;
+
+    use super::{Location, Made};
+
+    /// What a deck keeps of its slides besides them, which the sample
+    /// slides join: their provenance, and what the leak check reads (SPEC
+    /// §6.4).
+    pub(super) struct Joined<'a> {
+        pub provenance: &'a mut Vec<(Span, Location)>,
+        pub exported: &'a mut Vec<folio_component::Fragment>,
+        pub pieces: &'a mut Vec<super::Piece>,
+    }
+
+    /// `fitted` with the sample slides of each of `slides` after the
+    /// slides of its steps, `groups` and `joined` kept in step.
+    pub(super) fn insert(
+        db: &dyn Db,
+        build: Build<'_>,
+        slides: &Slides,
+        fitted: Vec<DeckSlide>,
+        groups: &mut Vec<(usize, Range<usize>, usize)>,
+        joined: &mut Joined<'_>,
+    ) -> Vec<DeckSlide> {
+        if build.sample(db).is_some() {
+            return fitted;
+        }
+        let pages: Vec<_> = slides
+            .slides
+            .iter()
+            .map(|slide| folio_core::live::sample_pages(db, build, slide))
+            .collect();
+        if pages.iter().all(Vec::is_empty) {
+            return fitted;
+        }
+        let mut decks: HashMap<u32, Option<Made>> = HashMap::new();
+        let mut out = Vec::with_capacity(fitted.len());
+        let mut regrouped = Vec::with_capacity(groups.len());
+        let mut fitted: Vec<Option<DeckSlide>> = fitted.into_iter().map(Some).collect();
+        for (group, range, steps) in groups.drain(..) {
+            let start = out.len();
+            out.extend(fitted[range].iter_mut().filter_map(Option::take));
+            for page in pages.get(group).into_iter().flatten() {
+                let made = decks
+                    .entry(page.sample)
+                    .or_insert_with(|| super::deck(db, build.with_sample(db, page.sample)));
+                let Some(made) = made else {
+                    continue;
+                };
+                let Some((_, made_slides, made_steps)) =
+                    made.groups.iter().find(|(g, ..)| *g == group)
+                else {
+                    continue;
+                };
+                // A slide too long for its body is split into parts, each a
+                // slide per step of the sample's deck: the sample takes
+                // every part at its step.
+                let made_steps = (*made_steps).max(1);
+                let at = page.step.map_or(0, |s| s as usize - 1).min(made_steps - 1);
+                let len = made_slides.len();
+                let parts = len.div_ceil(made_steps);
+                let offset = u32::try_from(joined.provenance.len()).unwrap_or(u32::MAX);
+                for part in 0..parts {
+                    let index =
+                        made_slides.start + (part * made_steps + at).min(len.saturating_sub(1));
+                    let Some(slide) = made.deck.slides.get(index) else {
+                        continue;
+                    };
+                    let mut slide = slide.clone();
+                    offset_slide(&mut slide, offset);
+                    out.push(slide);
+                }
+                joined.provenance.extend(made.provenance.iter().copied());
+                joined.exported.extend(made.exported.iter().cloned());
+                joined.pieces.extend(made.pieces.iter().cloned());
+            }
+            regrouped.push((group, start..out.len(), steps));
+        }
+        *groups = regrouped;
+        out
+    }
+
+    /// Moves the provenance ids of a slide by `offset`, as its deck's
+    /// provenance follows the deck it joins.
+    fn offset_slide(slide: &mut DeckSlide, offset: u32) {
+        let id = |id: &mut ProvenanceId| id.0 = id.0.saturating_add(offset);
+        let body = |body: &mut TextBody| {
+            for paragraph in &mut body.paragraphs {
+                for run in &mut paragraph.runs {
+                    id(&mut run.provenance);
+                }
+            }
+        };
+        for text in [&mut slide.title, &mut slide.body, &mut slide.notes]
+            .into_iter()
+            .flatten()
+        {
+            body(text);
+        }
+        for (picture, _) in &mut slide.pictures {
+            id(&mut picture.provenance);
+        }
+        for shape in &mut slide.shapes {
+            match shape {
+                Shape::Text { body: text, .. } => body(text),
+                Shape::Picture { picture, .. } => id(&mut picture.provenance),
+                Shape::Table { table, .. } => {
+                    for (_, cells) in &mut table.rows {
+                        for cell in cells {
+                            if let TableCell::Cell { body: text, .. } = cell {
+                                body(text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

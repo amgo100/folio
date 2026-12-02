@@ -240,6 +240,10 @@ impl Vm<'_> {
         // An element a component draws gets its drawing (SPEC §3.2).
         let element = self.generated(element)?;
         let element = self.lowered(element)?;
+        // A live region is checked as it is called, and rendered when the
+        // slide around it is made (SPEC §10.6).
+        self.check_live(&element)?;
+        let element = self.live_regions(element)?;
         Ok(Content::node(Node::Element(element)))
     }
 

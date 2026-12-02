@@ -62,6 +62,16 @@ published (SPEC §16.1).
   that triggers and bindings name what they read, that each control
   has a name of its own on its slide, and that every value a countdown
   or control can show fits the box its `reserve` gives it.
+- **Draw what the sliders set** with `#live((angle, speed) => [..])`: a
+  live region on a slide is drawn from the inputs it names, at their
+  starting values on paper, and with `samples: ((angle: 30), (angle:
+  60))` each sample gets a page of its own after the slide (`4-s1`,
+  `4-s2`), or a slide of its own in PowerPoint, with the controls'
+  captions showing the sample's values; `live { live-static: grid; }`
+  shows them side by side on the slide instead, for a handout. Folio
+  renders the region at
+  every value it can take and stops the build, naming the values, when
+  one would not fit the height its `reserve` gives it.
 - **Cite sources** from a BibTeX or CSL-JSON file, in a built-in citation
   style, with a bibliography.
 - **Write in English or Polish**, with the right quotation marks,

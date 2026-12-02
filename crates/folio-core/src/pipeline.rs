@@ -126,6 +126,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         &styled.properties,
         &doc.root,
         &styled.root,
+        build.sample(db).unwrap_or(0),
     );
     Some(Selected {
         styled: Styled {
@@ -245,21 +246,13 @@ pub fn resolve_counters(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
 #[salsa::tracked(returns(ref))]
 pub fn settle(db: &dyn Db, build: Build<'_>) -> PageNumbers {
     let build = build.base(db);
-    let project = build.project(db);
-    let variant = build.variant(db).clone();
     let Some(counted) = resolve_counters(db, build).as_ref() else {
         return PageNumbers::default();
     };
     let mut used = PageNumbers::default().for_targets(counted.resolution.page_targets());
     loop {
-        let pass = Build::with_pass(
-            db,
-            project,
-            build.target(db),
-            variant.clone(),
-            build.version(db).clone(),
-            Some(used.clone()),
-        );
+        // A sample's build keeps its sample (SPEC §10.6).
+        let pass = build.pass_of(db, used.clone());
         let Some(pages) = pages(db, pass).as_ref() else {
             return used;
         };

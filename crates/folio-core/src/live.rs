@@ -1,0 +1,436 @@
+//! Live regions on static targets (SPEC §10.6): which samples a deck shows
+//! on pages of their own, after each slide's last step.
+//!
+//! Evaluation renders each region at its defaults and at its samples
+//! (`crate::eval`'s `live` module), numbering a slide's samples across its
+//! regions in document order. A build of one sample ([`Build::sample`])
+//! shows that sample's renderings, and the defaults elsewhere; the deck
+//! takes from it the slide as it is at the last step on which the
+//! sample's region is visible. `live-static` on a region chooses whether
+//! its samples have pages: `samples`, the initial value, does; `default`
+//! shows the defaults alone.
+
+use std::collections::{HashMap, HashSet};
+
+use folio_component::{Location, Value as Style};
+
+use crate::db::{Build, Db};
+use crate::eval::{Element, Node, Value};
+use crate::model::document;
+use crate::pipeline::slides::Slide;
+use crate::style::{NodeName, StyledNode};
+
+/// A sample page of a slide: the sample it shows, and the step of the
+/// slide it shows it at (`None` for a slide without steps).
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct SamplePage {
+    /// The sample, numbered from 1 across the slide's regions.
+    pub sample: u32,
+    /// The step the page shows the slide at.
+    pub step: Option<u32>,
+}
+
+/// The sample pages of `slide`, in the order of their samples, in a build
+/// of the defaults `build`: one per sample of a region whose `live-static`
+/// is `samples`, at the last step on which the region is visible. None
+/// for a slide that no `#slide` makes, which holds no live region.
+pub fn sample_pages(db: &dyn Db, build: Build<'_>, slide: &Slide) -> Vec<SamplePage> {
+    if !slide.element {
+        return Vec::new();
+    }
+    let project = build.project(db);
+    let Some(doc) = document(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    )
+    .as_ref() else {
+        return Vec::new();
+    };
+    let Some(element) = find(&doc.root, slide.start) else {
+        return Vec::new();
+    };
+    // Each region of the slide, with its samples.
+    let mut regions: Vec<(Location, Vec<u32>)> = Vec::new();
+    regions_in(element, &mut regions);
+    if regions.is_empty() {
+        return Vec::new();
+    }
+    let Some(styled) = crate::pipeline::step_styled(db, build) else {
+        return Vec::new();
+    };
+    let props = &styled.properties;
+    let live_static = crate::style::builtin(props, "live-static");
+    let mut nodes: HashMap<Location, &StyledNode> = HashMap::new();
+    let wanted: HashSet<Location> = regions.iter().map(|(l, _)| *l).collect();
+    styled_at(&styled.root, &wanted, &mut nodes);
+    let mut out = Vec::new();
+    for (location, samples) in regions {
+        // A region the variant leaves out has no styled node.
+        let Some(node) = nodes.get(&location) else {
+            continue;
+        };
+        if matches!(
+            node.style.value(props, live_static),
+            Some(Style::Keyword(k)) if k.as_str() != "samples"
+        ) {
+            continue;
+        }
+        let Some(step) = last_visible(db, build, slide, location) else {
+            continue;
+        };
+        out.extend(
+            samples
+                .into_iter()
+                .map(|sample| SamplePage { sample, step }),
+        );
+    }
+    out.sort_by_key(|page| page.sample);
+    out
+}
+
+/// The last step on which the region at `location` is visible: `Some(None)`
+/// for a slide without steps, `None` where no step shows it.
+fn last_visible(
+    db: &dyn Db,
+    build: Build<'_>,
+    slide: &Slide,
+    location: Location,
+) -> Option<Option<u32>> {
+    if slide.steps <= 1 && slide.controls.is_empty() {
+        return Some(None);
+    }
+    for step in (1..=slide.steps).rev() {
+        let stepped = build.base(db).with_step(db, step);
+        let Some(tree) = crate::pipeline::step_styled(db, stepped) else {
+            continue;
+        };
+        let mut found = HashMap::new();
+        styled_at(&tree.root, &HashSet::from([location]), &mut found);
+        if found.is_empty() {
+            continue;
+        }
+        if !crate::pipeline::steps::hidden(slide, step, &tree.root).contains(&location) {
+            return Some(Some(step));
+        }
+    }
+    None
+}
+
+/// The element at `location` in a document tree.
+fn find(element: &Element, location: Location) -> Option<&Element> {
+    if element.location == location {
+        return Some(element);
+    }
+    element.fields.iter().find_map(|(_, value)| {
+        contents(value).into_iter().find_map(|content| {
+            content.nodes().iter().find_map(|node| match node {
+                Node::Element(child) => find(child, location),
+                _ => None,
+            })
+        })
+    })
+}
+
+/// The live regions in an element, with the numbers of their samples.
+fn regions_in(element: &Element, out: &mut Vec<(Location, Vec<u32>)>) {
+    for (_, value) in element.fields.iter() {
+        for content in contents(value) {
+            for node in content.nodes() {
+                let Node::Element(child) = node else {
+                    continue;
+                };
+                if child.name.namespace.is_none() && child.name.name.as_str() == "live" {
+                    let mut samples = Vec::new();
+                    renderings_in(child, &mut samples);
+                    samples.sort_unstable();
+                    samples.dedup();
+                    if !samples.is_empty() {
+                        out.push((child.location, samples));
+                    }
+                } else {
+                    regions_in(child, out);
+                }
+            }
+        }
+    }
+}
+
+/// The numbers of the samples rendered in a region: its renderings are
+/// in its body, in the paragraphs of an inline one.
+fn renderings_in(element: &Element, out: &mut Vec<u32>) {
+    for (_, value) in element.fields.iter() {
+        for content in contents(value) {
+            for node in content.nodes() {
+                let Node::Element(child) = node else {
+                    continue;
+                };
+                if child.name.namespace.is_none()
+                    && child.name.name.as_str() == crate::eval::RENDERING
+                {
+                    if let Some(Value::Int(n)) = child.field("sample")
+                        && *n > 0
+                    {
+                        out.push(u32::try_from(*n).unwrap_or(u32::MAX));
+                    }
+                } else {
+                    renderings_in(child, out);
+                }
+            }
+        }
+    }
+}
+
+/// The styled nodes at the locations `wanted`.
+fn styled_at<'s>(
+    node: &'s StyledNode,
+    wanted: &HashSet<Location>,
+    out: &mut HashMap<Location, &'s StyledNode>,
+) {
+    if matches!(node.name, NodeName::Element(_)) && wanted.contains(&node.location) {
+        out.insert(node.location, node);
+    }
+    for child in &node.children {
+        styled_at(child, wanted, out);
+    }
+}
+
+/// The content a field's value holds, each list it shares looked at once:
+/// `a = (a, a)` forty times is a list of 2^40 items (#491).
+fn contents(value: &Value) -> Vec<&crate::eval::Content> {
+    fn add<'v>(
+        value: &'v Value,
+        seen: &mut HashSet<(usize, usize)>,
+        out: &mut Vec<&'v crate::eval::Content>,
+    ) {
+        match value {
+            Value::Content(content) => out.push(content),
+            Value::Array(items) if seen.insert((items.storage(), items.len())) => {
+                for item in items.iter() {
+                    add(item, seen, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    add(value, &mut HashSet::new(), &mut out);
+    out
+}
+
+/// The samples a deck of a build shows on pages of their own (SPEC
+/// §10.6), each once, in order: those of its slides' regions whose
+/// `live-static` is `samples`.
+pub fn shown_samples(db: &dyn Db, build: Build<'_>) -> Vec<u32> {
+    let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
+        return Vec::new();
+    };
+    let Some(slides) = &sequenced.slides else {
+        return Vec::new();
+    };
+    let mut out: Vec<u32> = slides
+        .slides
+        .iter()
+        .flat_map(|slide| sample_pages(db, build, slide))
+        .map(|page| page.sample)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The [`Build::sample`] of the build the overflow check measures a live
+/// region's renderings in: the defaults, with every rendering the check
+/// made laid out as a space that takes no room. No other build lays them
+/// out, so the steps, passes and previews of a deck pay nothing for them.
+pub const CHECKS: u32 = u32::MAX;
+
+/// The code of the overflow check's diagnostics.
+pub const OVERFLOW: &str = "live-overflow";
+
+/// Checks that every rendering of a live region the overflow check made
+/// fits the height `reserve` gives the region (SPEC §10.6), from the
+/// heights layout measures them at in the build of [`CHECKS`] of `build`:
+/// an error at the region with the values of its tallest rendering,
+/// unless its `overflow` is `clip` or `shrink`, which accept it; and a
+/// warning where the check covered only some combinations of its values.
+pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
+    use crate::diag::{self, Diagnostic};
+    use ecow::eco_format;
+    let layout = build.base(db);
+    let project = layout.project(db);
+    let Some(doc) = document(
+        db,
+        project,
+        layout.variant(db).clone(),
+        layout.version(db).clone(),
+    )
+    .as_ref() else {
+        return;
+    };
+    let mut regions: Vec<Region<'_>> = Vec::new();
+    find_regions(&doc.root, &mut regions);
+    if regions.is_empty() {
+        return;
+    }
+    // Laid out at the page numbers the build of the defaults settles on,
+    // which the renderings, taking no room, do not change.
+    let settled = crate::pipeline::settle(db, layout).clone();
+    let checks = layout.with_sample(db, CHECKS).pass_of(db, settled);
+    let Some(pages) = crate::layout::pages(db, checks).as_ref() else {
+        return;
+    };
+    let heights: HashMap<Location, folio_component::Abs> = pages
+        .spaces
+        .iter()
+        .filter(|s| s.kind == crate::variants::select::SpaceKind::Measure)
+        .map(|s| (s.location, s.height))
+        .collect();
+    let Some(styled) = crate::style::styles(db, layout.base(db)).as_ref() else {
+        return;
+    };
+    let props = &styled.properties;
+    let wanted: HashSet<Location> = regions.iter().map(|r| r.element.location).collect();
+    let mut nodes = HashMap::new();
+    styled_at(&styled.root, &wanted, &mut nodes);
+    for region in regions {
+        let element = region.element;
+        let Some(node) = nodes.get(&element.location) else {
+            continue;
+        };
+        // A region the variant does not show has nothing measured.
+        if !region.checks.iter().any(|(l, _)| heights.contains_key(l)) {
+            continue;
+        }
+        if element.field(crate::eval::PARTIAL).is_some() {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!(
+                        "the overflow check of this live region is partial: its combinations \
+                         of values are more than {}, so each value was checked with the other \
+                         inputs at their extremes and defaults",
+                        crate::eval::MAX_CHECKS
+                    ),
+                )
+                .with_code(OVERFLOW),
+            );
+        }
+        let reserve = node
+            .style
+            .value(props, crate::style::builtin(props, "reserve"));
+        let Some(Style::Array(sizes)) = reserve else {
+            continue;
+        };
+        let [_, Style::Length(reserved)] = sizes.as_slice() else {
+            continue;
+        };
+        let accepted = matches!(
+            node.style.value(props, crate::style::builtin(props, "overflow")),
+            Some(Style::Keyword(k)) if matches!(k.as_str(), "clip" | "shrink")
+        );
+        if accepted {
+            continue;
+        }
+        // The tallest rendering, the first of them on a tie.
+        let tallest = region
+            .checks
+            .iter()
+            .filter_map(|(location, values)| heights.get(location).map(|h| (*h, values)))
+            .fold(
+                None,
+                |best: Option<(folio_component::Abs, &&crate::eval::Dict)>, next| match best {
+                    Some(best) if best.0 >= next.0 => Some(best),
+                    _ => Some(next),
+                },
+            );
+        let Some((height, values)) = tallest else {
+            continue;
+        };
+        if height <= *reserved + folio_component::Abs::pt(0.01) {
+            continue;
+        }
+        let with: Vec<String> = values
+            .iter()
+            .map(|(name, value)| format!("`{name}` = {}", crate::eval::ops::short_repr(value)))
+            .collect();
+        let at = if with.is_empty() {
+            String::new()
+        } else {
+            format!("with {}, ", with.join(", "))
+        };
+        diag::report(
+            db,
+            Diagnostic::error(
+                element.span,
+                eco_format!(
+                    "this live region does not fit its reserved box: {at}it is {} tall, but \
+                     `reserve` gives it {}",
+                    centimetres(height),
+                    centimetres(*reserved),
+                ),
+            )
+            .with_hint(
+                "raise `reserve`, narrow the inputs' ranges, or accept it with `overflow: \
+                 clip` or `shrink`",
+            )
+            .with_code(OVERFLOW),
+        );
+    }
+}
+
+/// A live region and the renderings its overflow check measures, each
+/// with the values it was made at.
+struct Region<'e> {
+    element: &'e Element,
+    checks: Vec<(Location, &'e crate::eval::Dict)>,
+}
+
+fn find_regions<'e>(element: &'e Element, out: &mut Vec<Region<'e>>) {
+    for (_, value) in element.fields.iter() {
+        for content in contents(value) {
+            for node in content.nodes() {
+                let Node::Element(child) = node else {
+                    continue;
+                };
+                if child.name.namespace.is_none() && child.name.name.as_str() == "live" {
+                    let mut checks = Vec::new();
+                    checks_in(child, &mut checks);
+                    out.push(Region {
+                        element: child,
+                        checks,
+                    });
+                } else {
+                    find_regions(child, out);
+                }
+            }
+        }
+    }
+}
+
+fn checks_in<'e>(element: &'e Element, out: &mut Vec<(Location, &'e crate::eval::Dict)>) {
+    for (_, value) in element.fields.iter() {
+        for content in contents(value) {
+            for node in content.nodes() {
+                let Node::Element(child) = node else {
+                    continue;
+                };
+                if let Some(Value::Dict(values)) = child.field(crate::eval::CHECK)
+                    && crate::eval::is_check(child)
+                {
+                    out.push((child.location, values));
+                } else {
+                    checks_in(child, out);
+                }
+            }
+        }
+    }
+}
+
+/// A length in centimetres, to a tenth: `7.5cm`.
+fn centimetres(length: folio_component::Abs) -> String {
+    let tenths = libm::round(length.to_pt() / 72.0 * 2.54 * 10.0) / 10.0;
+    format!("{tenths}cm")
+}

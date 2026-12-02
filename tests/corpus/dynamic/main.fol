@@ -28,3 +28,29 @@
 
   #countdown(90s, start: on(<again>), pausable: false)
 ]
+
+// SPEC §10.6: a graph the sliders redraw. PDF shows it at their defaults,
+// and each sample on a page of its own after the slide (2-s1, 2-s2).
+
+#let g = 9.81
+#let height(x, u: 1, angle: 45) = {
+  let t = angle * calc.pi / 180
+  x * calc.tan(t) - g * x * x / (2 * u * u * calc.cos(t) * calc.cos(t))
+}
+#let range-of(u, angle) = u * u * calc.sin(2 * angle * calc.pi / 180) / g
+
+#slide[
+  = Range of a projectile
+
+  #slider("angle", label: [Launch angle], min: 10, max: 80, step: 1, value: 45, unit: "deg")
+
+  #slider("speed", label: [Launch speed], min: 5, max: 20, step: 0.5, value: 12, unit: "m s^-1")
+
+  #live(reserve: (100%, 8cm), samples: ((angle: 30), (angle: 60)), (angle, speed) => [
+    #plot(x: (0, 45, "x", "m"), y: (0, 22, "y", "m"), alt: "The path of a ball launched at " + str(angle) + " degrees and " + str(speed) + " metres per second.")[
+      #series(fn: x => height(x, u: speed, angle: angle), domain: (0, range-of(speed, angle)))
+    ]
+
+    Range: $R = qty(#calc.round(range-of(speed, angle), digits: 1), "m")$
+  ])
+]
