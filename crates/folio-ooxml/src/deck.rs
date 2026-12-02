@@ -525,7 +525,15 @@ impl Log<'_> {
 }
 
 /// Writes the paragraphs of a text body (`a:p`), at least one.
-fn write_paragraphs(w: &mut XmlWriter, body: &TextBody, language: &str, log: &mut Log<'_>) {
+/// `own` says that no master text style marks the paragraphs (a text box,
+/// a table cell, notes): their bullets and numbers are written in full.
+fn write_paragraphs(
+    w: &mut XmlWriter,
+    body: &TextBody,
+    language: &str,
+    log: &mut Log<'_>,
+    own: bool,
+) {
     let empty = [Paragraph::new(Vec::new())];
     let paragraphs: &[Paragraph] = if body.paragraphs.is_empty() {
         &empty
@@ -534,7 +542,7 @@ fn write_paragraphs(w: &mut XmlWriter, body: &TextBody, language: &str, log: &mu
     };
     for paragraph in paragraphs {
         w.start("a:p", &[]);
-        write_paragraph_props(w, paragraph);
+        write_paragraph_props(w, paragraph, own);
         for run in &paragraph.runs {
             write_run(w, run, language);
             log.run(run);
@@ -550,7 +558,7 @@ fn write_paragraphs(w: &mut XmlWriter, body: &TextBody, language: &str, log: &mu
     }
 }
 
-fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
+fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
     let level = paragraph.level.min(8).to_string();
     let mut attrs: Vec<(&str, &str)> = Vec::new();
     if paragraph.level > 0 {
@@ -565,7 +573,20 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph) {
     if let Some(align) = align {
         attrs.push(("algn", align));
     }
+    // Outside a placeholder, a marked paragraph hangs its marker at its
+    // level's indent, as the master's body style does.
+    let margin = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
+    if own && paragraph.bullet != Bullet::None {
+        attrs.push(("marL", &margin));
+        attrs.push(("indent", "-342900"));
+    }
     match paragraph.bullet {
+        Bullet::Inherit if own => {
+            w.start("a:pPr", &attrs);
+            w.empty("a:buFont", &[("typeface", "Arial")]);
+            w.empty("a:buChar", &[("char", "\u{2022}")]);
+            w.end("a:pPr");
+        }
         Bullet::Inherit => {
             if !attrs.is_empty() {
                 w.empty("a:pPr", &attrs);
@@ -1062,7 +1083,7 @@ impl Deck {
         w.start("p:txBody", &[]);
         w.empty("a:bodyPr", &[]);
         w.empty("a:lstStyle", &[]);
-        write_paragraphs(&mut w, notes, &self.language, log);
+        write_paragraphs(&mut w, notes, &self.language, log, true);
         w.end("p:txBody");
         w.end("p:sp");
         w.end("p:spTree");
@@ -1195,7 +1216,7 @@ impl Deck {
             w.empty("a:bodyPr", &[]);
         }
         w.empty("a:lstStyle", &[]);
-        write_paragraphs(w, body, &self.language, &mut cx.log);
+        write_paragraphs(w, body, &self.language, &mut cx.log, false);
         w.end("p:txBody");
     }
 
@@ -1229,7 +1250,7 @@ impl Deck {
         w.empty("a:normAutofit", &[]);
         w.end("a:bodyPr");
         w.empty("a:lstStyle", &[]);
-        write_paragraphs(w, body, &self.language, &mut cx.log);
+        write_paragraphs(w, body, &self.language, &mut cx.log, true);
         w.end("p:txBody");
         w.end("p:sp");
     }
@@ -1367,7 +1388,7 @@ impl Deck {
                 w.start("a:txBody", &[]);
                 w.empty("a:bodyPr", &[]);
                 w.empty("a:lstStyle", &[]);
-                write_paragraphs(w, body, &self.language, &mut cx.log);
+                write_paragraphs(w, body, &self.language, &mut cx.log, true);
                 w.end("a:txBody");
                 w.empty("a:tcPr", &[]);
                 w.end("a:tc");

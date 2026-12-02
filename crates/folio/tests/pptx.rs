@@ -303,3 +303,30 @@ fn components_give_their_own_output() {
         "{slide}"
     );
 }
+
+#[test]
+fn grids_lettered_lists_and_text_boxes() {
+    let styles = format!(
+        "{MASTER}\nheading[level=2].only {{ slide-layout: \"Title Only\"; }}\n\
+         enum {{ numbering: \"(a)\"; }}\n"
+    );
+    let world = world(
+        &styles,
+        "== Grid\n\n#grid[\n  | a | b |\n  | c | d |\n]\n\n\
+         + First.\n+ Second.\n\n\
+         #heading(level: 2, class: \"only\")[Boxed]\n\n- In a text box.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // Two columns, as layout counts them without `column-tracks`.
+    assert_eq!(slide.matches("<a:gridCol ").count(), 2, "{slide}");
+    assert_eq!(slide.matches("<a:tr ").count(), 2, "{slide}");
+    // A lettered list keeps Folio's markers as text, unmarked by PowerPoint.
+    assert!(slide.contains("<a:t>(a)"), "{slide}");
+    assert!(slide.contains("<a:t>(b)"), "{slide}");
+    assert!(!slide.contains("buAutoNum"), "{slide}");
+    // A list in a text box writes its bullets in full.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains(r#"<a:buChar char="•"/>"#), "{slide}");
+}

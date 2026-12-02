@@ -258,10 +258,24 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         .collect();
     let boxes = match wanted.is_empty() {
         true => Boxes::new(),
-        false => folio_core::layout::pages(db, build)
-            .as_ref()
-            .map(|pages| boxes(pages, &wanted))
-            .unwrap_or_default(),
+        false => {
+            // The last layout pass of the page-number fixpoint, which lays
+            // the build out for measurement and reports nothing (SPEC
+            // §2.3); the PPTX build itself reports no layout warnings.
+            let settled = folio_core::pipeline::settle(db, build).clone();
+            let pass = Build::with_pass(
+                db,
+                build.project(db),
+                build.target(db),
+                build.variant(db).clone(),
+                build.version(db).clone(),
+                Some(settled),
+            );
+            folio_core::layout::pages(db, pass)
+                .as_ref()
+                .map(|pages| boxes(pages, &wanted))
+                .unwrap_or_default()
+        }
     };
     let mut render = Render::new(folio_core::fonts::fonts(db, build.project(db)));
     let deck_slides = deck_slides
@@ -560,6 +574,7 @@ fn find_in_value(value: &folio_core::eval::Value, location: Location) -> Option<
 fn find_in_content(content: &Content, location: Location) -> Option<&Element> {
     content.nodes().iter().find_map(|node| match node {
         Node::Element(element) => find_element(element, location),
+        Node::Slot(slot) => find_in_content(&slot.body, location),
         _ => None,
     })
 }
@@ -583,6 +598,9 @@ fn plain_value(value: &folio_core::eval::Value, out: &mut String) {
                     Node::Parbreak(_) => out.push('\n'),
                     Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
                     Node::Element(element) => plain_text(element, out),
+                    Node::Slot(slot) => {
+                        plain_value(&folio_core::eval::Value::Content(slot.body.clone()), out)
+                    }
                     _ => {}
                 }
             }
@@ -639,7 +657,11 @@ enum FreeKind {
 
 impl<'a> Cx<'a> {
     fn id(&mut self, span: Span, location: Location) -> ProvenanceId {
-        self.provenance.push((span, location));
+        // The same source as the last run's is the same id, so that runs
+        // formatted alike join.
+        if self.provenance.last() != Some(&(span, location)) {
+            self.provenance.push((span, location));
+        }
         ProvenanceId(self.provenance.len() as u32 - 1)
     }
 
@@ -698,14 +720,15 @@ impl<'a> Cx<'a> {
             // The item's first paragraph, wherever it is in the item, takes
             // its marker as PowerPoint's bullet or number.
             let bullet = match element {
-                "enum-item" => Bullet::Number(self.number(block)),
+                "enum-item" => self.number(block),
                 "list-item" => Bullet::Inherit,
                 _ => Bullet::None,
             };
+            // The marker leaves the text where PowerPoint sets one itself.
             let marker = self
                 .resolution
                 .marker(block.location)
-                .filter(|m| m.part.is_none())
+                .filter(|m| m.part.is_none() && bullet != Bullet::None)
                 .map(|m| m.text.clone());
             self.pending = Some((bullet, depth, marker));
         }
@@ -808,7 +831,8 @@ impl<'a> Cx<'a> {
                         for i in 0..columns {
                             let mut cell = TextBody::default();
                             if let Some(blocks) = row.get(i) {
-                                let mut inner = Vec::new();
+                                // A table or image in a cell is placed with
+                                // the instance's other boxes.
                                 self.export_blocks(
                                     blocks,
                                     owner,
@@ -816,7 +840,7 @@ impl<'a> Cx<'a> {
                                     fonts,
                                     0,
                                     &mut cell,
-                                    &mut inner,
+                                    free,
                                     lists,
                                 );
                             }
@@ -891,14 +915,20 @@ impl<'a> Cx<'a> {
     }
 
     /// The number of an enum item: its marker's number, where it is one.
-    fn number(&self, block: &TextBlock) -> u32 {
+    /// The bullet of an enum item: PowerPoint's arabic numbers where the
+    /// item's marker is one (`3.`), else none, and the marker stays in the
+    /// text (`(a)`, `iv.`, `1.2.`), as Folio numbers it.
+    fn number(&self, block: &TextBlock) -> Bullet {
         self.resolution
             .marker(block.location)
             .and_then(|m| {
-                let digits: String = m.text.chars().filter(char::is_ascii_digit).collect();
-                digits.parse().ok()
+                let number = m.text.trim().strip_suffix('.')?;
+                if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+                number.parse().ok().map(Bullet::Number)
             })
-            .unwrap_or(1)
+            .unwrap_or(Bullet::None)
     }
 
     /// The images of a block's paragraphs, as pictures.
@@ -1105,68 +1135,74 @@ impl<'a> Cx<'a> {
                 _ => None,
             })
             .collect();
-        let columns = match block
-            .style
-            .value(self.props, self.props.builtin("column-tracks"))
-        {
-            Some(Value::Array(tracks)) => tracks.len().max(1),
-            _ => 0,
-        };
-        let spans: Vec<(usize, usize)> = cells
+        // Columns and places as layout counts and places them (SPEC §7.4):
+        // as many columns as `column-tracks` gives or the cells ask for,
+        // cells at their explicit places, the others by auto-flow.
+        use folio_core::text::{CellSpec, MAX_TRACKS};
+        let specs: Vec<CellSpec> = cells
             .iter()
             .map(|c| match &c.table {
-                Some(TableRole::Cell(spec)) => (spec.colspan.max(1), spec.rowspan.max(1)),
-                _ => (1, 1),
+                Some(TableRole::Cell(spec)) => *spec,
+                _ => CellSpec {
+                    colspan: 1,
+                    rowspan: 1,
+                    column: None,
+                    row: None,
+                },
             })
             .collect();
-        let columns = if columns == 0 {
-            spans.iter().map(|s| s.0).max().unwrap_or(1).max(1)
-        } else {
-            columns
+        let font_size = match block
+            .style
+            .value(self.props, self.props.builtin("font-size"))
+        {
+            Some(Value::Length(size)) => *size,
+            _ => Abs::pt(11.0),
         };
-        let columns = columns.min(folio_core::text::MAX_TRACKS);
-        // Place cells: a grid of occupied places.
-        let mut grid: Vec<Vec<Option<TableCell>>> = Vec::new();
+        let given = block
+            .style
+            .value(self.props, self.props.builtin("column-tracks"))
+            .and_then(|v| folio_core::layout::parse_tracks(v, font_size, Abs::pt(1000.0)))
+            .map_or(0, |tracks| tracks.len());
+        let asked = specs
+            .iter()
+            .map(|s| s.column.unwrap_or(1).saturating_sub(1) + s.colspan.min(MAX_TRACKS))
+            .max()
+            .unwrap_or(1);
+        let columns = given.max(asked).clamp(1, MAX_TRACKS);
+        let (places, row_count) = folio_core::layout::place(&specs, columns);
+        let mut grid: Vec<Vec<Option<TableCell>>> = vec![vec![None; columns]; row_count];
         let mut placed = Vec::with_capacity(cells.len());
-        let (mut row, mut col) = (0usize, 0usize);
         let base = TextStyle::default();
-        for (cell, (colspan, rowspan)) in cells.iter().zip(&spans) {
-            let colspan = (*colspan).min(columns);
-            loop {
-                while grid.len() <= row {
-                    grid.push(vec![None; columns]);
-                }
-                if col + colspan > columns {
-                    row += 1;
-                    col = 0;
-                    continue;
-                }
-                if (col..col + colspan).all(|c| grid[row][c].is_none()) {
-                    break;
-                }
-                col += 1;
-            }
+        for (cell, place) in cells.iter().zip(&places) {
+            let (row, col) = (place.row, place.column);
             let mut body = TextBody::default();
             let mut free = Vec::new();
             self.block(cell, &base, fonts, 0, &mut body, &mut free, true);
-            for r in row..row + rowspan {
-                while grid.len() <= r {
-                    grid.push(vec![None; columns]);
-                }
-                for (c, place) in grid[r].iter_mut().enumerate().skip(col).take(colspan) {
-                    *place = Some(TableCell::Covered {
+            if !free.is_empty() {
+                self.warn_once(
+                    "table-cell-content",
+                    cell.span,
+                    "PowerPoint tables hold text only, so a table, picture or formula in a \
+                     table cell is left out"
+                        .into(),
+                );
+            }
+            for (r, places) in grid.iter_mut().enumerate().skip(row).take(place.rowspan) {
+                for (c, slot) in places.iter_mut().enumerate().skip(col).take(place.colspan) {
+                    *slot = Some(TableCell::Covered {
                         horizontal: c > col,
                         vertical: r > row,
                     });
                 }
             }
-            grid[row][col] = Some(TableCell::Cell {
-                body,
-                colspan: colspan as u32,
-                rowspan: *rowspan as u32,
-            });
+            if let Some(slot) = grid.get_mut(row).and_then(|r| r.get_mut(col)) {
+                *slot = Some(TableCell::Cell {
+                    body,
+                    colspan: place.colspan as u32,
+                    rowspan: place.rowspan as u32,
+                });
+            }
             placed.push((row, col, cell.location));
-            col += colspan;
         }
         let rows = grid
             .into_iter()
@@ -1333,25 +1369,42 @@ fn place(
     };
     let n = free.len() as i64;
     let share = area.height / n;
+    // Items that share one box, such as the tables and images a
+    // component's output gives for one instance, split it into rows.
+    let mut sharing: HashMap<Location, (usize, usize)> = HashMap::new();
+    for item in &free {
+        sharing.entry(item.location).or_insert((0, 0)).0 += 1;
+    }
     for (i, item) in free.into_iter().enumerate() {
         let cell = Frame {
             y: area.y + share * i as i64,
             height: share,
             ..area
         };
-        let laid = boxes.get(&item.location);
+        let laid = boxes.get(&item.location).map(|(origin, size, fragment)| {
+            let frame = frame_of(*origin, *size);
+            let (count, seen) = sharing.get_mut(&item.location).expect("counted above");
+            let part = frame.height / *count as i64;
+            let frame = Frame {
+                y: frame.y + part * *seen as i64,
+                height: part,
+                ..frame
+            };
+            *seen += 1;
+            (frame, *count == 1, fragment)
+        });
         match item.kind {
             FreeKind::Picture(picture) => {
                 let frame = match laid {
-                    Some((origin, size, _)) => frame_of(*origin, *size),
+                    Some((frame, true, _)) => frame,
+                    Some((frame, false, _)) => folio_ooxml::deck::fit(&picture, frame),
                     None => folio_ooxml::deck::fit(&picture, cell),
                 };
                 slide.shapes.push(Shape::Picture { frame, picture });
             }
             FreeKind::Table(mut table, cells) => {
                 let frame = match laid {
-                    Some((origin, size, _)) => {
-                        let frame = frame_of(*origin, *size);
+                    Some((frame, _, _)) => {
                         size_tracks(&mut table, &cells, frame, boxes);
                         frame
                     }
@@ -1374,10 +1427,8 @@ fn place(
                 slide.shapes.push(Shape::Table { frame, table });
             }
             FreeKind::Laid { alt, provenance } => {
-                match laid.and_then(|(origin, size, fragment)| {
-                    render
-                        .export(fragment, &alt)
-                        .map(|image| (frame_of(*origin, *size), image))
+                match laid.and_then(|(frame, _, fragment)| {
+                    render.export(fragment, &alt).map(|image| (frame, image))
                 }) {
                     Some((frame, image)) => slide.shapes.push(Shape::Picture {
                         frame,

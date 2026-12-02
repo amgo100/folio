@@ -114,7 +114,7 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
             }
             // What each component's element becomes, warning of fallbacks.
             folio_core::mapping::target_mappings(db, build);
-            pptx_deck(db, build).is_some()
+            pptx_written(db, build).is_some()
         }
         Target::Docx => {
             if step_styled(db, build).is_some() {
@@ -668,34 +668,31 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
                 }
             }
         }
-        Target::Pptx => {
-            let made = pptx_deck(db, build).as_ref()?;
-            match made.deck.write(&folio_ooxml::ZipOptions::default()) {
-                Ok(written) => Some(written.bytes.into()),
-                Err(error) => {
-                    let root = step_styled(db, build)?.root.span;
-                    let at = document_span(db, build, root);
-                    diag::report(
-                        db,
-                        Diagnostic::error(
-                            at,
-                            eco_format!("cannot write the presentation: {error}"),
-                        ),
-                    );
-                    None
-                }
-            }
-        }
+        Target::Pptx => pptx_written(db, build).clone(),
         Target::Live | Target::Docx => None,
     }
 }
 
-/// The deck a build of the PPTX target writes (SPEC §11.3), or `None` when
-/// the document could not be styled: a query, so that the check and the
-/// emit of a build make it once.
+/// The presentation a build of the PPTX target writes (SPEC §11.3): its
+/// deck ([`crate::pptx`]) written by `folio-ooxml`, or `None` when the
+/// document could not be styled or the writer failed, which is reported.
+/// A query, so that the check and the emit of a build write it once and
+/// report the same.
 #[salsa::tracked(returns(ref))]
-fn pptx_deck(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
-    crate::pptx::deck(db, build)
+fn pptx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
+    let made = crate::pptx::deck(db, build)?;
+    match made.deck.write(&folio_ooxml::ZipOptions::default()) {
+        Ok(written) => Some(written.bytes.into()),
+        Err(error) => {
+            let root = step_styled(db, build)?.root.span;
+            let at = document_span(db, build, root);
+            diag::report(
+                db,
+                Diagnostic::error(at, eco_format!("cannot write the presentation: {error}")),
+            );
+            None
+        }
+    }
 }
 
 /// Where a problem of the whole document is reported: at its `#doc` call,

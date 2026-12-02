@@ -255,19 +255,25 @@ fn export_class(office: OfficeClass) -> ExportClass {
 /// content the writers write, by
 /// [`Component::export`](folio_component::Component::export). Instances whose component gives
 /// none are not listed and are written as their fallback would write them.
-#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
 pub struct ComponentExports {
     /// The instances, in document order, with their output.
     instances: Vec<(Location, EcoVec<ExportBlock>)>,
+    /// Where each instance is in `instances`.
+    index: HashMap<Location, usize>,
+}
+
+impl Hash for ComponentExports {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // The index follows from the instances.
+        self.instances.hash(state);
+    }
 }
 
 impl ComponentExports {
     /// The output of the instance at `location`, if its component gave one.
     pub fn get(&self, location: &Location) -> Option<&EcoVec<ExportBlock>> {
-        self.instances
-            .iter()
-            .find(|(l, _)| l == location)
-            .map(|(_, blocks)| blocks)
+        self.index.get(location).map(|&i| &self.instances[i].1)
     }
 
     /// Whether no instance has output of its own.
@@ -309,6 +315,7 @@ pub fn component_exports(db: &dyn Db, build: Build<'_>) -> Option<ComponentExpor
         };
         let instance = export_instance(element, component);
         if let Some(blocks) = component.export(element.name.name.as_str(), target, &instance) {
+            out.index.insert(element.location, out.instances.len());
             out.instances.push((element.location, blocks));
         }
     }
