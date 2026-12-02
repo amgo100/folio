@@ -41,10 +41,13 @@ fn world(styles: &str, text: &str) -> World {
 fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
     let variant = Name::new("slides").unwrap();
     let compiled = folio::compile(world, Target::Pptx, Some(&variant)).unwrap();
+    // The master's `background` is warned of as not shown on PDF slides,
+    // in every build (#89's check); PowerPoint shows it.
     let messages = compiled
         .diagnostics
         .iter()
         .map(|d| d.message.to_string())
+        .filter(|m| !m.contains("not shown on PDF slides yet"))
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
@@ -87,24 +90,47 @@ fn placeholders_restyle_from_the_master() {
         "{master}"
     );
     let theme = part(&parts, "ppt/theme/theme1.xml");
-    assert!(theme.contains(r#"<a:majorFont><a:latin typeface="Source Sans 3"/>"#), "{theme}");
-    assert!(theme.contains(r#"<a:minorFont><a:latin typeface="Source Serif 4"/>"#), "{theme}");
+    assert!(
+        theme.contains(r#"<a:majorFont><a:latin typeface="Source Sans 3"/>"#),
+        "{theme}"
+    );
+    assert!(
+        theme.contains(r#"<a:minorFont><a:latin typeface="Source Serif 4"/>"#),
+        "{theme}"
+    );
     let presentation = part(&parts, "ppt/presentation.xml");
     // 4:3, 7.5 inches high.
-    assert!(presentation.contains(r#"<p:sldSz cx="9144000" cy="6858000"/>"#), "{presentation}");
+    assert!(
+        presentation.contains(r#"<p:sldSz cx="9144000" cy="6858000"/>"#),
+        "{presentation}"
+    );
 
     let slide = part(&parts, "ppt/slides/slide1.xml");
     // The title's run carries no size, colour or font of its own: the
     // master's title style gives them.
     assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
-    assert!(slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Velocity</a:t>"#), "{slide}");
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Velocity</a:t>"#),
+        "{slide}"
+    );
     // Body text in the body placeholder, emphasis as its own formatting.
     assert!(slide.contains(r#"<p:ph idx="1"/>"#), "{slide}");
-    assert!(slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>the rate</a:t>"#), "{slide}");
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>the rate</a:t>"#),
+        "{slide}"
+    );
     assert!(!slide.contains("sz=\""), "{slide}");
     // List items take PowerPoint's bullets, without Folio's markers.
-    assert!(slide.contains(r#"<a:p><a:r><a:rPr lang="en-GB"/><a:t>A magnitude.</a:t>"#), "{slide}");
-    assert!(slide.contains(r#"<a:pPr lvl="1"/><a:r><a:rPr lang="en-GB"/><a:t>In metres per second.</a:t>"#), "{slide}");
+    assert!(
+        slide.contains(r#"<a:p><a:r><a:rPr lang="en-GB"/><a:t>A magnitude.</a:t>"#),
+        "{slide}"
+    );
+    assert!(
+        slide.contains(
+            r#"<a:pPr lvl="1"/><a:r><a:rPr lang="en-GB"/><a:t>In metres per second.</a:t>"#
+        ),
+        "{slide}"
+    );
     assert!(!slide.contains('\u{2022}'), "{slide}");
     let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
     assert!(notes.contains("<a:t>A vector.</a:t>"), "{notes}");
@@ -141,7 +167,9 @@ fn a_document_without_slides_is_one_slide() {
     let world = world("", "= Notes\n\nA paragraph.\n");
     let (parts, messages) = compile(&world);
     assert!(
-        messages.iter().any(|m| m.contains("nothing in this document starts a slide")),
+        messages
+            .iter()
+            .any(|m| m.contains("nothing in this document starts a slide")),
         "{messages:?}"
     );
     assert!(parts.iter().any(|(n, _)| n == "ppt/slides/slide1.xml"));
@@ -158,11 +186,16 @@ fn tables_and_formulas() {
     );
     let (parts, messages) = compile(&world);
     assert!(
-        messages.iter().any(|m| m.contains("inline formulas as their reading")),
+        messages
+            .iter()
+            .any(|m| m.contains("inline formulas as their reading")),
         "{messages:?}"
     );
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    assert!(slide.contains(r#"<a:tblPr firstRow="1" bandRow="1">"#), "{slide}");
+    assert!(
+        slide.contains(r#"<a:tblPr firstRow="1" bandRow="1">"#),
+        "{slide}"
+    );
     assert!(slide.contains("<a:gridCol "), "{slide}");
     assert!(slide.contains("<a:t>A</a:t>"), "{slide}");
     assert!(slide.contains("<a:t>2</a:t>"), "{slide}");

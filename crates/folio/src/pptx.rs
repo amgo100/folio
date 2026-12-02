@@ -26,10 +26,10 @@
 //! as numbers and references, is in it, and list markers become
 //! PowerPoint's own bullets and numbers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, ImageFormat, Location, Value};
+use folio_component::{Abs, Fragment, FragmentItem, ImageFormat, Location, Value};
 use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
@@ -199,11 +199,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if let Some(block) = cx.blocks.get(location).copied() {
                 let mut pictures = Vec::new();
                 cx.images(block, &mut pictures);
-                for picture in pictures {
+                for (location, picture) in pictures {
                     if out.pictures.len() < placeholders {
                         out.pictures.push((picture, body_frame));
                     } else {
-                        free.push(Free::Picture(picture));
+                        free.push(Free {
+                            location,
+                            kind: FreeKind::Picture(picture),
+                        });
                     }
                 }
             }
@@ -240,9 +243,30 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         if !notes.is_empty() {
             out.notes = Some(notes);
         }
-        place(&mut out, free, body_frame);
-        deck_slides.push(out);
+        deck_slides.push((out, free, body_frame));
     }
+
+    // Free content goes where Folio's layout of the slides puts it
+    // (D-92-2): the build is laid out only when a slide has some.
+    let wanted: HashSet<Location> = deck_slides
+        .iter()
+        .flat_map(|(_, free, _)| free.iter().map(|f| f.location))
+        .collect();
+    let boxes = match wanted.is_empty() {
+        true => Boxes::new(),
+        false => folio_core::layout::pages(db, build)
+            .as_ref()
+            .map(|pages| boxes(pages, &wanted))
+            .unwrap_or_default(),
+    };
+    let mut render = Render::new(folio_core::fonts::fonts(db, build.project(db)));
+    let deck_slides = deck_slides
+        .into_iter()
+        .map(|(mut out, free, body_frame)| {
+            place(&mut out, free, body_frame, &boxes, &mut render);
+            out
+        })
+        .collect();
 
     let language = lang(db, build, styled, props);
     Some(Made {
@@ -571,23 +595,38 @@ struct Cx<'a> {
     collected: &'a Collected,
     resolution: &'a Resolution,
     provenance: Vec<(Span, Location)>,
-    warned: std::collections::HashSet<&'static str>,
+    warned: HashSet<&'static str>,
     blocks: HashMap<Location, &'a TextBlock>,
     /// The blocks the body leaves out: the slide's title and pictures,
     /// which have places of their own. A picture's parts, such as its
     /// caption, stay in the body.
-    skip: std::collections::HashSet<Location>,
+    skip: HashSet<Location>,
     /// The slide's pictures, whose parts the body keeps.
-    pictures: std::collections::HashSet<Location>,
+    pictures: HashSet<Location>,
     /// The marker of a list item that waits for the item's first
     /// paragraph: the bullet, the item's level and the marker's text.
     pending: Option<(Bullet, u8, Option<EcoString>)>,
 }
 
 /// Content of a slide that goes in no placeholder: placed after the text.
-enum Free {
-    Table(Table),
+struct Free {
+    /// The element instance whose box layout places it.
+    location: Location,
+    kind: FreeKind,
+}
+
+enum FreeKind {
+    /// A table, with the instance of each cell that starts at a row and
+    /// column, to size its tracks as layout does.
+    Table(Table, Vec<(usize, usize, Location)>),
+    /// A picture of an image.
     Picture(DeckPicture),
+    /// A display formula, exported as a picture of its laid-out box, or
+    /// its reading where layout has none.
+    Formula {
+        alt: String,
+        provenance: ProvenanceId,
+    },
 }
 
 impl<'a> Cx<'a> {
@@ -616,8 +655,11 @@ impl<'a> Cx<'a> {
         lists: bool,
     ) {
         if let Some(TableRole::Grid { header_rows }) = &block.table {
-            let table = self.table(block, *header_rows, fonts);
-            free.push(Free::Table(table));
+            let (table, cells) = self.table(block, *header_rows, fonts);
+            free.push(Free {
+                location: block.location,
+                kind: FreeKind::Table(table, cells),
+            });
             return;
         }
         if block.part.is_none() && self.skip.contains(&block.location) {
@@ -680,31 +722,20 @@ impl<'a> Cx<'a> {
             // An item without a paragraph leaves no marker waiting.
             self.pending = None;
         }
-        // A display formula of the block, as its reading.
+        // A display formula of the block: a picture of its box.
         if let Some(math) = self
             .collected
             .maths
             .iter()
             .find(|m| m.display && m.location == block.location && block.part.is_none())
         {
-            let id = self.id(math.span, math.location);
-            self.warn_once(
-                "display-math",
-                math.span,
-                "PowerPoint gets display formulas as their reading until it gets editable \
-                 equations"
-                    .into(),
-            );
-            body.paragraphs.push(Paragraph {
-                align: Some(folio_ooxml::deck::Align::Center),
-                ..Paragraph::new(vec![DeckRun {
-                    text: math.formula.reading(&math.settings.number),
-                    style: TextStyle {
-                        italic: Some(true),
-                        ..TextStyle::default()
-                    },
-                    provenance: id,
-                }])
+            let provenance = self.id(math.span, math.location);
+            free.push(Free {
+                location: math.location,
+                kind: FreeKind::Formula {
+                    alt: math.formula.reading(&math.settings.number),
+                    provenance,
+                },
             });
         }
     }
@@ -721,7 +752,7 @@ impl<'a> Cx<'a> {
     }
 
     /// The images of a block's paragraphs, as pictures.
-    fn images(&mut self, block: &TextBlock, out: &mut Vec<DeckPicture>) {
+    fn images(&mut self, block: &TextBlock, out: &mut Vec<(Location, DeckPicture)>) {
         for child in &block.children {
             match child {
                 TextFlow::Paragraph(index) => {
@@ -730,7 +761,7 @@ impl<'a> Cx<'a> {
                         if let Some(image) = &object.image
                             && let Some(picture) = self.picture(object.span, object.location, image)
                         {
-                            out.push(picture);
+                            out.push((object.location, picture));
                         }
                     }
                 }
@@ -816,7 +847,10 @@ impl<'a> Cx<'a> {
                         if let Some(image) = &object.image {
                             if let Some(picture) = self.picture(object.span, object.location, image)
                             {
-                                free.push(Free::Picture(picture));
+                                free.push(Free {
+                                    location: object.location,
+                                    kind: FreeKind::Picture(picture),
+                                });
                             }
                         } else if let Some(chunk) = object.math
                             && !seen_math.contains(&chunk.formula)
@@ -903,7 +937,12 @@ impl<'a> Cx<'a> {
     }
 
     /// A grid as a table.
-    fn table(&mut self, block: &'a TextBlock, header_rows: usize, fonts: &ThemeFonts) -> Table {
+    fn table(
+        &mut self,
+        block: &'a TextBlock,
+        header_rows: usize,
+        fonts: &ThemeFonts,
+    ) -> (Table, Vec<(usize, usize, Location)>) {
         // Cells in order, placed row by row with their spans.
         let cells: Vec<&TextBlock> = block
             .children
@@ -935,6 +974,7 @@ impl<'a> Cx<'a> {
         let columns = columns.min(folio_core::text::MAX_TRACKS);
         // Place cells: a grid of occupied places.
         let mut grid: Vec<Vec<Option<TableCell>>> = Vec::new();
+        let mut placed = Vec::with_capacity(cells.len());
         let (mut row, mut col) = (0usize, 0usize);
         let base = TextStyle::default();
         for (cell, (colspan, rowspan)) in cells.iter().zip(&spans) {
@@ -960,8 +1000,8 @@ impl<'a> Cx<'a> {
                 while grid.len() <= r {
                     grid.push(vec![None; columns]);
                 }
-                for c in col..col + colspan {
-                    grid[r][c] = Some(TableCell::Covered {
+                for (c, place) in grid[r].iter_mut().enumerate().skip(col).take(colspan) {
+                    *place = Some(TableCell::Covered {
                         horizontal: c > col,
                         vertical: r > row,
                     });
@@ -972,6 +1012,7 @@ impl<'a> Cx<'a> {
                 colspan: colspan as u32,
                 rowspan: *rowspan as u32,
             });
+            placed.push((row, col, cell.location));
             col += colspan;
         }
         let rows = grid
@@ -992,11 +1033,14 @@ impl<'a> Cx<'a> {
                 )
             })
             .collect();
-        Table {
-            columns: vec![0; columns],
-            rows,
-            header: header_rows > 0,
-        }
+        (
+            Table {
+                columns: vec![0; columns],
+                rows,
+                header: header_rows > 0,
+            },
+            placed,
+        )
     }
 }
 
@@ -1012,10 +1056,71 @@ fn push_run(runs: &mut Vec<DeckRun>, run: DeckRun) {
     runs.push(run);
 }
 
-/// Places a slide's free content in its body area: below nothing when the
-/// slide has no body text, else in the right half of it beside the text;
-/// each item a share of the height, as wide as it fits.
-fn place(slide: &mut DeckSlide, free: Vec<Free>, body: Frame) {
+/// Where layout puts boxes of element instances on the slides' pages:
+/// each box's top-left corner on its page and its size, and the box.
+type Boxes = HashMap<Location, (folio_component::Point, folio_component::Size, Fragment)>;
+
+/// The boxes of the element instances in `wanted` on a build's pages, the
+/// first of each (SPEC §11.3, D-92-2): the slides laid out as for PDF.
+fn boxes(pages: &folio_core::layout::Pages, wanted: &HashSet<Location>) -> Boxes {
+    fn walk(
+        fragment: &Fragment,
+        origin: folio_component::Point,
+        wanted: &HashSet<Location>,
+        out: &mut Boxes,
+    ) {
+        let location = fragment.location();
+        if wanted.contains(&location) && !out.contains_key(&location) {
+            out.insert(location, (origin, fragment.size, fragment.clone()));
+        }
+        for (at, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, origin + *at, wanted, out),
+                FragmentItem::Image(image)
+                    if wanted.contains(&image.location) && !out.contains_key(&image.location) =>
+                {
+                    let mut boxed = Fragment::new(image.size);
+                    boxed
+                        .items
+                        .push((folio_component::Point::zero(), item.clone()));
+                    out.insert(image.location, (origin + *at, image.size, boxed));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    for page in &pages.pages {
+        walk(
+            &page.fragment,
+            folio_component::Point::zero(),
+            wanted,
+            &mut out,
+        );
+    }
+    out
+}
+
+fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {
+    Frame {
+        x: emu(origin.x),
+        y: emu(origin.y),
+        width: emu(size.width),
+        height: emu(size.height),
+    }
+}
+
+/// Places a slide's free content where Folio's layout of the slide puts it
+/// (D-92-2); what layout has no box for goes in the slide's body area: in
+/// the right half of it beside body text, else all of it, each item a
+/// share of the height.
+fn place(
+    slide: &mut DeckSlide,
+    free: Vec<Free>,
+    body: Frame,
+    boxes: &Boxes,
+    render: &mut Render<'_>,
+) {
     if free.is_empty() {
         return;
     }
@@ -1036,30 +1141,156 @@ fn place(slide: &mut DeckSlide, free: Vec<Free>, body: Frame) {
             height: share,
             ..area
         };
-        match item {
-            Free::Picture(picture) => {
-                let frame = folio_ooxml::deck::fit(&picture, cell);
+        let laid = boxes.get(&item.location);
+        match item.kind {
+            FreeKind::Picture(picture) => {
+                let frame = match laid {
+                    Some((origin, size, _)) => frame_of(*origin, *size),
+                    None => folio_ooxml::deck::fit(&picture, cell),
+                };
                 slide.shapes.push(Shape::Picture { frame, picture });
             }
-            Free::Table(mut table) => {
-                let columns = table.columns.len().max(1) as i64;
-                for width in &mut table.columns {
-                    *width = cell.width / columns;
+            FreeKind::Table(mut table, cells) => {
+                let frame = match laid {
+                    Some((origin, size, _)) => {
+                        let frame = frame_of(*origin, *size);
+                        size_tracks(&mut table, &cells, frame, boxes);
+                        frame
+                    }
+                    None => {
+                        let columns = table.columns.len().max(1) as i64;
+                        for width in &mut table.columns {
+                            *width = cell.width / columns;
+                        }
+                        let rows = table.rows.len().max(1) as i64;
+                        let height = (cell.height / rows).min(370_840);
+                        for row in &mut table.rows {
+                            row.0 = height;
+                        }
+                        Frame {
+                            height: height * rows,
+                            ..cell
+                        }
+                    }
+                };
+                slide.shapes.push(Shape::Table { frame, table });
+            }
+            FreeKind::Formula { alt, provenance } => {
+                match laid.and_then(|(origin, size, fragment)| {
+                    render
+                        .export(fragment, &alt)
+                        .map(|image| (frame_of(*origin, *size), image))
+                }) {
+                    Some((frame, image)) => slide.shapes.push(Shape::Picture {
+                        frame,
+                        picture: DeckPicture {
+                            image,
+                            width: frame.width,
+                            height: frame.height,
+                            alt,
+                            provenance,
+                        },
+                    }),
+                    None => slide.shapes.push(Shape::Text {
+                        frame: cell,
+                        body: TextBody {
+                            paragraphs: vec![Paragraph::new(vec![DeckRun {
+                                text: alt,
+                                style: TextStyle {
+                                    italic: Some(true),
+                                    ..TextStyle::default()
+                                },
+                                provenance,
+                            }])],
+                        },
+                    }),
                 }
-                let rows = table.rows.len().max(1) as i64;
-                let height = (cell.height / rows).min(370_840);
-                for row in &mut table.rows {
-                    row.0 = height;
-                }
-                slide.shapes.push(Shape::Table {
-                    frame: Frame {
-                        height: height * rows,
-                        ..cell
-                    },
-                    table,
-                });
             }
         }
+    }
+}
+
+/// Sizes a table's columns and rows as layout set its cells: each track
+/// from where the cells that start in it start, the last to the table's
+/// edge; equal shares where layout has no box for a cell.
+fn size_tracks(table: &mut Table, cells: &[(usize, usize, Location)], frame: Frame, boxes: &Boxes) {
+    let columns = table.columns.len();
+    let rows = table.rows.len();
+    let mut xs: Vec<Option<i64>> = vec![None; columns];
+    let mut ys: Vec<Option<i64>> = vec![None; rows];
+    for (row, col, location) in cells {
+        if let Some((origin, _, _)) = boxes.get(location) {
+            let (x, y) = (emu(origin.x) - frame.x, emu(origin.y) - frame.y);
+            xs[*col] = Some(xs[*col].map_or(x, |old| old.min(x)));
+            ys[*row] = Some(ys[*row].map_or(y, |old| old.min(y)));
+        }
+    }
+    let tracks = |starts: &[Option<i64>], total: i64| -> Vec<i64> {
+        let n = starts.len().max(1) as i64;
+        // Every track needs a cell that starts in it, in order; otherwise
+        // the tracks take equal shares.
+        let known: Vec<i64> = starts.iter().map(|s| s.unwrap_or(-1)).collect();
+        let ordered =
+            known.first().is_some_and(|f| *f >= 0) && known.windows(2).all(|w| w[1] > w[0]);
+        if !ordered {
+            return vec![total / n; starts.len()];
+        }
+        let mut out = Vec::with_capacity(starts.len());
+        for (i, start) in known.iter().enumerate() {
+            let end = known.get(i + 1).copied().unwrap_or(total);
+            out.push((end - start).max(0));
+        }
+        out
+    };
+    table.columns = tracks(&xs, frame.width);
+    let heights = tracks(&ys, frame.height);
+    for (row, height) in table.rows.iter_mut().zip(heights) {
+        row.0 = height;
+    }
+}
+
+/// Exports laid-out boxes as pictures (SPEC §9.4), in the build's fonts.
+struct Render<'f> {
+    fonts: Vec<Option<folio_fonts::Font>>,
+    outlines: folio_render::Outlines,
+    _fonts: std::marker::PhantomData<&'f ()>,
+}
+
+impl Render<'_> {
+    fn new(fonts: &folio_core::fonts::Fonts) -> Self {
+        Self {
+            fonts: fonts.faces().iter().map(|face| face.font()).collect(),
+            outlines: folio_render::Outlines::default(),
+            _fonts: std::marker::PhantomData,
+        }
+    }
+
+    fn export(&mut self, fragment: &Fragment, alt: &str) -> Option<Image> {
+        let table = RenderFonts(&self.fonts);
+        let exported = folio_render::export(
+            fragment,
+            Some(alt),
+            &table,
+            &mut self.outlines,
+            &folio_render::ExportOptions::default(),
+        )
+        .ok()?;
+        Some(Image::Svg {
+            svg: exported.svg,
+            fallback: exported.png,
+        })
+    }
+}
+
+struct RenderFonts<'a>(&'a [Option<folio_fonts::Font>]);
+
+impl folio_render::Fonts for RenderFonts<'_> {
+    fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
+        let font = self.0.get(usize::try_from(id.0).ok()?)?.as_ref()?;
+        Some(folio_render::FontBytes {
+            data: font.data(),
+            index: font.index(),
+        })
     }
 }
 

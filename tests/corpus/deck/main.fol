@@ -32,3 +32,9 @@ The graph repeats every wavelength.#sidenote[Ask where the wave is moving fastes
 #figure[#image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 60%)][A series circuit]
 
 The current is the same everywhere in a series circuit.
+
+== The wave equation
+
+The speed of a wave is the product of its frequency and wavelength:
+
+$ v = f lambda $
