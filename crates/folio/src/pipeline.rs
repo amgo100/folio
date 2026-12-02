@@ -11,9 +11,10 @@
 //!   stage's blocks ([`structure`]); the live renderer (M7) will take the
 //!   pages and writes none.
 //! - **Office targets** (DOCX, PPTX) take the step-styled tree itself,
-//!   using Layout only for measurement. Their writers come with M4 and M5;
-//!   until then a build for them styles the document, reports what it
-//!   finds, and produces nothing.
+//!   using Layout only for measurement. PPTX makes a deck of the build's
+//!   slides ([`crate::pptx`]) and writes it with `folio-ooxml`; DOCX's
+//!   writer comes with M5, and until then a build for it styles the
+//!   document, reports what it finds, and produces nothing.
 //!
 //! A build is checked ([`check_build`]) before it is emitted: the check
 //! runs every stage up to the writer and the writer's own check
@@ -107,7 +108,15 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
             }
             false
         }
-        Target::Docx | Target::Pptx => {
+        Target::Pptx => {
+            if step_styled(db, build).is_none() {
+                return false;
+            }
+            // What each component's element becomes, warning of fallbacks.
+            folio_core::mapping::target_mappings(db, build);
+            pptx_deck(db, build).is_some()
+        }
+        Target::Docx => {
             if step_styled(db, build).is_some() {
                 let format = target.as_str().to_uppercase();
                 unsupported(
@@ -659,8 +668,34 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
                 }
             }
         }
-        Target::Live | Target::Docx | Target::Pptx => None,
+        Target::Pptx => {
+            let made = pptx_deck(db, build).as_ref()?;
+            match made.deck.write(&folio_ooxml::ZipOptions::default()) {
+                Ok(written) => Some(written.bytes.into()),
+                Err(error) => {
+                    let root = step_styled(db, build)?.root.span;
+                    let at = document_span(db, build, root);
+                    diag::report(
+                        db,
+                        Diagnostic::error(
+                            at,
+                            eco_format!("cannot write the presentation: {error}"),
+                        ),
+                    );
+                    None
+                }
+            }
+        }
+        Target::Live | Target::Docx => None,
     }
+}
+
+/// The deck a build of the PPTX target writes (SPEC §11.3), or `None` when
+/// the document could not be styled: a query, so that the check and the
+/// emit of a build make it once.
+#[salsa::tracked(returns(ref))]
+fn pptx_deck(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
+    crate::pptx::deck(db, build)
 }
 
 /// Where a problem of the whole document is reported: at its `#doc` call,

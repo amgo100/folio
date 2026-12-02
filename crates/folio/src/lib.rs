@@ -34,6 +34,7 @@ mod grid;
 pub mod leaks;
 pub mod loader;
 mod pipeline;
+mod pptx;
 pub mod promote;
 pub mod query;
 pub mod span_map;
