@@ -2,7 +2,7 @@
 
 = Free-body diagrams
 
-A block rests on a table. Two forces act on it: its weight $W$, which the Earth exerts, and the normal reaction $R$ of the table. In equilibrium they are equal and opposite, as @fig:fbd shows.
+A block rests on a table, and two forces act on it: its weight $W$, which the Earth exerts, and the normal reaction $R$ of the table. In equilibrium they are equal and opposite, as @fig:fbd shows.
 
 #figure(caption: [The forces on a block at rest.])[
 #draw(unit: 1cm, alt: "A block with its reaction R acting up and its weight W acting down.")[
