@@ -552,7 +552,21 @@ impl Numbering<'_> {
             return;
         };
         if node.location == self.slides[s].start && self.slides[s].transition.is_none() {
-            self.slides[s].transition = self.styled.value(node, "transition").and_then(Effect::of);
+            // A transition without a duration of its own takes the
+            // block's `duration` (SPEC §10.2).
+            self.slides[s].transition = self
+                .styled
+                .value(node, "transition")
+                .and_then(Effect::of)
+                .map(|mut effect| {
+                    if effect.duration.is_none()
+                        && let Some(folio_component::Value::Duration(d)) =
+                            self.styled.value(node, "duration")
+                    {
+                        effect.duration = Some(*d);
+                    }
+                    effect
+                });
         }
         let NodeName::Element(name) = &node.name else {
             for child in &node.children {

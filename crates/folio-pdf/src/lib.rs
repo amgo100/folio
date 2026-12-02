@@ -1048,6 +1048,8 @@ fn render_checked(
     let mut writer = Writer::new(document, false);
     writer.ua = ua;
     let labels = page_labels(document);
+    let transitions: std::collections::HashMap<usize, Transition> =
+        document.navigation.transitions.iter().copied().collect();
     for (index, page) in document.pages.iter().enumerate() {
         check();
         let size = Size::from_wh(pt(page.size.width), pt(page.size.height))
@@ -1057,12 +1059,7 @@ fn render_checked(
         if let Some(labels) = &labels {
             settings = settings.with_page_label(labels[index].to_krilla());
         }
-        if let Some((_, transition)) = document
-            .navigation
-            .transitions
-            .iter()
-            .find(|(page, _)| *page == index)
-        {
+        if let Some(transition) = transitions.get(&index) {
             settings = settings.with_transition(Some(transition.to_krilla()));
         }
         let mut kpage = pdf.start_page_with(settings);

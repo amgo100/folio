@@ -1004,7 +1004,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         .zip(&plain_slide)
         .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
     {
-        return Some(with_transitions(plain, &slides));
+        return Some(with_transitions(plain, &slides, &flat));
     }
 
     let mut laid: HashMap<u32, (&Pages, Vec<std::ops::Range<usize>>, &Styled)> = HashMap::new();
@@ -1013,8 +1013,9 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let mut labels = EcoVec::new();
     let mut transitions = EcoVec::new();
     for (s, slide) in slides.slides.iter().enumerate() {
-        // A slide's transition plays on its first page (SPEC §10.4).
-        if let Some(transition) = &slide.transition {
+        // A slide's transition plays on its first page (SPEC §10.4), but
+        // not on a flattened slide's, which is meant for paper.
+        if let Some(transition) = slide.transition.as_ref().filter(|_| !flat[s]) {
             transitions.push((out.len(), transition.clone()));
         }
         if !flat[s] && slide.steps > SINGLE_LETTER_STEPS {
@@ -1107,13 +1108,10 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         }
     }
     if out.is_empty() {
-        return Some(with_transitions(plain, &slides));
+        return Some(with_transitions(plain, &slides, &flat));
     }
-    // A slide that has no pages has no transition: the next slide's first
-    // page keeps its own.
-    transitions.retain(|(page, _)| *page < out.len());
-    let mut seen = HashSet::new();
-    transitions.retain(|(page, _)| seen.insert(*page));
+    // Every slide has a page, a blank one where it lays nothing out, so no
+    // two slides start on the same page.
     Some(Pages {
         pages: out,
         hashes,
@@ -1124,19 +1122,33 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
 }
 
 /// `pages`, the plain pages of a deck, with the transition of each slide
-/// that has one on the slide's first page.
-fn with_transitions(pages: &Pages, slides: &Slides) -> Pages {
-    let mut transitions = EcoVec::new();
-    let mut seen = HashSet::new();
-    for (slide, start) in slides.slides.iter().zip(slide_starts(pages, slides)) {
-        if let (Some(transition), Some(start)) = (&slide.transition, start)
-            && seen.insert(start)
+/// that has one on the slide's first page, unless the slide is flattened
+/// (`flat`). Of slides that start on the same page, as an empty first
+/// slide and the one after it do, the last's transition is the page's.
+fn with_transitions(pages: &Pages, slides: &Slides, flat: &[bool]) -> Pages {
+    let mut at: std::collections::BTreeMap<usize, crate::pipeline::steps::Effect> =
+        std::collections::BTreeMap::new();
+    for (s, (slide, start)) in slides
+        .slides
+        .iter()
+        .zip(slide_starts(pages, slides))
+        .enumerate()
+    {
+        if let Some(start) = start
+            && !flat[s]
         {
-            transitions.push((start, transition.clone()));
+            match &slide.transition {
+                Some(transition) => {
+                    at.insert(start, transition.clone());
+                }
+                None => {
+                    at.remove(&start);
+                }
+            }
         }
     }
     Pages {
-        transitions,
+        transitions: at.into_iter().collect(),
         ..pages.clone()
     }
 }

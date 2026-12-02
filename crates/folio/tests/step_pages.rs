@@ -278,3 +278,24 @@ fn a_deck_without_steps_has_its_transitions() {
         text.matches("/Type/Trans").count()
     );
 }
+
+/// A transition without a duration of its own takes the slide's
+/// `duration`; a handout, which is for paper, has no transitions; and of
+/// an empty first slide and the next, which start on the same page, the
+/// next's transition is the page's.
+#[test]
+fn transitions_take_duration_and_skip_handouts() {
+    let world = world(
+        "slide { transition: fade; duration: 300ms; }\n\
+         slide.empty { transition: zoom; }\n",
+        "#slide(class: \"empty\")[]\n\n#slide[Two.]\n\n#slide[Three.]\n",
+    );
+    let pdf = |name: &str| {
+        let compiled = folio::compile(&world, Target::Pdf, variant(name).as_ref()).unwrap();
+        String::from_utf8_lossy(&compiled.output.expect("a PDF")).into_owned()
+    };
+    let slides = pdf("slides");
+    assert_eq!(slides.matches("/Type/Trans/S/Fade/D 0.3>>").count(), 2, "{slides:.0}");
+    assert!(!slides.contains("/S/Box"), "the empty slide's zoom");
+    assert!(!pdf("handout").contains("/Type/Trans"));
+}
