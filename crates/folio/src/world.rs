@@ -474,7 +474,8 @@ impl World {
     /// Requires alt text, as `folio build --strict-a11y` does (SPEC §9.4,
     /// §11.1): each image and drawing a build shows without `alt` is then
     /// an error of the build in every target, which a compile or check
-    /// reports beside the build's own diagnostics. The DOCX and PPTX
+    /// reports beside the build's own diagnostics. A compile still gives
+    /// its output; `folio build` writes no file for a build with errors. The DOCX and PPTX
     /// writers, which do not exist yet (#92), are to pass it on as
     /// `folio_render::ExportOptions::require_alt`.
     pub fn set_strict_a11y(&mut self, strict: bool) {

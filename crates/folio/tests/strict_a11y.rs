@@ -128,8 +128,9 @@ fn hidden_images_need_none() {
     );
 }
 
-/// Images a render template places count, and one error stands for the
-/// instances a loop makes from one place.
+/// Images a render template places count, at the element it shows; one
+/// error stands for the instances a loop makes from one place; a
+/// described drawing's labels need no alt text of their own.
 #[test]
 fn template_images_and_loops() {
     let manifest = MANIFEST.replace(
@@ -147,12 +148,32 @@ fn template_images_and_loops() {
     world
         .set_source(
             "main.fol",
-            "= Motion\n\n#for i in range(3) [#image(\"ball.svg\", width: 1cm)]\n",
+            "#doc(title: [Motion])\n\n= Motion\n\n\
+             #for i in range(3) [#image(\"ball.svg\", width: 1cm)]\n\n\
+             #draw(unit: 1cm, alt: \"A ball and its path.\")[\n\
+             #label((0, 0))[#image(\"ball.svg\", width: 5mm)]\n]\n",
         )
         .unwrap();
     world.set_strict_a11y(true);
+    let found = diagnostics(&world, Target::Pdf);
+    // The heading's template image and the loop's, but not the image in
+    // the described drawing's label.
     assert_eq!(
-        strict(&diagnostics(&world, Target::Pdf)),
+        strict(&found),
         ["this image has no alt text", "this image has no alt text"]
+    );
+    // No other error: the drawing and its label are well formed.
+    assert!(
+        found
+            .iter()
+            .all(|d| d.severity != Severity::Error || d.code.as_deref() == Some("strict-a11y")),
+        "{found:?}"
+    );
+    // No PDF warning stands beside them.
+    assert!(
+        !found
+            .iter()
+            .any(|d| d.severity == Severity::Warning && d.message.ends_with("has no alt text")),
+        "{found:?}"
     );
 }

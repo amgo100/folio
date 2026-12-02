@@ -21,6 +21,7 @@
 //! would, without writing. `folio check`, the language server and the
 //! preview stop there; [`compile_build`] goes on to [`emit`].
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -1224,7 +1225,9 @@ pub(crate) const STRICT_A11Y: &str = "strict-a11y";
 /// Office writer would export each without one. Only what the variant
 /// shows counts: the document tree after Select, with content in lists
 /// and dictionaries of fields, and the `image(..)` items of the render
-/// templates and trailers of the styled tree after it. `alt` that is
+/// templates and trailers of the styled tree after it, each reported at
+/// the element its template shows. A drawing is one picture, so the
+/// images in its labels need no description of their own. `alt` that is
 /// empty or only spaces describes nothing, and counts as none. One error
 /// stands for every instance made from one place, as a loop makes them.
 /// Empty when the document cannot be styled, as nothing is written then.
@@ -1232,11 +1235,12 @@ pub(crate) const STRICT_A11Y: &str = "strict-a11y";
 pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
     struct Walk {
         found: ContentFinder,
+        reported: HashSet<Span>,
         out: EcoVec<Diagnostic>,
     }
     impl Walk {
         fn report(&mut self, span: Span, noun: &str) {
-            if self.out.iter().any(|d| d.span == span.into()) {
+            if !self.reported.insert(span) {
                 return;
             }
             self.out.push(
@@ -1261,6 +1265,11 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
                         element.span,
                         if what == "image" { "image" } else { "drawing" },
                     );
+                }
+                // A drawing is one picture, which its own `alt` describes,
+                // images in its labels included.
+                if what == "draw" {
+                    return;
                 }
             }
             for (key, value) in element.fields.iter() {
@@ -1288,27 +1297,29 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
             }
         }
         fn styled(&mut self, node: &StyledNode) {
+            // A template's images are reported at the element it shows, as
+            // layout and the PDF writer place them there.
             for expansion in [&node.template, &node.trailer].into_iter().flatten() {
                 if let Some(header) = &expansion.header {
-                    self.pieces(&header.items);
+                    self.pieces(&header.items, node.span);
                 }
                 if let Some(body) = &expansion.body {
-                    self.pieces(body);
+                    self.pieces(body, node.span);
                 }
             }
             for child in &node.children {
                 self.styled(child);
             }
         }
-        fn pieces(&mut self, pieces: &[Piece]) {
+        fn pieces(&mut self, pieces: &[Piece], at: Span) {
             for piece in pieces {
                 match piece {
-                    Piece::Image { alt, span, .. } => {
+                    Piece::Image { alt, .. } => {
                         if !alt.as_deref().is_some_and(described) {
-                            self.report(*span, "image");
+                            self.report(at, "image");
                         }
                     }
-                    Piece::Block(block) => self.pieces(&block.children),
+                    Piece::Block(block) => self.pieces(&block.children, at),
                     _ => {}
                 }
             }
@@ -1319,6 +1330,7 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
     }
     let mut walk = Walk {
         found: ContentFinder::default(),
+        reported: HashSet::new(),
         out: EcoVec::new(),
     };
     if let Some(root) = selected_root(db, build) {
