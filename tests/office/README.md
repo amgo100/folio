@@ -21,7 +21,7 @@ writes every DOCX and PPTX output of every corpus build, and the minimal package
 
 Ubuntu 24.04 packages the .NET SDK as `dotnet-sdk-8.0` (`apt-get install -y dotnet-sdk-8.0`). The validator fetches `DocumentFormat.OpenXml` from NuGet the first time it builds, and records the restored versions in `validator/packages.lock.json`; commit that file when it first appears or changes.
 
-No corpus build writes an Office file yet (the corpus's DOCX build warns and writes nothing): the check covers the `folio-ooxml` packages until the PPTX writer (#92) and the DOCX writer (M5) give `folio::compile` an output for those targets. From then on every corpus build with a `docx` or `pptx` target is picked up with no change here: the golden test fails on the missing golden file until `scripts/bless.sh` writes it, and the check script validates the file.
+The corpus's PPTX builds (`slides`, `deck`) write presentations; its DOCX build warns and writes nothing until the DOCX writer (M5). Every corpus build with a `docx` or `pptx` target is picked up with no change here: the golden test fails on the missing golden file until `scripts/bless.sh` writes it, and the check script validates the file.
 
 ### Word and PowerPoint
 

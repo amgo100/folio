@@ -53,6 +53,15 @@ pub mod content_type {
     /// A slide.
     pub const PPTX_SLIDE: &str =
         "application/vnd.openxmlformats-officedocument.presentationml.slide+xml";
+    /// The notes master.
+    pub const PPTX_NOTES_MASTER: &str =
+        "application/vnd.openxmlformats-officedocument.presentationml.notesMaster+xml";
+    /// A slide's notes.
+    pub const PPTX_NOTES_SLIDE: &str =
+        "application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml";
+    /// The table styles of a presentation.
+    pub const PPTX_TABLE_STYLES: &str =
+        "application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml";
 }
 
 /// Relationship types of the parts this crate writes.
@@ -91,6 +100,15 @@ pub mod rel_type {
     /// A slide.
     pub const SLIDE: &str =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
+    /// The notes master.
+    pub const NOTES_MASTER: &str =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesMaster";
+    /// A slide's notes.
+    pub const NOTES_SLIDE: &str =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide";
+    /// The table styles of a presentation.
+    pub const TABLE_STYLES: &str =
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles";
 
     /// The namespace of the `r:` prefix in the parts' markup.
     pub const NAMESPACE: &str = OFFICE;

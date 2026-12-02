@@ -479,8 +479,8 @@ impl World {
     /// an error of the build in every target, which a compile or check
     /// reports beside the build's own diagnostics. A compile still gives
     /// its output; `folio build` writes no file for a build with errors.
-    /// The DOCX and PPTX writers, which do not exist yet (#92), are to
-    /// pass it on as `folio_render::ExportOptions::require_alt`.
+    /// PPTX builds are checked the same way, so the PPTX writer needs no
+    /// option of its own; the DOCX writer (M5) will be too.
     pub fn set_strict_a11y(&mut self, strict: bool) {
         self.strict_a11y = strict;
     }

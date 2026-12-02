@@ -53,6 +53,7 @@ mod component;
 mod container;
 mod draw;
 mod element;
+mod export;
 mod fragment;
 mod furniture;
 mod geom;
@@ -83,6 +84,7 @@ pub use self::element::{
     BODY, Body, ContentKind, CounterDecl, ElementKind, ElementSchema, FieldDecl, LAYOUT_HINTS,
     LocaleString, SlotDecl, UNIVERSAL_FIELDS, Within,
 };
+pub use self::export::{ExportBlock, ExportInline};
 pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
 pub use self::furniture::{FurnitureDecl, Mark, PageView, RESERVED_FURNITURE};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
