@@ -151,7 +151,7 @@ fn the_example_of_the_spec_segments_a_document_into_slides() {
     // The master's placeholders style the titles and the rest.
     assert_eq!(size_of(&pages, "Velocity"), Abs::pt(32.0));
     assert_eq!(size_of(&pages, "displacement"), Abs::pt(20.0));
-    assert_eq!(size_of(&pages, "Kinematics") < Abs::pt(32.0), true);
+    assert!(size_of(&pages, "Kinematics") < Abs::pt(32.0));
 }
 
 #[test]
