@@ -1226,7 +1226,8 @@ pub(crate) const STRICT_A11Y: &str = "strict-a11y";
 /// shows counts: the document tree after Select, with content in lists
 /// and dictionaries of fields, and the `image(..)` items of the render
 /// templates and trailers of the styled tree after it, each reported at
-/// the element its template shows. A drawing is one picture, so the
+/// its primitive, with the first element it is shown for as a related
+/// span. A drawing is one picture, so the
 /// images in its labels need no description of their own. `alt` that is
 /// empty or only spaces describes nothing, and counts as none. One error
 /// stands for every instance made from one place, as a loop makes them.
@@ -1240,17 +1241,33 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
     }
     impl Walk {
         fn report(&mut self, span: Span, noun: &str) {
-            if !self.reported.insert(span) {
-                return;
+            if self.reported.insert(span) {
+                self.out.push(
+                    Diagnostic::error(span, eco_format!("this {noun} has no alt text"))
+                        .with_code(STRICT_A11Y)
+                        .with_hint(
+                            "`--strict-a11y` requires a description of every image and drawing: \
+                             describe what it shows with `alt: \"..\"`",
+                        ),
+                );
             }
-            self.out.push(
-                Diagnostic::error(span, eco_format!("this {noun} has no alt text"))
-                    .with_code(STRICT_A11Y)
-                    .with_hint(
-                        "`--strict-a11y` requires a description of every image and drawing: \
-                         describe what it shows with `alt: \"..\"`",
-                    ),
-            );
+        }
+        /// A template's `image(..)` without alt text: reported at the
+        /// primitive, where its description belongs, once, with the
+        /// element it is shown for as a related span (where layout and the
+        /// PDF writer place it).
+        fn report_template(&mut self, primitive: Span, element: Span) {
+            if self.reported.insert(primitive) {
+                self.out.push(
+                    Diagnostic::error(primitive, "this template image has no alt text")
+                        .with_code(STRICT_A11Y)
+                        .with_related(element, "shown here")
+                        .with_hint(
+                            "`--strict-a11y` requires a description of every image: describe \
+                             it in the template with `image(\"..\", alt: \"..\")`",
+                        ),
+                );
+            }
         }
         fn element(&mut self, element: &Element) {
             if element.name.namespace.is_none()
@@ -1297,8 +1314,6 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
             }
         }
         fn styled(&mut self, node: &StyledNode) {
-            // A template's images are reported at the element it shows, as
-            // layout and the PDF writer place them there.
             for expansion in [&node.template, &node.trailer].into_iter().flatten() {
                 if let Some(header) = &expansion.header {
                     self.pieces(&header.items, node.span);
@@ -1314,9 +1329,9 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
         fn pieces(&mut self, pieces: &[Piece], at: Span) {
             for piece in pieces {
                 match piece {
-                    Piece::Image { alt, .. } => {
+                    Piece::Image { alt, span, .. } => {
                         if !alt.as_deref().is_some_and(described) {
-                            self.report(at, "image");
+                            self.report_template(*span, at);
                         }
                     }
                     Piece::Block(block) => self.pieces(&block.children, at),

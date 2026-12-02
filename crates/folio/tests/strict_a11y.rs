@@ -128,7 +128,7 @@ fn hidden_images_need_none() {
     );
 }
 
-/// Images a render template places count, at the element it shows; one
+/// Images a render template places count, at the template; one
 /// error stands for the instances a loop makes from one place; a
 /// described drawing's labels need no alt text of their own.
 #[test]
@@ -160,7 +160,10 @@ fn template_images_and_loops() {
     // the described drawing's label.
     assert_eq!(
         strict(&found),
-        ["this image has no alt text", "this image has no alt text"]
+        [
+            "this image has no alt text",
+            "this template image has no alt text"
+        ]
     );
     // No other error: the drawing and its label are well formed.
     assert!(

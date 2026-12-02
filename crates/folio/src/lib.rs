@@ -340,7 +340,12 @@ fn strict_a11y(
     if errors.is_empty() {
         return;
     }
-    let spans: Vec<_> = errors.iter().map(|e| e.span).collect();
+    // An error at a template's image names the element it is shown for,
+    // where the PDF writer warns.
+    let spans: Vec<_> = errors
+        .iter()
+        .flat_map(|e| std::iter::once(e.span).chain(e.related.iter().map(|r| r.span)))
+        .collect();
     diagnostics.retain(|d| {
         !(d.severity == Severity::Warning
             && d.message.ends_with("has no alt text")

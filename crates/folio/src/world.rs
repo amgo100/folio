@@ -479,12 +479,7 @@ impl World {
     /// writers, which do not exist yet (#92), are to pass it on as
     /// `folio_render::ExportOptions::require_alt`.
     pub fn set_strict_a11y(&mut self, strict: bool) {
-        if self.strict_a11y != strict {
-            self.strict_a11y = strict;
-            if let Some(kept) = &self.kept {
-                kept.forget(&self.versioned_builds());
-            }
-        }
+        self.strict_a11y = strict;
     }
 
     /// Whether alt text is required ([`World::set_strict_a11y`]).
