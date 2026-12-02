@@ -358,7 +358,7 @@ impl Hidden {
         keep(shown, &mut kept, &mut text);
         // What the builds of a deck's samples show is the variant's too
         // (SPEC §10.6).
-        for sample in 1..=folio_core::live::samples_of(db, build) {
+        for sample in folio_core::live::shown_samples(db, build) {
             if let Some(root) = selected_root(db, build.with_sample(db, sample)) {
                 keep(root, &mut kept, &mut text);
             }

@@ -65,8 +65,9 @@ pub(crate) struct Made {
     /// Each [`ProvenanceId`]'s source node and element instance.
     pub provenance: Vec<(Span, Location)>,
     /// The deck's slides that each slide of the build made, by the
-    /// slide's index: one per step.
-    pub groups: Vec<(usize, std::ops::Range<usize>)>,
+    /// slide's index, with its number of steps: a slide per step of each
+    /// part a slide too long for its body is split into, part by part.
+    pub groups: Vec<(usize, std::ops::Range<usize>, usize)>,
 }
 
 fn emu(abs: Abs) -> i64 {
@@ -454,7 +455,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             measured,
             &mut fitted,
         );
-        groups.push((group, start..fitted.len()));
+        let steps = slides.slides.get(group).map_or(1, |s| s.steps.max(1)) as usize;
+        groups.push((group, start..fitted.len(), steps));
     }
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
@@ -2674,7 +2676,7 @@ mod samples {
         build: Build<'_>,
         slides: &Slides,
         fitted: Vec<DeckSlide>,
-        groups: &mut Vec<(usize, Range<usize>)>,
+        groups: &mut Vec<(usize, Range<usize>, usize)>,
         provenance: &mut Vec<(Span, Location)>,
     ) -> Vec<DeckSlide> {
         if build.sample(db).is_some() {
@@ -2692,7 +2694,7 @@ mod samples {
         let mut out = Vec::with_capacity(fitted.len());
         let mut regrouped = Vec::with_capacity(groups.len());
         let mut fitted: Vec<Option<DeckSlide>> = fitted.into_iter().map(Some).collect();
-        for (group, range) in groups.drain(..) {
+        for (group, range, steps) in groups.drain(..) {
             let start = out.len();
             out.extend(fitted[range].iter_mut().filter_map(Option::take));
             for page in pages.get(group).into_iter().flatten() {
@@ -2702,18 +2704,22 @@ mod samples {
                 let Some(made) = made else {
                     continue;
                 };
-                let Some((_, made_slides)) = made.groups.iter().find(|(g, _)| *g == group) else {
+                let Some((_, made_slides, made_steps)) =
+                    made.groups.iter().find(|(g, ..)| *g == group)
+                else {
                     continue;
                 };
                 // A slide too long for its body is split into parts, each a
-                // slide per step: the sample takes every part at its step.
-                let steps = slides.slides.get(group).map_or(1, |s| s.steps.max(1)) as usize;
-                let at = page.step.map_or(0, |s| s as usize - 1).min(steps - 1);
+                // slide per step of the sample's deck: the sample takes
+                // every part at its step.
+                let made_steps = (*made_steps).max(1);
+                let at = page.step.map_or(0, |s| s as usize - 1).min(made_steps - 1);
                 let len = made_slides.len();
-                let parts = if len % steps == 0 { len / steps } else { 1 };
+                let parts = len.div_ceil(made_steps);
                 let offset = u32::try_from(provenance.len()).unwrap_or(u32::MAX);
                 for part in 0..parts {
-                    let index = made_slides.start + (part * steps + at).min(len.saturating_sub(1));
+                    let index =
+                        made_slides.start + (part * made_steps + at).min(len.saturating_sub(1));
                     let Some(slide) = made.deck.slides.get(index) else {
                         continue;
                     };
@@ -2723,7 +2729,7 @@ mod samples {
                 }
                 provenance.extend(made.provenance.iter().copied());
             }
-            regrouped.push((group, start..out.len()));
+            regrouped.push((group, start..out.len(), steps));
         }
         *groups = regrouped;
         out

@@ -780,10 +780,11 @@ fn extreme(values: &[Value], greatest: bool) -> Value {
 }
 
 /// The values the overflow check renders a published value at (SPEC
-/// §10.6): a continuous number or duration at its least value, its
-/// default, its greatest value and nine evenly spaced between; a discrete
-/// one (a stepper's, of at most nine steps; a toggle's; a choice's) at
-/// every value; a press count at 0 to 8.
+/// §10.6): a number or duration of a range at its default and at nine
+/// evenly spaced values from its least to its greatest, each the nearest
+/// value a step reaches where the input has a step, the greatest being the
+/// last a step reaches; one of at most nine steps, a toggle's and a
+/// choice's at every value; a press count at 0 to 8.
 fn checked_values(value: &folio_component::PublishedValue, element: &Element) -> Vec<Value> {
     use folio_component::ValueKind;
     let default = from_plain(&value.default);
@@ -813,8 +814,13 @@ fn checked_values(value: &folio_component::PublishedValue, element: &Element) ->
                 _ => None,
             };
             // The values a stepped input can take: from its least value,
-            // a step at a time, counted with room for rounding.
+            // a step at a time, counted with room for rounding, up to the
+            // greatest a step reaches.
             let steps = step.map(|step| libm::floor((hi - lo) / step + 1e-9) + 1.0);
+            let top = match (step, steps) {
+                (Some(step), Some(n)) => lo + step * (n - 1.0),
+                _ => hi,
+            };
             match (step, steps) {
                 (Some(step), Some(n)) if n <= 9.0 => {
                     for k in 0..n as usize {
@@ -827,14 +833,14 @@ fn checked_values(value: &folio_component::PublishedValue, element: &Element) ->
                         let x = lo + (hi - lo) * f64::from(k) / 8.0;
                         // A stepped input takes the step nearest.
                         let x = match step {
-                            Some(step) => (lo + libm::round((x - lo) / step) * step).min(hi),
+                            Some(step) => (lo + libm::round((x - lo) / step) * step).min(top),
                             None => x,
                         };
                         add(make(x));
                     }
                 }
             }
-            add(make(hi));
+            add(make(top));
         }
         (ValueKind::Bool, _) => {
             add(Value::Bool(false));

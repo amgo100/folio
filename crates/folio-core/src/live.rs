@@ -204,42 +204,25 @@ fn contents(value: &Value) -> Vec<&crate::eval::Content> {
     }
 }
 
-/// How many samples the slide with the most has, in the document of a
-/// build: the builds of samples 1 to that many show the deck's sample
-/// pages (SPEC §10.6).
-pub fn samples_of(db: &dyn Db, build: Build<'_>) -> u32 {
-    let Some(doc) = document(
-        db,
-        build.project(db),
-        build.variant(db).clone(),
-        build.version(db).clone(),
-    )
-    .as_ref() else {
-        return 0;
+/// The samples a deck of a build shows on pages of their own (SPEC
+/// §10.6), each once, in order: those of its slides' regions whose
+/// `live-static` is `samples`.
+pub fn shown_samples(db: &dyn Db, build: Build<'_>) -> Vec<u32> {
+    let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
+        return Vec::new();
     };
-    let mut regions = Vec::new();
-    regions_in(&doc.root, &mut regions);
-    regions
+    let Some(slides) = &sequenced.slides else {
+        return Vec::new();
+    };
+    let mut out: Vec<u32> = slides
+        .slides
         .iter()
-        .flat_map(|(_, samples)| samples.iter().copied())
-        .max()
-        .unwrap_or(0)
-}
-
-/// Whether the document of a build holds a live region.
-pub fn has_regions(db: &dyn Db, build: Build<'_>) -> bool {
-    let Some(doc) = document(
-        db,
-        build.project(db),
-        build.variant(db).clone(),
-        build.version(db).clone(),
-    )
-    .as_ref() else {
-        return false;
-    };
-    let mut regions = Vec::new();
-    find_regions(&doc.root, &mut regions);
-    !regions.is_empty()
+        .flat_map(|slide| sample_pages(db, build, slide))
+        .map(|page| page.sample)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
 }
 
 /// The [`Build::sample`] of the build the overflow check measures a live
@@ -276,7 +259,11 @@ pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
     if regions.is_empty() {
         return;
     }
-    let Some(pages) = crate::layout::pages(db, layout.with_sample(db, CHECKS)).as_ref() else {
+    // Laid out at the page numbers the build of the defaults settles on,
+    // which the renderings, taking no room, do not change.
+    let settled = crate::pipeline::settle(db, layout).clone();
+    let checks = layout.with_sample(db, CHECKS).pass_of(db, settled);
+    let Some(pages) = crate::layout::pages(db, checks).as_ref() else {
         return;
     };
     let heights: HashMap<Location, folio_component::Abs> = pages
