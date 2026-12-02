@@ -1,4 +1,4 @@
 warning: `animation: flatten` has no effect here: it flattens a `#slide`, or every slide when set on `doc`
 page 1: Flat.  Later.
-page 2a (copy): Shown.  On one only.
+page 2a (copy, tagged: "On one only."): Shown.  On one only.
 page 2b: Shown. More.

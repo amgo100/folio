@@ -1059,6 +1059,8 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             step: (!flat[s] && slide.steps > 1).then_some(at),
             sample: None,
         };
+        let slide_start = out.len();
+        let mut copies = Vec::new();
         for (key, at) in states {
             if let std::collections::hash_map::Entry::Vacant(entry) = laid.entry(key) {
                 if key == 0 {
@@ -1105,11 +1107,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                     page.fragment = hide(&page.fragment, &hidden, Location::DETACHED);
                 }
                 if copy {
-                    for (_, item) in page.fragment.items.make_mut() {
-                        if let FragmentItem::Group(group) = item {
-                            group.artifact = true;
-                        }
-                    }
+                    copies.push(out.len());
                 }
                 let hash = if hidden.is_empty() && !copy {
                     pages.hashes[i]
@@ -1120,6 +1118,27 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 out.push(page);
                 labels.push(label(at));
             }
+        }
+        // A copy's content is an artifact where a later step page of the
+        // slide shows it again; what it shows for the last time, such as
+        // `#only` content of the earlier steps, stays tagged there, so the
+        // structure holds every element of the slide (SPEC §11.1, #913).
+        let shown: Vec<HashSet<Location>> = out[slide_start..]
+            .iter()
+            .map(|page| {
+                let mut found = HashSet::new();
+                shown_locations(&page.fragment, Location::DETACHED, &mut found);
+                found
+            })
+            .collect();
+        for &i in &copies {
+            let mut keep = shown[i - slide_start].clone();
+            for later in &shown[i - slide_start + 1..] {
+                keep.retain(|location| !later.contains(location));
+            }
+            let page = &mut out.make_mut()[i];
+            page.fragment = mark_copy(&page.fragment, &keep, Location::DETACHED);
+            hashes.make_mut()[i] = page_hash(content_hash(&page.fragment), &page.master);
         }
         // Its sample pages, after its last step: each the slide from the
         // build of its sample, at the step its region is last visible on.
@@ -1226,6 +1245,115 @@ fn report_animation(db: &dyn Db, styled: &Styled, slides: &Slides) {
             .with_hint("for a deck split by `slide-break`, write `doc { animation: flatten; }`"),
         );
     }
+}
+
+/// The element instances `fragment` shows: its boxes', its glyphs' and
+/// its objects' and images'. `around` is the element it is in.
+fn shown_locations(fragment: &Fragment, around: Location, out: &mut HashSet<Location>) {
+    let own = match fragment.location() {
+        Location::DETACHED => around,
+        location => location,
+    };
+    if own != Location::DETACHED {
+        out.insert(own);
+    }
+    for (_, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => shown_locations(group, own, out),
+            FragmentItem::Text(run) => {
+                for i in 0..run.glyphs.len() {
+                    let location = run.instance(i);
+                    if location != Location::DETACHED {
+                        out.insert(location);
+                    }
+                }
+            }
+            FragmentItem::Object(object) => {
+                out.insert(object.location);
+            }
+            FragmentItem::Image(image) => {
+                out.insert(image.location);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `fragment`, a copy page of a slide's step or part of one, with what
+/// `keep` does not hold made an artifact: each box of none of its
+/// instances, and the glyphs, objects and images of other instances,
+/// each wrapped in a box of their own. Shapes are artifacts already.
+/// `around` is the element the fragment is in.
+fn mark_copy(fragment: &Fragment, keep: &HashSet<Location>, around: Location) -> Fragment {
+    let own = match fragment.location() {
+        Location::DETACHED => around,
+        location => location,
+    };
+    let mut out = fragment.clone();
+    if keep.contains(&own) {
+        return out;
+    }
+    let artifact = |pos: Point, item: FragmentItem| {
+        let mut wrapper = Fragment::new(Size::zero());
+        wrapper.push(Point::zero(), item);
+        wrapper.artifact = true;
+        (pos, FragmentItem::Group(wrapper))
+    };
+    let mut items = EcoVec::new();
+    for (pos, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => {
+                let mut found = HashSet::new();
+                shown_locations(group, own, &mut found);
+                if found.iter().any(|location| keep.contains(location)) {
+                    items.push((*pos, FragmentItem::Group(mark_copy(group, keep, own))));
+                } else {
+                    let mut group = group.clone();
+                    group.artifact = true;
+                    items.push((*pos, FragmentItem::Group(group)));
+                }
+            }
+            FragmentItem::Text(run) => {
+                let kept = |i: usize| match run.instance(i) {
+                    Location::DETACHED => keep.contains(&own),
+                    location => keep.contains(&location),
+                };
+                if !(0..run.glyphs.len()).any(kept) {
+                    items.push(artifact(*pos, item.clone()));
+                    continue;
+                }
+                // The stretches of the run, each where it stood, those kept
+                // tagged and the others artifacts.
+                let mut x = Abs::zero();
+                let mut start = 0;
+                let mut start_x = Abs::zero();
+                for i in 1..=run.glyphs.len() {
+                    x += run.glyphs[i - 1].x_advance.at(run.size);
+                    if i < run.glyphs.len() && kept(i) == kept(start) {
+                        continue;
+                    }
+                    let part = FragmentItem::Text(sub_run(run, start, i));
+                    let at = Point::new(pos.x + start_x, pos.y);
+                    if kept(start) {
+                        items.push((at, part));
+                    } else {
+                        items.push(artifact(at, part));
+                    }
+                    start = i;
+                    start_x = x;
+                }
+            }
+            FragmentItem::Object(object) if !keep.contains(&object.location) => {
+                items.push(artifact(*pos, item.clone()));
+            }
+            FragmentItem::Image(image) if !keep.contains(&image.location) => {
+                items.push(artifact(*pos, item.clone()));
+            }
+            _ => items.push((*pos, item.clone())),
+        }
+    }
+    out.items = items;
+    out
 }
 
 /// `fragment` without what `hidden` holds: the boxes of its elements and
