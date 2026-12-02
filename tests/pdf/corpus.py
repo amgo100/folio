@@ -165,6 +165,15 @@ def main():
         for name in names:
             pdf = os.path.join(out, f"{name}.pdf")
             compliant, failed = verapdf(verapdf_cmd, pdf)
+            expected_path = os.path.join(out, f"{name}.txt")
+            if not os.path.exists(expected_path):
+                # A deck of step pages or its handout: its pages show the
+                # slides per step, so only PDF/UA is checked here.
+                failures += not compliant
+                status = "ok  " if compliant else "FAIL"
+                ua = "PDF/UA-1 pass" if compliant else f"PDF/UA-1 FAIL {failed}"
+                print(f"{status} {name}: {ua}; text not compared (slide deck)")
+                continue
             with open(os.path.join(out, f"{name}.txt"), encoding="utf-8") as f:
                 # A soft hyphen ends a line whose word continues after
                 # what the page sets in between.
