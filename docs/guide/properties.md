@@ -234,10 +234,11 @@ Applies to slides, lists, dynamic elements and live regions.
 | `overflow` | Not settled yet | `auto` | no | warns |
 | `reserve` | Not settled yet | `auto` | no | warns |
 | `fallback` | Not settled yet | `auto` | no | warns |
-| `slide-role` | Not settled yet | `auto` | no | warns |
-| `slide-layout` | Not settled yet | `auto` | no | warns |
+| `slide-role` | `auto`, `title` (the slide's title, styled by its master's `title` placeholder), `picture`, or `notes` (speaker notes, left out of the slides' pages) | `auto` | no | yes |
+| `slide-layout` | `auto`, or the name of a `slide-layout`: the layout of the slide the element is on | `auto` | no | yes |
 | `slide-overflow` | Not settled yet | `auto` | no | warns |
-| `slide-break` | Not settled yet | `none` | no | warns |
+| `slide-break` | On `doc`: `none`, or selectors separated by commas (`heading[level=2], slide`); each block one matches starts a slide | `slide` | no | yes |
+| `bullet-levels` | `auto`, or a number: the levels of bullets of a slide master's `body` placeholder | `auto` | no | warns |
 | `slide-fit-margin` | `auto`, or a length | `auto` | no | warns |
 
 ## Export

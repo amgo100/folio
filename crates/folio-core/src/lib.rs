@@ -24,6 +24,7 @@ pub mod layout;
 pub mod lint;
 pub mod locale;
 pub mod locate;
+pub mod mapping;
 pub mod model;
 pub mod pipeline;
 pub mod project;
