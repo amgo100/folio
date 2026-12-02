@@ -1193,7 +1193,9 @@ fn run_versioned_builds<T: Send>(
 /// [`leaks::LEAK`] or [`leaks::LEAK_TEXT`] at the hidden node; it holds
 /// none of the build's other diagnostics, which [`check_versioned`] and
 /// [`compile_versioned`] report. A build whose document cannot be styled
-/// or written, and a target without a writer yet, has nothing to check.
+/// or written, and a target without a writer yet, has nothing to check; a
+/// PPTX build with hidden content gives the warning
+/// [`leaks::LEAK_UNCHECKED`] until its check (#102).
 ///
 /// `folio check --leaks` runs it after checking each build, and compiling
 /// and checking run it on every build where [`checks_leaks_by_default`]

@@ -119,11 +119,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             one_slide(collected)
         }
     };
-    // PowerPoint's slides are 1 to 56 inches a side; the deck is laid out
-    // on the size it writes.
+    // PowerPoint's slides are 1 to 56 inches a side: a slide outside that
+    // is written at the nearest size, and what layout places on it is
+    // scaled to fit (`scale`).
     let side = |abs: Abs| emu(abs).clamp(914_400, 51_206_400);
     let size = (side(slides.size.width), side(slides.size.height));
-    if size != (emu(slides.size.width), emu(slides.size.height)) {
+    let laid = (
+        emu(slides.size.width).max(1),
+        emu(slides.size.height).max(1),
+    );
+    let scale = (size.0 as f64 / laid.0 as f64, size.1 as f64 / laid.1 as f64);
+    if size != laid {
         let span = sheet.master().map_or(styled.root.span, |m| m.span);
         diag::report(
             db,
@@ -131,7 +137,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 span,
                 "PowerPoint's slides are 1 to 56 inches a side, so the presentation's slides \
                  are made that size",
-            ),
+            )
+            .with_code("pptx-slide-size"),
         );
     }
 
@@ -193,15 +200,15 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     };
 
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
+    // The speaker notes of slides that are no slides, waiting for one.
+    let mut carried: Vec<Location> = Vec::new();
     for slide in &slides.slides {
         // A slide that holds nothing, such as the one before a document's
         // first slide break when nothing stands there, is no slide, as it
         // is no page of the PDF slides.
-        if slide.blocks.is_empty()
-            && slide.title.is_none()
-            && slide.pictures.is_empty()
-            && slide.notes.is_empty()
-        {
+        if slide.blocks.is_empty() && slide.title.is_none() && slide.pictures.is_empty() {
+            // Its speaker notes go with the next slide that is one.
+            carried.extend(slide.notes.iter().copied());
             continue;
         }
         let layout = slide
@@ -269,26 +276,25 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             out.body = Some(body);
         }
         // Speaker notes: plain text of the selected tree, which keeps them.
-        let mut notes = TextBody::default();
-        for location in &slide.notes {
-            if let Some(element) = note_elements.get(location).copied() {
-                let id = cx.id(element.span, element.location);
-                let mut text = String::new();
-                plain_text(element, &mut text);
-                let text = text.trim();
-                if !text.is_empty() {
-                    notes.paragraphs.push(Paragraph::new(vec![DeckRun {
-                        text: text.to_owned(),
-                        style: TextStyle::default(),
-                        provenance: id,
-                    }]));
-                }
-            }
-        }
+        let notes_of: Vec<Location> = carried
+            .drain(..)
+            .chain(slide.notes.iter().copied())
+            .collect();
+        let notes = cx.notes(&note_elements, &notes_of);
         if !notes.is_empty() {
             out.notes = Some(notes);
         }
         deck_slides.push((out, free, body_frame));
+    }
+    // Notes after the last slide go with it.
+    if !carried.is_empty()
+        && let Some((last, _, _)) = deck_slides.last_mut()
+    {
+        let more = cx.notes(&note_elements, &carried);
+        last.notes
+            .get_or_insert_with(TextBody::default)
+            .paragraphs
+            .extend(more.paragraphs);
     }
 
     // Free content goes where Folio's layout of the slides puts it
@@ -322,7 +328,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             );
             folio_core::layout::pages(db, pass)
                 .as_ref()
-                .map(|pages| boxes(pages, &wanted))
+                .map(|pages| boxes(pages, &wanted, scale))
                 .unwrap_or_default()
         }
     };
@@ -687,6 +693,31 @@ impl<'a> Cx<'a> {
         ProvenanceId(self.provenance.len() as u32 - 1)
     }
 
+    /// The speaker notes of note elements, a paragraph each, as plain text.
+    fn notes(
+        &mut self,
+        elements: &HashMap<Location, &Element>,
+        locations: &[Location],
+    ) -> TextBody {
+        let mut notes = TextBody::default();
+        for location in locations {
+            if let Some(element) = elements.get(location).copied() {
+                let id = self.id(element.span, element.location);
+                let mut text = String::new();
+                plain_text(element, &mut text);
+                let text = text.trim();
+                if !text.is_empty() {
+                    notes.paragraphs.push(Paragraph::new(vec![DeckRun {
+                        text: text.to_owned(),
+                        style: TextStyle::default(),
+                        provenance: id,
+                    }]));
+                }
+            }
+        }
+        notes
+    }
+
     fn warn_once(&mut self, key: &'static str, span: Span, message: EcoString) {
         if self.warned.insert(key) {
             diag::report(self.db, Diagnostic::warning(span, message));
@@ -862,10 +893,12 @@ impl<'a> Cx<'a> {
                 }
                 ExportBlock::List { numbered, items } => {
                     for (i, item) in items.iter().enumerate() {
-                        let bullet = if *numbered {
-                            Bullet::Number(i as u32 + 1)
-                        } else {
-                            Bullet::Inherit
+                        // PowerPoint numbers from 1 to 32,767; items past
+                        // that are unmarked.
+                        let bullet = match (*numbered, u32::try_from(i + 1)) {
+                            (true, Ok(n)) if n <= 32_767 => Bullet::Number(n),
+                            (true, _) => Bullet::None,
+                            (false, _) => Bullet::Inherit,
                         };
                         self.pending = Some((bullet, depth, None));
                         self.export_blocks(item, owner, base, fonts, depth + 1, body, free, lists);
@@ -1255,12 +1288,14 @@ impl<'a> Cx<'a> {
                 .take(place.rowspan)
                 .any(|r| r.iter().skip(col).take(place.colspan).any(Option::is_some));
             if taken {
-                self.warn_once(
-                    "table-overlap",
-                    cell.span,
-                    "this cell is placed over another, which a PowerPoint table cannot hold, so \
-                     it is left out"
-                        .into(),
+                diag::report(
+                    self.db,
+                    Diagnostic::warning(
+                        cell.span,
+                        "this cell is placed over another, which a PowerPoint table cannot \
+                         hold, so it is left out",
+                    )
+                    .with_code("pptx-table-overlap"),
                 );
                 continue;
             }
@@ -1386,7 +1421,11 @@ type Boxes = HashMap<Location, (folio_component::Point, folio_component::Size, F
 
 /// The boxes of the element instances in `wanted` on a build's pages, the
 /// first of each (SPEC §11.3, D-92-2): the slides laid out as for PDF.
-fn boxes(pages: &folio_core::layout::Pages, wanted: &HashSet<Location>) -> Boxes {
+fn boxes(
+    pages: &folio_core::layout::Pages,
+    wanted: &HashSet<Location>,
+    scale: (f64, f64),
+) -> Boxes {
     fn walk(
         fragment: &Fragment,
         origin: folio_component::Point,
@@ -1421,6 +1460,14 @@ fn boxes(pages: &folio_core::layout::Pages, wanted: &HashSet<Location>) -> Boxes
             wanted,
             &mut out,
         );
+    }
+    // On a slide of another size than layout's, at the same place in
+    // proportion.
+    if scale != (1.0, 1.0) {
+        for (origin, size, _) in out.values_mut() {
+            *origin = folio_component::Point::new(origin.x * scale.0, origin.y * scale.1);
+            *size = folio_component::Size::new(size.width * scale.0, size.height * scale.1);
+        }
     }
     out
 }
