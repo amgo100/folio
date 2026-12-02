@@ -40,7 +40,12 @@ fn drawn(world: &World) -> (Vec<Drawn>, Vec<(f64, f64)>) {
     let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
     let mut shapes = Vec::new();
     let mut runs = Vec::new();
-    walk(&pages.pages[0].fragment, Point::zero(), &mut shapes, &mut runs);
+    walk(
+        &pages.pages[0].fragment,
+        Point::zero(),
+        &mut shapes,
+        &mut runs,
+    );
     (shapes, runs)
 }
 
@@ -78,8 +83,14 @@ fn span(points: &[(f64, f64)]) -> ((f64, f64), (f64, f64)) {
     let xs = points.iter().map(|p| p.0);
     let ys = points.iter().map(|p| p.1);
     (
-        (xs.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max)),
-        (ys.clone().fold(f64::MAX, f64::min), ys.fold(f64::MIN, f64::max)),
+        (
+            xs.clone().fold(f64::MAX, f64::min),
+            xs.fold(f64::MIN, f64::max),
+        ),
+        (
+            ys.clone().fold(f64::MAX, f64::min),
+            ys.fold(f64::MIN, f64::max),
+        ),
     )
 }
 
@@ -115,7 +126,10 @@ fn the_free_body_diagram() {
     assert!((y1 - y0 - 42.520).abs() < 0.01, "{}", y1 - y0);
     // The reaction in ink above the block, the weight in the accent below.
     let reaction = &shapes[2];
-    assert!(reaction.stroke.contains("r: 26, g: 26, b: 26"), "{reaction:?}");
+    assert!(
+        reaction.stroke.contains("r: 26, g: 26, b: 26"),
+        "{reaction:?}"
+    );
     assert!(reaction.stroke.contains("thickness: 1.2pt"), "{reaction:?}");
     assert!(span(&reaction.points).1.1 <= y0 + 1e-6);
     let head = &shapes[3];
@@ -131,8 +145,14 @@ fn the_free_body_diagram() {
     for (x, _) in &labels {
         assert!(*x > centre, "{runs:?}");
     }
-    assert!(labels.iter().any(|(_, y)| *y < y0 - 30.0), "R near the top: {runs:?}");
-    assert!(labels.iter().any(|(_, y)| *y > y1 + 30.0), "W near the foot: {runs:?}");
+    assert!(
+        labels.iter().any(|(_, y)| *y < y0 - 30.0),
+        "R near the top: {runs:?}"
+    );
+    assert!(
+        labels.iter().any(|(_, y)| *y > y1 + 30.0),
+        "W near the foot: {runs:?}"
+    );
 }
 
 /// A greyscale version for photocopying is one token change (SPEC §9.2).
@@ -176,7 +196,10 @@ fn greyscale_is_one_token_change() {
             "r: 192, g: 57, b: 43, "
         ]
     );
-    let g = world(&colours.replace("#c0392b, #2e86c1", "#000000, #999999"), plot);
+    let g = world(
+        &colours.replace("#c0392b, #2e86c1", "#000000, #999999"),
+        plot,
+    );
     assert_eq!(
         strokes(&g),
         [
@@ -294,10 +317,7 @@ fn hatching_symbols_and_axes() {
 /// `width` scales a drawing's unit so that its geometry spans it.
 #[test]
 fn width_scales_a_drawing() {
-    let w = world(
-        "draw { width: 100pt; }\n",
-        "#draw[#path((0, 0), (4, 1))]\n",
-    );
+    let w = world("draw { width: 100pt; }\n", "#draw[#path((0, 0), (4, 1))]\n");
     assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
     let (shapes, _) = drawn(&w);
     let ((x0, x1), (y0, y1)) = span(&shapes[0].points);
@@ -314,7 +334,10 @@ fn overrides_on_primitives() {
     let mut w = world("$warn: #ff0000;\n", TEXT);
     assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
     let (shapes, _) = drawn(&w);
-    assert!(shapes[0].stroke.contains("r: 255, g: 0, b: 0"), "{shapes:?}");
+    assert!(
+        shapes[0].stroke.contains("r: 255, g: 0, b: 0"),
+        "{shapes:?}"
+    );
     w.set_formatting_mode(FormattingMode::Strict, false);
     let violations: Vec<_> = folio::check(&w, Target::Pdf, None)
         .unwrap()

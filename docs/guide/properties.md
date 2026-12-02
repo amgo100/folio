@@ -20,7 +20,7 @@ How to read the tables:
 - **Inherited** says whether an element without a value takes its parent's. Text, paragraph, graphics and math properties inherit; the others do not.
 - **At present** says what Folio does with the property today:
   - *yes*: it takes effect.
-  - *warns*: the compiler accepts it, but nothing reads it yet. A declaration that sets it to anything but its initial value gets the warning "`<property>` is not implemented yet, so this declaration has no effect". For the graphics, animation and slides groups the warning comes once per build and property, at the first declaration that sets it.
+  - *warns*: the compiler accepts it, but nothing reads it yet. A declaration that sets it to anything but its initial value gets the warning "`<property>` is not implemented yet, so this declaration has no effect". For the animation and slides groups the warning comes once per build and property, at the first declaration that sets it.
   - *ignored*: it changes only Office files (the export group), which Folio does not write at present. Builds ignore it without a warning.
 
 - **Applies to**, under each group's heading, says what the group's properties style. A declaration on something else has no effect, and the compiler warns at it, once per rule: "`page-size` applies to pages only", "`color` does not apply to pages", "`background` does not apply to `strong`, which is inline". A declaration of the initial value is never reported.
@@ -82,7 +82,7 @@ Applies to blocks. An element that is always inline (`strong`, `emph`, `ref`, `l
 | `breakable` | `true`, `false` | `true` | no | yes |
 | `running-mark` | `auto`, `true`, `false`: the element sets a running mark, its first paragraph's text, for headers and footers; `auto` for headings and sections | `auto` | no | yes |
 | `trailer` | A render template's items set at the end of the block's first paragraphs, after an em; `align-end(..)` flush right, on a line of its own where it does not fit: `align-end("[" field(marks) "]")` | `none` | no | yes |
-| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0 | `auto` | no | images only; a warning on other elements, at a rule that names the element or else at the element |
+| `width` | `auto`, a length, a ratio such as `60%`, or a number of line widths; above 0. A drawing takes a length: the width its geometry spans | `auto` | no | images and drawings only; a warning on other elements, at a rule that names the element or else at the element |
 | `min-height` | A length that is not negative: the least height of the content box | `0pt` | no | yes |
 | `rule-lines` | `none`, or a number of ruled lines after the content, not negative | `none` | no | yes |
 | `rule-spacing` | A positive length: the distance between ruled lines | `8mm` | no | yes |
@@ -184,17 +184,30 @@ Applies to pages only: page properties go in the `page { .. }` rule, or in a rul
 
 ## Graphics
 
-Applies to graphic elements.
+Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `arrow`, `label`, `axis`, `group`); set on any element, they inherit into the drawings inside it.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `stroke` | A stroke | `auto` | yes | warns |
-| `stroke-color` | `auto`, or a colour | `auto` | yes | warns |
-| `stroke-width` | `auto`, or a length | `auto` | yes | warns |
-| `fill` | `none`, `auto`, or a colour | `auto` | yes | warns |
-| `symbol` | Not settled yet | `auto` | yes | warns |
-| `head` | Not settled yet | `none` | yes | warns |
-| `palette` | Not settled yet | `auto` | yes | warns |
+| `stroke` | `none`, or a width, a colour and a dash style (`solid`, `dashed`, `dotted`) in any order: `1.2pt $ink` | `auto` (a 0.6pt line) | yes | yes |
+| `stroke-color` | `auto`, or a colour: the line's colour, before `stroke`'s and the palette's | `auto` | yes | yes |
+| `stroke-width` | `auto`, or a length: the line's width, before `stroke`'s | `auto` | yes | yes |
+| `dash` | `auto` (the style of `stroke`), `none`, `solid`, `dashed`, `dotted`, or dash and gap lengths such as `4pt 2pt` | `auto` | yes | yes |
+| `line-cap` | `butt`, `round`, `square` | `butt` | yes | yes |
+| `line-join` | `miter`, `round`, `bevel` | `miter` | yes | yes |
+| `fill` | `none`, `auto` (none), or a colour: the inside of a closed shape or path | `auto` | yes | yes |
+| `opacity` | A ratio or a number from 0 to 1, which fades lines and fills | `100%` | yes | yes |
+| `hatch` | `none`, or an angle and a distance: lines across a closed shape, `45deg 3pt` | `none` | yes | yes |
+| `symbol` | `auto` (none), `none`, `circle`, `square`, `diamond`, `triangle`, `cross`, `plus`: a mark at each point of a path or arrow | `auto` | yes | yes |
+| `symbol-size` | A length: how large symbols are | `4pt` | yes | yes |
+| `head` | `auto` (a stealth head on an arrow, none elsewhere), `none`, or a kind (`stealth`, `triangle`, `open`, `bar`, `dot`) and optionally its length: `stealth 5pt` | `auto` | yes | yes |
+| `tail` | As `head`, at a line's start | `none` | yes | yes |
+| `head-size` | `auto` (4pt and one and a half times the line's width), or a length: a head's length where `head` gives none | `auto` | yes | yes |
+| `label-position` | `auto`, `start`, `middle`, `end`, or a ratio of the line's length: where along it a label stands. `auto` is the end of a line and a shape's middle | `auto` | yes | yes |
+| `label-side` | `auto`, `center`, `above`, `below`, `left`, `right`, `above-left`, `above-right`, `below-left`, `below-right`: the side of its anchor a label prefers | `auto` | yes | yes |
+| `label-gap` | A length: the space between a label and its anchor | `3pt` | yes | yes |
+| `height` | `auto`, or a length: the height a drawing's geometry spans, by scaling its unit | `auto` | yes | yes |
+| `aspect` | `auto` (1), or a number: the ratio of a drawing's `y` unit to its `x` unit | `auto` | yes | yes |
+| `palette` | `auto`, `none`, a colour or a list of colours (a token may hold the list): a primitive without a line colour of its own takes the entry for its place among its siblings | `auto` | yes | yes |
 
 ## Animation
 
