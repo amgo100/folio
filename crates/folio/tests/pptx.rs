@@ -548,7 +548,7 @@ fn text_that_fits_is_left_at_its_size() {
 
 #[test]
 fn overflowing_text_shrinks_by_default() {
-    let (parts, messages) = compile(&world(MASTER, &items(16)));
+    let (parts, messages) = compile(&world(MASTER, &items(12)));
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(slide_count(&parts), 2);
     let slide = part(&parts, "ppt/slides/slide1.xml");
@@ -558,7 +558,7 @@ fn overflowing_text_shrinks_by_default() {
     assert_eq!(scale % 2_500, 0, "{scale}");
     // A larger margin shrinks it further.
     let styles = format!("{MASTER}\ndoc {{ slide-fit-margin: 30%; }}\n");
-    let (parts, _) = compile(&world(&styles, &items(16)));
+    let (parts, _) = compile(&world(&styles, &items(12)));
     let more = font_scale(part(&parts, "ppt/slides/slide1.xml"));
     assert!(more < scale, "{more} against {scale}");
 }

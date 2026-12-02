@@ -99,6 +99,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         parents: HashMap::new(),
         hiding: 0,
         owners: None,
+        away: Vec::new(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -307,6 +308,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             cx.skip = slide.title.iter().chain(&with_images).copied().collect();
             cx.pictures = with_images.iter().copied().collect();
             cx.owners = Some(Vec::new());
+            cx.away.clear();
             for location in &slide.blocks {
                 if let Some(block) = cx.blocks.get(location).copied() {
                     cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
@@ -324,6 +326,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             let elsewhere = placed
                 .into_iter()
                 .chain(slide.title)
+                .chain(cx.away.drain(..))
                 .chain(with_images.iter().copied())
                 .chain(free.iter().map(|f| f.location))
                 .collect();
@@ -772,10 +775,11 @@ fn split(
 }
 
 /// The scale text set `needed` tall shrinks by to be `available` tall:
-/// both its size and its lines' length change, so its height goes with
-/// the square of the scale.
+/// the ratio of the heights, which a list of one-line items needs. Text
+/// whose lines wrap takes fewer lines when smaller, so it ends a little
+/// short of the placeholder's foot, never past it.
 fn shrink_scale(available: i64, needed: i64) -> f64 {
-    (available.max(0) as f64 / needed.max(1) as f64).sqrt()
+    available.max(0) as f64 / needed.max(1) as f64
 }
 
 /// Shrinks a slide's body text by `scale`, rounded down to PowerPoint's
@@ -1104,6 +1108,9 @@ struct Cx<'a> {
     /// While the slide's body is written, the block each of its paragraphs
     /// is the content of, whose box measures it (SPEC §11.3).
     owners: Option<Vec<Location>>,
+    /// While the slide's body is written, the blocks a step leaves out or
+    /// hides without a place in the body: their boxes are not its text's.
+    away: Vec<Location>,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -1308,7 +1315,10 @@ impl<'a> Cx<'a> {
         // nothing, or its space without its content.
         let hides = block.part.is_none()
             && match self.shown(block.location) {
-                Shown::Absent => return,
+                Shown::Absent => {
+                    self.away.push(block.location);
+                    return;
+                }
                 Shown::Hidden => true,
                 Shown::Visible(_) => false,
             };
@@ -1334,7 +1344,9 @@ impl<'a> Cx<'a> {
     ) {
         if let Some(TableRole::Grid { header_rows }) = &block.table {
             // A hidden table keeps its place by being left off the slide.
-            if self.hiding == 0 {
+            if self.hiding > 0 {
+                self.away.push(block.location);
+            } else {
                 let (table, cells) = self.table(block, *header_rows, fonts);
                 free.push(Free {
                     location: block.location,
@@ -1369,6 +1381,7 @@ impl<'a> Cx<'a> {
         match self.mappings.and_then(|m| m.get(&block.location)) {
             Some(Mapping::Picture) if block.part.is_none() => {
                 if self.hiding > 0 {
+                    self.away.push(block.location);
                     return;
                 }
                 let provenance = self.id(block.span, block.location);
