@@ -64,6 +64,9 @@ pub(crate) struct Made {
     pub deck: Deck,
     /// Each [`ProvenanceId`]'s source node and element instance.
     pub provenance: Vec<(Span, Location)>,
+    /// The deck's slides that each slide of the build made, by the
+    /// slide's index: one per step.
+    pub groups: Vec<(usize, std::ops::Range<usize>)>,
 }
 
 fn emu(abs: Abs) -> i64 {
@@ -404,6 +407,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
     };
     let mut fitted = Vec::with_capacity(deck_slides.len());
+    let mut groups = Vec::new();
     let measured = Measured { extents: &extents };
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
@@ -446,6 +450,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 }
             }
         }
+        let start = fitted.len();
         fit(
             db,
             steps,
@@ -455,8 +460,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             measured,
             &mut fitted,
         );
+        groups.push((group, start..fitted.len()));
     }
-    let deck_slides = fitted;
+    // A slide of each sample of its live regions after its steps (SPEC
+    // §10.6).
+    let deck_slides = samples::insert(db, build, &slides, fitted, &mut groups, &mut cx.provenance);
 
     let language = lang(db, build, styled, props);
     Some(Made {
@@ -476,6 +484,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
         },
         provenance: cx.provenance,
+        groups,
     })
 }
 
@@ -2641,5 +2650,113 @@ impl folio_render::Fonts for RenderFonts<'_, '_> {
                 (!fonts.is_empty()).then(|| fonts.database())
             })
             .clone()
+    }
+}
+
+/// The extra slides of live regions' samples (SPEC §10.6): a slide per
+/// sample of a region whose `live-static` is `samples`, after the slides
+/// of its slide's steps, each the slide from the deck of the build of that
+/// sample, at the step its region is last visible on.
+mod samples {
+    use std::collections::HashMap;
+    use std::ops::Range;
+
+    use folio_core::db::{Build, Db};
+    use folio_core::pipeline::slides::Slides;
+    use folio_ooxml::deck::{DeckSlide, Shape, TableCell, TextBody};
+    use folio_ooxml::provenance::ProvenanceId;
+    use folio_syntax::Span;
+
+    use super::{Location, Made};
+
+    /// `fitted` with the sample slides of each of `slides` after the
+    /// slides of its steps, `groups` and `provenance` kept in step.
+    pub(super) fn insert(
+        db: &dyn Db,
+        build: Build<'_>,
+        slides: &Slides,
+        fitted: Vec<DeckSlide>,
+        groups: &mut Vec<(usize, Range<usize>)>,
+        provenance: &mut Vec<(Span, Location)>,
+    ) -> Vec<DeckSlide> {
+        if build.sample(db).is_some() {
+            return fitted;
+        }
+        let pages: Vec<_> = slides
+            .slides
+            .iter()
+            .map(|slide| folio_core::live::sample_pages(db, build, slide))
+            .collect();
+        if pages.iter().all(Vec::is_empty) {
+            return fitted;
+        }
+        let mut decks: HashMap<u32, Option<Made>> = HashMap::new();
+        let mut out = Vec::with_capacity(fitted.len());
+        let mut regrouped = Vec::with_capacity(groups.len());
+        let mut fitted: Vec<Option<DeckSlide>> = fitted.into_iter().map(Some).collect();
+        for (group, range) in groups.drain(..) {
+            let start = out.len();
+            out.extend(fitted[range].iter_mut().filter_map(Option::take));
+            for page in pages.get(group).into_iter().flatten() {
+                let made = decks
+                    .entry(page.sample)
+                    .or_insert_with(|| super::deck(db, build.with_sample(db, page.sample)));
+                let Some(made) = made else {
+                    continue;
+                };
+                let Some((_, steps)) = made.groups.iter().find(|(g, _)| *g == group) else {
+                    continue;
+                };
+                let at = steps.start + page.step.map_or(0, |s| s as usize - 1);
+                let Some(slide) = made.deck.slides.get(at.min(steps.end.saturating_sub(1))) else {
+                    continue;
+                };
+                let mut slide = slide.clone();
+                let offset = u32::try_from(provenance.len()).unwrap_or(u32::MAX);
+                offset_slide(&mut slide, offset);
+                provenance.extend(made.provenance.iter().copied());
+                out.push(slide);
+            }
+            regrouped.push((group, start..out.len()));
+        }
+        *groups = regrouped;
+        out
+    }
+
+    /// Moves the provenance ids of a slide by `offset`, as its deck's
+    /// provenance follows the deck it joins.
+    fn offset_slide(slide: &mut DeckSlide, offset: u32) {
+        let id = |id: &mut ProvenanceId| id.0 = id.0.saturating_add(offset);
+        let body = |body: &mut TextBody| {
+            for paragraph in &mut body.paragraphs {
+                for run in &mut paragraph.runs {
+                    id(&mut run.provenance);
+                }
+            }
+        };
+        for text in [&mut slide.title, &mut slide.body, &mut slide.notes]
+            .into_iter()
+            .flatten()
+        {
+            body(text);
+        }
+        for (picture, _) in &mut slide.pictures {
+            id(&mut picture.provenance);
+        }
+        for shape in &mut slide.shapes {
+            match shape {
+                Shape::Text { body: text, .. } => body(text),
+                Shape::Picture { picture, .. } => id(&mut picture.provenance),
+                Shape::Table { table, .. } => {
+                    for (_, cells) in &mut table.rows {
+                        for cell in cells {
+                            if let TableCell::Cell { body: text, .. } = cell {
+                                body(text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

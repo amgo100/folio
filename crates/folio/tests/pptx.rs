@@ -785,3 +785,35 @@ fn dynamic_elements_show_their_fallbacks() {
     // The slider's value is set as `qty` sets it: a formula.
     assert!(slide.contains("45"), "{slide}");
 }
+
+/// A live region's samples (SPEC §10.6) are slides of their own after
+/// their slide's, with its inputs' captions at the samples' values.
+#[test]
+fn live_samples_are_slides_of_their_own() {
+    let world = world(
+        "",
+        "#slide[\n  #slider(\"angle\", label: [Angle], min: 10, max: 80, value: 45)\n\n  \
+         #live(samples: ((angle: 30),), (angle) => [Range at #angle degrees.])\n]\n\n\
+         #slide[Next.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .all(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+    // The text of a slide's runs, joined.
+    let text = |n: usize| -> String {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:t>")
+            .skip(1)
+            .filter_map(|t| t.split("</a:t>").next())
+            .collect()
+    };
+    assert!(text(1).contains("Range at 45 degrees."), "{}", text(1));
+    assert!(text(2).contains("Range at 30 degrees."), "{}", text(2));
+    assert!(text(2).contains("Angle: 30"), "{}", text(2));
+    assert!(!text(2).contains("Range at 45"), "{}", text(2));
+    assert!(text(3).contains("Next."), "{}", text(3));
+}
