@@ -322,11 +322,18 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
     }
-    // The Sequence stage reads these (SPEC §10.1, §11.3).
+    // The Sequence stage reads these, and the PowerPoint writer the
+    // fitting of slides (SPEC §10.1, §11.3).
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
-            "slide-break" | "slide-role" | "slide-layout" | "reveal" | "animation"
+            "slide-break"
+                | "slide-role"
+                | "slide-layout"
+                | "reveal"
+                | "animation"
+                | "slide-overflow"
+                | "slide-fit-margin"
         )
     {
         return None;
@@ -1079,13 +1086,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
-    for name in [
-        "live-static",
-        "overflow",
-        "reserve",
-        "fallback",
-        "slide-overflow",
-    ] {
+    for name in ["live-static", "overflow", "reserve", "fallback"] {
         prop(name, Any, Value::Auto, Layout);
     }
     // SPEC §11.3: what an element is on its slide, and the layout of the
@@ -1109,11 +1110,26 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // How many levels of bullets a slide master's `body` placeholder has,
     // for the Office writer (SPEC §11.3).
     prop("bullet-levels", any_of([Auto, Int]), Value::Auto, Layout);
-    prop(
-        "slide-fit-margin",
-        any_of([Auto, Length]),
+
+    // SPEC §11.3: what PowerPoint does with text too long for a slide's
+    // body placeholder, and the share of its height kept free. Inherited,
+    // so that the block that starts a slide has the document's unless a
+    // rule sets its own.
+    add(
+        "slide-overflow",
+        any_of([Auto, kw(&["shrink", "split", "error"])]),
         Value::Auto,
         Layout,
+        group,
+        true,
+    );
+    add(
+        "slide-fit-margin",
+        Ratio,
+        Value::Ratio(folio_component::Ratio::new(0.05)),
+        Layout,
+        group,
+        true,
     );
 
     // Export properties do not change Folio's own output.
