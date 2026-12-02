@@ -1,0 +1,2 @@
+// The countdown on the starter reads as words on paper (SPEC §13.4).
+@target pdf { countdown.starter { fallback: text("5 minutes"); } }

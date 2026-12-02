@@ -239,6 +239,7 @@ impl Vm<'_> {
         };
         // An element a component draws gets its drawing (SPEC §3.2).
         let element = self.generated(element)?;
+        let element = self.lowered(element)?;
         Ok(Content::node(Node::Element(element)))
     }
 
@@ -647,6 +648,7 @@ fn coerce(ty: &FieldType, value: Value, span: Span) -> StrResult<Value> {
         }
         // A function, which a graphic generator samples (SPEC §3.2).
         (FieldType::Function, Value::Func(_)) => value,
+        (FieldType::Duration, Value::Duration(_)) => value,
         // Any plain value, which the element's component checks.
         (FieldType::Any, v) if super::generate::is_plain(v) => value,
         (FieldType::Array(item), Value::Array(items)) => {
@@ -686,6 +688,7 @@ fn describe(ty: &FieldType) -> EcoString {
         FieldType::Color => "a colour".into(),
         FieldType::Element => "an element".into(),
         FieldType::Function => "a function".into(),
+        FieldType::Duration => "a duration".into(),
         FieldType::Any => "a value".into(),
     }
 }
@@ -704,6 +707,7 @@ fn plural(ty: &FieldType) -> EcoString {
         FieldType::Color => "colours".into(),
         FieldType::Element => "elements".into(),
         FieldType::Function => "functions".into(),
+        FieldType::Duration => "durations".into(),
         FieldType::Any => "values".into(),
     }
 }

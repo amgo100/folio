@@ -11,6 +11,8 @@ use super::*;
 pub(super) const SHEETS: &[Precompiled] = &[
     Precompiled { component: "exam", text: TEXT_0, items: 60, rules: sheet_0 },
     Precompiled { component: "plot", text: TEXT_1, items: 4, rules: sheet_1 },
+    Precompiled { component: "timer", text: TEXT_2, items: 1, rules: sheet_2 },
+    Precompiled { component: "inputs", text: TEXT_3, items: 0, rules: sheet_3 },
 ];
 
 // The default stylesheet of the component `exam`.
@@ -96,4 +98,21 @@ fn sheet_1(b: &mut Builder<'_>) {
     b.rule(2, sel(vec![(None, compound(qel("plot", "series"), &[], None, vec![], vec![]))]), vec![("stroke-width", val(len(1.0, 0.0))), ("line-join", kw("round"))]);
     b.rule(3, sel(vec![(None, compound(qel("plot", "plot"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("axis"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.6, 0.0)), val(rgba(26, 26, 26, 255))]))]);
     b.rule(4, sel(vec![(None, compound(qel("plot", "gridline"), &[], None, vec![], vec![]))]), vec![("display", val(eval::Value::None)), ("stroke", list(vec![val(len(0.3, 0.0)), val(rgba(176, 176, 176, 255))]))]);
+}
+
+// The default stylesheet of the component `timer`.
+#[rustfmt::skip]
+const TEXT_2: &str = "// The countdown's default look (SPEC §13.4): figures of one width, so\n// that the reserved box measured at its longest time covers every value.\ncountdown { font: \"Source Code Pro\", \"New Computer Modern\"; }\n";
+
+#[rustfmt::skip]
+fn sheet_2(b: &mut Builder<'_>) {
+    b.rule(1, sel(vec![(None, compound(qel("timer", "countdown"), &[], None, vec![], vec![]))]), vec![("font", list(vec![val(str("Source Code Pro")), val(str("New Computer Modern"))]))]);
+}
+
+// The default stylesheet of the component `inputs`.
+#[rustfmt::skip]
+const TEXT_3: &str = "// The default look of the controls (SPEC §13.5): on a static target each\n// shows its caption, *Launch angle: 45°*, which needs no styling of its\n// own. `#inputs[..]` groups controls; it is a block like any other.\n";
+
+#[rustfmt::skip]
+fn sheet_3(_b: &mut Builder<'_>) {
 }

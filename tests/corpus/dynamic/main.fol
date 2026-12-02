@@ -1,0 +1,30 @@
+#doc(title: [Projectiles], subject: "Year 12 physics")
+
+// SPEC §10.5, §10.6, §13.4, §13.5: a countdown and the controls of a live
+// slide, which PDF shows as their static fallbacks.
+
+#slide[
+  = Starter
+
+  Sketch the path of a ball thrown at an angle.
+
+  #countdown(5min, start: on-step(1), warn-at: 1min, class: "starter") <timer:starter>
+]
+
+#slide[
+  = Range of a projectile
+
+  #slider("angle", label: [Launch angle], min: 10, max: 80, step: 1, value: 45, unit: "deg")
+
+  #slider("speed", label: [Launch speed], min: 5, max: 25, step: 0.5, value: 12, unit: "m s^-1")
+
+  #inputs[
+    #toggle("air", label: [Air resistance])
+
+    #choice("planet", label: [Planet], options: ("Earth", "Mars", "Moon"))
+  ]
+
+  #button("again", label: [New sample]) <again>
+
+  #countdown(90s, start: on(<again>), pausable: false)
+]

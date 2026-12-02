@@ -13,8 +13,8 @@
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
-    Abs, BODY, GraphicCx, GraphicItem, Instance, Name, Part, Primitive, QualifiedName, Size,
-    Value as Plain,
+    Abs, BODY, GraphicCx, GraphicItem, Instance, Name, Part, Primitive, QualifiedName, Scalar,
+    Size, Value as Plain,
 };
 use folio_syntax::Span;
 use folio_text::{Paragraph, Segment, SegmentKind};
@@ -356,7 +356,7 @@ fn view(element: &Element, children: &[Element]) -> Instance {
     out
 }
 
-fn flat(element: &Element) -> Instance {
+pub(super) fn flat(element: &Element) -> Instance {
     let mut out = Instance::new(element.name.clone(), element.location);
     out.label = element.label.clone();
     out.fields = element
@@ -385,6 +385,7 @@ fn plain(value: &Value) -> Option<Plain> {
         Value::Length(length) if length.em.is_zero() => Plain::Length(length.abs),
         Value::Ratio(ratio) => Plain::Ratio(*ratio),
         Value::Color(color) => Plain::Color(*color),
+        Value::Duration(duration) => Plain::Duration(Scalar::new(duration.seconds())),
         Value::Array(items) => {
             Plain::Array(items.as_slice().iter().map(plain).collect::<Option<_>>()?)
         }

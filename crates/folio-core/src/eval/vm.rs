@@ -360,6 +360,23 @@ impl<'a> Vm<'a> {
                 .with_hint("use it as the value of an `override` entry or a layout hint")
                 .into());
             }
+            // A published value exists only in a live presentation: `bind:`
+            // and `start:` read it (SPEC §10.5), and it has no text.
+            Value::Dict(dict) if super::runtime::published_parts(&dict).is_some() => {
+                let (label, value) = super::runtime::published_parts(&dict).unwrap_or_default();
+                return Err(EvalError::new(
+                    span,
+                    eco_format!(
+                        "`<{label}>.{value}` is a value that a dynamic element publishes in a \
+                         live presentation, and cannot be shown as text"
+                    ),
+                )
+                .with_hint(
+                    "a label has no fields; `bind:` and `start:` read published values, and \
+                     static targets show the element's fallback",
+                )
+                .into());
+            }
             other if ops::holds_token(&other) => {
                 bail!(
                     span,
@@ -1781,6 +1798,11 @@ impl<'a> Vm<'a> {
         // The geometry functions of drawings, likewise (SPEC §9.1).
         if let Some(func) = super::graphic::geometry_function(name) {
             return Ok(func);
+        }
+        // The start conditions of animations and dynamic elements,
+        // likewise (SPEC §10.3).
+        if let Some(value) = super::runtime::start_condition(name) {
+            return Ok(value);
         }
         Err(self.unknown_variable(name, ident.span()).into())
     }
@@ -3408,6 +3430,11 @@ impl Vm<'_> {
                 "id" => element.label.clone().map_or(Value::None, Value::Label),
                 _ => Value::None,
             });
+        }
+        // `<timer:task>.remaining`: a value a dynamic element publishes
+        // (SPEC §10.6).
+        if let Value::Label(label) = target {
+            return Ok(super::runtime::published(label, name));
         }
         field(target, name, span)
     }

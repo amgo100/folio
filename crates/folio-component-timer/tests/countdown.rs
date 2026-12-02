@@ -1,0 +1,293 @@
+//! Countdowns built with `folio` (SPEC §13.4): their static fallback on a
+//! static target, a stylesheet's `fallback` in its place, and the checks
+//! of the triggers and published values that name them (§10.5).
+
+use folio::{Diagnostic, Severity, Target, World};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+
+fn world(style: &str, text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("styles/main.fsty", style).unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+fn diagnostics(world: &World) -> Vec<Diagnostic> {
+    folio::compile(world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+/// The text of the build's paragraphs.
+fn paragraphs(world: &World) -> Vec<String> {
+    folio::text(world, Target::Pdf, None)
+        .unwrap()
+        .unwrap()
+        .paragraphs
+        .iter()
+        .map(|p| p.shaped.text().to_string())
+        .collect()
+}
+
+#[test]
+fn a_countdown_shows_its_time_on_a_static_target() {
+    let w = world(
+        "",
+        "#slide[\n  #countdown(5min, start: on-step(2), warn-at: 1min) <timer:task>\n  \
+         #countdown(90min)\n  #countdown(42.5s, start: manual, pausable: false)\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    assert_eq!(paragraphs(&w), ["05:00 1:30:00 00:43"]);
+}
+
+#[test]
+fn a_stylesheet_fallback_takes_precedence() {
+    let w = world(
+        "@target pdf, pptx, docx {\n  countdown { fallback: text(\"5 minutes\"); }\n  \
+         countdown.quiet { fallback: none; }\n}\n",
+        "#slide[\n  Time: #countdown(5min)\n\n  Left: #countdown(1min, class: \"quiet\")\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    assert_eq!(paragraphs(&w), ["Time: 5 minutes", "Left: "]);
+    // `text(..)` holds one string.
+    let bad = world("countdown { fallback: text(5); }\n", "#countdown(1min)\n");
+    assert!(
+        diagnostics(&bad)
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("`text(..)` takes")),
+        "{:?}",
+        diagnostics(&bad)
+    );
+}
+
+#[test]
+fn a_countdown_takes_no_content_and_needs_a_duration() {
+    let w = world("", "#countdown(5min)[Five minutes]\n");
+    let found = diagnostics(&w);
+    assert!(
+        found.iter().any(|d| d.message.contains("takes no content")),
+        "{found:?}"
+    );
+    let w = world("", "#countdown(start: manual)\n");
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("duration")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    let w = world("", "#countdown(5)\n");
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.message.contains("expected a duration")),
+        "{:?}",
+        diagnostics(&w)
+    );
+}
+
+#[test]
+fn triggers_and_references_are_checked_against_signatures() {
+    let w = world(
+        "",
+        "#slide[\n  #countdown(5min) <timer:task>\n  \
+         #countdown(1min, start: on(<timer:task>))\n  \
+         #countdown(1min, start: on(<nothing>))\n  \
+         #countdown(1min, start: (published: <timer:task>, value: \"remaning\"))\n  \
+         #countdown(1min, start: (published: <timer:task>, value: \"remaining\"))\n]\n",
+    );
+    let found = diagnostics(&w);
+    let errors: Vec<&Diagnostic> = found
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 3, "{found:?}");
+    assert!(errors[0].message.contains("publishes no press count"));
+    assert!(
+        errors[1]
+            .message
+            .contains("no element is labelled `<nothing>`")
+    );
+    assert!(errors[2].message.contains("publishes no value `remaning`"));
+    assert!(errors[2].hints.iter().any(|h| h.contains("`remaining`")));
+    // Each points at its element, and the first two at where it is found.
+    for error in &errors {
+        assert!(!error.span.is_detached(), "{error:?}");
+    }
+    assert!(!errors[0].related.is_empty());
+}
+
+#[test]
+fn start_conditions_are_values() {
+    let w = world(
+        "",
+        "#let s = on-step(2)\n#s.trigger #s.step #on-click.trigger #manual.trigger\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    assert_eq!(paragraphs(&w), ["on-step 2 on-click manual"]);
+    let w = world("", "#let s = on-step(0)\n");
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.message.contains("steps count from 1")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    let w = world("", "#let s = on(\"next\")\n");
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.message.contains("takes the label")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    // A document's own variable of the name takes it over.
+    let w = world("", "#let manual = 3\n#manual\n");
+    assert_eq!(paragraphs(&w), ["3"]);
+}
+
+#[test]
+fn a_hidden_target_follows_the_rules_of_references() {
+    let manifest = format!(
+        "{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.slides]\ntargets = [\"pdf\"]\n"
+    );
+    let text = "#slide[\n  #in-variant(\"slides\")[#countdown(5min) <timer:task>]\n  \
+                #countdown(1min, start: (published: <timer:task>, value: \"remaining\"))\n]\n";
+    let mut w = world("", text);
+    w.set_manifest(&manifest).unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let found = folio::compile(&w, Target::Pdf, Some(&exam))
+        .unwrap()
+        .diagnostics
+        .to_vec();
+    assert!(
+        found.iter().any(|d| d.severity == Severity::Warning
+            && d.message
+                .contains("does not show, so `remaining` stays at its default")),
+        "{found:?}"
+    );
+    // In strict mode, an error.
+    let strict = format!("{manifest}\n[formatting]\nmode = \"strict\"\n");
+    w.set_manifest(&strict).unwrap();
+    let found = folio::compile(&w, Target::Pdf, Some(&exam))
+        .unwrap()
+        .diagnostics
+        .to_vec();
+    assert!(
+        found
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("does not show")),
+        "{found:?}"
+    );
+    // The variant that shows it has nothing to say.
+    w.set_manifest(&manifest).unwrap();
+    let slides = folio::Name::new("slides").unwrap();
+    let found = folio::compile(&w, Target::Pdf, Some(&slides))
+        .unwrap()
+        .diagnostics
+        .to_vec();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn every_rendering_fits_the_reserved_box() {
+    // `auto` takes the largest rendering, which every one fits.
+    let w = world("", "#slide[#countdown(90min)]\n");
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    // A string as wide as the widest rendering fits too, in the tabular
+    // figures of the default font.
+    let w = world(
+        "countdown { reserve: \"00:00\"; }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    // A 90-minute countdown shows `1:30:00` at its start, wider than
+    // `00:00`: a warning, or an error under `overflow: error`.
+    let text = "#slide[#countdown(90min)]\n";
+    let w = world("countdown { reserve: \"00:00\"; }\n", text);
+    let found = diagnostics(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].severity, Severity::Warning);
+    assert!(
+        found[0]
+            .message
+            .contains("to show `1:30:00`, but `reserve` gives it"),
+        "{found:?}"
+    );
+    assert!(!found[0].span.is_detached());
+    let w = world("countdown { reserve: \"00:00\"; overflow: error; }\n", text);
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("`1:30:00`")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    // A size: its width and height.
+    let w = world(
+        "countdown { reserve: (10pt, 30pt); }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(
+        diagnostics(&w).iter().any(|d| d
+            .message
+            .contains("to show `05:00`, but `reserve` gives it 10pt")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    let w = world(
+        "countdown { font-size: 48pt; reserve: (10cm, 1cm); }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.message.contains("needs a height of 48pt")),
+        "{:?}",
+        diagnostics(&w)
+    );
+}
+
+#[test]
+fn a_published_value_is_no_text() {
+    let w = world(
+        "",
+        "#slide[#countdown(5min) <timer:task>]\n\n#(<timer:task>.remaining)\n",
+    );
+    assert!(
+        diagnostics(&w).iter().any(|d| d.severity == Severity::Error
+            && d.message
+                .contains("`<timer:task>.remaining` is a value that a dynamic element publishes")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    // `overflow` takes its keywords only.
+    let w = world(
+        "countdown { overflow: eror; }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.severity == Severity::Error),
+        "{:?}",
+        diagnostics(&w)
+    );
+    let w = world(
+        "countdown { overflow: clip; reserve: 1pt; }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+}
+
+#[test]
+fn a_dictionary_of_ones_own_shows_as_before() {
+    let w = world(
+        "",
+        "#let meta = (published: true, title: \"Notes\")\n#meta\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+}

@@ -242,7 +242,7 @@ fn scoped_rules_warn_only_when_they_apply() {
     );
 }
 
-/// The slide properties no stage reads yet (`fallback`) are reported once
+/// The slide properties no stage reads yet (`live-static`) are reported once
 /// per build, at their first declaration, however many rules set them, and
 /// not where they keep their initial value. Effects (`entrance`) are stored
 /// with the steps they play on (SPEC §10.2), and `reveal` is read by the
@@ -252,9 +252,9 @@ fn scoped_rules_warn_only_when_they_apply() {
 /// where it would, with a warning (#346).
 #[test]
 fn properties_no_target_reads_warn_once_per_build() {
-    let style = "paragraph { stroke: #ff0000; fill: #ff0000; fallback: static; \
+    let style = "paragraph { stroke: #ff0000; fill: #ff0000; live-static: frozen; \
                  reveal: true; entrance: fade; }\n\
-                 heading { stroke: #0000ff; fallback: auto; }\n\
+                 heading { stroke: #0000ff; live-static: auto; }\n\
                  figure { break-before: column; }\n\
                  list { break-before: page; }\n";
     // Nor is a drawing property in content.
@@ -270,7 +270,7 @@ fn properties_no_target_reads_warn_once_per_build() {
             .collect();
         got.sort();
         let mut expected = vec![
-            warning(&not_implemented("fallback"), "fallback: static;"),
+            warning(&not_implemented("live-static"), "live-static: frozen;"),
             warning(&not_implemented("break-before"), "break-before: column;"),
         ];
         expected.sort();

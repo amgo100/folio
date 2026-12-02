@@ -110,6 +110,9 @@ pub enum FieldType {
     /// samples through [`crate::GraphicCx::sample`] (SPEC §3.2, §13.3). An
     /// instance view leaves it out: a function is no plain value.
     Function,
+    /// A duration: `5min`, `90s` (SPEC §4.3), such as a countdown's
+    /// (§13.4). An instance view holds it in seconds.
+    Duration,
     /// Any plain value: a number, a string, an array or dictionary of
     /// them, which the component checks itself, such as a plot's axis
     /// `(0, 4, "t", "s")` or the rows a series reads from a data file
@@ -127,6 +130,7 @@ impl FieldType {
             (Self::Int, Value::Int(_)) => true,
             (Self::Number, Value::Int(_) | Value::Number(_)) => true,
             (Self::Bool, Value::Bool(_)) => true,
+            (Self::Duration, Value::Duration(_)) => true,
             (Self::Choice(options), Value::Str(s)) => options.contains(s),
             (Self::Array(item), Value::Array(items)) => items.iter().all(|v| item.accepts(v)),
             (Self::Dict(item), Value::Dict(pairs)) => pairs.iter().all(|(_, v)| item.accepts(v)),
@@ -173,6 +177,7 @@ impl Display for FieldType {
             Self::Color => f.write_str("color"),
             Self::Element => f.write_str("element"),
             Self::Function => f.write_str("function"),
+            Self::Duration => f.write_str("duration"),
             Self::Any => f.write_str("any"),
         }
     }

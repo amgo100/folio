@@ -1,0 +1,11 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/lesson.fsty"]
+
+# SPEC §10.5: on static targets, dynamic elements show their fallbacks,
+# in the slides' PDF and in PowerPoint alike.
+[variants.slides]
+targets = ["pdf", "pptx"]
