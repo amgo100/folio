@@ -323,11 +323,18 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
         return None;
     }
     // The Sequence stage reads these (SPEC §10.1, §11.3), and the text
-    // stage a dynamic element's `fallback` and `reserve` (§10.5).
+    // stage a dynamic element's `fallback`, `reserve` and `overflow`
+    // (§10.5).
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
-            "slide-break" | "slide-role" | "slide-layout" | "reveal" | "fallback" | "reserve"
+            "slide-break"
+                | "slide-role"
+                | "slide-layout"
+                | "reveal"
+                | "fallback"
+                | "reserve"
+                | "overflow"
         )
     {
         return None;
@@ -1073,9 +1080,17 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §10.1: `reveal: true` shows a list's items one per step.
     prop("reveal", Bool, Value::Bool(false), Layout);
     prop("animation", Any, Value::None, Layout);
-    for name in ["live-static", "overflow", "slide-overflow"] {
+    for name in ["live-static", "slide-overflow"] {
         prop(name, Any, Value::Auto, Layout);
     }
+    // SPEC §10.5, §10.6: what a rendering larger than its reserved box
+    // is: `error`, or accepted by `clip` and `shrink`; `auto`, a warning.
+    prop(
+        "overflow",
+        any_of([Auto, kw(&["error", "clip", "shrink"])]),
+        Value::Auto,
+        Layout,
+    );
     // SPEC §10.5: the box a dynamic element or live region occupies,
     // `auto`, a size, or a string measured in its font.
     prop(

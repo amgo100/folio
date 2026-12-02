@@ -61,7 +61,7 @@ impl Component for Panel {
     }
 
     fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
-        (element == "dial").then_some(&Dial as &dyn RuntimeBehaviour)
+        matches!(element, "dial" | "lamp").then_some(&Dial as &dyn RuntimeBehaviour)
     }
 }
 
@@ -138,6 +138,17 @@ fn declarations_are_checked() {
     assert!(has("`nowhere` is declared an input scope"), "{found:?}");
     assert!(
         has("`dial` is declared an input scope and a dynamic element"),
+        "{found:?}"
+    );
+    // A dynamic element whose component gives it no behaviour.
+    let mut d = declarations();
+    d.runtime.push(RuntimeDecl::new(name("group")));
+    d.input_scopes = EcoVec::new();
+    let found = errors(d);
+    assert!(
+        found
+            .iter()
+            .any(|e| e.contains("`group` is declared a dynamic element, but")),
         "{found:?}"
     );
 }

@@ -250,3 +250,35 @@ fn every_rendering_fits_the_reserved_box() {
         diagnostics(&w)
     );
 }
+
+#[test]
+fn a_published_value_is_no_text() {
+    let w = world(
+        "",
+        "#slide[#countdown(5min) <timer:task>]\n\n#(<timer:task>.remaining)\n",
+    );
+    assert!(
+        diagnostics(&w).iter().any(|d| d.severity == Severity::Error
+            && d.message
+                .contains("`<timer:task>.remaining` is a value that a dynamic element publishes")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    // `overflow` takes its keywords only.
+    let w = world(
+        "countdown { overflow: eror; }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.severity == Severity::Error),
+        "{:?}",
+        diagnostics(&w)
+    );
+    let w = world(
+        "countdown { overflow: clip; reserve: 1pt; }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+}

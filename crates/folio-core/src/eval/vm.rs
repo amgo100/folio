@@ -360,6 +360,30 @@ impl<'a> Vm<'a> {
                 .with_hint("use it as the value of an `override` entry or a layout hint")
                 .into());
             }
+            // A published value exists only in a live presentation: `bind:`
+            // and `start:` read it (SPEC §10.5), and it has no text.
+            Value::Dict(dict) if dict.get(super::runtime::PUBLISHED).is_some() => {
+                let label = match dict.get(super::runtime::PUBLISHED) {
+                    Some(Value::Label(label)) => label.clone(),
+                    _ => EcoString::new(),
+                };
+                let value = match dict.get("value") {
+                    Some(Value::Str(value)) => value.clone(),
+                    _ => EcoString::new(),
+                };
+                return Err(EvalError::new(
+                    span,
+                    eco_format!(
+                        "`<{label}>.{value}` is a value that a dynamic element publishes in a \
+                         live presentation, and cannot be shown as text"
+                    ),
+                )
+                .with_hint(
+                    "a label has no fields; `bind:` and `start:` read published values, and \
+                     static targets show the element's fallback",
+                )
+                .into());
+            }
             other if ops::holds_token(&other) => {
                 bail!(
                     span,

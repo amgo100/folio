@@ -2374,33 +2374,30 @@ impl Collector<'_> {
         );
     }
 
-    /// Warns, once per build and element, that an element other than an
-    /// image has a `width`, which only images read so far (SPEC §7.2,
-    /// §7.9): the widths of blocks come with the work on page layout. The
-    /// style stage warns at a declaration in a rule whose subject names the
-    /// element; this warns of the widths of elements it did not name, such
-    /// as an element's own hint or a class rule's, which the style stage
-    /// cannot judge. An element it named is not reported here again, even
-    /// where its width comes from another rule.
     /// Checks a dynamic element's renderings at the extremes of its
     /// published values against the box `reserve` gives it (SPEC §10.5),
     /// each set alone in the element's style. `reserve: auto` takes the
     /// largest, which they all fit; layout does not keep the box yet.
     fn check_reserve(&mut self, element: &Element, node: &StyledNode) {
         let style = &node.style;
+        let reserve = style.value(self.props, builtin_id!("reserve"));
+        if matches!(reserve, None | Some(Value::Auto)) || element.name.namespace.is_none() {
+            return;
+        }
+        // Numbers in the language of their text, as `qty` sets them; words
+        // in the document's, as evaluation lowers them.
         let lang = self.settings(style, element.span).lang;
         let format = crate::locale::number_format(
             &lang,
             style.value(self.props, builtin_id!("decimal-marker")),
         );
-        let language = lang.as_str().split('-').next().unwrap_or("").to_string();
+        let language = self.project.manifest(self.db).project.lang.v.language();
         let Some(mut texts) =
             crate::runtime::renderings(self.db, self.project, element, &language, &format)
         else {
             return;
         };
-        let reserve = style.value(self.props, builtin_id!("reserve"));
-        if matches!(reserve, None | Some(Value::Auto)) || texts.is_empty() {
+        if texts.is_empty() {
             return;
         }
         let string = match reserve {
@@ -2498,6 +2495,14 @@ impl Collector<'_> {
         )
     }
 
+    /// Warns, once per build and element, that an element other than an
+    /// image has a `width`, which only images read so far (SPEC §7.2,
+    /// §7.9): the widths of blocks come with the work on page layout. The
+    /// style stage warns at a declaration in a rule whose subject names the
+    /// element; this warns of the widths of elements it did not name, such
+    /// as an element's own hint or a class rule's, which the style stage
+    /// cannot judge. An element it named is not reported here again, even
+    /// where its width comes from another rule.
     fn check_width(&mut self, element: &Element, style: &ComputedStyle) {
         let width = style.value(self.props, builtin_id!("width"));
         if width.is_none_or(|w| *w == Value::Auto) {

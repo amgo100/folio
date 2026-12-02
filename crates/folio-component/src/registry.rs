@@ -51,7 +51,21 @@ impl Registry {
     ) -> Result<(), Vec<RegistryError>> {
         let manifest = component.manifest();
         let declarations = component.declarations();
-        let errors = self.check(&manifest, &declarations);
+        let mut errors = self.check(&manifest, &declarations);
+        // Each dynamic element has a behaviour, which gives its signature
+        // and fallback (SPEC §10.5).
+        for decl in &declarations.runtime {
+            if component.runtime(decl.element.as_str()).is_none() {
+                errors.push(RegistryError {
+                    component: manifest.name.clone(),
+                    message: eco_format!(
+                        "`{}` is declared a dynamic element, but `Component::runtime` gives it \
+                         no behaviour",
+                        decl.element
+                    ),
+                });
+            }
+        }
         if !errors.is_empty() {
             return Err(errors);
         }
