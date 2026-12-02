@@ -373,6 +373,11 @@ pub(super) fn float(value: f64) -> eval::Value {
 }
 
 #[allow(dead_code, reason = "for values base.fsty may hold")]
+pub(super) fn rgba(r: u8, g: u8, b: u8, a: u8) -> eval::Value {
+    eval::Value::Color(folio_component::Color::rgba(r, g, b, a))
+}
+
+#[allow(dead_code, reason = "for values base.fsty may hold")]
 pub(super) fn fr(value: f64) -> eval::Value {
     eval::Value::Fraction(Fraction(Scalar::new(value)))
 }
@@ -585,6 +590,7 @@ fn value_code(value: &eval::Value) -> String {
         eval::Value::Length(l) => format!("len({:?}, {:?})", l.abs.to_pt(), l.em.get()),
         eval::Value::Fraction(f) => format!("fr({:?})", f.0.get()),
         eval::Value::Str(s) => format!("str({:?})", s.as_str()),
+        eval::Value::Color(c) => format!("rgba({}, {}, {}, {})", c.r, c.g, c.b, c.a),
         other => format!("unsupported({:?})", other.type_name()),
     }
 }

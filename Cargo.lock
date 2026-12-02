@@ -736,6 +736,7 @@ dependencies = [
  "foldhash",
  "folio-component",
  "folio-component-exam",
+ "folio-component-plot",
  "folio-draw",
  "folio-fonts",
  "folio-math",

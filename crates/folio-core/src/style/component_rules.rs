@@ -10,6 +10,7 @@ use super::*;
 #[rustfmt::skip]
 pub(super) const SHEETS: &[Precompiled] = &[
     Precompiled { component: "exam", text: TEXT_0, items: 60, rules: sheet_0 },
+    Precompiled { component: "plot", text: TEXT_1, items: 4, rules: sheet_1 },
 ];
 
 // The default stylesheet of the component `exam`.
@@ -83,4 +84,16 @@ fn sheet_0(b: &mut Builder<'_>) {
     b.rule(58, sel(vec![(None, compound(qel("exam", "answer"), &[], None, vec![attr("lines", Some((AttrOp::Eq, eval::Value::Int(39))))], vec![]))]), vec![("rule-lines", val(eval::Value::Int(39)))]);
     b.rule(59, sel(vec![(None, compound(qel("exam", "answer"), &[], None, vec![attr("lines", Some((AttrOp::Eq, eval::Value::Int(40))))], vec![]))]), vec![("rule-lines", val(eval::Value::Int(40)))]);
     b.rule_in(&[("variant", &["markscheme"])], 60, sel(vec![(None, compound(qel("exam", "answer"), &[], None, vec![attr("lines", None)], vec![]))]), vec![("rule-lines", val(eval::Value::None))]);
+}
+
+// The default stylesheet of the component `plot`.
+#[rustfmt::skip]
+const TEXT_1: &str = "// The default look of plots (SPEC §13.3): series in a palette of colours\n// that print apart in greyscale too, axes in ink, gridlines (graph paper)\n// left out until a rule shows them.\nplot     { palette: #1f5fa8, #c0392b, #2e8540, #7d3c98; font-size: 9pt; }\nseries   { stroke-width: 1pt; line-join: round; }\nplot axis { stroke: 0.6pt #1a1a1a; }\ngridline { display: none; stroke: 0.3pt #b0b0b0; }\n";
+
+#[rustfmt::skip]
+fn sheet_1(b: &mut Builder<'_>) {
+    b.rule(1, sel(vec![(None, compound(qel("plot", "plot"), &[], None, vec![], vec![]))]), vec![("palette", list(vec![val(rgba(31, 95, 168, 255)), val(rgba(192, 57, 43, 255)), val(rgba(46, 133, 64, 255)), val(rgba(125, 60, 152, 255))])), ("font-size", val(len(9.0, 0.0)))]);
+    b.rule(2, sel(vec![(None, compound(qel("plot", "series"), &[], None, vec![], vec![]))]), vec![("stroke-width", val(len(1.0, 0.0))), ("line-join", kw("round"))]);
+    b.rule(3, sel(vec![(None, compound(qel("plot", "plot"), &[], None, vec![], vec![])), (Some(Combinator::Descendant), compound(el("axis"), &[], None, vec![], vec![]))]), vec![("stroke", list(vec![val(len(0.6, 0.0)), val(rgba(26, 26, 26, 255))]))]);
+    b.rule(4, sel(vec![(None, compound(qel("plot", "gridline"), &[], None, vec![], vec![]))]), vec![("display", val(eval::Value::None)), ("stroke", list(vec![val(len(0.3, 0.0)), val(rgba(176, 176, 176, 255))]))]);
 }
