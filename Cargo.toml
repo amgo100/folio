@@ -28,6 +28,7 @@ folio-fonts = { path = "crates/folio-fonts" }
 folio-text = { path = "crates/folio-text" }
 folio-math = { path = "crates/folio-math" }
 folio-pdf = { path = "crates/folio-pdf" }
+folio-ooxml = { path = "crates/folio-ooxml" }
 folio-render = { path = "crates/folio-render" }
 folio-testkit = { path = "crates/folio-testkit" }
 folio = { path = "crates/folio" }
@@ -101,6 +102,17 @@ imagesize = "0.14.0"
 zune-jpeg = "0.5.5"
 image-webp = "0.2.1"
 gif = "0.14.2"
+# The OOXML package writer (SPEC §11.2, §11.3): XML written with escaping,
+# never read, so the reader's advisories of 0.38 (deny.toml) do not reach
+# it; 0.41 and later fix them all the same.
+quick-xml = "0.42.0"
+# OOXML packages are zip files. No default features: Deflate through
+# flate2's pure-Rust miniz_oxide only, and no `time`, `chrono` or `jiff`,
+# so no entry takes the clock's time (SPEC §2.4). zip leaves flate2's
+# backend to its users: `flate2` below picks miniz_oxide, the deflater the
+# PNG encoder already uses.
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 # Maps files of the immutable font cache (SPEC §2.3, §14.2).
 memmap2 = "0.9.12"
 # File-system events for `folio watch` (SPEC §12.2).

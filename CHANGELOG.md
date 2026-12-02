@@ -78,7 +78,9 @@ published (SPEC §16.1).
   exam page furniture.
 - **PDF only.** Word (DOCX), PowerPoint (PPTX) and live presentations are
   designed but not written yet: a build that asks for them reports that
-  they are not supported.
+  they are not supported. The package layer their writers will share is
+  in place: it writes minimal Word and PowerPoint files, byte-identical on
+  every run, that LibreOffice opens.
 - **macOS output is not yet verified byte-identical** with Linux and
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS

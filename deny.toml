@@ -27,11 +27,14 @@ ignore = [
     # §4.5), needs these whatever its features. Folio reads BibTeX and
     # CSL-JSON, never hayagriva's YAML, and uses only its bundled style
     # archive, never a user's CSL file, so no untrusted XML reaches
-    # quick-xml. Drop them when hayagriva allows it: #516.
+    # quick-xml. Drop them when hayagriva allows it: #516. The two
+    # quick-xml advisories are of hayagriva's quick-xml 0.38, in its
+    # reader; folio-ooxml uses quick-xml 0.42, which has both fixes, and
+    # only writes XML with it.
     { id = "RUSTSEC-2024-0436", reason = "paste, unmaintained proc-macro of hayagriva (#516)" },
     { id = "RUSTSEC-2024-0449", reason = "unsafe-libyaml, hayagriva's YAML format, never read (#516)" },
-    { id = "RUSTSEC-2026-0194", reason = "quick-xml, parses CSL XML, which Folio never reads (#516)" },
-    { id = "RUSTSEC-2026-0195", reason = "quick-xml, parses CSL XML, which Folio never reads (#516)" },
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.38 of hayagriva, parses CSL XML, which Folio never reads (#516)" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.38 of hayagriva, parses CSL XML, which Folio never reads (#516)" },
 ]
 
 [licenses]
