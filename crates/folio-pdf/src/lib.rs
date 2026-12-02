@@ -1048,7 +1048,7 @@ fn render_checked(
     let mut writer = Writer::new(document, false);
     writer.ua = ua;
     let labels = page_labels(document);
-    let transitions: std::collections::HashMap<usize, Transition> =
+    let transitions: HashMap<usize, Transition> =
         document.navigation.transitions.iter().copied().collect();
     for (index, page) in document.pages.iter().enumerate() {
         check();
