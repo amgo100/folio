@@ -477,7 +477,7 @@ pub(crate) fn style(
     let props = &styled.properties;
     let mut restyler = Restyler::new(db, styled);
     for (s, slide) in slides.slides.iter().enumerate() {
-        let mut layouts: Vec<(Vec<Location>, Vec<(Location, u64)>)> = Vec::new();
+        let mut layouts: Vec<LayoutKey> = Vec::new();
         for step in 1..=slide.steps {
             let mut restyled = EcoVec::new();
             let mut shape = Vec::new();
@@ -514,6 +514,10 @@ pub(crate) fn style(
     restyler.finish();
     out
 }
+
+/// What decides a step's layout: the elements it leaves out, and those whose
+/// layout-affecting properties its rules change, with a hash of them.
+type LayoutKey = (Vec<Location>, Vec<(Location, u64)>);
 
 /// Matches the `:step` rules against child `i` of `siblings` and what it
 /// holds, below the context views `chain` of its ancestors, outermost
