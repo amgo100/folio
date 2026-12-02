@@ -1320,12 +1320,21 @@ fn shown_locations(fragment: &Fragment, around: Location, out: &mut HashSet<Loca
 }
 
 /// A copy page of a slide's step, all of whose content a later step shows
-/// again: each of its boxes an artifact.
+/// again: each of its boxes an artifact, and its glyphs, objects and images
+/// outside any box each wrapped in an artifact box of their own (shapes are
+/// artifacts already).
 fn artifact_copy(fragment: &Fragment) -> Fragment {
     let mut out = fragment.clone();
     for (_, item) in out.items.make_mut() {
-        if let FragmentItem::Group(group) = item {
-            group.artifact = true;
+        match item {
+            FragmentItem::Group(group) => group.artifact = true,
+            FragmentItem::Text(_) | FragmentItem::Object(_) | FragmentItem::Image(_) => {
+                let mut wrapper = Fragment::new(Size::zero());
+                wrapper.push(Point::zero(), item.clone());
+                wrapper.artifact = true;
+                *item = FragmentItem::Group(wrapper);
+            }
+            _ => {}
         }
     }
     out
