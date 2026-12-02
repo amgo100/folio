@@ -673,6 +673,27 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
     }
 }
 
+/// The title and subject a build's `#doc` gives, as the variant shows them
+/// and as the PDF writer reads them when the title is not shown: for an
+/// Office file's core properties (SPEC §11).
+pub(crate) fn doc_metadata(
+    db: &dyn Db,
+    build: Build<'_>,
+) -> (Option<EcoString>, Option<EcoString>) {
+    let Some(root) = selected_root(db, build) else {
+        return (None, None);
+    };
+    let plain = |field: &str| match root.field(field) {
+        Some(Value::Content(content)) => Some(field_reading(db, build, content)),
+        Some(Value::Str(text)) => Some(text.clone()),
+        _ => None,
+    };
+    (
+        plain("title").and_then(clean),
+        plain("subject").and_then(clean),
+    )
+}
+
 /// The presentation a build of the PPTX target writes (SPEC §11.3): its
 /// deck ([`crate::pptx`]) written by `folio-ooxml`, or `None` when the
 /// document could not be styled or the writer failed, which is reported.

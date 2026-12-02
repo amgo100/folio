@@ -11,8 +11,8 @@ use std::io::{Cursor, Read};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{
     Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, Frame, Layout,
-    LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Table, TableCell, TextBody,
-    TextStyle,
+    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Shape, Table, TableCell,
+    TextBody, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
@@ -225,6 +225,10 @@ fn deck() -> Deck {
         },
         layouts,
         slides: vec![first, second, third],
+        metadata: Metadata {
+            title: Some("Waves".into()),
+            subject: Some("Year 12 physics".into()),
+        },
     }
 }
 
@@ -369,6 +373,9 @@ fn deck_package() {
 
     let notes = part(&entries, "ppt/notesSlides/notesSlide1.xml");
     assert!(notes.contains("Remind them"), "{notes}");
+    let core = part(&entries, "docProps/core.xml");
+    assert!(core.contains("<dc:title>Waves</dc:title>"), "{core}");
+    assert!(!core.contains("dcterms"), "{core}");
     let presentation = part(&entries, "ppt/presentation.xml");
     assert!(
         presentation.contains("<p:notesMasterIdLst>"),

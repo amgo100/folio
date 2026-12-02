@@ -344,6 +344,19 @@ pub struct Deck {
     pub layouts: Vec<Layout>,
     /// The slides.
     pub slides: Vec<DeckSlide>,
+    /// The title and subject of the core properties (`docProps/core.xml`),
+    /// from the document's own metadata; none writes no such part. No
+    /// date is written (SPEC §2.4).
+    pub metadata: Metadata,
+}
+
+/// The document's metadata, as Office's core properties hold it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct Metadata {
+    /// The title (`dc:title`).
+    pub title: Option<String>,
+    /// The subject (`dc:subject`).
+    pub subject: Option<String>,
 }
 
 impl Default for Deck {
@@ -356,6 +369,7 @@ impl Default for Deck {
             master: Master::default(),
             layouts: Vec::new(),
             slides: Vec::new(),
+            metadata: Metadata::default(),
         }
     }
 }
@@ -735,6 +749,14 @@ impl Deck {
             Vec::new(),
         )?;
         pkg.relate_package(rel_type::OFFICE_DOCUMENT, presentation);
+        if self.metadata.title.is_some() || self.metadata.subject.is_some() {
+            let core = pkg.add_part(
+                "/docProps/core.xml",
+                content_type::CORE_PROPERTIES,
+                self.core_xml(),
+            )?;
+            pkg.relate_package(rel_type::CORE_PROPERTIES, core);
+        }
         let master = pkg.add_part(
             "/ppt/slideMasters/slideMaster1.xml",
             content_type::PPTX_SLIDE_MASTER,
@@ -846,6 +868,29 @@ impl Deck {
             provenance: log,
             report,
         })
+    }
+
+    /// The core properties: the title and subject, and no date.
+    fn core_xml(&self) -> Vec<u8> {
+        let mut w = XmlWriter::new();
+        w.start(
+            "cp:coreProperties",
+            &[
+                (
+                    "xmlns:cp",
+                    "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+                ),
+                ("xmlns:dc", "http://purl.org/dc/elements/1.1/"),
+            ],
+        );
+        if let Some(title) = &self.metadata.title {
+            w.text_element("dc:title", &[], title);
+        }
+        if let Some(subject) = &self.metadata.subject {
+            w.text_element("dc:subject", &[], subject);
+        }
+        w.end("cp:coreProperties");
+        w.finish()
     }
 
     fn presentation_xml(&self, master: &RelId, notes: Option<&RelId>, slides: &[RelId]) -> Vec<u8> {

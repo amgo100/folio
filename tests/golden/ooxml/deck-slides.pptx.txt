@@ -7,6 +7,7 @@
   <Default ContentType="image/svg+xml" Extension="svg"/>
   <Default ContentType="application/xml" Extension="xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml" PartName="/ppt/presentation.xml"/>
+  <Override ContentType="application/vnd.openxmlformats-package.core-properties+xml" PartName="/docProps/core.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml" PartName="/ppt/slideMasters/slideMaster1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml" PartName="/ppt/slideLayouts/slideLayout1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml" PartName="/ppt/slideLayouts/slideLayout2.xml"/>
@@ -26,6 +27,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="ppt/presentation.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
+  <Relationship Id="rId2" Target="docProps/core.xml" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties"/>
 </Relationships>
 == ppt/presentation.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -59,6 +61,12 @@
   <Relationship Id="rId8" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
   <Relationship Id="rId9" Target="tableStyles.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/tableStyles"/>
 </Relationships>
+== docProps/core.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <dc:title>Waves</dc:title>
+  <dc:subject>Year 12 physics</dc:subject>
+</cp:coreProperties>
 == ppt/slideMasters/slideMaster1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -1034,11 +1042,11 @@
                 <a:tableStyleId>{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}</a:tableStyleId>
               </a:tblPr>
               <a:tblGrid>
-                <a:gridCol w="3657600"/>
-                <a:gridCol w="3657600"/>
-                <a:gridCol w="3657600"/>
+                <a:gridCol w="1580896"/>
+                <a:gridCol w="4695952"/>
+                <a:gridCol w="4695952"/>
               </a:tblGrid>
-              <a:tr h="647107">
+              <a:tr h="640334">
                 <a:tc>
                   <a:txBody>
                     <a:bodyPr/>
@@ -1133,7 +1141,7 @@
                   <a:tcPr/>
                 </a:tc>
               </a:tr>
-              <a:tr h="647107">
+              <a:tr h="640334">
                 <a:tc>
                   <a:txBody>
                     <a:bodyPr/>
@@ -1228,7 +1236,7 @@
                   <a:tcPr/>
                 </a:tc>
               </a:tr>
-              <a:tr h="647107">
+              <a:tr h="650494">
                 <a:tc>
                   <a:txBody>
                     <a:bodyPr/>

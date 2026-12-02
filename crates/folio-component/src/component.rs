@@ -75,12 +75,14 @@ pub trait Component: Send + Sync {
     /// on a target it maps the element to itself (SPEC §3.2, §3.5;
     /// decision D-92-1): ordinary content that the core's writers write,
     /// where [`ExportBlock::Part`] places a part of the instance as the
-    /// core writes it. `instance` is the instance's view, with its fields
-    /// and parts. The core calls it only for the targets the element's
-    /// mapping names ([`crate::MAPPED_TARGETS`] among them), once per view,
-    /// and caches the result. `None`, the default, writes the instance as
-    /// its fallback would (SPEC §3.5); a missing mapping never fails a
-    /// build.
+    /// core writes it. `instance` is the instance's view: its fields that
+    /// are not content, and a part for each content field, slot and body
+    /// its schema declares, named but without children (the core writes a
+    /// part's content where [`ExportBlock::Part`] places it). The core
+    /// calls it for each instance of a build whose target the element's
+    /// mapping names ([`crate::MAPPED_TARGETS`] among them), and caches the
+    /// results per build. `None`, the default, writes the instance as its
+    /// fallback would (SPEC §3.5); a missing mapping never fails a build.
     fn export(
         &self,
         element: &str,

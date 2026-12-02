@@ -26,6 +26,7 @@
 //! as numbers and references, is in it, and list markers become
 //! PowerPoint's own bullets and numbers.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, eco_format};
@@ -91,6 +92,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pictures: Default::default(),
         pending: None,
         exports: folio_core::mapping::component_exports(db, build).as_ref(),
+        render: Render::new(db, build),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -252,9 +254,17 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
     // Free content goes where Folio's layout of the slides puts it
     // (D-92-2): the build is laid out only when a slide has some.
+    // A table's cells too, whose boxes size its tracks.
     let wanted: HashSet<Location> = deck_slides
         .iter()
-        .flat_map(|(_, free, _)| free.iter().map(|f| f.location))
+        .flat_map(|(_, free, _)| free.iter())
+        .flat_map(|f| {
+            let cells = match &f.kind {
+                FreeKind::Table(_, cells) => cells.iter().map(|(_, _, l)| *l).collect(),
+                _ => Vec::new(),
+            };
+            std::iter::once(f.location).chain(cells)
+        })
         .collect();
     let boxes = match wanted.is_empty() {
         true => Boxes::new(),
@@ -277,11 +287,10 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .unwrap_or_default()
         }
     };
-    let mut render = Render::new(folio_core::fonts::fonts(db, build.project(db)));
     let deck_slides = deck_slides
         .into_iter()
         .map(|(mut out, free, body_frame)| {
-            place(&mut out, free, body_frame, &boxes, &mut render);
+            place(&mut out, free, body_frame, &boxes, &mut cx.render);
             out
         })
         .collect();
@@ -295,6 +304,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             master,
             layouts,
             slides: deck_slides,
+            metadata: {
+                let (title, subject) = crate::pipeline::doc_metadata(db, build);
+                folio_ooxml::deck::Metadata {
+                    title: title.map(|t| t.to_string()),
+                    subject: subject.map(|s| s.to_string()),
+                }
+            },
         },
         provenance: cx.provenance,
     })
@@ -631,6 +647,8 @@ struct Cx<'a> {
     /// The output components give for the instances they map to PPTX
     /// themselves (D-92-1).
     exports: Option<&'a ComponentExports>,
+    /// What exports boxes and images as pictures.
+    render: Render<'a>,
 }
 
 /// Content of a slide that goes in no placeholder: placed after the text.
@@ -901,8 +919,17 @@ impl<'a> Cx<'a> {
                             TextFlow::Paragraph(index) if own => {
                                 let paragraph = &self.collected.paragraphs[*index];
                                 let runs = self.runs(paragraph, base, fonts, None, free);
-                                if !runs.is_empty() {
-                                    body.paragraphs.push(Paragraph::new(runs));
+                                let (bullet, level) = match self.pending.take() {
+                                    Some((bullet, level, _)) => (bullet, level),
+                                    None => (Bullet::None, 0),
+                                };
+                                if !runs.is_empty() || bullet != Bullet::None {
+                                    body.paragraphs.push(Paragraph {
+                                        runs,
+                                        level,
+                                        bullet,
+                                        align: None,
+                                    });
                                 }
                             }
                             _ => {}
@@ -962,7 +989,7 @@ impl<'a> Cx<'a> {
         let stored = match loaded.image.format() {
             ImageFormat::Png => Image::Png(bytes),
             ImageFormat::Jpeg if upright => Image::Jpeg(bytes),
-            other => match office_image(&loaded.image, loaded.size) {
+            other => match self.render.image(&loaded.image, loaded.size) {
                 Some(image) => image,
                 None => {
                     self.warn_once(
@@ -1498,32 +1525,74 @@ fn size_tracks(table: &mut Table, cells: &[(usize, usize, Location)], frame: Fra
     }
 }
 
-/// Exports laid-out boxes as pictures (SPEC §9.4), in the build's fonts.
-struct Render<'f> {
-    fonts: Vec<Option<folio_fonts::Font>>,
+/// Exports laid-out boxes and images as pictures (SPEC §9.4), in the
+/// build's fonts: each face read the first time a glyph run names it, and
+/// the fonts of text in SVG images only when one is drawn.
+struct Render<'a> {
+    db: &'a dyn Db,
+    build: Build<'a>,
+    fonts: &'a folio_core::fonts::Fonts,
+    faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
+    svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,
     outlines: folio_render::Outlines,
-    _fonts: std::marker::PhantomData<&'f ()>,
 }
 
-impl Render<'_> {
-    fn new(fonts: &folio_core::fonts::Fonts) -> Self {
+impl<'a> Render<'a> {
+    fn new(db: &'a dyn Db, build: Build<'a>) -> Self {
+        let fonts = folio_core::fonts::fonts(db, build.project(db));
         Self {
-            fonts: fonts.faces().iter().map(|face| face.font()).collect(),
+            db,
+            build,
+            fonts,
+            faces: (0..fonts.faces().len()).map(|_| OnceCell::new()).collect(),
+            svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
-            _fonts: std::marker::PhantomData,
         }
     }
 
+    /// Exports a box, with its description.
     fn export(&mut self, fragment: &Fragment, alt: &str) -> Option<Image> {
-        let table = RenderFonts(&self.fonts);
+        // The outlines cache leaves `self` while the fonts are borrowed.
+        let mut outlines = std::mem::take(&mut self.outlines);
         let exported = folio_render::export(
             fragment,
             Some(alt),
-            &table,
-            &mut self.outlines,
+            &RenderFonts(&*self),
+            &mut outlines,
             &folio_render::ExportOptions::default(),
-        )
-        .ok()?;
+        );
+        self.outlines = outlines;
+        let exported = exported.ok()?;
+        Some(Image::Svg {
+            svg: exported.svg,
+            fallback: exported.png,
+        })
+    }
+
+    /// An image PowerPoint does not read as it is (WebP, GIF, SVG, PDF, or
+    /// a JPEG to turn), drawn as an SVG drawing with a PNG fallback at its
+    /// natural size, its SVG text in the project's fonts as in PDF.
+    fn image(
+        &mut self,
+        image: &folio_component::Image,
+        size: folio_component::Size,
+    ) -> Option<Image> {
+        use folio_component::{ImageBox, Point};
+        let mut fragment = Fragment::new(size);
+        fragment.items.push((
+            Point::zero(),
+            FragmentItem::Image(ImageBox::new(size, image.clone(), Location::DETACHED)),
+        ));
+        let mut outlines = std::mem::take(&mut self.outlines);
+        let exported = folio_render::export(
+            &fragment,
+            None,
+            &RenderFonts(&*self),
+            &mut outlines,
+            &folio_render::ExportOptions::default(),
+        );
+        self.outlines = outlines;
+        let exported = exported.ok()?;
         Some(Image::Svg {
             svg: exported.svg,
             fallback: exported.png,
@@ -1531,40 +1600,31 @@ impl Render<'_> {
     }
 }
 
-struct RenderFonts<'a>(&'a [Option<folio_fonts::Font>]);
+/// The fonts of a [`Render`], as `folio-render` reads them.
+struct RenderFonts<'r, 'a>(&'r Render<'a>);
 
-impl folio_render::Fonts for RenderFonts<'_> {
+impl folio_render::Fonts for RenderFonts<'_, '_> {
     fn font(&self, id: folio_component::FontId) -> Option<folio_render::FontBytes<'_>> {
-        let font = self.0.get(usize::try_from(id.0).ok()?)?.as_ref()?;
+        let index = usize::try_from(id.0).ok()?;
+        let font = self
+            .0
+            .faces
+            .get(index)?
+            .get_or_init(|| self.0.fonts.faces().get(index)?.font());
+        let font = font.as_ref()?;
         Some(folio_render::FontBytes {
             data: font.data(),
             index: font.index(),
         })
     }
-}
 
-/// An image PowerPoint does not read as it is (WebP, GIF, SVG, PDF, or a
-/// JPEG to turn), drawn as an SVG drawing with a PNG fallback by
-/// `folio-render`, at its natural size.
-fn office_image(image: &folio_component::Image, size: folio_component::Size) -> Option<Image> {
-    use folio_component::{Fragment, FragmentItem, ImageBox, Point};
-    let mut fragment = Fragment::new(size);
-    fragment.items.push((
-        Point::zero(),
-        FragmentItem::Image(ImageBox::new(size, image.clone(), Location::DETACHED)),
-    ));
-    let fonts: Vec<folio_render::FontBytes<'_>> = Vec::new();
-    let mut outlines = folio_render::Outlines::default();
-    let exported = folio_render::export(
-        &fragment,
-        None,
-        &fonts,
-        &mut outlines,
-        &folio_render::ExportOptions::default(),
-    )
-    .ok()?;
-    Some(Image::Svg {
-        svg: exported.svg,
-        fallback: exported.png,
-    })
+    fn svg_fonts(&self) -> Option<std::sync::Arc<folio_render::fontdb::Database>> {
+        self.0
+            .svg
+            .get_or_init(|| {
+                let fonts = crate::pipeline::build_svg_fonts(self.0.db, self.0.build);
+                (!fonts.is_empty()).then(|| fonts.database())
+            })
+            .clone()
+    }
 }
