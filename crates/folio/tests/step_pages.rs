@@ -1,0 +1,205 @@
+//! PDF step pages and handouts (SPEC §10.1, §10.4): a deck shows each slide
+//! once per step, with what the step hides left out, its pages labelled
+//! 4a, 4b … and every page but each slide's last a copy; a handout shows
+//! each slide once, at its last step. Each case is a golden file of the
+//! pages in `tests/step_pages/`; `FOLIO_BLESS=1` rewrites them.
+
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use folio::{Fragment, FragmentItem, Name, Pages, Target, World};
+use folio_component::Paint;
+
+/// A world of a slides variant and a handout variant, whose overlay
+/// flattens the deck.
+fn world(sheet: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pdf\"]\n\n\
+                    [variants.handout]\ntargets = [\"pdf\"]\n\
+                    styles = [\"styles/handout.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; }}\n{sheet}"),
+        )
+        .unwrap();
+    world
+        .set_source("styles/handout.fsty", "doc { animation: flatten; }\n")
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+fn variant(name: &str) -> Option<Name> {
+    Some(Name::new(name).unwrap())
+}
+
+/// The text of a page's runs, each with its colour where it is not black,
+/// and whether its body is a copy.
+fn page_text(fragment: &Fragment) -> (String, bool) {
+    fn walk(fragment: &Fragment, out: &mut Vec<String>) {
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, out),
+                FragmentItem::Text(run) => {
+                    let text: String = run
+                        .glyphs
+                        .iter()
+                        .map(|g| &run.text[g.range.start as usize..g.range.end as usize])
+                        .collect();
+                    match run.fill {
+                        Paint::Solid(color) if color != folio_component::Color::BLACK => {
+                            out.push(format!("{text} [{color:?}]"));
+                        }
+                        _ => out.push(text),
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(fragment, &mut out);
+    let copy = fragment
+        .items
+        .iter()
+        .any(|(_, item)| matches!(item, FragmentItem::Group(g) if g.artifact));
+    (out.join(" "), copy)
+}
+
+/// A build's pages, as the golden files write them: diagnostics, then each
+/// page with its label.
+fn dump(world: &World, name: &str) -> String {
+    let mut out = String::new();
+    let compiled = folio::compile(world, Target::Pdf, variant(name).as_ref()).unwrap();
+    for diagnostic in &compiled.diagnostics {
+        writeln!(
+            out,
+            "{}: {}",
+            diagnostic.severity.name(),
+            diagnostic.message
+        )
+        .unwrap();
+    }
+    let pages: Pages = folio::deck_pages(world, Target::Pdf, variant(name).as_ref())
+        .unwrap()
+        .unwrap();
+    for (i, page) in pages.pages.iter().enumerate() {
+        let label = match pages.labels.get(i) {
+            Some(label) => match label.step {
+                Some(step) => format!("{}{}", label.slide, letters(step)),
+                None => label.slide.to_string(),
+            },
+            None => (i + 1).to_string(),
+        };
+        let (text, copy) = page_text(&page.fragment);
+        let copy = if copy { " (copy)" } else { "" };
+        writeln!(out, "page {label}{copy}: {text}").unwrap();
+    }
+    out
+}
+
+/// A step as its label writes it: a, b … z, aa, ab.
+fn letters(mut n: u32) -> String {
+    let mut out = Vec::new();
+    while n > 0 {
+        n -= 1;
+        out.push(char::from(b'a' + (n % 26) as u8));
+        n /= 26;
+    }
+    out.iter().rev().collect()
+}
+
+/// Checks a case against its golden file, or writes it with `FOLIO_BLESS`.
+fn check(name: &str, actual: &str) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/step_pages")
+        .join(format!("{name}.txt"));
+    if std::env::var_os("FOLIO_BLESS").is_some() {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, actual).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("no golden file {}: run with FOLIO_BLESS=1", path.display()));
+    assert_eq!(
+        actual, expected,
+        "{name}: the pages differ from their golden file"
+    );
+}
+
+const EXAMPLE_SHEET: &str = "alert { emphasis-effect: color(#d62728); }\n\
+                             emph:step(4) { color: #1f77b4; }\n";
+
+/// The example of SPEC §10.1, with a slide after it of one step, and
+/// content the handout keeps.
+const EXAMPLE: &str = "#slide[\n\
+                       = Projectile motion\n\
+                       #only(\"1-2\", handout: \"keep\")[Kept on the handout.]\n\
+                       + Horizontal velocity is _constant_ #pause\n\
+                       + Vertical acceleration is $g$ #pause\n\
+                       #only(\"3\")[#figure[A parabola.]]\n\
+                       #uncover(\"3-\")[The path is a parabola.]\n\
+                       #alert(\"4\")[Air resistance is neglected.]\n\
+                       ]\n\n\
+                       #slide[A slide of one step.]\n";
+
+/// One page per step: the first three steps are copies; `#only` content
+/// is on its steps only, what a pause or `#uncover` hides is left out with
+/// its space kept, and the alert and the `:step` rule colour their text.
+#[test]
+fn step_pages_of_the_example() {
+    let world = world(EXAMPLE_SHEET, EXAMPLE);
+    check("example", &dump(&world, "slides"));
+}
+
+/// The handout: each slide once, in its final state, keeping what
+/// `handout: keep` marks and warning of the `#only` content it leaves out.
+#[test]
+fn a_handout_shows_each_slide_once() {
+    let world = world(EXAMPLE_SHEET, EXAMPLE);
+    check("handout", &dump(&world, "handout"));
+}
+
+/// Labels: a slide of 28 steps goes on past `z` to `aa` and `ab`, with a
+/// warning; a slide of one step is labelled with its number alone.
+#[test]
+fn labels_past_z() {
+    let pauses: String = (1..28).map(|i| format!("{i} #pause ")).collect();
+    let world = world("", &format!("#slide[One.]\n\n#slide[{pauses}28]\n"));
+    let out = dump(&world, "slides");
+    let labels: Vec<&str> = out
+        .lines()
+        .filter_map(|line| line.strip_prefix("page "))
+        .map(|line| line.split([' ', ':']).next().unwrap())
+        .collect();
+    let mut expected = vec!["1".to_string()];
+    expected.extend((1..=28).map(|i| format!("2{}", letters(i))));
+    assert_eq!(labels, expected);
+    assert!(out.contains("warning: this slide has 28 steps"), "{out}");
+}
+
+/// A deck whose slides have one step each keeps its pages and plain
+/// numbers.
+#[test]
+fn a_deck_without_steps_is_its_pages() {
+    let world = world("", "#slide[One.]\n\n#slide[Two.]\n");
+    let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
+        .unwrap()
+        .unwrap();
+    assert_eq!(pages.pages.len(), 2);
+    assert!(pages.labels.is_empty());
+}
+
+/// The written PDF has one page per step, labelled 1a … 1d and 2.
+#[test]
+fn the_pdf_is_labelled_by_slide_and_step() {
+    let world = world(EXAMPLE_SHEET, EXAMPLE);
+    let compiled = folio::compile(&world, Target::Pdf, variant("slides").as_ref()).unwrap();
+    let pdf = compiled.output.expect("a PDF");
+    let count = pdf.windows(11).filter(|w| w == b"/Type/Page/").count();
+    assert_eq!(count, 5);
+    assert!(pdf.windows(11).any(|w| w == b"/PageLabels"));
+}

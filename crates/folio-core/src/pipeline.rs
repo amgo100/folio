@@ -112,6 +112,9 @@ pub struct StepStyled {
 /// (SPEC §6.2, §6.3; [`crate::variants::select`]).
 #[salsa::tracked(returns(ref))]
 pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
+    if build.step(db).is_some() {
+        return select(db, build.base(db)).clone();
+    }
     let styled = styles(db, build).as_ref()?;
     let project = build.project(db);
     let variant = build.variant(db).clone();
@@ -159,6 +162,9 @@ pub fn selected_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Ele
 /// on ([`slides`]).
 #[salsa::tracked(returns(ref))]
 pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
+    if build.step(db).is_some() {
+        return sequence(db, build.base(db)).clone();
+    }
     let selected = select(db, build).as_ref()?;
     let root = selected_root(db, build)?;
     Some(match slides::split(db, build, &selected.styled, root) {
@@ -347,6 +353,19 @@ pub fn step_style(db: &dyn Db, build: Build<'_>) -> Option<StepStyled> {
     // The steps are styled with the tree, so that a build reports what
     // styling them finds; the tree does not depend on them.
     let _ = step_styles(db, build);
+    // A step of a deck is its slides at that step (SPEC §10.4).
+    if let Some(step) = build.step(db) {
+        let base = build.base(db);
+        if let (Some(slides), Some(styles), Some(root)) = (
+            sequence(db, base).as_ref().and_then(|s| s.slides.clone()),
+            step_styles(db, base).clone(),
+            selected_root(db, base),
+        ) {
+            return Some(StepStyled {
+                styled: steps::at_step(db, &resolved.styled, &slides, &styles, root, step),
+            });
+        }
+    }
     Some(StepStyled {
         styled: resolved.styled.clone(),
     })

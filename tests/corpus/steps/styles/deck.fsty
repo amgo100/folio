@@ -1,0 +1,11 @@
+// The example of SPEC §10.1 and §10.2.
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title { font-size: 30pt; }
+  body  { font-size: 20pt; }
+}
+doc     { font: "Source Serif 4"; slide-break: heading[level=2], slide; }
+heading { slide-role: title; }
+alert   { emphasis-effect: color(#d62728); }
+figure  { entrance: wipe(from-left) 400ms; }
+emph:step(4) { color: #1f77b4; }

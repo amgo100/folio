@@ -1,0 +1,3 @@
+warning: this content shows on step 3 of its slide only, so the handout, which shows the last, leaves it out
+page 1: Projectile motion Kept on the handout. 1.  Horizontal velocity is  constant [Color { r: 31, g: 119, b: 180, a: 255 }] 2.  Vertical acceleration is  𝑔 The path is a parabola.   Air resistance is neglected. [Color { r: 214, g: 39, b: 40, a: 255 }]
+page 2: A slide of one step.

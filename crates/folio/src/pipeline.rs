@@ -30,7 +30,7 @@ use folio_core::db::{Build, Bytes, Db, build_output, component_host, source_file
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::{Fonts, fonts};
-use folio_core::layout::{GridLayout, Pages, lines, pages};
+use folio_core::layout::{GridLayout, Pages, deck_pages, lines, pages};
 use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::pipeline::step_styled;
 use folio_core::pipeline::{resolution, selected_root};
@@ -231,13 +231,28 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         lang: Some(lang.into()),
         provenance,
     };
-    let navigation = resolution(db, build)
+    let mut navigation = resolution(db, build)
         .map(|resolution| {
             navigation(resolution, root, &|link| {
                 folio_core::model::link_text(db, build, link)
             })
         })
         .unwrap_or_default();
+    // The step pages of a deck are labelled 4a, 4b … (SPEC §10.1).
+    if let Some(deck) = deck_pages(db, build).as_ref() {
+        navigation.page_labels = deck
+            .labels
+            .iter()
+            .map(|label| match label.step {
+                Some(step) => folio_pdf::PageLabel {
+                    prefix: eco_format!("{}", label.slide),
+                    numbering: Some(folio_pdf::PageNumbering::LowerAlpha),
+                    number: step,
+                },
+                None => folio_pdf::PageLabel::arabic(label.slide),
+            })
+            .collect();
+    }
     // Problems without a source of their own concern the document.
     let whole = document_span(db, build, root.span);
     let svg_fonts = build_svg_fonts(db, build).clone();
@@ -590,7 +605,8 @@ fn warn_colour_svg_fonts(db: &dyn Db, build: Build<'_>, text: &Text) {
 /// could not be styled.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn pdf_check(db: &dyn Db, build: Build<'_>) -> Option<Preflight> {
-    let pages = pages(db, build).as_ref()?;
+    // A deck with steps shows each slide once per step (SPEC §10.4).
+    let pages = deck_pages(db, build).as_ref()?;
     let input = pdf_input(db, build).as_ref()?;
     let fonts = FontTable(fonts(db, build.project(db)));
     // An edit stops the query between pages (SPEC §2.3).
@@ -635,7 +651,7 @@ pub(crate) fn emit(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
     match build.target(db) {
         Target::Pdf => {
             let checked = pdf_check(db, build).as_ref()?;
-            let pages = pages(db, build).as_ref()?;
+            let pages = deck_pages(db, build).as_ref()?;
             let input = pdf_input(db, build).as_ref()?;
             let fonts = FontTable(fonts(db, build.project(db)));
             let document = input.document(pages, &fonts);

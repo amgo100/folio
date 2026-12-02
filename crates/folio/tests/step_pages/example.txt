@@ -1,0 +1,5 @@
+page 1a (copy): Projectile motion Kept on the handout. 1.  Horizontal velocity is  constant
+page 1b (copy): Projectile motion Kept on the handout. 1.  Horizontal velocity is  constant 2.  Vertical acceleration is  𝑔
+page 1c (copy): Projectile motion 1.  Horizontal velocity is  constant 2.  Vertical acceleration is  𝑔 A parabola. The path is a parabola.   Air resistance is neglected.
+page 1d: Projectile motion 1.  Horizontal velocity is  constant [Color { r: 31, g: 119, b: 180, a: 255 }] 2.  Vertical acceleration is  𝑔 The path is a parabola.   Air resistance is neglected. [Color { r: 214, g: 39, b: 40, a: 255 }]
+page 2: A slide of one step.
