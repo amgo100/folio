@@ -21,6 +21,9 @@ const TOLERANCE: f64 = 1.0 / 800.0;
 const TICK_INTERVALS: f64 = 6.0;
 /// How far an axis runs past its range, as a part of it.
 const OVERHANG: f64 = 0.06;
+/// The size of the frame a plot is drawn in, in the drawing's own units:
+/// its axes' ranges with their overhang, whatever the data's units.
+const FRAME: (f64, f64) = (150.0, 100.0);
 /// The most rows of data a series reads.
 const MAX_ROWS: usize = 10_000;
 
@@ -42,7 +45,7 @@ enum Points {
 }
 
 /// Draws a plot: gridlines, then its axes, then a line through each
-/// series, in the coordinates of its data.
+/// series, in a frame of [`FRAME`] units that its axes' ranges span.
 pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let mut out = Graphic::new();
     let x = axis_spec(plot.field("x"), "x", &mut out);
@@ -97,6 +100,27 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             sampled.push((*i, first));
         }
     }
+    // The functions refined where they bend, at a tolerance from the
+    // range their first samples span, so that the y range takes in the
+    // peaks between those samples too.
+    let provisional = {
+        let ys: Vec<f64> = sampled
+            .iter()
+            .flat_map(|(_, s)| s.iter().flatten().map(|p| p.1))
+            .collect();
+        let lo = ys.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        match (y.min, y.max) {
+            (Some(a), Some(b)) => b - a,
+            _ if hi > lo => hi - lo,
+            _ => 1.0,
+        }
+    };
+    let tolerance = provisional.abs() * TOLERANCE;
+    let sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
+        .into_iter()
+        .map(|(i, first)| (i, refine(cx, i, first, tolerance)))
+        .collect();
     // The y range from what stands within the x range only.
     let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
     let data_y: Vec<f64> = found
@@ -113,12 +137,30 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         .collect();
     let (y0, y1) = range(&y, data_y);
 
+    // The axes run a little past their last ticks, so that their titles
+    // stand clear of the ticks' numbers.
+    let (xe, ye) = (x1 + (x1 - x0) * OVERHANG, y1 + (y1 - y0) * OVERHANG);
+    let spans = [xe - x0, ye - y0];
+    if !spans.iter().all(|s| s.is_finite() && *s > 0.0) {
+        out.problem(None, "the plot's values are too large to draw");
+        return out;
+    }
+    // Everything is drawn in a frame of its own, the same whatever the
+    // data's units, so that values far from 1 lose no precision when the
+    // drawing is scaled to its size.
+    let at = |(px, py): GraphicPoint| {
+        (
+            (px - x0) / spans[0] * FRAME.0,
+            (py - y0) / spans[1] * FRAME.1,
+        )
+    };
+
     // Graph paper: a gridline at every tick, wrapped so that rules
     // address it (`plot gridline { display: block; }`).
     let x_ticks = ticks(x0, x1);
     let y_ticks = ticks(y0, y1);
     let line = |points: [GraphicPoint; 2]| Primitive::Path {
-        points: EcoVec::from(points),
+        points: points.into_iter().map(at).collect(),
         closed: false,
         smooth: false,
     };
@@ -130,26 +172,23 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         out.push(GraphicItem::new(line([(x0, t), (x1, t)])).wrapped(gridline.clone()));
     }
 
-    // The axes, at the left and the foot, a little past their last
-    // ticks, so that their titles stand clear of the ticks' numbers.
-    let (xe, ye) = (x1 + (x1 - x0) * OVERHANG, y1 + (y1 - y0) * OVERHANG);
+    // The axes, at the left and the foot.
     out.push(GraphicItem::new(Primitive::Axis {
-        from: (x0, y0),
-        to: (xe, y0),
+        from: at((x0, y0)),
+        to: at((xe, y0)),
         range: (x0, xe),
         ticks: x_ticks.into_iter().collect(),
         title: x.title.clone(),
     }));
     out.push(GraphicItem::new(Primitive::Axis {
-        from: (x0, y0),
-        to: (x0, ye),
+        from: at((x0, y0)),
+        to: at((x0, ye)),
         range: (y0, ye),
         ticks: y_ticks.into_iter().collect(),
         title: y.title.clone(),
     }));
 
     // The series, each a line inside its element.
-    let tolerance = (y1 - y0).abs() * TOLERANCE;
     for (i, points) in found {
         let pieces = match points {
             // Measured points: those outside the plot are left out, and the
@@ -165,21 +204,19 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
                 }
                 pieces
             }
-            Points::Function(domain) => {
-                let _ = domain;
-                let first = sampled
+            Points::Function(_) => {
+                let refined = sampled
                     .iter()
                     .find(|(j, _)| *j == i)
-                    .map(|(_, s)| s.clone())
+                    .map(|(_, s)| s.as_slice())
                     .unwrap_or_default();
-                let refined = refine(cx, i, first, tolerance);
-                pieces(&refined, (x0, x1), (y0, y1))
+                pieces(refined, (x0, x1), (y0, y1))
             }
         };
         for piece in pieces.into_iter().filter(|p| !p.is_empty()) {
             out.push(
                 GraphicItem::new(Primitive::Path {
-                    points: piece.into_iter().collect(),
+                    points: piece.into_iter().map(at).collect(),
                     closed: false,
                     smooth: false,
                 })
@@ -257,6 +294,26 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
             _ => fallback.into(),
         };
         let (kx, ky) = (key("x", "x"), key("y", "y"));
+        // The core keeps the keys that are names (SPEC §3.2).
+        if let Some(k) = [&kx, &ky]
+            .into_iter()
+            .find(|k| !folio_component::is_ident(k))
+        {
+            out.problem(
+                Some(at),
+                format!(
+                    "rows of dictionaries are read by keys that are names, and `{k}` is not one; \
+                     name the keys with letters, digits, `-` and `_`, or read the data with `csv(..)`"
+                ),
+            );
+            return Vec::new();
+        }
+        if rows.len() > MAX_ROWS {
+            out.problem(
+                Some(at),
+                format!("a series reads at most {MAX_ROWS} rows of data, so the rest are left out"),
+            );
+        }
         let mut points = Vec::new();
         let mut bad = 0;
         for row in rows.iter().take(MAX_ROWS) {
@@ -686,10 +743,37 @@ mod tests {
         let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
             panic!()
         };
+        let points = data(&g, points);
         // The square root bends sharply near 0: more samples there.
         let near = points.iter().filter(|p| p.0 < 1.0 / 64.0).count();
         let far = points.iter().filter(|p| p.0 > 1.0 - 1.0 / 64.0).count();
         assert!(near > far + 3, "{near} {far}");
+    }
+
+    /// The points of a line in the data's coordinates, from the frame the
+    /// plot is drawn in.
+    fn data(g: &Graphic, points: &[GraphicPoint]) -> Vec<GraphicPoint> {
+        let axes: Vec<_> = g
+            .items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Axis {
+                    from, to, range, ..
+                } => Some((*from, *to, *range)),
+                _ => None,
+            })
+            .collect();
+        let (_, xt, xr) = axes[0];
+        let (_, yt, yr) = axes[1];
+        points
+            .iter()
+            .map(|p| {
+                (
+                    xr.0 + p.0 / xt.0 * (xr.1 - xr.0),
+                    yr.0 + p.1 / yt.1 * (yr.1 - yr.0),
+                )
+            })
+            .collect()
     }
 
     fn libm_free_sqrt(x: f64) -> f64 {
@@ -718,7 +802,15 @@ mod tests {
         let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
             panic!()
         };
-        assert_eq!(points.as_slice(), [(0.0, 0.1), (1.0, 4.8), (3.0, 14.9)]);
+        let points = data(&g, points);
+        let expected = [(0.0, 0.1), (1.0, 4.8), (3.0, 14.9)];
+        assert_eq!(points.len(), expected.len());
+        for (p, q) in points.iter().zip(expected) {
+            assert!(
+                (p.0 - q.0).abs() < 1e-9 && (p.1 - q.1).abs() < 1e-9,
+                "{points:?}"
+            );
+        }
         // The ranges round out to ticks, from zero.
         let Primitive::Axis { range, ticks, .. } = &g.items[g.items.len() - 3].primitive else {
             panic!()
@@ -765,6 +857,7 @@ mod tests {
             let Primitive::Path { points, .. } = &line.primitive else {
                 panic!()
             };
+            let points = data(&g, points);
             assert!(points.iter().all(|p| p.1 <= 10.0 + 1e-9));
             let top = points.iter().map(|p| p.1).fold(f64::MIN, f64::max);
             assert!((top - 10.0).abs() < 1e-9, "{top}");

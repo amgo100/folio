@@ -36,17 +36,18 @@ fn diagnostics(world: &World) -> Vec<Diagnostic> {
 
 /// The shapes on the first page, as their debug forms, and the number of
 /// text runs.
-fn drawn(world: &World) -> (Vec<String>, usize) {
-    fn walk(fragment: &Fragment, shapes: &mut Vec<String>, runs: &mut usize) {
-        for (_, item) in &fragment.items {
-            match item {
-                FragmentItem::Group(group) => walk(group, shapes, runs),
-                FragmentItem::Text(_) => *runs += 1,
-                FragmentItem::Shape { shape, .. } => shapes.push(format!("{shape:?}")),
-                _ => {}
-            }
+fn walk(fragment: &Fragment, shapes: &mut Vec<String>, runs: &mut usize) {
+    for (_, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => walk(group, shapes, runs),
+            FragmentItem::Text(_) => *runs += 1,
+            FragmentItem::Shape { shape, .. } => shapes.push(format!("{shape:?}")),
+            _ => {}
         }
     }
+}
+
+fn drawn(world: &World) -> (Vec<String>, usize) {
     let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
     let (mut shapes, mut runs) = (Vec::new(), 0);
     walk(&pages.pages[0].fragment, &mut shapes, &mut runs);
@@ -167,6 +168,34 @@ fn hidden_failing_and_variant_series() {
     let manifest = format!(
         "{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n"
     );
+    // A series for one variant: drawn in that variant only.
+    let mut only = world(
+        "",
+        "#plot(x: (0, 4), y: (0, 20))[\n  #series(fn: t => 2 * t)\n  #in-variant(\"markscheme\")[#series(fn: t => 4.9 * t)]\n  #series(fn: t => 3 * t)\n]\n",
+    );
+    only.set_manifest(&manifest).unwrap();
+    let mut lines = Vec::new();
+    for variant in ["exam", "markscheme"] {
+        let name = folio::Name::new(variant).unwrap();
+        let compiled = folio::compile(&only, Target::Pdf, Some(&name)).unwrap();
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{variant}: {:?}",
+            compiled.diagnostics
+        );
+        let pages = folio::pages(&only, Target::Pdf, Some(&name))
+            .unwrap()
+            .unwrap();
+        let (mut shapes, mut runs) = (Vec::new(), 0);
+        walk(&pages.pages[0].fragment, &mut shapes, &mut runs);
+        lines.push(shapes);
+    }
+    assert_eq!(lines[1].len(), lines[0].len() + 1);
+    // Places are counted among the series a variant shows: the last is
+    // the second of the palette in the paper, the third in the mark scheme.
+    let last = |shapes: &[String]| shapes.last().cloned().unwrap();
+    assert!(last(&lines[0]).contains("r: 192, g: 57, b: 43"));
+    assert!(last(&lines[1]).contains("r: 46, g: 133, b: 64"));
     let mut w = world(
         "",
         "#plot(x: (0, 4), y: (0, 20))[#series(fn: t => if variant == \"markscheme\" { 4.9 * t } else { 1 })]\n",
@@ -200,6 +229,47 @@ fn awkward_data() {
         diagnostics(&large)
     );
     assert!(!drawn(&large).0.is_empty());
+    // Picocoulombs: a range far below the drawing's units.
+    let tiny = world(
+        "",
+        "#plot[#series(data: ((0, 1e-12), (1, 3e-12), (2, 2e-12)))]\n",
+    );
+    assert!(diagnostics(&tiny).is_empty(), "{:?}", diagnostics(&tiny));
+    assert!(!drawn(&tiny).0.is_empty());
+    let huge = world("", "#plot[#series(data: ((0, 1e308), (1, -1e308)))]\n");
+    assert!(
+        diagnostics(&huge)
+            .iter()
+            .any(|d| d.message == "the plot's values are too large to draw"),
+        "{:?}",
+        diagnostics(&huge)
+    );
+    // Keys that are no names cannot be read by name: a warning that says so.
+    let keys = world(
+        "",
+        "#plot[#series(data: ((\"t (s)\": 0, v: 1),), x: \"t (s)\", y: \"v\")]\n",
+    );
+    assert!(
+        diagnostics(&keys)
+            .iter()
+            .any(|d| d.message.contains("`t (s)` is not one")),
+        "{:?}",
+        diagnostics(&keys)
+    );
+    // A symbol's size without its kind is no symbol.
+    for sheet in [
+        "series { symbol: 3pt; }\n",
+        "series { symbol: cross -3pt; }\n",
+    ] {
+        let bad = world(sheet, PLOT);
+        assert!(
+            diagnostics(&bad)
+                .iter()
+                .any(|d| d.message.contains("symbol")),
+            "{sheet}: {:?}",
+            diagnostics(&bad)
+        );
+    }
     let one = world("", "#plot[#series(data: ((1, 2),))]\n");
     assert!(diagnostics(&one).is_empty(), "{:?}", diagnostics(&one));
     let dicts = world(

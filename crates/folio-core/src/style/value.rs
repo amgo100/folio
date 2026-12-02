@@ -466,6 +466,33 @@ fn out_of_range(
             }
             _ => None,
         },
+        // A symbol and optionally its size (SPEC §9.2).
+        "symbol" => match computed {
+            Value::Array(items)
+                if items
+                    .iter()
+                    .filter(|v| matches!(v, Value::Keyword(_)))
+                    .count()
+                    != 1
+                    || items
+                        .iter()
+                        .filter(|v| matches!(v, Value::Length(_)))
+                        .count()
+                        > 1 =>
+            {
+                Some("`symbol` takes a kind of symbol and optionally its size: `cross 3pt`".into())
+            }
+            _ if lengths(declared, computed).any(|(abs, em)| abs < 0.0 || em < 0.0) => {
+                Some("a symbol's size must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        "symbol-size" => match signs(declared, computed) {
+            Some((abs, em)) if abs < 0.0 || em < 0.0 => {
+                Some("`symbol-size` must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
         "padding-start" | "padding-end" => match signs(declared, computed) {
             Some((abs, em)) if abs < 0.0 || em < 0.0 => Some(eco_format!(
                 "`{name}` must not be negative, whatever the size of the font"

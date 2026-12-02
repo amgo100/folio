@@ -110,25 +110,7 @@ impl Vm<'_> {
             _ => Content::new(),
         };
         let mut next = 0;
-        let mut out = Content::new();
-        for node in body.nodes() {
-            match node {
-                Node::Element(child) if is_child(child, &namespace) => {
-                    let mut child = child.clone();
-                    if let Some(extra) = theirs.get(next) {
-                        let mut inner = match child.fields.get(BODY) {
-                            Some(Value::Content(inner)) => inner.clone(),
-                            _ => Content::new(),
-                        };
-                        inner.extend(extra.clone());
-                        child.fields.insert(BODY.into(), Value::Content(inner));
-                    }
-                    next += 1;
-                    out.extend(Content::node(Node::Element(child)));
-                }
-                other => out.extend(Content::node(other.clone())),
-            }
-        }
+        let out = splice(&body, &namespace, &theirs, &mut next);
         // Gridlines and axes are drawn first, the children's lines over them.
         let mut drawn = own;
         drawn.extend(out);
@@ -290,19 +272,67 @@ impl Vm<'_> {
 }
 
 /// The children of an instance that a generator reads: the elements of its
-/// component directly in its body, in order.
+/// component in its body, in order, including those inside content for
+/// some variants (`#in-variant`, `#except-variant`), which Select keeps
+/// or leaves out per variant after the generator has drawn them.
 fn children(element: &Element, namespace: &Name) -> Vec<Element> {
-    match element.fields.get(BODY) {
-        Some(Value::Content(body)) => body
-            .nodes()
-            .iter()
-            .filter_map(|node| match node {
-                Node::Element(child) if is_child(child, namespace) => Some(child.clone()),
-                _ => None,
-            })
-            .collect(),
-        _ => Vec::new(),
+    let mut out = Vec::new();
+    if let Some(Value::Content(body)) = element.fields.get(BODY) {
+        collect(body, namespace, &mut out);
     }
+    out
+}
+
+fn collect(body: &Content, namespace: &Name, out: &mut Vec<Element>) {
+    for node in body.nodes() {
+        match node {
+            Node::Element(child) if is_child(child, namespace) => out.push(child.clone()),
+            Node::Element(wrapper) if is_variant_block(wrapper) => {
+                if let Some(Value::Content(inner)) = wrapper.fields.get(BODY) {
+                    collect(inner, namespace, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The body with each child's primitives joined to its body, the children
+/// counted in the order [`children`] gives them.
+fn splice(body: &Content, namespace: &Name, theirs: &[Content], next: &mut usize) -> Content {
+    let mut out = Content::new();
+    for node in body.nodes() {
+        match node {
+            Node::Element(child) if is_child(child, namespace) => {
+                let mut child = child.clone();
+                if let Some(extra) = theirs.get(*next) {
+                    let mut inner = match child.fields.get(BODY) {
+                        Some(Value::Content(inner)) => inner.clone(),
+                        _ => Content::new(),
+                    };
+                    inner.extend(extra.clone());
+                    child.fields.insert(BODY.into(), Value::Content(inner));
+                }
+                *next += 1;
+                out.extend(Content::node(Node::Element(child)));
+            }
+            Node::Element(wrapper) if is_variant_block(wrapper) => {
+                let mut wrapper = wrapper.clone();
+                if let Some(Value::Content(inner)) = wrapper.fields.get(BODY) {
+                    let inner = splice(inner, namespace, theirs, next);
+                    wrapper.fields.insert(BODY.into(), Value::Content(inner));
+                }
+                out.extend(Content::node(Node::Element(wrapper)));
+            }
+            other => out.extend(Content::node(other.clone())),
+        }
+    }
+    out
+}
+
+fn is_variant_block(element: &Element) -> bool {
+    element.name.namespace.is_none()
+        && matches!(element.name.name.as_str(), "in-variant" | "except-variant")
 }
 
 fn is_child(element: &Element, namespace: &Name) -> bool {
@@ -352,11 +382,17 @@ fn plain(value: &Value) -> Option<Plain> {
         Value::Array(items) => {
             Plain::Array(items.as_slice().iter().map(plain).collect::<Option<_>>()?)
         }
-        Value::Dict(dict) => Plain::Dict(
-            dict.iter()
-                .map(|(k, v)| Some((Name::new(k)?, plain(v)?)))
-                .collect::<Option<_>>()?,
-        ),
+        // A component reads a dictionary by keys that are names; the
+        // others, such as a JSON key `t (s)`, are left out.
+        Value::Dict(dict) => {
+            let mut pairs = EcoVec::new();
+            for (key, value) in dict.iter() {
+                if let Some(key) = Name::new(key) {
+                    pairs.push((key, plain(value)?));
+                }
+            }
+            Plain::Dict(pairs)
+        }
         _ => return None,
     })
 }

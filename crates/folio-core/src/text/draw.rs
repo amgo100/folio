@@ -40,6 +40,41 @@ enum Place {
     Off,
 }
 
+/// The places a drawing's children have taken: primitives among their
+/// siblings, and a generated drawing's children by their element.
+#[derive(Debug, Default)]
+struct Counts {
+    /// The primitives so far.
+    nth: usize,
+    /// How many of each component element came before.
+    of_name: Vec<(QualifiedName, usize)>,
+}
+
+impl Counts {
+    /// The place of the next element named `name` among those so far.
+    fn of(&mut self, name: &QualifiedName) -> usize {
+        match self.of_name.iter_mut().find(|(n, _)| n == name) {
+            Some((_, count)) => {
+                *count += 1;
+                *count - 1
+            }
+            None => {
+                self.of_name.push((name.clone(), 1));
+                0
+            }
+        }
+    }
+}
+
+/// Whether `child` is an element of the component that made `owner`.
+fn is_own(owner: &Element, child: &Element) -> bool {
+    child.name.namespace.is_some() && child.name.namespace == owner.name.namespace
+}
+
+fn is_variant_block(element: &Element) -> bool {
+    is_builtin(&element.name, "in-variant") || is_builtin(&element.name, "except-variant")
+}
+
 /// A drawing, as layout reads it (SPEC §9.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct TextDrawing {
@@ -206,7 +241,15 @@ impl Collector<'_> {
             } else {
                 (Place::Sibling, None)
             };
-            self.draw_children(body, &mut kids, &mut items, place, false, within);
+            self.draw_children(
+                body,
+                &mut kids,
+                &mut items,
+                place,
+                false,
+                within,
+                &mut Counts::default(),
+            );
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -327,23 +370,29 @@ impl Collector<'_> {
         place: Place,
         hidden: bool,
         within: Option<&Element>,
+        counts: &mut Counts,
     ) {
-        let mut nth = 0;
-        // How many of each component element came before, for their places.
-        let mut of_name: Vec<(QualifiedName, usize)> = Vec::new();
         for child in content_elements(body) {
-            let seen = child.name.namespace.as_ref().map(|_| {
-                match of_name.iter_mut().find(|(n, _)| *n == child.name) {
-                    Some((_, count)) => {
-                        *count += 1;
-                        *count - 1
-                    }
-                    None => {
-                        of_name.push((child.name.clone(), 1));
-                        0
-                    }
+            // Content for some variants holds siblings of the elements
+            // around it, which take their places among them where the
+            // variant shows them.
+            if is_variant_block(child) {
+                let inner = match child.field(BODY) {
+                    Some(eval::Value::Content(inner)) => inner,
+                    _ => continue,
+                };
+                if let Some(node) = kids.element(child) {
+                    let hidden = hidden || self.left_out(node.location);
+                    let mut inner_kids = StyledChildren::new(node);
+                    self.draw_children(inner, &mut inner_kids, out, place, hidden, within, counts);
                 }
-            });
+                continue;
+            }
+            // The generator's own elements in a drawing it made: a series,
+            // a gridline.
+            let seen = within
+                .filter(|owner| is_own(owner, child))
+                .map(|_| counts.of(&child.name));
             let Some(node) = kids.element(child) else {
                 continue;
             };
@@ -358,7 +407,15 @@ impl Collector<'_> {
                 };
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
-                    self.draw_children(inner, &mut inner_kids, out, inner_place, hidden, None);
+                    self.draw_children(
+                        inner,
+                        &mut inner_kids,
+                        out,
+                        inner_place,
+                        hidden,
+                        None,
+                        &mut Counts::default(),
+                    );
                 }
                 continue;
             }
@@ -376,17 +433,25 @@ impl Collector<'_> {
                 continue;
             }
             let index = match place {
-                Place::Sibling => Some(nth),
+                Place::Sibling => Some(counts.nth),
                 Place::At(n) => Some(n),
                 // A generated drawing's own primitives, such as its axes,
                 // take no colour of its palette.
                 Place::Off => None,
             };
-            nth += 1;
+            counts.nth += 1;
             if is_builtin(&child.name, "group") {
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
-                    self.draw_children(inner, &mut inner_kids, out, Place::Sibling, hidden, None);
+                    self.draw_children(
+                        inner,
+                        &mut inner_kids,
+                        out,
+                        Place::Sibling,
+                        hidden,
+                        None,
+                        &mut Counts::default(),
+                    );
                 }
                 continue;
             }
