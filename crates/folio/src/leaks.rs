@@ -62,6 +62,10 @@ pub const LEAK: &str = "leak";
 /// The code of hidden text found in an output.
 pub const LEAK_TEXT: &str = "leak-text";
 
+/// The code of the warning that a build's output is written but not
+/// checked: PPTX until its check (#102).
+pub const LEAK_UNCHECKED: &str = "leak-unchecked";
+
 /// How many words in a row of hidden text make a leak.
 pub const WORDS: usize = 6;
 
@@ -69,14 +73,35 @@ pub const WORDS: usize = 6;
 pub const CHARS: usize = 30;
 
 /// Checks a build for leaks (SPEC §6.4): its diagnostics, each an error
-/// with the code [`LEAK`] or [`LEAK_TEXT`] at the hidden node. A build
-/// that could not be styled or written has nothing to check.
+/// with the code [`LEAK`] or [`LEAK_TEXT`] at the hidden node, or for a
+/// PPTX build that has hidden content, the warning [`LEAK_UNCHECKED`] that
+/// its file is not checked yet (#102). A build that could not be styled or
+/// written has nothing to check.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn leaks(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
     match build.target(db) {
         Target::Pdf => pdf_leaks(db, build).unwrap_or_default(),
-        Target::Live | Target::Docx | Target::Pptx => EcoVec::new(),
+        // The PPTX writer exists, its check does not yet (#102): a build
+        // the check covers says so rather than passing in silence.
+        Target::Pptx => match Hidden::of(db, build) {
+            Some(hidden) if !hidden.is_empty() => EcoVec::from([Diagnostic::warning(
+                pptx_unchecked_span(db, build),
+                "PowerPoint files are not checked for leaks yet, so this presentation may show \
+                 what its variant hides",
+            )
+            .with_code(LEAK_UNCHECKED)
+            .with_hint("check the PDF of the same variant, which is checked, until #102")]),
+            _ => EcoVec::new(),
+        },
+        Target::Live | Target::Docx => EcoVec::new(),
     }
+}
+
+/// Where the warning that a PPTX build is not checked for leaks stands: at
+/// the document's root.
+fn pptx_unchecked_span(db: &dyn Db, build: Build<'_>) -> DiagSpan {
+    folio_core::pipeline::step_styled(db, build)
+        .map_or(DiagSpan::from(Span::detached()), |s| s.root.span.into())
 }
 
 fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {

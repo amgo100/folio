@@ -1,0 +1,21 @@
+// The master and layouts of SPEC §11.3, with a background and a title
+// colour, and the rules that split the lesson into slides.
+$accent: #1f5fa8;
+
+slide-master "Lesson" {
+  slide-size: 16:9;
+  background: #f4f1ea;
+  title { font: "Source Sans 3"; font-size: 32pt; color: $accent; }
+  body  { font: "Source Serif 4"; font-size: 20pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+slide-layout "Picture with Caption" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 25%, 40%, 65%);
+  picture: area(50%, 25%, 45%, 65%);
+}
+
+doc               { slide-break: heading[level=2], slide; }
+heading[level=2]  { slide-role: title; }
+figure.photo      { slide-role: picture; slide-layout: "Picture with Caption"; }
+sidenote          { slide-role: notes; }

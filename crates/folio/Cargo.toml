@@ -16,7 +16,9 @@ folio-component-timer.workspace = true
 folio-component-inputs.workspace = true
 folio-core.workspace = true
 folio-fonts.workspace = true
+folio-ooxml.workspace = true
 folio-pdf.workspace = true
+folio-render.workspace = true
 folio-syntax.workspace = true
 folio-text.workspace = true
 codespan-reporting.workspace = true
@@ -32,6 +34,8 @@ toml.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# `tests/pptx.rs` reads the presentations PPTX builds write.
+zip.workspace = true
 
 [lints]
 workspace = true

@@ -75,8 +75,16 @@ published (SPEC §16.1).
   A `slide-master` gives the slides their size (`slide-size: 16:9`) and
   the text of their titles and bodies its style, and a `slide-layout`
   places the title and body; `slide-role` marks titles, pictures and
-  speaker notes. The PDF has one page per slide. Steps and PowerPoint
-  output come next.
+  speaker notes. The PDF has one page per slide.
+- **Write the slides as a PowerPoint file**: a variant with the `pptx`
+  target writes a presentation on a slide master made from your
+  `slide-master`, with a layout for each `slide-layout`. Titles, body text
+  and pictures go into the layouts' placeholders, carrying only what
+  differs from the master, so the deck restyles from PowerPoint's slide
+  master; lists become PowerPoint bullets and numbers, tables PowerPoint
+  tables, and speaker notes the notes of each slide. Tables, pictures,
+  drawings and displayed formulas sit where they are on the PDF slides. The file is the
+  same bytes on every run.
 - **Build slides up step by step**: `#pause`, `#only("2-4")[..]`,
   `#uncover("3-")[..]`, `#alert("4")[..]`, a `steps:` field on any
   element and `reveal: true` on lists, with Beamer's `+` and `.`, number
@@ -108,11 +116,10 @@ published (SPEC §16.1).
   (figures that move to the top or bottom of a page), margin notes and text
   wrapped around figures come with page layout (M3 in SPEC §15), with
   exam page furniture.
-- **PDF only.** Word (DOCX), PowerPoint (PPTX) and live presentations are
+- **PDF and PowerPoint only.** Word (DOCX) and live presentations are
   designed but not written yet: a build that asks for them reports that
-  they are not supported. The package layer their writers will share is
-  in place: it writes minimal Word and PowerPoint files, byte-identical on
-  every run, that LibreOffice opens.
+  they are not supported. PowerPoint files get displayed formulas as
+  pictures and inline formulas as their reading until editable equations.
   A DOCX or PPTX build already says, once per element and way of export,
   which components' elements have no Word or PowerPoint mapping of their
   own and how they will be exported instead (by their template, as a

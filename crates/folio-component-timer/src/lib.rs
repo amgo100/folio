@@ -50,7 +50,9 @@ impl Component for Timer {
         ComponentManifest::new(
             ComponentName::new(NAME).expect("`timer` is a component name"),
             version,
-            [Target::Pdf],
+            // Static targets show the fallback lowered into each instance
+            // (SPEC §10.5), so each is the component's own mapping.
+            [Target::Pdf, Target::Pptx, Target::Docx],
         )
     }
 

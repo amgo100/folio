@@ -1,0 +1,12 @@
+[project]
+entry = "main.fol"
+edition = "2027"
+compiler = "0.0.0"
+lang = "en-GB"
+styles = ["styles/deck.fsty"]
+
+# SPEC §11.3: a lesson's slides as a PowerPoint presentation, on a master
+# with two layouts: titles and lists in placeholders, a table, a picture
+# in a picture placeholder, a figure beside the text and speaker notes.
+[variants.slides]
+targets = ["pptx"]

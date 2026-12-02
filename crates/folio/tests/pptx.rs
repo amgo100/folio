@@ -1,0 +1,366 @@
+//! PPTX builds (SPEC §11.3): a build of the `pptx` target writes a
+//! presentation of its slides on a master made from the stylesheets'
+//! `slide-master`, with a layout for each `slide-layout`; titles, body
+//! text, pictures and notes go into placeholders and carry only what
+//! differs from the master, so the deck restyles from it.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+const MASTER: &str = r#"
+slide-master "Lesson" {
+  slide-size: 4:3;
+  background: #f4f1ea;
+  title { font: "Source Sans 3"; font-size: 32pt; color: #1f5fa8; }
+  body  { font-size: 20pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+slide-layout "Title Only" { title: area(5%, 5%, 90%, 15%); }
+doc              { slide-break: heading[level=2], slide; }
+heading[level=2] { slide-role: title; }
+sidenote         { slide-role: notes; }
+"#;
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The compiled file's parts, by name, and the build's diagnostics.
+fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(world, Target::Pptx, Some(&variant)).unwrap();
+    // The master's `background` is warned of as not shown on PDF slides,
+    // in every build (#89's check); PowerPoint shows it.
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| !m.contains("not shown on PDF slides yet"))
+        .collect();
+    let bytes = compiled.output.expect("a PPTX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let parts = (0..archive.len())
+        .map(|i| {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            (name, String::from_utf8_lossy(&data).into_owned())
+        })
+        .collect();
+    (parts, messages)
+}
+
+fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
+    &parts
+        .iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no part {name}"))
+        .1
+}
+
+#[test]
+fn placeholders_restyle_from_the_master() {
+    let world = world(
+        MASTER,
+        "== Velocity\n\nVelocity is *the rate* of change.#sidenote[A vector.]\n\n\
+         - A magnitude.\n  - In metres per second.\n- A direction.\n\n\
+         == Steps\n\n+ Measure.\n+ Record.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+
+    let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+    assert!(master.contains(r#"<p:cSld name="Lesson">"#), "{master}");
+    assert!(master.contains(r#"<a:srgbClr val="F4F1EA"/>"#), "{master}");
+    assert!(
+        master.contains(r#"<a:defRPr sz="3200"><a:solidFill><a:srgbClr val="1F5FA8"/></a:solidFill><a:latin typeface="+mj-lt"/>"#),
+        "{master}"
+    );
+    let theme = part(&parts, "ppt/theme/theme1.xml");
+    assert!(
+        theme.contains(r#"<a:majorFont><a:latin typeface="Source Sans 3"/>"#),
+        "{theme}"
+    );
+    assert!(
+        theme.contains(r#"<a:minorFont><a:latin typeface="Source Serif 4"/>"#),
+        "{theme}"
+    );
+    let presentation = part(&parts, "ppt/presentation.xml");
+    // 4:3, 7.5 inches high.
+    assert!(
+        presentation.contains(r#"<p:sldSz cx="9144000" cy="6858000"/>"#),
+        "{presentation}"
+    );
+
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // The title's run carries no size, colour or font of its own: the
+    // master's title style gives them.
+    assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Velocity</a:t>"#),
+        "{slide}"
+    );
+    // Body text in the body placeholder, emphasis as its own formatting.
+    assert!(slide.contains(r#"<p:ph idx="1"/>"#), "{slide}");
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>the rate</a:t>"#),
+        "{slide}"
+    );
+    assert!(!slide.contains("sz=\""), "{slide}");
+    // List items take PowerPoint's bullets, without Folio's markers.
+    assert!(
+        slide.contains(r#"<a:p><a:r><a:rPr lang="en-GB"/><a:t>A magnitude.</a:t>"#),
+        "{slide}"
+    );
+    assert!(
+        slide.contains(
+            r#"<a:pPr lvl="1"/><a:r><a:rPr lang="en-GB"/><a:t>In metres per second.</a:t>"#
+        ),
+        "{slide}"
+    );
+    assert!(!slide.contains('\u{2022}'), "{slide}");
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("<a:t>A vector.</a:t>"), "{notes}");
+    // The sidenote's text is on no slide.
+    assert!(!slide.contains("A vector."), "{slide}");
+
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains(r#"<a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:rPr lang="en-GB"/><a:t>Measure.</a:t>"#), "{slide}");
+    assert!(slide.contains(r#"<a:buAutoNum type="arabicPeriod" startAt="2"/></a:pPr><a:r><a:rPr lang="en-GB"/><a:t>Record.</a:t>"#), "{slide}");
+}
+
+#[test]
+fn layouts_by_name() {
+    let styles = format!("{MASTER}\nheading[level=2].only {{ slide-layout: \"Title Only\"; }}\n");
+    let world = world(
+        &styles,
+        "== First\n\nIn the body.\n\n#heading(level: 2, class: \"only\")[Second]\n\nBeside the title.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let layout = part(&parts, "ppt/slideLayouts/slideLayout2.xml");
+    assert!(layout.contains(r#"<p:cSld name="Title Only">"#), "{layout}");
+    assert!(layout.contains(r#"type="titleOnly""#), "{layout}");
+    let rels = part(&parts, "ppt/slides/_rels/slide2.xml.rels");
+    assert!(rels.contains("slideLayout2.xml"), "{rels}");
+    // A layout with no body placeholder: the body is a text box.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains(r#"txBox="1""#), "{slide}");
+    assert!(slide.contains("Beside the title."), "{slide}");
+}
+
+#[test]
+fn a_document_without_slides_is_one_slide() {
+    let world = world("", "= Notes\n\nA paragraph.\n");
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("nothing in this document starts a slide")),
+        "{messages:?}"
+    );
+    assert!(parts.iter().any(|(n, _)| n == "ppt/slides/slide1.xml"));
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("A paragraph."), "{slide}");
+}
+
+#[test]
+fn tables_and_formulas() {
+    let world = world(
+        MASTER,
+        "== Results\n\nWe find $v = s / t$.\n\n#grid(column-tracks: (auto, 1fr))[\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(
+        slide.contains(r#"<a:tblPr firstRow="1" bandRow="1">"#),
+        "{slide}"
+    );
+    assert!(slide.contains("<a:gridCol "), "{slide}");
+    assert!(slide.contains("<a:t>A</a:t>"), "{slide}");
+    assert!(slide.contains("<a:t>2</a:t>"), "{slide}");
+}
+
+/// A component that maps `card` to PPTX itself: a strong heading, the
+/// card's body as Folio writes it, and a numbered list (D-92-1).
+struct Cards;
+
+impl folio_component::Component for Cards {
+    fn manifest(&self) -> folio_component::ComponentManifest {
+        folio_component::ComponentManifest::new(
+            folio_component::ComponentName::new("cards").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf, Target::Pptx],
+        )
+    }
+
+    fn declarations(&self) -> folio_component::Declarations {
+        let mut card = folio_component::ElementSchema::new(
+            Name::new("card").unwrap(),
+            folio_component::ElementKind::Block,
+        );
+        card.body = folio_component::Body::Content(folio_component::ContentKind::Blocks);
+        card.fields = ecow::EcoVec::from([folio_component::FieldDecl::required(
+            Name::new("topic").unwrap(),
+            folio_component::FieldType::Str,
+        )]);
+        let mut declarations = folio_component::Declarations::new();
+        declarations.elements = ecow::EcoVec::from([card]);
+        declarations
+    }
+
+    fn export(
+        &self,
+        element: &str,
+        target: Target,
+        instance: &folio_component::Instance,
+    ) -> Option<ecow::EcoVec<folio_component::ExportBlock>> {
+        use folio_component::{ExportBlock, ExportInline};
+        assert_eq!((element, target), ("card", Target::Pptx));
+        let topic = instance.fields.iter().find_map(|(n, v)| match v {
+            folio_component::Value::Str(s) if n.as_str() == "topic" => Some(s.clone()),
+            _ => None,
+        })?;
+        Some(ecow::EcoVec::from([
+            ExportBlock::Paragraph(ecow::EcoVec::from([ExportInline::Strong(
+                ecow::EcoVec::from([ExportInline::text(format!("Card: {topic}"))]),
+            )])),
+            ExportBlock::Part(Name::new(folio_component::BODY).unwrap()),
+            ExportBlock::List {
+                numbered: true,
+                items: ecow::EcoVec::from([
+                    ecow::EcoVec::from([ExportBlock::paragraph("Recall")]),
+                    ecow::EcoVec::from([ExportBlock::paragraph("Apply")]),
+                ]),
+            },
+        ]))
+    }
+}
+
+#[test]
+fn components_give_their_own_output() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [components]\ncards = { version = \"0.0.0\" }\n";
+    let mut registry = folio::Registry::new();
+    registry.register(Cards).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world.set_source("styles/main.fsty", MASTER).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "== Revision\n\n#cards.card(topic: \"Waves\")[A wave carries energy.]\n",
+        )
+        .unwrap();
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let text: Vec<&str> = slide
+        .split("<a:t>")
+        .skip(1)
+        .map(|t| t.split('<').next().unwrap())
+        .collect();
+    assert_eq!(
+        text,
+        [
+            "Revision",
+            "Card: Waves",
+            "A wave carries energy.",
+            "Recall",
+            "Apply"
+        ]
+    );
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Card: Waves</a:t>"#),
+        "{slide}"
+    );
+    assert!(
+        slide.contains(r#"<a:buAutoNum type="arabicPeriod" startAt="2"/>"#),
+        "{slide}"
+    );
+}
+
+#[test]
+fn grids_lettered_lists_and_text_boxes() {
+    let styles = format!(
+        "{MASTER}\nheading[level=2].only {{ slide-layout: \"Title Only\"; }}\n\
+         enum {{ numbering: \"(a)\"; }}\n"
+    );
+    let world = world(
+        &styles,
+        "== Grid\n\n#grid[\n  | a | b |\n  | c | d |\n]\n\n\
+         + First.\n+ Second.\n\n\
+         #heading(level: 2, class: \"only\")[Boxed]\n\n- In a text box.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // Two columns, as layout counts them without `column-tracks`.
+    assert_eq!(slide.matches("<a:gridCol ").count(), 2, "{slide}");
+    assert_eq!(slide.matches("<a:tr ").count(), 2, "{slide}");
+    // A lettered list keeps Folio's markers as text, unmarked by PowerPoint.
+    assert!(slide.contains("<a:t>(a)"), "{slide}");
+    assert!(slide.contains("<a:t>(b)"), "{slide}");
+    assert!(!slide.contains("buAutoNum"), "{slide}");
+    // A list in a text box writes its bullets in full.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains(r#"<a:buChar char="•"/>"#), "{slide}");
+}
+
+/// Dynamic elements (SPEC §10.5) show their static fallbacks: what their
+/// components lower into them, and a stylesheet's `fallback` in its place.
+#[test]
+fn dynamic_elements_show_their_fallbacks() {
+    let world = world(
+        "countdown.starter { fallback: text(\"5 minutes\"); }\n",
+        "#slide[\n  Time left: #countdown(90s)\n\n  Starter: #countdown(5min, class: \"starter\")\n\n  \
+         #slider(\"angle\", label: [Launch angle], min: 10, max: 80, value: 45, unit: \"deg\")\n\n  \
+         #toggle(\"air\", label: [Air resistance])\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    // Each is the component's own mapping: no fallback is warned of, only
+    // the slider's value, a formula, as the writer gives formulas.
+    assert!(
+        messages
+            .iter()
+            .all(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    for shown in [
+        "Time left: ",
+        "01:30",
+        "Starter: ",
+        "5 minutes",
+        "Launch angle: ",
+        "Air resistance: off",
+    ] {
+        assert!(slide.contains(shown), "{shown:?} not in {slide}");
+    }
+    // The slider's value is set as `qty` sets it: a formula.
+    assert!(slide.contains("45"), "{slide}");
+}

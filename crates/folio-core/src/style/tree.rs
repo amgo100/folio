@@ -22,7 +22,7 @@ use folio_text::Lang;
 use super::computed::{Computed, ComputedStyle, Styler, Used};
 use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
-use super::props::{PropId, Properties};
+use super::props::Properties;
 use super::rules::{Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StepRule, cascade};
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
@@ -358,6 +358,53 @@ pub fn font_declaration(db: &dyn Db, build: Build<'_>, location: Location) -> Op
 /// and the `font` declarations recorded.
 type StyleBuild = (Styled, EcoVec<(Location, u32)>, EcoVec<(Location, Span)>);
 
+/// The `doc` element of a build styled with the declarations of a step's
+/// `:step` rules added to the elements they match (SPEC §10.2): what each
+/// element of the step, and all it holds, computes on that step. `steps`
+/// gives each element's declarations, lowest priority first. `None` when
+/// the document could not be styled.
+///
+/// Only the elements in `affected`, and what they hold, are styled again:
+/// any other element keeps its node of `base`, the style stage's tree, as
+/// no rule of the step reaches it.
+pub(crate) fn styled_with_steps<'a>(
+    db: &'a dyn Db,
+    build: Build<'a>,
+    steps: HashMap<Location, EcoVec<Decl>>,
+    base: &'a StyledNode,
+    affected: HashSet<Location>,
+) -> Option<StyledNode> {
+    let project = build.project(db);
+    let cascade = cascade(db, build);
+    let doc = document(
+        db,
+        project,
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    )
+    .as_ref()?;
+    let tokens = cascade.tokens();
+    let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
+    // What styling the build reports, it reports already; a build keeps
+    // each diagnostic once.
+    compiler.hold_once();
+    let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
+    let mut found = Vec::new();
+    collect_rules(&doc.root, &mut found);
+    walker.has_scoped = !found.is_empty();
+    for node in found {
+        walker.compile_scoped(node);
+    }
+    walker.step_decls = Some(steps);
+    let mut reuse = HashMap::new();
+    collect_nodes(base, &mut reuse);
+    walker.reuse = Some((reuse, affected));
+    let root = walker.root(&doc.root);
+    walker.styler.finish();
+    drop(compiler.take_held());
+    Some(root)
+}
+
 /// Styles a build's document ([`styles`]), placing the blocks of every
 /// grid in columns when `columns`, as well as where a rule tests them,
 /// with the columns of the blocks placed ([`cell_columns`]).
@@ -529,6 +576,8 @@ impl<'a> Walker<'a> {
             dropped: false,
             blocks: false,
             fixed: None,
+            step_decls: None,
+            reuse: None,
         }
     }
 }
@@ -786,6 +835,12 @@ struct Walker<'a> {
     /// siblings that holds it: as its subject and as context, which its
     /// parent saw among its own siblings ([`styled_block`]).
     fixed: Option<(SiblingsKey, NodeView, NodeView)>,
+    /// The declarations of a step's `:step` rules, by the element they
+    /// match ([`styled_with_steps`]).
+    step_decls: Option<HashMap<Location, EcoVec<Decl>>>,
+    /// The nodes of the style stage's tree, by element, and the elements to
+    /// style again: any other element keeps its node ([`styled_with_steps`]).
+    reuse: Option<(HashMap<Location, &'a StyledNode>, HashSet<Location>)>,
 }
 
 /// What an expansion depends on.
@@ -819,6 +874,13 @@ impl<'a> Walker<'a> {
             Child::Element(element) => (element.span, element.location),
             Child::Part(..) => owner,
         };
+        // An element no rule of a step reaches keeps its node.
+        if let (Some((reuse, affected)), Child::Element(_)) = (&self.reuse, child)
+            && !affected.contains(&location)
+            && let Some(node) = reuse.get(&location)
+        {
+            return StyledNode::clone(node);
+        }
         let view = self.view(siblings, i, Role::Subject, needs);
         let key = MatchKey::new(self.db, self.build, view, context);
         let matched = match_node(self.db, key).clone();
@@ -853,6 +915,13 @@ impl<'a> Walker<'a> {
             }
             _ => false,
         };
+        // A step's `:step` rules (SPEC §10.2), above the rules that match
+        // and below the element's own declarations.
+        if let (Some(steps), Child::Element(element)) = (&self.step_decls, child)
+            && let Some(decls) = steps.get(&element.location)
+        {
+            local.extend(decls.iter().cloned());
+        }
         let mut own = match child {
             Child::Element(element) => self.inline(element, kept && !ruled_out),
             Child::Part(..) => Vec::new(),
@@ -2407,6 +2476,17 @@ fn subject(child: Child<'_>, name: NodeName, fields: &BTreeSet<EcoString>) -> Su
     }
 }
 
+/// Every node of a styled tree that styles an element, by location: the
+/// first, where an element has several.
+fn collect_nodes<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a StyledNode>) {
+    if matches!(node.name, NodeName::Element(_)) {
+        out.entry(node.location).or_insert(node);
+    }
+    for child in &node.children {
+        collect_nodes(child, out);
+    }
+}
+
 /// Whether a style's `slide-break` is other than `none`: that of the `doc`
 /// element of a build that may be split into slides (SPEC §11.3).
 fn breaks_slides(style: &ComputedStyle, props: &Properties) -> bool {
@@ -2678,44 +2758,29 @@ impl<'a> Restyler<'a> {
         out
     }
 
-    /// `style` with `decls` applied over it, computed with `parent` as its
-    /// parent's style: a step's delta (SPEC §10.2).
-    pub(crate) fn apply<'d>(
-        &mut self,
-        style: &ComputedStyle,
-        parent: &ComputedStyle,
-        decls: impl IntoIterator<Item = &'d Decl>,
-    ) -> ComputedStyle {
-        let decls: Vec<&Decl> = decls.into_iter().collect();
-        let delta = self
-            .styler
-            .compute(Some(parent), decls.iter().map(|d| (d.prop, &d.value)));
-        let ids: Vec<PropId> = decls.iter().map(|d| d.prop).collect();
-        self.styler.adopt(style, &delta, &ids)
-    }
-
-    /// `style`, a child's, with the inherited values that its parent's
-    /// style changed from `before` to `after` and it inherited unchanged.
-    pub(crate) fn inherit(
+    /// `style`, an element's on a step, with what the Sequence stage gave
+    /// the element (`sequenced`, from `before`, the style stage's style):
+    /// the page master of its slide (`break-before`) and its float's place
+    /// (`placement`), where the Sequence stage changed them and the step
+    /// does not.
+    pub(crate) fn sequenced(
         &mut self,
         props: &Properties,
         style: &ComputedStyle,
+        sequenced: &ComputedStyle,
         before: &ComputedStyle,
-        after: &ComputedStyle,
     ) -> ComputedStyle {
-        let ids: Vec<PropId> = props
-            .iter()
-            .filter(|(id, property)| {
-                property.inherited
-                    && before.get(props, *id) != after.get(props, *id)
-                    && style.get(props, *id) == before.get(props, *id)
+        let ids: Vec<_> = [builtin_id!("break-before"), builtin_id!("placement")]
+            .into_iter()
+            .filter(|&id| {
+                sequenced.get(props, id) != before.get(props, id)
+                    && style.get(props, id) == before.get(props, id)
             })
-            .map(|(id, _)| id)
             .collect();
         if ids.is_empty() {
             return style.clone();
         }
-        self.styler.adopt(style, after, &ids)
+        self.styler.adopt(style, sequenced, &ids)
     }
 
     /// `style` with `placement: here`: a float set where it is written

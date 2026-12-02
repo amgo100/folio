@@ -33,7 +33,7 @@
 //! that sets a layout-affecting property, or that `#only` changes, is a
 //! layout of its own ([`StepStyle::layout`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write as _};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -45,7 +45,7 @@ use crate::db::{Build, Db};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
 use crate::style::{
-    Child, ComputedStyle, Needs, NodeName, NodeView, Properties, Restyler, Role, StepRule, Styled,
+    Child, ComputedStyle, Decl, Needs, NodeName, NodeView, Restyler, Role, StepRule, Styled,
     StyledNode, plain_view,
 };
 
@@ -497,35 +497,90 @@ pub(crate) fn style(
         }
     }
 
-    let props = &styled.properties;
+    // Each step that a rule styles is the document styled with the rules
+    // of that step, each slide's on its own elements, so that what the
+    // rules change reaches all they hold through the cascade, relative
+    // values included; it is compared with the style stage's tree.
+    let Some(base) = crate::style::styles(db, build).as_ref() else {
+        return out;
+    };
+    let mut before = HashMap::new();
+    element_styles(&base.root, &mut before);
+    let highest = slides.slides.iter().map(|s| s.steps).max().unwrap_or(1);
     let mut restyler = Restyler::new(db, styled);
-    for (s, slide) in slides.slides.iter().enumerate() {
-        let mut layouts: Vec<LayoutKey> = Vec::new();
-        for step in 1..=slide.steps {
+    let mut layouts: Vec<Vec<LayoutKey>> = vec![Vec::new(); slides.slides.len()];
+    for step in 1..=highest {
+        let mut decls: HashMap<Location, EcoVec<Decl>> = HashMap::new();
+        for location in &order {
+            let (Some(&s), Some(found)) = (on_slide.get(location), matched.get(location)) else {
+                continue;
+            };
+            if slides.slides[s].steps < step {
+                continue;
+            }
+            let mut active: Vec<&StepRule> = found
+                .iter()
+                .map(|&r| rules[r])
+                .filter(|rule| StepSet::of_selector(&rule.steps).contains(step))
+                .collect();
+            if active.is_empty() {
+                continue;
+            }
+            active.sort_by_key(|rule| rule.rule.priority);
+            decls.insert(
+                *location,
+                active
+                    .iter()
+                    .flat_map(|rule| rule.rule.declarations.iter().cloned())
+                    .collect(),
+            );
+        }
+        let restyled_root = if decls.is_empty() {
+            None
+        } else {
+            // The slides the step's rules reach, with what holds them.
+            let mut targets = HashSet::new();
+            for location in decls.keys() {
+                if let Some(&s) = on_slide.get(location) {
+                    targets.extend(slides.slides[s].blocks.iter().copied());
+                }
+            }
+            let mut affected = HashSet::new();
+            holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+            crate::style::styled_with_steps(db, build, decls, &base.root, affected)
+        };
+        let mut after = HashMap::new();
+        if let Some(root) = &restyled_root {
+            element_styles(root, &mut after);
+        }
+        for (s, slide) in slides.slides.iter().enumerate() {
+            if slide.steps < step {
+                continue;
+            }
             let mut restyled = EcoVec::new();
             let mut shape = Vec::new();
-            if !matched.is_empty() {
-                let mut walk = Walk {
-                    props,
-                    rules: &rules,
-                    matched: &matched,
-                    step,
+            if !after.is_empty() {
+                let mut walk = Diff {
+                    props: &styled.properties,
+                    before: &before,
+                    after: &after,
                     restyler: &mut restyler,
-                    out: &mut restyled,
+                    restyled: &mut restyled,
                     shape: &mut shape,
+                    seen: HashSet::new(),
                 };
-                for &(unit, parent) in &units[s] {
-                    walk.visit(unit, parent, None);
+                for &(unit, _) in &units[s] {
+                    walk.visit(unit);
                 }
             }
             // In document order, as the controls are.
             let absent = slide.state(step).absent;
             let key = (absent, shape);
-            let layout = match layouts.iter().position(|k| *k == key) {
+            let layout = match layouts[s].iter().position(|k| *k == key) {
                 Some(i) => i,
                 None => {
-                    layouts.push(key);
-                    layouts.len() - 1
+                    layouts[s].push(key);
+                    layouts[s].len() - 1
                 }
             };
             out.slides.make_mut()[s].steps.make_mut()[step as usize - 1] = StepStyle {
@@ -536,6 +591,88 @@ pub(crate) fn style(
     }
     restyler.finish();
     out
+}
+
+/// The style of every element of a styled tree, by location.
+fn element_styles<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a ComputedStyle>) {
+    if matches!(node.name, NodeName::Element(_)) {
+        out.entry(node.location).or_insert(&node.style);
+    }
+    for child in &node.children {
+        element_styles(child, out);
+    }
+}
+
+/// Finds the elements of a styled tree that `targets` holds, and those
+/// that hold them: what a step styles again.
+fn holding(
+    node: &StyledNode,
+    targets: &HashSet<Location>,
+    path: &mut Vec<Location>,
+    out: &mut HashSet<Location>,
+) {
+    let element = matches!(node.name, NodeName::Element(_));
+    if element && targets.contains(&node.location) {
+        out.extend(path.iter().copied());
+        mark_all(node, out);
+        return;
+    }
+    if element {
+        path.push(node.location);
+    }
+    for child in &node.children {
+        holding(child, targets, path, out);
+    }
+    if element {
+        path.pop();
+    }
+}
+
+/// Records every element `node` holds, and itself.
+fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
+    if matches!(node.name, NodeName::Element(_)) {
+        out.insert(node.location);
+    }
+    for child in &node.children {
+        mark_all(child, out);
+    }
+}
+
+/// Records the elements of a slide, nodes of the sequenced tree, whose
+/// style on a step (`after`) differs from the style stage's (`before`):
+/// with their style on the step, keeping their slide's page master and
+/// their float's place, and, where their layout-affecting values differ,
+/// a hash of them. Each element is recorded once.
+struct Diff<'a, 'r> {
+    props: &'a crate::style::Properties,
+    before: &'a HashMap<Location, &'a ComputedStyle>,
+    after: &'a HashMap<Location, &'a ComputedStyle>,
+    restyler: &'a mut Restyler<'r>,
+    restyled: &'a mut EcoVec<(Location, ComputedStyle)>,
+    shape: &'a mut Vec<(Location, u64)>,
+    seen: HashSet<Location>,
+}
+
+impl Diff<'_, '_> {
+    fn visit(&mut self, node: &StyledNode) {
+        if matches!(node.name, NodeName::Element(_))
+            && let (Some(&was), Some(&is)) = (
+                self.before.get(&node.location),
+                self.after.get(&node.location),
+            )
+            && was != is
+            && self.seen.insert(node.location)
+        {
+            let style = self.restyler.sequenced(self.props, is, &node.style, was);
+            self.restyled.push((node.location, style));
+            if is.layout_hash() != was.layout_hash() {
+                self.shape.push((node.location, is.layout_hash()));
+            }
+        }
+        for child in &node.children {
+            self.visit(child);
+        }
+    }
 }
 
 /// What decides a step's layout: the elements it leaves out, and those whose
@@ -605,62 +742,5 @@ fn mark(node: &StyledNode, slide: usize, on_slide: &mut HashMap<Location, usize>
     on_slide.insert(node.location, slide);
     for child in &node.children {
         mark(child, slide, on_slide);
-    }
-}
-
-/// The walk that styles one step of a slide.
-struct Walk<'a, 'r> {
-    props: &'a Properties,
-    rules: &'a [&'a StepRule],
-    matched: &'a HashMap<Location, Vec<usize>>,
-    step: u32,
-    restyler: &'a mut Restyler<'r>,
-    out: &'a mut EcoVec<(Location, ComputedStyle)>,
-    /// The elements whose layout-affecting properties the step changes,
-    /// with a hash of them.
-    shape: &'a mut Vec<(Location, u64)>,
-}
-
-impl Walk<'_, '_> {
-    /// Styles `node` on the step: its parent's style is `parent`, and on
-    /// this step `changed`, where a rule changed it.
-    fn visit(
-        &mut self,
-        node: &StyledNode,
-        parent: &ComputedStyle,
-        changed: Option<&ComputedStyle>,
-    ) {
-        let mut style = match changed {
-            Some(after) => self
-                .restyler
-                .inherit(self.props, &node.style, parent, after),
-            None => node.style.clone(),
-        };
-        let element = matches!(node.name, NodeName::Element(_));
-        if element && let Some(found) = self.matched.get(&node.location) {
-            let mut active: Vec<&StepRule> = found
-                .iter()
-                .map(|&r| self.rules[r])
-                .filter(|rule| StepSet::of_selector(&rule.steps).contains(self.step))
-                .collect();
-            if !active.is_empty() {
-                active.sort_by_key(|rule| rule.rule.priority);
-                let decls = active.iter().flat_map(|rule| rule.rule.declarations.iter());
-                style = self
-                    .restyler
-                    .apply(&style, changed.unwrap_or(parent), decls);
-            }
-        }
-        let differs = style != node.style;
-        if differs && element {
-            self.out.push((node.location, style.clone()));
-            if style.layout_hash() != node.style.layout_hash() {
-                self.shape.push((node.location, style.layout_hash()));
-            }
-        }
-        let after = differs.then_some(&style);
-        for child in &node.children {
-            self.visit(child, &node.style, after);
-        }
     }
 }
