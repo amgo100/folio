@@ -660,3 +660,21 @@ fn a_slide_sets_its_own_overflow() {
     assert!(messages.is_empty(), "{messages:?}");
     assert!(font_scale(part(&parts, "ppt/slides/slide1.xml")) < 100_000);
 }
+
+#[test]
+fn nested_lists_are_measured_once() {
+    // Items with sub-items and a second paragraph after them: the item's
+    // block holds the others, which are not counted twice.
+    let mut text = String::from("== Nested\n\n");
+    for i in 1..=2 {
+        text.push_str(&format!(
+            "- Item {i}.\n  - Sub {i}a.\n  - Sub {i}b.\n\n  After the subs of {i}.\n\n"
+        ));
+    }
+    let (parts, messages) = compile(&world(MASTER, &text));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("After the subs of 2."), "{slide}");
+    assert_eq!(autofit(slide), "<a:normAutofit/>", "{slide}");
+}
