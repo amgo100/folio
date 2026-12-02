@@ -1146,14 +1146,17 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             };
             let pages = pages(db, stepped).as_ref()?;
             let tree = step_styled(db, stepped)?;
-            let hidden = match sample.step {
-                Some(step) => crate::pipeline::steps::hidden(slide, step, &tree.root),
-                None => HashSet::new(),
+            let (hidden, after_pause) = match sample.step {
+                Some(step) => (
+                    crate::pipeline::steps::hidden(slide, step, &tree.root),
+                    PauseIndex::new(db, stepped).after(&slide.state(step).pauses),
+                ),
+                None => (HashSet::new(), AfterPause::new()),
             };
             for i in slide_ranges(pages, &slides)[s].clone() {
                 let mut page = pages.pages[i].clone();
-                if !hidden.is_empty() {
-                    page.fragment = hide(&page.fragment, &hidden, Location::DETACHED);
+                if !hidden.is_empty() || !after_pause.is_empty() {
+                    page.fragment = hide(&page.fragment, &hidden, &after_pause);
                 }
                 hashes.push(page_hash(content_hash(&page.fragment), &page.master));
                 out.push(page);
