@@ -141,7 +141,14 @@ fn ci_builds_are_checked_for_leaks() {
 #[test]
 fn the_corpus_passes_the_leak_check() {
     let corpus = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus");
-    for project in ["variants", "groups", "versions", "acceptance", "strict", "lesson"] {
+    for project in [
+        "variants",
+        "groups",
+        "versions",
+        "acceptance",
+        "strict",
+        "lesson",
+    ] {
         let output = folio(&corpus.join(project), &["check", "--leaks"]);
         assert!(output.status.success(), "{project}: {}", stderr(&output));
     }
