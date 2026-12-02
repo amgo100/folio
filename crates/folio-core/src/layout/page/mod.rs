@@ -1383,15 +1383,17 @@ struct Paused<'a> {
 
 impl Paused<'_> {
     /// Whether the glyph of node `node` that shows bytes from `start` of
-    /// its text is left out: a glyph that starts at or before the last one
-    /// of its node starts the node's next occurrence.
+    /// its text is left out, the glyphs taken in reading order: a glyph
+    /// that starts before the last one of its node starts the node's next
+    /// occurrence, and the glyphs of one cluster (a letter and its marks)
+    /// start where it does.
     fn hides(&mut self, node: folio_component::SourceRef, start: u32) -> bool {
         if !self.text.skip.contains_key(&node) {
             return false;
         }
         let occurrence = match self.seen.get_mut(&node) {
             Some((occurrence, last)) => {
-                if start <= *last {
+                if start < *last {
                     *occurrence += 1;
                 }
                 *last = start;
@@ -1487,17 +1489,27 @@ fn hide_in<'a>(
                 ));
             }
             FragmentItem::Text(run) => {
-                // Every glyph is counted, in order, so that the occurrences
-                // of a node after a pause are told apart.
-                let after: Vec<bool> = run
-                    .glyphs
-                    .iter()
-                    .map(|glyph| {
-                        paused.as_deref_mut().is_some_and(|paused| {
-                            paused.hides(glyph.source.0, glyph.source.1.start)
-                        })
-                    })
-                    .collect();
+                // Every glyph is counted, in reading order, so that the
+                // occurrences of a node after a pause are told apart: a run
+                // whose text goes from right to left has its glyphs, which
+                // are in visual order, backwards.
+                let mut after = vec![false; run.glyphs.len()];
+                if let Some(paused) = paused.as_deref_mut() {
+                    let backwards = run
+                        .glyphs
+                        .first()
+                        .zip(run.glyphs.last())
+                        .is_some_and(|(first, last)| first.range.start > last.range.start);
+                    let order: Vec<usize> = if backwards {
+                        (0..run.glyphs.len()).rev().collect()
+                    } else {
+                        (0..run.glyphs.len()).collect()
+                    };
+                    for i in order {
+                        let glyph = &run.glyphs[i];
+                        after[i] = paused.hides(glyph.source.0, glyph.source.1.start);
+                    }
+                }
                 let shown = |i: usize| {
                     let location = match run.instance(i) {
                         Location::DETACHED => own,
