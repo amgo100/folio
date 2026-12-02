@@ -71,10 +71,6 @@ fn is_own(owner: &Element, child: &Element) -> bool {
     child.name.namespace.is_some() && child.name.namespace == owner.name.namespace
 }
 
-fn is_variant_block(element: &Element) -> bool {
-    is_builtin(&element.name, "in-variant") || is_builtin(&element.name, "except-variant")
-}
-
 /// A drawing, as layout reads it (SPEC §9.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct TextDrawing {
@@ -376,10 +372,11 @@ impl Collector<'_> {
         counts: &mut Counts,
     ) {
         for child in content_elements(body) {
-            // Content for some variants holds siblings of the elements
-            // around it, which take their places among them where the
-            // variant shows them.
-            if is_variant_block(child) {
+            // Content for some variants, a step control or a styled span
+            // holds siblings of the elements around it, which take their
+            // places among them where the variant and the step show them
+            // (SPEC §10.1).
+            if eval::is_wrapper(child) {
                 let inner = match child.field(BODY) {
                     Some(eval::Value::Content(inner)) => inner,
                     _ => continue,
