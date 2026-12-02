@@ -108,6 +108,7 @@ mod decl;
 mod element;
 mod error;
 mod generate;
+pub(crate) use self::generate::is_wrapper;
 mod graphic;
 mod grid;
 mod library;
