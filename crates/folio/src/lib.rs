@@ -862,6 +862,22 @@ pub fn pages(
     })
 }
 
+/// The pages a variant of the world's document shows in PDF (SPEC §10.1,
+/// §10.4): those of [`pages`], except that a deck with steps shows each
+/// slide once per step, and a handout each slide once at its last step,
+/// each page with its label ([`Pages::labels`]). Fails as [`pages`] does.
+pub fn deck_pages(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+) -> Result<Option<Pages>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        layout::deck_pages(db, build).clone()
+    })
+}
+
 /// The fonts that text in the SVG images of a variant of the world's
 /// document for a target is set in, as the PDF writer sets it (SPEC
 /// §11.1), for a front end to give `folio-render`

@@ -19,3 +19,4 @@ doc               { slide-break: heading[level=2], slide; }
 heading[level=2]  { slide-role: title; }
 figure.photo      { slide-role: picture; slide-layout: "Picture with Caption"; }
 sidenote          { slide-role: notes; }
+alert { emphasis-effect: color(#c0392b); }

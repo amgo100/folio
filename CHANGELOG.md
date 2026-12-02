@@ -83,14 +83,29 @@ published (SPEC §16.1).
   differs from the master, so the deck restyles from PowerPoint's slide
   master; lists become PowerPoint bullets and numbers, tables PowerPoint
   tables, and speaker notes the notes of each slide. Tables, pictures,
-  drawings and displayed formulas sit where they are on the PDF slides. The file is the
-  same bytes on every run.
+  drawings and displayed formulas sit where they are on the PDF slides.
+  A slide with steps becomes a slide per step that looks like one
+  animated slide: what a step hides keeps its space, and alerts take
+  their colour. The file is the same bytes on every run.
+- **Keep slide text inside its box in PowerPoint**: body text too long for
+  its placeholder is shrunk to fit, and a slide whose text would need to
+  be smaller than half its size is split into several slides with the
+  same title. `slide-overflow: shrink`, `split` or `error` chooses one way
+  for a slide or the whole deck, and `slide-fit-margin` keeps more room
+  free.
+- **Pictures above text stay clear of it in PowerPoint**: where a slide
+  sets a picture, table or drawing above its text, the body placeholder
+  starts below it on that slide, so the two no longer overlap; the text
+  stays in the placeholder and still restyles from the slide master.
 - **Build slides up step by step**: `#pause`, `#only("2-4")[..]`,
   `#uncover("3-")[..]`, `#alert("4")[..]`, a `steps:` field on any
   element and `reveal: true` on lists, with Beamer's `+` and `.`, number
   the steps of each slide; `:step(..)` rules style each step, and
   `entrance`, `exit`, `emphasis-effect` and `transition` say how changes
-  look. Folio checks and records them; PDF pages per step come next.
+  look. The PDF shows one page per step, labelled 4a, 4b …, and
+  `doc { animation: flatten; }` in a handout variant gives one page per
+  slide in its final state (`handout: "keep"` keeps `#only` content on
+  it). Page transitions are not written yet.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
   editor.

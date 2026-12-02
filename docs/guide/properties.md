@@ -229,17 +229,17 @@ Applies to slides, lists, dynamic elements and live regions.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `reveal` | `true`, `false`: on a list, whether its items appear one per step, their space kept | `false` | no | yes |
-| `animation` | Not settled yet | `none` | no | warns |
+| `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout does | `none` | no | yes |
 | `live-static` | Not settled yet | `auto` | no | warns |
 | `overflow` | `auto`, `error`, `clip` or `shrink`: on a dynamic element, whether a rendering larger than its `reserve` is a warning (`auto`), an error, or accepted | `auto` | no | checked; live regions come later |
 | `reserve` | `auto`, a length, a width and a height (`6cm 2cm`), or a string measured in the element's font (`"00:00"`): the box a dynamic element occupies. `auto` is its largest rendering; a smaller box is a warning (an error with `overflow: error`) | `auto` | no | checked; layout does not keep the box yet |
 | `fallback` | On a dynamic element, what PDF, DOCX and PPTX show: `auto` (its component's: a countdown's time, a slider's caption), `caption` (its label and value), `none`, or text (`text("5 minutes")` or a string) | `auto` | no | yes |
 | `slide-role` | `auto`, `title` (the slide's title, styled by its master's `title` placeholder), `picture`, or `notes` (speaker notes, left out of the slides' pages) | `auto` | no | yes |
 | `slide-layout` | `auto`, or the name of a `slide-layout`: the layout of the slide the element is on | `auto` | no | yes |
-| `slide-overflow` | Not settled yet | `auto` | no | warns |
+| `slide-overflow` | `auto` (shrink the text, or split the slide where half its size does not fit), `shrink`, `split`, or `error`: what PowerPoint does with text too long for a slide's body placeholder | `auto` | yes | yes |
 | `slide-break` | On `doc`: `none`, or selectors separated by commas (`heading[level=2], slide`); each block one matches starts a slide | `slide` | no | yes |
 | `bullet-levels` | `auto`, or a number: the levels of bullets of a slide master's `body` placeholder | `auto` | no | warns |
-| `slide-fit-margin` | `auto`, or a length | `auto` | no | warns |
+| `slide-fit-margin` | A percentage: the share of a body placeholder's height kept free when its text is fitted to it | `5%` | yes | yes |
 
 ## Export
 

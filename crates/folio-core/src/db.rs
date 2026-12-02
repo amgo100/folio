@@ -295,7 +295,12 @@ impl Debug for FileContent {
 /// §2.3): the same output, with its page-number references set to the
 /// page numbers of the pass before ([`crate::resolve::page_refs`]). The
 /// build itself is made with [`Build::new`] and has no pass.
-#[salsa::interned(debug, constructor = with_pass)]
+///
+/// A build of slides may also be one step of its deck (SPEC §10.1, §10.4):
+/// the same output with each slide at that step ([`Build::step`]), which
+/// the PDF writer lays out for its step pages. Every stage before Step
+/// styling is the build's own ([`Build::base`]).
+#[salsa::interned(debug, constructor = with_all)]
 pub struct Build<'db> {
     #[returns(copy)]
     pub project: Project,
@@ -311,13 +316,50 @@ pub struct Build<'db> {
     /// references with; `None` for the build itself.
     #[returns(ref)]
     pub pass: Option<crate::resolve::PageNumbers>,
+    /// For a step of a deck, the step each slide is at: that of the step
+    /// number, or the slide's last where it has fewer; [`HANDOUT`] for the
+    /// last step of every slide as a handout shows it (SPEC §10.4).
+    /// `None` for the build itself.
+    #[returns(copy)]
+    pub step: Option<u32>,
 }
+
+/// The [`Build::step`] of a deck as a handout shows it: every slide at its
+/// last step, with what `handout: keep` keeps (SPEC §10.4).
+pub const HANDOUT: u32 = u32::MAX;
 
 impl<'db> Build<'db> {
     /// The build of a project's output for a target and a variant.
     /// It has no version; see [`Build::versioned`].
     pub fn new(db: &'db dyn Db, project: Project, target: Target, variant: Option<Name>) -> Self {
         Self::with_pass(db, project, target, variant, None, None)
+    }
+
+    /// The build of a layout pass of the page-number fixpoint (SPEC §2.3),
+    /// or with no pass, the build itself.
+    pub fn with_pass(
+        db: &'db dyn Db,
+        project: Project,
+        target: Target,
+        variant: Option<Name>,
+        version: Option<Name>,
+        pass: Option<crate::resolve::PageNumbers>,
+    ) -> Self {
+        Self::with_all(db, project, target, variant, version, pass, None)
+    }
+
+    /// The build of one step of the deck of `self`, a build itself
+    /// ([`Build::step`]).
+    pub fn with_step(self, db: &'db dyn Db, step: u32) -> Self {
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            None,
+            Some(step),
+        )
     }
 
     /// The build of one version of a shuffled paper (SPEC §6.4): a
@@ -332,9 +374,9 @@ impl<'db> Build<'db> {
         Self::with_pass(db, project, target, variant, version, None)
     }
 
-    /// The build that a layout pass is a pass of, or the build itself.
+    /// The build that a layout pass or a step is of, or the build itself.
     pub fn base(self, db: &'db dyn Db) -> Self {
-        if self.pass(db).is_none() {
+        if self.pass(db).is_none() && self.step(db).is_none() {
             return self;
         }
         Self::versioned(
@@ -346,12 +388,13 @@ impl<'db> Build<'db> {
         )
     }
 
-    /// Whether the build is a layout pass of the page-number fixpoint,
-    /// whose diagnostics are those of the build it is a pass of. The stages
-    /// whose diagnostics depend on the text of page-number references, the
-    /// paragraph and page builders, report nothing for a pass.
+    /// Whether the build is a layout pass of the page-number fixpoint, or
+    /// a step of a deck, whose diagnostics are those of the build it is of
+    /// ([`Build::base`]). The stages whose diagnostics depend on the text of
+    /// page-number references or on the step, the paragraph and page
+    /// builders, report nothing for such a build.
     pub fn is_pass(self, db: &'db dyn Db) -> bool {
-        self.pass(db).is_some()
+        self.pass(db).is_some() || self.step(db).is_some()
     }
 }
 

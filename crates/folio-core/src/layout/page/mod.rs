@@ -79,6 +79,7 @@ use crate::db::{Build, Db, component_host};
 use crate::diag::{self, Diagnostic};
 use crate::fonts::{Fonts, fonts};
 use crate::hash::Fx;
+use crate::pipeline::slides::Slides;
 use crate::pipeline::{resolution, step_styled};
 use crate::resolve::PageNumbers;
 use crate::style::{ComputedStyle, DeclValue, MasterStyle, NodeView, Properties, Styled};
@@ -110,6 +111,10 @@ pub struct Pages {
     pub master: PageMaster,
     /// The pages, at least one.
     pub pages: EcoVec<Page>,
+    /// The label of each page of a deck shown step by step (SPEC §10.1):
+    /// its slide, and its step where the slide has several; empty where
+    /// each page is labelled with its number ([`deck_pages`]).
+    pub labels: EcoVec<SlideLabel>,
     /// The content hash of each page, in the order of [`Pages::pages`]:
     /// a hash of what the page shows, its geometry, glyphs and paint, and
     /// the faces its glyph runs name by index, that leaves out the sources
@@ -880,6 +885,414 @@ pub struct FirstPages {
     pub complete: bool,
 }
 
+/// Where each slide of a deck starts in its pages: the page of the first
+/// of its blocks that has a box, found in one walk of the pages, or the
+/// first page for the first slide; `None` for a later slide none of whose
+/// blocks has one.
+fn slide_starts(pages: &Pages, slides: &Slides) -> Vec<Option<usize>> {
+    let all: Vec<Location> = slides
+        .slides
+        .iter()
+        .flat_map(|slide| slide.blocks.iter().copied())
+        .collect();
+    let found = pages.pages_of(&all);
+    let mut at = 0;
+    slides
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(i, slide)| {
+            let first = found[at..at + slide.blocks.len()]
+                .iter()
+                .flatten()
+                .min()
+                .copied();
+            at += slide.blocks.len();
+            // The first slide may hold only parts of the `doc` element, such
+            // as its title, which are no blocks of their own: it starts the
+            // pages.
+            first.or((i == 0).then_some(0))
+        })
+        .collect()
+}
+
+/// The pages each slide of a deck takes, from where it starts to where
+/// the next starts ([`slide_starts`]).
+fn slide_ranges(pages: &Pages, slides: &Slides) -> Vec<std::ops::Range<usize>> {
+    let firsts = slide_starts(pages, slides);
+    (0..firsts.len())
+        .map(|i| match firsts[i] {
+            Some(first) => {
+                let next = firsts[i + 1..]
+                    .iter()
+                    .flatten()
+                    .next()
+                    .copied()
+                    .unwrap_or(pages.pages.len());
+                first..next.max(first)
+            }
+            None => 0..0,
+        })
+        .collect()
+}
+
+/// The label of a page of a deck (SPEC §10.1): `4` for the page of a slide
+/// with one step, `4a`, `4b` … `4z`, `4aa` for its step pages.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub struct SlideLabel {
+    /// The slide, counted from 1.
+    pub slide: u32,
+    /// The step, counted from 1, for a slide shown step by step.
+    pub step: Option<u32>,
+}
+
+/// The most steps a slide's pages are labelled with single letters
+/// (`4a` … `4z`) before the labels take two (`4aa`).
+pub const SINGLE_LETTER_STEPS: u32 = 26;
+
+/// The pages of a build as the fixed-layout targets show them (SPEC
+/// §10.1, §10.4): those of [`pages()`], except for a deck with steps, which
+/// shows each slide once per step, each step from the build of that step
+/// ([`Build::with_step`]), with what the step hides left out, and every
+/// page but each slide's last marked as a copy ([`Fragment::artifact`]),
+/// so that the structure of a tagged PDF holds the slide once. A slide
+/// whose `animation` is `flatten` (on the slide, or on the `doc` element)
+/// shows once, at its last step, as a handout does. The pages are labelled
+/// by slide and step ([`Pages::labels`]); a slide of more than 26 steps
+/// warns, as its labels go on past `4z` to `4aa`.
+///
+/// Every step is a build laid out in full; the page cache serves each
+/// slide that a step leaves as it was, so each distinct layout of a slide
+/// is laid out once.
+#[salsa::tracked(returns(ref))]
+pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
+    let plain = pages(db, build).as_ref()?;
+    let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
+        return Some(plain.clone());
+    };
+    let Some(slides) = sequenced.slides.clone() else {
+        return Some(plain.clone());
+    };
+    let flat = slides.flattened(&sequenced.styled);
+    report_animation(db, &sequenced.styled, &slides);
+    // A slide of one step with no step controls and no `:step` rule on it
+    // is its plain pages, flattened or not.
+    let styles = crate::pipeline::step_styles(db, build).clone();
+    let plain_slide: Vec<bool> = slides
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(s, slide)| {
+            slide.steps == 1
+                && slide.controls.is_empty()
+                && styles.as_ref().is_none_or(|styles| {
+                    styles
+                        .slides
+                        .get(s)
+                        .is_none_or(|steps| steps.steps.iter().all(|step| step.restyled.is_empty()))
+                })
+        })
+        .collect();
+    if slides
+        .slides
+        .iter()
+        .zip(&flat)
+        .zip(&plain_slide)
+        .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
+    {
+        return Some(plain.clone());
+    }
+
+    let mut laid: HashMap<u32, (&Pages, Vec<std::ops::Range<usize>>, &Styled)> = HashMap::new();
+    let mut out = EcoVec::new();
+    let mut hashes = EcoVec::new();
+    let mut labels = EcoVec::new();
+    for (s, slide) in slides.slides.iter().enumerate() {
+        if !flat[s] && slide.steps > SINGLE_LETTER_STEPS {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    slide.span,
+                    eco_format!(
+                        "this slide has {} steps, so its pages are labelled on past `z`, \
+                         with `aa`, `ab` …",
+                        slide.steps
+                    ),
+                )
+                .with_hint("split the slide in two, or reveal several items on one step"),
+            );
+        }
+        // Key 0 is the plain build.
+        let states: Vec<(u32, u32)> = if plain_slide[s] {
+            vec![(0, 1)]
+        } else if flat[s] {
+            vec![(crate::db::HANDOUT, slide.steps)]
+        } else {
+            (1..=slide.steps).map(|k| (k, k)).collect()
+        };
+        let label = |at: u32| SlideLabel {
+            slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
+            step: (!flat[s] && slide.steps > 1).then_some(at),
+        };
+        for (key, at) in states {
+            if let std::collections::hash_map::Entry::Vacant(entry) = laid.entry(key) {
+                if key == 0 {
+                    entry.insert((plain, slide_ranges(plain, &slides), &sequenced.styled));
+                } else {
+                    let stepped = build.base(db).with_step(db, key);
+                    let pages = pages(db, stepped).as_ref()?;
+                    let tree = step_styled(db, stepped)?;
+                    entry.insert((pages, slide_ranges(pages, &slides), tree));
+                }
+            }
+            let (pages, ranges, tree) = &laid[&key];
+            let hidden = crate::pipeline::steps::hidden(slide, at, &tree.root);
+            let copy = !flat[s] && at < slide.steps;
+            // A slide of which the step lays nothing out is a blank page of
+            // its master, as the plain build places it.
+            if ranges[s].is_empty() {
+                let master = slide_ranges(plain, &slides)
+                    .get(s)
+                    .and_then(|range| plain.pages.get(range.start))
+                    .map_or(plain.master, |page| page.master);
+                let mut fragment = Fragment::new(master.size);
+                fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
+                if copy {
+                    for (_, item) in fragment.items.make_mut() {
+                        if let FragmentItem::Group(group) = item {
+                            group.artifact = true;
+                        }
+                    }
+                }
+                hashes.push(page_hash(content_hash(&fragment), &master));
+                out.push(Page {
+                    fragment,
+                    lines: EcoVec::new(),
+                    master,
+                    baselines: EcoVec::new(),
+                });
+                labels.push(label(at));
+                continue;
+            }
+            for i in ranges[s].clone() {
+                let mut page = pages.pages[i].clone();
+                if !hidden.is_empty() {
+                    page.fragment = hide(&page.fragment, &hidden, Location::DETACHED);
+                }
+                if copy {
+                    for (_, item) in page.fragment.items.make_mut() {
+                        if let FragmentItem::Group(group) = item {
+                            group.artifact = true;
+                        }
+                    }
+                }
+                let hash = if hidden.is_empty() && !copy {
+                    pages.hashes[i]
+                } else {
+                    page_hash(content_hash(&page.fragment), &page.master)
+                };
+                hashes.push(hash);
+                out.push(page);
+                labels.push(label(at));
+            }
+        }
+    }
+    if out.is_empty() {
+        return Some(plain.clone());
+    }
+    Some(Pages {
+        pages: out,
+        hashes,
+        labels,
+        ..plain.clone()
+    })
+}
+
+/// Warns, once, at the first element other than the `doc` element and a
+/// `#slide` whose `animation` is `flatten`: only those flatten slides
+/// (SPEC §10.4).
+fn report_animation(db: &dyn Db, styled: &Styled, slides: &Slides) {
+    let whole: HashSet<Location> = slides
+        .slides
+        .iter()
+        .filter(|slide| slide.element)
+        .map(|slide| slide.start)
+        .collect();
+    let props = &styled.properties;
+    let found = styled.nodes().into_iter().skip(1).find(|node| {
+        matches!(node.name, crate::style::NodeName::Element(_))
+            && !whole.contains(&node.location)
+            && matches!(
+                node.style.value(props, super::builtin(props, "animation")),
+                Some(Value::Keyword(k)) if k.as_str() == "flatten"
+            )
+    });
+    if let Some(node) = found {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                node.span,
+                "`animation: flatten` has no effect here: it flattens a `#slide`, or every \
+                 slide when set on `doc`",
+            )
+            .with_hint("for a deck split by `slide-break`, write `doc { animation: flatten; }`"),
+        );
+    }
+}
+
+/// `fragment` without what `hidden` holds: the boxes of its elements and
+/// the glyphs of their text, the rest of a glyph run kept where it stands,
+/// and the shapes their nodes draw (underlines, backgrounds). A shape names
+/// its source node, not its instance, so a shape is left out by its source
+/// only when no instance the page still shows shares that source: of the
+/// instances of one node (a loop's), a hidden one may keep its shapes, but
+/// a shown one never loses them. `around` is the element the fragment is
+/// in.
+fn hide(fragment: &Fragment, hidden: &HashSet<Location>, around: Location) -> Fragment {
+    let mut shown = HashSet::new();
+    shown_sources(fragment, hidden, around, &mut shown);
+    let sources: HashSet<folio_component::SourceRef> = hidden
+        .iter()
+        .map(|location| location.source)
+        .filter(|source| !shown.contains(source))
+        .collect();
+    hide_in(fragment, hidden, &sources, around)
+}
+
+/// The source nodes of the instances `fragment` shows that `hidden` does
+/// not hold.
+fn shown_sources(
+    fragment: &Fragment,
+    hidden: &HashSet<Location>,
+    around: Location,
+    out: &mut HashSet<folio_component::SourceRef>,
+) {
+    let own = match fragment.location() {
+        Location::DETACHED => around,
+        location => location,
+    };
+    let note = |location: Location, out: &mut HashSet<folio_component::SourceRef>| {
+        if location != Location::DETACHED && !hidden.contains(&location) {
+            out.insert(location.source);
+        }
+    };
+    note(own, out);
+    for (_, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => {
+                if !hidden.contains(&group.location()) {
+                    shown_sources(group, hidden, own, out);
+                }
+            }
+            FragmentItem::Text(run) => {
+                for i in 0..run.glyphs.len() {
+                    let location = match run.instance(i) {
+                        Location::DETACHED => own,
+                        location => location,
+                    };
+                    note(location, out);
+                }
+            }
+            FragmentItem::Object(object) => note(object.location, out),
+            FragmentItem::Image(image) => note(image.location, out),
+            _ => {}
+        }
+    }
+}
+
+/// [`hide`], with the source nodes of `hidden`.
+fn hide_in(
+    fragment: &Fragment,
+    hidden: &HashSet<Location>,
+    sources: &HashSet<folio_component::SourceRef>,
+    around: Location,
+) -> Fragment {
+    let own = match fragment.location() {
+        Location::DETACHED => around,
+        location => location,
+    };
+    let mut out = fragment.clone();
+    let mut items = EcoVec::new();
+    for (pos, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => {
+                if hidden.contains(&group.location()) {
+                    continue;
+                }
+                items.push((
+                    *pos,
+                    FragmentItem::Group(hide_in(group, hidden, sources, own)),
+                ));
+            }
+            FragmentItem::Text(run) => {
+                let shown = |i: usize| {
+                    let location = match run.instance(i) {
+                        Location::DETACHED => own,
+                        location => location,
+                    };
+                    !hidden.contains(&location)
+                };
+                if (0..run.glyphs.len()).all(shown) {
+                    items.push((*pos, item.clone()));
+                    continue;
+                }
+                // The visible stretches of the run, each where it stood.
+                let mut x = Abs::zero();
+                let mut start = None;
+                let mut start_x = Abs::zero();
+                for i in 0..=run.glyphs.len() {
+                    let visible = i < run.glyphs.len() && shown(i);
+                    match (visible, start) {
+                        (true, None) => {
+                            start = Some(i);
+                            start_x = x;
+                        }
+                        (false, Some(first)) => {
+                            let part = sub_run(run, first, i);
+                            items.push((
+                                Point::new(pos.x + start_x, pos.y),
+                                FragmentItem::Text(part),
+                            ));
+                            start = None;
+                        }
+                        _ => {}
+                    }
+                    if i < run.glyphs.len() {
+                        x += run.glyphs[i].x_advance.at(run.size);
+                    }
+                }
+            }
+            FragmentItem::Object(object) if hidden.contains(&object.location) => {}
+            FragmentItem::Image(image) if hidden.contains(&image.location) => {}
+            FragmentItem::Shape { source, .. } if sources.contains(source) => {}
+            _ if hidden.contains(&own) => {}
+            _ => items.push((*pos, item.clone())),
+        }
+    }
+    out.items = items;
+    out
+}
+
+/// The glyphs `first..end` of a run, as a run of their own, with the
+/// instances they come from.
+fn sub_run(run: &folio_component::GlyphRun, first: usize, end: usize) -> folio_component::GlyphRun {
+    let mut part = run.clone();
+    part.glyphs = run.glyphs[first..end].iter().cloned().collect();
+    let mut instances = EcoVec::new();
+    let opening = run.instance(first);
+    if opening != Location::DETACHED || !run.instances.is_empty() {
+        instances.push((0, opening));
+    }
+    for &(at, location) in &run.instances {
+        let at = at as usize;
+        if at > first && at < end {
+            instances.push((u32::try_from(at - first).unwrap_or(u32::MAX), location));
+        }
+    }
+    part.instances = instances;
+    part
+}
+
 /// Warns at each slide of a build that takes more than one page (SPEC
 /// §11.3): its content is taller than its layout's body, so the page
 /// builder set the rest on more pages of its master.
@@ -890,28 +1303,7 @@ fn report_slide_overflow(db: &dyn Db, build: Build<'_>, pages: &Pages) {
     else {
         return;
     };
-    // Where each slide starts: the page of the first of its blocks that
-    // has a box, found in one walk of the pages.
-    let all: Vec<Location> = slides
-        .slides
-        .iter()
-        .flat_map(|slide| slide.blocks.iter().copied())
-        .collect();
-    let found = pages.pages_of(&all);
-    let mut at = 0;
-    let firsts: Vec<Option<usize>> = slides
-        .slides
-        .iter()
-        .map(|slide| {
-            let first = found[at..at + slide.blocks.len()]
-                .iter()
-                .flatten()
-                .min()
-                .copied();
-            at += slide.blocks.len();
-            first
-        })
-        .collect();
+    let firsts = slide_starts(pages, &slides);
     for (i, slide) in slides.slides.iter().enumerate() {
         let Some(first) = firsts[i] else {
             continue;
@@ -1836,6 +2228,7 @@ fn build_pages(
         hashes,
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
+        labels: EcoVec::new(),
     };
     if let Some(out) = regions.stuck {
         out.borrow_mut().extend(stuck.iter().copied());

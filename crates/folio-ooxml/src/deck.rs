@@ -62,6 +62,9 @@ pub struct TextStyle {
     pub bold: Option<bool>,
     /// Italic.
     pub italic: Option<bool>,
+    /// Hidden: the text keeps its space but shows nothing (`a:noFill`), as
+    /// a step that has not uncovered it yet (SPEC §10.4).
+    pub hidden: bool,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -193,6 +196,9 @@ pub struct Paragraph {
     pub bullet: Bullet,
     /// Its alignment, where it sets one.
     pub align: Option<Align>,
+    /// Whether its marker is hidden, its space kept, as its runs are when
+    /// a step has not uncovered it (SPEC §10.4).
+    pub hidden: bool,
 }
 
 impl Paragraph {
@@ -203,6 +209,7 @@ impl Paragraph {
             level: 0,
             bullet: Bullet::None,
             align: None,
+            hidden: false,
         }
     }
 }
@@ -212,6 +219,40 @@ impl Paragraph {
 pub struct TextBody {
     /// Its paragraphs.
     pub paragraphs: Vec<Paragraph>,
+    /// How much smaller PowerPoint sets it to fit its shape (`normAutofit`
+    /// with a scale, SPEC §11.3): `None` sets it at its size.
+    pub shrink: Option<Shrink>,
+}
+
+/// Text set smaller to fit its shape, as PowerPoint's "shrink text on
+/// overflow" records it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Shrink {
+    /// The size of the text, in thousandths of a percent of its own
+    /// (`92500` for 92.5%): `fontScale`.
+    pub font_scale: u32,
+    /// How much less space between lines, in thousandths of a percent
+    /// (`10000` for 10%): `lnSpcReduction`.
+    pub line_reduction: u32,
+}
+
+/// Writes `a:normAutofit`: PowerPoint shrinks the text on overflow, at the
+/// scale given or, without one, as it measures.
+fn write_autofit(w: &mut XmlWriter, shrink: Option<Shrink>) {
+    match shrink {
+        Some(shrink) => {
+            // DrawingML's percentages: font scale 1% to 100%, reduction
+            // 0% to 20%.
+            let scale = shrink.font_scale.clamp(1_000, 100_000).to_string();
+            let reduction = shrink.line_reduction.min(20_000).to_string();
+            let mut attrs = vec![("fontScale", scale.as_str())];
+            if shrink.line_reduction > 0 {
+                attrs.push(("lnSpcReduction", reduction.as_str()));
+            }
+            w.empty("a:normAutofit", &attrs);
+        }
+        None => w.empty("a:normAutofit", &[]),
+    }
 }
 
 impl TextBody {
@@ -304,6 +345,10 @@ pub struct DeckSlide {
     /// The text of its body placeholder, if any. A slide whose layout has
     /// no body placeholder shows it in a text box where the body would be.
     pub body: Option<TextBody>,
+    /// Where its body is on this slide, where not where its layout puts it:
+    /// below a picture above the text (D-907-1). The text stays in the
+    /// placeholder, which restyles from the master.
+    pub body_frame: Option<Frame>,
     /// Its pictures that go in picture placeholders, in order: those its
     /// layout has no placeholder for are placed as shapes in the frame the
     /// caller gives.
@@ -321,6 +366,7 @@ impl DeckSlide {
             layout,
             title: None,
             body: None,
+            body_frame: None,
             pictures: Vec::new(),
             shapes: Vec::new(),
             notes: None,
@@ -492,12 +538,14 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(italic) = style.italic {
         attrs.push(("i", if italic { "1" } else { "0" }));
     }
-    if style.color.is_none() && style.font.is_none() {
+    if style.color.is_none() && style.font.is_none() && !style.hidden {
         w.empty(name, &attrs);
         return;
     }
     w.start(name, &attrs);
-    if let Some(color) = style.color {
+    if style.hidden {
+        w.empty("a:noFill", &[]);
+    } else if let Some(color) = style.color {
         write_fill(w, color);
     }
     if let Some(font) = &style.font {
@@ -594,11 +642,27 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
     }
+    // A hidden marker keeps its place in a colour no one sees.
+    let hide = |w: &mut XmlWriter| {
+        if paragraph.hidden {
+            w.start("a:buClr", &[]);
+            w.start("a:srgbClr", &[("val", "000000")]);
+            w.empty("a:alpha", &[("val", "0")]);
+            w.end("a:srgbClr");
+            w.end("a:buClr");
+        }
+    };
     match paragraph.bullet {
         Bullet::Inherit if own => {
             w.start("a:pPr", &attrs);
+            hide(w);
             w.empty("a:buFont", &[("typeface", "Arial")]);
             w.empty("a:buChar", &[("char", "\u{2022}")]);
+            w.end("a:pPr");
+        }
+        Bullet::Inherit if paragraph.hidden => {
+            w.start("a:pPr", &attrs);
+            hide(w);
             w.end("a:pPr");
         }
         Bullet::Inherit => {
@@ -623,6 +687,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::Number(start) => {
             let start = start.max(1).to_string();
             w.start("a:pPr", &attrs);
+            hide(w);
             let mut num = vec![("type", "arabicPeriod")];
             if start != "1" {
                 num.push(("startAt", &start));
@@ -690,6 +755,7 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         color: Some(style.color.unwrap_or(Color::Scheme(ColorSlot::Dark1))),
         bold: style.bold,
         italic: style.italic,
+        hidden: style.hidden,
     }
 }
 
@@ -1186,11 +1252,20 @@ impl Deck {
                     "Content",
                     &[("idx", &BODY_IDX.to_string())],
                 );
-                w.empty("p:spPr", &[]);
+                match slide.body_frame {
+                    Some(frame) => {
+                        w.start("p:spPr", &[]);
+                        write_xfrm(&mut w, "a:xfrm", frame);
+                        w.end("p:spPr");
+                    }
+                    None => w.empty("p:spPr", &[]),
+                }
                 self.write_text_body(&mut w, body, cx, true);
                 w.end("p:sp");
             } else {
-                let frame = self.default_frame(&PlaceholderKind::Body);
+                let frame = slide
+                    .body_frame
+                    .unwrap_or_else(|| self.default_frame(&PlaceholderKind::Body));
                 let shape_id = next_id();
                 let mut body = body.clone();
                 for paragraph in &mut body.paragraphs {
@@ -1256,7 +1331,7 @@ impl Deck {
         w.start("p:txBody", &[]);
         if autofit {
             w.start("a:bodyPr", &[]);
-            w.empty("a:normAutofit", &[]);
+            write_autofit(w, body.shrink);
             w.end("a:bodyPr");
         } else {
             w.empty("a:bodyPr", &[]);
@@ -1293,7 +1368,7 @@ impl Deck {
         w.end("p:spPr");
         w.start("p:txBody", &[]);
         w.start("a:bodyPr", &[("wrap", "square"), ("rtlCol", "0")]);
-        w.empty("a:normAutofit", &[]);
+        write_autofit(w, body.shrink);
         w.end("a:bodyPr");
         w.empty("a:lstStyle", &[]);
         write_paragraphs(w, body, &self.language, &mut cx.log, true);
@@ -1464,7 +1539,22 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         color: over.color.or(base.color),
         bold: over.bold.or(base.bold),
         italic: over.italic.or(base.italic),
+        hidden: over.hidden || base.hidden,
     }
+}
+
+/// Whether two steps of a slide have the same layout in PowerPoint's sense
+/// (SPEC §10.4): every box present in both, by its key, has the same
+/// position and size. Boxes present in one step only may appear or leave
+/// as native effects; a box that moves or is resized cannot, so the steps
+/// split into slides. Pure, so that the writer of native effects (M7)
+/// decides with it.
+pub fn same_layout<K: Eq + std::hash::Hash>(
+    a: &std::collections::HashMap<K, Frame>,
+    b: &std::collections::HashMap<K, Frame>,
+) -> bool {
+    a.iter()
+        .all(|(key, frame)| b.get(key).is_none_or(|other| other == frame))
 }
 
 /// The largest frame of a picture's shape that fits in an area, centred.
@@ -1607,6 +1697,25 @@ fn table_styles_xml() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layouts_compare_by_shared_boxes() {
+        use std::collections::HashMap;
+        let at = |x| Frame {
+            x,
+            y: 0,
+            width: 10,
+            height: 10,
+        };
+        let one: HashMap<&str, Frame> = [("title", at(0)), ("figure", at(20))].into();
+        // A box that appears or leaves keeps the layout.
+        let two: HashMap<&str, Frame> = [("title", at(0))].into();
+        assert!(same_layout(&one, &two));
+        assert!(same_layout(&two, &one));
+        // A box that moves does not.
+        let three: HashMap<&str, Frame> = [("title", at(0)), ("figure", at(30))].into();
+        assert!(!same_layout(&one, &three));
+    }
 
     #[test]
     fn fits_pictures() {

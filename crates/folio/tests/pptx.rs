@@ -331,6 +331,427 @@ fn grids_lettered_lists_and_text_boxes() {
     assert!(slide.contains(r#"<a:buChar char="•"/>"#), "{slide}");
 }
 
+#[test]
+fn steps_split_into_slides() {
+    let styles = format!("{MASTER}\nalert {{ emphasis-effect: color(#c0392b); }}\n");
+    let world = world(
+        &styles,
+        "#slide[\n  == Waves\n\n  First. #pause\n  Second.\n\n  \
+         #only(\"2\")[Only on two.]\n\n  #alert(\"2\")[Alerted.]\n\n  \
+         #sidenote[Same notes on every step.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let texts = |n: usize| -> Vec<(String, bool)> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        slide
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .collect()
+    };
+    // Step 1: what follows the pause keeps its space, hidden; `#only("2")`
+    // is not there.
+    assert_eq!(
+        texts(1),
+        [
+            ("Waves".to_owned(), false),
+            ("First.".to_owned(), false),
+            ("Second.".to_owned(), true),
+            ("Alerted.".to_owned(), true),
+        ]
+    );
+    // Step 2: everything, the alert in its colour.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains("Only on two."), "{slide}");
+    assert!(
+        slide.contains(r#"<a:srgbClr val="C0392B"/></a:solidFill></a:rPr><a:t>Alerted.</a:t>"#),
+        "{slide}"
+    );
+    assert!(!slide.contains("<a:noFill/>"), "{slide}");
+    // Two slides, the same layout and notes on each.
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide3.xml"));
+    for n in [1, 2] {
+        let notes = part(&parts, &format!("ppt/notesSlides/notesSlide{n}.xml"));
+        assert!(notes.contains("Same notes on every step."), "{notes}");
+        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+        assert!(rels.contains("slideLayout1.xml"), "{rels}");
+    }
+}
+
+#[test]
+fn pauses_hide_the_rest_of_their_paragraph() {
+    let world = world(
+        MASTER,
+        "#let more = [Defined above.]\n\n#slide[\n  == Pauses\n\n  *First #pause second* third.\n\n  \
+         Intro #pause then #more\n\n  Next #pause#more\n\n  Last #pause$x^2$\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .all(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .filter(|(t, _)| !t.is_empty())
+            .collect()
+    };
+    let hidden = |n: usize, text: &str| {
+        let runs = runs(n);
+        runs.iter().find(|(t, _)| t.contains(text)).map(|r| r.1)
+    };
+    // Step 1: a pause inside strong text hides the rest of its paragraph,
+    // and every block after it.
+    assert_eq!(hidden(1, "First"), Some(false), "{:?}", runs(1));
+    assert_eq!(hidden(1, "second"), Some(true), "{:?}", runs(1));
+    assert_eq!(hidden(1, "third"), Some(true), "{:?}", runs(1));
+    assert_eq!(hidden(1, "Intro"), Some(true), "{:?}", runs(1));
+    // Step 2: the second paragraph's own pause hides what follows it,
+    // content written elsewhere and placed there included.
+    assert_eq!(hidden(2, "third"), Some(false), "{:?}", runs(2));
+    assert_eq!(hidden(2, "Intro"), Some(false), "{:?}", runs(2));
+    assert_eq!(hidden(2, "Defined above."), Some(true), "{:?}", runs(2));
+    // Step 3: content written elsewhere right after a pause, and a formula
+    // after one, are hidden until the pause's step.
+    assert_eq!(hidden(3, "Next"), Some(false), "{:?}", runs(3));
+    assert!(
+        runs(3).contains(&("Defined above.".to_owned(), true)),
+        "{:?}",
+        runs(3)
+    );
+    assert_eq!(hidden(4, "Last"), Some(false), "{:?}", runs(4));
+    assert_eq!(hidden(4, "x^2"), Some(true), "{:?}", runs(4));
+    let slide = part(&parts, "ppt/slides/slide5.xml");
+    assert!(!slide.contains("<a:noFill/>"), "{slide}");
+}
+
+#[test]
+fn pauses_by_their_place() {
+    let world = world(
+        MASTER,
+        "#slide[\n  == Places\n\n  #let x = [bound here]\n  A #pause B #x\n\n  \
+         \"C #pause D\"\n\n  E#footnote[note #pause more] F\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .filter(|(t, _)| !t.is_empty())
+            .collect()
+    };
+    // Whether every run holding `text` on step `n` is hidden, or shown.
+    let all = |n: usize, text: &str, hidden: bool| {
+        let runs = runs(n);
+        runs.iter().any(|(t, _)| t.contains(text))
+            && runs
+                .iter()
+                .filter(|(t, _)| t.contains(text))
+                .all(|(_, h)| *h == hidden)
+    };
+    // Step 1: a `#let` inside the slide placed after the pause is hidden
+    // with what follows it.
+    assert!(all(1, "A", false), "{:?}", runs(1));
+    assert!(all(1, "bound here", true), "{:?}", runs(1));
+    // Step 2: a pause in quotation marks hides the rest, the closing mark
+    // too.
+    assert!(all(2, "bound here", false), "{:?}", runs(2));
+    assert!(runs(2).contains(&("“C".to_owned(), false)), "{:?}", runs(2));
+    assert!(all(2, "D”", true), "{:?}", runs(2));
+    // Step 3: a pause in a footnote does not hide the text its note is
+    // anchored in.
+    assert!(all(3, "E", false), "{:?}", runs(3));
+    assert!(all(3, "F", false), "{:?}", runs(3));
+}
+
+#[test]
+fn a_pause_after_a_quotation_mark() {
+    let world = world(MASTER, "#slide[\n  == Quotes\n\n  \"C\"#pause D\n]\n");
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // The closing mark was written before the pause: shown on step 1.
+    assert!(
+        slide.contains("<a:rPr lang=\"en-GB\"/><a:t>“C”</a:t>"),
+        "{slide}"
+    );
+    assert!(
+        slide.contains("<a:noFill/></a:rPr><a:t> D</a:t>"),
+        "{slide}"
+    );
+}
+
+/// A slide of `n` list items.
+fn items(n: usize) -> String {
+    let mut text = String::from("== Many\n\n");
+    for i in 1..=n {
+        text.push_str(&format!("- Item number {i} of the list.\n"));
+    }
+    text.push_str("\n== After\n\nShort.\n");
+    text
+}
+
+/// How many slides a compiled file has.
+fn slide_count(parts: &[(String, String)]) -> usize {
+    parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+        .count()
+}
+
+/// The `normAutofit` of a slide's body placeholder.
+fn autofit(slide: &str) -> &str {
+    let start = slide
+        .find("<a:normAutofit")
+        .expect("a body that fits its shape");
+    let end = start + slide[start..].find("/>").unwrap() + 2;
+    &slide[start..end]
+}
+
+/// The font scale of a slide's shrunk body placeholder.
+fn font_scale(slide: &str) -> u32 {
+    let fit = autofit(slide);
+    fit.strip_prefix(r#"<a:normAutofit fontScale=""#)
+        .and_then(|f| f.split('"').next())
+        .unwrap_or_else(|| panic!("{fit}"))
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn text_that_fits_is_left_at_its_size() {
+    let (parts, messages) = compile(&world(MASTER, &items(6)));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(autofit(slide), "<a:normAutofit/>");
+}
+
+#[test]
+fn overflowing_text_shrinks_by_default() {
+    let (parts, messages) = compile(&world(MASTER, &items(12)));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // A scale in PowerPoint's steps of 2.5%.
+    let scale = font_scale(slide);
+    assert!((50_000..100_000).contains(&scale), "{scale}");
+    assert_eq!(scale % 2_500, 0, "{scale}");
+    // A larger margin shrinks it further.
+    let styles = format!("{MASTER}\ndoc {{ slide-fit-margin: 30%; }}\n");
+    let (parts, _) = compile(&world(&styles, &items(12)));
+    let more = font_scale(part(&parts, "ppt/slides/slide1.xml"));
+    assert!(more < scale, "{more} against {scale}");
+}
+
+#[test]
+fn text_far_too_long_splits_the_slide() {
+    // By default, where even half its size does not fit.
+    let (parts, messages) = compile(&world(MASTER, &items(40)));
+    assert!(messages.is_empty(), "{messages:?}");
+    let count = slide_count(&parts);
+    assert!(count > 3, "{count} slides");
+    // Every part has the title; the items are all there, in order, once.
+    let mut seen = Vec::new();
+    for i in 1..count {
+        let slide = part(&parts, &format!("ppt/slides/slide{i}.xml"));
+        assert!(slide.contains("<a:t>Many</a:t>"), "{slide}");
+        for n in 1..=40 {
+            if slide.contains(&format!(">Item number {n} of the list.<")) {
+                seen.push(n);
+            }
+        }
+    }
+    assert_eq!(seen, (1..=40).collect::<Vec<_>>());
+    let last = part(&parts, &format!("ppt/slides/slide{count}.xml"));
+    assert!(last.contains("Short."), "{last}");
+
+    // `split` splits text that would shrink, and leaves each part at its
+    // size.
+    let styles = format!("{MASTER}\nheading[level=2] {{ slide-overflow: split; }}\n");
+    let (parts, messages) = compile(&world(&styles, &items(16)));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 3);
+    for i in 1..=2 {
+        let slide = part(&parts, &format!("ppt/slides/slide{i}.xml"));
+        assert_eq!(autofit(slide), "<a:normAutofit/>", "{slide}");
+    }
+    // `shrink` shrinks it however far, but no further than 25%.
+    let styles = format!("{MASTER}\ndoc {{ slide-overflow: shrink; }}\n");
+    let (parts, _) = compile(&world(&styles, &items(40)));
+    assert_eq!(slide_count(&parts), 2);
+    let scale = font_scale(part(&parts, "ppt/slides/slide1.xml"));
+    assert!((25_000..50_000).contains(&scale), "{scale}");
+}
+
+#[test]
+fn overflow_as_an_error() {
+    let styles = format!("{MASTER}\ndoc {{ slide-overflow: error; }}\n");
+    let world = world(&styles, &items(16));
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
+    assert!(
+        compiled.diagnostics.iter().any(|d| d
+            .message
+            .contains("the text of this slide does not fit its placeholder")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn a_slide_of_steps_splits_part_by_part() {
+    // 40 items, the second half after a pause: two steps, split into
+    // parts of which each is a slide per step.
+    let mut text = String::from("#slide[\n  == Many\n\n");
+    for i in 1..=40 {
+        if i == 21 {
+            text.push_str("  #pause\n");
+        }
+        text.push_str(&format!("  - Item number {i} of the list.\n"));
+    }
+    text.push_str("]\n");
+    let (parts, messages) = compile(&world(MASTER, &text));
+    assert!(messages.is_empty(), "{messages:?}");
+    let count = slide_count(&parts);
+    assert!(count >= 4 && count.is_multiple_of(2), "{count} slides");
+    // Slides 2k-1 and 2k are the two steps of part k: the same items,
+    // and every item in one part only.
+    let items_of = |n: usize| -> Vec<usize> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        (1..=40)
+            .filter(|i| slide.contains(&format!(">Item number {i} of the list.<")))
+            .collect()
+    };
+    let mut seen = Vec::new();
+    for k in 1..=count / 2 {
+        assert_eq!(items_of(2 * k - 1), items_of(2 * k), "part {k}");
+        seen.extend(items_of(2 * k));
+    }
+    assert_eq!(seen, (1..=40).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_slide_sets_its_own_overflow() {
+    // The document's `error`, and a slide's own `auto`.
+    let styles = format!(
+        "{MASTER}\ndoc {{ slide-overflow: error; }}\nheading[level=2] {{ slide-overflow: auto; }}\n"
+    );
+    let (parts, messages) = compile(&world(&styles, &items(12)));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert!(font_scale(part(&parts, "ppt/slides/slide1.xml")) < 100_000);
+}
+
+#[test]
+fn nested_lists_are_measured_once() {
+    // Items with sub-items and a second paragraph after them: the item's
+    // block holds the others, which are not counted twice.
+    let mut text = String::from("== Nested\n\n");
+    for i in 1..=2 {
+        text.push_str(&format!(
+            "- Item {i}.\n  - Sub {i}a.\n  - Sub {i}b.\n\n  After the subs of {i}.\n\n"
+        ));
+    }
+    let (parts, messages) = compile(&world(MASTER, &text));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("After the subs of 2."), "{slide}");
+    assert_eq!(autofit(slide), "<a:normAutofit/>", "{slide}");
+}
+
+#[test]
+fn far_shrunk_text_is_warned_of() {
+    // Lines set closer first, then a smaller font: below 70%, a warning.
+    let (parts, messages) = compile(&world(MASTER, &items(16)));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let fit = autofit(slide);
+    assert!(fit.contains(r#"lnSpcReduction="20000""#), "{fit}");
+    let scale = font_scale(slide);
+    assert!((50_000..70_000).contains(&scale), "{scale}");
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("the text of this slide is shrunk to")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn the_body_starts_below_a_picture_above_its_text() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="teal"/></svg>"#;
+    let text = "== Above\n\n#figure[#image(\"box.svg\", alt: \"A box\", width: 50%)][A box]\n\n\
+                The text below it.\n\n== Beside\n\nText first.\n\n\
+                #figure[#image(\"box.svg\", alt: \"A box\", width: 50%)][A box]\n";
+    let mut world = world(MASTER, text);
+    world.set_file("box.svg", svg.as_bytes().to_vec()).unwrap();
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    // The picture is above all the text: the body placeholder starts below
+    // it, on this slide only, and keeps its text.
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let body = &slide[slide
+        .find(r#"<p:ph idx="1"/>"#)
+        .expect("a body placeholder")..];
+    let own = body
+        .split("</p:spPr>")
+        .next()
+        .filter(|p| p.contains("<a:xfrm>"))
+        .unwrap_or_else(|| panic!("no frame of its own: {body}"));
+    let y: i64 = own
+        .split(r#"<a:off x=""#)
+        .nth(1)
+        .and_then(|r| r.split(r#"y=""#).nth(1))
+        .and_then(|r| r.split('"').next())
+        .unwrap()
+        .parse()
+        .unwrap();
+    let picture = &slide[slide.find("<p:pic>").expect("a picture")..];
+    let off = |s: &str, key: &str| -> i64 {
+        s.split(&format!(r#"{key}=""#))
+            .nth(1)
+            .and_then(|r| r.split('"').next())
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let (top, height) = (off(picture, "y"), off(picture, "cy"));
+    assert!(
+        y >= top + height,
+        "body at {y}, picture to {}",
+        top + height
+    );
+    assert!(body.contains("The text below it."), "{body}");
+    // Text above the picture: the body stays where the layout puts it.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    let body = &slide[slide
+        .find(r#"<p:ph idx="1"/>"#)
+        .expect("a body placeholder")..];
+    assert!(
+        body.starts_with(r#"<p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>"#),
+        "{body}"
+    );
+}
+
 /// Dynamic elements (SPEC §10.5) show their static fallbacks: what their
 /// components lower into them, and a stylesheet's `fallback` in its place.
 #[test]
