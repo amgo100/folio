@@ -288,21 +288,23 @@ impl Vm<'_> {
         Ok(match value {
             Value::Content(content) => Value::Content(self.render_content(content, scopes, cx)?),
             Value::Array(items) => {
-                // A list shared in a value is rendered once (#491).
+                // A list shared in a value is rendered once (#491), in one
+                // scope; the map keeps it, so no other list takes its
+                // place in memory while the key stands for it.
                 let key = (items.storage(), items.len());
-                if let Some(done) = cx.arrays.get(&key) {
+                if let Some((_, done)) = cx.arrays.get(&key) {
                     return Ok(done.clone());
                 }
                 let mut out = EcoVec::with_capacity(items.len());
-                for item in items {
-                    out.push(if holds_live_value(&item) {
-                        self.render_value(item, scopes, cx)?
+                for item in items.iter() {
+                    out.push(if holds_live_value(item) {
+                        self.render_value(item.clone(), scopes, cx)?
                     } else {
-                        item
+                        item.clone()
                     });
                 }
                 let done = Value::Array(out.into_iter().collect());
-                cx.arrays.insert(key, done.clone());
+                cx.arrays.insert(key, (Value::Array(items), done.clone()));
                 done
             }
             other => other,
@@ -323,13 +325,18 @@ impl Vm<'_> {
                 self.render_region(element, scopes, cx)?;
             } else if holds_live(element) {
                 let scope = self.is_input_scope(element);
-                if scope {
+                // What is rendered in a scope is rendered again in another.
+                let outer = if scope {
                     let inputs = self.scope_inputs(element);
                     scopes.push(inputs);
-                }
+                    Some(std::mem::take(&mut cx.arrays))
+                } else {
+                    None
+                };
                 self.render_fields(element, scopes, cx)?;
-                if scope {
+                if let Some(outer) = outer {
                     scopes.pop();
+                    cx.arrays = outer;
                 }
             }
         }
@@ -562,7 +569,7 @@ impl Vm<'_> {
         &mut self,
         element: &mut Element,
         samples: &HashMap<EcoString, Vec<(u32, Value)>>,
-        memo: &mut HashMap<(usize, usize), Value>,
+        memo: &mut HashMap<(usize, usize), (Value, Value)>,
     ) -> EvalResult<()> {
         let keys: Vec<EcoString> = element
             .fields
@@ -584,7 +591,7 @@ impl Vm<'_> {
         &mut self,
         value: Value,
         samples: &HashMap<EcoString, Vec<(u32, Value)>>,
-        memo: &mut HashMap<(usize, usize), Value>,
+        memo: &mut HashMap<(usize, usize), (Value, Value)>,
     ) -> EvalResult<Value> {
         Ok(match value {
             Value::Content(mut content) => {
@@ -600,19 +607,27 @@ impl Vm<'_> {
                 }
                 Value::Content(content)
             }
-            // A list without content holds no input; a list shared in a
-            // value is walked once (#491).
-            Value::Array(items) if !contents(&Value::Array(items.clone())).is_empty() => {
+            // A list shared in a value is walked once (#491); the map keeps
+            // it, so no other list takes its place in memory. A list
+            // without content holds no input.
+            Value::Array(items) => {
                 let key = (items.storage(), items.len());
-                if let Some(done) = memo.get(&key) {
+                if let Some((_, done)) = memo.get(&key) {
                     return Ok(done.clone());
                 }
+                let list = Value::Array(items);
+                if contents(&list).is_empty() {
+                    return Ok(list);
+                }
+                let Value::Array(items) = &list else {
+                    return Ok(list);
+                };
                 let mut out = EcoVec::with_capacity(items.len());
-                for item in items {
-                    out.push(self.caption_value(item, samples, memo)?);
+                for item in items.iter() {
+                    out.push(self.caption_value(item.clone(), samples, memo)?);
                 }
                 let done = Value::Array(out.into_iter().collect());
-                memo.insert(key, done.clone());
+                memo.insert(key, (list, done.clone()));
                 done
             }
             other => other,
@@ -671,7 +686,7 @@ struct Regions {
     /// The slide's labelled elements, which `bind:` names.
     labelled: HashMap<EcoString, Element>,
     /// The lists rendered so far, by their storage.
-    arrays: HashMap<(usize, usize), Value>,
+    arrays: HashMap<(usize, usize), (Value, Value)>,
 }
 
 /// A rendering of a region, or an input's caption, at sample `sample`;
