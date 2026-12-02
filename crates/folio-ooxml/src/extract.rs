@@ -106,6 +106,11 @@ fn part_text(text: &str, svg: bool) -> Option<(String, Vec<String>)> {
             Event::Start(start) => {
                 open += 1;
                 in_run = local(&start) == "t";
+                // A line break with its run properties, as PowerPoint
+                // writes one, parts words as an empty one does.
+                if matches!(local(&start), "br" | "tab") {
+                    body.push(' ');
+                }
                 described(&start, &mut attributes)?;
             }
             Event::Empty(start) => {

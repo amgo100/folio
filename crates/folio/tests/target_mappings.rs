@@ -157,7 +157,7 @@ fn mapped_targets_and_laid_out_targets_do_not_fall_back() {
 /// as its value's text, and answers that the paper shows as answer space
 /// as that space, with no fallback.
 #[test]
-fn the_exam_component_falls_back_on_pptx() {
+fn the_exam_component_maps_itself_on_pptx() {
     let manifest = MANIFEST.replace("widgets = { version = \"0.0.0\" }", "");
     let mut world = World::new(&manifest).unwrap();
     world
@@ -167,22 +167,15 @@ fn the_exam_component_falls_back_on_pptx() {
              Total: #exam.total-marks()\n",
         )
         .unwrap();
+    // PowerPoint: its own mapping, so no element falls back (SPEC §13.1).
     let warnings = mapping_warnings(&world, Target::Pptx);
-    let about = |element: &str| {
-        warnings
-            .iter()
-            .filter(|w| w.contains(&format!("`exam.{element}`")))
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(about("question").len(), 1, "{warnings:?}");
-    assert_eq!(about("answer"), Vec::<String>::new());
-    assert_eq!(
-        about("total-marks"),
-        [
-            "mapping-fallback: `exam.total-marks` has no PPTX mapping of its own: exported as \
-             its text"
-        ]
+    let exam: Vec<_> = warnings.iter().filter(|w| w.contains("`exam.")).collect();
+    assert_eq!(exam, Vec::<&String>::new(), "{warnings:?}");
+    // Word: none of its own yet, so a question exports as its template does.
+    let warnings = mapping_warnings(&world, Target::Docx);
+    assert!(
+        warnings.iter().any(|w| w.contains("`exam.question`")),
+        "{warnings:?}"
     );
 }
 

@@ -109,6 +109,12 @@ published (SPEC §16.1).
   same title. `slide-overflow: shrink`, `split` or `error` chooses one way
   for a slide or the whole deck, and `slide-fit-margin` keeps more room
   free.
+- **Go through a mark scheme in a lesson**: build the mark scheme as a
+  PowerPoint deck (`doc { slide-break: question; }`) and each question is
+  a slide, titled *Question 1 (6 marks)*, with its parts and their marks
+  as on the paper, the answers revealed one per step and the notes for the
+  marker in the speaker notes. `step: next` makes any element appear on a
+  step of its own from a stylesheet.
 - **Pictures above text stay clear of it in PowerPoint**: where a slide
   sets a picture, table or drawing above its text, the body placeholder
   starts below it on that slide, so the two no longer overlap; the text

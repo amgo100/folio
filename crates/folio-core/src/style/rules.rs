@@ -1306,26 +1306,33 @@ impl<'a> Compiler<'a> {
             match steps {
                 Some(steps) => {
                     // Steps are numbered before they are styled, so a step
-                    // rule cannot reveal (SPEC §10.1).
+                    // rule cannot reveal or give a step (SPEC §10.1).
                     let mut rule = rule;
-                    let reveal = super::builtin_id!("reveal");
-                    if rule.declarations.iter().any(|d| d.prop == reveal) {
-                        for decl in rule.declarations.iter().filter(|d| d.prop == reveal) {
+                    let numbering = [
+                        ("reveal", super::builtin_id!("reveal")),
+                        ("step", super::builtin_id!("step")),
+                    ];
+                    let numbers = |prop| numbering.iter().find(|(_, id)| *id == prop);
+                    if rule.declarations.iter().any(|d| numbers(d.prop).is_some()) {
+                        for decl in rule.declarations.iter() {
+                            let Some((name, _)) = numbers(decl.prop) else {
+                                continue;
+                            };
                             self.report(
                                 Diagnostic::error(
                                     decl.span,
-                                    "`reveal` cannot be set in a `:step` rule",
+                                    eco_format!("`{name}` cannot be set in a `:step` rule"),
                                 )
-                                .with_hint(
+                                .with_hint(eco_format!(
                                     "steps are numbered before `:step` rules apply; set \
-                                     `reveal` in a rule without `:step`",
-                                ),
+                                     `{name}` in a rule without `:step`"
+                                )),
                             );
                         }
                         rule.declarations = rule
                             .declarations
                             .iter()
-                            .filter(|d| d.prop != reveal)
+                            .filter(|d| numbers(d.prop).is_none())
                             .cloned()
                             .collect();
                     }

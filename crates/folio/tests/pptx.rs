@@ -786,6 +786,118 @@ fn dynamic_elements_show_their_fallbacks() {
     assert!(slide.contains("45"), "{slide}");
 }
 
+/// A question of an exam, its mark scheme as a deck (SPEC §13.1).
+const EXAM: &str = "#question(marks: 3)[\n  A ball is dropped from rest.\n  \
+    #part(marks: 2)[\n    Find its speed after two seconds.\n    \
+    #answer[$v = g t$ #mark(\"M1\") \\ $v = 19.6$ #mark(\"A1\")]\n  ]\n  \
+    #part(marks: 1)[\n    State its direction.\n    #answer[Downwards. #mark(\"B1\")]\n    \
+    #markscheme-note[Accept vertically down.]\n  ]\n]\n";
+
+fn exam_deck(variant: &str) -> (Vec<(String, String)>, Vec<String>) {
+    let manifest = format!(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+         [variants.{variant}]\ntargets = [\"pptx\"]\n"
+    );
+    let mut world = World::new(&manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("{MASTER}\ndoc {{ slide-break: question; }}\n"),
+        )
+        .unwrap();
+    world.set_source("main.fol", EXAM).unwrap();
+    let variant = Name::new(variant).unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
+    let messages: Vec<String> = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| !m.contains("not shown on PDF slides yet") && !m.contains("inline formulas"))
+        .collect();
+    let bytes = compiled.output.expect("a PPTX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let parts = (0..archive.len())
+        .map(|i| {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            (name, String::from_utf8_lossy(&data).into_owned())
+        })
+        .collect();
+    (parts, messages)
+}
+
+/// The paragraphs of a slide's body, each with whether a step hides it.
+fn paragraphs(slide: &str) -> Vec<(String, bool)> {
+    let body = &slide[slide.find(r#"<p:ph idx="1"/>"#).expect("a body")..];
+    body.split("<a:p>")
+        .skip(1)
+        .map(|p| {
+            let p = p.split("</a:p>").next().unwrap();
+            let text: String = p
+                .split("<a:t>")
+                .skip(1)
+                .map(|t| t.split('<').next().unwrap())
+                .collect();
+            (text, p.contains("<a:noFill/>"))
+        })
+        .filter(|(t, _)| !t.is_empty())
+        .collect()
+}
+
+#[test]
+fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
+    let (parts, messages) = exam_deck("markscheme");
+    assert!(messages.is_empty(), "{messages:?}");
+    // The question shows from step 1; each answer comes on a step of its
+    // own, in order (D-103-1): three slides for three steps.
+    assert_eq!(slide_count(&parts), 3);
+    let step = |n: usize| part(&parts, &format!("ppt/slides/slide{n}.xml")).to_owned();
+    for n in 1..=3 {
+        let slide = step(n);
+        // Its number and total as the title (D-103-2).
+        // At the master's title size: the title's run sets none.
+        assert!(
+            slide.contains(r#"<a:rPr lang="en-GB"/><a:t>Question 1 (3 marks)</a:t>"#),
+            "{slide}"
+        );
+        assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
+    }
+    let hidden = |n: usize| -> Vec<bool> { paragraphs(&step(n)).iter().map(|p| p.1).collect() };
+    let texts: Vec<String> = paragraphs(&step(1)).into_iter().map(|p| p.0).collect();
+    assert_eq!(texts.len(), 5, "{texts:?}");
+    assert!(texts[0].starts_with("A ball is dropped"), "{texts:?}");
+    // A part's marks after its text.
+    assert!(
+        texts[1].starts_with("(a)\u{a0}Find its speed") && texts[1].ends_with("[2]"),
+        "{texts:?}"
+    );
+    assert!(texts[3].starts_with("(b)\u{a0}State its direction") && texts[3].ends_with("[1]"));
+    assert_eq!(hidden(1), [false, false, true, false, true]);
+    assert_eq!(hidden(2), [false, false, false, false, true]);
+    assert_eq!(hidden(3), [false, false, false, false, false]);
+    // Mark codes as bold text after the line they mark.
+    let slide = step(3);
+    assert!(slide.contains(r#"b="1"/><a:t>M1</a:t>"#), "{slide}");
+    assert!(texts[4].ends_with("Downwards. B1"), "{texts:?}");
+    // The note for the marker in the speaker notes, on every step.
+    for n in 1..=3 {
+        let notes = part(&parts, &format!("ppt/notesSlides/notesSlide{n}.xml"));
+        assert!(notes.contains("Accept vertically down."), "{notes}");
+    }
+    assert!(!slide.contains("Accept vertically down."));
+}
+
+#[test]
+fn a_question_paper_on_slides_has_no_steps_for_its_answer_space() {
+    // The paper shows answers as space: no step reveals anything.
+    let (parts, messages) = exam_deck("exam");
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+}
+
 /// A live region's samples (SPEC §10.6) are slides of their own after
 /// their slide's, with its inputs' captions at the samples' values.
 #[test]
