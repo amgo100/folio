@@ -16,8 +16,11 @@
 //! - **Templates** ([`templates`]): `markscheme-box` for answers, `badge`
 //!   for mark codes and `markscheme-table` for questions and parts, and the
 //!   default templates that set a question's trailer and a part's marks.
-//! - **Target mappings**: none of its own yet, so on DOCX and PPTX every
-//!   element falls back to the generic template export (SPEC §3.5).
+//! - **Target mappings** ([`slides`]): on PPTX a question, a part, an
+//!   answer and a note for the marker are their own text, set as
+//!   paragraphs of the slide, without the grids of their templates (SPEC
+//!   §13.1); on DOCX every element falls back to the generic template
+//!   export (SPEC §3.5).
 //! - **Page furniture** ([`furniture`]): `turn-over()` and
 //!   `continuation-note()`, which a page's header or footer calls.
 //! - **A default stylesheet** (`src/exam.fsty`): questions and parts
@@ -33,13 +36,14 @@
 pub mod elements;
 pub mod furniture;
 pub mod marks;
+pub mod slides;
 pub mod templates;
 
 use ecow::{EcoString, EcoVec};
 use folio_component::{
     AggregateDecl, Component, ComponentManifest, ComponentName, ComputedFieldDecl, Declarations,
-    FieldType, Instance, InstanceTree, LintDiagnostic, LintReads, MappingDecl, Name, PageView,
-    Target, Value,
+    ExportBlock, FieldType, Instance, InstanceTree, LintDiagnostic, LintReads, MappingDecl, Name,
+    PageView, Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -99,13 +103,22 @@ impl Component for Exam {
         .reading([name(elements::MARKS)])]);
         declarations.lint_reads =
             LintReads::Fields(EcoVec::from([name(elements::MARKS), name(elements::LINES)]));
-        // No mapping of its own to Word or PowerPoint yet: every element
-        // exports as its template does, or as its text (SPEC §3.5, §13.1).
+        // PowerPoint: questions, parts, answers and notes for the marker
+        // are their own text (SPEC §13.1). Word: none of its own yet, so
+        // every element exports as its template does, or as its text (SPEC
+        // §3.5).
         declarations.mappings = declarations
             .elements
             .iter()
-            .map(|element| MappingDecl::new(element.name.clone(), []))
+            .map(|element| {
+                let targets = slides::mapped(element.name.as_str()).then_some(Target::Pptx);
+                MappingDecl::new(element.name.clone(), targets)
+            })
             .collect();
+        // The paper's total is its text on a slide (D-72-1).
+        declarations
+            .mappings
+            .push(MappingDecl::new(name(marks::TOTAL_MARKS), [Target::Pptx]));
         declarations
     }
 
@@ -122,6 +135,15 @@ impl Component for Exam {
             marks::TOTAL_MARKS => Some(marks::total(view)),
             _ => None,
         }
+    }
+
+    fn export(
+        &self,
+        element: &str,
+        target: Target,
+        instance: &Instance,
+    ) -> Option<EcoVec<ExportBlock>> {
+        slides::export(element, target, instance)
     }
 
     fn compute(&self, element: &str, field: &str, instance: &Instance) -> Option<Value> {

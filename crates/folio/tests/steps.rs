@@ -251,13 +251,14 @@ fn step_rules_and_layouts() {
 }
 
 /// Errors: `.` before any `+`, a malformed specification, which leaves the
-/// counter as it was, `reveal` in a `:step` rule and an effect outside the
+/// counter as it was, `reveal` and `step` in a `:step` rule and an effect outside the
 /// vocabulary.
 #[test]
 fn errors() {
     check(
         "errors",
         "list:step(2) { reveal: true; }\n\
+         paragraph:step(2) { step: next; }\n\
          figure { entrance: spin; }\n",
         "#slide[\n\
          #uncover(\".\")[No plus yet.]\n\n\
@@ -345,6 +346,24 @@ fn a_step_rule_keeps_what_it_sets_over_the_sequence_stage() {
         vec![Some(folio_component::Value::Keyword(
             Name::new("top").unwrap()
         ))]
+    );
+}
+
+/// `step: next` from a stylesheet: each element it styles appears from the
+/// step after the highest its slide has named, its space kept, and what
+/// follows it is not held back (D-103-4); an element's own `steps:` wins.
+#[test]
+fn step_next() {
+    check(
+        "step-next",
+        "figure.answer { step: next; }\n",
+        "#slide[\n\
+         Question one.\n\n\
+         #figure(class: \"answer\")[First answer.]\n\n\
+         Question two, shown from the start.\n\n\
+         #figure(class: \"answer\")[Second answer.]\n\n\
+         #figure(class: \"answer\", steps: \"2\")[Its own steps.]\n\
+         ]\n",
     );
 }
 

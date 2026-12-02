@@ -111,6 +111,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let props = &*styled.properties;
     let sheet = &styled.slides;
 
+    // The number format of the document's text, which the speaker notes'
+    // formulas are read in.
+    let number = {
+        let tag = lang(db, build, styled, props);
+        let lang = folio_text::Lang::new(&tag)
+            .unwrap_or_else(|| folio_text::Lang::new("en").expect("`en` is a language"));
+        let marker = styled
+            .root
+            .style
+            .value(props, props.builtin("decimal-marker"));
+        folio_core::locale::number_format(&lang, marker)
+    };
     let mut cx = Cx {
         db,
         props,
@@ -133,6 +145,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pieces: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
+        title_part: None,
+        number,
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -290,12 +304,42 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
             cx.skip.clear();
             cx.pictures.clear();
-            // The title.
-            if let Some(title) = slide.title
-                && let Some(block) = cx.blocks.get(&title).copied()
-            {
+            // The title: the element with `slide-role: title`, or where no
+            // element has it, the first part of a template that does, such
+            // as the exam's question on slides (SPEC §13.1).
+            cx.title_part = None;
+            let title_block = match slide.title {
+                Some(title) => cx.blocks.get(&title).copied(),
+                // Only the block that starts the slide gives one, so a
+                // second question on a slide keeps its own heading.
+                None => {
+                    let part = cx
+                        .blocks
+                        .get(&slide.start)
+                        .and_then(|b| title_part(b, props));
+                    cx.title_part = part;
+                    part
+                }
+            };
+            if let Some(block) = title_block {
                 let mut body = TextBody::default();
+                // The title part itself, which the body leaves out.
+                let part = cx.title_part.take();
                 cx.block(block, &title_master, &fonts, 0, &mut body, &mut free, false);
+                // A template's part takes the font, size and colour of the
+                // text around it; as a title it takes the master's title
+                // look, keeping only its own emphasis.
+                if part.is_some() {
+                    for run in body.paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
+                        run.style = TextStyle {
+                            bold: run.style.bold,
+                            italic: run.style.italic,
+                            hidden: run.style.hidden,
+                            ..TextStyle::default()
+                        };
+                    }
+                }
+                cx.title_part = part;
                 out.title = Some(body);
             }
             // Pictures: into the layout's picture placeholders, or placed
@@ -989,6 +1033,26 @@ fn shrinking(ratio: f64) -> Shrink {
     }
 }
 
+/// The first part of a template, in a block or what it holds, whose style
+/// makes it a slide's title (`slide-role: title`): a title set by an
+/// element's template, as the exam's question on slides sets "Question 1
+/// (6 marks)" (SPEC §13.1).
+fn title_part<'b>(block: &'b TextBlock, props: &Properties) -> Option<&'b TextBlock> {
+    let is_title = block.part.is_some()
+        && matches!(
+            block.style.value(props, props.builtin("slide-role")),
+            Some(Value::Keyword(k)) if k.as_str() == "title"
+        );
+    if is_title {
+        return Some(block);
+    }
+    // The block's own template parts, not the elements it holds.
+    block.children.iter().find_map(|child| match child {
+        TextFlow::Block(inner) if inner.part.is_some() => title_part(inner, props),
+        _ => None,
+    })
+}
+
 /// The base style with only its font and colour: what a title inherits
 /// from the document beside its own placeholder's style.
 fn body_master_plain(base: &TextStyle) -> TextStyle {
@@ -1245,23 +1309,31 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
 /// The text of an element's content fields, with spaces and line breaks,
 /// for speaker notes. Values that are not content, such as lists, hold no
 /// text a note shows.
-fn plain_text(element: &Element, out: &mut String) {
+fn plain_text(element: &Element, number: &folio_math::NumberFormat, out: &mut String) {
+    // A formula is its reading, as an inline formula on a slide is.
+    if element.name.namespace.is_none()
+        && element.name.name.as_str() == "math"
+        && let Some(folio_core::eval::Value::Math(formula)) = element.field("tree")
+    {
+        out.push_str(&formula.reading(number));
+        return;
+    }
     for (_, value) in element.fields.iter() {
         if let folio_core::eval::Value::Content(content) = value {
-            plain_content(content, out);
+            plain_content(content, number, out);
         }
     }
 }
 
-fn plain_content(content: &Content, out: &mut String) {
+fn plain_content(content: &Content, number: &folio_math::NumberFormat, out: &mut String) {
     for node in content.nodes() {
         match node {
             Node::Text { text, .. } => out.push_str(text),
             Node::Space(_) => out.push(' '),
             Node::Linebreak(_) | Node::Parbreak(_) => out.push('\n'),
             Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
-            Node::Element(element) => plain_text(element, out),
-            Node::Slot(slot) => plain_content(&slot.body, out),
+            Node::Element(element) => plain_text(element, number, out),
+            Node::Slot(slot) => plain_content(&slot.body, number, out),
             _ => {}
         }
     }
@@ -1313,6 +1385,12 @@ struct Cx<'a> {
     opened: HashMap<Location, [Option<Location>; 2]>,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
+    /// The part of a template that is the slide's title, which its body
+    /// leaves out.
+    title_part: Option<&'a TextBlock>,
+    /// The number format of the document's text, for the formulas of the
+    /// speaker notes.
+    number: folio_math::NumberFormat,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -1494,7 +1572,7 @@ impl<'a> Cx<'a> {
             if let Some(element) = elements.get(location).copied() {
                 let id = self.id(element.span, element.location);
                 let mut text = String::new();
-                plain_text(element, &mut text);
+                plain_text(element, &self.number, &mut text);
                 let text = text.trim();
                 if !text.is_empty() {
                     self.piece(element.span, element.location, text);
@@ -1562,6 +1640,13 @@ impl<'a> Cx<'a> {
         free: &mut Vec<Free>,
         lists: bool,
     ) {
+        // The template part that is the slide's title.
+        if self
+            .title_part
+            .is_some_and(|title| std::ptr::eq(title, block))
+        {
+            return;
+        }
         if let Some(TableRole::Grid { header_rows }) = &block.table {
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {

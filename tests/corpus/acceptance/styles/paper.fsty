@@ -33,3 +33,6 @@ page footer {
   font: "Source Sans 3"; font-size: 9pt; font-weight: 700; align: end;
 }
 
+
+// The worked-answers deck (SPEC §13.1): a slide for each question.
+@target pptx { doc { slide-break: question; } }
