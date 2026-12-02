@@ -20,7 +20,7 @@
 }
 #let trajectory(u: 1, angle: 45, until: 0s) = range(0, 25).map(k => position(u: u, angle: angle, at: until * k / 24))
 
-= Projectile motion
+// The document's title and this line make the title slide.
 
 Year 12 physics: mechanics, lesson 7
 

@@ -1,4 +1,4 @@
-// The deck of the acceptance lesson: a master with two layouts, the
+// The deck of the acceptance lesson: a master with a layout, the
 // rules that split the lesson into slides, and how its steps look (SPEC
 // §10.1, §10.2, §11.3).
 $accent: #1f5fa8;
@@ -22,30 +22,22 @@ slide-layout "Title and Content" {
   body: area(5%, 22%, 90%, 70%);
 }
 
-slide-layout "Section Header" {
-  title: area(10%, 30%, 80%, 25%);
-  body: area(10%, 58%, 80%, 20%);
-}
-
 doc {
   font: "Source Serif 4";
   slide-break: heading[level=2], slide;
 }
 
-// The level-1 heading makes the title slide, so the document's title
-// is not set above it again.
+// The document's title makes the title slide.
 doc > title {
-  display: none;
+  slide-role: title;
+  font: "Source Sans 3";
+  font-size: 40pt;
+  color: $accent;
 }
 
 heading {
   slide-role: title;
   transition: fade 300ms;
-}
-
-heading[level=1] {
-  slide-layout: "Section Header";
-  font-size: 40pt;
 }
 
 footnote {

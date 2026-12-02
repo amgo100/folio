@@ -224,9 +224,9 @@ twenty slides. It builds `slides` as step pages in PDF and as a PowerPoint
 deck, and `handout` as a PDF of one page per slide in its final state
 (`animation: flatten`), the two in one numbering group. Its slides use:
 
-- a slide master with two layouts, slides broken at level-2 headings and
-  at explicit `#slide`s, and speaker notes from footnotes, which the
-  handout leaves out;
+- a slide master with a layout, a title slide made from the document's
+  title, slides broken at level-2 headings and at explicit `#slide`s, and
+  speaker notes from footnotes, which the handout leaves out;
 - `#pause`, `#only`, `#uncover` and `#alert`, lists revealed one item per
   step (a scoped rule, `#rule list { reveal: true; }`), `step: next` on
   the worked answers, a `:step` rule on a drawing's arrow, and `entrance`
