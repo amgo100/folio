@@ -113,7 +113,11 @@ fn inputs_stand_on_an_explicit_slide() {
     let w = world("", "#slider(\"a\", min: 0, max: 1)\n");
     let found = errors(&w);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].message.contains("only an explicit `#slide` can hold"));
+    assert!(
+        found[0]
+            .message
+            .contains("only an explicit `#slide` can hold")
+    );
     assert!(!found[0].span.is_detached());
 
     let w = world("", "#inputs[#toggle(\"t\")]\n");
@@ -165,10 +169,22 @@ fn values_fit_their_ranges() {
     let found = errors(&w);
     let messages: Vec<&str> = found.iter().map(|d| d.message.as_str()).collect();
     assert_eq!(found.len(), 4, "{messages:?}");
-    assert!(messages.iter().any(|m| m.contains("outside the range from 10 to 80")));
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("outside the range from 10 to 80"))
+    );
     assert!(messages.iter().any(|m| m.contains("greater than `min`")));
-    assert!(messages.iter().any(|m| m.contains("not one of the options")));
-    assert!(messages.iter().any(|m| m.contains("`step` must be greater than 0")));
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("not one of the options"))
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("`step` must be greater than 0"))
+    );
 }
 
 #[test]
@@ -180,5 +196,9 @@ fn a_button_starts_a_countdown() {
     );
     let found = errors(&w);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].message.contains("`inputs.slider` publishes no press count"));
+    assert!(
+        found[0]
+            .message
+            .contains("`inputs.slider` publishes no press count")
+    );
 }

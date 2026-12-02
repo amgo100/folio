@@ -127,9 +127,15 @@ fn declarations_are_checked() {
     d.input_scopes.push(name("dial"));
     let found = errors(d);
     let has = |text: &str| found.iter().any(|e| e.contains(text));
-    assert!(has("runtime behaviour of `dial` is declared twice"), "{found:?}");
+    assert!(
+        has("runtime behaviour of `dial` is declared twice"),
+        "{found:?}"
+    );
     assert!(has("`ghost`, which is not an element"), "{found:?}");
     assert!(has("`lamp` is declared an input"), "{found:?}");
     assert!(has("`nowhere` is declared an input scope"), "{found:?}");
-    assert!(has("`dial` is declared an input scope and a dynamic element"), "{found:?}");
+    assert!(
+        has("`dial` is declared an input scope and a dynamic element"),
+        "{found:?}"
+    );
 }

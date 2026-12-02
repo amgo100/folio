@@ -106,7 +106,11 @@ fn triggers_and_references_are_checked_against_signatures() {
         .collect();
     assert_eq!(errors.len(), 3, "{found:?}");
     assert!(errors[0].message.contains("publishes no press count"));
-    assert!(errors[1].message.contains("no element is labelled `<nothing>`"));
+    assert!(
+        errors[1]
+            .message
+            .contains("no element is labelled `<nothing>`")
+    );
     assert!(errors[2].message.contains("publishes no value `remaning`"));
     assert!(errors[2].hints.iter().any(|h| h.contains("`remaining`")));
     // Each points at its element, and the first two at where it is found.
@@ -118,7 +122,10 @@ fn triggers_and_references_are_checked_against_signatures() {
 
 #[test]
 fn start_conditions_are_values() {
-    let w = world("", "#let s = on-step(2)\n#s.trigger #s.step #on-click.trigger #manual.trigger\n");
+    let w = world(
+        "",
+        "#let s = on-step(2)\n#s.trigger #s.step #on-click.trigger #manual.trigger\n",
+    );
     assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
     assert_eq!(paragraphs(&w), ["on-step 2 on-click manual"]);
     let w = world("", "#let s = on-step(0)\n");
@@ -158,7 +165,8 @@ fn a_hidden_target_follows_the_rules_of_references() {
         .to_vec();
     assert!(
         found.iter().any(|d| d.severity == Severity::Warning
-            && d.message.contains("does not show, so `remaining` stays at its default")),
+            && d.message
+                .contains("does not show, so `remaining` stays at its default")),
         "{found:?}"
     );
     // In strict mode, an error.
@@ -169,8 +177,9 @@ fn a_hidden_target_follows_the_rules_of_references() {
         .diagnostics
         .to_vec();
     assert!(
-        found.iter().any(|d| d.severity == Severity::Error
-            && d.message.contains("does not show")),
+        found
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("does not show")),
         "{found:?}"
     );
     // The variant that shows it has nothing to say.
