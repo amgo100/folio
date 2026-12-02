@@ -249,12 +249,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     if slides.slides.iter().any(|s| s.steps > 1) {
         cx.parents = folio_core::mapping::parents_of(root);
     }
+    // The last slide that held nothing but notes, for a slide of their own
+    // where no slide takes them.
+    let mut notes_from: Option<(usize, &Slide)> = None;
     for (index, slide) in slides.slides.iter().enumerate() {
         // A slide that holds nothing, such as the one before a document's
         // first slide break when nothing stands there, is no slide, as it
         // is no page of the PDF slides.
         if slide.blocks.is_empty() && slide.title.is_none() && slide.pictures.is_empty() {
             // Its speaker notes go with the next slide that is one.
+            if !slide.notes.is_empty() {
+                notes_from = Some((index, slide));
+            }
             carried.extend(slide.notes.iter().copied());
             continue;
         }
@@ -383,8 +389,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // Notes after the last slide go with it: with each slide its steps
     // split into. Where no slide holds anything, they go on a slide of
     // their own, blank but for them, rather than nowhere (#921).
-    if !carried.is_empty() && deck_slides.is_empty() {
-        let layout = 0;
+    if !carried.is_empty()
+        && deck_slides.is_empty()
+        && let Some((index, slide)) = notes_from
+    {
+        // On the layout the slide asked for.
+        let layout = slide
+            .layout
+            .as_ref()
+            .and_then(|name| layout_index.get(name).copied())
+            .unwrap_or(0);
         deck_slides.push(Draft {
             out: DeckSlide::new(layout),
             elsewhere: Vec::new(),
@@ -395,8 +409,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .unwrap_or_else(|| default_body(size)),
             owners: Vec::new(),
             fitting: Fitting::of(props, &styled.root.style, None),
-            span: styled.root.span,
-            group: slides.slides.len(),
+            span: slide.span,
+            group: index,
         });
         last_slide = 0;
     }
