@@ -196,12 +196,27 @@ fn styled_at<'s>(
     }
 }
 
+/// The content a field's value holds, each list it shares looked at once:
+/// `a = (a, a)` forty times is a list of 2^40 items (#491).
 fn contents(value: &Value) -> Vec<&crate::eval::Content> {
-    match value {
-        Value::Content(content) => vec![content],
-        Value::Array(items) => items.iter().flat_map(contents).collect(),
-        _ => Vec::new(),
+    fn add<'v>(
+        value: &'v Value,
+        seen: &mut HashSet<(usize, usize)>,
+        out: &mut Vec<&'v crate::eval::Content>,
+    ) {
+        match value {
+            Value::Content(content) => out.push(content),
+            Value::Array(items) if seen.insert((items.storage(), items.len())) => {
+                for item in items.iter() {
+                    add(item, seen, out);
+                }
+            }
+            _ => {}
+        }
     }
+    let mut out = Vec::new();
+    add(value, &mut HashSet::new(), &mut out);
+    out
 }
 
 /// The samples a deck of a build shows on pages of their own (SPEC

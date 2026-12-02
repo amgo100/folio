@@ -23,7 +23,7 @@
 //! A region is sealed: its content may not hold what would reach outside
 //! it, which this checks once its function has made it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{BODY, ElementKind, Location, Name, QualifiedName};
@@ -174,10 +174,11 @@ impl Vm<'_> {
             next_sample: 1,
             samples: HashMap::new(),
             labelled: labelled_dynamic(&element),
+            arrays: HashMap::new(),
         };
         self.render_fields(&mut element, &mut scopes, &mut cx)?;
         if !cx.samples.is_empty() {
-            self.sample_captions(&mut element, &cx.samples)?;
+            self.sample_captions(&mut element, &cx.samples, &mut HashMap::new())?;
         }
         Ok(element)
     }
@@ -287,6 +288,11 @@ impl Vm<'_> {
         Ok(match value {
             Value::Content(content) => Value::Content(self.render_content(content, scopes, cx)?),
             Value::Array(items) => {
+                // A list shared in a value is rendered once (#491).
+                let key = (items.storage(), items.len());
+                if let Some(done) = cx.arrays.get(&key) {
+                    return Ok(done.clone());
+                }
                 let mut out = EcoVec::with_capacity(items.len());
                 for item in items {
                     out.push(if holds_live_value(&item) {
@@ -295,7 +301,9 @@ impl Vm<'_> {
                         item
                     });
                 }
-                Value::Array(out.into_iter().collect())
+                let done = Value::Array(out.into_iter().collect());
+                cx.arrays.insert(key, done.clone());
+                done
             }
             other => other,
         })
@@ -554,13 +562,19 @@ impl Vm<'_> {
         &mut self,
         element: &mut Element,
         samples: &HashMap<EcoString, Vec<(u32, Value)>>,
+        memo: &mut HashMap<(usize, usize), Value>,
     ) -> EvalResult<()> {
-        let keys: Vec<EcoString> = element.fields.iter().map(|(k, _)| k.clone()).collect();
+        let keys: Vec<EcoString> = element
+            .fields
+            .iter()
+            .filter(|(_, v)| !contents(v).is_empty())
+            .map(|(k, _)| k.clone())
+            .collect();
         for key in keys {
             let Some(value) = element.fields.remove(&key) else {
                 continue;
             };
-            let value = self.caption_value(value, samples)?;
+            let value = self.caption_value(value, samples, memo)?;
             element.fields.insert(key, value);
         }
         Ok(())
@@ -570,6 +584,7 @@ impl Vm<'_> {
         &mut self,
         value: Value,
         samples: &HashMap<EcoString, Vec<(u32, Value)>>,
+        memo: &mut HashMap<(usize, usize), Value>,
     ) -> EvalResult<Value> {
         Ok(match value {
             Value::Content(mut content) => {
@@ -580,17 +595,25 @@ impl Vm<'_> {
                     {
                         self.caption_at(child, at)?;
                     } else if !is(child, LIVE) {
-                        self.sample_captions(child, samples)?;
+                        self.sample_captions(child, samples, memo)?;
                     }
                 }
                 Value::Content(content)
             }
-            Value::Array(items) => {
+            // A list without content holds no input; a list shared in a
+            // value is walked once (#491).
+            Value::Array(items) if !contents(&Value::Array(items.clone())).is_empty() => {
+                let key = (items.storage(), items.len());
+                if let Some(done) = memo.get(&key) {
+                    return Ok(done.clone());
+                }
                 let mut out = EcoVec::with_capacity(items.len());
                 for item in items {
-                    out.push(self.caption_value(item, samples)?);
+                    out.push(self.caption_value(item, samples, memo)?);
                 }
-                Value::Array(out.into_iter().collect())
+                let done = Value::Array(out.into_iter().collect());
+                memo.insert(key, done.clone());
+                done
             }
             other => other,
         })
@@ -647,6 +670,8 @@ struct Regions {
     samples: HashMap<EcoString, Vec<(u32, Value)>>,
     /// The slide's labelled elements, which `bind:` names.
     labelled: HashMap<EcoString, Element>,
+    /// The lists rendered so far, by their storage.
+    arrays: HashMap<(usize, usize), Value>,
 }
 
 /// A rendering of a region, or an input's caption, at sample `sample`;
@@ -917,13 +942,23 @@ fn labelled_dynamic(slide: &Element) -> HashMap<EcoString, Element> {
     out
 }
 
-/// The content a field's value holds.
+/// The content a field's value holds, each list it shares looked at once:
+/// `a = (a, a)` forty times is a list of 2^40 items (#491).
 fn contents(value: &Value) -> Vec<&Content> {
-    match value {
-        Value::Content(content) => vec![content],
-        Value::Array(items) => items.iter().flat_map(contents).collect(),
-        _ => Vec::new(),
+    fn add<'v>(value: &'v Value, seen: &mut HashSet<(usize, usize)>, out: &mut Vec<&'v Content>) {
+        match value {
+            Value::Content(content) => out.push(content),
+            Value::Array(items) if seen.insert((items.storage(), items.len())) => {
+                for item in items.iter() {
+                    add(item, seen, out);
+                }
+            }
+            _ => {}
+        }
     }
+    let mut out = Vec::new();
+    add(value, &mut HashSet::new(), &mut out);
+    out
 }
 
 fn holds_live(element: &Element) -> bool {
@@ -931,11 +966,9 @@ fn holds_live(element: &Element) -> bool {
 }
 
 fn holds_live_value(value: &Value) -> bool {
-    match value {
-        Value::Content(content) => content.nodes().iter().any(node_holds_live),
-        Value::Array(items) => items.iter().any(holds_live_value),
-        _ => false,
-    }
+    contents(value)
+        .into_iter()
+        .any(|content| content.nodes().iter().any(node_holds_live))
 }
 
 fn node_holds_live(node: &Node) -> bool {

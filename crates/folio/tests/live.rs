@@ -311,3 +311,28 @@ fn a_stepped_input_is_checked_at_the_values_it_takes() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(found[0].message.contains("`k` = 0.3"), "{found:?}");
 }
+
+/// A value that shares its parts is walked in time that does not grow
+/// with the parts it shares (#491), on a slide with a live region, by its
+/// evaluation. A whole build waits on the slides' collection (#928).
+#[test]
+fn shared_values_with_a_region_are_walked_once() {
+    let mut doubled = String::from("#let a = (rgb(\"000000\"),)\n");
+    for _ in 0..40 {
+        doubled.push_str("#let a = (a, a)\n");
+    }
+    let start = std::time::Instant::now();
+    let w = world(
+        "",
+        &format!(
+            "{doubled}#slide[\n  #toggle(\"t\")\n  #live(samples: ((t: true),), (t) => [Drag #t.])\n  \
+             #figure(override: (padding: a))[]\n]\n"
+        ),
+    );
+    folio::evaluate(&w, None).unwrap();
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(20),
+        "{:?}",
+        start.elapsed()
+    );
+}
