@@ -345,6 +345,10 @@ pub struct DeckSlide {
     /// The text of its body placeholder, if any. A slide whose layout has
     /// no body placeholder shows it in a text box where the body would be.
     pub body: Option<TextBody>,
+    /// Where its body is on this slide, where not where its layout puts it:
+    /// below a picture above the text (D-907-1). The text stays in the
+    /// placeholder, which restyles from the master.
+    pub body_frame: Option<Frame>,
     /// Its pictures that go in picture placeholders, in order: those its
     /// layout has no placeholder for are placed as shapes in the frame the
     /// caller gives.
@@ -362,6 +366,7 @@ impl DeckSlide {
             layout,
             title: None,
             body: None,
+            body_frame: None,
             pictures: Vec::new(),
             shapes: Vec::new(),
             notes: None,
@@ -1247,11 +1252,20 @@ impl Deck {
                     "Content",
                     &[("idx", &BODY_IDX.to_string())],
                 );
-                w.empty("p:spPr", &[]);
+                match slide.body_frame {
+                    Some(frame) => {
+                        w.start("p:spPr", &[]);
+                        write_xfrm(&mut w, "a:xfrm", frame);
+                        w.end("p:spPr");
+                    }
+                    None => w.empty("p:spPr", &[]),
+                }
                 self.write_text_body(&mut w, body, cx, true);
                 w.end("p:sp");
             } else {
-                let frame = self.default_frame(&PlaceholderKind::Body);
+                let frame = slide
+                    .body_frame
+                    .unwrap_or_else(|| self.default_frame(&PlaceholderKind::Body));
                 let shape_id = next_id();
                 let mut body = body.clone();
                 for paragraph in &mut body.paragraphs {

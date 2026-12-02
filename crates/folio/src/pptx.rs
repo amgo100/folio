@@ -100,6 +100,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         hiding: 0,
         owners: None,
         away: Vec::new(),
+        opened: HashMap::new(),
+        enclosing: Vec::new(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -406,9 +408,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The slides of one source slide's steps are fitted together.
     let mut drafts = deck_slides.into_iter().peekable();
     while let Some(first) = drafts.next() {
-        let (frame, fitting, span, group) =
+        let (first_frame, fitting, span, group) =
             (first.body_frame, first.fitting, first.span, first.group);
+        let mut frame = first_frame;
         let mut steps = Vec::new();
+        // The body starts below the pictures above all its text, on every
+        // step at the lowest place a step needs (D-907-1).
+        let mut lifted: Option<Frame> = None;
         for made in std::iter::once(first)
             .chain(std::iter::from_fn(|| drafts.next_if(|d| d.group == group)))
         {
@@ -420,10 +426,35 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 elsewhere,
                 ..
             } = made;
+            if out.body.is_some() {
+                let laid: Vec<Location> = free.iter().map(|f| f.location).collect();
+                if let Some(below) =
+                    below_pictures(body_frame, &owners, &laid, &cx.opened, measured, scale)
+                    && lifted.is_none_or(|l| below.y > l.y)
+                {
+                    lifted = Some(below);
+                }
+            }
             place(&mut out, free, body_frame, &boxes, &mut cx.render);
             steps.push((out, owners, elsewhere));
         }
-        fit(db, steps, frame, fitting, span, measured, &mut fitted);
+        if let Some(lifted) = lifted {
+            frame = lifted;
+            for (out, ..) in &mut steps {
+                if out.body.is_some() {
+                    out.body_frame = Some(lifted);
+                }
+            }
+        }
+        fit(
+            db,
+            steps,
+            [frame, first_frame],
+            fitting,
+            span,
+            measured,
+            &mut fitted,
+        );
     }
     let deck_slides = fitted;
 
@@ -604,6 +635,78 @@ impl Measured<'_> {
     }
 }
 
+/// How far below the top of a block what is laid out there may start and
+/// still open it, such as a figure's padding above its picture: 12pt, in
+/// EMU.
+const OPENS: i64 = 152_400;
+
+/// Where a slide's body starts below the pictures, tables and drawings
+/// layout sets above all its text, beside the body (D-907-1): its frame
+/// from the foot of the lowest of them to where it ends, or `None` where
+/// nothing is above the text, or what is leaves the body too little room.
+/// `laid` are the slide's free items, placed where layout puts them;
+/// `opened` the block each inline picture is in, which it opens where it
+/// stands at the block's top, as a figure's picture does its caption.
+fn below_pictures(
+    frame: Frame,
+    owners: &[Location],
+    laid: &[Location],
+    opened: &HashMap<Location, [Option<Location>; 2]>,
+    measured: Measured<'_>,
+    scale: (f64, f64),
+) -> Option<Frame> {
+    let boxes = |l: &Location| measured.extents.get(l).map_or(&[][..], |e| e.as_slice());
+    let laid: Vec<(Location, usize, Frame)> = laid
+        .iter()
+        .filter(|l| !owners.contains(l))
+        .flat_map(|l| boxes(l).iter().map(move |(p, f)| (*l, *p, *f)))
+        .collect();
+    // The top of the text, on the first page it is on: below what is laid
+    // out at the top of its block, such as the picture of a figure whose
+    // caption is the text.
+    let (page, top) = owners
+        .iter()
+        .flat_map(|o| boxes(o).iter().map(move |(p, f)| (o, *p, *f)))
+        .map(|(owner, page, f)| {
+            let mut top = f.y;
+            while let Some(below) = laid
+                .iter()
+                .filter(|(l, p, b)| {
+                    opened.get(l).is_some_and(|o| o.contains(&Some(*owner)))
+                        && *p == page
+                        && b.y <= top + OPENS
+                        && b.y + b.height > top
+                })
+                .map(|(_, _, b)| b.y + b.height)
+                .max()
+            {
+                top = below;
+            }
+            (page, top)
+        })
+        .min()?;
+    // Layout's positions on the slide, as `boxes` scales them.
+    let x = |v: i64| (v as f64 * scale.0).round() as i64;
+    let y = |v: i64| (v as f64 * scale.1).round() as i64;
+    let foot = laid
+        .iter()
+        .map(|(_, p, f)| (p, f))
+        .filter(|(p, f)| {
+            **p == page
+                && f.y + f.height <= top
+                && x(f.x) < frame.x + frame.width
+                && x(f.x + f.width) > frame.x
+        })
+        .map(|(_, f)| y(f.y + f.height))
+        .max()?;
+    let end = frame.y + frame.height;
+    (foot > frame.y && end - foot > 2 * INSET_Y + 457_200).then_some(Frame {
+        y: foot,
+        height: end - foot,
+        ..frame
+    })
+}
+
 /// Fits a slide's body text to its placeholder (SPEC §11.3) and adds its
 /// slides, one per step, or the slides they are split into, to `out`: the
 /// text as Folio lays it out, at the width of the placeholder, against the
@@ -614,14 +717,15 @@ impl Measured<'_> {
 fn fit(
     db: &dyn Db,
     steps: Vec<(DeckSlide, Vec<Location>, Vec<Location>)>,
-    frame: Frame,
+    [frame, rest]: [Frame; 2],
     fitting: Fitting,
     span: Span,
     measured: Measured<'_>,
     out: &mut Vec<DeckSlide>,
 ) {
-    let available =
-        ((frame.height - 2 * INSET_Y).max(0) as f64 * (1.0 - fitting.margin)).floor() as i64;
+    let room =
+        |f: Frame| ((f.height - 2 * INSET_Y).max(0) as f64 * (1.0 - fitting.margin)).floor() as i64;
+    let available = room(frame);
     // Each step's paragraphs' starts and its text's height: text set in a
     // narrower placeholder than layout's body takes more lines, in
     // proportion.
@@ -703,7 +807,9 @@ fn fit(
             out.push(slide);
         }
     } else {
-        split(steps, &measures, tallest, available, out);
+        // Parts after the first have the layout's frame, not the first's,
+        // which starts below its pictures.
+        split(steps, &measures, tallest, [available, room(rest)], out);
     }
 }
 
@@ -717,9 +823,10 @@ fn split(
     steps: Vec<(DeckSlide, Vec<Location>, Vec<Location>)>,
     measures: &[Option<(Vec<i64>, i64)>],
     tallest: usize,
-    available: i64,
+    [first_room, rest_room]: [i64; 2],
     out: &mut Vec<DeckSlide>,
 ) {
+    let room = |k: usize| if k == 0 { first_room } else { rest_room };
     let (starts, total) = measures[tallest].clone().unwrap_or_default();
     // The part each block of the tallest step is in: a new part starts at
     // a block, not at a later paragraph of one, when what the current part
@@ -734,7 +841,7 @@ fn split(
             .find(|&j| reference[j] != *owner)
             .map_or(total, |j| starts[j]);
         let top = *tops.last().expect("never empty");
-        if new_block && i > 0 && end - top > available && starts[i] > top {
+        if new_block && i > 0 && end - top > room(tops.len() - 1) && starts[i] > top {
             tops.push(starts[i]);
         }
         part_of.entry(*owner).or_insert(tops.len() - 1);
@@ -760,6 +867,7 @@ fn split(
             layout,
             title,
             body,
+            body_frame,
             pictures,
             shapes,
             notes,
@@ -782,6 +890,7 @@ fn split(
             if k == 0 {
                 slide.pictures = pictures.clone();
                 slide.shapes = shapes.clone();
+                slide.body_frame = body_frame;
             }
             if !paragraphs.is_empty() {
                 slide.body = Some(TextBody {
@@ -789,8 +898,8 @@ fn split(
                     shrink: None,
                 });
             }
-            if heights[k] > available {
-                shrink(&mut slide, shrink_scale(available, heights[k]));
+            if heights[k] > room(k) {
+                shrink(&mut slide, shrink_scale(room(k), heights[k]));
             }
             parts[k].push(slide);
         }
@@ -1148,6 +1257,11 @@ struct Cx<'a> {
     /// While the slide's body is written, the blocks a step leaves out or
     /// hides without a place in the body: their boxes are not its text's.
     away: Vec<Location>,
+    /// The block each inline picture placed with the free content is in,
+    /// and the block around that.
+    opened: HashMap<Location, [Option<Location>; 2]>,
+    /// The blocks being written, outermost first.
+    enclosing: Vec<Location>,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -1362,7 +1476,9 @@ impl<'a> Cx<'a> {
         if hides {
             self.hiding += 1;
         }
+        self.enclosing.push(block.location);
         self.block_inner(block, base, fonts, depth, body, free, lists);
+        self.enclosing.pop();
         if hides {
             self.hiding -= 1;
         }
@@ -1474,7 +1590,13 @@ impl<'a> Cx<'a> {
                         // at the item's level.
                         None => (Bullet::None, depth.saturating_sub(1), None),
                     };
+                    let before = free.len();
                     let runs = self.runs(paragraph, base, fonts, strip.as_deref(), free);
+                    let around = self.enclosing.iter().rev().nth(1).copied();
+                    for item in &free[before..] {
+                        self.opened
+                            .insert(item.location, [Some(block.location), around]);
+                    }
                     // A paragraph whose text a step hides hides its marker.
                     let hidden = self.hiding > 0
                         || (!runs.is_empty() && runs.iter().all(|r| r.style.hidden));
