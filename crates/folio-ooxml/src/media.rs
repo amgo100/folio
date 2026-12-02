@@ -1,0 +1,177 @@
+//! Images in packages (SPEC §9, §11): rasters, and SVG drawings with a PNG
+//! fallback for applications that cannot draw SVG.
+//!
+//! Office 2016 and later draw the SVG; older versions and other readers
+//! show the PNG. The fallback is the caller's to make (`folio-render`
+//! rasterises it); this module stores both, once per distinct image, and
+//! writes the `a:blip` that names them.
+
+use crate::opc::{Error, Package, PartId, RelId, content_type, rel_type};
+use crate::xml::XmlWriter;
+
+/// An image as a package stores it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Image {
+    /// A PNG file.
+    Png(Vec<u8>),
+    /// A JPEG file.
+    Jpeg(Vec<u8>),
+    /// An SVG drawing and the PNG shown where SVG is not drawn.
+    Svg {
+        /// The SVG file.
+        svg: Vec<u8>,
+        /// Its rendering as a PNG file.
+        fallback: Vec<u8>,
+    },
+}
+
+/// The parts of an image in a package.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct MediaParts {
+    /// The raster part: the image, or the fallback of an SVG drawing.
+    pub raster: PartId,
+    /// The SVG part, for an SVG drawing.
+    pub svg: Option<PartId>,
+}
+
+/// The relationship ids of an image from the part that shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BlipIds {
+    /// The raster part's.
+    pub raster: RelId,
+    /// The SVG part's, for an SVG drawing.
+    pub svg: Option<RelId>,
+}
+
+/// The images of a package, each stored once under a media folder
+/// (`/word/media`, `/ppt/media`) and numbered in the order first added.
+#[derive(Debug, Clone)]
+pub struct Media {
+    folder: String,
+    stored: Vec<(Image, MediaParts)>,
+}
+
+impl Media {
+    /// A store whose parts go in `folder`, such as `/word/media`.
+    pub fn new(folder: &str) -> Self {
+        Self {
+            folder: folder.trim_end_matches('/').to_owned(),
+            stored: Vec::new(),
+        }
+    }
+
+    /// Adds an image to the package, or finds the same bytes added before.
+    pub fn add(&mut self, package: &mut Package, image: &Image) -> Result<MediaParts, Error> {
+        if let Some((_, parts)) = self.stored.iter().find(|(stored, _)| stored == image) {
+            return Ok(*parts);
+        }
+        let n = self.stored.len() + 1;
+        let folder = &self.folder;
+        let parts = match image {
+            Image::Png(data) => MediaParts {
+                raster: package.add_part(
+                    &format!("{folder}/image{n}.png"),
+                    content_type::PNG,
+                    data.clone(),
+                )?,
+                svg: None,
+            },
+            Image::Jpeg(data) => MediaParts {
+                raster: package.add_part(
+                    &format!("{folder}/image{n}.jpeg"),
+                    content_type::JPEG,
+                    data.clone(),
+                )?,
+                svg: None,
+            },
+            Image::Svg { svg, fallback } => MediaParts {
+                raster: package.add_part(
+                    &format!("{folder}/image{n}.png"),
+                    content_type::PNG,
+                    fallback.clone(),
+                )?,
+                svg: Some(package.add_part(
+                    &format!("{folder}/image{n}.svg"),
+                    content_type::SVG,
+                    svg.clone(),
+                )?),
+            },
+        };
+        self.stored.push((image.clone(), parts));
+        Ok(parts)
+    }
+}
+
+impl MediaParts {
+    /// Relates the part that shows the image to its parts.
+    pub fn relate(&self, package: &mut Package, source: PartId) -> BlipIds {
+        BlipIds {
+            raster: package.relate(source, rel_type::IMAGE, self.raster),
+            svg: self
+                .svg
+                .map(|svg| package.relate(source, rel_type::IMAGE, svg)),
+        }
+    }
+}
+
+/// The extension that names an SVG drawing beside a blip's raster.
+const SVG_BLIP_EXT: &str = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}";
+
+/// Writes `<a:blip>` for an image: the raster as its `r:embed`, and the SVG
+/// drawing, if any, in an `asvg:svgBlip` extension. The `a:` and `r:`
+/// prefixes must be declared by the part.
+pub fn write_blip(w: &mut XmlWriter, ids: &BlipIds) {
+    match &ids.svg {
+        None => w.empty("a:blip", &[("r:embed", ids.raster.as_str())]),
+        Some(svg) => {
+            w.start("a:blip", &[("r:embed", ids.raster.as_str())]);
+            w.start("a:extLst", &[]);
+            w.start("a:ext", &[("uri", SVG_BLIP_EXT)]);
+            w.empty(
+                "asvg:svgBlip",
+                &[
+                    ("xmlns:asvg", crate::ns::SVG_BLIP),
+                    ("r:embed", svg.as_str()),
+                ],
+            );
+            w.end("a:ext");
+            w.end("a:extLst");
+            w.end("a:blip");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stores_each_image_once() {
+        let mut pkg = Package::new();
+        let doc = pkg
+            .add_part("/word/document.xml", content_type::DOCX_DOCUMENT, vec![])
+            .unwrap();
+        let mut media = Media::new("/word/media");
+        let svg = Image::Svg {
+            svg: b"<svg/>".to_vec(),
+            fallback: b"png".to_vec(),
+        };
+        let a = media.add(&mut pkg, &svg).unwrap();
+        let b = media.add(&mut pkg, &Image::Png(b"png".to_vec())).unwrap();
+        assert_eq!(media.add(&mut pkg, &svg).unwrap(), a);
+        assert_ne!(a.raster, b.raster);
+        assert_eq!(pkg.name(a.raster).as_str(), "/word/media/image1.png");
+        assert_eq!(pkg.name(a.svg.unwrap()).as_str(), "/word/media/image1.svg");
+        assert_eq!(pkg.name(b.raster).as_str(), "/word/media/image2.png");
+
+        let ids = a.relate(&mut pkg, doc);
+        let mut w = XmlWriter::new();
+        write_blip(&mut w, &ids);
+        let xml = String::from_utf8(w.finish()).unwrap();
+        assert!(
+            xml.contains(r#"<a:blip r:embed="rId1"><a:extLst>"#),
+            "{xml}"
+        );
+        assert!(xml.contains(r#"r:embed="rId2"/>"#), "{xml}");
+    }
+}

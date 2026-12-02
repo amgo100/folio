@@ -1,0 +1,202 @@
+//! The export report (SPEC §2.5, §5.5, §11.2): what a DOCX or PPTX file
+//! could not say as Office says it.
+//!
+//! A writer collects three kinds of item: properties with no Office
+//! equivalent, which the file leaves out; direct formatting it had to use;
+//! and the fonts the file's recipients need. Items are kept once each, in
+//! the order first reported, so the report is the same on every run.
+
+use std::collections::BTreeMap;
+
+use crate::provenance::ProvenanceId;
+
+/// Why a writer formatted content directly rather than through a style.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum DirectReason {
+    /// A content override in local mode (SPEC §5.4).
+    ContentOverride,
+    /// The property has no Word style or PowerPoint placeholder equivalent
+    /// (anchors, table widths, section settings, a paragraph's numbering
+    /// reference).
+    NoStyleEquivalent,
+}
+
+/// One item of the report.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ReportItem {
+    /// A property that Office cannot express, left out of the file.
+    Unsupported {
+        /// The property's name, as stylesheets write it.
+        property: String,
+        /// The element it was set on.
+        element: String,
+        /// How many times it was left out.
+        count: u32,
+        /// Where it was first met.
+        first: Option<ProvenanceId>,
+    },
+    /// A property written as direct formatting.
+    Direct {
+        /// The property's name.
+        property: String,
+        /// The element it was set on.
+        element: String,
+        /// Why it is direct.
+        reason: DirectReason,
+        /// How many times.
+        count: u32,
+        /// Where it was first met.
+        first: Option<ProvenanceId>,
+    },
+    /// A font the file uses, which recipients need unless it is embedded.
+    Font {
+        /// The family.
+        family: String,
+        /// Whether the file embeds it (SPEC §2.5).
+        embedded: bool,
+    },
+}
+
+/// The report of one written file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ExportReport {
+    items: Vec<ReportItem>,
+    index: BTreeMap<(u8, String, String, u8), usize>,
+}
+
+impl ExportReport {
+    /// An empty report.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reports a property left out because Office cannot express it.
+    pub fn unsupported(&mut self, property: &str, element: &str, at: Option<ProvenanceId>) {
+        let key = (0, property.to_owned(), element.to_owned(), 0);
+        match self.index.get(&key) {
+            Some(&i) => {
+                if let ReportItem::Unsupported { count, .. } = &mut self.items[i] {
+                    *count += 1;
+                }
+            }
+            None => self.push(
+                key,
+                ReportItem::Unsupported {
+                    property: property.to_owned(),
+                    element: element.to_owned(),
+                    count: 1,
+                    first: at,
+                },
+            ),
+        }
+    }
+
+    /// Reports a property written as direct formatting.
+    pub fn direct(
+        &mut self,
+        property: &str,
+        element: &str,
+        reason: DirectReason,
+        at: Option<ProvenanceId>,
+    ) {
+        let key = (1, property.to_owned(), element.to_owned(), reason as u8);
+        match self.index.get(&key) {
+            Some(&i) => {
+                if let ReportItem::Direct { count, .. } = &mut self.items[i] {
+                    *count += 1;
+                }
+            }
+            None => self.push(
+                key,
+                ReportItem::Direct {
+                    property: property.to_owned(),
+                    element: element.to_owned(),
+                    reason,
+                    count: 1,
+                    first: at,
+                },
+            ),
+        }
+    }
+
+    /// Reports a font the file uses. A font reported as embedded once stays
+    /// embedded.
+    pub fn font(&mut self, family: &str, embedded: bool) {
+        let key = (2, family.to_owned(), String::new(), 0);
+        match self.index.get(&key) {
+            Some(&i) => {
+                if let ReportItem::Font { embedded: e, .. } = &mut self.items[i] {
+                    *e |= embedded;
+                }
+            }
+            None => self.push(
+                key,
+                ReportItem::Font {
+                    family: family.to_owned(),
+                    embedded,
+                },
+            ),
+        }
+    }
+
+    fn push(&mut self, key: (u8, String, String, u8), item: ReportItem) {
+        self.index.insert(key, self.items.len());
+        self.items.push(item);
+    }
+
+    /// The items, in the order first reported.
+    pub fn items(&self) -> &[ReportItem] {
+        &self.items
+    }
+
+    /// The families recipients need: those the file uses and does not
+    /// embed, in the order first reported.
+    pub fn fonts_needed(&self) -> impl Iterator<Item = &str> {
+        self.items.iter().filter_map(|item| match item {
+            ReportItem::Font {
+                family,
+                embedded: false,
+            } => Some(family.as_str()),
+            _ => None,
+        })
+    }
+
+    /// Whether the report has no item.
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_each_item_once() {
+        let mut r = ExportReport::new();
+        r.unsupported("baseline-grid", "page", Some(ProvenanceId(4)));
+        r.unsupported("baseline-grid", "page", Some(ProvenanceId(9)));
+        r.direct(
+            "numbering",
+            "question",
+            DirectReason::NoStyleEquivalent,
+            None,
+        );
+        r.font("Calibri", false);
+        r.font("Source Sans 3", false);
+        r.font("Source Sans 3", true);
+        assert_eq!(r.items().len(), 4);
+        assert_eq!(
+            r.items()[0],
+            ReportItem::Unsupported {
+                property: "baseline-grid".into(),
+                element: "page".into(),
+                count: 2,
+                first: Some(ProvenanceId(4)),
+            }
+        );
+        assert_eq!(r.fonts_needed().collect::<Vec<_>>(), ["Calibri"]);
+    }
+}

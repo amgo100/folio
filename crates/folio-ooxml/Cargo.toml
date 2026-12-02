@@ -1,0 +1,21 @@
+[package]
+name = "folio-ooxml"
+description = "OOXML packages (DOCX and PPTX) for Folio"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+flate2.workspace = true
+quick-xml.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+png.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
