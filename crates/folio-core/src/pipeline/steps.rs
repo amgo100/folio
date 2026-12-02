@@ -734,7 +734,8 @@ pub(crate) fn at_step(
     if handout {
         let mut keep = HashSet::new();
         handout_keep(root, &mut keep);
-        for slide in &slides.slides {
+        let flat = slides.flattened(styled);
+        for (slide, _) in slides.slides.iter().zip(&flat).filter(|(_, flat)| **flat) {
             for control in &slide.controls {
                 if control.kind != ControlKind::Only || control.steps.contains(slide.steps) {
                     continue;
@@ -776,7 +777,7 @@ pub(crate) fn at_step(
         if let Some(on) = styles
             .slides
             .get(s)
-            .and_then(|steps| steps.steps.get(at as usize - 1))
+            .and_then(|steps| steps.steps.get((at as usize).checked_sub(1)?))
         {
             restyled.extend(on.restyled.iter().map(|(l, style)| (*l, style)));
         }

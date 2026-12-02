@@ -973,28 +973,8 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let Some(slides) = sequenced.slides.clone() else {
         return Some(plain.clone());
     };
-    let props = &sequenced.styled.properties;
-    let flatten = |style: &ComputedStyle| {
-        matches!(
-            style.value(props, super::builtin(props, "animation")),
-            Some(Value::Keyword(k)) if k.as_str() == "flatten"
-        )
-    };
-    let whole = flatten(&sequenced.styled.root.style);
-    let starts: HashMap<Location, &ComputedStyle> = sequenced
-        .styled
-        .nodes()
-        .into_iter()
-        .filter(|node| matches!(node.name, crate::style::NodeName::Element(_)))
-        .map(|node| (node.location, &node.style))
-        .collect();
-    let flat: Vec<bool> = slides
-        .slides
-        .iter()
-        .map(|slide| {
-            whole || (slide.element && starts.get(&slide.start).is_some_and(|s| flatten(s)))
-        })
-        .collect();
+    let flat = slides.flattened(&sequenced.styled);
+    report_animation(db, &sequenced.styled, &slides);
     if slides
         .slides
         .iter()
@@ -1028,6 +1008,10 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         } else {
             (1..=slide.steps).map(|k| (k, k)).collect()
         };
+        let label = |at: u32| SlideLabel {
+            slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
+            step: (!flat[s] && slide.steps > 1).then_some(at),
+        };
         for (key, at) in states {
             if !laid.contains_key(&key) {
                 let stepped = build.base(db).with_step(db, key);
@@ -1038,6 +1022,32 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             let (pages, ranges, tree) = &laid[&key];
             let hidden = crate::pipeline::steps::hidden(slide, at, &tree.root);
             let copy = !flat[s] && at < slide.steps;
+            // A slide of which the step lays nothing out is a blank page of
+            // its master, as the plain build places it.
+            if ranges[s].is_empty() {
+                let master = slide_ranges(plain, &slides)
+                    .get(s)
+                    .and_then(|range| plain.pages.get(range.start))
+                    .map_or(plain.master, |page| page.master);
+                let mut fragment = Fragment::new(master.size);
+                fragment.push_fragment(master.body.origin, Fragment::new(master.body.size));
+                if copy {
+                    for (_, item) in fragment.items.make_mut() {
+                        if let FragmentItem::Group(group) = item {
+                            group.artifact = true;
+                        }
+                    }
+                }
+                hashes.push(page_hash(content_hash(&fragment), &master));
+                out.push(Page {
+                    fragment,
+                    lines: EcoVec::new(),
+                    master,
+                    baselines: EcoVec::new(),
+                });
+                labels.push(label(at));
+                continue;
+            }
             for i in ranges[s].clone() {
                 let mut page = pages.pages[i].clone();
                 if !hidden.is_empty() {
@@ -1057,10 +1067,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 };
                 hashes.push(hash);
                 out.push(page);
-                labels.push(SlideLabel {
-                    slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
-                    step: (!flat[s] && slide.steps > 1).then_some(at),
-                });
+                labels.push(label(at));
             }
         }
     }
@@ -1075,10 +1082,55 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     })
 }
 
+/// Warns, once, at the first element other than the `doc` element and a
+/// `#slide` whose `animation` is `flatten`: only those flatten slides
+/// (SPEC §10.4).
+fn report_animation(db: &dyn Db, styled: &Styled, slides: &Slides) {
+    let whole: HashSet<Location> = slides
+        .slides
+        .iter()
+        .filter(|slide| slide.element)
+        .map(|slide| slide.start)
+        .collect();
+    let props = &styled.properties;
+    let found = styled.nodes().into_iter().skip(1).find(|node| {
+        matches!(node.name, crate::style::NodeName::Element(_))
+            && !whole.contains(&node.location)
+            && matches!(
+                node.style.value(props, super::builtin(props, "animation")),
+                Some(Value::Keyword(k)) if k.as_str() == "flatten"
+            )
+    });
+    if let Some(node) = found {
+        diag::report(
+            db,
+            Diagnostic::warning(
+                node.span,
+                "`animation: flatten` has no effect here: it flattens a `#slide`, or every \
+                 slide when set on `doc`",
+            )
+            .with_hint("for a deck split by `slide-break`, write `doc { animation: flatten; }`"),
+        );
+    }
+}
+
 /// `fragment` without what `hidden` holds: the boxes of its elements and
-/// the glyphs of their text, the rest of a glyph run kept where it stands.
-/// `around` is the element the fragment is in.
+/// the glyphs of their text, the rest of a glyph run kept where it stands,
+/// and the shapes their nodes draw (underlines, backgrounds). `around` is
+/// the element the fragment is in.
 fn hide(fragment: &Fragment, hidden: &HashSet<Location>, around: Location) -> Fragment {
+    let sources: HashSet<folio_component::SourceRef> =
+        hidden.iter().map(|location| location.source).collect();
+    hide_in(fragment, hidden, &sources, around)
+}
+
+/// [`hide`], with the source nodes of `hidden`.
+fn hide_in(
+    fragment: &Fragment,
+    hidden: &HashSet<Location>,
+    sources: &HashSet<folio_component::SourceRef>,
+    around: Location,
+) -> Fragment {
     let own = match fragment.location() {
         Location::DETACHED => around,
         location => location,
@@ -1091,7 +1143,10 @@ fn hide(fragment: &Fragment, hidden: &HashSet<Location>, around: Location) -> Fr
                 if hidden.contains(&group.location()) {
                     continue;
                 }
-                items.push((*pos, FragmentItem::Group(hide(group, hidden, own))));
+                items.push((
+                    *pos,
+                    FragmentItem::Group(hide_in(group, hidden, sources, own)),
+                ));
             }
             FragmentItem::Text(run) => {
                 let shown = |i: usize| {
@@ -1133,6 +1188,7 @@ fn hide(fragment: &Fragment, hidden: &HashSet<Location>, around: Location) -> Fr
             }
             FragmentItem::Object(object) if hidden.contains(&object.location) => {}
             FragmentItem::Image(image) if hidden.contains(&image.location) => {}
+            FragmentItem::Shape { source, .. } if sources.contains(source) => {}
             _ if hidden.contains(&own) => {}
             _ => items.push((*pos, item.clone())),
         }

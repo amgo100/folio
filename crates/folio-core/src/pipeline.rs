@@ -189,6 +189,10 @@ pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
 /// build and its passes ([`resolve_counters`]).
 #[salsa::tracked(returns(ref))]
 pub fn resolve(db: &dyn Db, build: Build<'_>) -> Option<Resolved> {
+    // A step of a deck resolves as the build does.
+    if build.step(db).is_some() {
+        return resolve(db, build.base(db)).clone();
+    }
     let counted = resolve_counters(db, build.base(db)).as_ref()?;
     let mut resolution = counted.resolution.clone();
     if !resolution.page_targets().is_empty() {

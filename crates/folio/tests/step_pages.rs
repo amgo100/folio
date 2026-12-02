@@ -203,3 +203,26 @@ fn the_pdf_is_labelled_by_slide_and_step() {
     assert_eq!(count, 5);
     assert!(pdf.windows(11).any(|w| w == b"/PageLabels"));
 }
+
+/// A slide of which a step lays nothing out keeps a blank page on that
+/// step, so its steps and labels stay in order (SPEC §10.4).
+#[test]
+fn a_step_with_nothing_laid_out_is_a_blank_page() {
+    let world = world(
+        "",
+        "#slide[First.]\n\n#slide[#only(\"2-\")[Later.]]\n\n#slide[Last.]\n",
+    );
+    check("blank-step", &dump(&world, "slides"));
+}
+
+/// Flattening is for slides and the `doc` element: elsewhere it warns, and
+/// a deck that flattens one slide warns of no other slide's `#only`.
+#[test]
+fn flatten_where_it_applies() {
+    let world = world(
+        "paragraph { animation: flatten; }\nslide.flat { animation: flatten; }\n",
+        "#slide(class: \"flat\")[Flat. #pause Later.]\n\n\
+         #slide[Shown. #only(\"1\")[On one only.]\n\n#pause\n\nMore.]\n",
+    );
+    check("flatten-where", &dump(&world, "slides"));
+}

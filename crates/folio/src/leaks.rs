@@ -86,7 +86,8 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
     }
     let variant = build.variant(db).clone();
     let mut found = Found::new(variant.as_ref().map(|v| v.as_str()));
-    let pages = pages(db, build).as_ref()?;
+    // The pages the PDF writes: a deck's step pages too (SPEC §10.4).
+    let pages = folio_core::layout::deck_pages(db, build).as_ref()?;
     let input = pdf_input(db, build).as_ref()?;
     let fonts = FontTable(fonts(db, build.project(db)));
     let document = input.document(pages, &fonts);

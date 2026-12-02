@@ -388,12 +388,13 @@ impl<'db> Build<'db> {
         )
     }
 
-    /// Whether the build is a layout pass of the page-number fixpoint,
-    /// whose diagnostics are those of the build it is a pass of. The stages
-    /// whose diagnostics depend on the text of page-number references, the
-    /// paragraph and page builders, report nothing for a pass.
+    /// Whether the build is a layout pass of the page-number fixpoint, or
+    /// a step of a deck, whose diagnostics are those of the build it is of
+    /// ([`Build::base`]). The stages whose diagnostics depend on the text of
+    /// page-number references or on the step, the paragraph and page
+    /// builders, report nothing for such a build.
     pub fn is_pass(self, db: &'db dyn Db) -> bool {
-        self.pass(db).is_some()
+        self.pass(db).is_some() || self.step(db).is_some()
     }
 }
 
