@@ -18,6 +18,7 @@ use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
     ElementSchema, FallbackPiece, FieldDecl, FieldType, Instance, Name, PublishedValue,
     RuntimeBehaviour, RuntimeDecl, RuntimeSignature, StaticFallback, Target, Value, ValueKind,
+    published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -125,6 +126,15 @@ impl RuntimeBehaviour for Countdown {
 
     fn fallback(&self, fields: &Instance, _: Target) -> StaticFallback {
         StaticFallback::new([FallbackPiece::Text(clock(duration(fields)))])
+    }
+
+    /// The time left: the clock shows `remaining` (SPEC §13.4).
+    fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
+        let remaining = match published_value(values, "remaining") {
+            Some(Value::Duration(seconds)) => seconds.get(),
+            _ => duration(fields),
+        };
+        Some(EcoVec::from([FallbackPiece::Text(clock(remaining))]))
     }
 }
 

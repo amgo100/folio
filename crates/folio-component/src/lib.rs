@@ -107,7 +107,7 @@ pub use self::property::{Effect, PropertyDecl};
 pub use self::registry::{Registered, Registry, RegistryError};
 pub use self::runtime::{
     FallbackPiece, FallbackWord, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature,
-    StaticFallback, ValueKind,
+    StaticFallback, ValueKind, published_value,
 };
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};

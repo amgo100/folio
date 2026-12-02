@@ -112,6 +112,8 @@ fn dynamic_elements_register() {
     assert_eq!(signature.get("value").unwrap().range, Some((0.0, 10.0)));
     assert_eq!(signature.presses().unwrap().name.as_str(), "turns");
     assert!(!signature.control);
+    // An element whose text does not depend on its values gives none.
+    assert!(panel.runtime("dial").unwrap().text(&view, &[]).is_none());
     // A behaviour the component gives for an element it does not declare
     // dynamic is not reached.
     assert!(panel.runtime("group").is_none());

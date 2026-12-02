@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{BODY, Registered, RuntimeSignature};
+use folio_component::{Abs, BODY, Registered, RuntimeSignature};
 use folio_syntax::Span;
 
 use crate::component::ComponentHost;
@@ -456,4 +456,280 @@ pub fn static_fallback(
         }
         _ => Shown::Own,
     }
+}
+
+/// How many renderings of a dynamic element the box of `reserve: auto` is
+/// measured from at most: every combination of its published values'
+/// extremes up to this many, and each value's extremes with the others at
+/// their defaults beyond (SPEC §10.5).
+const MAX_RENDERINGS: usize = 256;
+
+/// The texts a dynamic element shows at the extremes of its published
+/// values, in the language `lang` and number format `format` of its text,
+/// as plain text that the text stage measures for `reserve` (SPEC §10.5);
+/// `None` for an element that is not dynamic or whose text does not depend
+/// on its values. States change paint only (§3.5), so one rendering
+/// stands for every state.
+pub(crate) fn renderings(
+    db: &dyn Db,
+    project: crate::db::Project,
+    element: &Element,
+    lang: &str,
+    format: &folio_math::NumberFormat,
+) -> Option<Vec<EcoString>> {
+    use folio_component::{Value as Plain, ValueKind};
+    let namespace = element.name.namespace.as_ref()?;
+    let host = component_host(db, project).as_ref()?;
+    let behaviour = host
+        .components()
+        .find(|c| &c.manifest.namespace() == namespace)?
+        .runtime(element.name.name.as_str())?;
+    let view = crate::eval::instance_view(element);
+    let signature = behaviour.signature(&view);
+    // The values each published value is tried at: its default and the
+    // ends of its range, both booleans, every option.
+    let choices: Vec<(folio_component::Name, Vec<Plain>)> = signature
+        .values
+        .iter()
+        .map(|value| {
+            let mut at = vec![value.default.clone()];
+            match (&value.kind, value.range) {
+                (ValueKind::Number, Some((lo, hi))) => {
+                    at.extend([Plain::Number(lo.into()), Plain::Number(hi.into())]);
+                }
+                (ValueKind::Duration, Some((lo, hi))) => {
+                    at.extend([Plain::Duration(lo.into()), Plain::Duration(hi.into())]);
+                }
+                (ValueKind::Bool, _) => at.extend([Plain::Bool(false), Plain::Bool(true)]),
+                (ValueKind::Choice(options), _) => {
+                    at.extend(options.iter().take(MAX_RENDERINGS).cloned().map(Plain::Str));
+                }
+                _ => {}
+            }
+            at.dedup();
+            (value.name.clone(), at)
+        })
+        .collect();
+    let defaults: Vec<(folio_component::Name, Plain)> = choices
+        .iter()
+        .map(|(name, at)| (name.clone(), at[0].clone()))
+        .collect();
+    let product = choices
+        .iter()
+        .try_fold(1usize, |n, (_, at)| n.checked_mul(at.len()))
+        .filter(|&n| n <= MAX_RENDERINGS);
+    let mut combinations: Vec<Vec<(folio_component::Name, Plain)>> = Vec::new();
+    if product.is_some() {
+        combinations.push(Vec::new());
+        for (name, at) in &choices {
+            combinations = combinations
+                .into_iter()
+                .flat_map(|combination| {
+                    at.iter().map(move |value| {
+                        let mut next = combination.clone();
+                        next.push((name.clone(), value.clone()));
+                        next
+                    })
+                })
+                .collect();
+        }
+    } else {
+        for (i, (name, at)) in choices.iter().enumerate() {
+            for value in at {
+                let mut combination = defaults.clone();
+                combination[i] = (name.clone(), value.clone());
+                combinations.push(combination);
+            }
+        }
+    }
+    let mut texts: Vec<EcoString> = Vec::new();
+    for combination in &combinations {
+        let pieces = behaviour.text(&view, combination)?;
+        let text = plain_pieces(&pieces, element, lang, format);
+        if !texts.contains(&text) {
+            texts.push(text);
+        }
+    }
+    Some(texts)
+}
+
+/// Pieces of a dynamic element's text as plain text: a quantity's number
+/// in the number format and its unit with powers as superscripts, as
+/// `qty(..)` sets them (`45°`, `12 m s⁻¹`).
+fn plain_pieces(
+    pieces: &[folio_component::FallbackPiece],
+    element: &Element,
+    lang: &str,
+    format: &folio_math::NumberFormat,
+) -> EcoString {
+    use folio_component::FallbackPiece;
+    let mut out = EcoString::new();
+    for piece in pieces {
+        match piece {
+            FallbackPiece::Text(text) => out.push_str(text),
+            FallbackPiece::Field(field) => match element.field(field.as_str()) {
+                Some(Value::Content(content)) => out.push_str(&content.plain_text()),
+                Some(Value::Str(s)) => out.push_str(s),
+                _ => {}
+            },
+            FallbackPiece::Quantity { value, unit } => {
+                let number = if value.fract() == 0.0 && value.abs() < 1e15 {
+                    Some(folio_math::Number::from_int(*value as i64))
+                } else {
+                    folio_math::Number::from_float(*value)
+                };
+                let Some(number) = number else { continue };
+                if number.negative {
+                    out.push('−');
+                }
+                out.push_str(&number.format_mantissa(format));
+                if let Some(exponent) = number.exponent {
+                    out.push_str("×10");
+                    out.push_str(&superscript(i64::from(exponent)));
+                }
+                if let Some(unit) = unit
+                    .as_deref()
+                    .and_then(|u| folio_math::Unit::parse(u).ok())
+                {
+                    if !unit.is_angle() {
+                        out.push('\u{2009}');
+                    }
+                    for (i, factor) in unit.factors.iter().enumerate() {
+                        if i > 0 {
+                            out.push('\u{2009}');
+                        }
+                        out.push_str(&factor.symbol);
+                        if factor.power != 1 {
+                            out.push_str(&superscript(i64::from(factor.power)));
+                        }
+                    }
+                }
+            }
+            FallbackPiece::Word(word) => {
+                out.push_str(crate::eval::fallback_word(*word, lang));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// An integer in superscript digits: `⁻¹`.
+fn superscript(n: i64) -> EcoString {
+    const DIGITS: [char; 10] = ['⁰', '¹', '²', '³', '⁴', '⁵', '⁶', '⁷', '⁸', '⁹'];
+    let mut out = EcoString::new();
+    if n < 0 {
+        out.push('⁻');
+    }
+    for b in n.unsigned_abs().to_string().bytes() {
+        out.push(DIGITS[usize::from(b - b'0')]);
+    }
+    out
+}
+
+/// The box `reserve` gives a dynamic element, from its computed value and
+/// the width of its string where it is one; `None` for `auto`, the largest
+/// rendering's box, which every rendering fits. A single length is a
+/// width, two a width and a height.
+pub(crate) struct Reserved {
+    /// Its width.
+    pub width: Abs,
+    /// Its height, where `reserve` gives one.
+    pub height: Option<Abs>,
+}
+
+impl Reserved {
+    /// The box of a computed `reserve`, with `string` the width of its
+    /// string where it is one.
+    pub(crate) fn of(
+        reserve: Option<&folio_component::Value>,
+        string: Option<Abs>,
+    ) -> Option<Self> {
+        use folio_component::Value as Style;
+        match reserve? {
+            Style::Length(width) => Some(Self {
+                width: *width,
+                height: None,
+            }),
+            Style::Array(items) => match items.as_slice() {
+                [Style::Length(width)] => Some(Self {
+                    width: *width,
+                    height: None,
+                }),
+                [Style::Length(width), Style::Length(height)] => Some(Self {
+                    width: *width,
+                    height: Some(*height),
+                }),
+                _ => None,
+            },
+            Style::Str(_) => Some(Self {
+                width: string?,
+                height: None,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The diagnostic of a dynamic element whose rendering `text`, `width`
+/// wide at a font size of `size`, does not fit the box `reserve` gives it
+/// (SPEC §10.5): an error under `overflow: error`, nothing under `clip`
+/// or `shrink`, which accept it, and a warning otherwise.
+pub(crate) fn overflow(
+    element: &Element,
+    reserved: &Reserved,
+    text: &str,
+    width: Abs,
+    size: Abs,
+    overflow: Option<&folio_component::Value>,
+) -> Option<Diagnostic> {
+    // A hundredth of a point covers the rounding of glyph advances.
+    let slack = Abs::pt(0.01);
+    let wide = width > reserved.width + slack;
+    let tall = reserved.height.is_some_and(|h| size > h + slack);
+    if !wide && !tall {
+        return None;
+    }
+    let error = match overflow {
+        Some(folio_component::Value::Keyword(k)) => match k.as_str() {
+            "error" => true,
+            "clip" | "shrink" => return None,
+            _ => false,
+        },
+        _ => false,
+    };
+    let message = if wide {
+        eco_format!(
+            "`{}` needs {} to show `{text}`, but `reserve` gives it {}",
+            element.name,
+            points(width),
+            points(reserved.width),
+        )
+    } else {
+        eco_format!(
+            "`{}` needs a height of {} to show `{text}`, but `reserve` gives it {}",
+            element.name,
+            points(size),
+            points(reserved.height.unwrap_or(size)),
+        )
+    };
+    let diagnostic = if error {
+        Diagnostic::error(element.span, message)
+    } else {
+        Diagnostic::warning(element.span, message)
+    };
+    Some(
+        diagnostic
+            .with_hint(
+                "`reserve: auto` takes the box of its largest rendering; a string gives the \
+                 width of its widest text",
+            )
+            .with_code(CODE),
+    )
+}
+
+/// A length in points, to a tenth.
+fn points(length: Abs) -> EcoString {
+    let tenths = libm::round(length.to_pt() * 10.0) / 10.0;
+    eco_format!("{tenths}pt")
 }

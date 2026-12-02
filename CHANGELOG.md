@@ -57,8 +57,9 @@ published (SPEC §16.1).
   unit: "deg")`, with `stepper`, `toggle`, `choice`, `button` and
   `#inputs[..]`. On paper they show what they start at (`05:00`, *Launch
   angle: 45°*), or what a stylesheet's `fallback` says, and Folio checks
-  that triggers and bindings name what they read and that each control
-  has a name of its own on its slide.
+  that triggers and bindings name what they read, that each control
+  has a name of its own on its slide, and that every value a countdown
+  or control can show fits the box its `reserve` gives it.
 - **Cite sources** from a BibTeX or CSL-JSON file, in a built-in citation
   style, with a bibliography.
 - **Write in English or Polish**, with the right quotation marks,

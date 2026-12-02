@@ -232,7 +232,7 @@ Applies to slides, lists, dynamic elements and live regions.
 | `animation` | Not settled yet | `none` | no | warns |
 | `live-static` | Not settled yet | `auto` | no | warns |
 | `overflow` | Not settled yet | `auto` | no | warns |
-| `reserve` | `auto`, a length, a width and a height (`6cm 2cm`), or a string measured in the element's font (`"00:00"`): the box a dynamic element occupies | `auto` | no | warns |
+| `reserve` | `auto`, a length, a width and a height (`6cm 2cm`), or a string measured in the element's font (`"00:00"`): the box a dynamic element occupies. `auto` is its largest rendering; a smaller box is a warning (an error with `overflow: error`) | `auto` | no | checked; layout does not keep the box yet |
 | `fallback` | On a dynamic element, what PDF, DOCX and PPTX show: `auto` (its component's: a countdown's time, a slider's caption), `caption` (its label and value), `none`, or text (`text("5 minutes")` or a string) | `auto` | no | yes |
 | `slide-role` | `auto`, `title` (the slide's title, styled by its master's `title` placeholder), `picture`, or `notes` (speaker notes, left out of the slides' pages) | `auto` | no | yes |
 | `slide-layout` | `auto`, or the name of a `slide-layout`: the layout of the slide the element is on | `auto` | no | yes |

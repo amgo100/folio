@@ -202,3 +202,31 @@ fn a_button_starts_a_countdown() {
             .contains("`inputs.slider` publishes no press count")
     );
 }
+
+#[test]
+fn a_slider_is_measured_at_its_extremes() {
+    // The value starts at 5 but reaches 100, wider than `00`.
+    let w = world(
+        "slider { reserve: \"00\"; }\n",
+        "#slide[#slider(\"a\", min: 0, max: 100, value: 5)]\n",
+    );
+    let found = diagnostics(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].message.contains("to show `100`"), "{found:?}");
+    // A choice at its longest option, a toggle at both words.
+    let w = world(
+        "choice { reserve: \"Earth\"; }\ntoggle { reserve: \"on\"; }\n",
+        "#slide[\n  #choice(\"p\", options: (\"Earth\", \"Jupiter\"))\n  #toggle(\"t\")\n]\n",
+    );
+    let found = diagnostics(&w);
+    let messages: Vec<&str> = found.iter().map(|d| d.message.as_str()).collect();
+    assert_eq!(found.len(), 2, "{messages:?}");
+    assert!(messages.iter().any(|m| m.contains("`Jupiter`")));
+    assert!(messages.iter().any(|m| m.contains("`off`")));
+    // A button's text does not change: nothing to check.
+    let w = world(
+        "button { reserve: 1pt; }\n",
+        "#slide[#button(\"b\", label: [Again])]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+}

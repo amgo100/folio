@@ -323,11 +323,11 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
         return None;
     }
     // The Sequence stage reads these (SPEC §10.1, §11.3), and the text
-    // stage a dynamic element's `fallback` (§10.5).
+    // stage a dynamic element's `fallback` and `reserve` (§10.5).
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
-            "slide-break" | "slide-role" | "slide-layout" | "reveal" | "fallback"
+            "slide-break" | "slide-role" | "slide-layout" | "reveal" | "fallback" | "reserve"
         )
     {
         return None;

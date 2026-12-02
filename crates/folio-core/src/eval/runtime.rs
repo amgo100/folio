@@ -32,9 +32,9 @@ use super::vm::Vm;
 use crate::db::component_host;
 
 /// The key of a start condition that says what starts it.
-pub const TRIGGER: &str = "trigger";
+pub(crate) const TRIGGER: &str = "trigger";
 /// The key of a published-value reference that names its element.
-pub const PUBLISHED: &str = "published";
+pub(crate) const PUBLISHED: &str = "published";
 
 /// The start conditions of SPEC §10.3, after every other meaning of their
 /// names, as the track functions of content are: `on-step` and `on` are

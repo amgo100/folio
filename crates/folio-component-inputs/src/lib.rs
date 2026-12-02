@@ -19,7 +19,7 @@ use folio_component::{
     Body, Component, ComponentManifest, ComponentName, ContentKind, Declarations, ElementKind,
     ElementSchema, FallbackPiece, FallbackWord, FieldDecl, FieldType, Instance, InstanceTree,
     LintDiagnostic, Name, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature,
-    StaticFallback, Target, Value, ValueKind,
+    StaticFallback, Target, Value, ValueKind, published_value,
 };
 
 /// The component's name, which is also its namespace.
@@ -201,37 +201,48 @@ impl RuntimeBehaviour for Control {
     fn fallback(&self, fields: &Instance, _: Target) -> StaticFallback {
         // The core sets the caption, *Launch angle: 45°*, where the
         // control has a label, which a view does not hold, and the value
-        // alone where it has none.
-        let caption =
-            |pieces: Vec<FallbackPiece>| StaticFallback::new(pieces).labelled(name("label"), true);
+        // alone where it has none. A button shows its label: a caption
+        // with nothing after it, or its name where it has no label.
+        let value = self
+            .signature(fields)
+            .get("value")
+            .map(|v| v.default.clone());
+        let pieces = value.map_or_else(Vec::new, |value| self.piece(fields, &value));
+        StaticFallback::new(pieces).labelled(name("label"), true)
+    }
+
+    /// The control's value as it shows it; a button shows none.
+    fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
+        let value = published_value(values, "value")?;
+        Some(self.piece(fields, value).into_iter().collect())
+    }
+}
+
+impl Control {
+    /// The pieces that show a value of the control: a slider's number with
+    /// its unit, a toggle's *on* or *off*, a choice's option.
+    fn piece(&self, fields: &Instance, value: &Value) -> Vec<FallbackPiece> {
         match self {
             Self::Slider | Self::Stepper => {
                 let unit = match fields.field("unit") {
                     Some(Value::Str(unit)) if !unit.is_empty() => Some(unit.clone()),
                     _ => None,
                 };
-                caption(vec![FallbackPiece::Quantity {
-                    value: start(fields),
+                vec![FallbackPiece::Quantity {
+                    value: number(value).unwrap_or_else(|| start(fields)),
                     unit,
-                }])
+                }]
             }
-            Self::Toggle => {
-                let on = matches!(fields.field("value"), Some(Value::Bool(true)));
-                caption(vec![FallbackPiece::Word(if on {
-                    FallbackWord::On
-                } else {
-                    FallbackWord::Off
-                })])
-            }
-            Self::Choice => caption(
-                chosen(fields)
-                    .map(FallbackPiece::Text)
-                    .into_iter()
-                    .collect(),
-            ),
-            // A button shows its label: a caption with nothing after it,
-            // or its name where it has no label.
-            Self::Button => caption(vec![]),
+            Self::Toggle => vec![FallbackPiece::Word(if matches!(value, Value::Bool(true)) {
+                FallbackWord::On
+            } else {
+                FallbackWord::Off
+            })],
+            Self::Choice => match value {
+                Value::Str(option) => vec![FallbackPiece::Text(option.clone())],
+                _ => vec![],
+            },
+            Self::Button => vec![],
         }
     }
 }

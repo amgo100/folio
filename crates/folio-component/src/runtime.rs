@@ -74,6 +74,28 @@ pub trait RuntimeBehaviour: Send + Sync + Debug {
     /// published values at their defaults, as text. A stylesheet's
     /// `fallback` property takes precedence over it (SPEC §10.5).
     fn fallback(&self, fields: &Instance, target: Target) -> StaticFallback;
+
+    /// The text the element shows when its published values are `values`
+    /// (each a value of its signature, by name, with the defaults for any
+    /// left out), in any of its states: states change paint only (SPEC
+    /// §3.5). The core sets it in the element's computed font to size the
+    /// box that `reserve: auto` takes, at the extremes of each value, and
+    /// to check every rendering against a reserved box (§10.5). `None`, the
+    /// default, for an element whose text does not depend on its values,
+    /// such as a button: its box is its static fallback's.
+    fn text(&self, fields: &Instance, values: &[(Name, Value)]) -> Option<EcoVec<FallbackPiece>> {
+        let _ = (fields, values);
+        None
+    }
+}
+
+/// The value `name` among the published values given to
+/// [`RuntimeBehaviour::text`].
+pub fn published_value<'a>(values: &'a [(Name, Value)], name: &str) -> Option<&'a Value> {
+    values
+        .iter()
+        .find(|(n, _)| n.as_str() == name)
+        .map(|(_, v)| v)
 }
 
 /// The states and published values a dynamic element declares (SPEC

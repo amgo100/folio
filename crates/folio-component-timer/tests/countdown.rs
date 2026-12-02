@@ -191,3 +191,62 @@ fn a_hidden_target_follows_the_rules_of_references() {
         .to_vec();
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn every_rendering_fits_the_reserved_box() {
+    // `auto` takes the largest rendering, which every one fits.
+    let w = world("", "#slide[#countdown(90min)]\n");
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    // A string as wide as the widest rendering fits too, in the tabular
+    // figures of the default font.
+    let w = world(
+        "countdown { reserve: \"00:00\"; }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    // A 90-minute countdown shows `1:30:00` at its start, wider than
+    // `00:00`: a warning, or an error under `overflow: error`.
+    let text = "#slide[#countdown(90min)]\n";
+    let w = world("countdown { reserve: \"00:00\"; }\n", text);
+    let found = diagnostics(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].severity, Severity::Warning);
+    assert!(
+        found[0]
+            .message
+            .contains("to show `1:30:00`, but `reserve` gives it"),
+        "{found:?}"
+    );
+    assert!(!found[0].span.is_detached());
+    let w = world("countdown { reserve: \"00:00\"; overflow: error; }\n", text);
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("`1:30:00`")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    // A size: its width and height.
+    let w = world(
+        "countdown { reserve: (10pt, 30pt); }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(
+        diagnostics(&w).iter().any(|d| d
+            .message
+            .contains("to show `05:00`, but `reserve` gives it 10pt")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    let w = world(
+        "countdown { font-size: 48pt; reserve: (10cm, 1cm); }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.message.contains("needs a height of 48pt")),
+        "{:?}",
+        diagnostics(&w)
+    );
+}
