@@ -628,9 +628,10 @@ enum FreeKind {
     Table(Table, Vec<(usize, usize, Location)>),
     /// A picture of an image.
     Picture(DeckPicture),
-    /// A display formula, exported as a picture of its laid-out box, or
-    /// its reading where layout has none.
-    Formula {
+    /// A display formula or a drawing, exported as a picture of its
+    /// laid-out box (SPEC §9.4), with its reading or `alt` as its
+    /// description; where layout has no box, its description as text.
+    Laid {
         alt: String,
         provenance: ProvenanceId,
     },
@@ -747,7 +748,7 @@ impl<'a> Cx<'a> {
             let provenance = self.id(math.span, math.location);
             free.push(Free {
                 location: math.location,
-                kind: FreeKind::Formula {
+                kind: FreeKind::Laid {
                     alt: math.formula.reading(&math.settings.number),
                     provenance,
                 },
@@ -1029,14 +1030,17 @@ impl<'a> Cx<'a> {
                                     provenance: id,
                                 },
                             );
-                        } else if object.drawing.is_some() {
-                            self.warn_once(
-                                "drawing",
-                                object.span,
-                                "drawings are not written to PowerPoint yet, so this one is left \
-                                 out"
-                                .into(),
-                            );
+                        } else if let Some(drawing) = &object.drawing {
+                            // A picture of the drawing as layout sets it
+                            // (SPEC §9.4).
+                            let provenance = self.id(object.span, object.location);
+                            free.push(Free {
+                                location: object.location,
+                                kind: FreeKind::Laid {
+                                    alt: drawing.alt.as_deref().unwrap_or("").to_owned(),
+                                    provenance,
+                                },
+                            });
                         }
                     }
                 }
@@ -1369,7 +1373,7 @@ fn place(
                 };
                 slide.shapes.push(Shape::Table { frame, table });
             }
-            FreeKind::Formula { alt, provenance } => {
+            FreeKind::Laid { alt, provenance } => {
                 match laid.and_then(|(origin, size, fragment)| {
                     render
                         .export(fragment, &alt)

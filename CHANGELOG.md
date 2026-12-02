@@ -67,8 +67,8 @@ published (SPEC §16.1).
   and pictures go into the layouts' placeholders, carrying only what
   differs from the master, so the deck restyles from PowerPoint's slide
   master; lists become PowerPoint bullets and numbers, tables PowerPoint
-  tables, and speaker notes the notes of each slide. Tables, pictures and
-  displayed formulas sit where they are on the PDF slides. The file is the
+  tables, and speaker notes the notes of each slide. Tables, pictures,
+  drawings and displayed formulas sit where they are on the PDF slides. The file is the
   same bytes on every run.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
@@ -95,8 +95,7 @@ published (SPEC §16.1).
 - **PDF and PowerPoint only.** Word (DOCX) and live presentations are
   designed but not written yet: a build that asks for them reports that
   they are not supported. PowerPoint files get displayed formulas as
-  pictures and inline formulas as their reading until editable equations,
-  and leave drawings out with a warning.
+  pictures and inline formulas as their reading until editable equations.
   A DOCX or PPTX build already says, once per element and way of export,
   which components' elements have no Word or PowerPoint mapping of their
   own and how they will be exported instead (by their template, as a
