@@ -406,8 +406,9 @@ pub struct StepStyles {
 /// Styles the steps of a build's slides (SPEC §2.1, §10.2): matches the
 /// `:step` rules of its stylesheets and of the scoped rules in its content
 /// against the elements of its slides, and gives each step of each slide
-/// the styles its rules change. `root` is the build's document tree after
-/// Select.
+/// the styles its rules change. `root` is the build's document tree before
+/// Select, the tree the cascade matches, so that a structural selector
+/// counts the same siblings with `:step` as without it (#914).
 pub(crate) fn style(
     db: &dyn Db,
     build: Build<'_>,
