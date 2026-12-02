@@ -36,7 +36,9 @@ published (SPEC §16.1).
 - **Make several outputs from one source**: variants (such as `exam` and
   `markscheme`), versions of a paper (A and B), and content shown only in
   some of them. A leak check stops a build when content meant for one
-  variant would reach another, and says where the content came from.
+  variant would reach another, and says where the content came from: in
+  PDF files and in PowerPoint files, their speaker notes, pictures and
+  document properties included.
 - **Draw diagrams and graphs** with `#draw`: shapes, lines, arrows,
   axes with ticks and labels, set on a coordinate system. The stylesheet
   gives them their look (line widths and colours, fills, hatching, arrow
