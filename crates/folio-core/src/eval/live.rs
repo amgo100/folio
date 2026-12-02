@@ -797,6 +797,8 @@ fn checked_values(value: &folio_component::PublishedValue, element: &Element) ->
         (ValueKind::Number | ValueKind::Duration, Some((lo, hi))) => {
             let duration = matches!(value.kind, ValueKind::Duration);
             let make = |x: f64| {
+                // Nine decimal places: `0.1 * 3` is 0.3, as a slider shows it.
+                let x = libm::round(x * 1e9) / 1e9;
                 if duration {
                     Value::Duration(super::value::Duration(x.into()))
                 } else if x.fract() == 0.0 && x.abs() < 1e15 {
@@ -810,7 +812,9 @@ fn checked_values(value: &folio_component::PublishedValue, element: &Element) ->
                 Some(Value::Float(f)) if f.get() > 0.0 => Some(f.get()),
                 _ => None,
             };
-            let steps = step.map(|step| ((hi - lo) / step).floor() + 1.0);
+            // The values a stepped input can take: from its least value,
+            // a step at a time, counted with room for rounding.
+            let steps = step.map(|step| libm::floor((hi - lo) / step + 1e-9) + 1.0);
             match (step, steps) {
                 (Some(step), Some(n)) if n <= 9.0 => {
                     for k in 0..n as usize {
@@ -819,12 +823,18 @@ fn checked_values(value: &folio_component::PublishedValue, element: &Element) ->
                 }
                 _ => {
                     add(make(lo));
-                    add(make(hi));
-                    for k in 0..9 {
-                        add(make(lo + (hi - lo) * f64::from(k) / 8.0));
+                    for k in 1..8 {
+                        let x = lo + (hi - lo) * f64::from(k) / 8.0;
+                        // A stepped input takes the step nearest.
+                        let x = match step {
+                            Some(step) => (lo + libm::round((x - lo) / step) * step).min(hi),
+                            None => x,
+                        };
+                        add(make(x));
                     }
                 }
             }
+            add(make(hi));
         }
         (ValueKind::Bool, _) => {
             add(Value::Bool(false));

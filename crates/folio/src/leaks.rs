@@ -356,6 +356,13 @@ impl Hidden {
         let mut kept = Kept::default();
         let mut text = String::new();
         keep(shown, &mut kept, &mut text);
+        // What the builds of a deck's samples show is the variant's too
+        // (SPEC §10.6).
+        for sample in 1..=folio_core::live::samples_of(db, build) {
+            if let Some(root) = selected_root(db, build.with_sample(db, sample)) {
+                keep(root, &mut kept, &mut text);
+            }
+        }
         let mut hidden = Hidden {
             shown: text,
             ..Hidden::default()
@@ -445,11 +452,9 @@ impl Hidden {
     /// again. `within` is the span of the innermost element around it that
     /// has one, which stands for an element with none, such as a paragraph.
     fn element(&mut self, element: &Element, within: Span, kept: &Kept, seen: &mut Seen) {
-        // A live region's renderings at its samples, and those its
-        // overflow check measures, are its own, which no variant hides
-        // (SPEC §10.6): Select keeps each in the build of its sample. A
-        // region a variant hides is met first.
-        if is_live_rendering(element) {
+        // The renderings a live region's overflow check measures are
+        // never drawn (SPEC §10.6).
+        if is_check(element) {
             return;
         }
         let within = if element.span.is_detached() {
@@ -554,7 +559,7 @@ impl Hidden {
                 Node::Element(element)
                     if element.location != Location::DETACHED
                         && !kept.locations.contains(&element.location)
-                        && !is_live_rendering(element) =>
+                        && !is_check(element) =>
                 {
                     self.locations.insert(element.location);
                     let at = if element.span.is_detached() {
@@ -1003,10 +1008,12 @@ impl<'a> Found<'a> {
     }
 }
 
-/// Whether an element is a live region's rendering at a sample, or one its
-/// overflow check measures (SPEC §10.6).
-fn is_live_rendering(element: &Element) -> bool {
-    element.name.namespace.is_none() && element.name.name.as_str() == "live-rendering"
+/// Whether an element is a rendering that a live region's overflow check
+/// measures, which no build draws (SPEC §10.6).
+fn is_check(element: &Element) -> bool {
+    element.name.namespace.is_none()
+        && element.name.name.as_str() == "live-rendering"
+        && element.field("check").is_some()
 }
 
 /// Checks the provenance of everything the PDF writer is given.

@@ -291,3 +291,29 @@ fn a_dictionary_of_ones_own_shows_as_before() {
     );
     assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
 }
+
+#[test]
+fn a_reserve_of_a_share_of_the_width_checks_the_height() {
+    let w = world(
+        "countdown { font-size: 48pt; reserve: (50%, 1cm); }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.message.contains("needs a height of 48pt")),
+        "{:?}",
+        diagnostics(&w)
+    );
+    let w = world(
+        "countdown { reserve: (-50%, 1cm); }\n",
+        "#slide[#countdown(5min)]\n",
+    );
+    assert!(
+        diagnostics(&w)
+            .iter()
+            .any(|d| d.severity == Severity::Error && d.message.contains("must not be negative")),
+        "{:?}",
+        diagnostics(&w)
+    );
+}

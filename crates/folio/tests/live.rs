@@ -282,3 +282,32 @@ fn sample_pages_are_no_leak() {
     );
     assert!(compiled.output.is_some());
 }
+
+#[test]
+fn a_region_in_inputs_off_a_slide_is_an_error() {
+    let w = world(
+        "doc { slide-break: heading; }\n",
+        "= One\n\n#inputs[#toggle(\"t\") #live((t) => [Value #t])]\n",
+    );
+    assert!(
+        errors(&w)
+            .iter()
+            .any(|d| d.message.contains("only an explicit `#slide` can hold it")),
+        "{:?}",
+        errors(&w)
+    );
+}
+
+#[test]
+fn a_stepped_input_is_checked_at_the_values_it_takes() {
+    // 0, 0.1, 0.2 and 0.3: the greatest is checked, and a value between
+    // steps is not.
+    let w = world(
+        "",
+        "#slide[\n  #slider(\"k\", min: 0, max: 0.3, step: 0.1)\n\n  \
+         #live(reserve: (10cm, 1cm), (k) => [#if k > 0.25 [#for i in range(12) [Tall.\\\n]] else [Short.]])\n]\n",
+    );
+    let found = errors(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].message.contains("`k` = 0.3"), "{found:?}");
+}

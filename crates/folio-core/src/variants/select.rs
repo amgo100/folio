@@ -725,13 +725,13 @@ impl Select<'_> {
         {
             return Shown::Removed;
         }
-        // A rendering the overflow check measures, in the build of the
-        // defaults only (SPEC §10.6).
+        // A rendering the overflow check measures, in the build it
+        // measures them in alone (SPEC §10.6).
         if let Some(element) = element
             && crate::eval::is_check(element)
         {
             return match self.sample {
-                0 => Shown::Space(SpaceKind::Measure),
+                crate::live::CHECKS => Shown::Space(SpaceKind::Measure),
                 _ => Shown::Removed,
             };
         }

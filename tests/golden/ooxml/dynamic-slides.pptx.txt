@@ -866,39 +866,36 @@
           </a:p>
         </p:txBody>
       </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="3" name="TextBox 2"/>
-          <p:cNvSpPr txBox="1"/>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="The path of a ball launched at 30 degrees and 12 metres per second." id="3" name="Picture 2"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
           <p:nvPr/>
-        </p:nvSpPr>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId2">
+            <a:extLst>
+              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId3"/>
+              </a:ext>
+            </a:extLst>
+          </a:blip>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="6096000" y="1831086"/>
-            <a:ext cx="5254752" cy="4354830"/>
+            <a:off x="609600" y="1782956"/>
+            <a:ext cx="10972800" cy="2440141"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
           </a:prstGeom>
-          <a:noFill/>
         </p:spPr>
-        <p:txBody>
-          <a:bodyPr rtlCol="0" wrap="square">
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>The path of a ball launched at 30 degrees and 12 metres per second.</a:t>
-            </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
+      </p:pic>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -909,7 +906,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image2.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image2.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
+== ppt/media/image2.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+23608 bytes, sha256 f94f0f03c3fbe9306e777b88a6ce87915342e6e5749e754774c026ddf7233a5f
+== ppt/media/image2.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+12685 bytes, sha256 b0afc6df4c2166ac5ba7616ace479a136a45a99cf1e6bc72ce8eafba21e90877
 == ppt/slides/slide5.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
@@ -998,39 +1001,36 @@
           </a:p>
         </p:txBody>
       </p:sp>
-      <p:sp>
-        <p:nvSpPr>
-          <p:cNvPr id="3" name="TextBox 2"/>
-          <p:cNvSpPr txBox="1"/>
+      <p:pic>
+        <p:nvPicPr>
+          <p:cNvPr descr="The path of a ball launched at 60 degrees and 12 metres per second." id="3" name="Picture 2"/>
+          <p:cNvPicPr>
+            <a:picLocks noChangeAspect="1" noGrp="1"/>
+          </p:cNvPicPr>
           <p:nvPr/>
-        </p:nvSpPr>
+        </p:nvPicPr>
+        <p:blipFill>
+          <a:blip r:embed="rId2">
+            <a:extLst>
+              <a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">
+                <asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rId3"/>
+              </a:ext>
+            </a:extLst>
+          </a:blip>
+          <a:stretch>
+            <a:fillRect/>
+          </a:stretch>
+        </p:blipFill>
         <p:spPr>
           <a:xfrm>
-            <a:off x="6096000" y="1831086"/>
-            <a:ext cx="5254752" cy="4354830"/>
+            <a:off x="609600" y="1782956"/>
+            <a:ext cx="10972800" cy="2440141"/>
           </a:xfrm>
           <a:prstGeom prst="rect">
             <a:avLst/>
           </a:prstGeom>
-          <a:noFill/>
         </p:spPr>
-        <p:txBody>
-          <a:bodyPr rtlCol="0" wrap="square">
-            <a:normAutofit/>
-          </a:bodyPr>
-          <a:lstStyle/>
-          <a:p>
-            <a:pPr indent="0" marL="0">
-              <a:buNone/>
-            </a:pPr>
-            <a:r>
-              <a:rPr i="1" lang="en-GB"/>
-              <a:t>The path of a ball launched at 60 degrees and 12 metres per second.</a:t>
-            </a:r>
-            <a:endParaRPr i="1" lang="en-GB"/>
-          </a:p>
-        </p:txBody>
-      </p:sp>
+      </p:pic>
     </p:spTree>
   </p:cSld>
   <p:clrMapOvr>
@@ -1041,7 +1041,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
+  <Relationship Id="rId2" Target="../media/image3.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
+  <Relationship Id="rId3" Target="../media/image3.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
+== ppt/media/image3.png (Stored, 1980-01-01 00:00:00, Unix 100644)
+25591 bytes, sha256 fc08e960b2b1371f1cf58f0016b872575a0a82ede1373b85a7818c99eb1fe076
+== ppt/media/image3.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
+12689 bytes, sha256 38d46ad7319d8789c152747cf1476b565feafe3eb6f74f24ebcbcc1e878d3be0
 == ppt/tableStyles.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"/>

@@ -673,8 +673,9 @@ fn superscript(n: i64) -> EcoString {
 /// rendering's box, which every rendering fits. A single length is a
 /// width, two a width and a height.
 pub(crate) struct Reserved {
-    /// Its width.
-    pub width: Abs,
+    /// Its width; `None` for a share of the body's width, which the text
+    /// stage does not know.
+    pub width: Option<Abs>,
     /// Its height, where `reserve` gives one.
     pub height: Option<Abs>,
 }
@@ -687,27 +688,31 @@ impl Reserved {
         string: Option<Abs>,
     ) -> Option<Self> {
         use folio_component::Value as Style;
+        let width = |value: &Style| match value {
+            Style::Length(width) => Some(Some(*width)),
+            Style::Ratio(_) => Some(None),
+            _ => None,
+        };
         match reserve? {
-            Style::Length(width) => Some(Self {
-                width: *width,
-                height: None,
-            }),
             Style::Array(items) => match items.as_slice() {
-                [Style::Length(width)] => Some(Self {
-                    width: *width,
+                [w] => Some(Self {
+                    width: width(w)?,
                     height: None,
                 }),
-                [Style::Length(width), Style::Length(height)] => Some(Self {
-                    width: *width,
+                [w, Style::Length(height)] => Some(Self {
+                    width: width(w)?,
                     height: Some(*height),
                 }),
                 _ => None,
             },
             Style::Str(_) => Some(Self {
-                width: string?,
+                width: Some(string?),
                 height: None,
             }),
-            _ => None,
+            other => Some(Self {
+                width: width(other)?,
+                height: None,
+            }),
         }
     }
 }
@@ -726,7 +731,7 @@ pub(crate) fn overflow(
 ) -> Option<Diagnostic> {
     // A hundredth of a point covers the rounding of glyph advances.
     let slack = Abs::pt(0.01);
-    let wide = width > reserved.width + slack;
+    let wide = reserved.width.is_some_and(|w| width > w + slack);
     let tall = reserved.height.is_some_and(|h| size > h + slack);
     if !wide && !tall {
         return None;
@@ -744,7 +749,7 @@ pub(crate) fn overflow(
             "`{}` needs {} to show `{text}`, but `reserve` gives it {}",
             element.name,
             points(width),
-            points(reserved.width),
+            points(reserved.width.unwrap_or(width)),
         )
     } else {
         eco_format!(

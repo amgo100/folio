@@ -1102,7 +1102,8 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // SPEC §10.5, §10.6: what a rendering larger than its reserved box
-    // is: `error`, or accepted by `clip` and `shrink`; `auto`, a warning.
+    // is: `error`, or accepted by `clip` and `shrink`; `auto`, an error
+    // for a live region and a warning for a dynamic element.
     prop(
         "overflow",
         any_of([Auto, kw(&["error", "clip", "shrink"])]),

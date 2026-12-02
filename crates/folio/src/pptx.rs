@@ -392,14 +392,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             // the build out for measurement and reports nothing (SPEC
             // §2.3); the PPTX build itself reports no layout warnings.
             let settled = folio_core::pipeline::settle(db, build).clone();
-            let pass = Build::with_pass(
-                db,
-                build.project(db),
-                build.target(db),
-                build.variant(db).clone(),
-                build.version(db).clone(),
-                Some(settled),
-            );
+            // A sample's build keeps its sample (SPEC §10.6).
+            let pass = build.pass_of(db, settled);
             folio_core::layout::pages(db, pass)
                 .as_ref()
                 .map(|pages| boxes(pages, &wanted, &measured, scale))
@@ -465,19 +459,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
     let deck_slides = samples::insert(db, build, &slides, fitted, &mut groups, &mut cx.provenance);
-    // The overflow check of live regions (SPEC §10.6), on the layout pass
-    // that measures the build, which reports nothing of its own.
-    if build.sample(db).is_none() && folio_core::live::has_regions(db, build) {
-        let settled = folio_core::pipeline::settle(db, build).clone();
-        let pass = Build::with_pass(
-            db,
-            build.project(db),
-            build.target(db),
-            build.variant(db).clone(),
-            build.version(db).clone(),
-            Some(settled),
-        );
-        folio_core::live::check_overflow(db, pass);
+    // The overflow check of live regions (SPEC §10.6).
+    if build.sample(db).is_none() {
+        folio_core::live::check_overflow(db, build);
     }
 
     let language = lang(db, build, styled, props);
@@ -2718,18 +2702,26 @@ mod samples {
                 let Some(made) = made else {
                     continue;
                 };
-                let Some((_, steps)) = made.groups.iter().find(|(g, _)| *g == group) else {
+                let Some((_, made_slides)) = made.groups.iter().find(|(g, _)| *g == group) else {
                     continue;
                 };
-                let at = steps.start + page.step.map_or(0, |s| s as usize - 1);
-                let Some(slide) = made.deck.slides.get(at.min(steps.end.saturating_sub(1))) else {
-                    continue;
-                };
-                let mut slide = slide.clone();
+                // A slide too long for its body is split into parts, each a
+                // slide per step: the sample takes every part at its step.
+                let steps = slides.slides.get(group).map_or(1, |s| s.steps.max(1)) as usize;
+                let at = page.step.map_or(0, |s| s as usize - 1).min(steps - 1);
+                let len = made_slides.len();
+                let parts = if len % steps == 0 { len / steps } else { 1 };
                 let offset = u32::try_from(provenance.len()).unwrap_or(u32::MAX);
-                offset_slide(&mut slide, offset);
+                for part in 0..parts {
+                    let index = made_slides.start + (part * steps + at).min(len.saturating_sub(1));
+                    let Some(slide) = made.deck.slides.get(index) else {
+                        continue;
+                    };
+                    let mut slide = slide.clone();
+                    offset_slide(&mut slide, offset);
+                    out.push(slide);
+                }
                 provenance.extend(made.provenance.iter().copied());
-                out.push(slide);
             }
             regrouped.push((group, start..out.len()));
         }

@@ -204,6 +204,28 @@ fn contents(value: &Value) -> Vec<&crate::eval::Content> {
     }
 }
 
+/// How many samples the slide with the most has, in the document of a
+/// build: the builds of samples 1 to that many show the deck's sample
+/// pages (SPEC §10.6).
+pub fn samples_of(db: &dyn Db, build: Build<'_>) -> u32 {
+    let Some(doc) = document(
+        db,
+        build.project(db),
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    )
+    .as_ref() else {
+        return 0;
+    };
+    let mut regions = Vec::new();
+    regions_in(&doc.root, &mut regions);
+    regions
+        .iter()
+        .flat_map(|(_, samples)| samples.iter().copied())
+        .max()
+        .unwrap_or(0)
+}
+
 /// Whether the document of a build holds a live region.
 pub fn has_regions(db: &dyn Db, build: Build<'_>) -> bool {
     let Some(doc) = document(
@@ -220,19 +242,25 @@ pub fn has_regions(db: &dyn Db, build: Build<'_>) -> bool {
     !regions.is_empty()
 }
 
+/// The [`Build::sample`] of the build the overflow check measures a live
+/// region's renderings in: the defaults, with every rendering the check
+/// made laid out as a space that takes no room. No other build lays them
+/// out, so the steps, passes and previews of a deck pay nothing for them.
+pub const CHECKS: u32 = u32::MAX;
+
 /// The code of the overflow check's diagnostics.
 pub const OVERFLOW: &str = "live-overflow";
 
 /// Checks that every rendering of a live region the overflow check made
 /// fits the height `reserve` gives the region (SPEC §10.6), from the
-/// heights layout measured them at in `layout`, a build of the defaults
-/// laid out: an error at the region with the values of its tallest
-/// rendering, unless its `overflow` is `clip` or `shrink`, which accept
-/// it; and a warning where the check covered only some combinations of
-/// its values.
-pub fn check_overflow(db: &dyn Db, layout: Build<'_>) {
+/// heights layout measures them at in the build of [`CHECKS`] of `build`:
+/// an error at the region with the values of its tallest rendering,
+/// unless its `overflow` is `clip` or `shrink`, which accept it; and a
+/// warning where the check covered only some combinations of its values.
+pub fn check_overflow(db: &dyn Db, build: Build<'_>) {
     use crate::diag::{self, Diagnostic};
     use ecow::eco_format;
+    let layout = build.base(db);
     let project = layout.project(db);
     let Some(doc) = document(
         db,
@@ -248,7 +276,7 @@ pub fn check_overflow(db: &dyn Db, layout: Build<'_>) {
     if regions.is_empty() {
         return;
     }
-    let Some(pages) = crate::layout::pages(db, layout).as_ref() else {
+    let Some(pages) = crate::layout::pages(db, layout.with_sample(db, CHECKS)).as_ref() else {
         return;
     };
     let heights: HashMap<Location, folio_component::Abs> = pages
@@ -269,6 +297,10 @@ pub fn check_overflow(db: &dyn Db, layout: Build<'_>) {
         let Some(node) = nodes.get(&element.location) else {
             continue;
         };
+        // A region the variant does not show has nothing measured.
+        if !region.checks.iter().any(|(l, _)| heights.contains_key(l)) {
+            continue;
+        }
         if element.field(crate::eval::PARTIAL).is_some() {
             diag::report(
                 db,

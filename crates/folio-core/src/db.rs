@@ -371,6 +371,21 @@ impl<'db> Build<'db> {
         )
     }
 
+    /// The build of a layout pass of `self` (SPEC §2.3), which keeps its
+    /// sample ([`Build::sample`]).
+    pub fn pass_of(self, db: &'db dyn Db, pass: crate::resolve::PageNumbers) -> Self {
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            Some(pass),
+            None,
+            self.sample(db),
+        )
+    }
+
     /// The build of one sample page of the deck of `self` (SPEC §10.6), a
     /// build itself ([`Build::sample`]), at no step.
     pub fn with_sample(self, db: &'db dyn Db, sample: u32) -> Self {
