@@ -1035,16 +1035,15 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             step: (!flat[s] && slide.steps > 1).then_some(at),
         };
         for (key, at) in states {
-            if key == 0 && !laid.contains_key(&key) {
-                laid.insert(
-                    key,
-                    (plain, slide_ranges(plain, &slides), &sequenced.styled),
-                );
-            } else if !laid.contains_key(&key) {
-                let stepped = build.base(db).with_step(db, key);
-                let pages = pages(db, stepped).as_ref()?;
-                let tree = step_styled(db, stepped)?;
-                laid.insert(key, (pages, slide_ranges(pages, &slides), tree));
+            if let std::collections::hash_map::Entry::Vacant(entry) = laid.entry(key) {
+                if key == 0 {
+                    entry.insert((plain, slide_ranges(plain, &slides), &sequenced.styled));
+                } else {
+                    let stepped = build.base(db).with_step(db, key);
+                    let pages = pages(db, stepped).as_ref()?;
+                    let tree = step_styled(db, stepped)?;
+                    entry.insert((pages, slide_ranges(pages, &slides), tree));
+                }
             }
             let (pages, ranges, tree) = &laid[&key];
             let hidden = crate::pipeline::steps::hidden(slide, at, &tree.root);
