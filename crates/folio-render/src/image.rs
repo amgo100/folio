@@ -341,12 +341,15 @@ pub(crate) fn data_uri(
 /// Office's, draw (SPEC §9.4): a PNG, or a JPEG without an Exif turn, as
 /// it is; any other image rendered, as it is drawn, to a PNG of `width` by
 /// `height` pixels, an SVG drawing's text in `fonts` or left out without
-/// them. `None` when its file is broken or the size has no pixels.
+/// them. `None` when its file is broken.
 pub(crate) fn raster_data_uri(
     image: &Image,
     fonts: Option<Arc<usvg::fontdb::Database>>,
     (width, height): (u32, u32),
 ) -> Option<String> {
+    // Decoded first, so that a broken file is left out of the SVG as it is
+    // of the fallback.
+    let decoded = decode(image, fonts)?;
     match image.format() {
         ImageFormat::Png => return data_uri(image, None),
         ImageFormat::Jpeg if image.orientation() == Orientation::Normal => {
@@ -354,7 +357,6 @@ pub(crate) fn raster_data_uri(
         }
         _ => {}
     }
-    let decoded = decode(image, fonts)?;
     let mut pixmap = sk::Pixmap::new(width, height)?;
     draw(
         &mut pixmap,

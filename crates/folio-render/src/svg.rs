@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use folio_component::{Color, FillRule, FontId, LineCap, LineJoin};
 use tiny_skia::PathSegment;
 
+use crate::export::MAX_FALLBACK_PIXELS;
 use crate::list::{Command, DisplayList, FRAME_THICKNESS, PathShape, Segment};
 use crate::raster::{Fonts, MAX_SIDE, Outlines};
 
@@ -36,9 +37,17 @@ pub(crate) struct Style<'a> {
     pub raster_scale: f32,
 }
 
-/// The size in pixels of a box at a scale, at least one pixel and at most
-/// [`MAX_SIDE`] a side.
+/// The size in pixels of a box at a scale, at least one pixel, at most
+/// [`MAX_SIDE`] a side and about [`MAX_FALLBACK_PIXELS`] in all, as the
+/// fallback of a drawing is.
 fn pixels(width: f32, height: f32, scale: f32) -> (u32, u32) {
+    let (width, height) = (width.max(0.0), height.max(0.0));
+    let mut scale = scale;
+    let area = width * height;
+    if area > 0.0 && area * scale * scale > MAX_FALLBACK_PIXELS {
+        // `sqrt` is correctly rounded on every platform (IEEE 754).
+        scale = (MAX_FALLBACK_PIXELS / area).sqrt();
+    }
     let side = |v: f32| (v * scale).ceil().clamp(1.0, MAX_SIDE as f32) as u32;
     (side(width), side(height))
 }

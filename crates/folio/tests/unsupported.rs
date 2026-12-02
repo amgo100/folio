@@ -294,7 +294,7 @@ fn export_as_native_falls_back_to_image() {
         )]
     );
     let hint = compiled.diagnostics[0].hints.join(" ");
-    assert!(hint.contains("as pictures"), "{hint}");
+    assert!(hint.contains("in place of pictures"), "{hint}");
 
     let bad = world("draw { export-as: shapes; }\n", "Text.\n");
     let compiled = compile(&bad, Target::Pdf);

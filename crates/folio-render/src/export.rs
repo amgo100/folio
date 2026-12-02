@@ -54,8 +54,7 @@ pub enum ExportError {
     /// It has no alternative text, which [`ExportOptions::require_alt`]
     /// requires.
     NoAlt,
-    /// Its fallback cannot be rendered: it has no area, or cannot be
-    /// encoded.
+    /// Its fallback cannot be rendered or encoded.
     Render(RenderError),
 }
 

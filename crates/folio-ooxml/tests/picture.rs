@@ -143,7 +143,10 @@ fn the_free_body_diagram_exports_as_svg_and_png() {
 
     let svg = std::str::from_utf8(&out.svg).unwrap();
     assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
-    assert!(svg.contains(&format!("<title>{alt}</title>")), "{svg}");
+    assert!(
+        svg.contains(&format!("<title>{}</title>", escape(&alt))),
+        "{svg}"
+    );
     // Labels are outlines, not text set in the reader's fonts.
     for absent in ["<text", "font-family", "<use"] {
         assert!(!svg.contains(absent), "{absent} in {svg}");
@@ -201,7 +204,13 @@ fn the_free_body_diagram_in_docx_and_pptx() {
         assert_eq!(entry(&written.bytes, &format!("{media}.png")), out.png);
         let xml = String::from_utf8(entry(&written.bytes, part)).unwrap();
         assert!(xml.contains("<asvg:svgBlip"), "{name}: {xml}");
-        assert!(xml.contains(&format!("descr=\"{alt}\"")), "{name}: {xml}");
+        assert!(
+            xml.contains(&format!(
+                "descr=\"{}\"",
+                quick_xml::escape::escape(alt.as_str())
+            )),
+            "{name}: {xml}"
+        );
         assert!(
             written
                 .provenance
@@ -350,6 +359,13 @@ fn dark_pixels(pdftoppm: &Path, pdf: &Path, prefix: &Path) -> usize {
         .chunks_exact(4)
         .filter(|p| p[0].min(p[1]).min(p[2]) < 128)
         .count()
+}
+
+/// Text as the SVG writer escapes it in text.
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn find_program(name: &str) -> Option<std::path::PathBuf> {
