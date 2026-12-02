@@ -370,15 +370,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             };
             std::iter::once(f.location).chain(cells)
         })
-        // And the blocks of the body's paragraphs, which measure whether
-        // the body fits its placeholder (SPEC §11.3).
-        .chain(
-            deck_slides
-                .iter()
-                .flat_map(|made| made.owners.iter().chain(&made.elsewhere).copied()),
-        )
         .collect();
-    let (boxes, extents) = match wanted.is_empty() {
+    // And the blocks of the body's paragraphs, which measure whether the
+    // body fits its placeholder (SPEC §11.3): only where they are.
+    let measured: HashSet<Location> = deck_slides
+        .iter()
+        .flat_map(|made| made.owners.iter().chain(&made.elsewhere).copied())
+        .collect();
+    let (boxes, extents) = match wanted.is_empty() && measured.is_empty() {
         true => Default::default(),
         false => {
             // The last layout pass of the page-number fixpoint, which lays
@@ -395,7 +394,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             );
             folio_core::layout::pages(db, pass)
                 .as_ref()
-                .map(|pages| boxes(pages, &wanted, scale))
+                .map(|pages| boxes(pages, &wanted, &measured, scale))
                 .unwrap_or_default()
         }
     };
@@ -660,7 +659,7 @@ fn fit(
                 span,
                 eco_format!(
                     "the text of this slide does not fit its placeholder: it needs {}% of \
-                     the placeholder's height",
+                     the room the placeholder leaves",
                     most.saturating_mul(100) / available.max(1),
                 ),
             )
@@ -743,8 +742,10 @@ fn split(
         let mut bodies: Vec<Vec<Paragraph>> = (0..tops.len()).map(|_| Vec::new()).collect();
         let mut part = 0;
         let paragraphs = body.map(|b| b.paragraphs).unwrap_or_default();
-        for (owner, paragraph) in owners.iter().zip(paragraphs) {
-            part = part_of.get(owner).copied().unwrap_or(part).max(part);
+        for (i, paragraph) in paragraphs.into_iter().enumerate() {
+            if let Some(owner) = owners.get(i) {
+                part = part_of.get(owner).copied().unwrap_or(part).max(part);
+            }
             bodies[part].push(paragraph);
         }
         for (k, paragraphs) in bodies.into_iter().enumerate() {
@@ -2114,60 +2115,69 @@ type Extents = HashMap<Location, Vec<(usize, Frame)>>;
 
 /// The boxes of the element instances in `wanted` on a build's pages, the
 /// first of each (SPEC §11.3, D-92-2): the slides laid out as for PDF.
-/// Also every box of each, with its page.
+/// Also every box, with its page, of each instance in `measured`.
 fn boxes(
     pages: &folio_core::layout::Pages,
     wanted: &HashSet<Location>,
+    measured: &HashSet<Location>,
     scale: (f64, f64),
 ) -> (Boxes, Extents) {
-    fn walk(
-        fragment: &Fragment,
-        origin: folio_component::Point,
-        wanted: &HashSet<Location>,
-        out: &mut Boxes,
-        page: usize,
-        on: &mut Vec<(
-            Location,
-            usize,
-            folio_component::Point,
-            folio_component::Size,
-        )>,
-    ) {
-        let location = fragment.location();
-        if wanted.contains(&location) {
-            out.entry(location)
-                .or_insert_with(|| (origin, fragment.size, fragment.clone()));
-            on.push((location, page, origin, fragment.size));
-        }
-        for (at, item) in &fragment.items {
-            match item {
-                FragmentItem::Group(group) => walk(group, origin + *at, wanted, out, page, on),
-                FragmentItem::Image(image) if wanted.contains(&image.location) => {
-                    out.entry(image.location).or_insert_with(|| {
-                        let mut boxed = Fragment::new(image.size);
-                        boxed
-                            .items
-                            .push((folio_component::Point::zero(), item.clone()));
-                        (origin + *at, image.size, boxed)
-                    });
-                    on.push((image.location, page, origin + *at, image.size));
+    type On = Vec<(
+        Location,
+        usize,
+        folio_component::Point,
+        folio_component::Size,
+    )>;
+    struct Walk<'w> {
+        wanted: &'w HashSet<Location>,
+        measured: &'w HashSet<Location>,
+        out: Boxes,
+        on: On,
+    }
+    impl Walk<'_> {
+        fn walk(&mut self, fragment: &Fragment, origin: folio_component::Point, page: usize) {
+            let location = fragment.location();
+            if self.wanted.contains(&location) {
+                self.out
+                    .entry(location)
+                    .or_insert_with(|| (origin, fragment.size, fragment.clone()));
+            }
+            if self.measured.contains(&location) {
+                self.on.push((location, page, origin, fragment.size));
+            }
+            for (at, item) in &fragment.items {
+                match item {
+                    FragmentItem::Group(group) => self.walk(group, origin + *at, page),
+                    FragmentItem::Image(image) => {
+                        if self.wanted.contains(&image.location) {
+                            self.out.entry(image.location).or_insert_with(|| {
+                                let mut boxed = Fragment::new(image.size);
+                                boxed
+                                    .items
+                                    .push((folio_component::Point::zero(), item.clone()));
+                                (origin + *at, image.size, boxed)
+                            });
+                        }
+                        if self.measured.contains(&image.location) {
+                            self.on
+                                .push((image.location, page, origin + *at, image.size));
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
         }
     }
-    let mut out = HashMap::new();
-    let mut on = Vec::new();
+    let mut walk = Walk {
+        wanted,
+        measured,
+        out: HashMap::new(),
+        on: Vec::new(),
+    };
     for (i, page) in pages.pages.iter().enumerate() {
-        walk(
-            &page.fragment,
-            folio_component::Point::zero(),
-            wanted,
-            &mut out,
-            i,
-            &mut on,
-        );
+        walk.walk(&page.fragment, folio_component::Point::zero(), i);
     }
+    let Walk { mut out, on, .. } = walk;
     // On a slide of another size than layout's, at the same place in
     // proportion.
     let scaled = |origin: folio_component::Point, size: folio_component::Size| {
