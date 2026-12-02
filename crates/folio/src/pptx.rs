@@ -129,6 +129,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pieces: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
+        title_part: None,
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -286,12 +287,28 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
             cx.skip.clear();
             cx.pictures.clear();
-            // The title.
-            if let Some(title) = slide.title
-                && let Some(block) = cx.blocks.get(&title).copied()
-            {
+            // The title: the element with `slide-role: title`, or where no
+            // element has it, the first part of a template that does, such
+            // as the exam's question on slides (SPEC §13.1).
+            cx.title_part = None;
+            let title_block = match slide.title {
+                Some(title) => cx.blocks.get(&title).copied(),
+                None => {
+                    let part = slide
+                        .blocks
+                        .iter()
+                        .filter_map(|l| cx.blocks.get(l).copied())
+                        .find_map(|b| title_part(b, props));
+                    cx.title_part = part;
+                    part
+                }
+            };
+            if let Some(block) = title_block {
                 let mut body = TextBody::default();
+                // The title part itself, which the body leaves out.
+                let part = cx.title_part.take();
                 cx.block(block, &title_master, &fonts, 0, &mut body, &mut free, false);
+                cx.title_part = part;
                 out.title = Some(body);
             }
             // Pictures: into the layout's picture placeholders, or placed
@@ -969,6 +986,25 @@ fn shrinking(ratio: f64) -> Shrink {
     }
 }
 
+/// The first part of a template, in a block or what it holds, whose style
+/// makes it a slide's title (`slide-role: title`): a title set by an
+/// element's template, as the exam's question on slides sets "Question 1
+/// (6 marks)" (SPEC §13.1).
+fn title_part<'b>(block: &'b TextBlock, props: &Properties) -> Option<&'b TextBlock> {
+    let is_title = block.part.is_some()
+        && matches!(
+            block.style.value(props, props.builtin("slide-role")),
+            Some(Value::Keyword(k)) if k.as_str() == "title"
+        );
+    if is_title {
+        return Some(block);
+    }
+    block.children.iter().find_map(|child| match child {
+        TextFlow::Block(inner) => title_part(inner, props),
+        TextFlow::Paragraph(_) => None,
+    })
+}
+
 /// The base style with only its font and colour: what a title inherits
 /// from the document beside its own placeholder's style.
 fn body_master_plain(base: &TextStyle) -> TextStyle {
@@ -1226,6 +1262,14 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
 /// for speaker notes. Values that are not content, such as lists, hold no
 /// text a note shows.
 fn plain_text(element: &Element, out: &mut String) {
+    // A formula is its reading, as an inline formula on a slide is.
+    if element.name.namespace.is_none()
+        && element.name.name.as_str() == "math"
+        && let Some(folio_core::eval::Value::Math(formula)) = element.field("tree")
+    {
+        out.push_str(&formula.reading(&folio_math::NumberFormat::default()));
+        return;
+    }
     for (_, value) in element.fields.iter() {
         if let folio_core::eval::Value::Content(content) = value {
             plain_content(content, out);
@@ -1293,6 +1337,9 @@ struct Cx<'a> {
     opened: HashMap<Location, [Option<Location>; 2]>,
     /// The blocks being written, outermost first.
     enclosing: Vec<Location>,
+    /// The part of a template that is the slide's title, which its body
+    /// leaves out.
+    title_part: Option<&'a TextBlock>,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -1553,6 +1600,12 @@ impl<'a> Cx<'a> {
                     kind: FreeKind::Table(table, cells),
                 });
             }
+            return;
+        }
+        if self
+            .title_part
+            .is_some_and(|title| std::ptr::eq(title, block))
+        {
             return;
         }
         if block.part.is_none() && self.skip.contains(&block.location) {

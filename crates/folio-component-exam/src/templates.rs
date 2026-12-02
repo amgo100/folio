@@ -51,6 +51,24 @@ const TABLE_ROW: &str = "
 // and never a table the question holds: `grid` is also a built-in
 // element, and `stack` is only a template's part.
 
+/// The name of the template that sets a question on a slide (SPEC
+/// §13.1): its number and total as the slide's title, its body below.
+pub const SLIDE: &str = "slide";
+
+/// The name of the template that sets a mark code as bold text, as a
+/// slide shows it after the answer line it marks.
+pub const CODE: &str = "code";
+
+/// A question on a slide: a box of its term, number and total, which the
+/// default stylesheet makes the slide's title, *Question 1 (6 marks)*,
+/// and its body (D-103-2).
+const QUESTION_SLIDE: &str = "
+    body: box(term() \" \" counter()
+              if field(total) { \" (\" field(total) \" \"
+                  if field(total) == 1 { word(mark) } else { word(marks) } \")\" })
+          slot();
+";
+
 /// The component's templates.
 pub fn templates() -> EcoVec<TemplateDecl> {
     EcoVec::from([
@@ -60,5 +78,7 @@ pub fn templates() -> EcoVec<TemplateDecl> {
         TemplateDecl::named(name(PART), name(MARKSCHEME_TABLE), TABLE_ROW),
         TemplateDecl::named(name(ANSWER), name(MARKSCHEME_BOX), "body: box(slot());"),
         TemplateDecl::named(name(MARK), name(BADGE), "body: badge(field(code));"),
+        TemplateDecl::named(name(QUESTION), name(SLIDE), QUESTION_SLIDE),
+        TemplateDecl::named(name(MARK), name(CODE), "body: strong(field(code));"),
     ])
 }

@@ -669,6 +669,7 @@ dependencies = [
  "folio-component-timer",
  "folio-core",
  "folio-fonts",
+ "folio-math",
  "folio-ooxml",
  "folio-pdf",
  "folio-render",

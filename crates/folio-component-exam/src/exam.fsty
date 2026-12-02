@@ -45,8 +45,17 @@ answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
 
 // On slides a question, a part and an answer are their own text, set as
 // the slide's paragraphs without the grids and box of their templates: the
-// component maps them to PowerPoint itself (SPEC §13.1).
-@target pptx { question, part, answer { template: none; } }
+// component maps them to PowerPoint itself (SPEC §13.1). A question's
+// number and total are the slide's title, a part's marks stand after its
+// text, a mark code is bold text after the line it marks, and notes for
+// the marker are the speaker notes (D-103-2).
+@target pptx {
+  question { template: slide; }
+  question > box { slide-role: title; }
+  part, answer { template: none; }
+  mark { template: code; }
+  markscheme-note { slide-role: notes; }
+}
 
 // The mark scheme's table (`template: markscheme-table`): a row for each
 // question and part, ruled between rows, in four columns: number, answer,

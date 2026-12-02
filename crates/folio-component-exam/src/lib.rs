@@ -115,6 +115,10 @@ impl Component for Exam {
                 MappingDecl::new(element.name.clone(), targets)
             })
             .collect();
+        // The paper's total is its text on a slide (D-72-1).
+        declarations
+            .mappings
+            .push(MappingDecl::new(name(marks::TOTAL_MARKS), [Target::Pptx]));
         declarations
     }
 
