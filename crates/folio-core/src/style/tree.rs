@@ -2608,11 +2608,13 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
         if let Some(body) = layout.and_then(|(_, l)| l.content(size)) {
             decls.extend(margins(body));
         }
-        // A slide's layout is the same on every slide: decks are one-sided.
+        // A slide's layout is the same on every slide: decks are one-sided,
+        // and a deck has as many pages as its slides, unpadded.
         decls.push(decl(
             "sides",
             Declared::Keyword(Name::new("one").expect("an identifier")),
         ));
+        decls.push(decl("page-count-multiple", Declared::Value(Value::Int(1))));
         for odd in [false, true] {
             let name = master_name(layout.map(|(i, _)| i), odd);
             for first in [false, true] {
@@ -2670,6 +2672,21 @@ impl<'a> Restyler<'a> {
             page,
             EcoVec::from([Declared::Keyword(master_name)]),
         ));
+        let asked = self.styler.compute(None, [(id, &value)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
+    }
+
+    /// `style` with `placement: here`: a float set where it is written
+    /// (SPEC §7.5), as the floats of slides are.
+    pub(crate) fn here(&mut self, style: &ComputedStyle) -> ComputedStyle {
+        let key = (style.clone(), EcoString::from("placement: here"));
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("placement");
+        let value = DeclValue::Value(Declared::Keyword(Name::new("here").expect("an identifier")));
         let asked = self.styler.compute(None, [(id, &value)]);
         let out = self.styler.adopt(style, &asked, &[id]);
         self.memo.insert(key, out.clone());

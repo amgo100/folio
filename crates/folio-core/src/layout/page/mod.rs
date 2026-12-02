@@ -891,11 +891,26 @@ fn report_slide_overflow(db: &dyn Db, build: Build<'_>, pages: &Pages) {
         return;
     };
     // Where each slide starts: the page of the first of its blocks that
-    // has a box.
+    // has a box, found in one walk of the pages.
+    let all: Vec<Location> = slides
+        .slides
+        .iter()
+        .flat_map(|slide| slide.blocks.iter().copied())
+        .collect();
+    let found = pages.pages_of(&all);
+    let mut at = 0;
     let firsts: Vec<Option<usize>> = slides
         .slides
         .iter()
-        .map(|slide| pages.pages_of(&slide.blocks).into_iter().flatten().min())
+        .map(|slide| {
+            let first = found[at..at + slide.blocks.len()]
+                .iter()
+                .flatten()
+                .min()
+                .copied();
+            at += slide.blocks.len();
+            first
+        })
         .collect();
     for (i, slide) in slides.slides.iter().enumerate() {
         let Some(first) = firsts[i] else {

@@ -456,3 +456,61 @@ fn a_slide_size_outside_pdf_limits_is_an_error() {
         messages(&world, "slides")
     );
 }
+
+#[test]
+fn a_split_container_keeps_an_earlier_slide_s_layout() {
+    let sheet = "slide-layout \"First\" { body: area(5%, 5%, 90%, 90%); }\n\
+                 slide-layout \"Wide\" { body: area(1%, 1%, 98%, 98%); }\n\
+                 doc { slide-break: heading[level=3]; }\n\
+                 section[level=2] { slide-layout: \"Wide\"; }\n\
+                 heading[level=3] { slide-layout: \"First\"; }\n";
+    let text = "== P1\n\n=== A\n\nx\n\n== P2\n\nIntro.\n\n=== B\n\ny\n";
+    let world = world("", sheet, text);
+    let found = slides(&world, "slides").unwrap();
+    // P1 opens the first slide; A and P2's start share the second; B the
+    // third.
+    assert_eq!(found.slides.len(), 3, "{found:#?}");
+    assert_eq!(found.slides[1].layout.as_deref(), Some("First"));
+}
+
+#[test]
+fn floats_stay_on_their_slide() {
+    let text = "#slide[Opening words.\n\n#figure[A figure.]\n\nClosing words.]\n\n#slide[Next.]\n";
+    let world = world("", "", text);
+    let texts = texts(&pages(&world, "slides"));
+    assert_eq!(texts.len(), 2, "{texts:?}");
+    assert!(texts[0].contains("A figure."), "{texts:?}");
+}
+
+#[test]
+fn decks_are_not_padded_and_the_last_slide_fits() {
+    let world = world(
+        "page { page-count-multiple: 2; }\n",
+        "",
+        "#slide[One.]\n\n#slide[Two.]\n\n#slide[Three.]\n",
+    );
+    assert_eq!(pages(&world, "slides").pages.len(), 3);
+    let messages = messages(&world, "slides");
+    assert!(
+        !messages.iter().any(|m| m.contains("does not fit")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn slide_roles_and_layouts_are_checked() {
+    let world = world(
+        "",
+        "heading { slide-role: titel; }\nparagraph { slide-layout: 3; }\n",
+        "#slide[== A\n\nB.]\n",
+    );
+    let messages = messages(&world, "slides");
+    assert!(
+        messages
+            .iter()
+            .filter(|m| m.starts_with("wrong value for `slide-"))
+            .count()
+            == 2,
+        "{messages:?}"
+    );
+}

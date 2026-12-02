@@ -282,12 +282,6 @@ pub fn master_name(layout: Option<usize>, odd: bool) -> EcoString {
     }
 }
 
-/// Whether a page master's name is that of the pages of a slide
-/// ([`master_name`]).
-pub fn is_slide_master(name: &str) -> bool {
-    name.starts_with("_slide-")
-}
-
 /// Splits the selected tree of a build into slides (SPEC §2.1, §11.3): the
 /// styled tree with every block of each slide on the slide's page master
 /// and speaker notes left out, and the slides; or `None` when nothing
@@ -298,7 +292,7 @@ pub(crate) fn split(
     styled: &Styled,
     root: &Element,
 ) -> Option<(Styled, Slides)> {
-    let selectors = break_selectors(styled)?;
+    let selectors = break_selectors(db, styled)?;
     let mut needs = Needs::default();
     for selector in &selectors {
         needs.add(selector);
@@ -311,9 +305,10 @@ pub(crate) fn split(
         starts: HashSet::new(),
         holds: HashSet::new(),
         whole: HashSet::new(),
+        floats: HashSet::new(),
     };
     let siblings = [Child::Element(root)];
-    find.visit(&siblings, 0, &mut Vec::new());
+    find.visit(&siblings, 0, &mut Vec::new(), false);
     if find.starts.is_empty() {
         return None;
     }
@@ -369,7 +364,15 @@ pub(crate) fn split(
     }
 
     let mut restyler = Restyler::new(db, styled);
-    let root = rewrite(&styled.root, styled, &slide_of, &masters, &mut restyler);
+    let floats = find.floats;
+    let root = rewrite(
+        &styled.root,
+        styled,
+        &slide_of,
+        &masters,
+        &floats,
+        &mut restyler,
+    );
     restyler.finish();
     let made = slide_masters(db, build);
     let mut all = styled.masters.clone();
@@ -398,7 +401,7 @@ pub(crate) fn split(
 
 /// The selectors that the `doc` element's computed `slide-break` names,
 /// or `None` for `none`.
-fn break_selectors(styled: &Styled) -> Option<Vec<Selector>> {
+fn break_selectors(db: &dyn Db, styled: &Styled) -> Option<Vec<Selector>> {
     let Some(folio_component::Value::Array(items)) = styled.value(&styled.root, "slide-break")
     else {
         return None;
@@ -420,7 +423,22 @@ fn break_selectors(styled: &Styled) -> Option<Vec<Selector>> {
                         },
                     )]),
                 }),
-                None => None,
+                // A selector compiled where the build does not keep it, as
+                // in a component's default stylesheet.
+                None => {
+                    diag::report(
+                        db,
+                        Diagnostic::warning(
+                            styled.root.span,
+                            eco_format!(
+                                "`slide-break` names `{text}`, which this build cannot read, \
+                                 so it starts no slide"
+                            ),
+                        )
+                        .with_hint("set `slide-break` in a stylesheet of the project"),
+                    );
+                    None
+                }
             },
             _ => None,
         })
@@ -445,43 +463,48 @@ struct Find<'a> {
     /// The `#slide` elements among the starts: each is one slide, whatever
     /// it holds.
     whole: HashSet<Key>,
+    /// The floats, which slides set where they are written.
+    floats: HashSet<Location>,
 }
 
 impl Find<'_> {
-    /// Visits child `i` of `siblings`, below the nodes `above`. The
-    /// selectors of `slide-break` are single compounds, so a node is
-    /// matched by its own view, made only for a node whose name one of
-    /// them may match.
-    fn visit(&mut self, siblings: &[Child<'_>], i: usize, above: &mut Vec<Key>) {
+    /// Visits child `i` of `siblings`, below the nodes `above`, inside a
+    /// `#slide` that starts a slide when `inside`: nothing there starts
+    /// another, but its floats are found. The selectors of `slide-break`
+    /// are single compounds, so a node is matched by its own view, made
+    /// only for a node whose name one of them may match.
+    fn visit(&mut self, siblings: &[Child<'_>], i: usize, above: &mut Vec<Key>, inside: bool) {
         let child = siblings[i];
+        let mut inside = inside;
         let key = match child {
             Child::Element(element) => {
                 let name = NodeName::Element(element.name.clone());
+                let kind = crate::model::schema(self.db, self.project, &element.name)
+                    .map(|schema| schema.kind);
+                if kind == Some(ElementKind::Float) {
+                    self.floats.insert(element.location);
+                }
                 let named = self
                     .selectors
                     .iter()
                     .any(|s| s.subject().name.as_ref().is_none_or(|n| *n == name));
-                let kind = crate::model::schema(self.db, self.project, &element.name)
-                    .map(|schema| schema.kind);
                 let key = (element.location, name);
                 let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide));
-                if named && !above.is_empty() && block {
+                if named && !inside && !above.is_empty() && block {
                     let view = plain_view(siblings, i, Role::Subject, self.needs);
                     if self.selectors.iter().any(|s| s.matches(&[&view])) {
                         self.holds.extend(above.iter().cloned());
                         self.starts.insert(key.clone());
                         // A `#slide` is one slide, whatever its blocks are.
                         if kind == Some(ElementKind::Slide) {
-                            self.whole.insert(key);
-                            return;
+                            self.whole.insert(key.clone());
+                            inside = true;
                         }
                     }
                 }
                 // Inline content, floats and notes hold no block that
-                // starts a slide.
-                if !above.is_empty()
-                    && !matches!(kind, Some(ElementKind::Block | ElementKind::Slide))
-                {
+                // starts a slide, nor a float.
+                if !above.is_empty() && !block {
                     return;
                 }
                 key
@@ -497,7 +520,7 @@ impl Find<'_> {
         }
         above.push(key);
         for j in 0..children.len() {
-            self.visit(&children, j, above);
+            self.visit(&children, j, above, inside);
         }
         above.pop();
     }
@@ -528,6 +551,7 @@ impl Plan<'_> {
     fn visit(&mut self, node: &StyledNode) -> usize {
         let key = (node.location, node.name.clone());
         let element = matches!(node.name, NodeName::Element(_));
+        let before = self.slides.len();
         if self.starts.contains(&key) && (self.slides.is_empty() || self.filled || self.pending) {
             self.open(node);
         }
@@ -541,9 +565,15 @@ impl Plan<'_> {
                 Some(slide) => slide,
                 None => self.current(node),
             };
-            // The node comes before its blocks in document order: its
-            // layout and role are its first slide's, before theirs.
-            self.own_roles(node, slide);
+            // The node comes before its blocks in document order: where its
+            // first slide starts at it or inside it, its layout and role
+            // are that slide's, before theirs; otherwise they come after
+            // those of the slide's earlier blocks.
+            if slide >= before {
+                self.own_roles(node, slide);
+            } else {
+                self.roles(node, slide, false);
+            }
             self.slide_of.insert(key, slide);
             return slide;
         }
@@ -682,13 +712,18 @@ fn rewrite(
     styled: &Styled,
     slide_of: &HashMap<Key, usize>,
     masters: &[EcoString],
+    floats: &HashSet<Location>,
     restyler: &mut Restyler<'_>,
 ) -> StyledNode {
     let key = (node.location, node.name.clone());
-    let style = match slide_of.get(&key) {
+    let mut style = match slide_of.get(&key) {
         Some(&slide) => restyler.on_master(&node.style, &masters[slide]),
         None => node.style.clone(),
     };
+    // A float stays on its slide: it is set where it is written.
+    if matches!(node.name, NodeName::Element(_)) && floats.contains(&node.location) {
+        style = restyler.here(&style);
+    }
     let children = node
         .children
         .iter()
@@ -696,7 +731,7 @@ fn rewrite(
             !(matches!(child.name, NodeName::Element(_))
                 && role(styled, child) == Some(SlideRole::Notes))
         })
-        .map(|child| rewrite(child, styled, slide_of, masters, restyler))
+        .map(|child| rewrite(child, styled, slide_of, masters, floats, restyler))
         .collect();
     StyledNode {
         style,
