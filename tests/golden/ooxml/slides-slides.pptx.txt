@@ -190,7 +190,7 @@
       <a:lvl2pPr algn="l" indent="-228600" marL="685800">
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
-        <a:defRPr b="0" i="0" sz="1800">
+        <a:defRPr b="0" i="0" sz="2000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -202,7 +202,7 @@
       <a:lvl3pPr algn="l" indent="-228600" marL="1143000">
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
-        <a:defRPr b="0" i="0" sz="1600">
+        <a:defRPr b="0" i="0" sz="2000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -214,7 +214,7 @@
       <a:lvl4pPr algn="l" indent="-228600" marL="1600200">
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
-        <a:defRPr b="0" i="0" sz="1400">
+        <a:defRPr b="0" i="0" sz="2000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>
@@ -226,7 +226,7 @@
       <a:lvl5pPr algn="l" indent="-228600" marL="2057400">
         <a:buFont typeface="Arial"/>
         <a:buChar char="•"/>
-        <a:defRPr b="0" i="0" sz="1400">
+        <a:defRPr b="0" i="0" sz="2000">
           <a:solidFill>
             <a:srgbClr val="000000"/>
           </a:solidFill>

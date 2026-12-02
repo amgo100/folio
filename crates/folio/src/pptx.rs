@@ -31,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, eco_format};
 use folio_component::{
-    Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Value,
+    Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Mapping, Value,
 };
 use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
@@ -93,6 +93,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         pending: None,
         exports: folio_core::mapping::component_exports(db, build).as_ref(),
         render: Render::new(db, build),
+        mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -163,6 +164,20 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // The layouts, by name, the last definition of each name winning.
     let (layouts, layout_index) = layouts(&sheet.layouts, size);
 
+    // The speaker notes' elements, found in one walk of the document tree.
+    let wanted_notes: HashSet<Location> = slides
+        .slides
+        .iter()
+        .flat_map(|s| s.notes.iter().copied())
+        .collect();
+    let note_elements: HashMap<Location, &Element> = match wanted_notes.is_empty() {
+        true => HashMap::new(),
+        false => folio_core::mapping::elements_at(root, &wanted_notes)
+            .into_iter()
+            .map(|e| (e.location, e))
+            .collect(),
+    };
+
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
     for slide in &slides.slides {
         // A slide that holds nothing, such as the one before a document's
@@ -232,7 +247,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // Speaker notes: plain text of the selected tree, which keeps them.
         let mut notes = TextBody::default();
         for location in &slide.notes {
-            if let Some(element) = find_element(root, *location) {
+            if let Some(element) = note_elements.get(location).copied() {
                 let id = cx.id(element.span, element.location);
                 let mut text = String::new();
                 plain_text(element, &mut text);
@@ -564,65 +579,28 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
     }
 }
 
-/// The element of a location in a document tree.
-fn find_element(element: &Element, location: Location) -> Option<&Element> {
-    if element.location == location {
-        return Some(element);
-    }
-    for (_, value) in element.fields.iter() {
-        if let Some(found) = find_in_value(value, location) {
-            return Some(found);
-        }
-    }
-    None
-}
-
-fn find_in_value(value: &folio_core::eval::Value, location: Location) -> Option<&Element> {
-    match value {
-        folio_core::eval::Value::Content(content) => find_in_content(content, location),
-        folio_core::eval::Value::Array(items) => {
-            items.iter().find_map(|v| find_in_value(v, location))
-        }
-        _ => None,
-    }
-}
-
-fn find_in_content(content: &Content, location: Location) -> Option<&Element> {
-    content.nodes().iter().find_map(|node| match node {
-        Node::Element(element) => find_element(element, location),
-        Node::Slot(slot) => find_in_content(&slot.body, location),
-        _ => None,
-    })
-}
-
-/// The text of an element's content, with spaces and line breaks, for
-/// speaker notes.
+/// The text of an element's content fields, with spaces and line breaks,
+/// for speaker notes. Values that are not content, such as lists, hold no
+/// text a note shows.
 fn plain_text(element: &Element, out: &mut String) {
     for (_, value) in element.fields.iter() {
-        plain_value(value, out);
+        if let folio_core::eval::Value::Content(content) = value {
+            plain_content(content, out);
+        }
     }
 }
 
-fn plain_value(value: &folio_core::eval::Value, out: &mut String) {
-    match value {
-        folio_core::eval::Value::Content(content) => {
-            for node in content.nodes() {
-                match node {
-                    Node::Text { text, .. } => out.push_str(text),
-                    Node::Space(_) => out.push(' '),
-                    Node::Linebreak(_) => out.push('\n'),
-                    Node::Parbreak(_) => out.push('\n'),
-                    Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
-                    Node::Element(element) => plain_text(element, out),
-                    Node::Slot(slot) => {
-                        plain_value(&folio_core::eval::Value::Content(slot.body.clone()), out)
-                    }
-                    _ => {}
-                }
-            }
+fn plain_content(content: &Content, out: &mut String) {
+    for node in content.nodes() {
+        match node {
+            Node::Text { text, .. } => out.push_str(text),
+            Node::Space(_) => out.push(' '),
+            Node::Linebreak(_) | Node::Parbreak(_) => out.push('\n'),
+            Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
+            Node::Element(element) => plain_text(element, out),
+            Node::Slot(slot) => plain_content(&slot.body, out),
+            _ => {}
         }
-        folio_core::eval::Value::Array(items) => items.iter().for_each(|v| plain_value(v, out)),
-        _ => {}
     }
 }
 
@@ -649,6 +627,8 @@ struct Cx<'a> {
     exports: Option<&'a ComponentExports>,
     /// What exports boxes and images as pictures.
     render: Render<'a>,
+    /// What each instance of a component's element becomes (SPEC §3.5).
+    mappings: Option<&'a folio_core::mapping::TargetMappings>,
 }
 
 /// Content of a slide that goes in no placeholder: placed after the text.
@@ -730,6 +710,32 @@ impl<'a> Cx<'a> {
             self.export_blocks(blocks, block, base, fonts, depth, body, free, lists);
             return;
         }
+        // The fallbacks the target mappings chose (SPEC §3.5): a picture of
+        // the element as Folio lays it out, or a placeholder that names it.
+        // Its text and its template's export are its blocks, below.
+        match self.mappings.and_then(|m| m.get(&block.location)) {
+            Some(Mapping::Picture) if block.part.is_none() => {
+                let provenance = self.id(block.span, block.location);
+                free.push(Free {
+                    location: block.location,
+                    kind: FreeKind::Laid {
+                        alt: block.element.to_string(),
+                        provenance,
+                    },
+                });
+                return;
+            }
+            Some(Mapping::Placeholder) if block.part.is_none() => {
+                let provenance = self.id(block.span, block.location);
+                body.paragraphs.push(Paragraph::new(vec![DeckRun {
+                    text: format!("[{}]", block.element),
+                    style: TextStyle::default(),
+                    provenance,
+                }]));
+                return;
+            }
+            _ => {}
+        }
         let element = block.element.name.as_str();
         let item = block.part.is_none()
             && lists
@@ -757,8 +763,9 @@ impl<'a> Cx<'a> {
                     let paragraph = &self.collected.paragraphs[*index];
                     let (bullet, level, strip) = match self.pending.take() {
                         Some((bullet, level, marker)) => (bullet, level, marker),
-                        // Prose, or a later paragraph of an item: unmarked.
-                        None => (Bullet::None, 0, None),
+                        // Prose, or a later paragraph of an item: unmarked,
+                        // at the item's level.
+                        None => (Bullet::None, depth.saturating_sub(1), None),
                     };
                     let runs = self.runs(paragraph, base, fonts, strip.as_deref(), free);
                     if !runs.is_empty() || bullet != Bullet::None {
@@ -1031,6 +1038,10 @@ impl<'a> Cx<'a> {
             Some(marker) if text.starts_with(marker.trim_end()) => marker.trim_end().len(),
             _ => 0,
         };
+        // And the space after the marker, however it is written.
+        if skip > 0 {
+            skip += text[skip..].len() - text[skip..].trim_start().len();
+        }
         let mut runs: Vec<DeckRun> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
         for (segment, style) in paragraph
@@ -1513,6 +1524,8 @@ fn size_tracks(table: &mut Table, cells: &[(usize, usize, Location)], frame: Fra
         }
         let mut out = Vec::with_capacity(starts.len());
         for (i, start) in known.iter().enumerate() {
+            // The first track from the frame's edge, so the tracks fill it.
+            let start = if i == 0 { &0 } else { start };
             let end = known.get(i + 1).copied().unwrap_or(total);
             out.push((end - start).max(0));
         }

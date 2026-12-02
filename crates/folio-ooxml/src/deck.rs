@@ -607,7 +607,14 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
             }
         }
         Bullet::None => {
-            attrs.push(("marL", "0"));
+            // Prose at the margin; a later paragraph of an item under its
+            // text, at its level's margin, unmarked.
+            let hang = (i64::from(paragraph.level.min(8)) * 457_200 + 342_900).to_string();
+            if paragraph.level == 0 {
+                attrs.push(("marL", "0"));
+            } else if own {
+                attrs.push(("marL", &hang));
+            }
             attrs.push(("indent", "0"));
             w.start("a:pPr", &attrs);
             w.empty("a:buNone", &[]);
@@ -667,15 +674,9 @@ fn write_levels(w: &mut XmlWriter, style: &TextStyle, bullets: bool, levels: u8)
         } else {
             w.empty("a:buNone", &[]);
         }
-        // Lower levels are a little smaller, as PowerPoint's are, down to
-        // two thirds.
-        let mut style = style.clone();
-        if bullets {
-            style.size = style
-                .size
-                .map(|s| s * (10 - u32::from(level.min(4)) + 1) / 10);
-        }
-        write_run_props(w, "a:defRPr", None, &style);
+        // Every level in the same size, as Folio sets nested lists, so
+        // runs that say no size of their own look as they do in PDF.
+        write_run_props(w, "a:defRPr", None, style);
         w.end(&name);
     }
 }

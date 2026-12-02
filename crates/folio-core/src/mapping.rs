@@ -301,9 +301,7 @@ pub fn component_exports(db: &dyn Db, build: Build<'_>) -> Option<ComponentExpor
     if wanted.is_empty() {
         return Some(out);
     }
-    let mut elements = Vec::new();
-    find_elements(root, &wanted, &mut elements);
-    for element in elements {
+    for element in elements_at(root, &wanted) {
         let Some(namespace) = element.name.namespace.as_ref() else {
             continue;
         };
@@ -322,38 +320,63 @@ pub fn component_exports(db: &dyn Db, build: Build<'_>) -> Option<ComponentExpor
     Some(out)
 }
 
-/// The elements of `wanted` in a document tree, in document order.
-fn find_elements<'a>(element: &'a Element, wanted: &HashSet<Location>, out: &mut Vec<&'a Element>) {
-    if wanted.contains(&element.location) {
-        out.push(element);
-    }
-    for (_, value) in element.fields.iter() {
-        find_in_value(value, wanted, out);
-    }
+/// The elements of `wanted` in a document tree, in document order: the
+/// instances a writer looks up. Each list and dictionary is walked once
+/// whatever shares it, so a value nested in itself (`a = (a, a)` forty
+/// times) costs its size, not 2^40 (#491).
+pub fn elements_at<'a>(root: &'a Element, wanted: &HashSet<Location>) -> Vec<&'a Element> {
+    let mut finder = Finder {
+        wanted,
+        seen: HashSet::new(),
+        out: Vec::new(),
+    };
+    finder.element(root);
+    finder.out
 }
 
-fn find_in_value<'a>(value: &'a Value, wanted: &HashSet<Location>, out: &mut Vec<&'a Element>) {
-    match value {
-        Value::Content(content) => find_in_content(content, wanted, out),
-        Value::Array(items) => {
-            for item in items.as_slice() {
-                find_in_value(item, wanted, out);
-            }
+struct Finder<'a, 'w> {
+    wanted: &'w HashSet<Location>,
+    /// The lists and dictionaries walked, by their storage.
+    seen: HashSet<(usize, usize)>,
+    out: Vec<&'a Element>,
+}
+
+impl<'a> Finder<'a, '_> {
+    fn element(&mut self, element: &'a Element) {
+        if self.wanted.contains(&element.location) {
+            self.out.push(element);
         }
-        _ => {}
+        for (_, value) in element.fields.iter() {
+            self.value(value);
+        }
     }
-}
 
-fn find_in_content<'a>(
-    content: &'a Content,
-    wanted: &HashSet<Location>,
-    out: &mut Vec<&'a Element>,
-) {
-    for node in content.nodes() {
-        match node {
-            Node::Element(element) => find_elements(element, wanted, out),
-            Node::Slot(slot) => find_in_content(&slot.body, wanted, out),
+    fn value(&mut self, value: &'a Value) {
+        match value {
+            Value::Content(content) => self.content(content),
+            Value::Array(items) | Value::Call(_, items)
+                if self.seen.insert((items.storage(), items.len())) =>
+            {
+                for item in items.as_slice() {
+                    self.value(item);
+                }
+            }
+            Value::Dict(dict) if self.seen.insert((dict.storage(), dict.len())) => {
+                for (_, item) in dict.iter() {
+                    self.value(item);
+                }
+            }
             _ => {}
+        }
+    }
+
+    fn content(&mut self, content: &'a Content) {
+        for node in content.nodes() {
+            match node {
+                Node::Element(element) => self.element(element),
+                Node::Slot(slot) => self.content(&slot.body),
+                _ => {}
+            }
         }
     }
 }
