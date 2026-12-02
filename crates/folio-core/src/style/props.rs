@@ -319,6 +319,15 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
     }
+    // The Sequence stage reads these (SPEC §11.3).
+    if property.group == GroupId::SLIDES
+        && matches!(
+            property.name.name.as_str(),
+            "slide-break" | "slide-role" | "slide-layout"
+        )
+    {
+        return None;
+    }
     Some(match property.group {
         GroupId::ANIMATION => "animation effects",
         GroupId::SLIDES => "slides",
@@ -1058,13 +1067,31 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         "overflow",
         "reserve",
         "fallback",
-        "slide-role",
-        "slide-layout",
         "slide-overflow",
     ] {
         prop(name, Any, Value::Auto, Layout);
     }
-    prop("slide-break", Any, Value::None, Layout);
+    // SPEC §11.3: what an element is on its slide, and the layout of the
+    // slide it is on.
+    prop(
+        "slide-role",
+        any_of([Auto, kw(&["title", "picture", "notes"])]),
+        Value::Auto,
+        Layout,
+    );
+    prop("slide-layout", any_of([Auto, Str]), Value::Auto, Layout);
+    // SPEC §11.3: the selectors of the blocks that start slides, read on
+    // the `doc` element. `#slide` elements start slides unless a variant
+    // sets it to `none` or to selectors that do not name them.
+    prop(
+        "slide-break",
+        Any,
+        Value::Array(EcoVec::from([Value::Str("slide".into())])),
+        Layout,
+    );
+    // How many levels of bullets a slide master's `body` placeholder has,
+    // for the Office writer (SPEC §11.3).
+    prop("bullet-levels", any_of([Auto, Int]), Value::Auto, Layout);
     prop(
         "slide-fit-margin",
         any_of([Auto, Length]),

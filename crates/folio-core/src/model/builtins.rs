@@ -291,6 +291,12 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             )])
             .positional(["sources"])
             .build(),
+        // A slide (SPEC §10.1, §11.3): `#slide[..]` holds the blocks of one
+        // slide. Where `slide-break` names it, as its initial value does,
+        // the Sequence stage makes each a slide of its own.
+        element("slide", ElementKind::Slide, true)
+            .body(content(Blocks))
+            .build(),
         // Drawings (SPEC §9.1): `#draw` places the graphic primitives of
         // its body on a coordinate system `unit` long per unit, `y`
         // growing upwards, and is laid out as one object. Geometry is

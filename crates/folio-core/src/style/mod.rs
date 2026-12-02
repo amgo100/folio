@@ -64,10 +64,10 @@ pub use self::template::{
     Template,
 };
 pub(crate) use self::tree::master_view;
-pub(crate) use self::tree::{Child, content_elements, styled_children};
+pub(crate) use self::tree::{Child, Restyler, content_elements, plain_view, styled_children};
 pub use self::tree::{
     MasterStyle, NOTE_PART, Styled, StyledNode, VECTOR_PART, cell_columns, font_declaration,
-    font_declarations, styles,
+    font_declarations, slide_masters, styles,
 };
 pub(crate) use self::value::number;
 pub use self::value::{Declared, coerce, compute};
