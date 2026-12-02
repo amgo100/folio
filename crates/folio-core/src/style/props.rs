@@ -1110,10 +1110,11 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // SPEC §10.5: the box a dynamic element or live region occupies,
-    // `auto`, a size, or a string measured in its font.
+    // `auto`, a size (a width, a share of the body's, and a height), or a
+    // string measured in its font.
     prop(
         "reserve",
-        any_of([Auto, Length, list(Length), Str]),
+        any_of([Auto, Length, Ratio, list(any_of([Length, Ratio])), Str]),
         Value::Auto,
         Layout,
     );

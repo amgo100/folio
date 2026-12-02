@@ -473,6 +473,10 @@ fn out_of_range(
                 "`reserve` takes a width and a height, not {} lengths",
                 items.len()
             )),
+            Value::Array(items) if matches!(items.get(1), Some(Value::Ratio(_))) => {
+                Some("`reserve` takes its height as a length: `(100%, 7cm)`".into())
+            }
+            Value::Ratio(r) if r.get() < 0.0 => Some("`reserve` must not be negative".into()),
             _ if lengths(declared, computed).any(|(abs, em)| abs < 0.0 || em < 0.0) => {
                 Some("`reserve` must not be negative, whatever the size of the font".into())
             }
