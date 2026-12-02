@@ -531,7 +531,7 @@ fn autofit(slide: &str) -> &str {
 fn font_scale(slide: &str) -> u32 {
     let fit = autofit(slide);
     fit.strip_prefix(r#"<a:normAutofit fontScale=""#)
-        .and_then(|f| f.strip_suffix(r#""/>"#))
+        .and_then(|f| f.split('"').next())
         .unwrap_or_else(|| panic!("{fit}"))
         .parse()
         .unwrap()
@@ -656,7 +656,7 @@ fn a_slide_sets_its_own_overflow() {
     let styles = format!(
         "{MASTER}\ndoc {{ slide-overflow: error; }}\nheading[level=2] {{ slide-overflow: auto; }}\n"
     );
-    let (parts, messages) = compile(&world(&styles, &items(16)));
+    let (parts, messages) = compile(&world(&styles, &items(12)));
     assert!(messages.is_empty(), "{messages:?}");
     assert!(font_scale(part(&parts, "ppt/slides/slide1.xml")) < 100_000);
 }
@@ -677,4 +677,21 @@ fn nested_lists_are_measured_once() {
     let slide = part(&parts, "ppt/slides/slide1.xml");
     assert!(slide.contains("After the subs of 2."), "{slide}");
     assert_eq!(autofit(slide), "<a:normAutofit/>", "{slide}");
+}
+
+#[test]
+fn far_shrunk_text_is_warned_of() {
+    // Lines set closer first, then a smaller font: below 70%, a warning.
+    let (parts, messages) = compile(&world(MASTER, &items(16)));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let fit = autofit(slide);
+    assert!(fit.contains(r#"lnSpcReduction="20000""#), "{fit}");
+    let scale = font_scale(slide);
+    assert!((50_000..70_000).contains(&scale), "{scale}");
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("the text of this slide is shrunk to")),
+        "{messages:?}"
+    );
 }

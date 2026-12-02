@@ -489,6 +489,9 @@ enum Overflow {
 /// splits the slide, and the smallest PowerPoint is given.
 const MIN_AUTO_SCALE: f64 = 0.5;
 const MIN_SCALE: f64 = 0.25;
+/// The font scale below which shrinking a slide's text is warned of
+/// (D-93-1).
+const WARN_SCALE: f64 = 0.7;
 
 /// What PowerPoint keeps free inside a placeholder, above and below its
 /// text and either side of it, in EMU (`bodyPr`'s default insets).
@@ -649,7 +652,8 @@ fn fit(
         out.extend(steps.into_iter().map(|(slide, ..)| slide));
         return;
     }
-    let scale = shrink_scale(available, most);
+    let shrunk = shrinking(shrink_scale(available, most));
+    let scale = f64::from(shrunk.font_scale) / 100_000.0;
     let shrinks = match fitting.overflow {
         Overflow::Shrink => true,
         Overflow::Auto => scale >= MIN_AUTO_SCALE,
@@ -674,8 +678,28 @@ fn fit(
         );
         out.extend(steps.into_iter().map(|(slide, ..)| slide));
     } else if shrinks {
+        if scale < WARN_SCALE {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    span,
+                    eco_format!(
+                        "the text of this slide is shrunk to {}% of its size to fit its \
+                         placeholder in PowerPoint",
+                        shrunk.font_scale / 1_000,
+                    ),
+                )
+                .with_hint(
+                    "shorten the slide, or set `slide-overflow: split` on it to split it \
+                     into slides at their size (SPEC §11.3)",
+                )
+                .with_code("pptx-slide-shrunk"),
+            );
+        }
         for (mut slide, ..) in steps {
-            shrink(&mut slide, scale.max(MIN_SCALE));
+            if let Some(body) = &mut slide.body {
+                body.shrink = Some(shrunk);
+            }
             out.push(slide);
         }
     } else {
@@ -782,15 +806,28 @@ fn shrink_scale(available: i64, needed: i64) -> f64 {
     available.max(0) as f64 / needed.max(1) as f64
 }
 
-/// Shrinks a slide's body text by `scale`, rounded down to PowerPoint's
-/// steps of 2.5%.
-fn shrink(slide: &mut DeckSlide, scale: f64) {
+/// Shrinks a slide's body text to `ratio` of its height.
+fn shrink(slide: &mut DeckSlide, ratio: f64) {
     if let Some(body) = &mut slide.body {
-        let steps = (scale.clamp(MIN_SCALE, 1.0) * 40.0).floor() as u32;
-        body.shrink = Some(Shrink {
-            font_scale: steps * 2_500,
-            line_reduction: 0,
-        });
+        body.shrink = Some(shrinking(ratio));
+    }
+}
+
+/// How PowerPoint shrinks text to `ratio` of its height (D-93-1): its lines
+/// set closer, by 10% where it is to lose up to a fifth of its height and
+/// by 20%, PowerPoint's most, where more, and its font smaller by the rest,
+/// rounded down to PowerPoint's steps of 2.5% and no smaller than 25%.
+fn shrinking(ratio: f64) -> Shrink {
+    let line_reduction = match ratio {
+        r if r >= 0.9 => 0,
+        r if r >= 0.8 => 10_000,
+        _ => 20_000,
+    };
+    let lines = 1.0 - f64::from(line_reduction) / 100_000.0;
+    let steps = (ratio / lines).clamp(MIN_SCALE, 1.0) * 40.0;
+    Shrink {
+        font_scale: steps.floor() as u32 * 2_500,
+        line_reduction,
     }
 }
 
