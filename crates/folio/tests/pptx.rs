@@ -382,3 +382,43 @@ fn steps_split_into_slides() {
         assert!(rels.contains("slideLayout1.xml"), "{rels}");
     }
 }
+
+#[test]
+fn pauses_hide_the_rest_of_their_paragraph() {
+    let world = world(
+        MASTER,
+        "#let more = [Defined above.]\n\n#slide[\n  == Pauses\n\n  *First #pause second* third.\n\n  \
+         Intro #pause then #more\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .filter(|(t, _)| !t.is_empty())
+            .collect()
+    };
+    let hidden = |n: usize, text: &str| {
+        let runs = runs(n);
+        runs.iter().find(|(t, _)| t.contains(text)).map(|r| r.1)
+    };
+    // Step 1: a pause inside strong text hides the rest of its paragraph,
+    // and every block after it.
+    assert_eq!(hidden(1, "First"), Some(false), "{:?}", runs(1));
+    assert_eq!(hidden(1, "second"), Some(true), "{:?}", runs(1));
+    assert_eq!(hidden(1, "third"), Some(true), "{:?}", runs(1));
+    assert_eq!(hidden(1, "Intro"), Some(true), "{:?}", runs(1));
+    // Step 2: the second paragraph's own pause hides what follows it,
+    // content written elsewhere and placed there included.
+    assert_eq!(hidden(2, "third"), Some(false), "{:?}", runs(2));
+    assert_eq!(hidden(2, "Intro"), Some(false), "{:?}", runs(2));
+    assert_eq!(hidden(2, "Defined above."), Some(true), "{:?}", runs(2));
+    let slide = part(&parts, "ppt/slides/slide3.xml");
+    assert!(!slide.contains("<a:noFill/>"), "{slide}");
+}

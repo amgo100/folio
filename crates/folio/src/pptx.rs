@@ -206,6 +206,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
     // The speaker notes of slides that are no slides, waiting for one.
     let mut carried: Vec<Location> = Vec::new();
+    // Where the last slide's first step slide is.
+    let mut last_slide = 0;
     // The steps of each slide (SPEC §10.1, §10.4), and each element's
     // parent, for what a step shows of what an element holds.
     let step_styles = folio_core::pipeline::step_styles(db, build).clone();
@@ -236,13 +238,14 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // A slide of several steps is a slide per step, which look like
         // one animated slide (SPEC §10.4).
         let steps = slide.steps.max(1);
+        last_slide = deck_slides.len();
         for step in 1..=steps {
             cx.step = (steps > 1).then(|| {
                 let styles = step_styles
                     .as_ref()
                     .and_then(|s| s.slides.get(index))
                     .and_then(|s| s.steps.get(step as usize - 1));
-                StepView::new(slide, step, styles, &cx.parents)
+                StepView::new(slide, step, styles)
             });
             let mut out = DeckSlide::new(layout);
             let body_frame = deck_layout
@@ -280,7 +283,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     }
                     for (location, picture) in pictures {
                         // A picture a step does not show is left off its slide.
-                        if !matches!(cx.shown(location, None), Shown::Visible(_)) {
+                        if !matches!(cx.shown(location), Shown::Visible(_)) {
                             continue;
                         }
                         if out.pictures.len() < placeholders {
@@ -314,15 +317,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         cx.step = None;
     }
-    // Notes after the last slide go with it.
-    if !carried.is_empty()
-        && let Some((last, _, _)) = deck_slides.last_mut()
-    {
+    // Notes after the last slide go with it: with each slide its steps
+    // split into.
+    if !carried.is_empty() {
         let more = cx.notes(&note_elements, &carried);
-        last.notes
-            .get_or_insert_with(TextBody::default)
-            .paragraphs
-            .extend(more.paragraphs);
+        for (out, _, _) in &mut deck_slides[last_slide..] {
+            out.notes
+                .get_or_insert_with(TextBody::default)
+                .paragraphs
+                .extend(more.paragraphs.iter().cloned());
+        }
     }
 
     // Free content goes where Folio's layout of the slides puts it
@@ -740,8 +744,8 @@ struct StepView {
     hidden: HashSet<Location>,
     /// The elements it emphasises, with their `emphasis-effect`.
     alerted: HashMap<Location, Option<Effect>>,
-    /// The pauses it has not reached, each with the element whose paragraph
-    /// it stands in and its node: the text after it there is hidden.
+    /// The pauses it has not reached, each the pause's instance and node:
+    /// the text after it in its paragraph is hidden.
     pauses: Vec<(Location, Span)>,
     /// The elements its `:step` rules restyle, with their style on it.
     restyled: HashMap<Location, ComputedStyle>,
@@ -752,7 +756,6 @@ impl StepView {
         slide: &Slide,
         step: u32,
         styles: Option<&folio_core::pipeline::steps::StepStyle>,
-        parents: &HashMap<Location, Location>,
     ) -> Self {
         let state = slide.state(step);
         let alerted = slide
@@ -765,7 +768,7 @@ impl StepView {
             .controls
             .iter()
             .filter(|c| state.pauses.contains(&c.location))
-            .filter_map(|c| Some((*parents.get(&c.location)?, c.span)))
+            .map(|c| (c.location, c.span))
             .collect();
         Self {
             absent: state.absent.into_iter().collect(),
@@ -817,10 +820,10 @@ impl<'a> Cx<'a> {
         ProvenanceId(self.provenance.len() as u32 - 1)
     }
 
-    /// What the step being written shows of the element at `location`, or
-    /// of text in it whose node is `text.1` in a paragraph of the element
-    /// `text.0`: everything, without a step.
-    fn shown(&self, location: Location, text: Option<(Location, Span)>) -> Shown {
+    /// What the step being written shows of the element at `location`:
+    /// everything, without a step. Text after a pause in its paragraph is
+    /// hidden by its place ([`Self::paused_from`]).
+    fn shown(&self, location: Location) -> Shown {
         let Some(step) = &self.step else {
             return Shown::Visible(None);
         };
@@ -846,17 +849,48 @@ impl<'a> Cx<'a> {
                 break;
             }
         }
-        if let Some((paragraph, span)) = text {
-            hidden |= step
-                .pauses
-                .iter()
-                .any(|(owner, pause)| *owner == paragraph && after(span, *pause));
-        }
         if hidden {
             Shown::Hidden
         } else {
             Shown::Visible(alert.flatten())
         }
+    }
+
+    /// Where in a paragraph's text the step being written starts hiding
+    /// what follows a pause it has not reached: the first piece written
+    /// after a pause that stands in the paragraph's element, by the order of
+    /// the source (a pause shows nothing, so it has no place of its own).
+    fn paused_from(&self, paragraph: &CollectedParagraph) -> Option<usize> {
+        let step = self.step.as_ref()?;
+        step.pauses
+            .iter()
+            .filter(|(pause, _)| self.inside(*pause, paragraph.location))
+            .filter_map(|(_, span)| {
+                paragraph
+                    .sources
+                    .iter()
+                    .filter(|s| after(s.span, *span))
+                    .map(|s| s.range.start)
+                    .min()
+            })
+            .min()
+    }
+
+    /// Whether the element `inner` is inside the element `outer`.
+    fn inside(&self, inner: Location, outer: Location) -> bool {
+        let mut at = self.parents.get(&inner).copied();
+        let mut guard = 0;
+        while let Some(here) = at {
+            if here == outer {
+                return true;
+            }
+            at = self.parents.get(&here).copied();
+            guard += 1;
+            if guard > 10_000 {
+                break;
+            }
+        }
+        false
     }
 
     /// The speaker notes of note elements, a paragraph each, as plain text.
@@ -906,7 +940,7 @@ impl<'a> Cx<'a> {
         // What the step being written shows of the block (SPEC §10.1):
         // nothing, or its space without its content.
         let hides = block.part.is_none()
-            && match self.shown(block.location, None) {
+            && match self.shown(block.location) {
                 Shown::Absent => return,
                 Shown::Hidden => true,
                 Shown::Visible(_) => false,
@@ -1314,6 +1348,10 @@ impl<'a> Cx<'a> {
         if skip > 0 {
             skip += text[skip..].len() - text[skip..].trim_start().len();
         }
+        // Where the text the step's unreached pauses hide starts: a pause
+        // shows nothing, so its place is that of the first piece of the
+        // paragraph written after it (SPEC §10.1).
+        let paused_from = self.paused_from(paragraph);
         let mut runs: Vec<DeckRun> = Vec::new();
         let mut seen_math: Vec<usize> = Vec::new();
         for (segment, style) in paragraph
@@ -1336,8 +1374,10 @@ impl<'a> Cx<'a> {
                     {
                         // A step shows an object or not; what it hides
                         // keeps its place, as a shape left out does.
-                        let shown =
-                            self.shown(object.location, Some((paragraph.location, object.span)));
+                        let mut shown = self.shown(object.location);
+                        if paused_from.is_some_and(|at| object.at >= at) && shown != Shown::Absent {
+                            shown = Shown::Hidden;
+                        }
                         if shown == Shown::Absent
                             || (object.math.is_none() && shown == Shown::Hidden)
                         {
@@ -1425,10 +1465,12 @@ impl<'a> Cx<'a> {
                             .map(|s| s.location)
                             .filter(|l| *l != Location::DETACHED)
                             .unwrap_or(paragraph.location);
-                        let span = source.map_or(paragraph.span, |s| s.span);
-                        let shown = self.shown(location, Some((paragraph.location, span)));
+                        let mut shown = self.shown(location);
                         if shown == Shown::Absent {
                             continue;
+                        }
+                        if paused_from.is_some_and(|at| from >= at) {
+                            shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
                         let computed = self
