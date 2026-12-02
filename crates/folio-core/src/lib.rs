@@ -29,6 +29,7 @@ pub mod model;
 pub mod pipeline;
 pub mod project;
 pub mod resolve;
+pub mod runtime;
 pub mod span_map;
 pub mod style;
 pub mod text;

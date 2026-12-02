@@ -233,6 +233,17 @@ pub(super) fn unit_value(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> 
     unit_func(vm, args)
 }
 
+/// `qty(..)` called from Rust: a dynamic element's static fallback (SPEC
+/// §10.5).
+pub(super) fn qty_value(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    qty_func(vm, args)
+}
+
+/// `num(..)` called from Rust, likewise.
+pub(super) fn num_value(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    num_func(vm, args)
+}
+
 /// `num(6.02e23, pm: .., digits: ..)` in text.
 fn num_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     quantity_func(vm, args, true, false)

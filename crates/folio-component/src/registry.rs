@@ -51,7 +51,21 @@ impl Registry {
     ) -> Result<(), Vec<RegistryError>> {
         let manifest = component.manifest();
         let declarations = component.declarations();
-        let errors = self.check(&manifest, &declarations);
+        let mut errors = self.check(&manifest, &declarations);
+        // Each dynamic element has a behaviour, which gives its signature
+        // and fallback (SPEC §10.5).
+        for decl in &declarations.runtime {
+            if component.runtime(decl.element.as_str()).is_none() {
+                errors.push(RegistryError {
+                    component: manifest.name.clone(),
+                    message: eco_format!(
+                        "`{}` is declared a dynamic element, but `Component::runtime` gives it \
+                         no behaviour",
+                        decl.element
+                    ),
+                });
+            }
+        }
         if !errors.is_empty() {
             return Err(errors);
         }
@@ -114,6 +128,7 @@ impl Registry {
         check_containers(&mut cx, decls);
         check_furniture(&mut cx, decls);
         check_mappings(&mut cx, decls);
+        check_runtime(&mut cx, decls);
         cx.errors
     }
 }
@@ -198,6 +213,30 @@ impl Registered {
             .computed_fields
             .iter()
             .find(|d| d.element.as_str() == element && d.name.as_str() == field)
+    }
+
+    /// The runtime behaviour of one of the component's dynamic elements
+    /// ([`Component::runtime`]), if it declares one for it.
+    pub fn runtime(&self, element: &str) -> Option<&dyn crate::runtime::RuntimeBehaviour> {
+        self.runtime_decl(element)?;
+        self.component.runtime(element)
+    }
+
+    /// The declaration of one of the component's dynamic elements.
+    pub fn runtime_decl(&self, element: &str) -> Option<&crate::runtime::RuntimeDecl> {
+        self.declarations
+            .runtime
+            .iter()
+            .find(|r| r.element.as_str() == element)
+    }
+
+    /// Whether one of the component's elements is a scope of inputs
+    /// (SPEC §10.6).
+    pub fn is_input_scope(&self, element: &str) -> bool {
+        self.declarations
+            .input_scopes
+            .iter()
+            .any(|s| s.as_str() == element)
     }
 
     /// One of the component's layout containers, by the name it declares
@@ -409,6 +448,49 @@ fn check_mappings(cx: &mut Checker, decls: &Declarations) {
                 mapping.element
             )
         });
+    }
+}
+
+fn check_runtime(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.runtime.iter().map(|r| &r.element).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the runtime behaviour of `{name}` is declared twice")
+    });
+    for decl in &decls.runtime {
+        match decls.elements.iter().find(|e| e.name == decl.element) {
+            None => cx.error(eco_format!(
+                "a runtime behaviour is declared for `{}`, which is not an element of this \
+                 component",
+                decl.element
+            )),
+            Some(schema)
+                if decl.input && !schema.fields.iter().any(|f| f.name.as_str() == "name") =>
+            {
+                cx.error(eco_format!(
+                    "`{}` is declared an input, which is named by its `name` field, but it has \
+                     no `name` field",
+                    decl.element
+                ))
+            }
+            Some(_) => {}
+        }
+    }
+    let scopes: Vec<&Name> = decls.input_scopes.iter().collect();
+    check_unique(cx, &scopes, |name| {
+        eco_format!("`{name}` is declared an input scope twice")
+    });
+    for scope in &decls.input_scopes {
+        if !decls.elements.iter().any(|e| &e.name == scope) {
+            cx.error(eco_format!(
+                "`{scope}` is declared an input scope, but it is not an element of this component"
+            ));
+        }
+        if decls.runtime.iter().any(|r| &r.element == scope) {
+            cx.error(eco_format!(
+                "`{scope}` is declared an input scope and a dynamic element; a scope holds \
+                 inputs and is none itself"
+            ));
+        }
     }
 }
 

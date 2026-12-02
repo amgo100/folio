@@ -231,7 +231,9 @@ impl Default for WorldBuilder {
 impl WorldBuilder {
     /// The first-party components (SPEC §13), registered in the order
     /// their default stylesheets apply: those that exist so far, the exam
-    /// (`folio-component-exam`) and the plot (`folio-component-plot`). A project uses each of them unless its
+    /// (`folio-component-exam`), the plot (`folio-component-plot`), the
+    /// timer (`folio-component-timer`) and the inputs
+    /// (`folio-component-inputs`). A project uses each of them unless its
     /// `[components]` disables it (SPEC §3.6).
     pub fn first_party() -> Registry {
         let mut registry = Registry::new();
@@ -240,6 +242,12 @@ impl WorldBuilder {
             .expect("the first-party components register cleanly");
         registry
             .register(folio_component_plot::Plot::new())
+            .expect("the first-party components register cleanly");
+        registry
+            .register(folio_component_timer::Timer::new())
+            .expect("the first-party components register cleanly");
+        registry
+            .register(folio_component_inputs::Inputs::new())
             .expect("the first-party components register cleanly");
         registry
     }
