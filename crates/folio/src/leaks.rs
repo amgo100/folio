@@ -44,7 +44,6 @@ use folio_core::db::{Build, Db, Project};
 use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::fonts;
-use folio_core::layout::pages;
 use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::model::document;
 use folio_core::pipeline::selected_root;
@@ -1731,6 +1730,7 @@ pub(crate) fn normalise(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use folio_component::Name;
+    use folio_core::layout::pages;
     use folio_pdf::Role;
 
     use super::*;
