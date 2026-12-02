@@ -1,0 +1,508 @@
+//! Graphics (SPEC §9): drawings of graphic primitives, styled by the
+//! graphic properties, with labels set in the document's fonts and placed
+//! around their anchors, laid out as one object.
+
+use folio::{Diagnostic, FormattingMode, Fragment, FragmentItem, Point, Severity, Target, World};
+
+fn world(style: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; }}\n{style}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+fn diagnostics(world: &World) -> Vec<Diagnostic> {
+    folio::compile(world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+/// A shape on a page: where it is drawn from, its fill and stroke as
+/// their debug forms, and the points of its path, on the page.
+#[derive(Debug)]
+struct Drawn {
+    fill: String,
+    stroke: String,
+    points: Vec<(f64, f64)>,
+}
+
+/// The shapes and the text runs (by the position of their baseline's
+/// start) drawn on the first page.
+fn drawn(world: &World) -> (Vec<Drawn>, Vec<(f64, f64)>) {
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let mut shapes = Vec::new();
+    let mut runs = Vec::new();
+    walk(
+        &pages.pages[0].fragment,
+        Point::zero(),
+        &mut shapes,
+        &mut runs,
+    );
+    (shapes, runs)
+}
+
+fn walk(fragment: &Fragment, at: Point, shapes: &mut Vec<Drawn>, runs: &mut Vec<(f64, f64)>) {
+    for (pos, item) in &fragment.items {
+        let here = Point::new(at.x + pos.x, at.y + pos.y);
+        match item {
+            FragmentItem::Group(group) => walk(group, here, shapes, runs),
+            FragmentItem::Text(_) => runs.push((here.x.to_pt(), here.y.to_pt())),
+            FragmentItem::Shape { shape, .. } => {
+                // The path's types are not re-exported: read its points
+                // from its debug form (`x: 12.5pt, y: 3pt`).
+                let debug = format!("{:?}", shape.path);
+                let numbers: Vec<f64> = debug
+                    .split(": ")
+                    .skip(1)
+                    .filter_map(|rest| rest.find("pt").and_then(|end| rest[..end].parse().ok()))
+                    .collect();
+                let points = numbers
+                    .chunks_exact(2)
+                    .map(|xy| (xy[0] + here.x.to_pt(), xy[1] + here.y.to_pt()))
+                    .collect();
+                shapes.push(Drawn {
+                    fill: format!("{:?}", shape.fill),
+                    stroke: format!("{:?}", shape.stroke),
+                    points,
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+fn span(points: &[(f64, f64)]) -> ((f64, f64), (f64, f64)) {
+    let xs = points.iter().map(|p| p.0);
+    let ys = points.iter().map(|p| p.1);
+    (
+        (
+            xs.clone().fold(f64::MAX, f64::min),
+            xs.fold(f64::MIN, f64::max),
+        ),
+        (
+            ys.clone().fold(f64::MAX, f64::min),
+            ys.fold(f64::MIN, f64::max),
+        ),
+    )
+}
+
+const FBD: &str = "#draw(unit: 1cm, alt: \"A block with its reaction R up and its weight W down.\")[\n\
+  #shape(rect((0, 0), (3, 1.5)), class: \"block\")\n\
+  #arrow((1.5, 1.5), (1.5, 3), class: \"force\", label: $R$)\n\
+  #arrow((1.5, 0), (1.5, -1.5), class: \"force weight\", label: $W$)\n\
+] <fig:fbd>\n";
+
+const FBD_STYLE: &str = "$ink: #1a1a1a;\n$accent: #c0392b;\n$paper-tint: #eef2f7;\n\
+     arrow.force  { stroke: 1.2pt $ink; head: stealth 5pt; label-side: right; }\n\
+     arrow.weight { stroke-color: $accent; }\n\
+     shape.block  { fill: $paper-tint; stroke: 0.6pt $ink; }\n";
+
+/// The free-body diagram of SPEC §9.1: a block, the reaction up and the
+/// weight down in the accent colour, each labelled to its right.
+#[test]
+fn the_free_body_diagram() {
+    let world = world(FBD_STYLE, FBD);
+    let diagnostics = diagnostics(&world);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let (shapes, runs) = drawn(&world);
+    // The block's fill and outline, and each arrow's line and head.
+    assert_eq!(shapes.len(), 6, "{shapes:#?}");
+    let block = &shapes[0];
+    assert!(block.fill.contains("r: 238, g: 242, b: 247"), "{block:?}");
+    assert_eq!(block.stroke, "None");
+    let outline = &shapes[1];
+    assert!(outline.stroke.contains("thickness: 0.6pt"), "{outline:?}");
+    let ((x0, x1), (y0, y1)) = span(&block.points);
+    // 3cm by 1.5cm.
+    assert!((x1 - x0 - 85.039).abs() < 0.01, "{}", x1 - x0);
+    assert!((y1 - y0 - 42.520).abs() < 0.01, "{}", y1 - y0);
+    // The reaction in ink above the block, the weight in the accent below.
+    let reaction = &shapes[2];
+    assert!(
+        reaction.stroke.contains("r: 26, g: 26, b: 26"),
+        "{reaction:?}"
+    );
+    assert!(reaction.stroke.contains("thickness: 1.2pt"), "{reaction:?}");
+    assert!(span(&reaction.points).1.1 <= y0 + 1e-6);
+    let head = &shapes[3];
+    assert!(head.fill.contains("r: 26, g: 26, b: 26"), "{head:?}");
+    let weight = &shapes[4];
+    assert!(weight.stroke.contains("r: 192, g: 57, b: 43"), "{weight:?}");
+    assert!(span(&weight.points).1.0 >= y1 - 1e-6);
+    assert!(shapes[5].fill.contains("r: 192, g: 57, b: 43"));
+    // The labels, set in the math font, to the right of the arrows' tips.
+    let centre = (x0 + x1) / 2.0;
+    let labels: Vec<&(f64, f64)> = runs.iter().filter(|(_, y)| *y < y0 || *y > y1).collect();
+    assert_eq!(labels.len(), 2, "{runs:?}");
+    for (x, _) in &labels {
+        assert!(*x > centre, "{runs:?}");
+    }
+    assert!(
+        labels.iter().any(|(_, y)| *y < y0 - 30.0),
+        "R near the top: {runs:?}"
+    );
+    assert!(
+        labels.iter().any(|(_, y)| *y > y1 + 30.0),
+        "W near the foot: {runs:?}"
+    );
+}
+
+/// A greyscale version for photocopying is one token change (SPEC §9.2).
+#[test]
+fn greyscale_is_one_token_change() {
+    let colour = world(FBD_STYLE, FBD);
+    let grey = world(&FBD_STYLE.replace("#c0392b", "#666666"), FBD);
+    let accent = |w: &World, rgb: &str| {
+        drawn(w)
+            .0
+            .iter()
+            .filter(|s| s.stroke.contains(rgb) || s.fill.contains(rgb))
+            .count()
+    };
+    assert_eq!(accent(&colour, "r: 192, g: 57, b: 43"), 2);
+    assert_eq!(accent(&grey, "r: 192, g: 57, b: 43"), 0);
+    assert_eq!(accent(&grey, "r: 102, g: 102, b: 102"), 2);
+
+    // A palette is a list of colours that a token can hold.
+    let plot = "#draw(class: \"plot\")[\n#path((0, 0), (1, 1))\n#path((0, 1), (1, 0))\n\
+                #path((0, 0.5), (1, 0.5))\n]\n";
+    let colours = "$series: #c0392b, #2e86c1;\ndraw.plot { palette: $series; }\n";
+    let strokes = |w: &World| -> Vec<String> {
+        drawn(w)
+            .0
+            .iter()
+            .map(|s| {
+                let at = s.stroke.find("r: ").unwrap();
+                s.stroke[at..at + 22].to_string()
+            })
+            .collect()
+    };
+    let w = world(colours, plot);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    // In order, the third taking the first again (`:nth`).
+    assert_eq!(
+        strokes(&w),
+        [
+            "r: 192, g: 57, b: 43, ",
+            "r: 46, g: 134, b: 193,",
+            "r: 192, g: 57, b: 43, "
+        ]
+    );
+    let g = world(
+        &colours.replace("#c0392b, #2e86c1", "#000000, #999999"),
+        plot,
+    );
+    assert_eq!(
+        strokes(&g),
+        [
+            "r: 0, g: 0, b: 0, a: 2",
+            "r: 153, g: 153, b: 153",
+            "r: 0, g: 0, b: 0, a: 2"
+        ]
+    );
+}
+
+/// A label with no free position around its anchor is reported (SPEC
+/// §9.3).
+#[test]
+fn a_crowded_label_is_reported() {
+    let labels: String = (0..12).map(|_| "#label((0, 0))[Crowded]\n").collect();
+    let w = world("", &format!("#draw[\n{labels}]\n"));
+    let found: Vec<_> = diagnostics(&w)
+        .into_iter()
+        .filter(|d| d.message.starts_with("this label overlaps"))
+        .collect();
+    assert!(!found.is_empty());
+    assert!(found.iter().all(|d| d.severity == Severity::Warning));
+    // Two labels at one point both find room, on either side of it.
+    let w = world(
+        "label { label-side: right; }\n",
+        "#draw[\n#label((0, 0))[A]\n#label((0, 0))[B]\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+}
+
+/// Geometry is checked as it is written.
+#[test]
+fn geometry_errors() {
+    let message = |text: &str| -> String {
+        let w = world("", text);
+        let errors: Vec<String> = diagnostics(&w)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        errors[0].clone()
+    };
+    assert_eq!(
+        message("#draw[#shape(circle((0, 0)))]\n"),
+        "missing argument: a radius"
+    );
+    assert_eq!(
+        message("#draw[#arrow((0, 0))]\n"),
+        "an arrow needs two points or more, not 1"
+    );
+    assert_eq!(
+        message("#draw[#shape(rect((0, 0), (1, 2, 3)))]\n"),
+        "a point is an array of two numbers, `(x, y)`, not of 3 items"
+    );
+    // The same shape written with its fields.
+    let w = world(
+        "",
+        "#draw[#shape(geometry: \"ellipse\", points: ((0, 0),), radii: (2, 1))]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    assert_eq!(drawn(&w).0.len(), 1);
+}
+
+/// Primitives are drawn only in a drawing, and a drawing draws only
+/// primitives.
+#[test]
+fn primitives_belong_in_drawings() {
+    let w = world("", "#arrow((0, 0), (1, 1))\n\n#draw[Some text]\n");
+    let messages: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.contains("is a graphic primitive and is drawn only inside")),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("a drawing holds graphic primitives")),
+        "{messages:?}"
+    );
+}
+
+/// Hatching, symbols, groups and axes with ticks.
+#[test]
+fn hatching_symbols_and_axes() {
+    let w = world(
+        "shape.ground { hatch: 45deg 2pt; stroke: none; }\n\
+         group.data { symbol: circle; symbol-size: 3pt; stroke: none; }\n\
+         axis { head: open; }\n",
+        "#draw(unit: 1cm)[\n\
+         #shape(rect((0, -0.5), (4, 0)), class: \"ground\")\n\
+         #group(class: \"data\")[#path((0, 1), (1, 2), (2, 1.5))]\n\
+         #axis((0, 0), (4, 0), step: 1, label: [$t$ / s])\n\
+         ]\n",
+    );
+    let diagnostics = diagnostics(&w);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let (shapes, runs) = drawn(&w);
+    // The hatching: lines inside the ground, and no outline.
+    let hatch = &shapes[0];
+    assert!(hatch.points.len() > 10, "{hatch:?}");
+    // Three symbols, filled, and no line through them.
+    let symbols = shapes.iter().filter(|s| s.fill != "None").count();
+    assert!(symbols >= 3, "{shapes:#?}");
+    // The axis's ticks are labelled 0 to 4, and the axis has its own
+    // label: six runs (the label's maths and its text).
+    assert!(runs.len() >= 6, "{runs:?}");
+}
+
+/// `width` scales a drawing's unit so that its geometry spans it.
+#[test]
+fn width_scales_a_drawing() {
+    let w = world("draw { width: 100pt; }\n", "#draw[#path((0, 0), (4, 1))]\n");
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, _) = drawn(&w);
+    let ((x0, x1), (y0, y1)) = span(&shapes[0].points);
+    assert!((x1 - x0 - 100.0).abs() < 1e-6, "{}", x1 - x0);
+    assert!((y1 - y0 - 25.0).abs() < 1e-6, "{}", y1 - y0);
+}
+
+/// Formatting modes (SPEC §9.5): an override on a primitive applies in
+/// local mode and is a violation in strict mode, which takes classes and
+/// labels only.
+#[test]
+fn overrides_on_primitives() {
+    const TEXT: &str = "#draw[#arrow((0, 0), (1, 1), override: (stroke-color: tok.warn))]\n";
+    let mut w = world("$warn: #ff0000;\n", TEXT);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, _) = drawn(&w);
+    assert!(
+        shapes[0].stroke.contains("r: 255, g: 0, b: 0"),
+        "{shapes:?}"
+    );
+    w.set_formatting_mode(FormattingMode::Strict, false);
+    let violations: Vec<_> = folio::check(&w, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .iter()
+        .filter(|d| d.code.as_deref() == Some("strict-mode"))
+        .cloned()
+        .collect();
+    assert_eq!(violations.len(), 1, "{violations:?}");
+}
+
+/// What a variant hides is not drawn (SPEC §6.4): a hidden primitive is
+/// left out of its drawing, and a hidden drawing draws nothing where its
+/// space stands.
+#[test]
+fn hidden_primitives_and_drawings() {
+    let w = world(
+        "arrow.answer { display: hidden; }\n",
+        "#draw[\n#shape(rect((0, 0), (1, 1)))\n\
+         #arrow((0, 0), (1, 1), class: \"answer\", label: [Answer])\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, runs) = drawn(&w);
+    assert_eq!(shapes.len(), 1, "{shapes:#?}");
+    assert!(runs.is_empty(), "{runs:?}");
+    // It keeps its place: the drawing is as large as where it is shown.
+    let size = |w: &World| {
+        let text = folio::text(w, Target::Pdf, None).unwrap().unwrap();
+        let lines = folio::lines(w, Target::Pdf, None).unwrap().unwrap();
+        let object = text.paragraphs[0].objects[0].clone();
+        lines.maths.object(&object).unwrap().0.width
+    };
+    let shown = world(
+        "",
+        "#draw[\n#shape(rect((0, 0), (1, 1)))\n\
+         #arrow((0, 0), (3, 1), class: \"answer\")\n]\n",
+    );
+    let hidden = world(
+        "arrow.answer { display: hidden; }\n",
+        "#draw[\n#shape(rect((0, 0), (1, 1)))\n\
+         #arrow((0, 0), (3, 1), class: \"answer\")\n]\n",
+    );
+    assert_eq!(size(&shown), size(&hidden));
+    let w = world(
+        "draw.answer { display: hidden; }\n",
+        "Before.\n\n#draw(class: \"answer\", alt: \"The answer.\")[\n\
+         #arrow((0, 0), (1, 1), label: [Answer])\n]\n\nAfter.\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, runs) = drawn(&w);
+    assert!(shapes.is_empty(), "{shapes:#?}");
+    // The two paragraphs, with the drawing's space between them.
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!(runs[1].1 - runs[0].1 > 28.0, "{runs:?}");
+}
+
+/// `stroke: none` draws no line, whatever an inherited longhand says; the
+/// longhands win over the parts of `stroke`.
+#[test]
+fn stroke_none_and_the_longhands() {
+    let w = world(
+        "draw { stroke-width: 2pt; stroke-color: #00ff00; }\n\
+         path.points { stroke: none; symbol: square; }\n\
+         path.line { stroke: 1pt #ff0000; }\n",
+        "#draw[\n#path((0, 0), (1, 1), class: \"points\")\n\
+         #path((0, 1), (1, 0), class: \"line\")\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, _) = drawn(&w);
+    // Two symbols, filled, then the second path's line.
+    assert_eq!(shapes.len(), 3, "{shapes:#?}");
+    assert!(
+        shapes[..2].iter().all(|s| s.stroke == "None"),
+        "{shapes:#?}"
+    );
+    let line = &shapes[2];
+    assert!(line.stroke.contains("r: 0, g: 255, b: 0"), "{line:?}");
+    assert!(line.stroke.contains("thickness: 2.0pt"), "{line:?}");
+}
+
+/// Limits: coordinates, the unit, hatching and ticks.
+#[test]
+fn limits() {
+    let errors = |text: &str| -> Vec<String> {
+        let w = world("", text);
+        diagnostics(&w)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect()
+    };
+    assert_eq!(
+        errors("#draw[#path((0, 0), (1e7, 1))]\n"),
+        ["a drawing's coordinates and sizes lie within ±1,000,000 of its units"]
+    );
+    assert_eq!(
+        errors("#draw(unit: -1cm)[#path((0, 0), (1, 1))]\n"),
+        ["a drawing's `unit` is a positive length of at most 1000pt, such as `1cm`"]
+    );
+    let warnings = |style: &str, text: &str| -> Vec<String> {
+        let w = world(style, text);
+        diagnostics(&w)
+            .into_iter()
+            .map(|d| d.message.to_string())
+            .collect()
+    };
+    let found = warnings(
+        "shape { hatch: 0deg 0.01pt; }\n",
+        "#draw[#shape(rect((0, 0), (2, 2)))]\n",
+    );
+    assert!(
+        found[0].starts_with("this hatching would take more than 2000 lines"),
+        "{found:?}"
+    );
+    let found = warnings("", "#draw[#axis((0, 0), (5, 0), ticks: range(0, 300))]\n");
+    assert!(
+        found[0].starts_with("this axis would have more than 200 ticks"),
+        "{found:?}"
+    );
+    let found = warnings("", "#draw(unit: 1000pt)[#path((0, 0), (100, 0))]\n");
+    assert!(
+        found[0].starts_with("this drawing would be more than 14400pt across"),
+        "{found:?}"
+    );
+}
+
+/// A label wider than the body is set on one line, and none of the lines
+/// the body's width would break it into is reported: only the drawing,
+/// which is wider than its line, is overfull.
+#[test]
+fn long_labels_are_not_overfull_lines() {
+    let long = "a long label ".repeat(30);
+    let w = world("", &format!("#draw[#label((0, 0))[{long}]]\n"));
+    let found: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| m.contains("overfull"))
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+/// A length alone in `head` sizes the arrow's own stealth head.
+#[test]
+fn a_head_of_a_length() {
+    let w = world("arrow { head: 10pt; }\n", "#draw[#arrow((0, 0), (3, 0))]\n");
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, _) = drawn(&w);
+    assert_eq!(shapes.len(), 2, "{shapes:#?}");
+    let ((x0, x1), (y0, y1)) = span(&shapes[1].points);
+    assert!((x1 - x0 - 10.0).abs() < 1e-6, "{}", x1 - x0);
+    assert!((y1 - y0 - 8.0).abs() < 1e-6, "{}", y1 - y0);
+}
+
+/// A footnote in a label is an error: it has no text to follow.
+#[test]
+fn a_footnote_in_a_label() {
+    let w = world(
+        "",
+        "#draw[#shape(rect((0, 0), (1, 1)), label: [F#footnote[The net force.]])]\n",
+    );
+    let errors: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("a drawing's label cannot hold a footnote"));
+}

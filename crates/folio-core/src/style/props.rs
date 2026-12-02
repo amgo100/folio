@@ -270,9 +270,9 @@ impl Properties {
 /// markers with layout, and the others with pages and running elements
 /// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
 /// and text wrap (§7.7), and `break-before: column` with multi-column
-/// layout. The properties of drawings, animation and slides (§9, §10,
-/// §11.3) are read by no target yet: they are reported too, once per build
-/// and property ([`by_group`]). Export properties are not: they change
+/// layout. The properties of animation and slides (§10, §11.3) are read
+/// by no target yet: they are reported too, once per build and property
+/// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
 /// only Office files, whose writers read them. Nor is `width`: images read
 /// it, and the text stage warns of it on the elements that do not
 /// ([`crate::text`]).
@@ -312,8 +312,8 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
     })
 }
 
-/// The feature of a property of a group no target reads yet: drawings,
-/// animation or slides. Such a property is reported once per build,
+/// The feature of a property of a group no target reads yet: animation
+/// or slides. Drawings read the graphics group (SPEC §9.2). Such a property is reported once per build,
 /// at its first declaration, since a theme may set it in many rules.
 pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.name.namespace.is_some() {
@@ -329,7 +329,6 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
         return None;
     }
     Some(match property.group {
-        GroupId::GRAPHICS => "drawings",
         GroupId::ANIMATION => "animation effects",
         GroupId::SLIDES => "slides",
         _ => return None,
@@ -359,8 +358,9 @@ pub(super) enum Applies {
     /// are computed at.
     Anywhere,
     /// Not judged: a component's property, an export property, which only
-    /// Office writers read, and those of drawings, animation and slides,
-    /// which are reported as not implemented ([`by_group`]).
+    /// Office writers read, those of animation and slides, which are
+    /// reported as not implemented ([`by_group`]), and those of drawings,
+    /// which inherit into the drawings inside any element (SPEC §9.2).
     Unjudged,
 }
 
@@ -897,26 +897,144 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // [`Properties::new`] adds.
     prop("content", content_type(&[]), Value::None, Layout);
 
-    // Graphics inherit within a drawing and only repaint (SPEC §10.2).
+    // Graphics inherit within a drawing (SPEC §9.2). What changes a
+    // drawing's size (widths, heads, symbols, labels) is layout; colours,
+    // dashes, fills and hatching only repaint (SPEC §10.2).
     group = GroupId::GRAPHICS;
     let mut prop = |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, true);
-    prop("stroke", Any, Value::Auto, Paint);
+    let dash_style = kw(&["solid", "dashed", "dotted"]);
+    // `stroke: 1.2pt $ink`: a width, a colour and a dash style, each at
+    // most once and in any order, or `none`.
+    prop(
+        "stroke",
+        any_of([
+            PropertyType::None,
+            Auto,
+            Length,
+            PropertyType::Color,
+            dash_style.clone(),
+            list(any_of([Length, PropertyType::Color, dash_style.clone()])),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     prop(
         "stroke-color",
         any_of([Auto, PropertyType::Color]),
         Value::Auto,
         Paint,
     );
-    prop("stroke-width", any_of([Auto, Length]), Value::Auto, Paint);
+    prop("stroke-width", any_of([Auto, Length]), Value::Auto, Layout);
+    // `none` or `solid` for a solid line, a style, or dash and gap
+    // lengths: `dash: 4pt 2pt`.
+    prop(
+        "dash",
+        any_of([PropertyType::None, Auto, dash_style, list(Length), Length]),
+        Value::Auto,
+        Paint,
+    );
+    prop(
+        "line-cap",
+        kw(&["butt", "round", "square"]),
+        word("butt"),
+        Paint,
+    );
+    prop(
+        "line-join",
+        kw(&["miter", "round", "bevel"]),
+        word("miter"),
+        Paint,
+    );
     prop(
         "fill",
         any_of([PropertyType::None, Auto, PropertyType::Color]),
         Value::Auto,
         Paint,
     );
-    prop("symbol", Any, Value::Auto, Paint);
-    prop("head", Any, Value::None, Paint);
-    prop("palette", Any, Value::Auto, Paint);
+    prop(
+        "opacity",
+        any_of([Ratio, Number]),
+        Value::Ratio(folio_component::Ratio::new(1.0)),
+        Paint,
+    );
+    // `hatch: 45deg 3pt`: lines at an angle, a distance apart, across a
+    // closed shape (SPEC §9.2); checked where drawings read it.
+    prop(
+        "hatch",
+        any_of([PropertyType::None, Any]),
+        Value::None,
+        Paint,
+    );
+    let symbols: Vec<&str> = folio_draw::SymbolKind::NAMES.to_vec();
+    prop(
+        "symbol",
+        any_of([PropertyType::None, Auto, kw(&symbols)]),
+        Value::Auto,
+        Layout,
+    );
+    prop("symbol-size", Length, pt(4.0), Layout);
+    // `head: stealth 5pt`: a kind and, optionally, its size. `auto` is a
+    // stealth head on an arrow and none on any other line.
+    let heads: Vec<&str> = folio_draw::HeadKind::NAMES.to_vec();
+    let head = any_of([
+        PropertyType::None,
+        Auto,
+        kw(&heads),
+        list(any_of([kw(&heads), Length])),
+    ]);
+    prop("head", head.clone(), Value::Auto, Layout);
+    prop("tail", head, Value::None, Layout);
+    prop("head-size", any_of([Auto, Length]), Value::Auto, Layout);
+    // Labels (SPEC §9.3): where along the line a label stands (`start`,
+    // `middle`, `end` or a ratio of its length), on which side of that
+    // point, and how far from it.
+    prop(
+        "label-position",
+        any_of([Auto, kw(&["start", "middle", "end"]), Ratio]),
+        Value::Auto,
+        Layout,
+    );
+    let sides: Vec<&str> = folio_draw::Side::NAMES.to_vec();
+    prop(
+        "label-side",
+        any_of([Auto, kw(&sides)]),
+        Value::Auto,
+        Layout,
+    );
+    prop("label-gap", Length, pt(3.0), Layout);
+    // A list of colours that the primitives taking a colour from it get
+    // in order (`:nth`, SPEC §9.2).
+    prop(
+        "palette",
+        any_of([
+            Auto,
+            PropertyType::None,
+            PropertyType::Color,
+            list(PropertyType::Color),
+        ]),
+        Value::Auto,
+        Paint,
+    );
+
+    // Size (SPEC §9.2): a drawing's extent, by scaling its unit, and the
+    // ratio of its `y` unit to its `x` unit. Like `width`, they are the
+    // drawing's own and do not inherit.
+    add(
+        "height",
+        any_of([Auto, Length]),
+        Value::Auto,
+        Layout,
+        group,
+        false,
+    );
+    add(
+        "aspect",
+        any_of([Auto, Number]),
+        Value::Auto,
+        Layout,
+        group,
+        false,
+    );
 
     // Effects are render transforms, so paint (SPEC §10.2).
     group = GroupId::ANIMATION;

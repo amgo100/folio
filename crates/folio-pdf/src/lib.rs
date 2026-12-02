@@ -1904,6 +1904,19 @@ impl Writer<'_> {
                 }
             }
             FragmentItem::Text(run) => self.text(surface, run, at, node),
+            // A drawing's lines and fills are the content of its `Figure`
+            // (SPEC §9.4), so that a drawing without text is tagged too.
+            FragmentItem::Shape { shape, .. }
+                if self.in_artifact == 0 && self.tagger.is_figure(node) =>
+            {
+                self.tagger.advance();
+                let id = surface.start_tagged(ContentTag::Other);
+                if self.dry.is_none() {
+                    draw_shape(surface, shape, at);
+                }
+                surface.end_tagged();
+                self.tagger.content(node, id, None, None);
+            }
             FragmentItem::Shape { .. } if self.dry.is_some() => {}
             FragmentItem::Shape { shape, .. } => {
                 // Shapes are the backgrounds and borders of boxes.

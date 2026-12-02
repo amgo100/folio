@@ -297,8 +297,97 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         element("slide", ElementKind::Slide, true)
             .body(content(Blocks))
             .build(),
+        // Drawings (SPEC §9.1): `#draw` places the graphic primitives of
+        // its body on a coordinate system `unit` long per unit, `y`
+        // growing upwards, and is laid out as one object. Geometry is
+        // content in every formatting mode (§9.5); how it looks comes from
+        // the graphic properties (§9.2). `alt` describes it, as an image's
+        // does (SPEC §9.4, §11.1).
+        element("draw", Block, true)
+            .fields([
+                FieldDecl::with_default(
+                    name("unit"),
+                    FieldType::Length,
+                    Value::Length(folio_component::Abs::cm(1.0)),
+                )
+                .with_layout_data(true),
+                optional("alt", FieldType::Str),
+            ])
+            .body(content(Blocks))
+            .build(),
+        // A shape: `#shape(rect((0, 0), (3, 1.5)))`. A geometry function
+        // gives `geometry` and its `points` (and `radius` or `radii`),
+        // which evaluation spreads into the fields (`eval::graphic`).
+        element("shape", Block, true)
+            .fields([
+                FieldDecl::required(
+                    name("geometry"),
+                    FieldType::Choice(
+                        ["rect", "circle", "ellipse", "polygon", "polyline"]
+                            .into_iter()
+                            .map(Into::into)
+                            .collect(),
+                    ),
+                ),
+                points("points"),
+                optional("radius", FieldType::Number),
+                optional("radii", FieldType::Array(Box::new(FieldType::Number))),
+                optional("label", FieldType::Content),
+            ])
+            .positional(["geometry"])
+            .build(),
+        // A line through points, straight or smooth, open or closed:
+        // `#path((0, 0), (1, 1), (2, 0), smooth: true)`.
+        element("path", Block, true)
+            .fields([
+                points("points"),
+                FieldDecl::with_default(name("closed"), FieldType::Bool, Value::Bool(false)),
+                FieldDecl::with_default(name("smooth"), FieldType::Bool, Value::Bool(false)),
+                optional("label", FieldType::Content),
+            ])
+            .build(),
+        // An arrow from its first point to its last.
+        element("arrow", Block, true)
+            .fields([points("points"), optional("label", FieldType::Content)])
+            .build(),
+        // Text or maths at a point: `#label((1, 2))[$v_0$]`.
+        element("label", Block, true)
+            .fields([FieldDecl::required(
+                name("at"),
+                FieldType::Array(Box::new(FieldType::Number)),
+            )])
+            .positional(["at", "body"])
+            .body(content(Inline))
+            .build(),
+        // An axis from its first point to its second, with ticks at the
+        // values `ticks` lists, or every `step` across `range`, labelled
+        // with their values; `range` is the values at its ends, `0` to its
+        // length where it is not given.
+        element("axis", Block, true)
+            .fields([
+                points("points"),
+                optional("range", FieldType::Array(Box::new(FieldType::Number))),
+                optional("ticks", FieldType::Array(Box::new(FieldType::Number))),
+                optional("step", FieldType::Number),
+                optional("label", FieldType::Content),
+            ])
+            .build(),
+        // Primitives drawn and styled together: properties set on a group
+        // reach what it holds (SPEC §9.2).
+        element("group", Block, true).body(content(Blocks)).build(),
     ]
 });
+
+/// The graphic primitives of SPEC §9.1, which only a drawing draws.
+pub const GRAPHIC_PRIMITIVES: [&str; 6] = ["path", "shape", "arrow", "label", "axis", "group"];
+
+/// A field of points: an array of points, each an array of two numbers.
+fn points(field: &str) -> FieldDecl {
+    FieldDecl::required(
+        name(field),
+        FieldType::Array(Box::new(FieldType::Array(Box::new(FieldType::Number)))),
+    )
+}
 
 fn name(text: &str) -> Name {
     Name::new(text).expect("built-in names are identifiers")
@@ -366,7 +455,11 @@ mod tests {
                 let field_name = field.name.as_str();
                 assert!(!UNIVERSAL_FIELDS.contains(&field_name), "{field_name}");
                 assert_ne!(field_name, BODY);
-                assert!(!field.ty.is_presentational());
+                assert_eq!(
+                    field.ty.is_presentational(),
+                    field.layout_data,
+                    "{field_name}"
+                );
                 if let Some(default) = &field.default {
                     assert!(field.ty.accepts(default), "{field_name}");
                 }

@@ -72,6 +72,9 @@ impl Vm<'_> {
         // A grid's data rows are cells before its body's (SPEC §7.4).
         let args = if super::grid::is_grid(name) {
             self.grid_rows(args, span)?
+        } else if super::graphic::is_primitive(name) {
+            // A primitive's geometry is spread into its fields (SPEC §9.1).
+            self.graphic_args(name, args)?
         } else {
             args
         };
@@ -196,6 +199,9 @@ impl Vm<'_> {
             }
         }
 
+        if super::graphic::is_primitive(name) || is_builtin(name, "draw") {
+            super::graphic::check(name, &fields, span)?;
+        }
         let mut fields = canonical_fields(schema, fields);
         // Content for some variants that is inline drops the blank lines a
         // body written on lines of its own starts and ends with.

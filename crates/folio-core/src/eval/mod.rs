@@ -106,6 +106,7 @@ mod content;
 mod decl;
 mod element;
 mod error;
+mod graphic;
 mod grid;
 mod library;
 mod math;
@@ -130,6 +131,7 @@ pub use self::decl::{
 };
 pub(crate) use self::element::canonical_fields;
 pub use self::error::{EvalError, Tracepoint};
+pub(crate) use self::graphic::{is_primitive as is_graphic_primitive, number as graphic_number};
 pub use self::value::{
     Angle, Applied, Arg, Args, Array, Closure, Dict, Duration, Fraction, Func, Length, Module,
     NativeFunc, Scope, Value,
