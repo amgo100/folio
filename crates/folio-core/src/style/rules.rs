@@ -154,6 +154,8 @@ pub struct Cascade {
     /// What the stylesheets say of slides (SPEC §11.3): the selectors of
     /// `slide-break`, and the slide masters and layouts.
     pub slides: Arc<SlideSheet>,
+    /// What the stylesheets map to the Office theme (SPEC §11.2).
+    pub theme: Arc<super::ExportTheme>,
     /// The rules that the `title` placeholder of the build's slide master
     /// makes, by their index in [`Self::rules`]: no selector matches them,
     /// and the style walk applies them to the elements whose `slide-role`
@@ -289,6 +291,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         rules: Vec::new(),
         renders: Vec::new(),
         slides: Vec::new(),
+        exports: Vec::new(),
         tokens: Vec::new(),
         office: BTreeSet::new(),
         order: 0,
@@ -390,6 +393,30 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         }
     }
     cx.applies.set(true);
+    // The Office theme (SPEC §11.2): each block's mappings in cascade
+    // order, a later one winning. Those of other variants and targets are
+    // compiled too, so that their errors are reported.
+    let mut theme = super::ExportTheme::default();
+    let mut exports: Vec<&Pending> = gather.exports.iter().collect();
+    exports.sort_by_key(|p| (p.origin, p.order));
+    for pending in exports {
+        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
+        if let Some(block) = pending.node.cast::<ast::ExportBlock<'_>>() {
+            let mut own = super::ExportTheme::default();
+            cx.export_block(&values, block, &mut own);
+            if pending.applies {
+                for (slot, color) in own.colors.iter() {
+                    theme.set_color(slot, *color);
+                }
+                if own.major_font.is_some() {
+                    theme.major_font = own.major_font;
+                }
+                if own.minor_font.is_some() {
+                    theme.minor_font = own.minor_font;
+                }
+            }
+        }
+    }
     // The placeholders of the build's slide master style the slides' text
     // where the master stands in the cascade (SPEC §11.3): `body` as a
     // rule on the `doc` element, `title` on the elements whose
@@ -524,6 +551,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         reported,
         width_reported,
         slides: Arc::new(slides),
+        theme: Arc::new(theme),
         slide_title,
         slide_body,
     }
@@ -829,6 +857,8 @@ struct Gather<'a> {
     renders: Vec<Pending>,
     /// The slide masters and layouts, as rules are gathered.
     slides: Vec<Pending>,
+    /// The `@export` blocks, as rules are gathered (SPEC §11.2).
+    exports: Vec<Pending>,
     tokens: Vec<(EcoString, TokenDef)>,
     office: BTreeSet<Name>,
     order: u32,
@@ -1021,8 +1051,19 @@ impl Gather<'_> {
                         component: None,
                     });
                 }
-                // Read by the stage it belongs to: Office export (SPEC
-                // §11.2).
+                // The Office theme (SPEC §11.2), compiled with the
+                // cascade. A component's default sheet maps none.
+                StyleItem::Export(_) if self.component.is_none() => {
+                    self.order += 1;
+                    self.exports.push(Pending {
+                        node: item.to_untyped().clone(),
+                        file: path.clone(),
+                        origin,
+                        order: self.order,
+                        applies,
+                        component: None,
+                    });
+                }
                 StyleItem::Export(_) | StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_) => {}
             }
         }
@@ -1771,6 +1812,81 @@ impl<'a> Compiler<'a> {
             items.push(Declared::Value(eval::Value::Str(text)));
         }
         Some(Declared::List(items))
+    }
+
+    /// Compiles an `@export` block (SPEC §11.2) into `theme`: `@export
+    /// theme` maps the Office theme's colour slots and fonts, each a
+    /// declaration whose value may use tokens. Another target, a name that
+    /// is no slot and a value of the wrong kind are reported.
+    pub(super) fn export_block(
+        &self,
+        values: &Values<'_>,
+        block: ast::ExportBlock<'_>,
+        theme: &mut super::ExportTheme,
+    ) {
+        let target = block.target();
+        if target.get() != "theme" {
+            self.warn(
+                target.span(),
+                eco_format!(
+                    "`@export {}` exports nothing: Folio knows `@export theme`, which maps \
+                     tokens to the Office theme",
+                    target.get()
+                ),
+            );
+            return;
+        }
+        for decl in block.declarations() {
+            if decl.to_untyped().diagnosis().errors {
+                continue;
+            }
+            let span = decl.to_untyped().span();
+            let name = decl.property().get();
+            let slot = super::export::color_slot(name);
+            let font = super::FONT_SLOTS.contains(&name.as_str());
+            if slot.is_none() && !font {
+                self.warn(
+                    decl.property().span(),
+                    eco_format!(
+                        "`{name}` is no slot of the Office theme, so this declaration exports \
+                         nothing; its slots are {}, `major-font` and `minor-font`",
+                        super::COLOR_SLOTS
+                            .iter()
+                            .map(|s| eco_format!("`{s}`"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ),
+                );
+                continue;
+            }
+            let Some(declared) = values.declaration(decl) else {
+                continue;
+            };
+            let value = match compute(&declared, folio_component::Abs::pt(12.0)) {
+                Ok(value) => value,
+                Err(message) => {
+                    self.error(span, eco_format!("wrong value for `{name}`: {message}"));
+                    continue;
+                }
+            };
+            match (slot, value) {
+                (Some(slot), folio_component::Value::Color(color)) => theme.set_color(slot, color),
+                (Some(_), _) => {
+                    self.error(
+                        span,
+                        eco_format!("`{name}` of the Office theme takes a colour"),
+                    );
+                }
+                (None, folio_component::Value::Str(family)) => match name.as_str() {
+                    "major-font" => theme.major_font = Some(family),
+                    _ => theme.minor_font = Some(family),
+                },
+                (None, _) => self.error(
+                    span,
+                    eco_format!("`{name}` of the Office theme takes a font family, as a string"),
+                ),
+            }
+        }
     }
 
     /// Compiles a slide master (SPEC §11.3): its `slide-size`, its own

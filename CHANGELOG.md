@@ -111,6 +111,10 @@ published (SPEC §16.1).
   same title. `slide-overflow: shrink`, `split` or `error` chooses one way
   for a slide or the whole deck, and `slide-fit-margin` keeps more room
   free.
+- **Restyle a deck from PowerPoint's theme**: `@export theme { accent1:
+  $accent; major-font: $heading-font; }` maps your tokens to the Office
+  theme, and text in those colours follows the theme when you change it in
+  PowerPoint.
 - **Go through a mark scheme in a lesson**: build the mark scheme as a
   PowerPoint deck (`doc { slide-break: question; }`) and each question is
   a slide, titled *Question 1 (6 marks)*, with its parts and their marks

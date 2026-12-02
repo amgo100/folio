@@ -52,7 +52,7 @@ use folio_ooxml::deck::{
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
-use folio_ooxml::theme::{FontSlot, Rgb, Theme};
+use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
 use folio_syntax::Span;
 
 /// EMU per point.
@@ -213,6 +213,19 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     if let Some(major) = &major {
         theme.set_font(FontSlot::Major, major);
+    }
+    // What the stylesheets map to the theme (SPEC §11.2) wins over the
+    // fonts the master implies.
+    let exported = &styled.theme;
+    if let Some(major) = &exported.major_font {
+        theme.set_font(FontSlot::Major, major);
+    }
+    if let Some(minor) = &exported.minor_font {
+        theme.set_font(FontSlot::Minor, minor);
+    }
+    let mapped = mapped_slots(exported);
+    for (slot, rgb) in &mapped {
+        theme.set_color(*slot, *rgb);
     }
     theme.name = master_decl
         .map(|m| m.name.to_string())
@@ -581,7 +594,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
 
     let language = lang(db, build, styled, props);
-    Some(Made {
+    let mut made = Made {
         deck: Deck {
             theme,
             language,
@@ -601,7 +614,68 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         groups,
         exported: cx.render.exported,
         pieces: cx.pieces,
-    })
+    };
+    // Colours of the slots the stylesheets map are the slots themselves,
+    // so that a theme change in PowerPoint restyles them (SPEC §11.2).
+    scheme_colors(&mut made.deck, &mapped);
+    Some(made)
+}
+
+/// The colour slots `@export theme` maps, with their colours.
+fn mapped_slots(theme: &folio_core::style::ExportTheme) -> Vec<(ColorSlot, Rgb)> {
+    theme
+        .colors
+        .iter()
+        .filter_map(|(name, c)| Some((ColorSlot::from_name(name)?, Rgb(c.r, c.g, c.b))))
+        .collect()
+}
+
+/// Writes each fixed colour of a deck that is the colour of a mapped slot
+/// as that slot, the first mapped where two share a colour.
+fn scheme_colors(deck: &mut Deck, mapped: &[(ColorSlot, Rgb)]) {
+    if mapped.is_empty() {
+        return;
+    }
+    let scheme = |color: &mut Option<Color>| {
+        if let Some(Color::Rgb(rgb)) = color
+            && let Some((slot, _)) = mapped.iter().find(|(_, c)| c == rgb)
+        {
+            *color = Some(Color::Scheme(*slot));
+        }
+    };
+    let body = |body: &mut TextBody| {
+        for paragraph in &mut body.paragraphs {
+            for run in &mut paragraph.runs {
+                scheme(&mut run.style.color);
+            }
+        }
+    };
+    scheme(&mut deck.master.background);
+    scheme(&mut deck.master.title.color);
+    scheme(&mut deck.master.body.color);
+    for slide in &mut deck.slides {
+        slide
+            .title
+            .iter_mut()
+            .chain(&mut slide.body)
+            .chain(&mut slide.notes)
+            .for_each(body);
+        for shape in &mut slide.shapes {
+            match shape {
+                Shape::Text { body: text, .. } => body(text),
+                Shape::Table { table, .. } => {
+                    for (_, cells) in &mut table.rows {
+                        for cell in cells {
+                            if let TableCell::Cell { body: text, .. } = cell {
+                                body(text);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
 }
 
 /// A slide being made: its parts before free content is placed and its

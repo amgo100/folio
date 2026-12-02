@@ -62,6 +62,9 @@ pub struct Styled {
     /// What the stylesheets say of slides (SPEC §11.3), which the Sequence
     /// stage reads ([`crate::pipeline::slides`]).
     pub slides: Arc<SlideSheet>,
+    /// What the stylesheets map to the Office theme (SPEC §11.2), which
+    /// the Office writers read.
+    pub theme: Arc<super::ExportTheme>,
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -518,6 +521,7 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
+        theme: cascade.theme.clone(),
         slides: {
             // The selectors of `slide-break` that scoped rules and an
             // element's own declarations in content name too.
