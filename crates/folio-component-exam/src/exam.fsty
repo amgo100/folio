@@ -43,6 +43,11 @@ markscheme-note { display: none; }
 }
 answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
 
+// On slides, each answer appears on a step of its own, in order, the
+// question and its parts shown from the first (SPEC §13.1, D-103-1): a
+// step only a deck has.
+answer { step: next; }
+
 // On slides a question, a part and an answer are their own text, set as
 // the slide's paragraphs without the grids and box of their templates: the
 // component maps them to PowerPoint itself (SPEC §13.1). A question's

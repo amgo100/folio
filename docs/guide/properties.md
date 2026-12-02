@@ -229,6 +229,7 @@ Applies to slides, lists, dynamic elements and live regions.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `reveal` | `true`, `false`: on a list, whether its items appear one per step, their space kept | `false` | no | yes |
+| `step` | `none`, or `next`: on a slide, the element appears from the step after the highest its slide has named so far (the first on step 2, the next on step 3), its space kept, and nothing after it waits | `none` | no | yes |
 | `animation` | `none`, or `flatten` (on a slide or on `doc`): its slide shows once, at its last step, as a handout does | `none` | no | yes |
 | `live-static` | Not settled yet | `auto` | no | warns |
 | `overflow` | `auto`, `error`, `clip` or `shrink`: on a dynamic element, whether a rendering larger than its `reserve` is a warning (`auto`), an error, or accepted | `auto` | no | checked; live regions come later |
