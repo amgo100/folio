@@ -604,8 +604,10 @@ impl Numbering<'_> {
         // kept, and holds nothing after it back (SPEC §10.1, D-103-4): on
         // a slide of questions, the first answer on step 2, the next on
         // step 3.
-        // An element's own `steps:` field wins.
-        let own_steps = element.is_some_and(|e| e.field("steps").is_some());
+        // An element's own `steps:` field wins, and a step control's own
+        // steps.
+        let own_steps =
+            own_control.is_some() || element.is_some_and(|e| e.field("steps").is_some());
         if !own_steps
             && matches!(
                 self.styled.value(node, "step"),

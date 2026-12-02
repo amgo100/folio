@@ -107,6 +107,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let props = &*styled.properties;
     let sheet = &styled.slides;
 
+    // The number format of the document's text, which the speaker notes'
+    // formulas are read in.
+    let number = {
+        let tag = lang(db, build, styled, props);
+        let lang = folio_text::Lang::new(&tag)
+            .unwrap_or_else(|| folio_text::Lang::new("en").expect("`en` is a language"));
+        let marker = styled
+            .root
+            .style
+            .value(props, props.builtin("decimal-marker"));
+        folio_core::locale::number_format(&lang, marker)
+    };
     let mut cx = Cx {
         db,
         props,
@@ -130,6 +142,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         opened: HashMap::new(),
         enclosing: Vec::new(),
         title_part: None,
+        number,
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -1013,9 +1026,10 @@ fn title_part<'b>(block: &'b TextBlock, props: &Properties) -> Option<&'b TextBl
     if is_title {
         return Some(block);
     }
+    // The block's own template parts, not the elements it holds.
     block.children.iter().find_map(|child| match child {
-        TextFlow::Block(inner) => title_part(inner, props),
-        TextFlow::Paragraph(_) => None,
+        TextFlow::Block(inner) if inner.part.is_some() => title_part(inner, props),
+        _ => None,
     })
 }
 
@@ -1354,6 +1368,9 @@ struct Cx<'a> {
     /// The part of a template that is the slide's title, which its body
     /// leaves out.
     title_part: Option<&'a TextBlock>,
+    /// The number format of the document's text, for the formulas of the
+    /// speaker notes.
+    number: folio_math::NumberFormat,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -1535,14 +1552,7 @@ impl<'a> Cx<'a> {
             if let Some(element) = elements.get(location).copied() {
                 let id = self.id(element.span, element.location);
                 let mut text = String::new();
-                // The document's number format, as its formulas give it.
-                let number = self
-                    .collected
-                    .maths
-                    .first()
-                    .map(|m| m.settings.number)
-                    .unwrap_or_default();
-                plain_text(element, &number, &mut text);
+                plain_text(element, &self.number, &mut text);
                 let text = text.trim();
                 if !text.is_empty() {
                     self.piece(element.span, element.location, text);
@@ -1610,6 +1620,13 @@ impl<'a> Cx<'a> {
         free: &mut Vec<Free>,
         lists: bool,
     ) {
+        // The template part that is the slide's title.
+        if self
+            .title_part
+            .is_some_and(|title| std::ptr::eq(title, block))
+        {
+            return;
+        }
         if let Some(TableRole::Grid { header_rows }) = &block.table {
             // A hidden table keeps its place by being left off the slide.
             if self.hiding > 0 {
@@ -1621,12 +1638,6 @@ impl<'a> Cx<'a> {
                     kind: FreeKind::Table(table, cells),
                 });
             }
-            return;
-        }
-        if self
-            .title_part
-            .is_some_and(|title| std::ptr::eq(title, block))
-        {
             return;
         }
         if block.part.is_none() && self.skip.contains(&block.location) {

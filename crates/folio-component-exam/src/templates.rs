@@ -61,11 +61,12 @@ pub const CODE: &str = "code";
 
 /// A question on a slide: a box of its term, number and total, which the
 /// default stylesheet makes the slide's title, *Question 1 (6 marks)*,
-/// and its body (D-103-2).
+/// and its body (D-103-2). The box stands in a `stack`, so that the rule
+/// `question > stack > box` names it and no other template's box.
 const QUESTION_SLIDE: &str = "
-    body: box(term() \" \" counter()
+    body: stack(box(term() \" \" counter()
               if field(total) { \" (\" field(total) \" \"
-                  if field(total) == 1 { word(mark) } else { word(marks) } \")\" })
+                  if field(total) == 1 { word(mark) } else { word(marks) } \")\" }))
           slot();
 ";
 
