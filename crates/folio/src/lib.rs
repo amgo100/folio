@@ -341,7 +341,7 @@ fn strict_a11y(
         return;
     }
     // A template's image is warned of at each element it is shown for.
-    let spans: std::collections::HashSet<_> = found
+    let spans: HashSet<_> = found
         .errors
         .iter()
         .map(|e| e.span)
