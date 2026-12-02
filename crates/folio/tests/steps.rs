@@ -348,49 +348,85 @@ fn a_step_rule_keeps_what_it_sets_over_the_sequence_stage() {
     );
 }
 
-/// A `:step` rule selects the elements its selector selects without
-/// `:step` (SPEC §10.2): structural selectors (`:nth`, `:first`) count the
-/// siblings the cascade counts, those a variant hides included (#914).
-#[test]
-fn a_step_rule_counts_the_siblings_the_cascade_counts() {
+/// The outermost elements of `node` that `pick` picks: those whose parent
+/// it does not pick.
+fn outermost(
+    node: &folio::style::StyledNode,
+    pick: &dyn Fn(&folio::style::StyledNode) -> bool,
+    parent: bool,
+    out: &mut Vec<folio_component::Location>,
+) {
+    let picked = pick(node);
+    if picked && !parent {
+        out.push(node.location);
+    }
+    for child in node.children.iter() {
+        outermost(child, pick, picked, out);
+    }
+}
+
+/// Checks that `selector:step(2)` restyles on step 2 what `selector` makes
+/// bold in the cascade, of what the slide shows.
+fn same_selection(selector: &str, text: &str) {
     let world = world(
-        "paragraph:nth(2) { font-weight: bold; }\n\
-         paragraph:nth(2):step(2) { color: #d62728; }\n",
-        "#slide[\n#in-variant(\"other\")[Hidden.]\n\nFirst.\n\nSecond. #pause\n\nThird.\n]\n",
+        &format!(
+            "{selector} {{ font-weight: bold; }}\n\
+             {selector}:step(2) {{ color: #d62728; }}\n"
+        ),
+        text,
     );
     let styled = folio::styles(&world, Target::Pdf, slides().as_ref())
         .unwrap()
         .unwrap();
     let props = &styled.properties;
     let weight = props.builtin("font-weight");
-    fn bold(
-        node: &folio::style::StyledNode,
-        props: &folio::style::Properties,
-        weight: folio::style::PropId,
-        out: &mut Vec<folio_component::Location>,
-    ) {
-        let is_bold = |n: &folio::style::StyledNode| match n.style.value(props, weight) {
-            Some(folio_component::Value::Int(w)) => *w >= 700,
-            Some(folio_component::Value::Keyword(k)) => k.as_str() == "bold",
-            _ => false,
-        };
-        if is_bold(node) && !node.children.iter().any(is_bold) {
-            out.push(node.location);
-        }
-        for child in node.children.iter() {
-            bold(child, props, weight, out);
-        }
-    }
-    let mut bolded = Vec::new();
-    bold(&styled.root, props, weight, &mut bolded);
     let steps = folio::steps(&world, Target::Pdf, slides().as_ref())
         .unwrap()
         .unwrap();
-    let restyled: Vec<_> = steps.slides[0].steps[1]
+    let restyled: std::collections::HashSet<_> = steps.slides[0].steps[1]
         .restyled
         .iter()
         .map(|(location, _)| *location)
         .collect();
-    assert_eq!(bolded.len(), 1, "{bolded:?}");
-    assert_eq!(restyled, bolded);
+    let mut bold = Vec::new();
+    outermost(
+        &styled.root,
+        &|n| match n.style.value(props, weight) {
+            Some(folio_component::Value::Int(w)) => *w >= 700,
+            Some(folio_component::Value::Keyword(k)) => k.as_str() == "bold",
+            _ => false,
+        },
+        false,
+        &mut bold,
+    );
+    let mut stepped = Vec::new();
+    outermost(
+        &styled.root,
+        &|n| restyled.contains(&n.location),
+        false,
+        &mut stepped,
+    );
+    assert!(!bold.is_empty(), "{selector}: the cascade selects nothing");
+    assert_eq!(stepped, bold, "{selector}");
+}
+
+/// A `:step` rule selects the elements its selector selects without
+/// `:step` (SPEC §10.2): structural selectors (`:first`, `:nth`, `+`)
+/// count the siblings the cascade counts, those a variant hides included,
+/// and `:nth-col` the columns it places cells in (#914).
+#[test]
+fn a_step_rule_counts_the_siblings_the_cascade_counts() {
+    let text =
+        "#slide[\n#in-variant(\"other\")[Hidden.]\n\nFirst.\n\nSecond. #pause\n\nThird.\n]\n";
+    for selector in [
+        "paragraph:nth(2)",
+        "paragraph:nth(3)",
+        "paragraph + paragraph",
+    ] {
+        same_selection(selector, text);
+    }
+    same_selection(
+        "cell:nth-col(2)",
+        "#slide[\nA table. #pause\n\n#grid[\n| a | b |\n| c | d |\n]\n]\n",
+    );
 }
