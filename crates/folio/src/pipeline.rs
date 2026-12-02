@@ -1019,7 +1019,7 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
             TextFlow::Paragraph(index) => {
                 let paragraph = &text.paragraphs[*index];
                 // A formula's first chunk, as the others continue it, and
-                // each image, with its alt text as its description.
+                // each image and drawing, with its alt text as its description.
                 let objects = paragraph.objects.iter().filter_map(|object| {
                     let (role, description) = if let Some(m) = object.math.filter(|m| m.chunk == 0)
                     {
@@ -1027,6 +1027,10 @@ fn structure_of(block: &TextBlock, s: &Structure<'_>, in_note: bool) -> Tag {
                         (Role::Formula, math.and_then(formula_alt))
                     } else if let Some(image) = &object.image {
                         (Role::Figure, image.alt.clone().and_then(clean))
+                    } else if let Some(drawing) = &object.drawing {
+                        // A drawing is a figure, its labels read by its
+                        // description (SPEC §9.4).
+                        (Role::Figure, drawing.alt.clone().and_then(clean))
                     } else {
                         return None;
                     };

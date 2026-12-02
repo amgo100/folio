@@ -709,6 +709,12 @@ impl<'a> Tagger<'a> {
         is_object(self.nodes[node].kind)
     }
 
+    /// Whether `node` is a `Figure`: an image, or a drawing, whose lines
+    /// and fills are its content (SPEC §9.4).
+    pub(crate) fn is_figure(&self, node: usize) -> bool {
+        matches!(self.nodes[node].kind, Kind::Input(tag) if tag.role == Role::Figure)
+    }
+
     /// Records that a box of the float `node` was drawn out of the flow,
     /// in a region of the page beside the document's box (SPEC §7.5).
     pub(crate) fn set_moved(&mut self, node: usize) {

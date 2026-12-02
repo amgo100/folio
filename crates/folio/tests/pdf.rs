@@ -127,10 +127,19 @@ fn marked_text(world: &World, variant: Option<&Name>) -> String {
     let text = folio::text(world, Target::Pdf, variant).unwrap().unwrap();
     let pages = folio::pages(world, Target::Pdf, variant).unwrap().unwrap();
     let lines = folio::lines(world, Target::Pdf, variant).unwrap().unwrap();
+    // Formulas, and drawings, whose labels are placed rather than spaced,
+    // so that their text compares without white space (SPEC §9.3).
     let maths: HashSet<Location> = text
         .maths
         .iter()
         .map(|m| (m.location.source, m.location.instance))
+        .chain(
+            text.paragraphs
+                .iter()
+                .flat_map(|p| p.objects.iter())
+                .filter(|o| o.drawing.is_some())
+                .map(|o| (o.location.source, o.location.instance)),
+        )
         .collect();
     let notes: HashSet<Location> = text
         .notes
@@ -690,7 +699,12 @@ impl Expected<'_> {
                     let chunk = objects
                         .next()
                         .and_then(|o| {
-                            Some(((o.location.source, o.location.instance), o.math?.chunk))
+                            // A drawing is one box, as one chunk.
+                            let chunk = match o.math {
+                                Some(m) => m.chunk,
+                                None => o.drawing.as_ref().map(|_| 0)?,
+                            };
+                            Some(((o.location.source, o.location.instance), chunk))
                         })
                         .and_then(|(at, chunk)| self.drawn.get(&at)?.get(chunk));
                     if let Some(chunk) = chunk {
@@ -731,7 +745,12 @@ impl Expected<'_> {
                     let chunk = objects
                         .next()
                         .and_then(|o| {
-                            Some(((o.location.source, o.location.instance), o.math?.chunk))
+                            // A drawing is one box, as one chunk.
+                            let chunk = match o.math {
+                                Some(m) => m.chunk,
+                                None => o.drawing.as_ref().map(|_| 0)?,
+                            };
+                            Some(((o.location.source, o.location.instance), chunk))
                         })
                         .and_then(|(at, chunk)| self.drawn.get(&at)?.get(chunk));
                     if let Some(chunk) = chunk {

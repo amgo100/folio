@@ -37,6 +37,14 @@ published (SPEC §16.1).
   `markscheme`), versions of a paper (A and B), and content shown only in
   some of them. A leak check stops a build when content meant for one
   variant would reach another, and says where the content came from.
+- **Draw diagrams and graphs** with `#draw`: shapes, lines, arrows,
+  axes with ticks and labels, set on a coordinate system. The stylesheet
+  gives them their look (line widths and colours, fills, hatching, arrow
+  heads, symbols, a palette of colours), so a greyscale version for
+  photocopying is one token change. Labels are set in the document's fonts,
+  with maths, and placed where they overlap nothing; a label that cannot be
+  placed is reported. Drawings are vector paths in the PDF, tagged as
+  figures with their `alt` text.
 - **Cite sources** from a BibTeX or CSL-JSON file, in a built-in citation
   style, with a bibliography.
 - **Write in English or Polish**, with the right quotation marks,
