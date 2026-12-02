@@ -38,6 +38,7 @@ use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
 use folio_core::mapping::ComponentExports;
 use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
+use folio_core::pipeline::steps::Effect;
 use folio_core::pipeline::{resolution, selected_root, sequence, step_styled};
 use folio_core::resolve::Resolution;
 use folio_core::style::{ComputedStyle, DeclValue, Properties, Styled, compute};
@@ -94,6 +95,9 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         exports: folio_core::mapping::component_exports(db, build).as_ref(),
         render: Render::new(db, build),
         mappings: folio_core::mapping::target_mappings(db, build).as_ref(),
+        step: None,
+        parents: HashMap::new(),
+        hiding: 0,
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -202,7 +206,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
     // The speaker notes of slides that are no slides, waiting for one.
     let mut carried: Vec<Location> = Vec::new();
-    for slide in &slides.slides {
+    // The steps of each slide (SPEC §10.1, §10.4), and each element's
+    // parent, for what a step shows of what an element holds.
+    let step_styles = folio_core::pipeline::step_styles(db, build).clone();
+    if slides.slides.iter().any(|s| s.steps > 1) {
+        cx.parents = folio_core::mapping::parents_of(root);
+    }
+    for (index, slide) in slides.slides.iter().enumerate() {
         // A slide that holds nothing, such as the one before a document's
         // first slide break when nothing stands there, is no slide, as it
         // is no page of the PDF slides.
@@ -217,74 +227,92 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             .and_then(|name| layout_index.get(name).copied())
             .unwrap_or(0);
         let deck_layout = layouts.get(layout);
-        let mut out = DeckSlide::new(layout);
-        let body_frame = deck_layout
-            .and_then(|l| l.frame(&PlaceholderKind::Body))
-            .unwrap_or_else(|| default_body(size));
-        let mut free = Vec::new();
-
-        cx.skip.clear();
-        cx.pictures.clear();
-        // The title.
-        if let Some(title) = slide.title
-            && let Some(block) = cx.blocks.get(&title).copied()
-        {
-            let mut body = TextBody::default();
-            cx.block(block, &title_master, &fonts, 0, &mut body, &mut free, false);
-            out.title = Some(body);
-        }
-        // Pictures: into the layout's picture placeholders, or placed
-        // with the slide's other content where it has none.
-        let placeholders = deck_layout.map_or(0, |l| {
-            l.placeholders
-                .iter()
-                .filter(|p| p.kind == PlaceholderKind::Picture)
-                .count()
-        });
-        // A picture without an image (a drawing, a formula, a table) is
-        // written as the body writes it.
-        let mut with_images = Vec::new();
-        for location in &slide.pictures {
-            if let Some(block) = cx.blocks.get(location).copied() {
-                let mut pictures = Vec::new();
-                cx.images(block, &mut pictures);
-                if !pictures.is_empty() {
-                    with_images.push(*location);
-                }
-                for (location, picture) in pictures {
-                    if out.pictures.len() < placeholders {
-                        out.pictures.push((picture, body_frame));
-                    } else {
-                        free.push(Free {
-                            location,
-                            kind: FreeKind::Picture(picture),
-                        });
-                    }
-                }
-            }
-        }
-        // The body: every other block of the slide.
-        let mut body = TextBody::default();
-        cx.skip = slide.title.iter().chain(&with_images).copied().collect();
-        cx.pictures = with_images.iter().copied().collect();
-        for location in &slide.blocks {
-            if let Some(block) = cx.blocks.get(location).copied() {
-                cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
-            }
-        }
-        if !body.is_empty() {
-            out.body = Some(body);
-        }
-        // Speaker notes: plain text of the selected tree, which keeps them.
+        // Speaker notes: plain text of the selected tree, which keeps them,
+        // the same on every slide a slide's steps split into.
         let notes_of: Vec<Location> = carried
             .drain(..)
             .chain(slide.notes.iter().copied())
             .collect();
-        let notes = cx.notes(&note_elements, &notes_of);
-        if !notes.is_empty() {
-            out.notes = Some(notes);
+        // A slide of several steps is a slide per step, which look like
+        // one animated slide (SPEC §10.4).
+        let steps = slide.steps.max(1);
+        for step in 1..=steps {
+            cx.step = (steps > 1).then(|| {
+                let styles = step_styles
+                    .as_ref()
+                    .and_then(|s| s.slides.get(index))
+                    .and_then(|s| s.steps.get(step as usize - 1));
+                StepView::new(slide, step, styles, &cx.parents)
+            });
+            let mut out = DeckSlide::new(layout);
+            let body_frame = deck_layout
+                .and_then(|l| l.frame(&PlaceholderKind::Body))
+                .unwrap_or_else(|| default_body(size));
+            let mut free = Vec::new();
+
+            cx.skip.clear();
+            cx.pictures.clear();
+            // The title.
+            if let Some(title) = slide.title
+                && let Some(block) = cx.blocks.get(&title).copied()
+            {
+                let mut body = TextBody::default();
+                cx.block(block, &title_master, &fonts, 0, &mut body, &mut free, false);
+                out.title = Some(body);
+            }
+            // Pictures: into the layout's picture placeholders, or placed
+            // with the slide's other content where it has none.
+            let placeholders = deck_layout.map_or(0, |l| {
+                l.placeholders
+                    .iter()
+                    .filter(|p| p.kind == PlaceholderKind::Picture)
+                    .count()
+            });
+            // A picture without an image (a drawing, a formula, a table) is
+            // written as the body writes it.
+            let mut with_images = Vec::new();
+            for location in &slide.pictures {
+                if let Some(block) = cx.blocks.get(location).copied() {
+                    let mut pictures = Vec::new();
+                    cx.images(block, &mut pictures);
+                    if !pictures.is_empty() {
+                        with_images.push(*location);
+                    }
+                    for (location, picture) in pictures {
+                        // A picture a step does not show is left off its slide.
+                        if !matches!(cx.shown(location, None), Shown::Visible(_)) {
+                            continue;
+                        }
+                        if out.pictures.len() < placeholders {
+                            out.pictures.push((picture, body_frame));
+                        } else {
+                            free.push(Free {
+                                location,
+                                kind: FreeKind::Picture(picture),
+                            });
+                        }
+                    }
+                }
+            }
+            // The body: every other block of the slide.
+            let mut body = TextBody::default();
+            cx.skip = slide.title.iter().chain(&with_images).copied().collect();
+            cx.pictures = with_images.iter().copied().collect();
+            for location in &slide.blocks {
+                if let Some(block) = cx.blocks.get(location).copied() {
+                    cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
+                }
+            }
+            if !body.is_empty() {
+                out.body = Some(body);
+            }
+            let notes = cx.notes(&note_elements, &notes_of);
+            if !notes.is_empty() {
+                out.notes = Some(notes);
+            }
+            deck_slides.push((out, free, body_frame));
         }
-        deck_slides.push((out, free, body_frame));
+        cx.step = None;
     }
     // Notes after the last slide go with it.
     if !carried.is_empty()
@@ -415,6 +443,7 @@ fn merge(over: &TextStyle, base: &TextStyle) -> TextStyle {
         color: over.color.or(base.color),
         bold: over.bold.or(base.bold),
         italic: over.italic.or(base.italic),
+        hidden: over.hidden || base.hidden,
     }
 }
 
@@ -432,6 +461,7 @@ fn diff(style: &TextStyle, base: &TextStyle) -> TextStyle {
         italic: (style.italic.unwrap_or(false) != base.italic.unwrap_or(false))
             .then_some(style.italic)
             .flatten(),
+        hidden: style.hidden,
     }
 }
 
@@ -476,6 +506,7 @@ fn values_style(value: &dyn Fn(&str) -> Option<Value>) -> TextStyle {
         color,
         bold,
         italic,
+        hidden: false,
     }
 }
 
@@ -661,6 +692,97 @@ struct Cx<'a> {
     render: Render<'a>,
     /// What each instance of a component's element becomes (SPEC §3.5).
     mappings: Option<&'a folio_core::mapping::TargetMappings>,
+    /// The step being written, for a slide split into a slide per step
+    /// (SPEC §10.4).
+    step: Option<StepView>,
+    /// Each element's parent in the document tree, for what a step shows
+    /// of what an element holds.
+    parents: HashMap<Location, Location>,
+    /// How deep the blocks being written lie inside a block a step hides.
+    hiding: u32,
+}
+
+/// What a step shows of an element or a piece of text (SPEC §10.1).
+#[derive(Debug, Clone, PartialEq)]
+enum Shown {
+    /// Shown, emphasised by an `#alert` with its effect where it has one.
+    Visible(Option<Effect>),
+    /// Its space kept, shown on a later step (`#uncover`, after a `#pause`,
+    /// `steps:`, `reveal`).
+    Hidden,
+    /// Not there on this step (`#only`).
+    Absent,
+}
+
+impl Shown {
+    /// Formats text as the step shows it: hidden text keeps its space and
+    /// shows nothing; an alert's `emphasis-effect` colours or bolds it.
+    fn apply(&self, style: &mut TextStyle) {
+        match self {
+            Self::Hidden => style.hidden = true,
+            Self::Visible(Some(effect)) => match effect.name.as_str() {
+                "color" => {
+                    if let Some(Value::Color(c)) = effect.args.first() {
+                        style.color = Some(Color::Rgb(Rgb(c.r, c.g, c.b)));
+                    }
+                }
+                "bold" => style.bold = Some(true),
+                _ => {}
+            },
+            Self::Visible(None) | Self::Absent => {}
+        }
+    }
+}
+
+/// What one step of a slide leaves out, hides, emphasises and restyles.
+struct StepView {
+    absent: HashSet<Location>,
+    hidden: HashSet<Location>,
+    /// The elements it emphasises, with their `emphasis-effect`.
+    alerted: HashMap<Location, Option<Effect>>,
+    /// The pauses it has not reached, each with the element whose paragraph
+    /// it stands in and its node: the text after it there is hidden.
+    pauses: Vec<(Location, Span)>,
+    /// The elements its `:step` rules restyle, with their style on it.
+    restyled: HashMap<Location, ComputedStyle>,
+}
+
+impl StepView {
+    fn new(
+        slide: &Slide,
+        step: u32,
+        styles: Option<&folio_core::pipeline::steps::StepStyle>,
+        parents: &HashMap<Location, Location>,
+    ) -> Self {
+        let state = slide.state(step);
+        let alerted = slide
+            .controls
+            .iter()
+            .filter(|c| state.alerted.contains(&c.location))
+            .map(|c| (c.location, c.effects.emphasis.clone()))
+            .collect();
+        let pauses = slide
+            .controls
+            .iter()
+            .filter(|c| state.pauses.contains(&c.location))
+            .filter_map(|c| Some((*parents.get(&c.location)?, c.span)))
+            .collect();
+        Self {
+            absent: state.absent.into_iter().collect(),
+            hidden: state.hidden.into_iter().collect(),
+            alerted,
+            pauses,
+            restyled: styles
+                .map(|s| s.restyled.iter().cloned().collect())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// Whether the node `span` comes after the node `pause` in the same file
+/// (span numbers grow in document order, SPEC §2.3).
+fn after(span: Span, pause: Span) -> bool {
+    span.id().is_some() && span.id() == pause.id() && span.into_raw().get() > pause.into_raw().get()
 }
 
 /// Content of a slide that goes in no placeholder: placed after the text.
@@ -693,6 +815,48 @@ impl<'a> Cx<'a> {
             self.provenance.push((span, location));
         }
         ProvenanceId(self.provenance.len() as u32 - 1)
+    }
+
+    /// What the step being written shows of the element at `location`, or
+    /// of text in it whose node is `text.1` in a paragraph of the element
+    /// `text.0`: everything, without a step.
+    fn shown(&self, location: Location, text: Option<(Location, Span)>) -> Shown {
+        let Some(step) = &self.step else {
+            return Shown::Visible(None);
+        };
+        let mut alert = None;
+        let mut at = Some(location);
+        let mut hidden = self.hiding > 0;
+        // Up the tree: an element is not there, or hidden, with what holds
+        // it; the nearest alert emphasises it.
+        let mut guard = 0;
+        while let Some(here) = at {
+            if step.absent.contains(&here) {
+                return Shown::Absent;
+            }
+            hidden |= step.hidden.contains(&here);
+            if alert.is_none()
+                && let Some(effect) = step.alerted.get(&here)
+            {
+                alert = Some(effect.clone());
+            }
+            at = self.parents.get(&here).copied();
+            guard += 1;
+            if guard > 10_000 {
+                break;
+            }
+        }
+        if let Some((paragraph, span)) = text {
+            hidden |= step
+                .pauses
+                .iter()
+                .any(|(owner, pause)| *owner == paragraph && after(span, *pause));
+        }
+        if hidden {
+            Shown::Hidden
+        } else {
+            Shown::Visible(alert.flatten())
+        }
     }
 
     /// The speaker notes of note elements, a paragraph each, as plain text.
@@ -739,12 +903,43 @@ impl<'a> Cx<'a> {
         free: &mut Vec<Free>,
         lists: bool,
     ) {
+        // What the step being written shows of the block (SPEC §10.1):
+        // nothing, or its space without its content.
+        let hides = block.part.is_none()
+            && match self.shown(block.location, None) {
+                Shown::Absent => return,
+                Shown::Hidden => true,
+                Shown::Visible(_) => false,
+            };
+        if hides {
+            self.hiding += 1;
+        }
+        self.block_inner(block, base, fonts, depth, body, free, lists);
+        if hides {
+            self.hiding -= 1;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn block_inner(
+        &mut self,
+        block: &'a TextBlock,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+        depth: u8,
+        body: &mut TextBody,
+        free: &mut Vec<Free>,
+        lists: bool,
+    ) {
         if let Some(TableRole::Grid { header_rows }) = &block.table {
-            let (table, cells) = self.table(block, *header_rows, fonts);
-            free.push(Free {
-                location: block.location,
-                kind: FreeKind::Table(table, cells),
-            });
+            // A hidden table keeps its place by being left off the slide.
+            if self.hiding == 0 {
+                let (table, cells) = self.table(block, *header_rows, fonts);
+                free.push(Free {
+                    location: block.location,
+                    kind: FreeKind::Table(table, cells),
+                });
+            }
             return;
         }
         if block.part.is_none() && self.skip.contains(&block.location) {
@@ -772,6 +967,9 @@ impl<'a> Cx<'a> {
         // Its text and its template's export are its blocks, below.
         match self.mappings.and_then(|m| m.get(&block.location)) {
             Some(Mapping::Picture) if block.part.is_none() => {
+                if self.hiding > 0 {
+                    return;
+                }
                 let provenance = self.id(block.span, block.location);
                 free.push(Free {
                     location: block.location,
@@ -825,12 +1023,16 @@ impl<'a> Cx<'a> {
                         None => (Bullet::None, depth.saturating_sub(1), None),
                     };
                     let runs = self.runs(paragraph, base, fonts, strip.as_deref(), free);
+                    // A paragraph whose text a step hides hides its marker.
+                    let hidden = self.hiding > 0
+                        || (!runs.is_empty() && runs.iter().all(|r| r.style.hidden));
                     if !runs.is_empty() || bullet != Bullet::None {
                         body.paragraphs.push(Paragraph {
                             runs,
                             level,
                             bullet,
                             align: None,
+                            hidden,
                         });
                     }
                 }
@@ -849,6 +1051,7 @@ impl<'a> Cx<'a> {
             .maths
             .iter()
             .find(|m| m.display && m.location == block.location && block.part.is_none())
+            && self.hiding == 0
         {
             let provenance = self.id(math.span, math.location);
             free.push(Free {
@@ -891,6 +1094,7 @@ impl<'a> Cx<'a> {
                         level,
                         bullet,
                         align: None,
+                        hidden: false,
                     });
                 }
                 ExportBlock::List { numbered, items } => {
@@ -998,6 +1202,7 @@ impl<'a> Cx<'a> {
                                         level,
                                         bullet,
                                         align: None,
+                                        hidden: false,
                                     });
                                 }
                             }
@@ -1129,6 +1334,15 @@ impl<'a> Cx<'a> {
                         .iter()
                         .filter(|o| o.at >= range.start && o.at < range.end)
                     {
+                        // A step shows an object or not; what it hides
+                        // keeps its place, as a shape left out does.
+                        let shown =
+                            self.shown(object.location, Some((paragraph.location, object.span)));
+                        if shown == Shown::Absent
+                            || (object.math.is_none() && shown == Shown::Hidden)
+                        {
+                            continue;
+                        }
                         if let Some(image) = &object.image {
                             if let Some(picture) = self.picture(object.span, object.location, image)
                             {
@@ -1150,18 +1364,14 @@ impl<'a> Cx<'a> {
                                  editable equations"
                                     .into(),
                             );
-                            let style = fonts.refer(&run_style(self.props, &style.style));
+                            let mut style = fonts.refer(&run_style(self.props, &style.style));
+                            style.italic = Some(true);
+                            shown.apply(&mut style);
                             push_run(
                                 &mut runs,
                                 DeckRun {
                                     text: math.formula.reading(&math.settings.number),
-                                    style: diff(
-                                        &TextStyle {
-                                            italic: Some(true),
-                                            ..style
-                                        },
-                                        base,
-                                    ),
+                                    style: diff(&style, base),
                                     provenance: id,
                                 },
                             );
@@ -1183,33 +1393,76 @@ impl<'a> Cx<'a> {
                     if start >= range.end {
                         continue;
                     }
-                    let piece: String = text[start..range.end]
-                        .chars()
-                        .filter(|c| *c != folio_text::OBJECT)
-                        .map(|c| if c == '\u{2028}' { '\n' } else { c })
-                        .collect();
-                    if piece.is_empty() {
-                        continue;
+                    // The pieces of the segment by the source each is from:
+                    // its instance, for provenance and for what a step
+                    // shows of it.
+                    let mut cuts: Vec<usize> = vec![start, range.end];
+                    for source in &paragraph.sources {
+                        for at in [source.range.start, source.range.end] {
+                            if at > start && at < range.end {
+                                cuts.push(at);
+                            }
+                        }
                     }
-                    // The innermost instance the text is in, for provenance.
-                    let location = paragraph
-                        .sources
-                        .iter()
-                        .find(|s| s.range.start <= start && start < s.range.end)
-                        .map(|s| s.location)
-                        .filter(|l| *l != Location::DETACHED)
-                        .unwrap_or(paragraph.location);
-                    let id = self.id(paragraph.span, location);
-                    let style = diff(&fonts.refer(&run_style(self.props, &style.style)), base);
-                    push_run(
-                        &mut runs,
-                        DeckRun {
-                            text: piece,
-                            style,
-                            provenance: id,
-                        },
-                    );
+                    cuts.sort_unstable();
+                    cuts.dedup();
+                    for cut in cuts.windows(2) {
+                        let (from, to) = (cut[0], cut[1]);
+                        let piece: String = text[from..to]
+                            .chars()
+                            .filter(|c| *c != folio_text::OBJECT)
+                            .map(|c| if c == '\u{2028}' { '\n' } else { c })
+                            .collect();
+                        if piece.is_empty() {
+                            continue;
+                        }
+                        let source = paragraph
+                            .sources
+                            .iter()
+                            .find(|s| s.range.start <= from && from < s.range.end);
+                        // The innermost instance the text is in.
+                        let location = source
+                            .map(|s| s.location)
+                            .filter(|l| *l != Location::DETACHED)
+                            .unwrap_or(paragraph.location);
+                        let span = source.map_or(paragraph.span, |s| s.span);
+                        let shown = self.shown(location, Some((paragraph.location, span)));
+                        if shown == Shown::Absent {
+                            continue;
+                        }
+                        let id = self.id(paragraph.span, location);
+                        let computed = self
+                            .step
+                            .as_ref()
+                            .and_then(|step| step.restyled.get(&location))
+                            .unwrap_or(&style.style);
+                        let mut style = fonts.refer(&run_style(self.props, computed));
+                        shown.apply(&mut style);
+                        push_run(
+                            &mut runs,
+                            DeckRun {
+                                text: piece,
+                                style: diff(&style, base),
+                                provenance: id,
+                            },
+                        );
+                    }
                 }
+            }
+        }
+        // A paragraph that only spaces are left of, as where the `#only`
+        // it held is not there, is no paragraph.
+        if runs.iter().all(|r| r.text.trim().is_empty()) {
+            runs.clear();
+        }
+        // Nor does a paragraph start with one.
+        while let Some(first) = runs.first_mut() {
+            let trimmed = first.text.trim_start().to_owned();
+            if trimmed.is_empty() {
+                runs.remove(0);
+            } else {
+                first.text = trimmed;
+                break;
             }
         }
         // A footnote anchor's marker, where a note is not shown, leaves

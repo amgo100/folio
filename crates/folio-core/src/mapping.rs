@@ -334,6 +334,64 @@ pub fn elements_at<'a>(root: &'a Element, wanted: &HashSet<Location>) -> Vec<&'a
     finder.out
 }
 
+/// Each element's parent in a document tree, by location: what a writer
+/// needs to know whether an element is inside another, such as the
+/// content a step of a slide hides (SPEC §10.1). Each list and dictionary
+/// is walked once whatever shares it (#491).
+pub fn parents_of(root: &Element) -> HashMap<Location, Location> {
+    let mut walk = Parents {
+        seen: HashSet::new(),
+        out: HashMap::new(),
+    };
+    walk.element(root);
+    walk.out
+}
+
+struct Parents {
+    seen: HashSet<(usize, usize)>,
+    out: HashMap<Location, Location>,
+}
+
+impl Parents {
+    fn element(&mut self, element: &Element) {
+        for (_, value) in element.fields.iter() {
+            self.value(element.location, value);
+        }
+    }
+
+    fn value(&mut self, parent: Location, value: &Value) {
+        match value {
+            Value::Content(content) => self.content(parent, content),
+            Value::Array(items) | Value::Call(_, items)
+                if self.seen.insert((items.storage(), items.len())) =>
+            {
+                for item in items.as_slice() {
+                    self.value(parent, item);
+                }
+            }
+            Value::Dict(dict) if self.seen.insert((dict.storage(), dict.len())) => {
+                for (_, item) in dict.iter() {
+                    self.value(parent, item);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn content(&mut self, parent: Location, content: &Content) {
+        for node in content.nodes() {
+            match node {
+                Node::Element(child) => {
+                    self.out.entry(child.location).or_insert(parent);
+                    self.element(child);
+                }
+                Node::Slot(slot) => self.content(parent, &slot.body),
+                _ => {}
+            }
+        }
+    }
+}
+
 struct Finder<'a, 'w> {
     wanted: &'w HashSet<Location>,
     /// The lists and dictionaries walked, by their storage.

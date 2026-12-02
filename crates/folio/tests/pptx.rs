@@ -330,3 +330,55 @@ fn grids_lettered_lists_and_text_boxes() {
     let slide = part(&parts, "ppt/slides/slide2.xml");
     assert!(slide.contains(r#"<a:buChar char="•"/>"#), "{slide}");
 }
+
+#[test]
+fn steps_split_into_slides() {
+    let styles = format!("{MASTER}\nalert {{ emphasis-effect: color(#c0392b); }}\n");
+    let world = world(
+        &styles,
+        "#slide[\n  == Waves\n\n  First. #pause\n  Second.\n\n  \
+         #only(\"2\")[Only on two.]\n\n  #alert(\"2\")[Alerted.]\n\n  \
+         #sidenote[Same notes on every step.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let texts = |n: usize| -> Vec<(String, bool)> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        slide
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .collect()
+    };
+    // Step 1: what follows the pause keeps its space, hidden; `#only("2")`
+    // is not there.
+    assert_eq!(
+        texts(1),
+        [
+            ("Waves".to_owned(), false),
+            ("First.".to_owned(), false),
+            ("Second.".to_owned(), true),
+            ("Alerted.".to_owned(), true),
+        ]
+    );
+    // Step 2: everything, the alert in its colour.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains("Only on two."), "{slide}");
+    assert!(
+        slide.contains(r#"<a:srgbClr val="C0392B"/></a:solidFill></a:rPr><a:t>Alerted.</a:t>"#),
+        "{slide}"
+    );
+    assert!(!slide.contains("<a:noFill/>"), "{slide}");
+    // Two slides, the same layout and notes on each.
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide3.xml"));
+    for n in [1, 2] {
+        let notes = part(&parts, &format!("ppt/notesSlides/notesSlide{n}.xml"));
+        assert!(notes.contains("Same notes on every step."), "{notes}");
+        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+        assert!(rels.contains("slideLayout1.xml"), "{rels}");
+    }
+}

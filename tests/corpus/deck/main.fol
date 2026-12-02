@@ -38,3 +38,17 @@ The current is the same everywhere in a series circuit.
 The speed of a wave is the product of its frequency and wavelength:
 
 $ v = f lambda $
+
+#slide[
+  == Superposition
+
+  Two waves meet in a medium. #pause
+  Their displacements add.
+
+  #uncover("3-")[The result can be larger or smaller than either wave.]
+
+  #only("2")[*Constructive* interference: crests meet crests.]
+  #only("3")[*Destructive* interference: crests meet troughs.]
+
+  #alert("3")[Energy is conserved throughout.]
+]
