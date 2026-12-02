@@ -1,8 +1,40 @@
-# Office assumption fixtures
+# Office checks and assumption fixtures
 
-Hand-written DOCX and PPTX files that test the Office assumptions of SPEC §16.2 (issue #37), the scripts that measure what Word and PowerPoint make of them, and the results. The results drove the revisions of §7.3, §10.3, §10.4, §11.2 and §13.2.
+This directory holds two things:
 
-## Files
+- the Office check of Folio's own DOCX and PPTX output (SPEC §14.2, decision D-88-1): `check.py`, the Open XML SDK validator in `validator/` and the Windows probe `probe-outputs.ps1` (next section);
+- hand-written DOCX and PPTX files that test the Office assumptions of SPEC §16.2 (issue #37), the scripts that measure what Word and PowerPoint make of them, and the results. The results drove the revisions of §7.3, §10.3, §10.4, §11.2 and §13.2.
+
+## The Office check
+
+```
+python tests/office/check.py [--out DIR] [--fixtures] [--require-validator]
+```
+
+writes every DOCX and PPTX output of every corpus build, and the minimal packages of `folio-ooxml`'s writers, through `cargo test -p folio-testkit --test golden ooxml` (which compares them with their golden files in `tests/golden/ooxml` as well), into DIR or a temporary directory. Each file must then
+
+1. read as a package: every zip entry passes its CRC check, `[Content_Types].xml` is there, and every `.xml` and `.rels` part is well-formed. LibreOffice repairs a damaged zip without a word, where Word and PowerPoint would ask, so this comes first;
+2. pass the Open XML SDK's `OpenXmlValidator` for Microsoft 365, which knows the Office 2010 and 2016 extensions Folio writes inside their markup-compatibility wrappers (`a14:m`, `asvg:svgBlip`). The validator is `validator/`, a .NET 8 console application; the script builds and runs it with `dotnet`. Without the .NET SDK on `PATH` the script skips this step with a note, or fails with `--require-validator`;
+3. convert to PDF in LibreOffice headless, through its Office Open XML import filter (without a filter LibreOffice reads anything as plain text), in a profile of its own. With Poppler's `pdfinfo` on `PATH`, the PDF must have a page.
+
+`--fixtures` adds the hand-written files below. Run the check after changes to `folio-ooxml` or to what the DOCX and PPTX writers write; it is not part of `scripts/check.sh`, but the golden files are part of `cargo test`.
+
+Ubuntu 24.04 packages the .NET SDK as `dotnet-sdk-8.0` (`apt-get install -y dotnet-sdk-8.0`). The validator fetches `DocumentFormat.OpenXml` from NuGet the first time it builds, and records the restored versions in `validator/packages.lock.json`; commit that file when it first appears or changes.
+
+No corpus build writes an Office file yet (the corpus's DOCX build warns and writes nothing): the check covers the `folio-ooxml` packages until the PPTX writer (#92) and the DOCX writer (M5) give `folio::compile` an output for those targets. From then on every corpus build with a `docx` or `pptx` target is picked up with no change here: the golden test fails on the missing golden file until `scripts/bless.sh` writes it, and the check script validates the file.
+
+### Word and PowerPoint
+
+At the end of an epic or a milestone, on Windows with Word and PowerPoint (Microsoft 365):
+
+```
+python tests/office/check.py --out <packages>
+powershell -File tests/office/probe-outputs.ps1 -In <packages> -Out <results> [-SkipVideo]
+```
+
+The packages can be written on any machine and copied over. For each DOCX the probe records the paragraph styles Word reads and whether they exist, page, picture and equation counts, exports a PDF, saves a copy and reads it again. For each PPTX it records every slide's layout, shapes and main-sequence effects, exports the slides as PNG, plays a deck with effects into a video (every step, 2 s a slide), saves a copy and reads it again. A file fails when Word or PowerPoint will not open it without a repair (with alerts and `OpenAndRepair` off they raise an error instead of the "unreadable content" prompt), when it reads differently after a save, or when its animations do not play into a video. `<results>\outputs.json` holds everything, with the failures listed under `failures`; the probe exits with 1 if there are any.
+
+## Fixture files
 
 | File | Tests | Section |
 | --- | --- | --- |
@@ -16,7 +48,7 @@ Hand-written DOCX and PPTX files that test the Office assumptions of SPEC §16.2
 
 `pptx/math-fallback/fallback.typ` and `pptx/swap/swap.typ` draw the pictures (`typst compile --ppi 150 fallback.typ eq{p}.png`, `typst compile --ppi 150 swap.typ state{p}.png`). Every numbered paragraph in `numbering-gaps.docx` says which label it expects.
 
-## Running
+## Running the assumption probes
 
 Regenerate the fixtures (standard library Python; the output is byte-identical on every run):
 

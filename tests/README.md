@@ -16,7 +16,8 @@ from the scripts in `scripts/`.
 | `crates/folio-text/tests/golden/` | Shaped paragraphs, golden files of the shaping stage. |
 | `crates/folio-syntax/tests/corpus/` | The parser's own corpus of `.fol` and `.fsty` files (round trips and incremental reparsing). |
 | `fuzz/` | The `cargo fuzz` targets (nightly Rust), a workspace of its own; `fuzz/regressions/<target>/` keeps inputs that once failed. |
-| `tests/pdf/`, `tests/office/` | The prototypes that verified the PDF and Office assumptions of SPEC §16.2, with their own READMEs. |
+| `tests/golden/ooxml/` | OOXML golden files: `<name>.<docx or pptx>.txt`, the normalised text of each Office output of the corpus and of `folio-ooxml`'s minimal packages (below, Office checks). |
+| `tests/pdf/`, `tests/office/` | The prototypes that verified the PDF and Office assumptions of SPEC §16.2, with their own READMEs; `tests/office` also holds the Office check (`check.py`, the Open XML SDK validator in `validator/`, the Windows probe `probe-outputs.ps1`). |
 
 ## What runs when
 
@@ -28,6 +29,8 @@ from the scripts in `scripts/`.
 | On a schedule (nightly or weekly) | `scripts/fuzz.sh [seconds]` | The fuzz smoke job: each target for 60 s by default. Needs nightly Rust and `cargo-fuzz`. |
 | Nightly, on the reference machine; on a branch that is performance work; and on main at the end of each epic | `scripts/bench.sh --wall` | Wall-clock times of the M0 exit check (gated: 200 ms), the M1 exit check through `folio watch` (gated: 80 ms) and of the reference document against the targets of SPEC §14.1 (reported). |
 | After changes to PDF output | `python tests/pdf/corpus.py` | veraPDF's PDF/UA-1 profile and text extraction (`tests/pdf/README.md`). |
+| After changes to `folio-ooxml` or to what the DOCX and PPTX writers write | `python tests/office/check.py` | Every Office output of the corpus and `folio-ooxml`'s minimal packages: read as packages, the Open XML SDK validator (needs the .NET SDK; skipped with a note without it) and LibreOffice headless (below, Office checks). |
+| When an epic or a milestone closes, on Windows with Microsoft 365 | `tests/office/probe-outputs.ps1` | Word and PowerPoint open the same packages without a repair and read them the same after a save; decks play their animations into a video (`tests/office/README.md`). |
 | At each milestone close, and after moving a crate in `third_party/` to a new release | The aarch64 check (below) | The corpus gives the digests of `digests.txt` on aarch64 as on x86-64, and `cargo test -p folio-pdf --test colour` passes there and on x86-64 without AVX2 (SPEC §2.4). |
 
 A schedule is up to the machine that runs it, for example a `cron` entry
@@ -95,6 +98,40 @@ anything more. Blessing rewrites an image only when a pixel changed. On a
 failure the test writes the image it got to `target/golden/<name>.png` and
 says how many pixels differ. The same test also sends every page's
 display list through the wire format and back.
+
+## Office checks
+
+There is no hosted CI and no Windows runner (SPEC §14.2, decision
+D-88-1), so the Office checks run in three places:
+
+- **Golden files**, in the normal test suite: `cargo test -p folio-testkit
+  --test golden ooxml` normalises every DOCX and PPTX output of every
+  corpus build, and the minimal packages of `folio-ooxml`'s writers, with
+  `folio_testkit::ooxml::normalise` and compares the text with
+  `tests/golden/ooxml/<name>.<ext>.txt`. The text lists every zip entry in
+  package order with its compression, time stamp, "made by" system and Unix
+  mode; an XML part follows pretty-printed,
+  one element a line, attributes sorted with namespace declarations first,
+  white space between elements left out and tabs and line breaks in text
+  written as references; any other part is its size and SHA-256 digest. A
+  diff reads as "this run lost its bold" or "this image changed".
+  `scripts/bless.sh` rewrites them with the layout files.
+- **`python tests/office/check.py`**, after changes to `folio-ooxml` or to
+  what the writers write: it writes the same packages (through the test
+  above, with `FOLIO_OOXML_OUT`) and checks that each reads as a package,
+  passes the Open XML SDK validator (`tests/office/validator`, a .NET 8
+  console application on `DocumentFormat.OpenXml`) and opens in
+  LibreOffice headless. Without the .NET SDK it skips the validator with a
+  note; `--require-validator` makes that a failure. `--fixtures` adds the
+  hand-written files of `tests/office`, and `--out DIR` keeps the packages.
+- **Word and PowerPoint**, when an epic or a milestone closes: the
+  maintainer runs `tests/office/probe-outputs.ps1` on Windows on the
+  packages `check.py --out` wrote (`tests/office/README.md`).
+
+No corpus build writes an Office file yet: the corpus's DOCX build reports
+that it wrote none, and is left out with a note. Once `folio::compile`
+returns a file for a `docx` or `pptx` target, the golden test fails on its
+missing golden file until it is blessed, and the check script picks it up.
 
 ## Determinism on another architecture
 

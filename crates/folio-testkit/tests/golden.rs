@@ -14,14 +14,22 @@
 //! `columns.pdf-<page>.png`. Each page's display list
 //! also goes through the wire format and back unchanged.
 //!
-//! After a change meant to alter layout or drawing, run `scripts/bless.sh`
-//! and review the diff, images included, before committing it.
+//! OOXML golden files (SPEC §14.2) are the normalised text
+//! ([`folio_testkit::ooxml::normalise`]) of every DOCX and PPTX output of
+//! the corpus and of `folio-ooxml`'s minimal packages, in
+//! `tests/golden/ooxml/<name>.<ext>.txt`. With `FOLIO_OOXML_OUT` set, the
+//! same test writes those packages to that directory for
+//! `tests/office/check.py`.
+//!
+//! After a change meant to alter layout, drawing or Office output, run
+//! `scripts/bless.sh` and review the diff, images included, before
+//! committing it.
 
 use std::path::PathBuf;
 
 use folio::{BuildMode, Pages, World};
 use folio_render::wire;
-use folio_testkit::{corpus, golden};
+use folio_testkit::{corpus, golden, ooxml};
 
 #[test]
 fn layout() {
@@ -114,4 +122,38 @@ fn check_build(
         }
         expected.push(path);
     }
+}
+
+#[test]
+fn ooxml() {
+    let dir = golden::dir().join("ooxml");
+    let out = std::env::var_os(ooxml::OUT).map(PathBuf::from);
+    if let Some(out) = &out {
+        std::fs::create_dir_all(out).unwrap();
+    }
+    let (packages, notes) = ooxml::outputs();
+    for note in notes {
+        println!("note: {note}");
+    }
+    let mut expected = Vec::new();
+    let mut failures = Vec::new();
+    for package in &packages {
+        if let Some(out) = &out {
+            std::fs::write(out.join(&package.name), &package.bytes).unwrap();
+        }
+        let path = dir.join(format!("{}.txt", package.name));
+        match ooxml::normalise(&package.bytes) {
+            Ok(text) => {
+                if let Err(message) = golden::check(&path, &text) {
+                    failures.push(message);
+                }
+            }
+            Err(message) => failures.push(format!("{}: {message}", package.name)),
+        }
+        expected.push(path);
+    }
+    if let Err(message) = golden::prune(&dir, "txt", &expected) {
+        failures.push(message);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
