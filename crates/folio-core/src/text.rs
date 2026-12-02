@@ -2046,6 +2046,21 @@ impl Collector<'_> {
         if !is_builtin(&element.name, "image") {
             self.check_width(element, style);
         }
+        // A dynamic element whose `fallback` a stylesheet sets shows that
+        // in place of its own (SPEC §10.5).
+        match crate::runtime::static_fallback(
+            self.db,
+            self.project,
+            element,
+            style.value(self.props, builtin_id!("fallback")),
+        ) {
+            crate::runtime::Shown::Own => {}
+            crate::runtime::Shown::Nothing => return,
+            crate::runtime::Shown::Text(text) => {
+                out.push_part(&text, style, element.span, TextSource::WHOLE, false);
+                return;
+            }
+        }
         if element.kind == ElementKind::Inline
             && let Some(expansion) = &node.template
             && expansion.body.is_some()

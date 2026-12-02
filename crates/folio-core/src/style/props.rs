@@ -322,11 +322,12 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
     }
-    // The Sequence stage reads these (SPEC §10.1, §11.3).
+    // The Sequence stage reads these (SPEC §10.1, §11.3), and the text
+    // stage a dynamic element's `fallback` (§10.5).
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
-            "slide-break" | "slide-role" | "slide-layout" | "reveal"
+            "slide-break" | "slide-role" | "slide-layout" | "reveal" | "fallback"
         )
     {
         return None;
@@ -1072,15 +1073,31 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
     // SPEC §10.1: `reveal: true` shows a list's items one per step.
     prop("reveal", Bool, Value::Bool(false), Layout);
     prop("animation", Any, Value::None, Layout);
-    for name in [
-        "live-static",
-        "overflow",
-        "reserve",
-        "fallback",
-        "slide-overflow",
-    ] {
+    for name in ["live-static", "overflow", "slide-overflow"] {
         prop(name, Any, Value::Auto, Layout);
     }
+    // SPEC §10.5: the box a dynamic element or live region occupies,
+    // `auto`, a size, or a string measured in its font.
+    prop(
+        "reserve",
+        any_of([Auto, Length, list(Length), Str]),
+        Value::Auto,
+        Layout,
+    );
+    // SPEC §10.5: what a dynamic element shows on a static target: its
+    // component's fallback (`auto`), its caption, nothing, or text.
+    prop(
+        "fallback",
+        any_of([
+            Auto,
+            PropertyType::None,
+            kw(&["caption"]),
+            Str,
+            PropertyType::Call(EcoVec::from([n("text")])),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     // SPEC §11.3: what an element is on its slide, and the layout of the
     // slide it is on.
     prop(

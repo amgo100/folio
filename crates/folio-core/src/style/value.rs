@@ -466,6 +466,26 @@ fn out_of_range(
             }
             _ => None,
         },
+        // The box a dynamic element occupies (SPEC §10.5): a width and a
+        // height, neither negative.
+        "reserve" => match computed {
+            Value::Array(items) if items.len() != 2 => Some(eco_format!(
+                "`reserve` takes a width and a height, not {} lengths",
+                items.len()
+            )),
+            _ if lengths(declared, computed).any(|(abs, em)| abs < 0.0 || em < 0.0) => {
+                Some("`reserve` must not be negative, whatever the size of the font".into())
+            }
+            _ => None,
+        },
+        // What a dynamic element shows on a static target (SPEC §10.5):
+        // `text(..)` holds one string.
+        "fallback" => match computed {
+            Value::Call(_, args) if !matches!(args.as_slice(), [Value::Str(_)]) => Some(
+                "`text(..)` takes the text to show, as one string: `text(\"5 minutes\")`".into(),
+            ),
+            _ => None,
+        },
         // A symbol and optionally its size (SPEC §9.2).
         "symbol" => match computed {
             Value::Array(items)

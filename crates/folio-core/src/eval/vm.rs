@@ -1782,6 +1782,11 @@ impl<'a> Vm<'a> {
         if let Some(func) = super::graphic::geometry_function(name) {
             return Ok(func);
         }
+        // The start conditions of animations and dynamic elements,
+        // likewise (SPEC §10.3).
+        if let Some(value) = super::runtime::start_condition(name) {
+            return Ok(value);
+        }
         Err(self.unknown_variable(name, ident.span()).into())
     }
 
@@ -3408,6 +3413,11 @@ impl Vm<'_> {
                 "id" => element.label.clone().map_or(Value::None, Value::Label),
                 _ => Value::None,
             });
+        }
+        // `<timer:task>.remaining`: a value a dynamic element publishes
+        // (SPEC §10.6).
+        if let Value::Label(label) = target {
+            return Ok(super::runtime::published(label, name));
         }
         field(target, name, span)
     }

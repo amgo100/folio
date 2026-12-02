@@ -31,6 +31,11 @@
 //! - **Graphic generators**: [`GeneratorDecl`]s, elements whose instances
 //!   [`Component::generate`] draws as graphic [`Primitive`]s, sampling
 //!   functions and measuring text through a [`GraphicCx`].
+//! - **Runtime behaviour**: [`RuntimeDecl`]s, dynamic elements whose
+//!   [`RuntimeBehaviour`] declares a [`RuntimeSignature`] (states and
+//!   published values, which `bind:` and triggers are checked against) and
+//!   a [`StaticFallback`] for static targets; inputs among them, and the
+//!   elements that scope inputs.
 //! - **Target mappings**: the targets a component maps its elements to
 //!   ([`ComponentManifest::targets`], [`MappingDecl`]) and the fallback each
 //!   element declares for the others; [`resolve_mapping`] works out the
@@ -64,6 +69,7 @@ mod mapping;
 mod names;
 mod property;
 mod registry;
+mod runtime;
 mod template;
 mod text;
 mod value;
@@ -99,6 +105,10 @@ pub use self::mapping::{
 pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};
 pub use self::property::{Effect, PropertyDecl};
 pub use self::registry::{Registered, Registry, RegistryError};
+pub use self::runtime::{
+    FallbackPiece, FallbackWord, PublishedValue, RuntimeBehaviour, RuntimeDecl, RuntimeSignature,
+    StaticFallback, ValueKind,
+};
 pub use self::template::TemplateDecl;
 pub use self::text::{FontId, Glyph, GlyphRun, Location, SourceRef};
 pub use self::value::{FieldType, PropertyType, Value};

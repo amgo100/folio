@@ -664,7 +664,9 @@ dependencies = [
  "ed25519-dalek",
  "folio-component",
  "folio-component-exam",
+ "folio-component-inputs",
  "folio-component-plot",
+ "folio-component-timer",
  "folio-core",
  "folio-fonts",
  "folio-pdf",
@@ -719,7 +721,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "folio-component-inputs"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio",
+ "folio-component",
+ "semver",
+]
+
+[[package]]
 name = "folio-component-plot"
+version = "0.0.0"
+dependencies = [
+ "ecow",
+ "folio",
+ "folio-component",
+ "semver",
+]
+
+[[package]]
+name = "folio-component-timer"
 version = "0.0.0"
 dependencies = [
  "ecow",
@@ -736,7 +758,9 @@ dependencies = [
  "foldhash",
  "folio-component",
  "folio-component-exam",
+ "folio-component-inputs",
  "folio-component-plot",
+ "folio-component-timer",
  "folio-draw",
  "folio-fonts",
  "folio-math",

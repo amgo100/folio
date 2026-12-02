@@ -347,6 +347,9 @@ fn lint_variant<'db>(db: &'db dyn Db, build: Build<'db>) {
             None => return,
         },
     };
+    // The checks of dynamic elements and inputs, over the same tree (SPEC
+    // §10.5, §10.6).
+    crate::runtime::check(db, build, root);
     for component in host.components().filter(|c| has_elements(c)) {
         let namespace = component.manifest.namespace();
         let mut spans = HashMap::new();
