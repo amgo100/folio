@@ -83,6 +83,12 @@ pub use crate::variants::select::SpaceKind;
 
 pub use folio_text::Cache;
 
+mod draw;
+
+pub use self::draw::{
+    DrawItem, DrawKind, DrawLabel, DrawPoint, HeadSpec, LabelAt, Look, TextDrawing,
+};
+
 /// The shaped paragraphs of a build, in document order: an element's body
 /// and content fields in the order they were given, and the blocks of a
 /// note or float after the paragraph it is anchored in.
@@ -377,6 +383,8 @@ pub struct TextObject {
     pub math: Option<MathChunk>,
     /// For an image, the image, which layout sizes.
     pub image: Option<TextImage>,
+    /// For a drawing, the drawing, which layout lays out (SPEC §9).
+    pub drawing: Option<Arc<TextDrawing>>,
 }
 
 /// An image as an object of a paragraph: the image read, and what its
@@ -905,7 +913,7 @@ impl Collector<'_> {
     /// Collects the paragraphs of an element and its descendants, in a
     /// block of the element's.
     fn element(&mut self, element: &Element, node: &StyledNode) {
-        if !is_builtin(&element.name, "image") {
+        if !is_builtin(&element.name, "image") && !is_builtin(&element.name, "draw") {
             self.check_width(element, &node.style);
         }
         let space = match self.measuring {
@@ -1498,6 +1506,16 @@ impl Collector<'_> {
     }
 
     fn element_content(&mut self, element: &Element, node: &StyledNode) {
+        // A drawing is one object, in a paragraph of its own (SPEC §9);
+        // its primitives are drawn by it alone.
+        if is_builtin(&element.name, "draw") {
+            self.drawing(element, node);
+            return;
+        }
+        if eval::is_graphic_primitive(&element.name) {
+            self.stray_primitive(element);
+            return;
+        }
         // A code block is a paragraph whose lines end in forced breaks.
         if let Some(text) = raw_text(element) {
             let mut builder = self.builder();
@@ -2356,7 +2374,7 @@ impl Collector<'_> {
                     element.span,
                     eco_format!("`width` is not implemented yet for `{name}`, so it has no effect"),
                 )
-                .with_hint("only images are sized by `width` so far"),
+                .with_hint("only images and drawings are sized by `width` so far"),
             );
         }
     }
@@ -2676,6 +2694,7 @@ impl Builder {
             location,
             math,
             image,
+            drawing: None,
         });
         let kind = math.map_or(PieceKind::Object, |m| PieceKind::Formula(m.formula));
         self.extend(start..self.text.len(), style, kind, element.span);

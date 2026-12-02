@@ -298,7 +298,8 @@ pub(super) fn masters_vary(styled: &crate::style::Styled, props: &Properties) ->
 /// Reports what lines broke at a width: overfull and underfull lines of the
 /// paragraphs `paragraph` takes, by index into the build's text, and
 /// overfull grids and displays whose element instances `block` takes;
-/// never the content that spaces measure, which is not shown (SPEC §6.3).
+/// never the content that spaces measure, which is not shown (SPEC §6.3),
+/// nor the labels of drawings, which are set on lines of their own (§9.3).
 pub(super) fn report_broken(
     db: &dyn Db,
     project: Project,
@@ -315,8 +316,9 @@ pub(super) fn report_broken(
     } = broken;
     // The content that spaces measure is not shown (SPEC §6.3).
     let (measured, measured_blocks) = measured_content(text);
+    let labels = math::label_paragraphs(text);
     for (i, (p, layout)) in text.paragraphs.iter().zip(&lines.paragraphs).enumerate() {
-        if !measured.contains(&i) && paragraph(i) {
+        if !measured.contains(&i) && !labels.contains(&i) && paragraph(i) {
             report_lines(db, project, props, p, layout, &objects[i]);
         }
     }

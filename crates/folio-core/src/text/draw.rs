@@ -1,0 +1,856 @@
+//! Drawings in the text stage (SPEC §9): a `draw` element is collected as
+//! one object of a paragraph of its own, like an image where blocks
+//! stand, holding its primitives with what their computed styles ask
+//! for. Labels are paragraphs of the build in no block, so they are set
+//! in the document's fonts, with inline maths, and shaped like any other
+//! (§9.3); layout sets each on one line and places it.
+
+use std::sync::Arc;
+
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::{Abs, BODY, Color, LineCap, LineJoin, Location, Name, Scalar, Value};
+use folio_draw::{HeadKind, Side, SymbolKind};
+use folio_syntax::Span;
+
+use super::{Builder, Collector, TextSource, is_builtin};
+use crate::diag::{self, Diagnostic};
+use crate::eval::{self, Content, Element};
+use crate::locate::StyledChildren;
+use crate::style::{Child, ComputedStyle, StyledNode, content_elements, styled_children};
+
+/// The most ticks one axis has; more are left out with a warning.
+const MAX_TICKS: usize = 200;
+
+/// A drawing, as layout reads it (SPEC §9.1).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct TextDrawing {
+    /// The length of a unit of `x`: the `draw` element's `unit`.
+    pub unit: Abs,
+    /// The width its geometry spans, where `width` asks for one: its unit
+    /// is scaled to it (SPEC §9.2).
+    pub width: Option<Abs>,
+    /// The height its geometry spans, where `height` asks for one.
+    pub height: Option<Abs>,
+    /// The ratio of its `y` unit to its `x` unit: `aspect`, 1 by default.
+    pub aspect: Scalar,
+    /// Its primitives, in document order: groups are flattened.
+    pub items: EcoVec<DrawItem>,
+    /// Its `alt` text, the description PDF/UA-1 asks for (SPEC §9.4).
+    pub alt: Option<EcoString>,
+}
+
+/// A primitive of a drawing, with its look.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct DrawItem {
+    /// What it is and where.
+    pub kind: DrawKind,
+    /// How it looks.
+    pub look: Look,
+    /// Its label, where it has one.
+    pub label: Option<DrawLabel>,
+    /// Its element.
+    pub span: Span,
+    /// Its element instance.
+    pub location: Location,
+    /// Whether a variant hides it (`hidden`, `answer-space`): it draws
+    /// nothing and has no label, but keeps its place in the drawing's size
+    /// (SPEC §6.3).
+    pub hidden: bool,
+}
+
+/// A point of a drawing, in its units.
+pub type DrawPoint = (Scalar, Scalar);
+
+/// What a primitive is, in the drawing's units.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub enum DrawKind {
+    /// A shape: `rect`, `circle`, `ellipse`, `polygon` or `polyline`.
+    Shape {
+        /// Its geometry.
+        geometry: EcoString,
+        /// Its points.
+        points: EcoVec<DrawPoint>,
+        /// Its radii along `x` and `y`, for a circle or an ellipse.
+        radii: DrawPoint,
+    },
+    /// A line through points.
+    Path {
+        /// The points.
+        points: EcoVec<DrawPoint>,
+        /// Whether it returns to its first point.
+        closed: bool,
+        /// Whether it is smooth.
+        smooth: bool,
+    },
+    /// An arrow through points.
+    Arrow {
+        /// The points.
+        points: EcoVec<DrawPoint>,
+    },
+    /// Text at a point: its label is its body.
+    Label {
+        /// The point.
+        at: DrawPoint,
+    },
+    /// An axis.
+    Axis {
+        /// Its two ends.
+        points: EcoVec<DrawPoint>,
+        /// The values at its ends.
+        range: DrawPoint,
+        /// Its ticks: the value of each, and the paragraph of its number.
+        ticks: EcoVec<(Scalar, Option<usize>)>,
+    },
+}
+
+/// A primitive's label.
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct DrawLabel {
+    /// Its paragraph, as an index into the build's paragraphs: in no
+    /// block, so that only the drawing draws it.
+    pub paragraph: usize,
+    /// Where along its primitive it stands: `label-position`.
+    pub position: LabelAt,
+    /// The side it prefers: `label-side`, `None` for `auto`.
+    pub side: Option<Side>,
+    /// How far it stands from its anchor: `label-gap`.
+    pub gap: Abs,
+}
+
+/// Where along a primitive its label stands.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum LabelAt {
+    /// Where the primitive's kind puts it.
+    Auto,
+    /// At a fraction of the primitive's length.
+    Along(Scalar),
+}
+
+/// How a primitive looks: its graphic properties resolved (SPEC §9.2).
+#[derive(Debug, Clone, Eq, PartialEq, Hash)]
+pub struct Look {
+    /// The colour and width of its line; `None` for no line.
+    pub stroke: Option<(Color, Abs)>,
+    /// Dash and gap lengths; empty for a solid line.
+    pub dash: EcoVec<Abs>,
+    /// The shape of open ends.
+    pub cap: LineCap,
+    /// The shape of corners.
+    pub join: LineJoin,
+    /// The fill of a closed outline.
+    pub fill: Option<Color>,
+    /// Hatching across a closed outline: the angle of its lines in
+    /// radians, the distance between them, and their colour, which is the
+    /// line's whether or not the outline is drawn.
+    pub hatch: Option<(Scalar, Abs, Color)>,
+    /// The symbol at each point of a path.
+    pub symbol: Option<SymbolKind>,
+    /// How large symbols are.
+    pub symbol_size: Abs,
+    /// The head at the end of a line.
+    pub head: HeadSpec,
+    /// The tail at its start.
+    pub tail: HeadSpec,
+}
+
+/// A head or tail as a style asks for it.
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Hash)]
+pub enum HeadSpec {
+    /// The kind's own: a stealth head on an arrow, none elsewhere; of
+    /// the size `head-size` gives, where it gives one.
+    Auto(Option<Abs>),
+    /// None.
+    None,
+    /// A head of a kind, and of a size where it is given.
+    Kind(HeadKind, Option<Abs>),
+}
+
+impl Collector<'_> {
+    /// Collects a `draw` element: a paragraph of the element whose one
+    /// object is the drawing.
+    pub(super) fn drawing(&mut self, element: &Element, node: &StyledNode) {
+        // A drawing that `hidden` or `answer-space` leaves out draws
+        // nothing where it stands, not even its description: its space is
+        // measured from the drawing as the variant would show it (SPEC
+        // §6.3, §6.4).
+        if self.left_out(element.location) {
+            return;
+        }
+        let mut items = Vec::new();
+        if let Some(eval::Value::Content(body)) = element.field(BODY) {
+            let mut kids = StyledChildren::new(node);
+            self.draw_children(body, &mut kids, &mut items);
+        }
+        let style = &node.style;
+        let unit = match element.field("unit") {
+            Some(eval::Value::Length(length)) => {
+                length.abs + length.em.at(self.length(style, "font-size"))
+            }
+            _ => Abs::cm(1.0),
+        };
+        let size = |this: &Self, name: &str| match this.value(style, name) {
+            Some(Value::Length(l)) if *l > Abs::zero() => Some(*l),
+            _ => None,
+        };
+        let width = match self.value(style, "width") {
+            Some(Value::Length(l)) if *l > Abs::zero() => Some(*l),
+            Some(Value::Auto) | None => None,
+            Some(Value::Length(_)) => {
+                self.draw_warning(
+                    element.span,
+                    "a drawing's `width` must be above 0, so this one has no effect".into(),
+                );
+                None
+            }
+            Some(_) => {
+                self.draw_warning(
+                    element.span,
+                    "a drawing's `width` is a length; a part of the line's width has no effect"
+                        .into(),
+                );
+                None
+            }
+        };
+        let height = size(self, "height");
+        let aspect = match self.value(style, "aspect").and_then(number) {
+            Some(a) if a > 0.0 && a.is_finite() => Scalar::new(a),
+            Some(_) => {
+                self.draw_warning(
+                    element.span,
+                    "`aspect` is the ratio of a drawing's `y` unit to its `x` unit and must \
+                     be above 0"
+                        .into(),
+                );
+                Scalar::new(1.0)
+            }
+            None => Scalar::new(1.0),
+        };
+        let drawing = TextDrawing {
+            unit,
+            width,
+            height,
+            aspect,
+            items: items.into_iter().collect(),
+            alt: match element.field("alt") {
+                Some(eval::Value::Str(alt)) => Some(alt.clone()),
+                _ => None,
+            },
+        };
+        let mut builder = self.builder();
+        builder.object_with(style, element, node.location, None, None);
+        if let Some(object) = builder.objects.last_mut() {
+            object.drawing = Some(Arc::new(drawing));
+        }
+        self.finish(builder, style, element);
+    }
+
+    /// A graphic primitive outside a drawing: drawn nowhere, with a warning.
+    pub(super) fn stray_primitive(&mut self, element: &Element) {
+        self.draw_warning(
+            element.span,
+            eco_format!(
+                "`{}` is a graphic primitive and is drawn only inside `#draw[..]`",
+                element.name
+            ),
+        );
+    }
+
+    /// The primitives of a drawing's or group's body, in order, each with
+    /// its palette colour by its place among its siblings (`:nth`).
+    fn draw_children<'a>(
+        &mut self,
+        body: &'a Content,
+        kids: &mut StyledChildren<'a>,
+        out: &mut Vec<DrawItem>,
+    ) {
+        let mut nth = 0;
+        for child in content_elements(body) {
+            let Some(node) = kids.element(child) else {
+                continue;
+            };
+            if !eval::is_graphic_primitive(&child.name) {
+                // Blank paragraphs between calls are no content.
+                if !(is_builtin(&child.name, "paragraph") && blank(child)) {
+                    self.draw_warning(
+                        child.span,
+                        eco_format!(
+                            "a drawing holds graphic primitives, so this `{}` is not drawn",
+                            child.name
+                        ),
+                    );
+                }
+                continue;
+            }
+            let index = nth;
+            nth += 1;
+            // A primitive that a variant hides is not drawn (SPEC §6.4),
+            // but keeps its place (§6.3).
+            let hidden = self.left_out(node.location);
+            if is_builtin(&child.name, "group") {
+                if let Some(eval::Value::Content(inner)) = child.field(BODY) {
+                    let mut inner_kids = StyledChildren::new(node);
+                    self.draw_children(inner, &mut inner_kids, out);
+                }
+                continue;
+            }
+            if let Some(item) = self.draw_item(child, node, index, hidden) {
+                out.push(item);
+            }
+        }
+    }
+
+    /// A primitive with its look and label.
+    fn draw_item(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        nth: usize,
+        hidden: bool,
+    ) -> Option<DrawItem> {
+        let points = |name: &str| -> EcoVec<DrawPoint> {
+            match element.field(name) {
+                Some(eval::Value::Array(points)) => points
+                    .as_slice()
+                    .iter()
+                    .filter_map(|p| match p {
+                        eval::Value::Array(xy) => match xy.as_slice() {
+                            [x, y] => {
+                                Some((Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?)))
+                            }
+                            _ => None,
+                        },
+                        _ => None,
+                    })
+                    .collect(),
+                _ => EcoVec::new(),
+            }
+        };
+        let flag = |name: &str| matches!(element.field(name), Some(eval::Value::Bool(true)));
+        let mut label_content = match element.field("label") {
+            Some(eval::Value::Content(content)) => Some(("label", content)),
+            _ => None,
+        };
+        let kind = match element.name.name.as_str() {
+            "shape" => {
+                let geometry = match element.field("geometry") {
+                    Some(eval::Value::Str(g)) => g.clone(),
+                    _ => return None,
+                };
+                let radii = match (element.field("radius"), element.field("radii")) {
+                    (Some(r), _) if eval_number(r).is_some() => {
+                        let r = Scalar::new(eval_number(r)?);
+                        (r, r)
+                    }
+                    (_, Some(eval::Value::Array(radii))) => match radii.as_slice() {
+                        [rx, ry] => (Scalar::new(eval_number(rx)?), Scalar::new(eval_number(ry)?)),
+                        _ => (Scalar::ZERO, Scalar::ZERO),
+                    },
+                    _ => (Scalar::ZERO, Scalar::ZERO),
+                };
+                DrawKind::Shape {
+                    geometry,
+                    points: points("points"),
+                    radii,
+                }
+            }
+            "path" => DrawKind::Path {
+                points: points("points"),
+                closed: flag("closed"),
+                smooth: flag("smooth"),
+            },
+            "arrow" => DrawKind::Arrow {
+                points: points("points"),
+            },
+            "label" => {
+                let at = match element.field("at") {
+                    Some(eval::Value::Array(xy)) => match xy.as_slice() {
+                        [x, y] => (Scalar::new(eval_number(x)?), Scalar::new(eval_number(y)?)),
+                        _ => return None,
+                    },
+                    _ => return None,
+                };
+                label_content = match element.field(BODY) {
+                    Some(eval::Value::Content(content)) => Some((BODY, content)),
+                    _ => None,
+                };
+                DrawKind::Label { at }
+            }
+            "axis" => {
+                let ends = points("points");
+                let range = match element.field("range") {
+                    Some(eval::Value::Array(r)) => match r.as_slice() {
+                        [a, b] => (Scalar::new(eval_number(a)?), Scalar::new(eval_number(b)?)),
+                        _ => return None,
+                    },
+                    _ => {
+                        let length = match ends.as_slice() {
+                            [(x0, y0), (x1, y1)] => {
+                                let (dx, dy) = (x1.get() - x0.get(), y1.get() - y0.get());
+                                (dx * dx + dy * dy).sqrt()
+                            }
+                            _ => 0.0,
+                        };
+                        (Scalar::ZERO, Scalar::new(length))
+                    }
+                };
+                let values = self.tick_values(element, range);
+                let ticks = values
+                    .into_iter()
+                    .map(|v| {
+                        let paragraph = if hidden {
+                            None
+                        } else {
+                            self.tick_label(element, node, v)
+                        };
+                        (Scalar::new(v), paragraph)
+                    })
+                    .collect();
+                DrawKind::Axis {
+                    points: ends,
+                    range,
+                    ticks,
+                }
+            }
+            _ => return None,
+        };
+        let look = self.look(element, &node.style, nth);
+        let label = match label_content {
+            Some((field, content)) if !hidden => self.draw_label(element, node, field, content),
+            _ => None,
+        };
+        Some(DrawItem {
+            kind,
+            look,
+            label,
+            span: element.span,
+            location: node.location,
+            hidden,
+        })
+    }
+
+    /// The values of an axis's ticks: those `ticks` lists, or every `step`
+    /// across its range.
+    fn tick_values(&mut self, element: &Element, range: DrawPoint) -> Vec<f64> {
+        if let Some(eval::Value::Array(ticks)) = element.field("ticks") {
+            let mut values: Vec<f64> = ticks.as_slice().iter().filter_map(eval_number).collect();
+            if values.len() > MAX_TICKS {
+                values.truncate(MAX_TICKS);
+                self.too_many_ticks(element.span);
+            }
+            return values;
+        }
+        let Some(step) = element.field("step").and_then(eval_number) else {
+            return Vec::new();
+        };
+        let (lo, hi) = {
+            let (a, b) = (range.0.get(), range.1.get());
+            (a.min(b), a.max(b))
+        };
+        let step = step.abs();
+        let first = libm::ceil(lo / step - 1e-9);
+        let mut out = Vec::new();
+        let mut k = first;
+        while k * step <= hi + step * 1e-9 {
+            if out.len() == MAX_TICKS {
+                self.too_many_ticks(element.span);
+                break;
+            }
+            out.push(k * step);
+            k += 1.0;
+        }
+        out
+    }
+
+    /// Reports an axis with more ticks than [`MAX_TICKS`].
+    fn too_many_ticks(&mut self, span: Span) {
+        self.draw_warning(
+            span,
+            eco_format!(
+                "this axis would have more than {MAX_TICKS} ticks, so the rest are left \
+                 out; make `step` larger or list fewer `ticks`"
+            ),
+        );
+    }
+
+    /// The paragraph of a tick's number, in the axis's style.
+    fn tick_label(&mut self, element: &Element, node: &StyledNode, value: f64) -> Option<usize> {
+        let lang = self.settings(&node.style, element.span).lang;
+        let marker = crate::locale::number_format(&lang, self.value(&node.style, "decimal-marker"))
+            .decimal_marker;
+        let text = tick_text(value, marker);
+        let mut builder = Builder::default();
+        builder.push_part(&text, &node.style, element.span, TextSource::WHOLE, false);
+        self.detached(&node.style, element, None, |this| {
+            this.finish_as(builder, &node.style, element.span, node.location);
+        })
+    }
+
+    /// The label of a primitive: its content `field` collected as a
+    /// paragraph in no block, in the style of its part `label` (or, for a
+    /// `label` element, of the element).
+    fn draw_label(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        field: &str,
+        content: &Content,
+    ) -> Option<DrawLabel> {
+        let part = (field != BODY).then(|| {
+            styled_children(element, node)
+                .into_iter()
+                .find_map(|(child, n)| match child {
+                    Child::Part(name, _) if name == field => Some(n),
+                    _ => None,
+                })
+        });
+        let label_node = match part {
+            Some(Some(part)) => part,
+            Some(None) => return None,
+            None => node,
+        };
+        let part_name = (field != BODY).then(|| Name::new(field)).flatten();
+        let style = label_node.style.clone();
+        let paragraph = self.detached(&style, element, part_name, |this| {
+            let mut kids = StyledChildren::new(label_node);
+            this.content(content, &style, element, &mut kids);
+        })?;
+        let position = match self.value(&style, "label-position") {
+            Some(Value::Keyword(k)) => LabelAt::Along(Scalar::new(match k.as_str() {
+                "start" => 0.0,
+                "middle" => 0.5,
+                _ => 1.0,
+            })),
+            Some(Value::Ratio(r)) => LabelAt::Along(Scalar::new(r.get().clamp(0.0, 1.0))),
+            _ => LabelAt::Auto,
+        };
+        let side = match self.value(&style, "label-side") {
+            Some(Value::Keyword(k)) => Side::from_name(k.as_str()),
+            _ => None,
+        };
+        let gap = self.length(&style, "label-gap");
+        Some(DrawLabel {
+            paragraph,
+            position,
+            side,
+            gap,
+        })
+    }
+
+    /// Collects paragraphs in a block of their own that joins no block of
+    /// the document, and returns the first: what only a drawing draws.
+    fn detached(
+        &mut self,
+        style: &ComputedStyle,
+        element: &Element,
+        part: Option<Name>,
+        collect: impl FnOnce(&mut Self),
+    ) -> Option<usize> {
+        let before = self.pending.len();
+        let markers = std::mem::take(&mut self.markers);
+        self.open(style, element, part);
+        collect(self);
+        self.blocks.pop();
+        self.markers = markers;
+        // A note anchored in a label has no flow to stand in, though it is
+        // numbered: an error, so that no number goes missing.
+        if self.pending[before..].iter().any(|p| !p.notes.is_empty())
+            && self
+                .reported
+                .insert(eco_format!("draw-note:{:?}", element.span))
+        {
+            diag::report(
+                self.db,
+                Diagnostic::error(
+                    element.span,
+                    "a drawing's label cannot hold a footnote: it stands in no text for \
+                     the note to follow",
+                )
+                .with_hint("put the footnote in the text around the drawing"),
+            );
+        }
+        if self.pending.len() > before + 1 {
+            self.draw_warning(
+                element.span,
+                "a drawing's label is one paragraph, so only its first is drawn".into(),
+            );
+        }
+        (self.pending.len() > before).then_some(before)
+    }
+
+    /// The look of a primitive from its computed style; `nth` is its place
+    /// among its siblings, which picks its colour from a palette.
+    fn look(&mut self, element: &Element, style: &ComputedStyle, nth: usize) -> Look {
+        // `stroke`: a width, a colour and a dash style, or `none`.
+        let (mut width, mut color, mut dash_word, mut none) = (None, None, None, false);
+        let shorthand = self.value(style, "stroke").cloned();
+        let items: Vec<Value> = match shorthand {
+            Some(Value::Array(items)) => items.into_iter().collect(),
+            Some(other) => vec![other],
+            None => Vec::new(),
+        };
+        for item in items {
+            match item {
+                Value::Length(l) => width = Some(l),
+                Value::Color(c) => color = Some(c),
+                Value::Keyword(k) => dash_word = Some(k),
+                Value::None => none = true,
+                _ => {}
+            }
+        }
+        // The longhands win over the parts of `stroke`, but `stroke: none`
+        // draws no line whatever they say (SPEC §9.2).
+        if let Some(Value::Length(l)) = self.value(style, "stroke-width") {
+            width = Some(*l);
+        }
+        if let Some(Value::Color(c)) = self.value(style, "stroke-color") {
+            color = Some(*c);
+        }
+        let palette: Vec<Color> = match self.value(style, "palette") {
+            Some(Value::Color(c)) => vec![*c],
+            Some(Value::Array(list)) => list
+                .iter()
+                .filter_map(|v| match v {
+                    Value::Color(c) => Some(*c),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let color = color
+            .or_else(|| palette.get(nth % palette.len().max(1)).copied())
+            .or_else(|| match self.value(style, "color") {
+                Some(Value::Color(c)) => Some(*c),
+                _ => None,
+            })
+            .unwrap_or(Color::BLACK);
+        let width = width.unwrap_or(Abs::pt(0.6)).max(Abs::zero());
+        let opacity = match self.value(style, "opacity") {
+            Some(Value::Ratio(r)) => r.get(),
+            Some(v) => number(v).unwrap_or(1.0),
+            None => 1.0,
+        }
+        .clamp(0.0, 1.0);
+        let fade = |c: Color| Color {
+            a: (f64::from(c.a) * opacity).round() as u8,
+            ..c
+        };
+        let stroke = (!none && width > Abs::zero()).then(|| (fade(color), width));
+        let mut cap = match self.value(style, "line-cap") {
+            Some(Value::Keyword(k)) if k.as_str() == "round" => LineCap::Round,
+            Some(Value::Keyword(k)) if k.as_str() == "square" => LineCap::Square,
+            _ => LineCap::Butt,
+        };
+        let join = match self.value(style, "line-join") {
+            Some(Value::Keyword(k)) if k.as_str() == "round" => LineJoin::Round,
+            Some(Value::Keyword(k)) if k.as_str() == "bevel" => LineJoin::Bevel,
+            _ => LineJoin::Miter,
+        };
+        let dash_value = self.value(style, "dash").cloned();
+        let dash: EcoVec<Abs> = match dash_value {
+            Some(Value::Array(list)) => list
+                .iter()
+                .filter_map(|v| match v {
+                    Value::Length(l) => Some((*l).max(Abs::zero())),
+                    _ => None,
+                })
+                .collect(),
+            Some(Value::Length(l)) => EcoVec::from([l, l]),
+            Some(Value::Keyword(k)) => dash_pattern(k.as_str(), width, &mut cap),
+            Some(Value::None) => EcoVec::new(),
+            _ => match &dash_word {
+                Some(word) => dash_pattern(word.as_str(), width, &mut cap),
+                None => EcoVec::new(),
+            },
+        };
+        // A pattern of nothing but zeros draws nothing (PDF forbids it).
+        let dash = if dash.iter().all(|d| *d <= Abs::zero()) {
+            EcoVec::new()
+        } else {
+            dash
+        };
+        let fill = match self.value(style, "fill") {
+            Some(Value::Color(c)) => Some(fade(*c)),
+            _ => None,
+        };
+        let hatch = match self.value(style, "hatch").cloned() {
+            None | Some(Value::None) => None,
+            Some(value) => {
+                let items: Vec<Value> = match value {
+                    Value::Array(items) => items.into_iter().collect(),
+                    other => vec![other],
+                };
+                let (mut angle, mut spacing, mut bad) = (None, None, false);
+                for item in items {
+                    match item {
+                        Value::Angle(a) => angle = Some(a),
+                        Value::Length(l) if l > Abs::zero() => spacing = Some(l),
+                        _ => bad = true,
+                    }
+                }
+                if bad || (angle.is_none() && spacing.is_none()) {
+                    self.draw_warning(
+                        element.span,
+                        "`hatch` is an angle and a distance between lines, such as \
+                         `45deg 3pt`, or `none`"
+                            .into(),
+                    );
+                    None
+                } else {
+                    Some((
+                        angle.unwrap_or(Scalar::new(std::f64::consts::FRAC_PI_4)),
+                        spacing.unwrap_or(Abs::pt(3.0)),
+                        fade(color),
+                    ))
+                }
+            }
+        };
+        let symbol = match self.value(style, "symbol") {
+            Some(Value::Keyword(k)) => SymbolKind::from_name(k.as_str()),
+            _ => None,
+        };
+        let head_size = match self.value(style, "head-size") {
+            Some(Value::Length(l)) => Some(*l),
+            _ => None,
+        };
+        let head = head_spec(self.value(style, "head"), head_size);
+        let tail = head_spec(self.value(style, "tail"), head_size);
+        Look {
+            stroke,
+            dash,
+            cap,
+            join,
+            fill,
+            hatch,
+            symbol,
+            symbol_size: self.length(style, "symbol-size"),
+            head,
+            tail,
+        }
+    }
+
+    /// Whether `hidden` or `answer-space` leaves out the element instance
+    /// at `location` here, where it is not the content a space measures.
+    fn left_out(&self, location: Location) -> bool {
+        self.measuring != Some(location) && self.spaces.contains_key(&(location, None))
+    }
+
+    /// The computed value of a built-in property.
+    fn value<'s>(&self, style: &'s ComputedStyle, name: &str) -> Option<&'s Value> {
+        style.value(self.props, crate::style::builtin(self.props, name))
+    }
+
+    /// The computed value of a built-in length property, or zero.
+    fn length(&self, style: &ComputedStyle, name: &str) -> Abs {
+        match self.value(style, name) {
+            Some(Value::Length(l)) => *l,
+            _ => Abs::zero(),
+        }
+    }
+
+    /// A warning about a drawing, once per source and message, in builds
+    /// that are laid out.
+    fn draw_warning(&mut self, span: Span, message: EcoString) {
+        if !self.laid_out {
+            return;
+        }
+        if self.reported.insert(eco_format!("draw:{span:?}:{message}")) {
+            diag::report(self.db, Diagnostic::warning(span, message));
+        }
+    }
+}
+
+/// The dash pattern a style word names for a line `width` wide; dots are
+/// round.
+fn dash_pattern(word: &str, width: Abs, cap: &mut LineCap) -> EcoVec<Abs> {
+    let width = width.max(Abs::pt(0.1));
+    match word {
+        "dashed" => EcoVec::from([width * 3.0, width * 2.0]),
+        "dotted" => {
+            *cap = LineCap::Round;
+            EcoVec::from([Abs::zero(), width * 2.0])
+        }
+        _ => EcoVec::new(),
+    }
+}
+
+/// A head as `head` or `tail` asks for it.
+fn head_spec(value: Option<&Value>, size: Option<Abs>) -> HeadSpec {
+    let items: &[Value] = match value {
+        Some(Value::Array(items)) => items,
+        Some(Value::None) => return HeadSpec::None,
+        Some(Value::Auto) | None => return HeadSpec::Auto(size),
+        Some(single) => std::slice::from_ref(single),
+    };
+    let mut kind = None;
+    let mut length = size;
+    for item in items {
+        match item {
+            Value::Keyword(k) => kind = HeadKind::from_name(k.as_str()),
+            Value::Length(l) => length = Some(*l),
+            _ => {}
+        }
+    }
+    match kind {
+        Some(kind) => HeadSpec::Kind(kind, length),
+        // A length alone sizes the kind's own head.
+        None => HeadSpec::Auto(length),
+    }
+}
+
+/// The text of a tick's value: as short as it is exact to ten decimals,
+/// with the language's decimal marker and a minus sign.
+fn tick_text(value: f64, marker: char) -> EcoString {
+    let mut text = format!("{value:.10}");
+    if text.contains('.') {
+        while text.ends_with('0') {
+            text.pop();
+        }
+        if text.ends_with('.') {
+            text.pop();
+        }
+    }
+    if text == "-0" {
+        text = "0".into();
+    }
+    text.replace('.', &marker.to_string())
+        .replace('-', "\u{2212}")
+        .into()
+}
+
+/// A number's value, from a computed property value.
+fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Int(n) => Some(*n as f64),
+        Value::Number(x) => Some(x.get()),
+        _ => None,
+    }
+}
+
+/// A number's value, from a value of content.
+fn eval_number(value: &eval::Value) -> Option<f64> {
+    eval::graphic_number(value)
+}
+
+/// Whether a paragraph element holds nothing but spaces.
+fn blank(element: &Element) -> bool {
+    match element.field(BODY) {
+        Some(eval::Value::Content(content)) => content.nodes().iter().all(|node| {
+            matches!(node, eval::Node::Space(_) | eval::Node::Parbreak(_))
+                || matches!(node, eval::Node::Text { text, .. } if text.trim().is_empty())
+        }),
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tick_texts() {
+        assert_eq!(tick_text(2.0, '.'), "2");
+        assert_eq!(tick_text(0.1 + 0.2, '.'), "0.3");
+        assert_eq!(tick_text(-1.5, ','), "\u{2212}1,5");
+        assert_eq!(tick_text(-0.0, '.'), "0");
+    }
+}

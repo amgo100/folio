@@ -98,7 +98,7 @@ pub(crate) fn globals(host: Option<&ComponentHost>) -> Scope {
     scope.into()
 }
 
-fn native(name: &'static str, func: NativeFn) -> Value {
+pub(super) fn native(name: &'static str, func: NativeFn) -> Value {
     Value::Func(Func::Native(NativeFunc { name, func }))
 }
 
