@@ -33,7 +33,7 @@
 //! that sets a layout-affecting property, or that `#only` changes, is a
 //! layout of its own ([`StepStyle::layout`]).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::{self, Write as _};
 
 use ecow::{EcoString, EcoVec, eco_format};
@@ -538,7 +538,16 @@ pub(crate) fn style(
         let restyled_root = if decls.is_empty() {
             None
         } else {
-            crate::style::styled_with_steps(db, build, decls)
+            // The slides the step's rules reach, with what holds them.
+            let mut targets = HashSet::new();
+            for (location, _) in decls.iter() {
+                if let Some(&s) = on_slide.get(location) {
+                    targets.extend(slides.slides[s].blocks.iter().copied());
+                }
+            }
+            let mut affected = HashSet::new();
+            holding(&base.root, &targets, &mut Vec::new(), &mut affected);
+            crate::style::styled_with_steps(db, build, decls, &base.root, affected)
         };
         let mut after = HashMap::new();
         if let Some(root) = &restyled_root {
@@ -551,15 +560,17 @@ pub(crate) fn style(
             let mut restyled = EcoVec::new();
             let mut shape = Vec::new();
             if !after.is_empty() {
+                let mut walk = Diff {
+                    props: &styled.properties,
+                    before: &before,
+                    after: &after,
+                    restyler: &mut restyler,
+                    restyled: &mut restyled,
+                    shape: &mut shape,
+                    seen: HashSet::new(),
+                };
                 for &(unit, _) in &units[s] {
-                    diff(
-                        unit,
-                        &before,
-                        &after,
-                        &mut restyler,
-                        &mut restyled,
-                        &mut shape,
-                    );
+                    walk.visit(unit);
                 }
             }
             // In document order, as the controls are.
@@ -592,30 +603,75 @@ fn element_styles<'a>(node: &'a StyledNode, out: &mut HashMap<Location, &'a Comp
     }
 }
 
-/// Records the elements of `node`, a node of the sequenced tree, whose
+/// Finds the elements of a styled tree that `targets` holds, and those
+/// that hold them: what a step styles again.
+fn holding(
+    node: &StyledNode,
+    targets: &HashSet<Location>,
+    path: &mut Vec<Location>,
+    out: &mut HashSet<Location>,
+) {
+    let element = matches!(node.name, NodeName::Element(_));
+    if element && targets.contains(&node.location) {
+        out.extend(path.iter().copied());
+        mark_all(node, out);
+        return;
+    }
+    if element {
+        path.push(node.location);
+    }
+    for child in &node.children {
+        holding(child, targets, path, out);
+    }
+    if element {
+        path.pop();
+    }
+}
+
+/// Records every element `node` holds, and itself.
+fn mark_all(node: &StyledNode, out: &mut HashSet<Location>) {
+    if matches!(node.name, NodeName::Element(_)) {
+        out.insert(node.location);
+    }
+    for child in &node.children {
+        mark_all(child, out);
+    }
+}
+
+/// Records the elements of a slide, nodes of the sequenced tree, whose
 /// style on a step (`after`) differs from the style stage's (`before`):
 /// with their style on the step, keeping their slide's page master and
 /// their float's place, and, where their layout-affecting values differ,
-/// a hash of them.
-fn diff(
-    node: &StyledNode,
-    before: &HashMap<Location, &ComputedStyle>,
-    after: &HashMap<Location, &ComputedStyle>,
-    restyler: &mut Restyler<'_>,
-    restyled: &mut EcoVec<(Location, ComputedStyle)>,
-    shape: &mut Vec<(Location, u64)>,
-) {
-    if matches!(node.name, NodeName::Element(_))
-        && let (Some(&was), Some(&is)) = (before.get(&node.location), after.get(&node.location))
-        && was != is
-    {
-        restyled.push((node.location, restyler.sequenced(is, &node.style)));
-        if is.layout_hash() != was.layout_hash() {
-            shape.push((node.location, is.layout_hash()));
+/// a hash of them. Each element is recorded once.
+struct Diff<'a, 'r> {
+    props: &'a crate::style::Properties,
+    before: &'a HashMap<Location, &'a ComputedStyle>,
+    after: &'a HashMap<Location, &'a ComputedStyle>,
+    restyler: &'a mut Restyler<'r>,
+    restyled: &'a mut EcoVec<(Location, ComputedStyle)>,
+    shape: &'a mut Vec<(Location, u64)>,
+    seen: HashSet<Location>,
+}
+
+impl Diff<'_, '_> {
+    fn visit(&mut self, node: &StyledNode) {
+        if matches!(node.name, NodeName::Element(_))
+            && let (Some(&was), Some(&is)) = (
+                self.before.get(&node.location),
+                self.after.get(&node.location),
+            )
+            && was != is
+            && self.seen.insert(node.location)
+        {
+            let style = self.restyler.sequenced(self.props, is, &node.style, was);
+            self.restyled.push((node.location, style));
+            if is.layout_hash() != was.layout_hash() {
+                self.shape.push((node.location, is.layout_hash()));
+            }
         }
-    }
-    for child in &node.children {
-        diff(child, before, after, restyler, restyled, shape);
+        for child in &node.children {
+            self.visit(child);
+        }
     }
 }
 

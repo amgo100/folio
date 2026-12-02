@@ -319,3 +319,31 @@ fn a_nested_em_size_is_recomputed_on_its_step() {
     );
     assert!(styles.slides[0].steps[0].restyled.is_empty());
 }
+
+/// A float on a slide is set where it is written, but a `:step` rule that
+/// places it keeps its effect on its steps (#899).
+#[test]
+fn a_step_rule_keeps_what_it_sets_over_the_sequence_stage() {
+    let world = world(
+        "figure:step(2) { placement: top; }\n",
+        "#slide[\nText. #pause\n\n#figure[A figure.]\n]\n",
+    );
+    let styles = folio::steps(&world, Target::Pdf, slides().as_ref())
+        .unwrap()
+        .unwrap();
+    let styled = folio::styles(&world, Target::Pdf, slides().as_ref())
+        .unwrap()
+        .unwrap();
+    let props = &styled.properties;
+    let placement: Vec<_> = styles.slides[0].steps[1]
+        .restyled
+        .iter()
+        .map(|(_, style)| style.value(props, props.builtin("placement")).cloned())
+        .collect();
+    assert_eq!(
+        placement,
+        vec![Some(folio_component::Value::Keyword(
+            folio::Name::new("top").unwrap()
+        ))]
+    );
+}
