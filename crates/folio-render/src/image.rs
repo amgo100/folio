@@ -337,6 +337,53 @@ pub(crate) fn data_uri(
     Some(out)
 }
 
+/// An image as a data URI that SVG readers older than browsers', such as
+/// Office's, draw (SPEC §9.4): a PNG, or a JPEG without an Exif turn, as
+/// it is; any other image rendered, as it is drawn, to a PNG of `width` by
+/// `height` pixels, an SVG drawing's text in `fonts` or left out without
+/// them. `None` when its file is broken.
+pub(crate) fn raster_data_uri(
+    image: &Image,
+    fonts: Option<Arc<usvg::fontdb::Database>>,
+    (width, height): (u32, u32),
+) -> Option<String> {
+    // Decoded first, so that a broken file is left out of the SVG as it is
+    // of the fallback.
+    let decoded = decode(image, fonts)?;
+    match image.format() {
+        ImageFormat::Png => return data_uri(image, None),
+        ImageFormat::Jpeg if image.orientation() == Orientation::Normal => {
+            return data_uri(image, None);
+        }
+        _ => {}
+    }
+    let mut pixmap = sk::Pixmap::new(width, height)?;
+    draw(
+        &mut pixmap,
+        &decoded,
+        (0.0, 0.0, width as f32, height as f32),
+    );
+    let rgba = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    let png = crate::raster::Image {
+        width,
+        height,
+        rgba,
+    }
+    .png()
+    .ok()?;
+    let mut out = String::with_capacity(png.len() / 3 * 4 + 40);
+    out.push_str("data:image/png;base64,");
+    base64(&png, &mut out);
+    Some(out)
+}
+
 /// Standard base64 with padding.
 fn base64(bytes: &[u8], out: &mut String) {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

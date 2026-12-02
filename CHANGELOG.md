@@ -93,7 +93,11 @@ published (SPEC §16.1).
   which components' elements have no Word or PowerPoint mapping of their
   own and how they will be exported instead (by their template, as a
   picture, as their text, or as a placeholder); such an element never
-  fails the build.
+  fails the build. Drawings are ready for those writers: each
+  exports as an SVG picture, with its labels as outlines and its `alt`
+  text as its description, and a PNG for readers without SVG, the same
+  bytes on every platform. `export-as: native` (editable Office shapes) is
+  accepted but warns, and exports the picture.
 - **macOS output is not yet verified byte-identical** with Linux and
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS
