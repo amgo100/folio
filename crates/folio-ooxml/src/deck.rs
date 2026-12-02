@@ -219,6 +219,40 @@ impl Paragraph {
 pub struct TextBody {
     /// Its paragraphs.
     pub paragraphs: Vec<Paragraph>,
+    /// How much smaller PowerPoint sets it to fit its shape (`normAutofit`
+    /// with a scale, SPEC §11.3): `None` sets it at its size.
+    pub shrink: Option<Shrink>,
+}
+
+/// Text set smaller to fit its shape, as PowerPoint's "shrink text on
+/// overflow" records it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Shrink {
+    /// The size of the text, in thousandths of a percent of its own
+    /// (`92500` for 92.5%): `fontScale`.
+    pub font_scale: u32,
+    /// How much less space between lines, in thousandths of a percent
+    /// (`10000` for 10%): `lnSpcReduction`.
+    pub line_reduction: u32,
+}
+
+/// Writes `a:normAutofit`: PowerPoint shrinks the text on overflow, at the
+/// scale given or, without one, as it measures.
+fn write_autofit(w: &mut XmlWriter, shrink: Option<Shrink>) {
+    match shrink {
+        Some(shrink) => {
+            // DrawingML's percentages: font scale 1% to 100%, reduction
+            // 0% to 20%.
+            let scale = shrink.font_scale.clamp(1_000, 100_000).to_string();
+            let reduction = shrink.line_reduction.min(20_000).to_string();
+            let mut attrs = vec![("fontScale", scale.as_str())];
+            if shrink.line_reduction > 0 {
+                attrs.push(("lnSpcReduction", reduction.as_str()));
+            }
+            w.empty("a:normAutofit", &attrs);
+        }
+        None => w.empty("a:normAutofit", &[]),
+    }
 }
 
 impl TextBody {
@@ -1283,7 +1317,7 @@ impl Deck {
         w.start("p:txBody", &[]);
         if autofit {
             w.start("a:bodyPr", &[]);
-            w.empty("a:normAutofit", &[]);
+            write_autofit(w, body.shrink);
             w.end("a:bodyPr");
         } else {
             w.empty("a:bodyPr", &[]);
@@ -1320,7 +1354,7 @@ impl Deck {
         w.end("p:spPr");
         w.start("p:txBody", &[]);
         w.start("a:bodyPr", &[("wrap", "square"), ("rtlCol", "0")]);
-        w.empty("a:normAutofit", &[]);
+        write_autofit(w, body.shrink);
         w.end("a:bodyPr");
         w.empty("a:lstStyle", &[]);
         write_paragraphs(w, body, &self.language, &mut cx.log, true);

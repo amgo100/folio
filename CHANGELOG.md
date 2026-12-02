@@ -78,6 +78,12 @@ published (SPEC §16.1).
   A slide with steps becomes a slide per step that looks like one
   animated slide: what a step hides keeps its space, and alerts take
   their colour. The file is the same bytes on every run.
+- **Keep slide text inside its box in PowerPoint**: body text too long for
+  its placeholder is shrunk to fit, and a slide whose text would need to
+  be smaller than half its size is split into several slides with the
+  same title. `slide-overflow: shrink`, `split` or `error` chooses one way
+  for a slide or the whole deck, and `slide-fit-margin` keeps more room
+  free.
 - **Build slides up step by step**: `#pause`, `#only("2-4")[..]`,
   `#uncover("3-")[..]`, `#alert("4")[..]`, a `steps:` field on any
   element and `reveal: true` on lists, with Beamer's `+` and `.`, number

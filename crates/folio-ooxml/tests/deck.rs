@@ -11,8 +11,8 @@ use std::io::{Cursor, Read};
 use folio_ooxml::ZipOptions;
 use folio_ooxml::deck::{
     Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, Frame, Layout,
-    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Shape, Table, TableCell,
-    TextBody, TextStyle,
+    LayoutPlaceholder, Master, Metadata, Paragraph, PlaceholderKind, Shape, Shrink, Table,
+    TableCell, TextBody, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
@@ -45,6 +45,7 @@ fn body(paragraphs: &[&str], id: u32) -> TextBody {
             .iter()
             .map(|text| Paragraph::new(vec![run(text, id)]))
             .collect(),
+        shrink: None,
     }
 }
 
@@ -201,6 +202,10 @@ fn deck() -> Deck {
                 },
                 ..run("Questions?\nAsk now.", 10)
             }])],
+            shrink: Some(Shrink {
+                font_scale: 92_500,
+                line_reduction: 10_000,
+            }),
         },
     });
     // A slide of a layout with no body: its body goes in a text box.
@@ -368,6 +373,10 @@ fn deck_package() {
     assert!(slide.contains(r#"<p:ph type="pic" idx="110"/>"#), "{slide}");
     assert!(slide.contains(r#"<a:br>"#), "{slide}");
     assert!(slide.contains(r#"<a:latin typeface="+mn-lt"/>"#), "{slide}");
+    assert!(
+        slide.contains(r#"<a:normAutofit fontScale="92500" lnSpcReduction="10000"/>"#),
+        "{slide}"
+    );
     let slide = part(&entries, "ppt/slides/slide3.xml");
     assert!(slide.contains(r#"txBox="1""#), "{slide}");
 
