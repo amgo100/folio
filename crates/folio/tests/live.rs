@@ -261,3 +261,24 @@ fn a_region_of_many_combinations_is_checked_in_part() {
         "{found:?}"
     );
 }
+
+#[test]
+fn sample_pages_are_no_leak() {
+    // Two variants of one numbering group run the leak check (SPEC §6.4):
+    // the renderings at the samples are the slide's own, not content a
+    // variant hides.
+    let manifest = format!(
+        "{MANIFEST}\n[variants.slides]\ntargets = [\"pdf\"]\n\n\
+         [variants.notes]\ntargets = [\"pdf\"]\n\n[numbering-groups.deck]\nvariants = [\"slides\", \"notes\"]\n"
+    );
+    let mut w = world("", SAMPLED);
+    w.set_manifest(&manifest).unwrap();
+    let slides = folio::Name::new("slides").unwrap();
+    let compiled = folio::compile(&w, Target::Pdf, Some(&slides)).unwrap();
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "{:?}",
+        compiled.diagnostics
+    );
+    assert!(compiled.output.is_some());
+}

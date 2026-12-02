@@ -445,6 +445,13 @@ impl Hidden {
     /// again. `within` is the span of the innermost element around it that
     /// has one, which stands for an element with none, such as a paragraph.
     fn element(&mut self, element: &Element, within: Span, kept: &Kept, seen: &mut Seen) {
+        // A live region's renderings at its samples, and those its
+        // overflow check measures, are its own, which no variant hides
+        // (SPEC §10.6): Select keeps each in the build of its sample. A
+        // region a variant hides is met first.
+        if is_live_rendering(element) {
+            return;
+        }
         let within = if element.span.is_detached() {
             within
         } else {
@@ -546,7 +553,8 @@ impl Hidden {
                 // searched whole.
                 Node::Element(element)
                     if element.location != Location::DETACHED
-                        && !kept.locations.contains(&element.location) =>
+                        && !kept.locations.contains(&element.location)
+                        && !is_live_rendering(element) =>
                 {
                     self.locations.insert(element.location);
                     let at = if element.span.is_detached() {
@@ -993,6 +1001,12 @@ impl<'a> Found<'a> {
             .find(|source| source.id() == id)
             .cloned()
     }
+}
+
+/// Whether an element is a live region's rendering at a sample, or one its
+/// overflow check measures (SPEC §10.6).
+fn is_live_rendering(element: &Element) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == "live-rendering"
 }
 
 /// Checks the provenance of everything the PDF writer is given.
