@@ -100,9 +100,10 @@ impl Vm<'_> {
         let mut own = Content::new();
         let mut theirs: Vec<Content> = vec![Content::new(); children.len()];
         for item in &graphic.items {
-            // A child's primitives come from the child: its span, so that
-            // what hides or shows the child, such as a step, hides or shows
-            // them, and a click on its line finds it (SPEC §10.1).
+            // A child's primitives come from the child: its span, as the
+            // source of the shapes they draw. A step that hides the child
+            // (`#uncover`) removes the shapes of its source from its page,
+            // and a click on its line finds it (SPEC §10.1).
             let at = item
                 .within
                 .and_then(|i| children.get(i))
