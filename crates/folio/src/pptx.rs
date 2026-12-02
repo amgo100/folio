@@ -47,8 +47,8 @@ use folio_core::text::{
 };
 use folio_ooxml::deck::{
     Bullet, Color, Deck, DeckPicture, DeckRun, DeckSlide, FontRef, Frame, Layout,
-    LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Table, TableCell, TextBody,
-    TextStyle,
+    LayoutPlaceholder, Master, Paragraph, PlaceholderKind, Shape, Shrink, Table, TableCell,
+    TextBody, TextStyle,
 };
 use folio_ooxml::media::Image;
 use folio_ooxml::provenance::ProvenanceId;
@@ -98,6 +98,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         step: None,
         parents: HashMap::new(),
         hiding: 0,
+        owners: None,
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -297,15 +298,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     }
                 }
             }
-            // The body: every other block of the slide.
+            // The body: every other block of the slide, each paragraph
+            // with the block it is the content of, whose box measures it.
             let mut body = TextBody::default();
             cx.skip = slide.title.iter().chain(&with_images).copied().collect();
             cx.pictures = with_images.iter().copied().collect();
+            cx.owners = Some(Vec::new());
             for location in &slide.blocks {
                 if let Some(block) = cx.blocks.get(location).copied() {
                     cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
                 }
             }
+            let owners = cx.owners.take().unwrap_or_default();
             if !body.is_empty() {
                 out.body = Some(body);
             }
@@ -313,16 +317,28 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             if !notes.is_empty() {
                 out.notes = Some(notes);
             }
-            deck_slides.push((out, free, body_frame));
+            deck_slides.push(Draft {
+                out,
+                free,
+                body_frame,
+                owners,
+                fitting: Fitting::of(
+                    props,
+                    &styled.root.style,
+                    cx.blocks.get(&slide.start).map(|b| &b.style),
+                ),
+                span: slide.span,
+            });
         }
         cx.step = None;
     }
     // Notes after the last slide go with it: with each slide its steps
     // split into.
     if !carried.is_empty() {
-        for (out, _, _) in &mut deck_slides[last_slide..] {
+        for made in &mut deck_slides[last_slide..] {
             let more = cx.notes(&note_elements, &carried);
-            out.notes
+            made.out
+                .notes
                 .get_or_insert_with(TextBody::default)
                 .paragraphs
                 .extend(more.paragraphs);
@@ -334,7 +350,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // A table's cells too, whose boxes size its tracks.
     let wanted: HashSet<Location> = deck_slides
         .iter()
-        .flat_map(|(_, free, _)| free.iter())
+        .flat_map(|made| made.free.iter())
         .flat_map(|f| {
             let cells = match &f.kind {
                 FreeKind::Table(_, cells) => cells.iter().map(|(_, _, l)| *l).collect(),
@@ -342,9 +358,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             };
             std::iter::once(f.location).chain(cells)
         })
+        // And the blocks of the body's paragraphs, which measure whether
+        // the body fits its placeholder (SPEC §11.3).
+        .chain(
+            deck_slides
+                .iter()
+                .flat_map(|made| made.owners.iter().copied()),
+        )
         .collect();
-    let boxes = match wanted.is_empty() {
-        true => Boxes::new(),
+    let (boxes, pages_of) = match wanted.is_empty() {
+        true => Default::default(),
         false => {
             // The last layout pass of the page-number fixpoint, which lays
             // the build out for measurement and reports nothing (SPEC
@@ -364,13 +387,33 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .unwrap_or_default()
         }
     };
-    let deck_slides = deck_slides
-        .into_iter()
-        .map(|(mut out, free, body_frame)| {
-            place(&mut out, free, body_frame, &boxes, &mut cx.render);
-            out
-        })
-        .collect();
+    let mut fitted = Vec::with_capacity(deck_slides.len());
+    for made in deck_slides {
+        let Draft {
+            mut out,
+            free,
+            body_frame,
+            owners,
+            fitting,
+            span,
+        } = made;
+        place(&mut out, free, body_frame, &boxes, &mut cx.render);
+        let measured = Measured {
+            boxes: &boxes,
+            pages: &pages_of,
+        };
+        fit(
+            db,
+            out,
+            &owners,
+            body_frame,
+            fitting,
+            span,
+            measured,
+            &mut fitted,
+        );
+    }
+    let deck_slides = fitted;
 
     let language = lang(db, build, styled, props);
     Some(Made {
@@ -391,6 +434,271 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         },
         provenance: cx.provenance,
     })
+}
+
+/// A slide being made: its parts before free content is placed and its
+/// body fitted to its placeholder.
+struct Draft {
+    out: DeckSlide,
+    free: Vec<Free>,
+    body_frame: Frame,
+    /// The block each body paragraph is the content of.
+    owners: Vec<Location>,
+    fitting: Fitting,
+    span: Span,
+}
+
+/// What a slide does with text too long for its body placeholder (SPEC
+/// §11.3): `slide-overflow` and `slide-fit-margin`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Fitting {
+    overflow: Overflow,
+    /// The share of the placeholder's height kept free, since Folio's line
+    /// breaking only estimates PowerPoint's.
+    margin: f64,
+}
+
+/// The values of `slide-overflow`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Overflow {
+    /// Shrink the text, and split the slide where even the smallest scale
+    /// does not fit (`auto`).
+    Auto,
+    Shrink,
+    Split,
+    Error,
+}
+
+/// The smallest scale `slide-overflow: auto` shrinks text to before it
+/// splits the slide, and the smallest PowerPoint is given.
+const MIN_AUTO_SCALE: f64 = 0.5;
+const MIN_SCALE: f64 = 0.25;
+
+/// What PowerPoint keeps free inside a placeholder, above and below its
+/// text and either side of it, in EMU (`bodyPr`'s default insets).
+const INSET_Y: i64 = 45_720;
+const INSET_X: i64 = 91_440;
+
+impl Fitting {
+    /// The fitting of a slide: the values on the block that starts it,
+    /// else those on the document (neither property is inherited).
+    fn of(props: &Properties, root: &ComputedStyle, start: Option<&ComputedStyle>) -> Self {
+        let read = |name: &str| {
+            let id = props.builtin(name);
+            let initial = &props.get(id).initial;
+            start
+                .and_then(|s| s.value(props, id))
+                .filter(|v| *v != initial)
+                .or_else(|| root.value(props, id))
+                .cloned()
+        };
+        let overflow = match read("slide-overflow") {
+            Some(Value::Keyword(k)) => match k.as_str() {
+                "shrink" => Overflow::Shrink,
+                "split" => Overflow::Split,
+                "error" => Overflow::Error,
+                _ => Overflow::Auto,
+            },
+            _ => Overflow::Auto,
+        };
+        let margin = match read("slide-fit-margin") {
+            Some(Value::Ratio(r)) if r.get().is_finite() => r.get().clamp(0.0, 0.9),
+            _ => 0.05,
+        };
+        Self { overflow, margin }
+    }
+}
+
+/// The boxes of the settled layout pass and the page each is on.
+#[derive(Clone, Copy)]
+struct Measured<'a> {
+    boxes: &'a Boxes,
+    pages: &'a PagesOf,
+}
+
+impl Measured<'_> {
+    /// How tall each body paragraph is in Folio's layout of the slide, in
+    /// EMU, from the boxes of the blocks they are the content of: from the
+    /// top of a paragraph's block to the next paragraph's on the same page,
+    /// the last of a page to its block's foot. A paragraph whose block has
+    /// no box measures nothing. Also the widest of the blocks, the width
+    /// layout set the text at.
+    fn heights(&self, owners: &[Location]) -> (Vec<i64>, i64) {
+        let at = |l: &Location| {
+            self.boxes
+                .get(l)
+                .map(|(origin, size, _)| (self.pages.get(l).copied(), frame_of(*origin, *size)))
+        };
+        let mut width = 0;
+        let mut heights = Vec::with_capacity(owners.len());
+        for (i, owner) in owners.iter().enumerate() {
+            let Some((page, frame)) = at(owner) else {
+                heights.push(0);
+                continue;
+            };
+            width = width.max(frame.width);
+            let next = owners[i + 1..]
+                .iter()
+                .find(|o| *o != owner)
+                .and_then(at)
+                .filter(|(p, f)| *p == page && f.y >= frame.y);
+            let end = match next {
+                Some((_, next)) => next.y.min(frame.y + frame.height).max(frame.y),
+                None => frame.y + frame.height,
+            };
+            // Paragraphs of one block share its height: the last of them
+            // takes it, the earlier ones measure nothing.
+            let last_of_block = owners.get(i + 1) != Some(owner);
+            heights.push(if last_of_block { end - frame.y } else { 0 });
+        }
+        (heights, width)
+    }
+}
+
+/// Fits a slide's body text to its placeholder (SPEC §11.3) and adds the
+/// slide, or the slides it is split into, to `out`: the text as Folio lays
+/// it out, at the width of the placeholder, against the placeholder's
+/// height less `slide-fit-margin`.
+#[allow(clippy::too_many_arguments)]
+fn fit(
+    db: &dyn Db,
+    mut slide: DeckSlide,
+    owners: &[Location],
+    frame: Frame,
+    fitting: Fitting,
+    span: Span,
+    measured: Measured<'_>,
+    out: &mut Vec<DeckSlide>,
+) {
+    let Some(body) = &slide.body else {
+        out.push(slide);
+        return;
+    };
+    if owners.len() != body.paragraphs.len() {
+        out.push(slide);
+        return;
+    }
+    let (mut heights, laid_width) = measured.heights(owners);
+    // Text set in a narrower placeholder than layout's body takes more
+    // lines, in proportion.
+    let width = (frame.width - 2 * INSET_X).max(1);
+    if laid_width > width {
+        let ratio = laid_width as f64 / width as f64;
+        for h in &mut heights {
+            *h = (*h as f64 * ratio).ceil() as i64;
+        }
+    }
+    let available =
+        ((frame.height - 2 * INSET_Y).max(0) as f64 * (1.0 - fitting.margin)).floor() as i64;
+    let needed: i64 = heights.iter().sum();
+    if needed <= available {
+        out.push(slide);
+        return;
+    }
+    let scale = shrink_scale(available, needed);
+    match fitting.overflow {
+        Overflow::Error => {
+            diag::report(
+                db,
+                Diagnostic::error(
+                    span,
+                    eco_format!(
+                        "the text of this slide does not fit its placeholder: it needs {}% \
+                         of the placeholder's height",
+                        needed.saturating_mul(100) / available.max(1),
+                    ),
+                )
+                .with_hint(
+                    "shorten the slide, or set `slide-overflow: shrink` or `split` on it \
+                     (SPEC §11.3)",
+                )
+                .with_code("pptx-slide-overflow"),
+            );
+            out.push(slide);
+        }
+        Overflow::Shrink => {
+            shrink(&mut slide, scale.max(MIN_SCALE));
+            out.push(slide);
+        }
+        Overflow::Auto if scale >= MIN_AUTO_SCALE => {
+            shrink(&mut slide, scale);
+            out.push(slide);
+        }
+        Overflow::Auto | Overflow::Split => {
+            let auto = fitting.overflow == Overflow::Auto;
+            split(slide, &heights, available, auto, out);
+        }
+    }
+}
+
+/// The scale text set `needed` tall shrinks by to be `available` tall:
+/// both its size and its lines' length change, so its height goes with
+/// the square of the scale.
+fn shrink_scale(available: i64, needed: i64) -> f64 {
+    (available.max(0) as f64 / needed.max(1) as f64).sqrt()
+}
+
+/// Shrinks a slide's body text by `scale`, rounded down to PowerPoint's
+/// steps of 2.5%.
+fn shrink(slide: &mut DeckSlide, scale: f64) {
+    if let Some(body) = &mut slide.body {
+        let steps = (scale.clamp(MIN_SCALE, 1.0) * 40.0).floor() as u32;
+        body.shrink = Some(Shrink {
+            font_scale: steps * 2_500,
+            line_reduction: 0,
+        });
+    }
+}
+
+/// Splits a slide whose body is too long into slides that each hold what
+/// fits, between paragraphs: each has the slide's title and notes, the
+/// first its pictures and shapes. A paragraph taller than the placeholder
+/// is a slide of its own, shrunk where `shrink` says.
+fn split(
+    slide: DeckSlide,
+    heights: &[i64],
+    available: i64,
+    shrink_rest: bool,
+    out: &mut Vec<DeckSlide>,
+) {
+    let DeckSlide {
+        layout,
+        title,
+        body,
+        pictures,
+        shapes,
+        notes,
+    } = slide;
+    let body = body.expect("a slide that is split has a body");
+    let mut chunks: Vec<(Vec<Paragraph>, i64)> = vec![(Vec::new(), 0)];
+    for (paragraph, height) in body.paragraphs.into_iter().zip(heights) {
+        let (chunk, used) = chunks.last_mut().expect("never empty");
+        if !chunk.is_empty() && *used + height > available {
+            chunks.push((vec![paragraph], *height));
+        } else {
+            chunk.push(paragraph);
+            *used += height;
+        }
+    }
+    let mut first = true;
+    for (paragraphs, used) in chunks {
+        let mut part = DeckSlide::new(layout);
+        part.title = title.clone();
+        part.notes = notes.clone();
+        if first {
+            part.pictures = pictures.clone();
+            part.shapes = shapes.clone();
+            first = false;
+        }
+        part.body = Some(TextBody {
+            paragraphs,
+            shrink: None,
+        });
+        if used > available && shrink_rest {
+            shrink(&mut part, shrink_scale(available, used));
+        }
+        out.push(part);
+    }
 }
 
 /// The base style with only its font and colour: what a title inherits
@@ -704,6 +1012,9 @@ struct Cx<'a> {
     parents: HashMap<Location, Location>,
     /// How deep the blocks being written lie inside a block a step hides.
     hiding: u32,
+    /// While the slide's body is written, the block each of its paragraphs
+    /// is the content of, whose box measures it (SPEC §11.3).
+    owners: Option<Vec<Location>>,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -983,11 +1294,12 @@ impl<'a> Cx<'a> {
             }
             Some(Mapping::Placeholder) if block.part.is_none() => {
                 let provenance = self.id(block.span, block.location);
-                body.paragraphs.push(Paragraph::new(vec![DeckRun {
+                let paragraph = Paragraph::new(vec![DeckRun {
                     text: format!("[{}]", block.element),
                     style: TextStyle::default(),
                     provenance,
-                }]));
+                }]);
+                self.push(body, paragraph, block.location);
                 return;
             }
             _ => {}
@@ -1028,13 +1340,14 @@ impl<'a> Cx<'a> {
                     let hidden = self.hiding > 0
                         || (!runs.is_empty() && runs.iter().all(|r| r.style.hidden));
                     if !runs.is_empty() || bullet != Bullet::None {
-                        body.paragraphs.push(Paragraph {
+                        let paragraph = Paragraph {
                             runs,
                             level,
                             bullet,
                             align: None,
                             hidden,
-                        });
+                        };
+                        self.push(body, paragraph, block.location);
                     }
                 }
                 TextFlow::Block(child) => {
@@ -1090,13 +1403,14 @@ impl<'a> Cx<'a> {
                         Some((bullet, level, _)) => (bullet, level),
                         None => (Bullet::None, depth.saturating_sub(1)),
                     };
-                    body.paragraphs.push(Paragraph {
+                    let paragraph = Paragraph {
                         runs,
                         level,
                         bullet,
                         align: None,
                         hidden: false,
-                    });
+                    };
+                    self.push(body, paragraph, owner.location);
                 }
                 ExportBlock::List { numbered, items } => {
                     for (i, item) in items.iter().enumerate() {
@@ -1113,8 +1427,10 @@ impl<'a> Cx<'a> {
                     }
                 }
                 ExportBlock::Table { header_rows, rows } => {
-                    // A list item's marker waits for a paragraph, not a cell.
+                    // A list item's marker waits for a paragraph, not a cell,
+                    // and the cells' paragraphs are not the body's.
                     let pending = self.pending.take();
+                    let owners = self.owners.take();
                     let columns = rows.iter().map(|r| r.len()).max().unwrap_or(0).max(1);
                     let mut table_rows = Vec::with_capacity(rows.len());
                     for row in rows {
@@ -1155,6 +1471,7 @@ impl<'a> Cx<'a> {
                         ),
                     });
                     self.pending = pending;
+                    self.owners = owners;
                 }
                 ExportBlock::Image { image, alt } => {
                     // Read and checked as a document's own image is.
@@ -1198,13 +1515,14 @@ impl<'a> Cx<'a> {
                                     None => (Bullet::None, depth.saturating_sub(1)),
                                 };
                                 if !runs.is_empty() || bullet != Bullet::None {
-                                    body.paragraphs.push(Paragraph {
+                                    let paragraph = Paragraph {
                                         runs,
                                         level,
                                         bullet,
                                         align: None,
                                         hidden: false,
-                                    });
+                                    };
+                                    self.push(body, paragraph, owner.location);
                                 }
                             }
                             _ => {}
@@ -1213,6 +1531,15 @@ impl<'a> Cx<'a> {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Adds a paragraph to a text body, noting, in the slide's body, the
+    /// block whose box measures it.
+    fn push(&mut self, body: &mut TextBody, paragraph: Paragraph, owner: Location) {
+        body.paragraphs.push(paragraph);
+        if let Some(owners) = &mut self.owners {
+            owners.push(owner);
         }
     }
 
@@ -1572,7 +1899,10 @@ impl<'a> Cx<'a> {
             }
             let mut body = TextBody::default();
             let mut free = Vec::new();
+            // A cell's paragraphs are not the slide body's.
+            let owners = self.owners.take();
             self.block(cell, &base, fonts, 0, &mut body, &mut free, true);
+            self.owners = owners;
             if !free.is_empty() {
                 self.warn_once(
                     "table-cell-content",
@@ -1690,26 +2020,32 @@ fn push_run(runs: &mut Vec<DeckRun>, run: DeckRun) {
 /// each box's top-left corner on its page and its size, and the box.
 type Boxes = HashMap<Location, (folio_component::Point, folio_component::Size, Fragment)>;
 
+/// The page of each box in [`Boxes`].
+type PagesOf = HashMap<Location, usize>;
+
 /// The boxes of the element instances in `wanted` on a build's pages, the
 /// first of each (SPEC §11.3, D-92-2): the slides laid out as for PDF.
 fn boxes(
     pages: &folio_core::layout::Pages,
     wanted: &HashSet<Location>,
     scale: (f64, f64),
-) -> Boxes {
+) -> (Boxes, PagesOf) {
     fn walk(
         fragment: &Fragment,
         origin: folio_component::Point,
         wanted: &HashSet<Location>,
         out: &mut Boxes,
+        page: usize,
+        on: &mut PagesOf,
     ) {
         let location = fragment.location();
         if wanted.contains(&location) && !out.contains_key(&location) {
             out.insert(location, (origin, fragment.size, fragment.clone()));
+            on.insert(location, page);
         }
         for (at, item) in &fragment.items {
             match item {
-                FragmentItem::Group(group) => walk(group, origin + *at, wanted, out),
+                FragmentItem::Group(group) => walk(group, origin + *at, wanted, out, page, on),
                 FragmentItem::Image(image)
                     if wanted.contains(&image.location) && !out.contains_key(&image.location) =>
                 {
@@ -1724,12 +2060,15 @@ fn boxes(
         }
     }
     let mut out = HashMap::new();
-    for page in &pages.pages {
+    let mut on = HashMap::new();
+    for (i, page) in pages.pages.iter().enumerate() {
         walk(
             &page.fragment,
             folio_component::Point::zero(),
             wanted,
             &mut out,
+            i,
+            &mut on,
         );
     }
     // On a slide of another size than layout's, at the same place in
@@ -1740,7 +2079,7 @@ fn boxes(
             *size = folio_component::Size::new(size.width * scale.0, size.height * scale.1);
         }
     }
-    out
+    (out, on)
 }
 
 fn frame_of(origin: folio_component::Point, size: folio_component::Size) -> Frame {
@@ -1859,6 +2198,7 @@ fn place(
                                 },
                                 provenance,
                             }])],
+                            shrink: None,
                         },
                     }),
                 }

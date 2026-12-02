@@ -499,3 +499,121 @@ fn a_pause_after_a_quotation_mark() {
         "{slide}"
     );
 }
+
+/// A slide of `n` list items.
+fn items(n: usize) -> String {
+    let mut text = String::from("== Many\n\n");
+    for i in 1..=n {
+        text.push_str(&format!("- Item number {i} of the list.\n"));
+    }
+    text.push_str("\n== After\n\nShort.\n");
+    text
+}
+
+/// How many slides a compiled file has.
+fn slide_count(parts: &[(String, String)]) -> usize {
+    parts
+        .iter()
+        .filter(|(n, _)| n.starts_with("ppt/slides/slide") && n.ends_with(".xml"))
+        .count()
+}
+
+/// The `normAutofit` of a slide's body placeholder.
+fn autofit(slide: &str) -> &str {
+    let start = slide
+        .find("<a:normAutofit")
+        .expect("a body that fits its shape");
+    let end = start + slide[start..].find("/>").unwrap() + 2;
+    &slide[start..end]
+}
+
+/// The font scale of a slide's shrunk body placeholder.
+fn font_scale(slide: &str) -> u32 {
+    let fit = autofit(slide);
+    fit.strip_prefix(r#"<a:normAutofit fontScale=""#)
+        .and_then(|f| f.strip_suffix(r#""/>"#))
+        .unwrap_or_else(|| panic!("{fit}"))
+        .parse()
+        .unwrap()
+}
+
+#[test]
+fn text_that_fits_is_left_at_its_size() {
+    let (parts, messages) = compile(&world(MASTER, &items(6)));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert_eq!(autofit(slide), "<a:normAutofit/>");
+}
+
+#[test]
+fn overflowing_text_shrinks_by_default() {
+    let (parts, messages) = compile(&world(MASTER, &items(16)));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 2);
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // A scale in PowerPoint's steps of 2.5%.
+    let scale = font_scale(slide);
+    assert!((50_000..100_000).contains(&scale), "{scale}");
+    assert_eq!(scale % 2_500, 0, "{scale}");
+    // A larger margin shrinks it further.
+    let styles = format!("{MASTER}\ndoc {{ slide-fit-margin: 30%; }}\n");
+    let (parts, _) = compile(&world(&styles, &items(16)));
+    let more = font_scale(part(&parts, "ppt/slides/slide1.xml"));
+    assert!(more < scale, "{more} against {scale}");
+}
+
+#[test]
+fn text_far_too_long_splits_the_slide() {
+    // By default, where even half its size does not fit.
+    let (parts, messages) = compile(&world(MASTER, &items(40)));
+    assert!(messages.is_empty(), "{messages:?}");
+    let count = slide_count(&parts);
+    assert!(count > 3, "{count} slides");
+    // Every part has the title; the items are all there, in order, once.
+    let mut seen = Vec::new();
+    for i in 1..count {
+        let slide = part(&parts, &format!("ppt/slides/slide{i}.xml"));
+        assert!(slide.contains("<a:t>Many</a:t>"), "{slide}");
+        for n in 1..=40 {
+            if slide.contains(&format!(">Item number {n} of the list.<")) {
+                seen.push(n);
+            }
+        }
+    }
+    assert_eq!(seen, (1..=40).collect::<Vec<_>>());
+    let last = part(&parts, &format!("ppt/slides/slide{count}.xml"));
+    assert!(last.contains("Short."), "{last}");
+
+    // `split` splits text that would shrink, and leaves each part at its
+    // size.
+    let styles = format!("{MASTER}\nheading[level=2] {{ slide-overflow: split; }}\n");
+    let (parts, messages) = compile(&world(&styles, &items(16)));
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 3);
+    for i in 1..=2 {
+        let slide = part(&parts, &format!("ppt/slides/slide{i}.xml"));
+        assert_eq!(autofit(slide), "<a:normAutofit/>", "{slide}");
+    }
+    // `shrink` shrinks it however far, but no further than 25%.
+    let styles = format!("{MASTER}\ndoc {{ slide-overflow: shrink; }}\n");
+    let (parts, _) = compile(&world(&styles, &items(40)));
+    assert_eq!(slide_count(&parts), 2);
+    let scale = font_scale(part(&parts, "ppt/slides/slide1.xml"));
+    assert!((25_000..50_000).contains(&scale), "{scale}");
+}
+
+#[test]
+fn overflow_as_an_error() {
+    let styles = format!("{MASTER}\ndoc {{ slide-overflow: error; }}\n");
+    let world = world(&styles, &items(16));
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
+    assert!(
+        compiled.diagnostics.iter().any(|d| d
+            .message
+            .contains("the text of this slide does not fit its placeholder")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}
