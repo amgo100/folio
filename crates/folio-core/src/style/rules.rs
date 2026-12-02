@@ -373,9 +373,13 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     // Slide masters and layouts (SPEC §11.3). Those of other variants and
     // targets are compiled too, so that their errors are reported.
     let mut slides = PendingSlides::default();
+    // What a slide master sets beyond its pages' properties is not shown
+    // where Folio lays slides out yet, so it is warned of there; the Office
+    // writers show it, so a PPTX or DOCX build is not warned (#902).
+    let lays_out = matches!(target, Target::Pdf | Target::Live);
     for pending in &gather.slides {
         let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
-        cx.applies.set(pending.applies);
+        cx.applies.set(pending.applies && lays_out);
         if let Some(master) = pending.node.cast::<ast::SlideMaster<'_>>() {
             if let Some(master) = cx.slide_master(&values, master)
                 && pending.applies

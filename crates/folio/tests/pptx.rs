@@ -41,13 +41,10 @@ fn world(styles: &str, text: &str) -> World {
 fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
     let variant = Name::new("slides").unwrap();
     let compiled = folio::compile(world, Target::Pptx, Some(&variant)).unwrap();
-    // The master's `background` is warned of as not shown on PDF slides,
-    // in every build (#89's check); PowerPoint shows it.
     let messages = compiled
         .diagnostics
         .iter()
         .map(|d| d.message.to_string())
-        .filter(|m| !m.contains("not shown on PDF slides yet"))
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
@@ -813,7 +810,7 @@ fn exam_deck(variant: &str) -> (Vec<(String, String)>, Vec<String>) {
         .diagnostics
         .iter()
         .map(|d| d.message.to_string())
-        .filter(|m| !m.contains("not shown on PDF slides yet") && !m.contains("inline formulas"))
+        .filter(|m| !m.contains("inline formulas"))
         .collect();
     let bytes = compiled.output.expect("a PPTX build writes a file");
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
@@ -949,4 +946,26 @@ fn an_overflowing_live_region_fails_the_build() {
         "{:?}",
         compiled.diagnostics
     );
+}
+
+#[test]
+fn master_warnings_are_for_pdf_slides_only() {
+    // The master's background is not shown on PDF slides yet, so a PDF
+    // build warns of it; PowerPoint shows it, so its build does not (#902).
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world.set_source("styles/main.fsty", MASTER).unwrap();
+    world.set_source("main.fol", "== One\n\nText.\n").unwrap();
+    let variant = Name::new("slides").unwrap();
+    let warned = |target| {
+        folio::compile(&world, target, Some(&variant))
+            .unwrap()
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("not shown on PDF slides yet"))
+    };
+    assert!(warned(Target::Pdf));
+    assert!(!warned(Target::Pptx));
 }
