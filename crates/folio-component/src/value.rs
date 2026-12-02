@@ -106,6 +106,15 @@ pub enum FieldType {
     /// `exam.question`): what a query such as `#outline(heading)` reads
     /// (SPEC §4.5). It is stored as the element's qualified name.
     Element,
+    /// A function of content (`t => 4.9 * t`), which a graphic generator
+    /// samples through [`crate::GraphicCx::sample`] (SPEC §3.2, §13.3). An
+    /// instance view leaves it out: a function is no plain value.
+    Function,
+    /// Any plain value: a number, a string, an array or dictionary of
+    /// them, which the component checks itself, such as a plot's axis
+    /// `(0, 4, "t", "s")` or the rows a series reads from a data file
+    /// (SPEC §13.3). Not content or a function.
+    Any,
 }
 
 impl FieldType {
@@ -123,6 +132,7 @@ impl FieldType {
             (Self::Dict(item), Value::Dict(pairs)) => pairs.iter().all(|(_, v)| item.accepts(v)),
             (Self::Length, Value::Length(_) | Value::Em(_)) => true,
             (Self::Color, Value::Color(_)) => true,
+            (Self::Any, _) => true,
             _ => false,
         }
     }
@@ -162,6 +172,8 @@ impl Display for FieldType {
             Self::Length => f.write_str("length"),
             Self::Color => f.write_str("color"),
             Self::Element => f.write_str("element"),
+            Self::Function => f.write_str("function"),
+            Self::Any => f.write_str("any"),
         }
     }
 }

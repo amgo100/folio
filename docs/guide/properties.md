@@ -197,8 +197,8 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `fill` | `none`, `auto` (none), or a colour: the inside of a closed shape or path | `auto` | yes | yes |
 | `opacity` | A ratio or a number from 0 to 1, which fades lines and fills | `100%` | yes | yes |
 | `hatch` | `none`, or an angle and a distance: lines across a closed shape, `45deg 3pt` | `none` | yes | yes |
-| `symbol` | `auto` (none), `none`, `circle`, `square`, `diamond`, `triangle`, `cross`, `plus`: a mark at each point of a path or arrow | `auto` | yes | yes |
-| `symbol-size` | A length: how large symbols are | `4pt` | yes | yes |
+| `symbol` | `auto` (none), `none`, `circle`, `square`, `diamond`, `triangle`, `cross`, `plus`, optionally with its size (`cross 3pt`): a mark at each point of a path or arrow | `auto` | yes | yes |
+| `symbol-size` | `auto` (the size `symbol` gives, else 4pt), or a length: how large symbols are | `auto` | yes | yes |
 | `head` | `auto` (a stealth head on an arrow, none elsewhere), `none`, or a kind (`stealth`, `triangle`, `open`, `bar`, `dot`) and optionally its length: `stealth 5pt`; a length alone sizes the line's own head | `auto` | yes | yes |
 | `tail` | As `head`, at a line's start | `none` | yes | yes |
 | `head-size` | `auto` (4pt and one and a half times the line's width), or a length: a head's length where `head` gives none | `auto` | yes | yes |

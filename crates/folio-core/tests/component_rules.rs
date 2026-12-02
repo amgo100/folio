@@ -26,6 +26,9 @@ fn registry() -> Registry {
         .register(folio_component_exam::Exam::new())
         .unwrap();
     registry
+        .register(folio_component_plot::Plot::new())
+        .unwrap();
+    registry
 }
 
 /// A rule as the cascade compares it, sources aside.

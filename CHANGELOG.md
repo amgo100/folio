@@ -45,6 +45,12 @@ published (SPEC §16.1).
   with maths, and placed where they overlap nothing; a label that cannot be
   placed is reported. Drawings are vector paths in the PDF, tagged as
   figures with their `alt` text.
+- **Plot functions and data** with the plot component: `#plot(x: (0, 4,
+  "t", "s"), y: ..)` with `#series(fn: t => 4.9 * t)` or
+  `#series(data: csv("trolley.csv"), x: "t", y: "v")`, axes with round
+  ticks and titles like `v / m s⁻¹`, and graph paper a rule can show or
+  hide. Functions are sampled more densely where they bend, and editing a
+  data file redraws only the plot that reads it.
 - **Cite sources** from a BibTeX or CSL-JSON file, in a built-in citation
   style, with a bibliography.
 - **Write in English or Polish**, with the right quotation marks,

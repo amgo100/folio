@@ -1,0 +1,1010 @@
+//! Drawing a plot (SPEC §13.3): its axes, gridlines and series, in the
+//! coordinates of its data.
+
+use ecow::EcoVec;
+use folio_component::{
+    AxisTitle, Graphic, GraphicCx, GraphicItem, GraphicPoint, Instance, Name, Primitive, Value,
+};
+
+use crate::{GRIDLINE, SERIES};
+
+/// The number of intervals a function is first sampled at, before the
+/// intervals where it bends are halved.
+const FIRST_SAMPLES: usize = 64;
+/// How many times an interval may be halved.
+const MAX_DEPTH: u32 = 8;
+/// How far, as a part of the plot's height, a function may stray from the
+/// straight line between two samples before the interval is halved: about
+/// a tenth of a millimetre on a plot 8cm tall, below what print shows.
+const TOLERANCE: f64 = 1.0 / 800.0;
+/// About how many intervals an axis is divided into by its ticks.
+const TICK_INTERVALS: f64 = 6.0;
+/// How far an axis runs past its range, as a part of it.
+const OVERHANG: f64 = 0.06;
+/// The size of the frame a plot is drawn in, in the drawing's own units:
+/// its axes' ranges with their overhang, whatever the data's units.
+const FRAME: (f64, f64) = (150.0, 100.0);
+/// The most rows of data a series reads.
+const MAX_ROWS: usize = 10_000;
+
+/// An axis as a plot's field gives it.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct AxisSpec {
+    min: Option<f64>,
+    max: Option<f64>,
+    title: Option<AxisTitle>,
+}
+
+/// A series' points, by kind.
+enum Points {
+    /// Measured points.
+    Data(Vec<GraphicPoint>),
+    /// A function, sampled over its domain later, when the plot's range
+    /// is known.
+    Function(Option<(f64, f64)>),
+}
+
+/// Draws a plot: gridlines, then its axes, then a line through each
+/// series, in a frame of 150 by 100 units that its axes' ranges span.
+pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
+    let mut out = Graphic::new();
+    let x = axis_spec(plot.field("x"), "x", &mut out);
+    let y = axis_spec(plot.field("y"), "y", &mut out);
+
+    // Each child that is a series, by its place among the plot's children.
+    let series: Vec<(usize, &Instance)> = plot
+        .children()
+        .enumerate()
+        .filter(|(_, c)| c.name.name.as_str() == SERIES)
+        .collect();
+    let mut found: Vec<(usize, Points)> = Vec::new();
+    for &(i, s) in &series {
+        match s.field("data") {
+            Some(data) if *data != Value::None => {
+                found.push((i, Points::Data(data_points(s, data, i, &mut out))));
+            }
+            _ => {
+                let domain = match s.field("domain") {
+                    Some(Value::Array(d)) => match d.as_slice() {
+                        [a, b] => number(a).zip(number(b)),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                found.push((i, Points::Function(domain)));
+            }
+        }
+    }
+
+    // The series that shape the automatic ranges: those every variant
+    // shows, so that a series only the mark scheme shows, its answer,
+    // gives the paper's axes no hint of it (SPEC §6.4); all of them where
+    // every series is for some variants.
+    let some: Vec<usize> = found
+        .iter()
+        .map(|(i, _)| *i)
+        .filter(|&i| cx.in_some_variants(i))
+        .collect();
+    let shapes: Vec<usize> = {
+        let every: Vec<usize> = found
+            .iter()
+            .map(|(i, _)| *i)
+            .filter(|i| !some.contains(i))
+            .collect();
+        if every.is_empty() {
+            let automatic = [x.min, x.max, y.min, y.max].iter().any(Option::is_none);
+            if !some.is_empty() && automatic {
+                out.problem(
+                    None,
+                    "every series of this plot is for some variants, so its automatic \
+                     ranges come from them in every variant; give the plot `x` and `y` \
+                     ranges so that its axes show nothing of a series a variant hides",
+                );
+            }
+            found.iter().map(|(i, _)| *i).collect()
+        } else {
+            every
+        }
+    };
+    let shaping = |i: &usize| shapes.contains(i);
+
+    // The ranges: as given, or the data's (and the functions' domains)
+    // rounded out to ticks.
+    let data_x = found
+        .iter()
+        .filter(|(i, _)| shaping(i))
+        .flat_map(|(_, p)| match p {
+            Points::Data(points) => points.iter().map(|p| p.0).collect::<Vec<_>>(),
+            Points::Function(Some((a, b))) => vec![*a, *b],
+            Points::Function(None) => Vec::new(),
+        });
+    let (x0, x1) = range(&x, data_x.collect());
+    // Functions are sampled over the x range to find the y range.
+    let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = Vec::new();
+    for (i, points) in &found {
+        if let Points::Function(domain) = points {
+            let (a, b) = domain.unwrap_or((x0, x1));
+            let first = uniform(cx, *i, a, b);
+            if first.iter().all(Option::is_none) {
+                out.problem(
+                    Some(*i),
+                    "this series draws nothing: it needs `fn`, a function of one number, or \
+                     `data`",
+                );
+            }
+            sampled.push((*i, first));
+        }
+    }
+    // The y values of what stands within the x range, of the series that
+    // shape the range.
+    let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
+    let y_values = |sampled: &[(usize, Vec<Option<GraphicPoint>>)]| -> Vec<f64> {
+        found
+            .iter()
+            .filter(|(i, _)| shaping(i))
+            .flat_map(|(_, p)| match p {
+                Points::Data(points) => points.iter().filter(in_x).map(|p| p.1).collect::<Vec<_>>(),
+                Points::Function(_) => Vec::new(),
+            })
+            .chain(
+                sampled
+                    .iter()
+                    .filter(|(i, _)| shaping(i))
+                    .flat_map(|(_, s)| s.iter().flatten().filter(in_x).map(|p| p.1)),
+            )
+            .collect()
+    };
+    // The functions refined where they bend, at an 800th of the plot's
+    // height as their first samples give it, so that the y range then
+    // takes in the peaks between those samples too.
+    let provisional = range(&y, y_values(&sampled));
+    let tolerance = (provisional.1 - provisional.0).abs() * TOLERANCE;
+    let sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
+        .into_iter()
+        .map(|(i, first)| (i, refine(cx, i, first, tolerance)))
+        .collect();
+    let (y0, y1) = range(&y, y_values(&sampled));
+
+    // The axes run a little past their last ticks, so that their titles
+    // stand clear of the ticks' numbers.
+    let (xe, ye) = (x1 + (x1 - x0) * OVERHANG, y1 + (y1 - y0) * OVERHANG);
+    let spans = [xe - x0, ye - y0];
+    if !spans.iter().all(|s| s.is_finite() && *s > 0.0) {
+        out.problem(None, "the plot's values are too large to draw");
+        return out;
+    }
+    // Everything is drawn in a frame of its own, the same whatever the
+    // data's units, so that values far from 1 lose no precision when the
+    // drawing is scaled to its size.
+    let at = |(px, py): GraphicPoint| {
+        (
+            (px - x0) / spans[0] * FRAME.0,
+            (py - y0) / spans[1] * FRAME.1,
+        )
+    };
+
+    // Graph paper: a gridline at every tick, wrapped so that rules
+    // address it (`plot gridline { display: block; }`).
+    let x_ticks = ticks(x0, x1);
+    let y_ticks = ticks(y0, y1);
+    let line = |points: [GraphicPoint; 2]| Primitive::Path {
+        points: points.into_iter().map(at).collect(),
+        closed: false,
+        smooth: false,
+    };
+    let gridline = Name::new(GRIDLINE).expect("an identifier");
+    for &t in &x_ticks {
+        out.push(GraphicItem::new(line([(t, y0), (t, y1)])).wrapped(gridline.clone()));
+    }
+    for &t in &y_ticks {
+        out.push(GraphicItem::new(line([(x0, t), (x1, t)])).wrapped(gridline.clone()));
+    }
+
+    // The axes, at the left and the foot.
+    out.push(GraphicItem::new(Primitive::Axis {
+        from: at((x0, y0)),
+        to: at((xe, y0)),
+        range: (x0, xe),
+        ticks: x_ticks.into_iter().collect(),
+        title: x.title.clone(),
+    }));
+    out.push(GraphicItem::new(Primitive::Axis {
+        from: at((x0, y0)),
+        to: at((x0, ye)),
+        range: (y0, ye),
+        ticks: y_ticks.into_iter().collect(),
+        title: y.title.clone(),
+    }));
+
+    // A series for some variants that leaves the ranges the others set
+    // is cut off there: a warning, so that its variant shows it whole.
+    let outside = |p: &GraphicPoint| !within(p, (x0, x1), (y0, y1));
+    for (i, points) in &found {
+        if shaping(i) {
+            continue;
+        }
+        let leaves = match points {
+            Points::Data(points) => points.iter().any(outside),
+            Points::Function(_) => sampled
+                .iter()
+                .filter(|(j, _)| j == i)
+                .any(|(_, s)| s.iter().flatten().any(outside)),
+        };
+        if leaves {
+            out.problem(
+                Some(*i),
+                "this series, for some variants, runs past the plot's ranges, which the \
+                 series every variant shows set, so it is cut off there; give the plot `x` \
+                 and `y` ranges that hold it",
+            );
+        }
+    }
+
+    // The series, each a line inside its element.
+    for (i, points) in found {
+        let pieces = match points {
+            // Measured points: those outside the plot are left out, and the
+            // line breaks there rather than joining the points around them.
+            Points::Data(points) => {
+                let mut pieces: Vec<Vec<GraphicPoint>> = vec![Vec::new()];
+                for p in points {
+                    if within(&p, (x0, x1), (y0, y1)) {
+                        pieces.last_mut().expect("one piece").push(p);
+                    } else if !pieces.last().expect("one piece").is_empty() {
+                        pieces.push(Vec::new());
+                    }
+                }
+                pieces
+            }
+            Points::Function(_) => {
+                let refined = sampled
+                    .iter()
+                    .find(|(j, _)| *j == i)
+                    .map(|(_, s)| s.as_slice())
+                    .unwrap_or_default();
+                pieces(refined, (x0, x1), (y0, y1))
+            }
+        };
+        for piece in pieces.into_iter().filter(|p| !p.is_empty()) {
+            out.push(
+                GraphicItem::new(Primitive::Path {
+                    points: piece.into_iter().map(at).collect(),
+                    closed: false,
+                    smooth: false,
+                })
+                .within(i),
+            );
+        }
+    }
+    out
+}
+
+/// An axis from a plot's field: `(min, max)`, `(min, max, quantity)` or
+/// `(min, max, quantity, unit)`, with `auto` for either end; or `auto` or
+/// nothing for a range from the data.
+fn axis_spec(value: Option<&Value>, which: &str, out: &mut Graphic) -> AxisSpec {
+    let items = match value {
+        None | Some(Value::None) | Some(Value::Auto) => return AxisSpec::default(),
+        Some(Value::Array(items)) => items,
+        Some(_) => {
+            out.problem(
+                None,
+                format!(
+                    "`{which}` is an axis: its range and optionally its quantity and unit, \
+                     such as `(0, 4, \"t\", \"s\")`"
+                ),
+            );
+            return AxisSpec::default();
+        }
+    };
+    let end = |v: Option<&Value>| v.and_then(number);
+    let text = |v: Option<&Value>| match v {
+        Some(Value::Str(s)) if !s.is_empty() => Some(s.clone()),
+        _ => None,
+    };
+    let mut spec = AxisSpec {
+        min: end(items.first()),
+        max: end(items.get(1)),
+        title: text(items.get(2)).map(|q| AxisTitle::new(q, text(items.get(3)))),
+    };
+    if let (Some(a), Some(b)) = (spec.min, spec.max)
+        && (a >= b || a.is_nan() || b.is_nan())
+    {
+        out.problem(
+            None,
+            format!("`{which}` runs from its least value to its greatest, so its range is left to the data"),
+        );
+        spec.min = None;
+        spec.max = None;
+    }
+    spec
+}
+
+/// The points of a data series: rows of `data`, each an array of numbers
+/// or of strings that read as numbers, the columns `x` and `y` names in
+/// its first row (as `csv(..)` reads a file with a header), or else its
+/// first two columns.
+fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) -> Vec<GraphicPoint> {
+    let Value::Array(rows) = data else {
+        out.problem(
+            Some(at),
+            "a series' `data` is rows of numbers, such as `csv(..)` reads",
+        );
+        return Vec::new();
+    };
+    let cells = |row: &Value| -> Option<EcoVec<Value>> {
+        match row {
+            Value::Array(cells) => Some(cells.clone()),
+            _ => None,
+        }
+    };
+    // Rows of dictionaries, as `json(..)` and `yaml(..)` read objects: `x`
+    // and `y` name their keys.
+    if rows.first().is_some_and(|r| matches!(r, Value::Dict(_))) {
+        let key = |field: &str, fallback: &str| match series.field(field) {
+            Some(Value::Str(name)) => name.clone(),
+            _ => fallback.into(),
+        };
+        let (kx, ky) = (key("x", "x"), key("y", "y"));
+        // The core keeps the keys that are names (SPEC §3.2).
+        if let Some(k) = [&kx, &ky]
+            .into_iter()
+            .find(|k| !folio_component::is_ident(k))
+        {
+            out.problem(
+                Some(at),
+                format!(
+                    "rows of dictionaries are read by keys that are names, and `{k}` is not one; \
+                     name the keys with letters, digits, `-` and `_`, or read the data with `csv(..)`"
+                ),
+            );
+            return Vec::new();
+        }
+        if rows.len() > MAX_ROWS {
+            out.problem(
+                Some(at),
+                format!("a series reads at most {MAX_ROWS} rows of data, so the rest are left out"),
+            );
+        }
+        let mut points = Vec::new();
+        let mut bad = 0;
+        for row in rows.iter().take(MAX_ROWS) {
+            let get = |k: &str| match row {
+                Value::Dict(pairs) => pairs
+                    .iter()
+                    .find(|(n, _)| n.as_str() == k)
+                    .and_then(|(_, v)| number(v)),
+                _ => None,
+            };
+            match get(&kx).zip(get(&ky)) {
+                Some(p) => points.push(p),
+                None => bad += 1,
+            }
+        }
+        if bad > 0 {
+            out.problem(
+                Some(at),
+                format!("{bad} of the data's rows have no numbers at `{kx}` and `{ky}`, so they are left out"),
+            );
+        }
+        return points;
+    }
+    // The first row is a header where `x` or `y` name columns, or where a
+    // cell it has in the first two columns is text that is no number.
+    let names = matches!(series.field("x"), Some(Value::Str(_)))
+        || matches!(series.field("y"), Some(Value::Str(_)));
+    let header = rows.first().and_then(cells).filter(|cells| {
+        names
+            || cells
+                .iter()
+                .take(2)
+                .any(|c| number(c).is_none() && !matches!(c, Value::Str(s) if s.trim().is_empty()))
+    });
+    let column = |field: &str, fallback: usize, out: &mut Graphic| -> Option<usize> {
+        match series.field(field) {
+            Some(Value::Str(name)) => {
+                let found = header.as_ref().and_then(|h| {
+                    h.iter()
+                        .position(|c| matches!(c, Value::Str(s) if s.trim() == name.as_str()))
+                });
+                if found.is_none() {
+                    out.problem(
+                        Some(at),
+                        format!("the data has no column `{name}` in its first row"),
+                    );
+                }
+                found
+            }
+            _ => Some(fallback),
+        }
+    };
+    let (Some(cx), Some(cy)) = (column("x", 0, out), column("y", 1, out)) else {
+        return Vec::new();
+    };
+    let skip = usize::from(header.is_some());
+    let mut points = Vec::new();
+    let mut bad: Vec<usize> = Vec::new();
+    for (n, row) in rows.iter().enumerate().skip(skip).take(MAX_ROWS) {
+        let point = cells(row).and_then(|cells| {
+            let x = cells.get(cx).and_then(number)?;
+            let y = cells.get(cy).and_then(number)?;
+            Some((x, y))
+        });
+        match point {
+            Some(p) if p.0.is_finite() && p.1.is_finite() => points.push(p),
+            // A blank last line is no row.
+            _ if blank(row) => {}
+            _ => bad.push(n + 1),
+        }
+    }
+    if rows.len() > MAX_ROWS + skip {
+        out.problem(
+            Some(at),
+            format!("a series reads at most {MAX_ROWS} rows of data, so the rest are left out"),
+        );
+    }
+    if let Some(&first) = bad.first() {
+        out.problem(
+            Some(at),
+            format!(
+                "{} of the data's rows have no numbers in its columns, so they are left out \
+                 (the first is row {first})",
+                bad.len()
+            ),
+        );
+    }
+    points
+}
+
+/// Whether a row of data holds nothing.
+fn blank(row: &Value) -> bool {
+    match row {
+        Value::Array(cells) => cells
+            .iter()
+            .all(|c| matches!(c, Value::Str(s) if s.trim().is_empty())),
+        _ => false,
+    }
+}
+
+/// A number from a value: a number, or a string that reads as one.
+fn number(value: &Value) -> Option<f64> {
+    match value {
+        Value::Int(n) => Some(*n as f64),
+        Value::Number(x) => Some(x.get()),
+        Value::Str(s) => s.trim().parse().ok().filter(|x: &f64| x.is_finite()),
+        _ => None,
+    }
+}
+
+/// An axis's range: its ends as given, else the values' least and
+/// greatest, with zero, rounded out to the ticks of the range they span:
+/// a graph of physics starts at its origin unless its axes say otherwise.
+fn range(spec: &AxisSpec, values: Vec<f64>) -> (f64, f64) {
+    let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let (mut lo, mut hi) = if lo.is_finite() && hi.is_finite() {
+        (lo.min(0.0), hi.max(0.0))
+    } else {
+        (0.0, 1.0)
+    };
+    if let Some(min) = spec.min {
+        lo = min;
+    }
+    if let Some(max) = spec.max {
+        hi = max;
+    }
+    if hi <= lo {
+        hi = lo + 1.0;
+    }
+    let step = step(hi - lo);
+    if spec.min.is_none() {
+        lo = (lo / step).floor() * step;
+    }
+    if spec.max.is_none() {
+        hi = (hi / step).ceil() * step;
+    }
+    (lo, hi)
+}
+
+/// A round distance between ticks for a range `span` wide: 1, 2 or 5
+/// times a power of ten, about a sixth of it.
+fn step(span: f64) -> f64 {
+    let raw = span / TICK_INTERVALS;
+    if !(raw.is_finite() && raw > 0.0) {
+        return 1.0;
+    }
+    let mut power = 1.0;
+    while power * 10.0 <= raw {
+        power *= 10.0;
+    }
+    while power > raw {
+        power /= 10.0;
+    }
+    let ratio = raw / power;
+    let factor = if ratio < 1.5 {
+        1.0
+    } else if ratio < 3.5 {
+        2.0
+    } else if ratio < 7.5 {
+        5.0
+    } else {
+        10.0
+    };
+    factor * power
+}
+
+/// The ticks of a range: every step from its first multiple on.
+fn ticks(lo: f64, hi: f64) -> Vec<f64> {
+    let step = step(hi - lo);
+    let first = (lo / step - 1e-9).ceil();
+    let mut out = Vec::new();
+    let mut k = first;
+    while k * step <= hi + step * 1e-9 && out.len() < 100 {
+        // Round away the error of the multiplication: ticks are round.
+        let value = k * step;
+        let value = if value.abs() < step * 1e-9 {
+            0.0
+        } else {
+            value
+        };
+        out.push(value);
+        k += 1.0;
+    }
+    out
+}
+
+/// A function sampled at evenly spaced points across `[a, b]`.
+fn uniform(cx: &mut dyn GraphicCx, at: usize, a: f64, b: f64) -> Vec<Option<GraphicPoint>> {
+    (0..=FIRST_SAMPLES)
+        .map(|k| {
+            let x = a + (b - a) * (k as f64) / (FIRST_SAMPLES as f64);
+            cx.sample(at, "fn", x)
+                .filter(|y| y.is_finite())
+                .map(|y| (x, y))
+        })
+        .collect()
+}
+
+/// A function's samples, with more between two where the function strays
+/// from the straight line between them by more than `tolerance`: adaptive
+/// sampling at the plot's resolution.
+fn refine(
+    cx: &mut dyn GraphicCx,
+    at: usize,
+    first: Vec<Option<GraphicPoint>>,
+    tolerance: f64,
+) -> Vec<Option<GraphicPoint>> {
+    fn halve(
+        cx: &mut dyn GraphicCx,
+        at: usize,
+        p: GraphicPoint,
+        q: GraphicPoint,
+        tolerance: f64,
+        depth: u32,
+        out: &mut Vec<Option<GraphicPoint>>,
+    ) {
+        if depth >= MAX_DEPTH {
+            return;
+        }
+        let x = (p.0 + q.0) / 2.0;
+        let Some(y) = cx.sample(at, "fn", x).filter(|y| y.is_finite()) else {
+            // Undefined between two samples: the line breaks here.
+            out.push(None);
+            return;
+        };
+        let m = (x, y);
+        if (y - (p.1 + q.1) / 2.0).abs() <= tolerance {
+            return;
+        }
+        halve(cx, at, p, m, tolerance, depth + 1, out);
+        out.push(Some(m));
+        halve(cx, at, m, q, tolerance, depth + 1, out);
+    }
+    let mut out = Vec::with_capacity(first.len());
+    for (k, sample) in first.iter().enumerate() {
+        if k > 0
+            && let (Some(p), Some(q)) = (first[k - 1], *sample)
+        {
+            halve(cx, at, p, q, tolerance, 0, &mut out);
+        }
+        out.push(*sample);
+    }
+    out
+}
+
+/// The pieces of a sampled function inside the plot: each segment between
+/// two samples clipped to the plot's edges, so that a line that leaves the
+/// plot runs to its edge; a piece ends where the function is undefined or
+/// leaves the plot.
+fn pieces(
+    samples: &[Option<GraphicPoint>],
+    xs: (f64, f64),
+    ys: (f64, f64),
+) -> Vec<Vec<GraphicPoint>> {
+    let mut out: Vec<Vec<GraphicPoint>> = Vec::new();
+    for pair in samples.windows(2) {
+        let (Some(p), Some(q)) = (pair[0], pair[1]) else {
+            continue;
+        };
+        // From beyond one edge to beyond the other in one step: a pole or
+        // a jump, not a line across the plot.
+        let (lo, hi) = (ys.0.min(ys.1), ys.0.max(ys.1));
+        if (p.1 < lo && q.1 > hi) || (p.1 > hi && q.1 < lo) {
+            continue;
+        }
+        let Some((a, b)) = clip(p, q, xs, ys) else {
+            continue;
+        };
+        match out.last_mut() {
+            Some(piece) if piece.last() == Some(&a) => piece.push(b),
+            _ => out.push(vec![a, b]),
+        }
+    }
+    out
+}
+
+/// The part of the segment from `p` to `q` inside the rectangle `xs` by
+/// `ys` (Liang–Barsky), its ends unchanged where they are inside.
+fn clip(
+    p: GraphicPoint,
+    q: GraphicPoint,
+    xs: (f64, f64),
+    ys: (f64, f64),
+) -> Option<(GraphicPoint, GraphicPoint)> {
+    let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for (d, near, far) in [(dx, p.0 - xs.0, xs.1 - p.0), (dy, p.1 - ys.0, ys.1 - p.1)] {
+        for (dir, dist) in [(-d, near), (d, far)] {
+            if dir == 0.0 {
+                if dist < 0.0 {
+                    return None;
+                }
+            } else {
+                let t = dist / dir;
+                if dir < 0.0 {
+                    t0 = t0.max(t);
+                } else {
+                    t1 = t1.min(t);
+                }
+            }
+        }
+    }
+    if t0 > t1 {
+        return None;
+    }
+    let at = |t: f64| {
+        if t == 0.0 {
+            p
+        } else if t == 1.0 {
+            q
+        } else {
+            (p.0 + dx * t, p.1 + dy * t)
+        }
+    };
+    Some((at(t0), at(t1)))
+}
+
+fn within(p: &GraphicPoint, xs: (f64, f64), ys: (f64, f64)) -> bool {
+    let slack = |(a, b): (f64, f64)| (b - a).abs() * 1e-9;
+    p.0 >= xs.0 - slack(xs)
+        && p.0 <= xs.1 + slack(xs)
+        && p.1 >= ys.0 - slack(ys)
+        && p.1 <= ys.1 + slack(ys)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use folio_component::{Abs, Location, Part, QualifiedName, Size};
+
+    /// A context whose children's functions are Rust functions.
+    struct Funcs(Vec<fn(f64) -> f64>, usize);
+
+    impl GraphicCx for Funcs {
+        fn sample(&mut self, child: usize, field: &str, x: f64) -> Option<f64> {
+            assert_eq!(field, "fn");
+            self.1 += 1;
+            self.0.get(child).map(|f| f(x))
+        }
+        fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {
+            Some(Size::new(size * (text.len() as f64 * 0.5), size))
+        }
+    }
+
+    fn instance(name: &str, fields: Vec<(&str, Value)>) -> Instance {
+        let mut out = Instance::new(
+            QualifiedName::new(&format!("plot.{name}")).unwrap(),
+            Location::DETACHED,
+        );
+        out.fields = fields
+            .into_iter()
+            .map(|(k, v)| (Name::new(k).unwrap(), v))
+            .collect();
+        out
+    }
+
+    fn plot(fields: Vec<(&str, Value)>, children: Vec<Instance>) -> Instance {
+        let mut out = instance("plot", fields);
+        out.parts = EcoVec::from([Part::new(Name::new("body").unwrap(), children)]);
+        out
+    }
+
+    fn arr(values: impl IntoIterator<Item = Value>) -> Value {
+        Value::Array(values.into_iter().collect())
+    }
+
+    fn n(x: f64) -> Value {
+        Value::Number(x.into())
+    }
+
+    fn s(text: &str) -> Value {
+        Value::Str(text.into())
+    }
+
+    #[test]
+    fn steps_are_round() {
+        assert_eq!(step(4.0), 0.5);
+        assert_eq!(step(20.0), 2.0);
+        assert_eq!(step(30.0), 5.0);
+        assert_eq!(step(1.0), 0.2);
+        assert_eq!(step(1000.0), 200.0);
+        assert_eq!(
+            ticks(0.0, 4.0),
+            [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0]
+        );
+        assert_eq!(ticks(0.0, 30.0), [0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0]);
+    }
+
+    #[test]
+    fn a_function_plot() {
+        let p = plot(
+            vec![
+                ("x", arr([n(0.0), n(4.0), s("t"), s("s")])),
+                ("y", arr([n(0.0), n(20.0), s("v"), s("m s^-1")])),
+            ],
+            vec![instance("series", vec![("domain", arr([n(0.0), n(4.0)]))])],
+        );
+        let mut cx = Funcs(vec![|t| 4.9 * t], 0);
+        let g = draw(&p, &mut cx);
+        assert!(g.problems.is_empty(), "{:?}", g.problems);
+        // 9 + 11 gridlines, two axes, one line.
+        assert_eq!(g.items.len(), 9 + 11 + 2 + 1);
+        let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
+            panic!()
+        };
+        // A straight line needs no refining.
+        assert_eq!(points.len(), FIRST_SAMPLES + 1);
+        assert_eq!(g.items.last().unwrap().within, Some(0));
+        let Primitive::Axis { title, .. } = &g.items[20].primitive else {
+            panic!()
+        };
+        assert_eq!(
+            title.as_ref().unwrap(),
+            &AxisTitle::new("t", Some("s".into()))
+        );
+    }
+
+    #[test]
+    fn sampling_follows_curvature() {
+        let p = plot(
+            vec![("x", arr([n(0.0), n(1.0)])), ("y", arr([n(0.0), n(1.0)]))],
+            vec![instance("series", vec![])],
+        );
+        let mut cx = Funcs(vec![|x| libm_free_sqrt(x)], 0);
+        let g = draw(&p, &mut cx);
+        let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
+            panic!()
+        };
+        let points = data(&g, points);
+        // The square root bends sharply near 0: more samples there.
+        let near = points.iter().filter(|p| p.0 < 1.0 / 64.0).count();
+        let far = points.iter().filter(|p| p.0 > 1.0 - 1.0 / 64.0).count();
+        assert!(near > far + 3, "{near} {far}");
+    }
+
+    /// The points of a line in the data's coordinates, from the frame the
+    /// plot is drawn in.
+    fn data(g: &Graphic, points: &[GraphicPoint]) -> Vec<GraphicPoint> {
+        let axes: Vec<_> = g
+            .items
+            .iter()
+            .filter_map(|i| match &i.primitive {
+                Primitive::Axis {
+                    from, to, range, ..
+                } => Some((*from, *to, *range)),
+                _ => None,
+            })
+            .collect();
+        let (_, xt, xr) = axes[0];
+        let (_, yt, yr) = axes[1];
+        points
+            .iter()
+            .map(|p| {
+                (
+                    xr.0 + p.0 / xt.0 * (xr.1 - xr.0),
+                    yr.0 + p.1 / yt.1 * (yr.1 - yr.0),
+                )
+            })
+            .collect()
+    }
+
+    /// The tolerance follows the plot's height: neither the function's
+    /// values past the x range nor its own small spread set it.
+    #[test]
+    fn tolerance_follows_the_plot() {
+        let steep = plot(
+            vec![("x", arr([n(0.0), n(2.0)]))],
+            vec![instance("series", vec![("domain", arr([n(0.0), n(20.0)]))])],
+        );
+        let mut cx = Funcs(vec![|t| t * t * t * t], 0);
+        let g = draw(&steep, &mut cx);
+        let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
+            panic!()
+        };
+        // The part within the plot is refined, not a handful of segments.
+        assert!(points.len() > 12, "{}", points.len());
+
+        // A kink a thousandth of the plot's height deep: refined at its
+        // own spread it would take every halving; at the plot's height,
+        // none.
+        let flat = plot(vec![], vec![instance("series", vec![])]);
+        let mut cx = Funcs(vec![|t| 100.0 + 0.01 * libm_free_sqrt((t - 0.5).abs())], 0);
+        let _ = draw(&flat, &mut cx);
+        // The first samples, and the middle of each interval to test it.
+        assert_eq!(cx.1, 2 * FIRST_SAMPLES + 1);
+    }
+
+    fn libm_free_sqrt(x: f64) -> f64 {
+        x.max(0.0).sqrt()
+    }
+
+    #[test]
+    fn data_with_a_header() {
+        let rows = arr([
+            arr([s("t"), s("v"), s("dv")]),
+            arr([s("0"), s("0.1"), s("0.2")]),
+            arr([s("1"), s("4.8"), s("0.2")]),
+            arr([s("2"), s("x"), s("0.2")]),
+            arr([s("3"), s("14.9"), s("0.3")]),
+        ]);
+        let p = plot(
+            vec![],
+            vec![instance(
+                "series",
+                vec![("data", rows), ("x", s("t")), ("y", s("v"))],
+            )],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert_eq!(g.problems.len(), 1, "{:?}", g.problems);
+        assert!(g.problems[0].message.contains("row 4"));
+        let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
+            panic!()
+        };
+        let points = data(&g, points);
+        let expected = [(0.0, 0.1), (1.0, 4.8), (3.0, 14.9)];
+        assert_eq!(points.len(), expected.len());
+        for (p, q) in points.iter().zip(expected) {
+            assert!(
+                (p.0 - q.0).abs() < 1e-9 && (p.1 - q.1).abs() < 1e-9,
+                "{points:?}"
+            );
+        }
+        // The ranges round out to ticks, from zero.
+        let Primitive::Axis { range, ticks, .. } = &g.items[g.items.len() - 3].primitive else {
+            panic!()
+        };
+        assert!((range.1 - 3.18).abs() < 1e-9, "{range:?}");
+        assert_eq!(ticks.last(), Some(&3.0));
+    }
+
+    #[test]
+    fn a_missing_column() {
+        let rows = arr([arr([s("t"), s("v")]), arr([s("0"), s("1")])]);
+        let p = plot(
+            vec![],
+            vec![instance("series", vec![("data", rows), ("x", s("time"))])],
+        );
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(g.problems[0].message.contains("no column `time`"));
+    }
+
+    #[test]
+    fn a_series_without_data_or_function() {
+        let p = plot(vec![], vec![instance("series", vec![])]);
+        let g = draw(&p, &mut Funcs(vec![], 0));
+        assert!(
+            g.problems[0]
+                .message
+                .starts_with("this series draws nothing")
+        );
+    }
+
+    #[test]
+    fn functions_leave_the_plot() {
+        let p = plot(
+            vec![("x", arr([n(-1.0), n(1.0)])), ("y", arr([n(0.0), n(10.0)]))],
+            vec![instance("series", vec![])],
+        );
+        let mut cx = Funcs(vec![|x| 1.0 / (x * x)], 0);
+        let g = draw(&p, &mut cx);
+        // Two pieces, either side of the pole, each inside the plot and
+        // reaching its top edge.
+        let lines: Vec<_> = g.items.iter().filter(|i| i.within == Some(0)).collect();
+        assert_eq!(lines.len(), 2);
+        for line in lines {
+            let Primitive::Path { points, .. } = &line.primitive else {
+                panic!()
+            };
+            let points = data(&g, points);
+            assert!(points.iter().all(|p| p.1 <= 10.0 + 1e-9));
+            let top = points.iter().map(|p| p.1).fold(f64::MIN, f64::max);
+            assert!((top - 10.0).abs() < 1e-9, "{top}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod more {
+    use super::*;
+
+    #[test]
+    fn segments_are_clipped_to_the_plot() {
+        let xs = (0.0, 10.0);
+        let ys = (0.0, 10.0);
+        assert_eq!(
+            clip((1.0, 1.0), (2.0, 2.0), xs, ys),
+            Some(((1.0, 1.0), (2.0, 2.0)))
+        );
+        assert_eq!(
+            clip((5.0, 5.0), (5.0, 15.0), xs, ys),
+            Some(((5.0, 5.0), (5.0, 10.0)))
+        );
+        assert_eq!(clip((11.0, 11.0), (12.0, 12.0), xs, ys), None);
+        let pieces = pieces(
+            &[
+                Some((0.0, 0.0)),
+                Some((1.0, 20.0)),
+                Some((2.0, 5.0)),
+                None,
+                Some((3.0, 1.0)),
+            ],
+            xs,
+            ys,
+        );
+        assert_eq!(pieces.len(), 2, "{pieces:?}");
+        assert_eq!(pieces[0], [(0.0, 0.0), (0.5, 10.0)]);
+        assert_eq!(pieces[1][0], (1.0 + 10.0 / 15.0, 10.0));
+        // A jump from below the plot to above it is no line.
+        assert!(super::pieces(&[Some((0.0, -5.0)), Some((1.0, 50.0))], xs, ys).is_empty());
+    }
+
+    #[test]
+    fn data_without_a_header_keeps_its_first_row() {
+        let rows = Value::Array(
+            [
+                Value::Array(
+                    ["0", "0.1", ""]
+                        .map(|t| Value::Str(t.into()))
+                        .into_iter()
+                        .collect(),
+                ),
+                Value::Array(
+                    ["1", "2", "0.1"]
+                        .map(|t| Value::Str(t.into()))
+                        .into_iter()
+                        .collect(),
+                ),
+            ]
+            .into_iter()
+            .collect(),
+        );
+        let series = Instance::new(
+            folio_component::QualifiedName::new("plot.series").unwrap(),
+            folio_component::Location::DETACHED,
+        );
+        let mut g = Graphic::new();
+        let points = data_points(&series, &rows, 0, &mut g);
+        assert_eq!(points, [(0.0, 0.1), (1.0, 2.0)]);
+        assert!(g.problems.is_empty());
+    }
+}
