@@ -112,6 +112,24 @@ mod grid;
 mod library;
 mod math;
 pub(crate) mod ops;
+mod runtime;
+
+pub(crate) use self::runtime::{PUBLISHED, TRIGGER, fallback_word};
+
+/// The static fallback a dynamic element's component gives it (SPEC
+/// §10.5), the same for every static target.
+pub(crate) fn static_fallback(
+    behaviour: &dyn folio_component::RuntimeBehaviour,
+    element: &Element,
+) -> folio_component::StaticFallback {
+    runtime::fallback(behaviour, &generate::flat(element))
+}
+
+/// The view of an element instance that a component reads: its fields
+/// with plain values (SPEC §3.2).
+pub(crate) fn instance_view(element: &Element) -> folio_component::Instance {
+    generate::flat(element)
+}
 mod value;
 mod vm;
 

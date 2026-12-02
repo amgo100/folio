@@ -440,9 +440,12 @@ pub fn rust_of_component_sheets(sheets: &[SheetRules], props: &Properties) -> St
             sheet.component,
             sheet.text.as_str()
         );
+        // A sheet without rules, such as one of comments only, does not
+        // use its builder.
+        let b = if sheet.rules.is_empty() { "_b" } else { "b" };
         let _ = writeln!(
             out,
-            "#[rustfmt::skip]\nfn sheet_{i}(b: &mut Builder<'_>) {{"
+            "#[rustfmt::skip]\nfn sheet_{i}({b}: &mut Builder<'_>) {{"
         );
         for (blocks, rule) in &sheet.rules {
             let _ = writeln!(out, "    {}", rule_call(blocks, rule, props));

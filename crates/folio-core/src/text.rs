@@ -61,7 +61,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{BODY, ElementKind, Location, Name, QualifiedName, Target, Value};
+use folio_component::{Abs, BODY, ElementKind, Location, Name, QualifiedName, Target, Value};
 use folio_syntax::Span;
 use folio_text::{Feature, Lang, OBJECT, Paragraph, Segment, SegmentKind, Shaped, TextFont};
 
@@ -180,11 +180,11 @@ pub struct TextMath {
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct MathSettings {
     /// The font size: `font-size`.
-    pub size: folio_component::Abs,
+    pub size: Abs,
     /// The paint of its glyphs and rules: `color`.
     pub fill: folio_component::Paint,
     /// The space between its lines: `leading`.
-    pub leading: folio_component::Abs,
+    pub leading: Abs,
     /// The families it may be set in, in order: `math-font`.
     pub families: EcoVec<EcoString>,
     /// How its vectors are set: the `math-style` of its part `vector`.
@@ -2063,6 +2063,22 @@ impl Collector<'_> {
         if !is_builtin(&element.name, "image") {
             self.check_width(element, style);
         }
+        self.check_reserve(element, node);
+        // A dynamic element whose `fallback` a stylesheet sets shows that
+        // in place of its own (SPEC §10.5).
+        match crate::runtime::static_fallback(
+            self.db,
+            self.project,
+            element,
+            style.value(self.props, builtin_id!("fallback")),
+        ) {
+            crate::runtime::Shown::Own => {}
+            crate::runtime::Shown::Nothing => return,
+            crate::runtime::Shown::Text(text) => {
+                out.push_part(&text, style, element.span, TextSource::WHOLE, false);
+                return;
+            }
+        }
         if element.kind == ElementKind::Inline
             && let Some(expansion) = &node.template
             && expansion.body.is_some()
@@ -2379,6 +2395,129 @@ impl Collector<'_> {
             Diagnostic::warning(element.span, message)
                 .with_hint("this version of Folio checks it but does not draw it"),
         );
+    }
+
+    /// Checks a dynamic element's renderings at the extremes of its
+    /// published values against the box `reserve` gives it (SPEC §10.5),
+    /// each set alone in the element's style. `reserve: auto` takes the
+    /// largest, which they all fit; layout does not keep the box yet.
+    fn check_reserve(&mut self, element: &Element, node: &StyledNode) {
+        let style = &node.style;
+        let reserve = style.value(self.props, builtin_id!("reserve"));
+        // A fast path: `auto`, the initial value, checks nothing, and only
+        // a component's element is dynamic.
+        if matches!(reserve, None | Some(Value::Auto)) || element.name.namespace.is_none() {
+            return;
+        }
+        // Numbers in the language of their text, as `qty` sets them; words
+        // in the document's, as evaluation lowers them.
+        let lang = self.settings(style, element.span).lang;
+        let format = crate::locale::number_format(
+            &lang,
+            style.value(self.props, builtin_id!("decimal-marker")),
+        );
+        let language = self.project.manifest(self.db).project.lang.v.language();
+        let Some(mut texts) =
+            crate::runtime::renderings(self.db, self.project, element, &language, &format)
+        else {
+            return;
+        };
+        if texts.is_empty() {
+            return;
+        }
+        let string = match reserve {
+            Some(Value::Str(s)) => {
+                texts.push(s.clone());
+                true
+            }
+            _ => false,
+        };
+        let Some(widths) = self.measure(element, node, &texts) else {
+            return;
+        };
+        let reserved =
+            crate::runtime::Reserved::of(reserve, string.then(|| widths[texts.len() - 1]));
+        let Some(reserved) = reserved else { return };
+        let size = match style.value(self.props, builtin_id!("font-size")) {
+            Some(Value::Length(size)) => *size,
+            _ => Abs::pt(11.0),
+        };
+        let overflow = style.value(self.props, builtin_id!("overflow"));
+        let shown = texts.len() - usize::from(string);
+        // The widest rendering, the first of them on a tie.
+        let widest = (0..shown).fold(0, |best, i| if widths[i] > widths[best] { i } else { best });
+        if let Some(diagnostic) = crate::runtime::overflow(
+            element,
+            &reserved,
+            &texts[widest],
+            widths[widest],
+            size,
+            overflow,
+        ) && self
+            .reported
+            .insert(eco_format!("reserve:{:?}", element.span))
+        {
+            diag::report(self.db, diagnostic);
+        }
+    }
+
+    /// The widths of `texts`, each collected as a paragraph in the style of
+    /// `node` that joins no block, shaped and then dropped; `None` where
+    /// one gives no paragraph.
+    fn measure(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        texts: &[EcoString],
+    ) -> Option<Vec<Abs>> {
+        let style = &node.style;
+        let before = self.pending.len();
+        let markers = std::mem::take(&mut self.markers);
+        for text in texts {
+            self.open(style, element, None);
+            let mut builder = Builder::default();
+            builder.push_part(text, style, element.span, TextSource::WHOLE, false);
+            self.finish_as(builder, style, element.span, node.location);
+            self.blocks.pop();
+        }
+        self.markers = markers;
+        let measured: Vec<CollectedParagraph> = self.pending.drain(before..).collect();
+        if measured.len() != texts.len() {
+            return None;
+        }
+        let inputs: Vec<Paragraph> = measured.iter().map(|p| p.paragraph.clone()).collect();
+        let shaped = self.db.text_cache().shape_all_checked(&inputs, &mut || {});
+        Some(
+            measured
+                .iter()
+                .zip(shaped)
+                .map(|(paragraph, shaped)| {
+                    let mut width = 0.0;
+                    for item in &shaped.items {
+                        let folio_text::ItemKind::Glyphs {
+                            glyphs,
+                            units_per_em,
+                        } = &item.kind
+                        else {
+                            continue;
+                        };
+                        let size = paragraph
+                            .segments
+                            .get(item.segment)
+                            .and_then(|s| {
+                                match s.style.value(self.props, builtin_id!("font-size")) {
+                                    Some(Value::Length(size)) => Some(size.to_pt()),
+                                    _ => None,
+                                }
+                            })
+                            .unwrap_or(11.0);
+                        let units: i64 = glyphs.iter().map(|g| i64::from(g.x_advance)).sum();
+                        width += units as f64 * size / f64::from(*units_per_em);
+                    }
+                    Abs::pt(width)
+                })
+                .collect(),
+        )
     }
 
     /// Warns, once per build and element, that an element other than an

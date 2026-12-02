@@ -1,0 +1,3 @@
+// The default look of the controls (SPEC §13.5): on a static target each
+// shows its caption, *Launch angle: 45°*, which needs no styling of its
+// own. `#inputs[..]` groups controls; it is a block like any other.

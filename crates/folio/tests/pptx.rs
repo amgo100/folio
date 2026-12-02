@@ -751,3 +751,37 @@ fn the_body_starts_below_a_picture_above_its_text() {
         "{body}"
     );
 }
+
+/// Dynamic elements (SPEC §10.5) show their static fallbacks: what their
+/// components lower into them, and a stylesheet's `fallback` in its place.
+#[test]
+fn dynamic_elements_show_their_fallbacks() {
+    let world = world(
+        "countdown.starter { fallback: text(\"5 minutes\"); }\n",
+        "#slide[\n  Time left: #countdown(90s)\n\n  Starter: #countdown(5min, class: \"starter\")\n\n  \
+         #slider(\"angle\", label: [Launch angle], min: 10, max: 80, value: 45, unit: \"deg\")\n\n  \
+         #toggle(\"air\", label: [Air resistance])\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    // Each is the component's own mapping: no fallback is warned of, only
+    // the slider's value, a formula, as the writer gives formulas.
+    assert!(
+        messages
+            .iter()
+            .all(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    for shown in [
+        "Time left: ",
+        "01:30",
+        "Starter: ",
+        "5 minutes",
+        "Launch angle: ",
+        "Air resistance: off",
+    ] {
+        assert!(slide.contains(shown), "{shown:?} not in {slide}");
+    }
+    // The slider's value is set as `qty` sets it: a formula.
+    assert!(slide.contains("45"), "{slide}");
+}

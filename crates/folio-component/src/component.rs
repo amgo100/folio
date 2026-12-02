@@ -13,6 +13,7 @@ use crate::lint::LintDiagnostic;
 use crate::mapping::MappingDecl;
 use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
+use crate::runtime::{RuntimeBehaviour, RuntimeDecl};
 use crate::template::TemplateDecl;
 use crate::value::Value;
 
@@ -129,6 +130,15 @@ pub trait Component: Send + Sync {
         let _ = (element, instance, cx);
         None
     }
+
+    /// The runtime behaviour of one of the component's dynamic elements
+    /// (SPEC §3.2, §10.5), as [`Declarations::runtime`] declares them.
+    /// `None` for an element without one; a component without dynamic
+    /// elements keeps the default.
+    fn runtime(&self, element: &str) -> Option<&dyn RuntimeBehaviour> {
+        let _ = element;
+        None
+    }
 }
 
 /// What identifies a component and what it supports.
@@ -220,6 +230,12 @@ pub struct Declarations {
     /// without one is mapped to the manifest's targets and falls back to
     /// the generic template export.
     pub mappings: EcoVec<MappingDecl>,
+    /// The component's dynamic elements (SPEC §3.2, §10.5): the elements
+    /// with runtime behaviour, and which of them are inputs (§10.6).
+    pub runtime: EcoVec<RuntimeDecl>,
+    /// The elements that are scopes of inputs (SPEC §10.6), such as
+    /// `#inputs`: the inputs inside an instance are named within it.
+    pub input_scopes: EcoVec<Name>,
 }
 
 impl Declarations {

@@ -1,0 +1,24 @@
+[package]
+name = "folio-component-inputs"
+description = "The inputs component of Folio: sliders, steppers, toggles, choices and buttons for live slides, with their static captions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# A first-party component reaches the compiler only through
+# `folio-component` (SPEC §2.2, §3). Dev-dependencies are exempt: the tests
+# build inputs with `folio`.
+[dependencies]
+folio-component.workspace = true
+ecow.workspace = true
+semver.workspace = true
+
+[dev-dependencies]
+folio.workspace = true
+folio-pdf.workspace = true
+
+[lints]
+workspace = true

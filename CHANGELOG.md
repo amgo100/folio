@@ -53,6 +53,15 @@ published (SPEC §16.1).
   ticks and titles like `v / m s⁻¹`, and graph paper a rule can show or
   hide. Functions are sampled more densely where they bend, and editing a
   data file redraws only the plot that reads it.
+- **Countdowns and controls on slides** with the timer and inputs
+  components: `#countdown(5min, start: on-step(2))` and
+  `#slider("angle", label: [Launch angle], min: 10, max: 80, value: 45,
+  unit: "deg")`, with `stepper`, `toggle`, `choice`, `button` and
+  `#inputs[..]`. On paper they show what they start at (`05:00`, *Launch
+  angle: 45°*), or what a stylesheet's `fallback` says, and Folio checks
+  that triggers and bindings name what they read, that each control
+  has a name of its own on its slide, and that every value a countdown
+  or control can show fits the box its `reserve` gives it.
 - **Cite sources** from a BibTeX or CSL-JSON file, in a built-in citation
   style, with a bibliography.
 - **Write in English or Polish**, with the right quotation marks,

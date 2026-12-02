@@ -322,8 +322,9 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
     }
-    // The Sequence stage reads these, and the PowerPoint writer the
-    // fitting of slides (SPEC §10.1, §11.3).
+    // The Sequence stage reads these, the PowerPoint writer the fitting
+    // of slides (SPEC §10.1, §11.3), and the text stage a dynamic
+    // element's `fallback`, `reserve` and `overflow` (§10.5).
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
@@ -334,6 +335,9 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
                 | "animation"
                 | "slide-overflow"
                 | "slide-fit-margin"
+                | "fallback"
+                | "reserve"
+                | "overflow"
         )
     {
         return None;
@@ -1086,9 +1090,37 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
-    for name in ["live-static", "overflow", "reserve", "fallback"] {
-        prop(name, Any, Value::Auto, Layout);
-    }
+    prop("live-static", Any, Value::Auto, Layout);
+    // SPEC §10.5, §10.6: what a rendering larger than its reserved box
+    // is: `error`, or accepted by `clip` and `shrink`; `auto`, a warning.
+    prop(
+        "overflow",
+        any_of([Auto, kw(&["error", "clip", "shrink"])]),
+        Value::Auto,
+        Layout,
+    );
+    // SPEC §10.5: the box a dynamic element or live region occupies,
+    // `auto`, a size, or a string measured in its font.
+    prop(
+        "reserve",
+        any_of([Auto, Length, list(Length), Str]),
+        Value::Auto,
+        Layout,
+    );
+    // SPEC §10.5: what a dynamic element shows on a static target: its
+    // component's fallback (`auto`), its caption, nothing, or text.
+    prop(
+        "fallback",
+        any_of([
+            Auto,
+            PropertyType::None,
+            kw(&["caption"]),
+            Str,
+            PropertyType::Call(EcoVec::from([n("text")])),
+        ]),
+        Value::Auto,
+        Layout,
+    );
     // SPEC §11.3: what an element is on its slide, and the layout of the
     // slide it is on.
     prop(

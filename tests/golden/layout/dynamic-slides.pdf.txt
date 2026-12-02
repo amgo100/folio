@@ -1,0 +1,47 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 3 page(s)
+page 1 960.00 × 540.00, 1 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 23.52..23.52
+    box (0.00, 0.00) 864.00 × 28.71 main.fol:1:2 baselines 23.52..23.52
+      box (0.00, 0.00) 864.00 × 28.71 main.fol:1:2 baselines 23.52..23.52 keep penalty 10000
+        text (0.00, 23.52) NewCM10-Bold 17.60 w 93.67 11 glyph(s) "Projectiles"
+page 2 960.00 × 540.00, 3 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 17.45..75.90
+    box (0.00, 0.00) 864.00 × 78.91 main.fol:1:2 baselines 17.45..75.90
+      box (0.00, 0.00) 864.00 × 78.91 main.fol:6:2 baselines 17.45..75.90
+        box (0.00, 0.00) 864.00 × 78.91 main.fol:7:3 baselines 17.45..75.90
+          box (0.00, 0.00) 864.00 × 25.57 main.fol:7:3 baselines 17.45..17.45 keep penalty 10000
+            text (0.00, 17.45) NewCM10-Bold 15.40 w 54.93 7 glyph(s) "Starter"
+          box (0.00, 33.27) 864.00 × 22.74 main.fol:9:3 baselines 15.97..15.97
+            text (0.00, 15.97) NewCM10-Regular 11.00 w 217.29 45 glyph(s) "Sketch the path of a ball thrown at an angle."
+          box (0.00, 61.50) 864.00 × 17.40 main.fol:11:4 baselines 14.40..14.40
+            text (0.00, 14.40) SourceCodePro-Regular 11.00 w 59.40 9 glyph(s) "5 minutes"
+page 3 960.00 × 540.00, 7 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 17.45..188.85
+    box (0.00, 0.00) 864.00 × 191.85 main.fol:1:2 baselines 17.45..188.85
+      box (0.00, 0.00) 864.00 × 191.85 main.fol:14:2 baselines 17.45..188.85
+        box (0.00, 0.00) 864.00 × 191.85 main.fol:15:3 baselines 17.45..188.85
+          box (0.00, 0.00) 864.00 × 25.57 main.fol:15:3 baselines 17.45..17.45 keep penalty 10000
+            text (0.00, 17.45) NewCM10-Bold 15.40 w 161.98 21 glyph(s) "Range of a projectile"
+          box (0.00, 33.27) 864.00 × 22.74 main.fol:17:4 baselines 15.97..15.97
+            text (0.00, 15.97) NewCM10-Regular 11.00 w 70.74 14 glyph(s) "Launch angle: "
+            box (70.74, 8.46) 15.12 × 7.76 main.fol:17:4
+              text (0.00, 7.51) NewCMMath-Regular 11.00 w 11.00 2 glyph(s) "45"
+              text (11.00, 7.51) NewCMMath-Regular 11.00 w 4.12 1 glyph(s) "°"
+          box (0.00, 61.50) 864.00 × 22.74 main.fol:19:4 baselines 15.97..15.97
+            text (0.00, 15.97) NewCM10-Regular 11.00 w 72.33 14 glyph(s) "Launch speed: "
+            box (72.33, 6.85) 38.71 × 9.24 main.fol:19:4
+              text (0.00, 9.12) NewCMMath-Regular 11.00 w 11.00 2 glyph(s) "12"
+              text (12.83, 9.12) NewCMMath-Regular 11.00 w 9.25 1 glyph(s) "m"
+              text (23.92, 9.12) NewCMMath-Regular 11.00 w 4.33 1 glyph(s) "s"
+              text (28.25, 5.13) NewCMMath-Regular 7.70 w 5.99 1 glyph(s) "−"
+              text (34.24, 5.13) NewCMMath-Regular 7.70 w 3.85 1 glyph(s) "1"
+          box (0.00, 89.74) 864.00 × 50.97 main.fol:21:4 baselines 15.97..44.21
+            box (0.00, 0.00) 864.00 × 22.74 main.fol:22:6 baselines 15.97..15.97
+              text (0.00, 15.97) NewCM10-Regular 11.00 w 84.50 18 glyph(s) "Air resistance: off"
+            box (0.00, 28.24) 864.00 × 22.74 main.fol:24:6 baselines 15.97..15.97
+              text (0.00, 15.97) NewCM10-Regular 11.00 w 65.75 13 glyph(s) "Planet: Earth"
+          box (0.00, 146.21) 864.00 × 22.74 main.fol:27:4 baselines 15.97..15.97
+            text (0.00, 15.97) NewCM10-Regular 11.00 w 57.79 10 glyph(s) "New sample"
+          box (0.00, 174.45) 864.00 × 17.40 main.fol:29:4 baselines 14.40..14.40
+            text (0.00, 14.40) SourceCodePro-Regular 11.00 w 33.00 5 glyph(s) "01:30"
