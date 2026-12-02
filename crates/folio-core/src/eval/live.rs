@@ -1,0 +1,747 @@
+//! Live regions in evaluation (SPEC §10.6): `#live(samples: .., bind: ..,
+//! (angle, speed) => [..])`.
+//!
+//! A region's function is called when the explicit `#slide` around it is
+//! made, since only then are the inputs of its scope known: each
+//! parameter names an input in scope, the innermost first (an `#inputs`
+//! inside the slide, then the slide), or an entry of `bind:`, a value that
+//! another dynamic element publishes. The function is called with the
+//! inputs' and bound values' defaults, and its content becomes the
+//! region's body, which static targets show.
+//!
+//! A region with `samples` is also rendered at each of them. The slide's
+//! samples are numbered across its regions in document order, from 1,
+//! and each rendering is a `live-rendering` element with its `sample`
+//! number; so is the caption of each input that a sample sets. The body
+//! of the region holds the rendering at the defaults, sample 0, and its
+//! samples' after it; the body of an input holds its caption at its
+//! default, sample 0, and at each sample that sets it. Select keeps, in
+//! each build, the renderings of the sample the build shows and leaves
+//! the others out (`crate::variants::select`), so that a deck's sample
+//! pages show the slide with one sample's values (§10.6).
+//!
+//! A region is sealed: its content may not hold what would reach outside
+//! it, which this checks once its function has made it.
+
+use std::collections::HashMap;
+
+use ecow::{EcoString, EcoVec, eco_format};
+use folio_component::{BODY, ElementKind, Location, Name, QualifiedName};
+use folio_syntax::Span;
+use folio_syntax::ast::{self, AstNode};
+
+use super::content::{Content, Element, Node};
+use super::error::{EvalError, EvalResult};
+use super::value::{Arg, Args, Dict, Func, Value};
+use super::vm::Vm;
+use crate::db::component_host;
+
+/// The built-in element of a live region.
+pub(crate) const LIVE: &str = "live";
+/// The built-in element of one of its renderings, or of an input's
+/// caption, at a sample.
+pub(crate) const RENDERING: &str = "live-rendering";
+/// The field of a rendering that holds its sample's number: 0 for the
+/// defaults.
+pub(crate) const SAMPLE: &str = "sample";
+
+/// Whether an element is the built-in `name`.
+fn is(element: &Element, name: &str) -> bool {
+    element.name.namespace.is_none() && element.name.name.as_str() == name
+}
+
+/// An input of a scope, as a region's parameter reads it.
+#[derive(Clone)]
+struct Input {
+    /// Its `name` field.
+    name: EcoString,
+    /// The value it publishes before anything happens.
+    default: Value,
+}
+
+/// A parameter of a region's function, with where it is written.
+struct Param {
+    name: EcoString,
+    span: Span,
+}
+
+impl Vm<'_> {
+    /// Checks a live region as it is called, before the slide around it
+    /// renders it: it takes a function and no content, `samples` is a list
+    /// of dictionaries and `bind` a dictionary of published values.
+    pub(super) fn check_live(&mut self, element: &Element) -> EvalResult<()> {
+        if !is(element, LIVE) {
+            return Ok(());
+        }
+        let span = element.span;
+        if let Some(Value::Content(body)) = element.field(BODY)
+            && !body.is_empty()
+        {
+            return Err(EvalError::new(
+                span,
+                "a live region takes no content: its function makes it",
+            )
+            .with_hint("write it as `#live((angle) => [..])`")
+            .into());
+        }
+        let Some(Value::Func(func)) = element.field("func") else {
+            return Ok(());
+        };
+        params(func, span)?;
+        match element.field("samples") {
+            None | Some(Value::None) => {}
+            Some(Value::Array(items))
+                if items.iter().all(|item| matches!(item, Value::Dict(_))) => {}
+            Some(other) => {
+                return Err(EvalError::new(
+                    span,
+                    eco_format!(
+                        "`samples` takes a list of dictionaries of input values, such as \
+                         `((angle: 30), (angle: 60))`, not {}",
+                        super::ops::short_repr(other)
+                    ),
+                )
+                .into());
+            }
+        }
+        match element.field("bind") {
+            None | Some(Value::None) => {}
+            Some(Value::Dict(dict))
+                if dict.iter().all(|(_, v)| match v {
+                    Value::Dict(d) => super::runtime::published_parts(d).is_some(),
+                    _ => false,
+                }) => {}
+            Some(_) => {
+                return Err(EvalError::new(
+                    span,
+                    "`bind` takes a dictionary of published values, such as `(left: \
+                     <timer:task>.remaining)`",
+                )
+                .into());
+            }
+        }
+        match element.field("seed") {
+            None | Some(Value::None | Value::Int(_) | Value::Str(_)) => Ok(()),
+            Some(other) => Err(EvalError::new(
+                span,
+                eco_format!(
+                    "a live region's `seed` is an integer or a string, not {}",
+                    super::ops::short_repr(other)
+                ),
+            )
+            .into()),
+        }
+    }
+
+    /// The slide `element` with each live region in it rendered (see the
+    /// module docs); any other element as it is.
+    pub(super) fn live_regions(&mut self, mut element: Element) -> EvalResult<Element> {
+        if !is(&element, "slide") || !holds_live(&element) {
+            return Ok(element);
+        }
+        let mut scopes = vec![self.scope_inputs(&element)];
+        let mut cx = Regions {
+            next_sample: 1,
+            samples: HashMap::new(),
+            labelled: labelled_dynamic(&element),
+        };
+        self.render_fields(&mut element, &mut scopes, &mut cx)?;
+        if !cx.samples.is_empty() {
+            self.sample_captions(&mut element, &cx.samples)?;
+        }
+        Ok(element)
+    }
+
+    /// The inputs that are in the scope that `element` opens: those it
+    /// holds, but in the input scopes inside it.
+    fn scope_inputs(&self, element: &Element) -> Vec<Input> {
+        let mut out = Vec::new();
+        for (_, value) in element.fields.iter() {
+            for content in contents(value) {
+                self.collect_inputs(content, &mut out);
+            }
+        }
+        out
+    }
+
+    fn collect_inputs(&self, content: &Content, out: &mut Vec<Input>) {
+        for node in content.nodes() {
+            let Node::Element(element) = node else {
+                continue;
+            };
+            if let Some(input) = self.input(element) {
+                out.push(input);
+                continue;
+            }
+            if self.is_input_scope(element) {
+                continue;
+            }
+            for (_, value) in element.fields.iter() {
+                for content in contents(value) {
+                    self.collect_inputs(content, out);
+                }
+            }
+        }
+    }
+
+    /// An input of a component, with its default value; `None` for
+    /// another element.
+    fn input(&self, element: &Element) -> Option<Input> {
+        let namespace = element.name.namespace.as_ref()?;
+        let host = component_host(self.db, self.project).as_ref()?;
+        let component = host
+            .components()
+            .find(|c| &c.manifest.namespace() == namespace)?;
+        let decl = component.runtime_decl(element.name.name.as_str())?;
+        if !decl.input {
+            return None;
+        }
+        let Some(Value::Str(name)) = element.field("name") else {
+            return None;
+        };
+        let signature = component
+            .runtime(element.name.name.as_str())?
+            .signature(&super::instance_view(element));
+        let default = signature
+            .get("value")
+            .or_else(|| signature.presses())
+            .map_or(Value::None, |v| from_plain(&v.default));
+        Some(Input {
+            name: name.clone(),
+            default,
+        })
+    }
+
+    fn is_input_scope(&self, element: &Element) -> bool {
+        let Some(namespace) = element.name.namespace.as_ref() else {
+            return false;
+        };
+        component_host(self.db, self.project)
+            .as_ref()
+            .and_then(|host| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+            })
+            .is_some_and(|c| c.is_input_scope(element.name.name.as_str()))
+    }
+
+    /// Renders the regions in the content fields of `element`.
+    fn render_fields(
+        &mut self,
+        element: &mut Element,
+        scopes: &mut Vec<Vec<Input>>,
+        cx: &mut Regions,
+    ) -> EvalResult<()> {
+        let keys: Vec<EcoString> = element
+            .fields
+            .iter()
+            .filter(|(_, v)| holds_live_value(v))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for key in keys {
+            let Some(value) = element.fields.remove(&key) else {
+                continue;
+            };
+            let value = self.render_value(value, scopes, cx)?;
+            element.fields.insert(key, value);
+        }
+        Ok(())
+    }
+
+    fn render_value(
+        &mut self,
+        value: Value,
+        scopes: &mut Vec<Vec<Input>>,
+        cx: &mut Regions,
+    ) -> EvalResult<Value> {
+        Ok(match value {
+            Value::Content(content) => Value::Content(self.render_content(content, scopes, cx)?),
+            Value::Array(items) => {
+                let mut out = EcoVec::with_capacity(items.len());
+                for item in items {
+                    out.push(if holds_live_value(&item) {
+                        self.render_value(item, scopes, cx)?
+                    } else {
+                        item
+                    });
+                }
+                Value::Array(out.into_iter().collect())
+            }
+            other => other,
+        })
+    }
+
+    fn render_content(
+        &mut self,
+        mut content: Content,
+        scopes: &mut Vec<Vec<Input>>,
+        cx: &mut Regions,
+    ) -> EvalResult<Content> {
+        if !content.nodes().iter().any(node_holds_live) {
+            return Ok(content);
+        }
+        for element in content.elements_mut() {
+            if is(element, LIVE) {
+                self.render_region(element, scopes, cx)?;
+            } else if holds_live(element) {
+                let scope = self.is_input_scope(element);
+                if scope {
+                    let inputs = self.scope_inputs(element);
+                    scopes.push(inputs);
+                }
+                self.render_fields(element, scopes, cx)?;
+                if scope {
+                    scopes.pop();
+                }
+            }
+        }
+        Ok(content)
+    }
+
+    /// Renders one region at its defaults and at its samples, numbering
+    /// these from `cx.next_sample`.
+    fn render_region(
+        &mut self,
+        element: &mut Element,
+        scopes: &[Vec<Input>],
+        cx: &mut Regions,
+    ) -> EvalResult<()> {
+        let span = element.span;
+        let Some(Value::Func(func)) = element.field("func").cloned() else {
+            return Ok(());
+        };
+        let params = params(&func, span)?;
+        let bind = match element.field("bind") {
+            Some(Value::Dict(dict)) => dict.clone(),
+            _ => Dict::new(),
+        };
+        // The default of each parameter: an input's in scope, the
+        // innermost first, else a bound value's.
+        let mut defaults: Vec<Value> = Vec::with_capacity(params.len());
+        let mut sources: Vec<Option<EcoString>> = Vec::with_capacity(params.len());
+        for param in &params {
+            if let Some(input) = scopes
+                .iter()
+                .rev()
+                .find_map(|scope| scope.iter().find(|i| i.name == param.name))
+            {
+                defaults.push(input.default.clone());
+                sources.push(Some(input.name.clone()));
+            } else if let Some(Value::Dict(reference)) = bind.get(&param.name) {
+                defaults.push(self.bound_default(reference, &cx.labelled, span)?);
+                sources.push(None);
+            } else {
+                let mut names: Vec<String> = scopes
+                    .iter()
+                    .flatten()
+                    .map(|i| format!("`{}`", i.name))
+                    .collect();
+                names.sort();
+                names.dedup();
+                let mut error = EvalError::new(
+                    param.span,
+                    eco_format!(
+                        "`{}` names no input in scope and no `bind:` entry of this live region",
+                        param.name
+                    ),
+                );
+                error = if names.is_empty() {
+                    error.with_hint(
+                        "a live region reads the inputs of its `#slide`, or of the \
+                         `#inputs[..]` it stands in, by their names",
+                    )
+                } else {
+                    error.with_hint(eco_format!("the inputs in scope are {}", names.join(", ")))
+                };
+                return Err(error.into());
+            }
+        }
+        let default = self.render_at(&func, &defaults, span)?;
+        let samples: Vec<Dict> = match element.field("samples") {
+            Some(Value::Array(items)) => items
+                .iter()
+                .filter_map(|item| match item {
+                    Value::Dict(dict) => Some(dict.clone()),
+                    _ => None,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        if samples.is_empty() {
+            element.fields.insert(BODY.into(), Value::Content(default));
+            return Ok(());
+        }
+        let block = holds_blocks(&default);
+        let mut body = Content::node(Node::Element(rendering(0, default, block, span)));
+        for sample in samples {
+            let mut values = defaults.clone();
+            for (key, value) in sample.iter() {
+                let Some(i) = params.iter().position(|p| p.name == *key) else {
+                    let names: Vec<String> =
+                        params.iter().map(|p| format!("`{}`", p.name)).collect();
+                    return Err(EvalError::new(
+                        span,
+                        eco_format!(
+                            "a sample names `{key}`, which is no parameter of this live region"
+                        ),
+                    )
+                    .with_hint(eco_format!("its parameters are {}", names.join(", ")))
+                    .into());
+                };
+                values[i] = value.clone();
+                if let Some(input) = &sources[i] {
+                    cx.samples
+                        .entry(input.clone())
+                        .or_default()
+                        .push((cx.next_sample, value.clone()));
+                }
+            }
+            let content = self.render_at(&func, &values, span)?;
+            body.extend(Content::node(Node::Element(rendering(
+                cx.next_sample,
+                content,
+                block,
+                span,
+            ))));
+            cx.next_sample += 1;
+        }
+        element.fields.insert(BODY.into(), Value::Content(body));
+        Ok(())
+    }
+
+    /// The content a region's function makes from `values`, checked to be
+    /// sealed.
+    fn render_at(&mut self, func: &Func, values: &[Value], span: Span) -> EvalResult<Content> {
+        let args = Args::new(
+            span,
+            values
+                .iter()
+                .map(|value| Arg {
+                    span,
+                    name: None,
+                    scope: None,
+                    value: value.clone(),
+                    spelling: None,
+                })
+                .collect(),
+        );
+        let value = self.call(func.clone(), args, span)?;
+        let content = match value {
+            Value::Content(content) => content,
+            other => self.display(other, span)?,
+        };
+        sealed(&content, span)?;
+        Ok(content)
+    }
+
+    /// The default of a value bound with `bind:`: the default its element,
+    /// a dynamic element of the slide, publishes.
+    fn bound_default(
+        &self,
+        reference: &Dict,
+        labelled: &HashMap<EcoString, Element>,
+        span: Span,
+    ) -> EvalResult<Value> {
+        let Some((label, value)) = super::runtime::published_parts(reference) else {
+            return Ok(Value::None);
+        };
+        let Some(element) = labelled.get(&label) else {
+            return Err(EvalError::new(
+                span,
+                eco_format!(
+                    "`<{label}>` labels no dynamic element on this slide, so this live region \
+                     cannot bind its `{value}`"
+                ),
+            )
+            .with_hint("a live region binds the values of dynamic elements on its own slide")
+            .into());
+        };
+        let Some(signature) = self.signature(element) else {
+            return Ok(Value::None);
+        };
+        // A name the signature does not publish is reported by the checks
+        // of the build (`crate::runtime`).
+        Ok(signature
+            .get(&value)
+            .map_or(Value::None, |v| from_plain(&v.default)))
+    }
+
+    fn signature(&self, element: &Element) -> Option<folio_component::RuntimeSignature> {
+        let namespace = element.name.namespace.as_ref()?;
+        let host = component_host(self.db, self.project).as_ref()?;
+        let behaviour = host
+            .components()
+            .find(|c| &c.manifest.namespace() == namespace)?
+            .runtime(element.name.name.as_str())?;
+        Some(behaviour.signature(&super::instance_view(element)))
+    }
+
+    /// Gives each input that a sample sets its caption at that sample,
+    /// beside its caption at its default.
+    fn sample_captions(
+        &mut self,
+        element: &mut Element,
+        samples: &HashMap<EcoString, Vec<(u32, Value)>>,
+    ) -> EvalResult<()> {
+        let keys: Vec<EcoString> = element.fields.iter().map(|(k, _)| k.clone()).collect();
+        for key in keys {
+            let Some(value) = element.fields.remove(&key) else {
+                continue;
+            };
+            let value = self.caption_value(value, samples)?;
+            element.fields.insert(key, value);
+        }
+        Ok(())
+    }
+
+    fn caption_value(
+        &mut self,
+        value: Value,
+        samples: &HashMap<EcoString, Vec<(u32, Value)>>,
+    ) -> EvalResult<Value> {
+        Ok(match value {
+            Value::Content(mut content) => {
+                for child in content.elements_mut() {
+                    if let Some(Value::Str(name)) = child.field("name").cloned()
+                        && let Some(at) = samples.get(&name)
+                        && self.input(child).is_some()
+                    {
+                        self.caption_at(child, at)?;
+                    } else if !is(child, LIVE) {
+                        self.sample_captions(child, samples)?;
+                    }
+                }
+                Value::Content(content)
+            }
+            Value::Array(items) => {
+                let mut out = EcoVec::with_capacity(items.len());
+                for item in items {
+                    out.push(self.caption_value(item, samples)?);
+                }
+                Value::Array(out.into_iter().collect())
+            }
+            other => other,
+        })
+    }
+
+    /// Makes an input's body its caption at its default, sample 0, and at
+    /// each sample in `at`.
+    fn caption_at(&mut self, input: &mut Element, at: &[(u32, Value)]) -> EvalResult<()> {
+        let span = input.span;
+        let Some(Value::Content(own)) = input.field(BODY).cloned() else {
+            return Ok(());
+        };
+        let Some(behaviour) = behaviour(self.db, self.project, input) else {
+            return Ok(());
+        };
+        let mut body = Content::node(Node::Element(rendering(0, own, false, span)));
+        for (sample, value) in at {
+            let mut at_sample = input.clone();
+            at_sample.fields.insert("value".into(), value.clone());
+            let fallback = super::runtime::fallback(behaviour, &super::instance_view(&at_sample));
+            let caption = self.fallback_content(&fallback, &at_sample, span)?;
+            body.extend(Content::node(Node::Element(rendering(
+                *sample, caption, false, span,
+            ))));
+        }
+        input.fields.insert(BODY.into(), Value::Content(body));
+        Ok(())
+    }
+}
+
+/// The runtime behaviour of a component's dynamic element.
+fn behaviour<'d>(
+    db: &'d dyn crate::db::Db,
+    project: crate::db::Project,
+    element: &Element,
+) -> Option<&'d dyn folio_component::RuntimeBehaviour> {
+    let namespace = element.name.namespace.as_ref()?;
+    let host = component_host(db, project).as_ref()?;
+    host.components()
+        .find(|c| &c.manifest.namespace() == namespace)?
+        .runtime(element.name.name.as_str())
+}
+
+/// What rendering a slide's regions keeps track of.
+struct Regions {
+    /// The number of the slide's next sample.
+    next_sample: u32,
+    /// The values each sample sets, by the input's name.
+    samples: HashMap<EcoString, Vec<(u32, Value)>>,
+    /// The slide's labelled elements, which `bind:` names.
+    labelled: HashMap<EcoString, Element>,
+}
+
+/// A rendering of a region, or an input's caption, at sample `sample`.
+fn rendering(sample: u32, content: Content, block: bool, span: Span) -> Element {
+    let mut fields = Dict::new();
+    fields.insert(SAMPLE.into(), Value::Int(i64::from(sample)));
+    fields.insert(BODY.into(), Value::Content(content));
+    Element {
+        name: QualifiedName::unqualified(Name::new(RENDERING).expect("a name")),
+        kind: if block {
+            ElementKind::Block
+        } else {
+            ElementKind::Inline
+        },
+        fields,
+        label: None,
+        span,
+        location: Location::DETACHED,
+        origin: Default::default(),
+    }
+}
+
+/// The parameters of a region's function: names, one per input or bound
+/// value it reads.
+fn params(func: &Func, span: Span) -> EvalResult<Vec<Param>> {
+    let Func::Closure(closure) = func else {
+        return Err(EvalError::new(
+            span,
+            "a live region takes a function of its inputs, such as `(angle) => [..]`",
+        )
+        .into());
+    };
+    let Some(node) = closure.node().cast::<ast::Closure<'_>>() else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for param in node.params().children() {
+        match param {
+            ast::Param::Pos(ast::Pattern::Normal(ast::Expr::Ident(ident))) => out.push(Param {
+                name: ident.get().clone(),
+                span: ident.span(),
+            }),
+            other => {
+                return Err(EvalError::new(
+                    other.to_untyped().span(),
+                    "a live region's function takes plain parameters, each the name of an \
+                     input or of a `bind:` entry",
+                )
+                .into());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The labelled dynamic elements in a slide, by their labels.
+fn labelled_dynamic(slide: &Element) -> HashMap<EcoString, Element> {
+    fn walk(element: &Element, out: &mut HashMap<EcoString, Element>) {
+        for (_, value) in element.fields.iter() {
+            for content in contents(value) {
+                for node in content.nodes() {
+                    if let Node::Element(child) = node {
+                        if let Some(label) = &child.label
+                            && child.name.namespace.is_some()
+                        {
+                            out.entry(label.clone()).or_insert_with(|| child.clone());
+                        }
+                        walk(child, out);
+                    }
+                }
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    walk(slide, &mut out);
+    out
+}
+
+/// The content a field's value holds.
+fn contents(value: &Value) -> Vec<&Content> {
+    match value {
+        Value::Content(content) => vec![content],
+        Value::Array(items) => items.iter().flat_map(contents).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn holds_live(element: &Element) -> bool {
+    element.fields.iter().any(|(_, v)| holds_live_value(v))
+}
+
+fn holds_live_value(value: &Value) -> bool {
+    match value {
+        Value::Content(content) => content.nodes().iter().any(node_holds_live),
+        Value::Array(items) => items.iter().any(holds_live_value),
+        _ => false,
+    }
+}
+
+fn node_holds_live(node: &Node) -> bool {
+    match node {
+        Node::Element(element) => is(element, LIVE) || holds_live(element),
+        _ => false,
+    }
+}
+
+fn holds_blocks(content: &Content) -> bool {
+    content.nodes().iter().any(|node| match node {
+        Node::Parbreak(_) => true,
+        Node::Element(element) => crate::model::is_block(element.kind),
+        _ => false,
+    })
+}
+
+/// Checks that a region's content is sealed (SPEC §10.6): it holds no
+/// float, note, label, heading, citation, step control or other live
+/// region, which would reach outside it.
+fn sealed(content: &Content, span: Span) -> EvalResult<()> {
+    for node in content.nodes() {
+        let Node::Element(element) = node else {
+            continue;
+        };
+        let what = if matches!(element.kind, ElementKind::Float) {
+            Some("a float")
+        } else if matches!(element.kind, ElementKind::Note) {
+            Some("a note")
+        } else if element.label.is_some() {
+            Some("a label")
+        } else if element.name.namespace.is_none() {
+            match element.name.name.as_str() {
+                "heading" => Some("a heading"),
+                "cite" | "bibliography" => Some("a citation"),
+                "pause" | "only" | "uncover" | "alert" => Some("a step control"),
+                LIVE => Some("a live region"),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(what) = what {
+            return Err(EvalError::new(
+                element.span,
+                eco_format!("a live region cannot hold {what}"),
+            )
+            .with_hint(
+                "a live region is sealed: what it shows is redrawn as its inputs change, so \
+                 nothing in it may reach the rest of the document",
+            )
+            .with_related(
+                folio_syntax::DiagSpan::from_span(span, None),
+                "the live region",
+            )
+            .into());
+        }
+        for (_, value) in element.fields.iter() {
+            for inner in contents(value) {
+                sealed(inner, span)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A component's plain value as a script's.
+fn from_plain(value: &folio_component::Value) -> Value {
+    use folio_component::Value as Plain;
+    match value {
+        Plain::Int(i) => Value::Int(*i),
+        Plain::Number(n) => Value::Float(n.get().into()),
+        Plain::Bool(b) => Value::Bool(*b),
+        Plain::Str(s) => Value::Str(s.clone()),
+        Plain::Duration(d) => Value::Duration(super::value::Duration(*d)),
+        _ => Value::None,
+    }
+}

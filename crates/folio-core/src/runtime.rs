@@ -95,6 +95,22 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
     let mut scopes: HashMap<usize, Vec<(EcoString, Span)>> = HashMap::new();
     let opens_scope = |element: &Element| is_scope(host, element).is_some();
     scope_walk(root, None, &mut 0, &opens_scope, &mut |element, scope| {
+        // A live region reads the inputs of its slide (SPEC §10.6).
+        if element.name.namespace.is_none()
+            && element.name.name.as_str() == "live"
+            && scope.is_none()
+        {
+            out.push(
+                Diagnostic::error(
+                    element.span,
+                    "a live region reads the inputs of its slide, so only an explicit `#slide` \
+                     can hold it in this version",
+                )
+                .with_code(CODE)
+                .with_hint("put it in a `#slide[..]`; slides that a `slide-break` rule makes hold no inputs"),
+            );
+            return;
+        }
         let Some(component) = dynamic(element).or_else(|| is_scope(host, element)) else {
             return;
         };

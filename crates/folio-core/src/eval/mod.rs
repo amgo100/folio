@@ -110,6 +110,7 @@ mod generate;
 mod graphic;
 mod grid;
 mod library;
+mod live;
 mod math;
 pub(crate) mod ops;
 mod runtime;

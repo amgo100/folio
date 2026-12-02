@@ -319,6 +319,30 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .positional(["on", "body"])
             .body(content(Inline))
             .build(),
+        // A live region (SPEC §10.6): `#live(samples: .., bind: ..,
+        // (angle, speed) => [..])` is the content its function makes from
+        // the inputs in scope and the values it binds. Evaluation fills
+        // its body with that content at the inputs' defaults, and keeps
+        // its renderings at its samples beside it; `reserve` is a layout
+        // hint, the box it occupies.
+        element("live", Block, true)
+            .fields([
+                FieldDecl::required(name("func"), FieldType::Function),
+                optional("samples", FieldType::Any),
+                optional("bind", FieldType::Any),
+                optional("seed", FieldType::Any),
+            ])
+            .positional(["func"])
+            .body(content(Blocks))
+            .build(),
+        // A rendering of a live region at a sample, or an input's caption
+        // at one (SPEC §10.6): evaluation makes them, and Select keeps
+        // those of the sample a build shows. `sample` is 0 for the
+        // defaults. It is a block where its content holds blocks.
+        element("live-rendering", ElementKind::Inline, false)
+            .fields([FieldDecl::required(name("sample"), FieldType::Int)])
+            .body(content(Blocks))
+            .build(),
         // Drawings (SPEC §9.1): `#draw` places the graphic primitives of
         // its body on a coordinate system `unit` long per unit, `y`
         // growing upwards, and is laid out as one object. Geometry is
