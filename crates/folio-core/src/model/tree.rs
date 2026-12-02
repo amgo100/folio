@@ -195,7 +195,10 @@ impl Model<'_> {
                 // when it styles a span (SPEC §5.4), and so does content for
                 // some variants where it is a block (SPEC §6.2).
                 let variant = element.name.namespace.is_none()
-                    && matches!(element.name.name.as_str(), "in-variant" | "except-variant");
+                    && matches!(
+                        element.name.name.as_str(),
+                        "in-variant" | "except-variant" | "only" | "uncover" | "alert"
+                    );
                 let kind = if is_block(element.kind)
                     && (crate::style::is_styled(&element.name) || variant)
                 {

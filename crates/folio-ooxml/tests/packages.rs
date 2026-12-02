@@ -6,13 +6,13 @@ use std::io::{Cursor, Read};
 use std::path::Path;
 use std::process::Command;
 
+use folio_ooxml::ZipOptions;
 use folio_ooxml::content::{EMU_PER_PT, Picture, Run};
 use folio_ooxml::docx::{BuiltinStyle, Docx, Inline, Paragraph};
 use folio_ooxml::media::Image;
 use folio_ooxml::pptx::{Frame, Pptx, Shape, Slide, TextBox};
 use folio_ooxml::provenance::{Emitted, ProvenanceId};
 use folio_ooxml::theme::{ColorSlot, FontSlot, Rgb, Theme};
-use folio_ooxml::{Timestamp, ZipOptions};
 
 /// A small PNG: 4 by 4 pixels in the accent colour.
 fn png() -> Vec<u8> {
@@ -308,17 +308,27 @@ fn pptx_package() {
 
 #[test]
 fn timestamps() {
-    let options = ZipOptions {
-        timestamp: Timestamp::from_source_date_epoch("1767225600").unwrap(),
-    };
-    let bytes = docx().write(&options).unwrap().bytes;
-    assert_ne!(bytes, docx().write(&ZipOptions::default()).unwrap().bytes);
-    for (name, time, ..) in entries(&bytes) {
-        assert_eq!(
-            (time.year(), time.month(), time.day(), time.hour()),
-            (2026, 1, 1, 0),
-            "{name}"
-        );
+    // Every entry of every package carries 1980-01-01 00:00:00, whatever
+    // the clock or `SOURCE_DATE_EPOCH` says (SPEC §2.4, D-893-1).
+    let options = ZipOptions::default();
+    for bytes in [
+        docx().write(&options).unwrap().bytes,
+        pptx().write(&options).unwrap().bytes,
+    ] {
+        for (name, time, ..) in entries(&bytes) {
+            assert_eq!(
+                (
+                    time.year(),
+                    time.month(),
+                    time.day(),
+                    time.hour(),
+                    time.minute(),
+                    time.second()
+                ),
+                (1980, 1, 1, 0, 0, 0),
+                "{name}"
+            );
+        }
     }
 }
 

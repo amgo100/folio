@@ -64,7 +64,10 @@ pub use folio_core::layout::{Line, LineRef, Lines, Page, PageMaster, Pages, Para
 pub use folio_core::locate;
 pub use folio_core::model;
 pub use folio_core::pipeline::slides::{
-    Area, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides,
+    Area, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides, StepState,
+};
+pub use folio_core::pipeline::steps::{
+    ControlKind, Effect, Effects, SlideSteps, StepControl, StepSet, StepStyle, StepStyles,
 };
 pub use folio_core::project::{
     Date, FormattingMode, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath,
@@ -703,6 +706,25 @@ pub fn slides(
         folio_core::pipeline::sequence(db, build)
             .as_ref()
             .and_then(|sequenced| sequenced.slides.clone())
+    })
+}
+
+/// The style of each step of each slide of a variant of the world's
+/// document for a target (SPEC §2.1, §10.2): what the Step styling stage
+/// gives, for the slides of [`slides`] in their order; or `None` when the
+/// build is not split into slides, or the document could not be styled.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn steps(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+) -> Result<Option<std::sync::Arc<StepStyles>>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        folio_core::pipeline::step_styles(db, build).clone()
     })
 }
 

@@ -106,6 +106,7 @@ mod content;
 mod decl;
 mod element;
 mod error;
+mod generate;
 mod graphic;
 mod grid;
 mod library;

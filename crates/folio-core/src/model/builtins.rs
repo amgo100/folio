@@ -297,6 +297,28 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         element("slide", ElementKind::Slide, true)
             .body(content(Blocks))
             .build(),
+        // Step controls (SPEC §10.1): `#pause` shows what follows it on its
+        // slide from the next step; `#only(on: "2-4")[..]` is present on
+        // those steps only, `#uncover(on: "3-")[..]` keeps its space and is
+        // visible from step 3, and `#alert(on: "4")[..]` is emphasised on
+        // step 4. Like content for some variants, each of the three is a
+        // block where its body holds blocks and inline otherwise.
+        element("pause", ElementKind::Inline, true).build(),
+        element("only", ElementKind::Inline, true)
+            .fields([FieldDecl::required(name("on"), FieldType::Str)])
+            .positional(["on", "body"])
+            .body(content(Inline))
+            .build(),
+        element("uncover", ElementKind::Inline, true)
+            .fields([FieldDecl::required(name("on"), FieldType::Str)])
+            .positional(["on", "body"])
+            .body(content(Inline))
+            .build(),
+        element("alert", ElementKind::Inline, true)
+            .fields([FieldDecl::required(name("on"), FieldType::Str)])
+            .positional(["on", "body"])
+            .body(content(Inline))
+            .build(),
         // Drawings (SPEC §9.1): `#draw` places the graphic primitives of
         // its body on a coordinate system `unit` long per unit, `y`
         // growing upwards, and is laid out as one object. Geometry is

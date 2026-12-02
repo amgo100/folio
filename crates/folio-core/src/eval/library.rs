@@ -228,6 +228,11 @@ fn unit_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     quantity_func(vm, args, false, true)
 }
 
+/// `unit(..)` called from Rust: an axis title's unit (SPEC §13.3).
+pub(super) fn unit_value(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
+    unit_func(vm, args)
+}
+
 /// `num(6.02e23, pm: .., digits: ..)` in text.
 fn num_func(vm: &mut Vm<'_>, args: &mut Args) -> EvalResult<Value> {
     quantity_func(vm, args, true, false)

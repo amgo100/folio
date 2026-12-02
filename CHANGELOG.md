@@ -45,6 +45,12 @@ published (SPEC §16.1).
   with maths, and placed where they overlap nothing; a label that cannot be
   placed is reported. Drawings are vector paths in the PDF, tagged as
   figures with their `alt` text.
+- **Plot functions and data** with the plot component: `#plot(x: (0, 4,
+  "t", "s"), y: ..)` with `#series(fn: t => 4.9 * t)` or
+  `#series(data: csv("trolley.csv"), x: "t", y: "v")`, axes with round
+  ticks and titles like `v / m s⁻¹`, and graph paper a rule can show or
+  hide. Functions are sampled more densely where they bend, and editing a
+  data file redraws only the plot that reads it.
 - **Cite sources** from a BibTeX or CSL-JSON file, in a built-in citation
   style, with a bibliography.
 - **Write in English or Polish**, with the right quotation marks,
@@ -62,6 +68,12 @@ published (SPEC §16.1).
   places the title and body; `slide-role` marks titles, pictures and
   speaker notes. The PDF has one page per slide. Steps and PowerPoint
   output come next.
+- **Build slides up step by step**: `#pause`, `#only("2-4")[..]`,
+  `#uncover("3-")[..]`, `#alert("4")[..]`, a `steps:` field on any
+  element and `reveal: true` on lists, with Beamer's `+` and `.`, number
+  the steps of each slide; `:step(..)` rules style each step, and
+  `entrance`, `exit`, `emphasis-effect` and `transition` say how changes
+  look. Folio checks and records them; PDF pages per step come next.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
   editor.

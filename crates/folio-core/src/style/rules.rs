@@ -1300,7 +1300,33 @@ impl<'a> Compiler<'a> {
                 selector_span,
             };
             match steps {
-                Some(steps) => out.steps.push(StepRule { rule, steps }),
+                Some(steps) => {
+                    // Steps are numbered before they are styled, so a step
+                    // rule cannot reveal (SPEC §10.1).
+                    let mut rule = rule;
+                    let reveal = super::builtin_id!("reveal");
+                    if rule.declarations.iter().any(|d| d.prop == reveal) {
+                        for decl in rule.declarations.iter().filter(|d| d.prop == reveal) {
+                            self.report(
+                                Diagnostic::error(
+                                    decl.span,
+                                    "`reveal` cannot be set in a `:step` rule",
+                                )
+                                .with_hint(
+                                    "steps are numbered before `:step` rules apply; set \
+                                     `reveal` in a rule without `:step`",
+                                ),
+                            );
+                        }
+                        rule.declarations = rule
+                            .declarations
+                            .iter()
+                            .filter(|d| d.prop != reveal)
+                            .cloned()
+                            .collect();
+                    }
+                    out.steps.push(StepRule { rule, steps })
+                }
                 None => out.rules.push(rule),
             }
         }
@@ -1509,7 +1535,14 @@ impl<'a> Compiler<'a> {
             && !(element.namespace.is_none()
                 && matches!(
                     element.name.as_str(),
-                    "raw" | "math" | "styled" | "in-variant" | "except-variant"
+                    "raw"
+                        | "math"
+                        | "styled"
+                        | "in-variant"
+                        | "except-variant"
+                        | "only"
+                        | "uncover"
+                        | "alert"
                 ))
     }
 
@@ -1589,6 +1622,20 @@ impl<'a> Compiler<'a> {
                         diagnostic = diagnostic.with_hint(hint);
                     }
                     self.report(diagnostic);
+                    continue;
+                }
+                if property.group == GroupId::ANIMATION
+                    && property.name.namespace.is_none()
+                    && let Ok(computed) = compute(&value, folio_component::Abs::pt(12.0))
+                    && let Err(message) = crate::pipeline::steps::Effect::check(
+                        property.name.name.as_str(),
+                        &computed,
+                    )
+                {
+                    self.report(Diagnostic::error(
+                        span,
+                        eco_format!("wrong value for `{}`: {message}", property.name),
+                    ));
                     continue;
                 }
                 if let Some(message) = check_placeholder(property, &value) {
