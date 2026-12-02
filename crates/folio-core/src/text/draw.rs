@@ -360,8 +360,10 @@ impl Collector<'_> {
     /// component made (`within`, the drawing's element), the component's
     /// elements hold primitives as groups do: the children written in it,
     /// such as series, each take the palette entry of its place among the
-    /// children of its name, counted whether or not a variant shows them,
-    /// and the wrappers its generator made, such as gridlines, none.
+    /// children of its name that the variant shows (whether or not
+    /// `hidden` or `answer-space` leaves them out where they stand, but
+    /// not where `display: none` or content for other variants does), and
+    /// the wrappers its generator made, such as gridlines, none.
     #[allow(clippy::too_many_arguments)]
     fn draw_children<'a>(
         &mut self,
@@ -385,18 +387,26 @@ impl Collector<'_> {
                 if let Some(node) = kids.element(child) {
                     let hidden = hidden || self.left_out(node.location);
                     let mut inner_kids = StyledChildren::new(node);
+                    // In a drawing written by hand, the primitives in it
+                    // are counted from its start, as `:nth` counts them.
+                    let mut own = Counts::default();
+                    let counts = if within.is_some() {
+                        &mut *counts
+                    } else {
+                        &mut own
+                    };
                     self.draw_children(inner, &mut inner_kids, out, place, hidden, within, counts);
                 }
                 continue;
             }
             // The generator's own elements in a drawing it made: a series,
             // a gridline.
-            let seen = within
-                .filter(|owner| is_own(owner, child))
-                .map(|_| counts.of(&child.name));
             let Some(node) = kids.element(child) else {
                 continue;
             };
+            let seen = within
+                .filter(|owner| is_own(owner, child))
+                .map(|_| counts.of(&child.name));
             let hidden = hidden || self.left_out(node.location);
             if let (Some(seen), Some(owner)) = (seen, within) {
                 // A wrapper the core made carries the span of the drawing's

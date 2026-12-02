@@ -49,6 +49,16 @@ pub trait GraphicCx {
     /// font (SPEC §2.5), for a generator that makes room for labels;
     /// `None` where the font cannot set it.
     fn measure(&mut self, text: &str, size: Abs) -> Option<Size>;
+
+    /// Whether the instance's child `child` stands in content for some
+    /// variants only (`#in-variant`, `#except-variant`): it is drawn for
+    /// every variant and left out where a variant does not show it, so
+    /// what it holds should not shape what every variant shows, such as
+    /// an automatic range (SPEC §6.4). `false` by default.
+    fn in_some_variants(&self, child: usize) -> bool {
+        let _ = child;
+        false
+    }
 }
 
 /// What a generator draws for one instance.

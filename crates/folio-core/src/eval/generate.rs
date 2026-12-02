@@ -54,12 +54,14 @@ impl Vm<'_> {
             return Ok(element);
         };
         let span = element.span;
-        let children = children(&element, &namespace);
+        let (children, some): (Vec<Element>, Vec<bool>) =
+            children(&element, &namespace).into_iter().unzip();
         let view = view(&element, &children);
         let (graphic, fatal, failed) = {
             let mut cx = Cx {
                 vm: self,
                 children: &children,
+                some: &some,
                 span,
                 samples: vec![0; children.len()],
                 fatal: None,
@@ -194,8 +196,10 @@ impl Vm<'_> {
         if let Some(class) = &item.class {
             fields.push(("class", Value::Str(class.clone())));
         }
-        // A generator draws in the units of its data, which the frame of
-        // its drawing scales to its size, however large they are.
+        // A generator may draw in any units, which the frame of its
+        // drawing scales to its size, however large they are (the plot
+        // component draws in a frame of its own; its axes' values are
+        // the data's).
         let unbounded = std::mem::replace(&mut self.unbounded_geometry, true);
         let content = self.builtin(name, fields, span);
         self.unbounded_geometry = unbounded;
@@ -275,21 +279,23 @@ impl Vm<'_> {
 /// component in its body, in order, including those inside content for
 /// some variants (`#in-variant`, `#except-variant`), which Select keeps
 /// or leaves out per variant after the generator has drawn them.
-fn children(element: &Element, namespace: &Name) -> Vec<Element> {
+/// Each child is given with whether it stands in content for some
+/// variants.
+fn children(element: &Element, namespace: &Name) -> Vec<(Element, bool)> {
     let mut out = Vec::new();
     if let Some(Value::Content(body)) = element.fields.get(BODY) {
-        collect(body, namespace, &mut out);
+        collect(body, namespace, false, &mut out);
     }
     out
 }
 
-fn collect(body: &Content, namespace: &Name, out: &mut Vec<Element>) {
+fn collect(body: &Content, namespace: &Name, some: bool, out: &mut Vec<(Element, bool)>) {
     for node in body.nodes() {
         match node {
-            Node::Element(child) if is_child(child, namespace) => out.push(child.clone()),
+            Node::Element(child) if is_child(child, namespace) => out.push((child.clone(), some)),
             Node::Element(wrapper) if is_variant_block(wrapper) => {
                 if let Some(Value::Content(inner)) = wrapper.fields.get(BODY) {
-                    collect(inner, namespace, out);
+                    collect(inner, namespace, true, out);
                 }
             }
             _ => {}
@@ -402,6 +408,8 @@ fn plain(value: &Value) -> Option<Plain> {
 struct Cx<'a, 'v> {
     vm: &'a mut Vm<'v>,
     children: &'a [Element],
+    /// Whether each child stands in content for some variants.
+    some: &'a [bool],
     span: Span,
     /// The samples taken of each child's function.
     samples: Vec<usize>,
@@ -466,6 +474,10 @@ impl GraphicCx for Cx<'_, '_> {
 
     fn measure(&mut self, text: &str, size: Abs) -> Option<Size> {
         measure(self.vm, text, size)
+    }
+
+    fn in_some_variants(&self, child: usize) -> bool {
+        self.some.get(child).copied().unwrap_or(false)
     }
 }
 

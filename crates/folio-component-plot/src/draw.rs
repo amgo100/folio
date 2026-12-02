@@ -76,13 +76,34 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         }
     }
 
+    // The series that shape the automatic ranges: those every variant
+    // shows, so that a series only the mark scheme shows, its answer,
+    // gives the paper's axes no hint of it (SPEC §6.4); all of them where
+    // every series is for some variants.
+    let shapes: Vec<usize> = {
+        let every: Vec<usize> = found
+            .iter()
+            .map(|(i, _)| *i)
+            .filter(|&i| !cx.in_some_variants(i))
+            .collect();
+        if every.is_empty() {
+            found.iter().map(|(i, _)| *i).collect()
+        } else {
+            every
+        }
+    };
+    let shaping = |i: &usize| shapes.contains(i);
+
     // The ranges: as given, or the data's (and the functions' domains)
     // rounded out to ticks.
-    let data_x = found.iter().flat_map(|(_, p)| match p {
-        Points::Data(points) => points.iter().map(|p| p.0).collect::<Vec<_>>(),
-        Points::Function(Some((a, b))) => vec![*a, *b],
-        Points::Function(None) => Vec::new(),
-    });
+    let data_x = found
+        .iter()
+        .filter(|(i, _)| shaping(i))
+        .flat_map(|(_, p)| match p {
+            Points::Data(points) => points.iter().map(|p| p.0).collect::<Vec<_>>(),
+            Points::Function(Some((a, b))) => vec![*a, *b],
+            Points::Function(None) => Vec::new(),
+        });
     let (x0, x1) = range(&x, data_x.collect());
     // Functions are sampled over the x range to find the y range.
     let mut sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = Vec::new();
@@ -100,42 +121,35 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             sampled.push((*i, first));
         }
     }
-    // The functions refined where they bend, at a tolerance from the
-    // range their first samples span, so that the y range takes in the
-    // peaks between those samples too.
-    let provisional = {
-        let ys: Vec<f64> = sampled
+    // The y values of what stands within the x range, of the series that
+    // shape the range.
+    let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
+    let y_values = |sampled: &[(usize, Vec<Option<GraphicPoint>>)]| -> Vec<f64> {
+        found
             .iter()
-            .flat_map(|(_, s)| s.iter().flatten().map(|p| p.1))
-            .collect();
-        let lo = ys.iter().copied().fold(f64::INFINITY, f64::min);
-        let hi = ys.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        match (y.min, y.max) {
-            (Some(a), Some(b)) => b - a,
-            _ if hi > lo => hi - lo,
-            _ => 1.0,
-        }
+            .filter(|(i, _)| shaping(i))
+            .flat_map(|(_, p)| match p {
+                Points::Data(points) => points.iter().filter(in_x).map(|p| p.1).collect::<Vec<_>>(),
+                Points::Function(_) => Vec::new(),
+            })
+            .chain(
+                sampled
+                    .iter()
+                    .filter(|(i, _)| shaping(i))
+                    .flat_map(|(_, s)| s.iter().flatten().filter(in_x).map(|p| p.1)),
+            )
+            .collect()
     };
-    let tolerance = provisional.abs() * TOLERANCE;
+    // The functions refined where they bend, at an 800th of the plot's
+    // height as their first samples give it, so that the y range then
+    // takes in the peaks between those samples too.
+    let provisional = range(&y, y_values(&sampled));
+    let tolerance = (provisional.1 - provisional.0).abs() * TOLERANCE;
     let sampled: Vec<(usize, Vec<Option<GraphicPoint>>)> = sampled
         .into_iter()
         .map(|(i, first)| (i, refine(cx, i, first, tolerance)))
         .collect();
-    // The y range from what stands within the x range only.
-    let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
-    let data_y: Vec<f64> = found
-        .iter()
-        .flat_map(|(_, p)| match p {
-            Points::Data(points) => points.iter().filter(in_x).map(|p| p.1).collect::<Vec<_>>(),
-            Points::Function(_) => Vec::new(),
-        })
-        .chain(
-            sampled
-                .iter()
-                .flat_map(|(_, s)| s.iter().flatten().filter(in_x).map(|p| p.1)),
-        )
-        .collect();
-    let (y0, y1) = range(&y, data_y);
+    let (y0, y1) = range(&y, y_values(&sampled));
 
     // The axes run a little past their last ticks, so that their titles
     // stand clear of the ticks' numbers.
@@ -774,6 +788,30 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// The tolerance follows the plot's height: neither the function's
+    /// values past the x range nor its own small spread set it.
+    #[test]
+    fn tolerance_follows_the_plot() {
+        let steep = plot(
+            vec![("x", arr([n(0.0), n(2.0)]))],
+            vec![instance("series", vec![("domain", arr([n(0.0), n(20.0)]))])],
+        );
+        let mut cx = Funcs(vec![|t| t * t * t * t], 0);
+        let g = draw(&steep, &mut cx);
+        let Primitive::Path { points, .. } = &g.items.last().unwrap().primitive else {
+            panic!()
+        };
+        // The part within the plot is refined, not a handful of segments.
+        assert!(points.len() > 12, "{}", points.len());
+
+        let flat = plot(vec![], vec![instance("series", vec![])]);
+        let mut cx = Funcs(vec![|t| 100.0 + 0.001 * t * t], 0);
+        let _ = draw(&flat, &mut cx);
+        // A gentle curve on a plot 100 high needs no more than its first
+        // samples and a few more.
+        assert!(cx.1 < 4 * (FIRST_SAMPLES + 1), "{}", cx.1);
     }
 
     fn libm_free_sqrt(x: f64) -> f64 {

@@ -196,6 +196,22 @@ fn hidden_failing_and_variant_series() {
     let last = |shapes: &[String]| shapes.last().cloned().unwrap();
     assert!(last(&lines[0]).contains("r: 192, g: 57, b: 43"));
     assert!(last(&lines[1]).contains("r: 46, g: 133, b: 64"));
+    // A series only the mark scheme shows leaves the paper's axes as
+    // they are without it.
+    let answer = "#plot[\n  #series(data: ((0, 1), (1, 3)))\n  #in-variant(\"markscheme\")[#series(fn: t => 100 * t)]\n]\n";
+    let given = "#plot[\n  #series(data: ((0, 1), (1, 3)))\n]\n";
+    let mut with = world("", answer);
+    with.set_manifest(&manifest).unwrap();
+    let mut without = world("", given);
+    without.set_manifest(&manifest).unwrap();
+    let exam = folio::Name::new("exam").unwrap();
+    let shapes = |w: &World| {
+        let pages = folio::pages(w, Target::Pdf, Some(&exam)).unwrap().unwrap();
+        let (mut shapes, mut runs) = (Vec::new(), 0);
+        walk(&pages.pages[0].fragment, &mut shapes, &mut runs);
+        (shapes, runs)
+    };
+    assert_eq!(shapes(&with), shapes(&without));
     let mut w = world(
         "",
         "#plot(x: (0, 4), y: (0, 20))[#series(fn: t => if variant == \"markscheme\" { 4.9 * t } else { 1 })]\n",
