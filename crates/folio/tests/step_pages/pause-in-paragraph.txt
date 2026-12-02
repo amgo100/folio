@@ -1,0 +1,17 @@
+page 1a (copy): A. 
+page 1b (copy): A.  B. 
+page 1c: A.  B.  C. And a long sentence that runs on past the end of its line. And a long sentence that runs on past the end of its line. And a long sentence that runs on past the end of its line. And a long sentence that runs on past the end of its line. And a long sentence that runs on past the end of its line. And a long sentence that runs on past the end of its line.
+page 2a (copy): Item 
+page 2b (copy): Item  Item 
+page 2c (copy): Item  Item  Item
+page 2d: Item  Item  Item
+page 3a (copy): hi 
+page 3b: hi  hi
+page 4a (copy): •  One 
+page 4b: •  One  two.
+page 5a (copy): Café 
+page 5b: Café  Café
+page 6a (copy):  םלוע םולש
+page 6b: םלוע םולש  םלוע םולש
+page 7a (copy): aa 
+page 7b: aa  a
