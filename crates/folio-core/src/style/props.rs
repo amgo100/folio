@@ -339,6 +339,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
                 | "fallback"
                 | "reserve"
                 | "overflow"
+                | "live-static"
         )
     {
         return None;
@@ -1100,9 +1101,19 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
-    prop("live-static", Any, Value::Auto, Layout);
+    // SPEC §10.6: how a live region shows on a static target: its
+    // samples on pages of their own, `auto` and `samples`; its defaults
+    // alone, `default`; or its defaults and samples as small multiples,
+    // `grid`.
+    prop(
+        "live-static",
+        any_of([Auto, kw(&["samples", "default", "grid"])]),
+        Value::Auto,
+        Layout,
+    );
     // SPEC §10.5, §10.6: what a rendering larger than its reserved box
-    // is: `error`, or accepted by `clip` and `shrink`; `auto`, a warning.
+    // is: `error`, or accepted by `clip` and `shrink`; `auto`, an error
+    // for a live region and a warning for a dynamic element.
     prop(
         "overflow",
         any_of([Auto, kw(&["error", "clip", "shrink"])]),
@@ -1110,10 +1121,11 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     // SPEC §10.5: the box a dynamic element or live region occupies,
-    // `auto`, a size, or a string measured in its font.
+    // `auto`, a size (a width, a share of the body's, and a height), or a
+    // string measured in its font.
     prop(
         "reserve",
-        any_of([Auto, Length, list(Length), Str]),
+        any_of([Auto, Length, Ratio, list(any_of([Length, Ratio])), Str]),
         Value::Auto,
         Layout,
     );

@@ -3471,6 +3471,29 @@ impl Builder<'_> {
                 // A hidden cell is set whole, as tall as the shown cell.
                 sized.min_height.min(self.height) + blanks.height()
             }
+            // A rendering the overflow check of a live region measures
+            // (SPEC §10.6): its height recorded, and no space taken.
+            SpaceKind::Measure => {
+                sized.padding = Sides::default();
+                sized.border = Sides::default();
+                sized.background = None;
+                sized.rules = None;
+                sized.min_height = Abs::zero();
+                sized.space_before = Abs::zero();
+                sized.space_after = Abs::zero();
+                sized.break_before = BreakBefore::Auto;
+                let height = space.measure.as_ref().map_or(Abs::zero(), |m| {
+                    let (_, height, _) = extent(&self.measure(m, boxed.width, Bare::MinHeight));
+                    height
+                });
+                self.spaces.borrow_mut().push(SpaceHeight {
+                    location: block.location,
+                    part: block.part.clone(),
+                    kind: space.kind,
+                    height,
+                });
+                return (self.shared.block(Arc::new(sized), self.now), Some(blanks));
+            }
             SpaceKind::Answer if sized.rules.is_some() => {
                 let breakable = matches!(
                     block

@@ -897,3 +897,56 @@ fn a_question_paper_on_slides_has_no_steps_for_its_answer_space() {
     assert!(messages.is_empty(), "{messages:?}");
     assert_eq!(slide_count(&parts), 1);
 }
+
+/// A live region's samples (SPEC §10.6) are slides of their own after
+/// their slide's, with its inputs' captions at the samples' values.
+#[test]
+fn live_samples_are_slides_of_their_own() {
+    let world = world(
+        "",
+        "#slide[\n  #slider(\"angle\", label: [Angle], min: 10, max: 80, value: 45)\n\n  \
+         #live(samples: ((angle: 30),), (angle) => [Range at #angle degrees.])\n]\n\n\
+         #slide[Next.]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .all(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+    // The text of a slide's runs, joined.
+    let text = |n: usize| -> String {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:t>")
+            .skip(1)
+            .filter_map(|t| t.split("</a:t>").next())
+            .collect()
+    };
+    assert!(text(1).contains("Range at 45 degrees."), "{}", text(1));
+    assert!(text(2).contains("Range at 30 degrees."), "{}", text(2));
+    assert!(text(2).contains("Angle: 30"), "{}", text(2));
+    assert!(!text(2).contains("Range at 45"), "{}", text(2));
+    assert!(text(3).contains("Next."), "{}", text(3));
+}
+
+/// A live region that outgrows its box fails a PPTX build too (SPEC
+/// §10.6).
+#[test]
+fn an_overflowing_live_region_fails_the_build() {
+    let world = world(
+        "",
+        "#slide[\n  #stepper(\"n\", min: 1, max: 9, value: 1)\n\n  \
+         #live(reserve: (10cm, 1cm), (n) => [#for i in range(n) [Line #i.\\\n]])\n]\n",
+    );
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("does not fit its reserved box")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}

@@ -657,9 +657,9 @@ pub(crate) fn plain(value: &Value) -> Option<Plain> {
 
 /// The layout hints that size an instance, which strict mode allows
 /// (SPEC §5.5, decision D-70-2 = B): an image's `width`, a grid's
-/// `column-tracks`. The other hints place or break it, which is
-/// formatting.
-pub const SIZING_HINTS: &[&str] = &["width", "column-tracks"];
+/// `column-tracks`, a live region's `reserve` (§10.6). The other hints
+/// place or break it, which is formatting.
+pub const SIZING_HINTS: &[&str] = &["width", "column-tracks", "reserve"];
 
 /// The code of a violation of strict mode: formatting in content, or an id
 /// rule in an overrides sheet that strict mode does not allow.

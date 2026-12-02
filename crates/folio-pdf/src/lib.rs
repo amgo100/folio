@@ -170,6 +170,85 @@ pub struct Navigation {
     /// labelled with its plain number (1, 2, 3), for which the writer
     /// writes no labels, as viewers show those without them.
     pub page_labels: Vec<PageLabel>,
+    /// The page transitions, each with the index of the page it plays on:
+    /// the first page of each slide of a deck that has one (SPEC §10.4,
+    /// §11.1), in page order.
+    pub transitions: Vec<(usize, Transition)>,
+}
+
+/// A page transition (SPEC §10.2, §10.4): what a viewer plays when it moves
+/// to the first page of a slide, in full-screen or presentation mode. Most
+/// viewers ignore it (§16.2), so nothing depends on it.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub struct Transition {
+    /// How the page appears.
+    pub effect: TransitionEffect,
+    /// The side the effect comes from, for a wipe or a fly-in.
+    pub from: Option<Side>,
+    /// How long it takes, in seconds; viewers take one second without it.
+    pub seconds: Option<folio_component::Scalar>,
+}
+
+/// The effects of a transition: those of `transition` (SPEC §10.2).
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum TransitionEffect {
+    /// The page replaces the last at once (`appear`).
+    Appear,
+    /// A cross-fade (`fade`).
+    Fade,
+    /// A line sweeps across the page (`wipe`).
+    Wipe,
+    /// The page slides in over the last (`fly-in`).
+    FlyIn,
+    /// The page grows from its centre (`zoom`).
+    Zoom,
+}
+
+/// A side of the page that a transition comes from.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+pub enum Side {
+    /// The left edge.
+    Left,
+    /// The right edge.
+    Right,
+    /// The top edge.
+    Top,
+    /// The bottom edge.
+    Bottom,
+}
+
+impl Transition {
+    /// The transition as krilla writes it: `appear` as PDF's `R`, `fade` as
+    /// `Fade`, `wipe` as `Wipe`, `fly-in` as `Cover` and `zoom` as a `Box`
+    /// that grows outward; a wipe or fly-in moves away from its side, from
+    /// the left by default.
+    fn to_krilla(self) -> krilla::page::PageTransition {
+        use krilla::page::{PageTransition, TransitionDirection, TransitionStyle};
+        let style = match self.effect {
+            TransitionEffect::Appear => TransitionStyle::Replace,
+            TransitionEffect::Fade => TransitionStyle::Fade,
+            TransitionEffect::Wipe => TransitionStyle::Wipe,
+            TransitionEffect::FlyIn => TransitionStyle::Cover,
+            TransitionEffect::Zoom => TransitionStyle::Box,
+        };
+        let mut transition = PageTransition::new(style);
+        transition.duration = self.seconds.map(|s| s.get() as f32);
+        if matches!(
+            self.effect,
+            TransitionEffect::Wipe | TransitionEffect::FlyIn
+        ) {
+            transition.direction = Some(match self.from.unwrap_or(Side::Left) {
+                Side::Left => TransitionDirection::LeftToRight,
+                Side::Right => TransitionDirection::RightToLeft,
+                Side::Top => TransitionDirection::TopToBottom,
+                Side::Bottom => TransitionDirection::BottomToTop,
+            });
+        }
+        if self.effect == TransitionEffect::Zoom {
+            transition.outward = Some(true);
+        }
+        transition
+    }
 }
 
 /// A named destination: the place a link goes to.
@@ -969,6 +1048,8 @@ fn render_checked(
     let mut writer = Writer::new(document, false);
     writer.ua = ua;
     let labels = page_labels(document);
+    let transitions: HashMap<usize, Transition> =
+        document.navigation.transitions.iter().copied().collect();
     for (index, page) in document.pages.iter().enumerate() {
         check();
         let size = Size::from_wh(pt(page.size.width), pt(page.size.height))
@@ -977,6 +1058,9 @@ fn render_checked(
         let mut settings = PageSettings::new(size);
         if let Some(labels) = &labels {
             settings = settings.with_page_label(labels[index].to_krilla());
+        }
+        if let Some(transition) = transitions.get(&index) {
+            settings = settings.with_transition(Some(transition.to_krilla()));
         }
         let mut kpage = pdf.start_page_with(settings);
         let mut surface = kpage.surface();

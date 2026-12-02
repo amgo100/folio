@@ -252,14 +252,26 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         navigation.page_labels = deck
             .labels
             .iter()
-            .map(|label| match label.step {
-                Some(step) => folio_pdf::PageLabel {
+            .map(|label| match (label.step, label.sample) {
+                // A sample page of a live region: 4-s1 (SPEC §10.6).
+                (_, Some(sample)) => folio_pdf::PageLabel {
+                    prefix: eco_format!("{}-s", label.slide),
+                    numbering: Some(folio_pdf::PageNumbering::Arabic),
+                    number: sample,
+                },
+                (Some(step), None) => folio_pdf::PageLabel {
                     prefix: eco_format!("{}", label.slide),
                     numbering: Some(folio_pdf::PageNumbering::LowerAlpha),
                     number: step,
                 },
-                None => folio_pdf::PageLabel::arabic(label.slide),
+                (None, None) => folio_pdf::PageLabel::arabic(label.slide),
             })
+            .collect();
+        // Each slide's transition, on its first page (SPEC §10.4).
+        navigation.transitions = deck
+            .transitions
+            .iter()
+            .filter_map(|(page, effect)| Some((*page, pdf_transition(effect)?)))
             .collect();
     }
     // Problems without a source of their own concern the document.
@@ -808,7 +820,39 @@ fn navigation(
         destinations,
         links,
         page_labels: Vec::new(),
+        transitions: Vec::new(),
     }
+}
+
+/// A slide's `transition` as a PDF page transition (SPEC §10.2, §10.4): its
+/// effect, the side a `wipe` or `fly-in` comes from (`from-left`,
+/// `from-right`, `from-top`, `from-bottom`), and its duration; `None` for
+/// an effect PDF has none of.
+fn pdf_transition(effect: &folio_core::pipeline::steps::Effect) -> Option<folio_pdf::Transition> {
+    use folio_pdf::{Side, TransitionEffect};
+    let kind = match effect.name.as_str() {
+        "appear" => TransitionEffect::Appear,
+        "fade" => TransitionEffect::Fade,
+        "wipe" => TransitionEffect::Wipe,
+        "fly-in" => TransitionEffect::FlyIn,
+        "zoom" => TransitionEffect::Zoom,
+        _ => return None,
+    };
+    let from = effect.args.iter().find_map(|arg| match arg {
+        folio_component::Value::Keyword(side) => match side.as_str() {
+            "from-left" => Some(Side::Left),
+            "from-right" => Some(Side::Right),
+            "from-top" => Some(Side::Top),
+            "from-bottom" => Some(Side::Bottom),
+            _ => None,
+        },
+        _ => None,
+    });
+    Some(folio_pdf::Transition {
+        effect: kind,
+        from,
+        seconds: effect.duration,
+    })
 }
 
 /// The links of the `link` elements of a document tree, in document order:

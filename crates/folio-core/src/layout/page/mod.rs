@@ -115,6 +115,10 @@ pub struct Pages {
     /// its slide, and its step where the slide has several; empty where
     /// each page is labelled with its number ([`deck_pages`]).
     pub labels: EcoVec<SlideLabel>,
+    /// The transition of each slide of a deck that has one (SPEC §10.4,
+    /// §11.1), with the index of the slide's first page; empty for a
+    /// document that is not a deck ([`deck_pages`]).
+    pub transitions: EcoVec<(usize, crate::pipeline::steps::Effect)>,
     /// The content hash of each page, in the order of [`Pages::pages`]:
     /// a hash of what the page shows, its geometry, glyphs and paint, and
     /// the faces its glyph runs name by index, that leaves out the sources
@@ -944,6 +948,8 @@ pub struct SlideLabel {
     pub slide: u32,
     /// The step, counted from 1, for a slide shown step by step.
     pub step: Option<u32>,
+    /// For a sample page, the sample, counted from 1 (SPEC §10.6): `4-s1`.
+    pub sample: Option<u32>,
 }
 
 /// The most steps a slide's pages are labelled with single letters
@@ -967,6 +973,11 @@ pub const SINGLE_LETTER_STEPS: u32 = 26;
 #[salsa::tracked(returns(ref))]
 pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let plain = pages(db, build).as_ref()?;
+    // The overflow check of live regions (SPEC §10.6), on the build of
+    // the defaults.
+    if !build.is_pass(db) {
+        crate::live::check_overflow(db, build);
+    }
     let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
         return Some(plain.clone());
     };
@@ -993,21 +1004,34 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 })
         })
         .collect();
-    if slides
+    // The sample pages of each slide's live regions (SPEC §10.6).
+    let samples: Vec<Vec<crate::live::SamplePage>> = slides
         .slides
         .iter()
-        .zip(&flat)
-        .zip(&plain_slide)
-        .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
+        .map(|slide| crate::live::sample_pages(db, build, slide))
+        .collect();
+    if samples.iter().all(Vec::is_empty)
+        && slides
+            .slides
+            .iter()
+            .zip(&flat)
+            .zip(&plain_slide)
+            .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
     {
-        return Some(plain.clone());
+        return Some(with_transitions(plain, &slides, &flat));
     }
 
     let mut laid: HashMap<u32, (&Pages, Vec<std::ops::Range<usize>>, &Styled)> = HashMap::new();
     let mut out = EcoVec::new();
     let mut hashes = EcoVec::new();
     let mut labels = EcoVec::new();
+    let mut transitions = EcoVec::new();
     for (s, slide) in slides.slides.iter().enumerate() {
+        // A slide's transition plays on its first page (SPEC §10.4), but
+        // not on a flattened slide's, which is meant for paper.
+        if let Some(transition) = slide.transition.as_ref().filter(|_| !flat[s]) {
+            transitions.push((out.len(), transition.clone()));
+        }
         if !flat[s] && slide.steps > SINGLE_LETTER_STEPS {
             diag::report(
                 db,
@@ -1033,6 +1057,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         let label = |at: u32| SlideLabel {
             slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
             step: (!flat[s] && slide.steps > 1).then_some(at),
+            sample: None,
         };
         for (key, at) in states {
             if let std::collections::hash_map::Entry::Vacant(entry) = laid.entry(key) {
@@ -1096,16 +1121,79 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 labels.push(label(at));
             }
         }
+        // Its sample pages, after its last step: each the slide from the
+        // build of its sample, at the step its region is last visible on.
+        for sample in &samples[s] {
+            let sampled = build.base(db).with_sample(db, sample.sample);
+            let stepped = match sample.step {
+                Some(step) => sampled.with_step(db, step),
+                None => sampled,
+            };
+            let pages = pages(db, stepped).as_ref()?;
+            let tree = step_styled(db, stepped)?;
+            let hidden = match sample.step {
+                Some(step) => crate::pipeline::steps::hidden(slide, step, &tree.root),
+                None => HashSet::new(),
+            };
+            for i in slide_ranges(pages, &slides)[s].clone() {
+                let mut page = pages.pages[i].clone();
+                if !hidden.is_empty() {
+                    page.fragment = hide(&page.fragment, &hidden, Location::DETACHED);
+                }
+                hashes.push(page_hash(content_hash(&page.fragment), &page.master));
+                out.push(page);
+                labels.push(SlideLabel {
+                    slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
+                    step: None,
+                    sample: Some(sample.sample),
+                });
+            }
+        }
     }
     if out.is_empty() {
-        return Some(plain.clone());
+        return Some(with_transitions(plain, &slides, &flat));
     }
+    // Every slide has a page, a blank one where it lays nothing out, so no
+    // two slides start on the same page.
     Some(Pages {
         pages: out,
         hashes,
         labels,
+        transitions,
         ..plain.clone()
     })
+}
+
+/// `pages`, the plain pages of a deck, with the transition of each slide
+/// that has one on the slide's first page, unless the slide is flattened
+/// (`flat`). Of slides that start on the same page, as an empty first
+/// slide and the one after it do, the last's transition is the page's.
+fn with_transitions(pages: &Pages, slides: &Slides, flat: &[bool]) -> Pages {
+    let mut at: std::collections::BTreeMap<usize, crate::pipeline::steps::Effect> =
+        std::collections::BTreeMap::new();
+    for (s, (slide, start)) in slides
+        .slides
+        .iter()
+        .zip(slide_starts(pages, slides))
+        .enumerate()
+    {
+        if let Some(start) = start
+            && !flat[s]
+        {
+            match &slide.transition {
+                Some(transition) => {
+                    at.insert(start, transition.clone());
+                }
+                None => {
+                    at.remove(&start);
+                }
+            }
+        }
+    }
+    Pages {
+        transitions: at.into_iter().collect(),
+        ..pages.clone()
+    }
 }
 
 /// Warns, once, at the first element other than the `doc` element and a
@@ -2229,6 +2317,7 @@ fn build_pages(
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
         labels: EcoVec::new(),
+        transitions: EcoVec::new(),
     };
     if let Some(out) = regions.stuck {
         out.borrow_mut().extend(stuck.iter().copied());

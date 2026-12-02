@@ -1,0 +1,228 @@
+diff -ruN a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml	1970-01-01 00:00:01.000000000 +0000
++++ b/Cargo.toml	2026-12-02 17:59:11.821974018 +0000
+@@ -79,6 +79,11 @@
+ [dependencies.bumpalo]
+ version = "3.16.0"
+ 
++# Folio: libm, for the float functions whose std versions call the
++# platform's maths library (Folio's SPEC §2.4; see FOLIO.md).
++[dependencies.libm]
++version = "0.2.16"
++
+ [dependencies.comemo]
+ version = "0.5.0"
+ optional = true
+diff -ruN a/FOLIO.md b/FOLIO.md
+--- a/FOLIO.md	1970-01-01 00:00:00.000000000 +0000
++++ b/FOLIO.md	2026-12-02 17:59:11.821811707 +0000
+@@ -0,0 +1,28 @@
++# krilla 0.8.2, patched for Folio
++
++This is the crates.io release of `krilla` 0.8.2
++(https://crates.io/crates/krilla/0.8.2), unpacked as published, with
++Folio's patch applied. Folio uses it through `[patch.crates-io]` in its root
++`Cargo.toml`. Its licence is unchanged: MIT OR Apache-2.0 (as its
++`Cargo.toml` states; the release carries no licence files).
++
++krilla writes Folio's PDFs. Its release has no page transitions, which
++Folio's slides need on the first page of each slide (Folio's SPEC §10.4,
++§11.1); Folio's SPEC §16.2 has Folio patch a vendored copy until a krilla
++release has them. Each changed place carries a comment that starts with
++`Folio:`.
++
++- `src/page.rs`: `PageSettings::with_transition` and `PageTransition`, with
++  its `TransitionStyle` and `TransitionDirection`: the page's `/Trans`
++  dictionary, written with `pdf-writer`'s transition writer (its style,
++  duration, direction and motion).
++- `src/graphics/shading_function.rs`, `Cargo.toml`: the angle of a
++  PostScript shading's axis with `libm::atan2f`, where it called std's
++  `atan2`, whose result comes from the platform's maths library, so that
++  gradients give the same PDF bytes on every platform (Folio's SPEC §2.4,
++  decision D-300-1).
++
++The whole change is `third_party/patches/krilla.patch` in Folio's
++repository; `scripts/patch-third-party.sh` rebuilds this directory from the
++release and the patch, and `third_party/README.md` says how to move to a new
++release.
+diff -ruN a/src/graphics/shading_function.rs b/src/graphics/shading_function.rs
+--- a/src/graphics/shading_function.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/graphics/shading_function.rs	2026-12-02 17:59:11.823653075 +0000
+@@ -124,7 +124,9 @@
+ 
+     let dx = end.x - start.x;
+     let dy = end.y - start.y;
+-    let angle = dy.atan2(dx).to_degrees();
++    // Folio: `libm::atan2f`, not std's, whose result comes from the
++    // platform's maths library (Folio's SPEC §2.4).
++    let angle = libm::atan2f(dy, dx).to_degrees();
+ 
+     (
+         Transform::from_rotate_at(angle, start.x, start.y),
+diff -ruN a/src/page.rs b/src/page.rs
+--- a/src/page.rs	2006-07-24 01:21:28.000000000 +0000
++++ b/src/page.rs	2026-12-02 17:59:11.824591378 +0000
+@@ -40,6 +40,8 @@
+     trim_box: Option<Rect>,
+     /// The actual content boundaries
+     art_box: Option<Rect>,
++    /// Folio: the transition a viewer plays when it moves to the page.
++    transition: Option<PageTransition>,
+ }
+ 
+ impl PageSettings {
+@@ -158,6 +160,134 @@
+     pub(crate) fn art_box(&self) -> Option<Rect> {
+         self.art_box
+     }
++
++    /// Folio: change the page transition.
++    ///
++    /// The transition is what a viewer plays when it moves to the page in
++    /// full-screen or presentation mode.
++    ///
++    /// If `None`, no /Trans attribute will be written to the page.
++    pub fn with_transition(mut self, transition: Option<PageTransition>) -> PageSettings {
++        self.transition = transition;
++        self
++    }
++
++    /// The current page transition.
++    pub(crate) fn transition(&self) -> Option<PageTransition> {
++        self.transition
++    }
++}
++
++/// A page transition: how a viewer moves to a page in full-screen or
++/// presentation mode.
++#[derive(Debug, Clone, Copy, PartialEq)]
++pub struct PageTransition {
++    /// The style of the transition.
++    pub style: TransitionStyle,
++    /// How long the transition takes, in seconds. If `None`, viewers take
++    /// one second.
++    pub duration: Option<f32>,
++    /// The direction the transition moves in, for the `Wipe`, `Glitter`,
++    /// `Fly`, `Cover`, `Uncover` and `Push` styles.
++    pub direction: Option<TransitionDirection>,
++    /// Whether the transition moves outward from the centre, rather than
++    /// inward, for the `Split`, `Box` and `Fly` styles.
++    pub outward: Option<bool>,
++}
++
++impl PageTransition {
++    /// A transition of a style, with the viewer's duration and no
++    /// direction.
++    pub fn new(style: TransitionStyle) -> Self {
++        Self {
++            style,
++            duration: None,
++            direction: None,
++            outward: None,
++        }
++    }
++}
++
++/// The style of a page transition.
++#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
++pub enum TransitionStyle {
++    /// Lines sweep across the page, splitting it.
++    Split,
++    /// Multiple lines sweep across the page.
++    Blinds,
++    /// A box grows or shrinks over the page.
++    Box,
++    /// A single line sweeps across the page.
++    Wipe,
++    /// The old page dissolves into the new one.
++    Dissolve,
++    /// Like `Dissolve`, but sweeping across the page.
++    Glitter,
++    /// The new page replaces the old one at once.
++    Replace,
++    /// Changes fly in. PDF 1.5+.
++    Fly,
++    /// The old page slides out and the new one slides in. PDF 1.5+.
++    Push,
++    /// The new page slides in over the old one. PDF 1.5+.
++    Cover,
++    /// The old page slides out, uncovering the new one. PDF 1.5+.
++    Uncover,
++    /// A cross-fade. PDF 1.5+.
++    Fade,
++}
++
++/// The direction a page transition moves in.
++#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
++pub enum TransitionDirection {
++    /// From the left edge to the right.
++    LeftToRight,
++    /// From the bottom edge to the top.
++    BottomToTop,
++    /// From the right edge to the left.
++    RightToLeft,
++    /// From the top edge to the bottom.
++    TopToBottom,
++    /// From the top left corner to the bottom right.
++    TopLeftToBottomRight,
++}
++
++impl PageTransition {
++    fn serialize(&self, page: &mut pdf_writer::writers::Page<'_>) {
++        use pdf_writer::types::{TransitionAngle, TransitionStyle as Style};
++        let mut transition = page.transition();
++        transition.style(match self.style {
++            TransitionStyle::Split => Style::Split,
++            TransitionStyle::Blinds => Style::Blinds,
++            TransitionStyle::Box => Style::Box,
++            TransitionStyle::Wipe => Style::Wipe,
++            TransitionStyle::Dissolve => Style::Dissolve,
++            TransitionStyle::Glitter => Style::Glitter,
++            TransitionStyle::Replace => Style::R,
++            TransitionStyle::Fly => Style::Fly,
++            TransitionStyle::Push => Style::Push,
++            TransitionStyle::Cover => Style::Cover,
++            TransitionStyle::Uncover => Style::Uncover,
++            TransitionStyle::Fade => Style::Fade,
++        });
++        if let Some(duration) = self.duration {
++            transition.duration(duration);
++        }
++        if let Some(direction) = self.direction {
++            transition.angle(match direction {
++                TransitionDirection::LeftToRight => TransitionAngle::LeftToRight,
++                TransitionDirection::BottomToTop => TransitionAngle::BottomToTop,
++                TransitionDirection::RightToLeft => TransitionAngle::RightToLeft,
++                TransitionDirection::TopToBottom => TransitionAngle::TopToBottom,
++                TransitionDirection::TopLeftToBottomRight => {
++                    TransitionAngle::TopLeftToBottomRight
++                }
++            });
++        }
++        if let Some(outward) = self.outward {
++            transition.direction(outward);
++        }
++    }
+ }
+ 
+ impl Default for PageSettings {
+@@ -174,6 +304,7 @@
+             bleed_box: None,
+             trim_box: None,
+             art_box: None,
++            transition: None,
+         }
+     }
+ }
+@@ -441,6 +572,11 @@
+             page.art_box(art_box.to_pdf_rect());
+         }
+ 
++        // Folio: the page transition.
++        if let Some(transition) = self.page_settings.transition() {
++            transition.serialize(&mut page);
++        }
++
+         if let Some(struct_parent) = self.struct_parent {
+             page.struct_parents(struct_parent);
+         }
