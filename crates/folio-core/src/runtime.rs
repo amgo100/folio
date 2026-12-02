@@ -465,8 +465,9 @@ pub fn static_fallback(
 const MAX_RENDERINGS: usize = 256;
 
 /// The texts a dynamic element shows at the extremes of its published
-/// values, in the language `lang` and number format `format` of its text,
-/// as plain text that the text stage measures for `reserve` (SPEC §10.5);
+/// values, its words in the document's language `lang`, as evaluation
+/// lowers them, and its numbers in the format `format` of its text, as
+/// plain text that the text stage measures for `reserve` (SPEC §10.5);
 /// `None` for an element that is not dynamic or whose text does not depend
 /// on its values. States change paint only (§3.5), so one rendering
 /// stands for every state.

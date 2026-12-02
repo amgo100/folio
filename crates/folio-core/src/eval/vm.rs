@@ -362,15 +362,8 @@ impl<'a> Vm<'a> {
             }
             // A published value exists only in a live presentation: `bind:`
             // and `start:` read it (SPEC §10.5), and it has no text.
-            Value::Dict(dict) if dict.get(super::runtime::PUBLISHED).is_some() => {
-                let label = match dict.get(super::runtime::PUBLISHED) {
-                    Some(Value::Label(label)) => label.clone(),
-                    _ => EcoString::new(),
-                };
-                let value = match dict.get("value") {
-                    Some(Value::Str(value)) => value.clone(),
-                    _ => EcoString::new(),
-                };
+            Value::Dict(dict) if super::runtime::published_parts(&dict).is_some() => {
+                let (label, value) = super::runtime::published_parts(&dict).unwrap_or_default();
                 return Err(EvalError::new(
                     span,
                     eco_format!(

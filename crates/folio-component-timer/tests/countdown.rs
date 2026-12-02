@@ -282,3 +282,12 @@ fn a_published_value_is_no_text() {
     );
     assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
 }
+
+#[test]
+fn a_dictionary_of_ones_own_shows_as_before() {
+    let w = world(
+        "",
+        "#let meta = (published: true, title: \"Notes\")\n#meta\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+}

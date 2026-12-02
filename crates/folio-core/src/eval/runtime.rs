@@ -98,6 +98,17 @@ pub(super) fn published(label: EcoString, name: &str) -> Value {
     Value::Dict(dict)
 }
 
+/// The label and value name of a published-value reference made by
+/// [`published`]; `None` for any other dictionary.
+pub(super) fn published_parts(dict: &Dict) -> Option<(EcoString, EcoString)> {
+    match (dict.get(PUBLISHED), dict.get("value")) {
+        (Some(Value::Label(label)), Some(Value::Str(value))) => {
+            Some((label.clone(), value.clone()))
+        }
+        _ => None,
+    }
+}
+
 impl Vm<'_> {
     /// The instance `element` with its static fallback as its content,
     /// when it is a dynamic element (SPEC §10.5); else the instance as it

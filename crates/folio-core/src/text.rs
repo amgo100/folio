@@ -2381,6 +2381,8 @@ impl Collector<'_> {
     fn check_reserve(&mut self, element: &Element, node: &StyledNode) {
         let style = &node.style;
         let reserve = style.value(self.props, builtin_id!("reserve"));
+        // A fast path: `auto`, the initial value, checks nothing, and only
+        // a component's element is dynamic.
         if matches!(reserve, None | Some(Value::Auto)) || element.name.namespace.is_none() {
             return;
         }
