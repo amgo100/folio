@@ -406,8 +406,9 @@ pub struct StepStyles {
 /// Styles the steps of a build's slides (SPEC §2.1, §10.2): matches the
 /// `:step` rules of its stylesheets and of the scoped rules in its content
 /// against the elements of its slides, and gives each step of each slide
-/// the styles its rules change. `root` is the build's document tree after
-/// Select.
+/// the styles its rules change. `root` is the build's document tree before
+/// Select, the tree the cascade matches, so that a structural selector
+/// counts the same siblings with `:step` as without it (#914).
 pub(crate) fn style(
     db: &dyn Db,
     build: Build<'_>,
@@ -439,16 +440,26 @@ pub(crate) fn style(
         for rule in &rules {
             needs.add(&rule.rule.selector);
         }
+        // The columns of grids' cells, as the cascade places them, where a
+        // rule tests one (`:nth-col(n)`).
+        let columns: HashMap<Location, u32> = if needs.any_column() {
+            crate::style::cell_columns(db, build)
+                .iter()
+                .copied()
+                .collect()
+        } else {
+            HashMap::new()
+        };
         let siblings = [Child::Element(root)];
-        match_rules(
-            &siblings,
-            0,
-            &rules,
-            &needs,
-            &mut Vec::new(),
-            &mut matched,
-            &mut order,
-        );
+        let mut cx = MatchCx {
+            rules: &rules,
+            needs: &needs,
+            columns: &columns,
+            chain: Vec::new(),
+            out: &mut matched,
+            order: &mut order,
+        };
+        match_rules(&siblings, 0, &mut cx);
     }
 
     // The blocks of each slide, with their parents' styles, and the slide
@@ -878,24 +889,38 @@ pub fn hidden(slide: &Slide, step: u32, tree: &StyledNode) -> HashSet<Location> 
 /// Matches the `:step` rules against child `i` of `siblings` and what it
 /// holds, below the context views `chain` of its ancestors, outermost
 /// first.
-fn match_rules(
-    siblings: &[Child<'_>],
-    i: usize,
-    rules: &[&StepRule],
-    needs: &Needs,
-    chain: &mut Vec<NodeView>,
-    out: &mut HashMap<Location, Vec<usize>>,
-    order: &mut Vec<Location>,
-) {
+/// What [`match_rules`] reads and writes as it walks the tree.
+struct MatchCx<'a, 'r> {
+    rules: &'a [&'r StepRule],
+    needs: &'a Needs,
+    /// The column of each grid cell, by location (`:nth-col(n)`).
+    columns: &'a HashMap<Location, u32>,
+    chain: Vec<NodeView>,
+    out: &'a mut HashMap<Location, Vec<usize>>,
+    order: &'a mut Vec<Location>,
+}
+
+fn match_rules(siblings: &[Child<'_>], i: usize, cx: &mut MatchCx<'_, '_>) {
     let child = siblings[i];
+    let view = |role| {
+        let mut view = plain_view(siblings, i, role, cx.needs);
+        if let Child::Element(element) = child
+            && let Some(column) = cx.columns.get(&element.location)
+        {
+            view.pos.column = *column;
+        }
+        view
+    };
     if let Child::Element(element) = child {
-        let view = plain_view(siblings, i, Role::Subject, needs);
-        let views: Vec<&NodeView> = std::iter::once(&view).chain(chain.iter().rev()).collect();
-        for (r, rule) in rules.iter().enumerate() {
+        let subject = view(Role::Subject);
+        let views: Vec<&NodeView> = std::iter::once(&subject)
+            .chain(cx.chain.iter().rev())
+            .collect();
+        for (r, rule) in cx.rules.iter().enumerate() {
             if rule.rule.selector.matches(&views) {
-                let found = out.entry(element.location).or_default();
+                let found = cx.out.entry(element.location).or_default();
                 if found.is_empty() {
-                    order.push(element.location);
+                    cx.order.push(element.location);
                 }
                 found.push(r);
             }
@@ -905,11 +930,12 @@ fn match_rules(
     if children.is_empty() {
         return;
     }
-    chain.push(plain_view(siblings, i, Role::Context, needs));
+    let context = view(Role::Context);
+    cx.chain.push(context);
     for j in 0..children.len() {
-        match_rules(&children, j, rules, needs, chain, out, order);
+        match_rules(&children, j, cx);
     }
-    chain.pop();
+    cx.chain.pop();
 }
 
 /// Finds the blocks of each slide in a styled tree, with their parents'

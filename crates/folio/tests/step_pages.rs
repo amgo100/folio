@@ -226,3 +226,80 @@ fn flatten_where_it_applies() {
     );
     check("flatten-where", &dump(&world, "slides"));
 }
+
+/// Each slide's transition plays on its first page only, not on its later
+/// steps (SPEC §10.4): `wipe(from-left)` is a `Wipe` from the left edge
+/// over 0.4 s, `fade` a `Fade` at the viewer's speed.
+#[test]
+fn a_slide_transition_is_on_its_first_page() {
+    let world = world(
+        &format!(
+            "{EXAMPLE_SHEET}slide {{ transition: wipe(from-left) 400ms; }}\n\
+             slide.last {{ transition: fade; }}\n"
+        ),
+        &EXAMPLE.replace(
+            "#slide[A slide of one step.]",
+            "#slide(class: \"last\")[A slide of one step.]",
+        ),
+    );
+    let slides = variant("slides");
+    let pages = folio::deck_pages(&world, Target::Pdf, slides.as_ref())
+        .unwrap()
+        .unwrap();
+    let at: Vec<(usize, &str)> = pages
+        .transitions
+        .iter()
+        .map(|(page, effect)| (*page, effect.name.as_str()))
+        .collect();
+    assert_eq!(at, vec![(0, "wipe"), (4, "fade")]);
+    let compiled = folio::compile(&world, Target::Pdf, slides.as_ref()).unwrap();
+    let pdf = compiled.output.expect("a PDF");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(text.matches("/Type/Trans").count(), 2, "one per slide");
+    assert!(text.contains("/Type/Trans/S/Wipe/D 0.4/Di 0"), "the wipe");
+    assert!(text.contains("/Type/Trans/S/Fade>>"), "the fade");
+}
+
+/// A deck of slides of one step each keeps its plain pages, with each
+/// slide's transition on its page.
+#[test]
+fn a_deck_without_steps_has_its_transitions() {
+    let world = world(
+        "slide { transition: zoom 1s; }\n",
+        "#slide[One.]\n\n#slide[Two.]\n",
+    );
+    let compiled = folio::compile(&world, Target::Pdf, variant("slides").as_ref()).unwrap();
+    let pdf = compiled.output.expect("a PDF");
+    let text = String::from_utf8_lossy(&pdf);
+    assert_eq!(
+        text.matches("/Type/Trans/S/Box/D 1/M/O").count(),
+        2,
+        "{}",
+        text.matches("/Type/Trans").count()
+    );
+}
+
+/// A transition without a duration of its own takes the slide's
+/// `duration`; a handout, which is for paper, has no transitions; and of
+/// an empty first slide and the next, which start on the same page, the
+/// next's transition is the page's.
+#[test]
+fn transitions_take_duration_and_skip_handouts() {
+    let world = world(
+        "slide { transition: fade; duration: 300ms; }\n\
+         slide.empty { transition: zoom; }\n",
+        "#slide(class: \"empty\")[]\n\n#slide[Two.]\n\n#slide[Three.]\n",
+    );
+    let pdf = |name: &str| {
+        let compiled = folio::compile(&world, Target::Pdf, variant(name).as_ref()).unwrap();
+        String::from_utf8_lossy(&compiled.output.expect("a PDF")).into_owned()
+    };
+    let slides = pdf("slides");
+    assert_eq!(
+        slides.matches("/Type/Trans/S/Fade/D 0.3>>").count(),
+        2,
+        "{slides:.0}"
+    );
+    assert!(!slides.contains("/S/Box"), "the empty slide's zoom");
+    assert!(!pdf("handout").contains("/Type/Trans"));
+}

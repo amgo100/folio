@@ -267,6 +267,12 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
                 (None, None) => folio_pdf::PageLabel::arabic(label.slide),
             })
             .collect();
+        // Each slide's transition, on its first page (SPEC §10.4).
+        navigation.transitions = deck
+            .transitions
+            .iter()
+            .filter_map(|(page, effect)| Some((*page, pdf_transition(effect)?)))
+            .collect();
     }
     // Problems without a source of their own concern the document.
     let whole = document_span(db, build, root.span);
@@ -725,7 +731,7 @@ pub(crate) fn doc_metadata(
 /// report the same.
 #[salsa::tracked(returns(ref))]
 fn pptx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
-    let made = crate::pptx::deck(db, build)?;
+    let made = pptx_made(db, build).as_ref()?;
     match made.deck.write(&folio_ooxml::ZipOptions::default()) {
         Ok(written) => Some(written.bytes.into()),
         Err(error) => {
@@ -738,6 +744,14 @@ fn pptx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
             None
         }
     }
+}
+
+/// The deck of a build of the PPTX target, with the provenance of what it
+/// holds ([`crate::pptx::deck`]): a query, so that the writer and the leak
+/// check (SPEC §6.4) make it once.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
+    crate::pptx::deck(db, build)
 }
 
 /// Where a problem of the whole document is reported: at its `#doc` call,
@@ -806,7 +820,39 @@ fn navigation(
         destinations,
         links,
         page_labels: Vec::new(),
+        transitions: Vec::new(),
     }
+}
+
+/// A slide's `transition` as a PDF page transition (SPEC §10.2, §10.4): its
+/// effect, the side a `wipe` or `fly-in` comes from (`from-left`,
+/// `from-right`, `from-top`, `from-bottom`), and its duration; `None` for
+/// an effect PDF has none of.
+fn pdf_transition(effect: &folio_core::pipeline::steps::Effect) -> Option<folio_pdf::Transition> {
+    use folio_pdf::{Side, TransitionEffect};
+    let kind = match effect.name.as_str() {
+        "appear" => TransitionEffect::Appear,
+        "fade" => TransitionEffect::Fade,
+        "wipe" => TransitionEffect::Wipe,
+        "fly-in" => TransitionEffect::FlyIn,
+        "zoom" => TransitionEffect::Zoom,
+        _ => return None,
+    };
+    let from = effect.args.iter().find_map(|arg| match arg {
+        folio_component::Value::Keyword(side) => match side.as_str() {
+            "from-left" => Some(Side::Left),
+            "from-right" => Some(Side::Right),
+            "from-top" => Some(Side::Top),
+            "from-bottom" => Some(Side::Bottom),
+            _ => None,
+        },
+        _ => None,
+    });
+    Some(folio_pdf::Transition {
+        effect: kind,
+        from,
+        seconds: effect.duration,
+    })
 }
 
 /// The links of the `link` elements of a document tree, in document order:

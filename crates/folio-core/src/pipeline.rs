@@ -379,7 +379,18 @@ pub fn step_styles(db: &dyn Db, build: Build<'_>) -> Option<Arc<steps::StepStyle
     let build = build.base(db);
     let resolved = resolve_counters(db, build).as_ref()?;
     let slides = sequence(db, build).as_ref()?.slides.clone()?;
-    let root = selected_root(db, build)?;
+    // The `:step` rules match the tree the cascade matches, before Select,
+    // so that a structural selector (`:nth(n)`, `:first`, `+`) counts the
+    // same siblings with `:step` as without it, those a variant hides
+    // included (SPEC §10.2, #914).
+    let root = &document(
+        db,
+        build.project(db),
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    )
+    .as_ref()?
+    .root;
     Some(Arc::new(steps::style(
         db,
         build,

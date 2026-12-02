@@ -115,6 +115,10 @@ pub struct Pages {
     /// its slide, and its step where the slide has several; empty where
     /// each page is labelled with its number ([`deck_pages`]).
     pub labels: EcoVec<SlideLabel>,
+    /// The transition of each slide of a deck that has one (SPEC §10.4,
+    /// §11.1), with the index of the slide's first page; empty for a
+    /// document that is not a deck ([`deck_pages`]).
+    pub transitions: EcoVec<(usize, crate::pipeline::steps::Effect)>,
     /// The content hash of each page, in the order of [`Pages::pages`]:
     /// a hash of what the page shows, its geometry, glyphs and paint, and
     /// the faces its glyph runs name by index, that leaves out the sources
@@ -1014,14 +1018,20 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             .zip(&plain_slide)
             .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
     {
-        return Some(plain.clone());
+        return Some(with_transitions(plain, &slides, &flat));
     }
 
     let mut laid: HashMap<u32, (&Pages, Vec<std::ops::Range<usize>>, &Styled)> = HashMap::new();
     let mut out = EcoVec::new();
     let mut hashes = EcoVec::new();
     let mut labels = EcoVec::new();
+    let mut transitions = EcoVec::new();
     for (s, slide) in slides.slides.iter().enumerate() {
+        // A slide's transition plays on its first page (SPEC §10.4), but
+        // not on a flattened slide's, which is meant for paper.
+        if let Some(transition) = slide.transition.as_ref().filter(|_| !flat[s]) {
+            transitions.push((out.len(), transition.clone()));
+        }
         if !flat[s] && slide.steps > SINGLE_LETTER_STEPS {
             diag::report(
                 db,
@@ -1141,14 +1151,49 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         }
     }
     if out.is_empty() {
-        return Some(plain.clone());
+        return Some(with_transitions(plain, &slides, &flat));
     }
+    // Every slide has a page, a blank one where it lays nothing out, so no
+    // two slides start on the same page.
     Some(Pages {
         pages: out,
         hashes,
         labels,
+        transitions,
         ..plain.clone()
     })
+}
+
+/// `pages`, the plain pages of a deck, with the transition of each slide
+/// that has one on the slide's first page, unless the slide is flattened
+/// (`flat`). Of slides that start on the same page, as an empty first
+/// slide and the one after it do, the last's transition is the page's.
+fn with_transitions(pages: &Pages, slides: &Slides, flat: &[bool]) -> Pages {
+    let mut at: std::collections::BTreeMap<usize, crate::pipeline::steps::Effect> =
+        std::collections::BTreeMap::new();
+    for (s, (slide, start)) in slides
+        .slides
+        .iter()
+        .zip(slide_starts(pages, slides))
+        .enumerate()
+    {
+        if let Some(start) = start
+            && !flat[s]
+        {
+            match &slide.transition {
+                Some(transition) => {
+                    at.insert(start, transition.clone());
+                }
+                None => {
+                    at.remove(&start);
+                }
+            }
+        }
+    }
+    Pages {
+        transitions: at.into_iter().collect(),
+        ..pages.clone()
+    }
 }
 
 /// Warns, once, at the first element other than the `doc` element and a
@@ -2272,6 +2317,7 @@ fn build_pages(
         page_refs: PageNumbers::default(),
         spaces: flows[0].1.spaces.clone(),
         labels: EcoVec::new(),
+        transitions: EcoVec::new(),
     };
     if let Some(out) = regions.stuck {
         out.borrow_mut().extend(stuck.iter().copied());

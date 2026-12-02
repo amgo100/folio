@@ -395,3 +395,22 @@ fn small_multiples_are_no_leak() {
         );
     }
 }
+
+#[test]
+fn sample_slides_are_no_leak_in_pptx() {
+    let manifest = format!(
+        "{MANIFEST}\n[variants.slides]\ntargets = [\"pptx\"]\n\n\
+         [variants.notes]\ntargets = [\"pptx\"]\n\n[numbering-groups.deck]\nvariants = [\"slides\", \"notes\"]\n"
+    );
+    let mut w = world("", SAMPLED);
+    w.set_manifest(&manifest).unwrap();
+    let name = folio::Name::new("slides").unwrap();
+    let compiled = folio::compile(&w, Target::Pptx, Some(&name)).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert!(compiled.output.is_some());
+}

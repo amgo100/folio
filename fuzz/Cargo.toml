@@ -126,6 +126,7 @@ bench = false
 hayro-interpret = { path = "../third_party/hayro-interpret" }
 hayro-jpeg2000 = { path = "../third_party/hayro-jpeg2000" }
 hayro-syntax = { path = "../third_party/hayro-syntax" }
+krilla = { path = "../third_party/krilla" }
 krilla-svg = { path = "../third_party/krilla-svg" }
 kurbo = { path = "../third_party/kurbo" }
 moxcms = { path = "../third_party/moxcms" }

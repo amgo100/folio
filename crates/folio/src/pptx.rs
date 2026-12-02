@@ -68,6 +68,32 @@ pub(crate) struct Made {
     /// slide's index, with its number of steps: a slide per step of each
     /// part a slide too long for its body is split into, part by part.
     pub groups: Vec<(usize, std::ops::Range<usize>, usize)>,
+    /// The boxes of Folio's layout drawn as pictures on the slides, in
+    /// order: drawings, formulas and fallbacks (D-92-2), which the leak
+    /// check reads as it reads a PDF's pages (SPEC §6.4).
+    pub exported: Vec<Fragment>,
+    /// The text of the deck's runs, piece by piece as the text stage gives
+    /// it, each with its text node, in the order made: what the leak check
+    /// counts as shown where it is a shown node's text (SPEC §6.4), as it
+    /// does a PDF's glyphs. A piece with no text ends a paragraph.
+    pub pieces: Vec<Piece>,
+}
+
+/// A piece of a run's text and where it comes from ([`Made::pieces`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Piece {
+    /// Its text node, or the expression or element that gave it.
+    pub source: Span,
+    /// The innermost element instance it is in.
+    pub location: Location,
+    /// The bytes of the node's text it is (`TextSource::within`).
+    pub within: std::ops::Range<usize>,
+    /// Whether `within` are its bytes exactly, not the bytes of a whole
+    /// that the piece is a part of (a node with an escape or a smart
+    /// quote, or text that names a node as a whole).
+    pub exact: bool,
+    /// The text.
+    pub text: EcoString,
 }
 
 fn emu(abs: Abs) -> i64 {
@@ -104,6 +130,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         hiding: 0,
         owners: None,
         away: Vec::new(),
+        pieces: Vec::new(),
         opened: HashMap::new(),
         enclosing: Vec::new(),
     };
@@ -460,7 +487,18 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     }
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
-    let deck_slides = samples::insert(db, build, &slides, fitted, &mut groups, &mut cx.provenance);
+    let deck_slides = samples::insert(
+        db,
+        build,
+        &slides,
+        fitted,
+        &mut groups,
+        &mut samples::Joined {
+            provenance: &mut cx.provenance,
+            exported: &mut cx.render.exported,
+            pieces: &mut cx.pieces,
+        },
+    );
     // The overflow check of live regions (SPEC §10.6).
     if build.sample(db).is_none() {
         folio_core::live::check_overflow(db, build);
@@ -485,6 +523,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         },
         provenance: cx.provenance,
         groups,
+        exported: cx.render.exported,
+        pieces: cx.pieces,
     })
 }
 
@@ -1266,6 +1306,8 @@ struct Cx<'a> {
     /// While the slide's body is written, the blocks a step leaves out or
     /// hides without a place in the body: their boxes are not its text's.
     away: Vec<Location>,
+    /// The text of the runs made, piece by piece ([`Made::pieces`]).
+    pieces: Vec<Piece>,
     /// The block each inline picture placed with the free content is in,
     /// and the block around that.
     opened: HashMap<Location, [Option<Location>; 2]>,
@@ -1381,6 +1423,20 @@ impl<'a> Cx<'a> {
         ProvenanceId(self.provenance.len() as u32 - 1)
     }
 
+    /// Notes a piece of text a run holds that names `source` as a whole,
+    /// such as a formula's reading or a component's text
+    /// ([`Made::pieces`]); a detached source stands for text that names no
+    /// node, which the leak check counts as not shown.
+    fn piece(&mut self, source: Span, location: Location, text: &str) {
+        self.pieces.push(Piece {
+            source,
+            location,
+            within: 0..usize::MAX,
+            exact: false,
+            text: text.into(),
+        });
+    }
+
     /// What the step being written shows of the element at `location`:
     /// everything, without a step. Text after a pause in its paragraph is
     /// hidden by its place ([`Self::paused_from`]).
@@ -1441,6 +1497,8 @@ impl<'a> Cx<'a> {
                 plain_text(element, &mut text);
                 let text = text.trim();
                 if !text.is_empty() {
+                    self.piece(element.span, element.location, text);
+                    self.piece(Span::detached(), Location::DETACHED, "");
                     notes.paragraphs.push(Paragraph::new(vec![DeckRun {
                         text: text.to_owned(),
                         style: TextStyle::default(),
@@ -1558,8 +1616,11 @@ impl<'a> Cx<'a> {
             }
             Some(Mapping::Placeholder) if block.part.is_none() => {
                 let provenance = self.id(block.span, block.location);
+                let text = format!("[{}]", block.element);
+                self.piece(block.span, block.location, &text);
+                self.piece(Span::detached(), Location::DETACHED, "");
                 let paragraph = Paragraph::new(vec![DeckRun {
-                    text: format!("[{}]", block.element),
+                    text,
                     style: TextStyle::default(),
                     provenance,
                 }]);
@@ -1669,6 +1730,10 @@ impl<'a> Cx<'a> {
                     let mut runs = Vec::new();
                     let id = self.id(owner.span, owner.location);
                     export_runs(inlines, &TextStyle::default(), id, &mut runs);
+                    for run in &runs {
+                        self.piece(owner.span, owner.location, &run.text);
+                    }
+                    self.piece(Span::detached(), Location::DETACHED, "");
                     let (bullet, level) = match self.pending.take() {
                         Some((bullet, level, _)) => (bullet, level),
                         None => (Bullet::None, depth.saturating_sub(1)),
@@ -1970,10 +2035,12 @@ impl<'a> Cx<'a> {
                             let mut style = fonts.refer(&run_style(self.props, &style.style));
                             style.italic = Some(true);
                             shown.apply(&mut style);
+                            let reading = math.formula.reading(&math.settings.number);
+                            self.piece(math.span, math.location, &reading);
                             push_run(
                                 &mut runs,
                                 DeckRun {
-                                    text: math.formula.reading(&math.settings.number),
+                                    text: reading,
                                     style: diff(&style, base),
                                     provenance: id,
                                 },
@@ -2044,6 +2111,25 @@ impl<'a> Cx<'a> {
                             shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
+                        if let Some(source) = source {
+                            let exact = source.within.len() == source.range.len();
+                            let within = match exact {
+                                true => {
+                                    let at = source.within.start + (from - source.range.start);
+                                    at..at + (to - from)
+                                }
+                                false => source.within.clone(),
+                            };
+                            self.pieces.push(Piece {
+                                source: source.span,
+                                location,
+                                within,
+                                exact,
+                                text: piece.as_str().into(),
+                            });
+                        } else {
+                            self.piece(Span::detached(), location, &piece);
+                        }
                         let computed = self
                             .step
                             .as_ref()
@@ -2063,6 +2149,13 @@ impl<'a> Cx<'a> {
                 }
             }
         }
+        self.pieces.push(Piece {
+            source: Span::detached(),
+            location: Location::DETACHED,
+            within: 0..0,
+            exact: false,
+            text: EcoString::new(),
+        });
         // A paragraph that only spaces are left of, as where the `#only`
         // it held is not there, is no paragraph.
         if runs.iter().all(|r| r.text.trim().is_empty()) {
@@ -2559,6 +2652,8 @@ struct Render<'a> {
     faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
     svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,
     outlines: folio_render::Outlines,
+    /// The boxes exported as pictures ([`Made::exported`]).
+    exported: Vec<Fragment>,
 }
 
 impl<'a> Render<'a> {
@@ -2571,6 +2666,7 @@ impl<'a> Render<'a> {
             faces: (0..fonts.faces().len()).map(|_| OnceCell::new()).collect(),
             svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
+            exported: Vec::new(),
         }
     }
 
@@ -2587,6 +2683,7 @@ impl<'a> Render<'a> {
         );
         self.outlines = outlines;
         let exported = exported.ok()?;
+        self.exported.push(fragment.clone());
         Some(Image::Svg {
             svg: exported.svg,
             fallback: exported.png,
@@ -2669,15 +2766,24 @@ mod samples {
 
     use super::{Location, Made};
 
+    /// What a deck keeps of its slides besides them, which the sample
+    /// slides join: their provenance, and what the leak check reads (SPEC
+    /// §6.4).
+    pub(super) struct Joined<'a> {
+        pub provenance: &'a mut Vec<(Span, Location)>,
+        pub exported: &'a mut Vec<folio_component::Fragment>,
+        pub pieces: &'a mut Vec<super::Piece>,
+    }
+
     /// `fitted` with the sample slides of each of `slides` after the
-    /// slides of its steps, `groups` and `provenance` kept in step.
+    /// slides of its steps, `groups` and `joined` kept in step.
     pub(super) fn insert(
         db: &dyn Db,
         build: Build<'_>,
         slides: &Slides,
         fitted: Vec<DeckSlide>,
         groups: &mut Vec<(usize, Range<usize>, usize)>,
-        provenance: &mut Vec<(Span, Location)>,
+        joined: &mut Joined<'_>,
     ) -> Vec<DeckSlide> {
         if build.sample(db).is_some() {
             return fitted;
@@ -2716,7 +2822,7 @@ mod samples {
                 let at = page.step.map_or(0, |s| s as usize - 1).min(made_steps - 1);
                 let len = made_slides.len();
                 let parts = len.div_ceil(made_steps);
-                let offset = u32::try_from(provenance.len()).unwrap_or(u32::MAX);
+                let offset = u32::try_from(joined.provenance.len()).unwrap_or(u32::MAX);
                 for part in 0..parts {
                     let index =
                         made_slides.start + (part * made_steps + at).min(len.saturating_sub(1));
@@ -2727,7 +2833,9 @@ mod samples {
                     offset_slide(&mut slide, offset);
                     out.push(slide);
                 }
-                provenance.extend(made.provenance.iter().copied());
+                joined.provenance.extend(made.provenance.iter().copied());
+                joined.exported.extend(made.exported.iter().cloned());
+                joined.pieces.extend(made.pieces.iter().cloned());
             }
             regrouped.push((group, start..out.len(), steps));
         }
