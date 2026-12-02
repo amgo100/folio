@@ -34,7 +34,7 @@ const MAIN: &str = "\
 
 #widgets.native[Mapped by the component.]
 
-A stamp: #widgets.stamp(code: \"A1\").
+A stamp: #widgets.stamp(code: \"A1\"), and a #widgets.tag[tagged] word.
 ";
 
 fn name(text: &str) -> Name {
@@ -62,6 +62,8 @@ impl Component for Widgets {
         };
         let mut stamp = ElementSchema::new(name("stamp"), ElementKind::Inline);
         stamp.fields = EcoVec::from([FieldDecl::required(name("code"), FieldType::Str)]);
+        let mut tag = ElementSchema::new(name("tag"), ElementKind::Inline);
+        tag.body = Body::Content(ContentKind::Inline);
         let mut declarations = Declarations::new();
         declarations.elements = EcoVec::from([
             block("card"),
@@ -69,6 +71,7 @@ impl Component for Widgets {
             block("chart"),
             block("native"),
             stamp,
+            tag,
         ]);
         declarations.templates = EcoVec::from([TemplateDecl::new(
             name("boxed"),
@@ -120,6 +123,7 @@ fn elements_without_a_pptx_mapping_fall_back_with_a_warning() {
              picture",
             "mapping-placeholder: `widgets.stamp` has no PPTX mapping of its own: a placeholder \
              stands in its place, as it holds nothing to show",
+            "mapping-fallback: `widgets.tag` has no PPTX mapping of its own: exported as its text",
         ]
     );
 }

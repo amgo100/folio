@@ -73,6 +73,10 @@ published (SPEC §16.1).
   they are not supported. The package layer their writers will share is
   in place: it writes minimal Word and PowerPoint files, byte-identical on
   every run, that LibreOffice opens.
+  A DOCX or PPTX build already says, once per element, which components'
+  elements have no Word or PowerPoint mapping of their own and how they
+  will be exported instead (by their template, as a picture, as their
+  text, or as a placeholder); such an element never fails the build.
 - **macOS output is not yet verified byte-identical** with Linux and
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS

@@ -15,8 +15,8 @@ use std::collections::HashSet;
 
 use ecow::{EcoVec, eco_format};
 use folio_component::{
-    ExportClass, MAPPED_TARGETS, Mapping, MappingFacts, QualifiedName, Registered, Target,
-    resolve_mapping,
+    Body, ElementSchema, ExportClass, FieldType, MAPPED_TARGETS, Mapping, MappingFacts,
+    QualifiedName, Registered, Target, resolve_mapping,
 };
 
 use crate::component::ComponentHost;
@@ -90,7 +90,9 @@ impl Walk<'_> {
             let (targets, fallback) = component.mapping(name.name.as_str());
             let facts = MappingFacts::new(
                 node.template.as_ref().map(|t| export_class(t.office)),
-                !node.children.is_empty(),
+                component
+                    .element(name.name.as_str())
+                    .is_some_and(holds_content),
             );
             let mapping = resolve_mapping(self.target, targets, fallback, facts);
             self.out.instances.push((node.location.clone(), mapping));
@@ -135,6 +137,13 @@ impl Walk<'_> {
              it is exported the same way"
         ))
     }
+}
+
+/// Whether an element holds content that its text can be flattened from:
+/// a body, slots or a content field. The styled tree has no text nodes, so
+/// this is read from the schema, for every instance alike.
+fn holds_content(element: &ElementSchema) -> bool {
+    element.body != Body::None || element.fields.iter().any(|f| f.ty == FieldType::Content)
 }
 
 /// The export class of a template's Office class.

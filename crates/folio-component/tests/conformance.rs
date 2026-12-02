@@ -1,7 +1,8 @@
 //! Conformance of a test component with the M2 interface additions (SPEC
 //! §3.2, #337, #72): a default stylesheet, a lint over the instance view,
 //! the lint diagnostics it returns, aggregates with the fields they
-//! read, and the layout types a component builds with constructors.
+//! read, the layout types a component builds with constructors, and the
+//! fallback chain of target mappings (SPEC §3.5).
 
 use ecow::EcoVec;
 use folio_component::{
@@ -439,4 +440,37 @@ fn layout_types_are_built_with_constructors() {
         })
         .collect();
     assert_eq!(boxes, [location(7), location(8)]);
+}
+
+/// Totality (SPEC §3.5): every element of a registered component resolves
+/// to a mapping on every target, whatever the facts of its instance, and
+/// the component's own only where it maps the element to the target or the
+/// core lays the target out.
+#[test]
+fn every_element_has_a_mapping_on_every_target() {
+    use folio_component::{
+        ExportClass, Fallback, MAPPED_TARGETS, Mapping, MappingDecl, MappingFacts, resolve_mapping,
+    };
+    let mut registry = Registry::new();
+    registry.register(Marks).unwrap();
+    let registered = registry.get("exam").unwrap();
+    let facts = [
+        MappingFacts::new(None, false),
+        MappingFacts::new(None, true),
+        MappingFacts::new(Some(ExportClass::Graphic), true),
+    ];
+    for element in registered.elements() {
+        let (targets, fallback) = registered.mapping(element.name.as_str());
+        assert_eq!(fallback, Fallback::Export);
+        for &target in Target::ALL {
+            for facts in facts {
+                let mapping = resolve_mapping(target, targets, fallback, facts);
+                let own = targets.contains(&target) || !MAPPED_TARGETS.contains(&target);
+                assert_eq!(mapping == Mapping::Component, own, "{target} {facts:?}");
+            }
+        }
+    }
+    // A declaration narrows the targets of one element.
+    let decl = MappingDecl::new(name("question"), [Target::Pptx]).with_fallback(Fallback::Text);
+    assert_eq!(decl.targets.as_slice(), [Target::Pptx]);
 }
