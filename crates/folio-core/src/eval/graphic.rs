@@ -271,7 +271,12 @@ pub(super) fn check(name: &QualifiedName, fields: &Dict, span: Span) -> EvalResu
             ("shape", Some(Value::Str(kind))) => EcoString::from(kind.as_str()),
             (other, _) => other.into(),
         };
-        bail!(span, "a {kind} needs {what}, not {n}");
+        let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) {
+            "an"
+        } else {
+            "a"
+        };
+        bail!(span, "{article} {kind} needs {what}, not {n}");
     }
     if let Some(Value::Array(range)) = fields.get("range")
         && range.as_slice().len() != 2

@@ -94,20 +94,22 @@ impl Side {
         out
     }
 
-    /// The box of a label of `size` on this side of `anchor`, `gap` away.
-    pub fn place(self, anchor: Point, size: Size, gap: f64) -> Rect {
+    /// The box of a label of `size` on this side of `anchor`, `gap` away:
+    /// beside its edge on that side, centred along it. An anchor that is a
+    /// point is an empty rectangle.
+    pub fn place(self, anchor: Rect, size: Size, gap: f64) -> Rect {
         let (w, h) = (size.width, size.height);
-        let (x, y) = (anchor.x, anchor.y);
+        let c = anchor.center();
         let origin = match self {
-            Self::Center => Point::new(x - w / 2.0, y - h / 2.0),
-            Self::Above => Point::new(x - w / 2.0, y - gap - h),
-            Self::Below => Point::new(x - w / 2.0, y + gap),
-            Self::Left => Point::new(x - gap - w, y - h / 2.0),
-            Self::Right => Point::new(x + gap, y - h / 2.0),
-            Self::AboveLeft => Point::new(x - gap - w, y - gap - h),
-            Self::AboveRight => Point::new(x + gap, y - gap - h),
-            Self::BelowLeft => Point::new(x - gap - w, y + gap),
-            Self::BelowRight => Point::new(x + gap, y + gap),
+            Self::Center => Point::new(c.x - w / 2.0, c.y - h / 2.0),
+            Self::Above => Point::new(c.x - w / 2.0, anchor.y0 - gap - h),
+            Self::Below => Point::new(c.x - w / 2.0, anchor.y1 + gap),
+            Self::Left => Point::new(anchor.x0 - gap - w, c.y - h / 2.0),
+            Self::Right => Point::new(anchor.x1 + gap, c.y - h / 2.0),
+            Self::AboveLeft => Point::new(anchor.x0 - gap - w, anchor.y0 - gap - h),
+            Self::AboveRight => Point::new(anchor.x1 + gap, anchor.y0 - gap - h),
+            Self::BelowLeft => Point::new(anchor.x0 - gap - w, anchor.y1 + gap),
+            Self::BelowRight => Point::new(anchor.x1 + gap, anchor.y1 + gap),
         };
         Rect::from_origin_size(origin, size)
     }
@@ -116,8 +118,9 @@ impl Side {
 /// A label to place.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LabelRequest {
-    /// The point it labels.
-    pub anchor: Point,
+    /// What it labels: a point, as an empty rectangle, or the bounds of a
+    /// shape, beside whose edges it stands.
+    pub anchor: Rect,
     /// Its size.
     pub size: Size,
     /// The positions to try, in order; the first is taken when none is
@@ -216,7 +219,7 @@ mod tests {
 
     fn request(anchor: Point, sides: Vec<Side>) -> LabelRequest {
         LabelRequest {
-            anchor,
+            anchor: Rect::from_points(anchor, anchor),
             size: Size::new(10.0, 8.0),
             sides,
             gap: 2.0,
@@ -262,6 +265,15 @@ mod tests {
         assert!(placed[0].free);
         assert!(!placed[1].free);
         assert_eq!(placed[1].rect, placed[0].rect);
+    }
+
+    #[test]
+    fn beside_a_shape() {
+        let shape = Rect::new(0.0, 0.0, 20.0, 10.0);
+        let rect = Side::Right.place(shape, Size::new(4.0, 2.0), 1.0);
+        assert_eq!(rect, Rect::new(21.0, 4.0, 25.0, 6.0));
+        let rect = Side::Center.place(shape, Size::new(4.0, 2.0), 1.0);
+        assert_eq!(rect, Rect::new(8.0, 4.0, 12.0, 6.0));
     }
 
     #[test]

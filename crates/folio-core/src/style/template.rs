@@ -41,8 +41,8 @@ const PRIMITIVES: &str = "`row`, `stack`, `grid`, `box`, `rule`, `slot`, `field`
                           `term`, `word`, `text`, `strong`, `emph`, `badge`, `image`, `space` \
                           and `align-start`, `align-center`, `align-end`";
 
-/// The graphic primitives of SPEC §9.1, which templates may use. They are
-/// drawn once graphics are (M4).
+/// The graphic primitives of SPEC §9.1, which templates may use. A
+/// template does not draw them yet: a drawing in content does.
 const GRAPHICS: &[&str] = &["path", "shape", "arrow", "label", "axis", "group"];
 
 /// The names of the parts a template's primitives make, which selectors
@@ -395,7 +395,10 @@ impl Compile<'_> {
                     "graphic primitives are not drawn yet, so this template leaves them out, \
                      with any slot or field inside them",
                 )
-                .with_hint("graphics arrive in a later version (SPEC §9)"),
+                .with_hint(
+                    "templates do not draw graphics yet; a drawing in content, \
+                     `#draw[..]`, does (SPEC §9)",
+                ),
             );
         }
         // `slot(s, element)` takes from what the template's `slot(s)`

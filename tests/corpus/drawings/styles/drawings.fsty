@@ -1,0 +1,28 @@
+// Colours as tokens, so that a greyscale version is one token change
+// (SPEC §9.2).
+$ink: #1a1a1a;
+$accent: #c0392b;
+$friction: #1f5fa8;
+$paper-tint: #eef2f7;
+$series: #1f5fa8, #c0392b;
+
+doc { font: "Source Serif 4"; font-size: 10.5pt; }
+heading { font: "Source Sans 3"; }
+figure { placement: here; }
+
+arrow.force    { stroke: 1.2pt $ink; head: stealth 5pt; label-side: right; }
+arrow.weight   { stroke-color: $accent; }
+arrow.friction { stroke-color: $friction; label-side: below; }
+shape.block    { fill: $paper-tint; stroke: 0.6pt $ink; }
+shape.slope    { stroke: 0.6pt $ink; line-join: round; }
+shape.ground   { hatch: 45deg 3pt; stroke: none; }
+label          { font-style: italic; }
+
+axis           { stroke: 0.6pt $ink; head: open 4pt; }
+path.data      { stroke: 1pt $accent; line-join: round; }
+path.area      { fill: $paper-tint; stroke: none; }
+
+draw.plot      { palette: $series; }
+path.points    { stroke: none; symbol: circle; symbol-size: 3.5pt; fill: $accent; }
+path.limit     { dash: dashed; stroke-width: 0.6pt; }
+shape.marker   { stroke-width: 0.8pt; label-side: right; }

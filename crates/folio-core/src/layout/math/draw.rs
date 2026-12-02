@@ -375,7 +375,7 @@ fn draw_item(
                     if let Some(alone) = paragraph.and_then(|i| label(i)) {
                         labels.push(Pending {
                             request: LabelRequest {
-                                anchor: p,
+                                anchor: folio_draw::Rect::from_points(p, p),
                                 size: Size::new(
                                     alone.size.width.to_pt(),
                                     alone.size.height.to_pt(),
@@ -417,14 +417,12 @@ fn draw_item(
     let Some(alone) = label(*paragraph) else {
         return;
     };
+    let point = |(p, d): (folio_draw::Point, Vec2)| (folio_draw::Rect::from_points(p, p), d);
     let (anchor, direction) = match position {
-        LabelAt::Along(t) => folio_draw::point_at(&outline, t.get()),
-        // A shape's label stands at its middle.
-        LabelAt::Auto if default_at < 0.0 => {
-            let b = kurbo_bounds(&outline);
-            (b.center(), Vec2::new(1.0, 0.0))
-        }
-        LabelAt::Auto => folio_draw::point_at(&outline, default_at),
+        LabelAt::Along(t) => point(folio_draw::point_at(&outline, t.get())),
+        // A shape's label stands in its middle, or beside it.
+        LabelAt::Auto if default_at < 0.0 => (kurbo_bounds(&outline), Vec2::new(1.0, 0.0)),
+        LabelAt::Auto => point(folio_draw::point_at(&outline, default_at)),
     };
     let preferred = side
         .or(kind_side)
@@ -439,11 +437,9 @@ fn draw_item(
             anchor,
             size: Size::new(alone.size.width.to_pt(), alone.size.height.to_pt()),
             sides: preferred.candidates(),
-            gap: if preferred == Side::Center {
-                0.0
-            } else {
-                gap.to_pt()
-            },
+            // A centred label ignores the gap; the positions around it
+            // keep it.
+            gap: gap.to_pt(),
         },
         alone,
         span: item.span,
