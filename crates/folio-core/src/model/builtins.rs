@@ -340,7 +340,10 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
         // those of the sample a build shows. `sample` is 0 for the
         // defaults. It is a block where its content holds blocks.
         element("live-rendering", ElementKind::Inline, false)
-            .fields([FieldDecl::required(name("sample"), FieldType::Int)])
+            .fields([
+                FieldDecl::required(name("sample"), FieldType::Int),
+                optional("except", FieldType::Any),
+            ])
             .body(content(Blocks))
             .build(),
         // Drawings (SPEC §9.1): `#draw` places the graphic primitives of

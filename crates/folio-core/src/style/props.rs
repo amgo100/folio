@@ -338,6 +338,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
                 | "fallback"
                 | "reserve"
                 | "overflow"
+                | "live-static"
         )
     {
         return None;
@@ -1090,7 +1091,16 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
-    prop("live-static", Any, Value::Auto, Layout);
+    // SPEC §10.6: how a live region shows on a static target: its
+    // samples on pages of their own, `auto` and `samples`; its defaults
+    // alone, `default`; or its defaults and samples as small multiples,
+    // `grid`.
+    prop(
+        "live-static",
+        any_of([Auto, kw(&["samples", "default", "grid"])]),
+        Value::Auto,
+        Layout,
+    );
     // SPEC §10.5, §10.6: what a rendering larger than its reserved box
     // is: `error`, or accepted by `clip` and `shrink`; `auto`, a warning.
     prop(

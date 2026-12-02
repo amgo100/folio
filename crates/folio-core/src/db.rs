@@ -322,6 +322,14 @@ pub struct Build<'db> {
     /// `None` for the build itself.
     #[returns(copy)]
     pub step: Option<u32>,
+    /// For a sample page of a deck, the sample each live region shows
+    /// (SPEC §10.6): the slide's sample of that number, counted across its
+    /// regions from 1, or the defaults where it has fewer. Unlike a step,
+    /// it is part of the build's own identity ([`Build::base`] keeps it):
+    /// Select keeps the region's rendering at the sample, so every stage
+    /// after Style is the sample's own. `None` for the defaults.
+    #[returns(copy)]
+    pub sample: Option<u32>,
 }
 
 /// The [`Build::step`] of a deck as a handout shows it: every slide at its
@@ -345,7 +353,7 @@ impl<'db> Build<'db> {
         version: Option<Name>,
         pass: Option<crate::resolve::PageNumbers>,
     ) -> Self {
-        Self::with_all(db, project, target, variant, version, pass, None)
+        Self::with_all(db, project, target, variant, version, pass, None, None)
     }
 
     /// The build of one step of the deck of `self`, a build itself
@@ -359,6 +367,40 @@ impl<'db> Build<'db> {
             self.version(db).clone(),
             None,
             Some(step),
+            self.sample(db),
+        )
+    }
+
+    /// The build of one sample page of the deck of `self` (SPEC §10.6), a
+    /// build itself ([`Build::sample`]), at no step.
+    pub fn with_sample(self, db: &'db dyn Db, sample: u32) -> Self {
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            None,
+            None,
+            Some(sample),
+        )
+    }
+
+    /// The build with no sample: the defaults, which a sample's build is
+    /// styled as, since every rendering is in the document it styles.
+    pub fn without_sample(self, db: &'db dyn Db) -> Self {
+        if self.sample(db).is_none() {
+            return self;
+        }
+        Self::with_all(
+            db,
+            self.project(db),
+            self.target(db),
+            self.variant(db).clone(),
+            self.version(db).clone(),
+            self.pass(db).clone(),
+            self.step(db),
+            None,
         )
     }
 
@@ -374,27 +416,32 @@ impl<'db> Build<'db> {
         Self::with_pass(db, project, target, variant, version, None)
     }
 
-    /// The build that a layout pass or a step is of, or the build itself.
+    /// The build that a layout pass or a step is of, or the build itself;
+    /// a sample's build keeps its sample.
     pub fn base(self, db: &'db dyn Db) -> Self {
         if self.pass(db).is_none() && self.step(db).is_none() {
             return self;
         }
-        Self::versioned(
+        Self::with_all(
             db,
             self.project(db),
             self.target(db),
             self.variant(db).clone(),
             self.version(db).clone(),
+            None,
+            None,
+            self.sample(db),
         )
     }
 
-    /// Whether the build is a layout pass of the page-number fixpoint, or
-    /// a step of a deck, whose diagnostics are those of the build it is of
-    /// ([`Build::base`]). The stages whose diagnostics depend on the text of
-    /// page-number references or on the step, the paragraph and page
+    /// Whether the build is a layout pass of the page-number fixpoint, a
+    /// step of a deck or a sample page's, whose diagnostics are those of
+    /// the build it is of ([`Build::base`], [`Build::without_sample`]). The
+    /// stages whose diagnostics depend on the text of page-number
+    /// references, on the step or on the sample, the paragraph and page
     /// builders, report nothing for such a build.
     pub fn is_pass(self, db: &'db dyn Db) -> bool {
-        self.pass(db).is_some() || self.step(db).is_some()
+        self.pass(db).is_some() || self.step(db).is_some() || self.sample(db).is_some()
     }
 }
 

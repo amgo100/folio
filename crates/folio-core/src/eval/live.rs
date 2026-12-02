@@ -44,6 +44,28 @@ pub(crate) const RENDERING: &str = "live-rendering";
 /// The field of a rendering that holds its sample's number: 0 for the
 /// defaults.
 pub(crate) const SAMPLE: &str = "sample";
+/// The field of a rendering at the defaults that holds the samples at
+/// which another rendering takes its place.
+pub(crate) const EXCEPT: &str = "except";
+
+/// Whether a build that shows sample `sample` (0 for the defaults) shows
+/// the rendering `element`: the rendering at that sample, or the one at
+/// the defaults where the sample has none.
+pub(crate) fn rendering_shown(element: &Element, sample: u32) -> bool {
+    let own = match element.field(SAMPLE) {
+        Some(Value::Int(n)) => *n,
+        _ => 0,
+    };
+    if own != 0 {
+        return own == i64::from(sample);
+    }
+    match element.field(EXCEPT) {
+        Some(Value::Array(except)) => !except
+            .iter()
+            .any(|n| matches!(n, Value::Int(n) if *n == i64::from(sample))),
+        _ => true,
+    }
+}
 
 /// Whether an element is the built-in `name`.
 fn is(element: &Element, name: &str) -> bool {
@@ -372,7 +394,10 @@ impl Vm<'_> {
             return Ok(());
         }
         let block = holds_blocks(&default);
-        let mut body = Content::node(Node::Element(rendering(0, default, block, span)));
+        let numbers: Vec<u32> = (0..samples.len())
+            .map(|i| cx.next_sample + u32::try_from(i).unwrap_or(u32::MAX))
+            .collect();
+        let mut body = Content::node(Node::Element(rendering(0, &numbers, default, block, span)));
         for sample in samples {
             let mut values = defaults.clone();
             for (key, value) in sample.iter() {
@@ -399,6 +424,7 @@ impl Vm<'_> {
             let content = self.render_at(&func, &values, span)?;
             body.extend(Content::node(Node::Element(rendering(
                 cx.next_sample,
+                &[],
                 content,
                 block,
                 span,
@@ -534,14 +560,19 @@ impl Vm<'_> {
         let Some(behaviour) = behaviour(self.db, self.project, input) else {
             return Ok(());
         };
-        let mut body = Content::node(Node::Element(rendering(0, own, false, span)));
+        let numbers: Vec<u32> = at.iter().map(|(n, _)| *n).collect();
+        let mut body = Content::node(Node::Element(rendering(0, &numbers, own, false, span)));
         for (sample, value) in at {
             let mut at_sample = input.clone();
             at_sample.fields.insert("value".into(), value.clone());
             let fallback = super::runtime::fallback(behaviour, &super::instance_view(&at_sample));
             let caption = self.fallback_content(&fallback, &at_sample, span)?;
             body.extend(Content::node(Node::Element(rendering(
-                *sample, caption, false, span,
+                *sample,
+                &[],
+                caption,
+                false,
+                span,
             ))));
         }
         input.fields.insert(BODY.into(), Value::Content(body));
@@ -572,10 +603,18 @@ struct Regions {
     labelled: HashMap<EcoString, Element>,
 }
 
-/// A rendering of a region, or an input's caption, at sample `sample`.
-fn rendering(sample: u32, content: Content, block: bool, span: Span) -> Element {
+/// A rendering of a region, or an input's caption, at sample `sample`;
+/// at the defaults, with the samples `except` at which another takes its
+/// place.
+fn rendering(sample: u32, except: &[u32], content: Content, block: bool, span: Span) -> Element {
     let mut fields = Dict::new();
     fields.insert(SAMPLE.into(), Value::Int(i64::from(sample)));
+    if !except.is_empty() {
+        fields.insert(
+            EXCEPT.into(),
+            Value::Array(except.iter().map(|n| Value::Int(i64::from(*n))).collect()),
+        );
+    }
     fields.insert(BODY.into(), Value::Content(content));
     Element {
         name: QualifiedName::unqualified(Name::new(RENDERING).expect("a name")),

@@ -126,6 +126,7 @@ pub fn select(db: &dyn Db, build: Build<'_>) -> Option<Selected> {
         &styled.properties,
         &doc.root,
         &styled.root,
+        build.sample(db).unwrap_or(0),
     );
     Some(Selected {
         styled: Styled {

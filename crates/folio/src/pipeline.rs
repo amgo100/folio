@@ -252,13 +252,19 @@ pub(crate) fn pdf_input(db: &dyn Db, build: Build<'_>) -> Option<PdfInput> {
         navigation.page_labels = deck
             .labels
             .iter()
-            .map(|label| match label.step {
-                Some(step) => folio_pdf::PageLabel {
+            .map(|label| match (label.step, label.sample) {
+                // A sample page of a live region: 4-s1 (SPEC §10.6).
+                (_, Some(sample)) => folio_pdf::PageLabel {
+                    prefix: eco_format!("{}-s", label.slide),
+                    numbering: Some(folio_pdf::PageNumbering::Arabic),
+                    number: sample,
+                },
+                (Some(step), None) => folio_pdf::PageLabel {
                     prefix: eco_format!("{}", label.slide),
                     numbering: Some(folio_pdf::PageNumbering::LowerAlpha),
                     number: step,
                 },
-                None => folio_pdf::PageLabel::arabic(label.slide),
+                (None, None) => folio_pdf::PageLabel::arabic(label.slide),
             })
             .collect();
     }

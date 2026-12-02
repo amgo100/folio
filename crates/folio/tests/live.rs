@@ -132,3 +132,63 @@ fn a_region_stands_on_an_explicit_slide() {
         "{found:?}"
     );
 }
+
+const SAMPLED: &str = "#slide[\n  \
+    #slider(\"angle\", label: [Angle], min: 10, max: 80, value: 45, unit: \"deg\")\n\n  \
+    #live(samples: ((angle: 30), (angle: 60)), (angle) => [Range at #angle degrees.])\n]\n\n\
+    #slide[Next.]\n";
+
+#[test]
+fn a_deck_shows_each_sample_on_a_page_of_its_own() {
+    let w = world("", SAMPLED);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let shown = pages(&w);
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    assert!(shown[0].contains("Range at 45 degrees."), "{shown:?}");
+    assert!(!shown[0].contains("30"), "{shown:?}");
+    // The sample's value, in the region and in its input's caption.
+    assert!(shown[1].contains("Range at 30 degrees."), "{shown:?}");
+    assert!(shown[1].contains("Angle: 30°"), "{shown:?}");
+    assert!(shown[2].contains("Range at 60 degrees."), "{shown:?}");
+    assert!(shown[2].contains("Angle: 60°"), "{shown:?}");
+    assert_eq!(shown[3], "Next.");
+    // Labelled 1, 1-s1, 1-s2, 2.
+    let labels: Vec<(u32, Option<u32>, Option<u32>)> = folio::deck_pages(&w, Target::Pdf, None)
+        .unwrap()
+        .unwrap()
+        .labels
+        .iter()
+        .map(|l| (l.slide, l.step, l.sample))
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            (1, None, None),
+            (1, None, Some(1)),
+            (1, None, Some(2)),
+            (2, None, None)
+        ]
+    );
+    // `live-static: default` shows the defaults alone.
+    let w = world("live { live-static: default; }\n", SAMPLED);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    assert_eq!(pages(&w).len(), 2);
+}
+
+#[test]
+fn a_sample_page_shows_the_last_step_its_region_is_on() {
+    let w = world(
+        "",
+        "#slide[\n  #toggle(\"t\", label: [Drag])\n\n  First.\n\n  #only(\"2\")[\n    \
+         #live(samples: ((t: true),), (t) => [Drag is #t.])\n  ]\n\n  #pause\n\n  Then.\n\n  \
+         #pause\n\n  Last.\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let shown = pages(&w);
+    // Steps a, b, c, then the sample at step 2, where the region is last.
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    assert!(shown[3].contains("Drag is true."), "{shown:?}");
+    assert!(shown[3].contains("Drag: on"), "{shown:?}");
+    assert!(shown[3].contains("Then."), "{shown:?}");
+    assert!(!shown[3].contains("Last."), "{shown:?}");
+}

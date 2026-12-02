@@ -115,6 +115,7 @@ mod math;
 pub(crate) mod ops;
 mod runtime;
 
+pub(crate) use self::live::{RENDERING, rendering_shown};
 pub(crate) use self::runtime::{PUBLISHED, TRIGGER, fallback_word};
 
 /// The static fallback a dynamic element's component gives it (SPEC

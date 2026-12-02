@@ -108,7 +108,10 @@ pub enum Measure {
 }
 
 /// Selects what a variant shows of a document (SPEC §6.2, §6.3): `root` is
-/// the `doc` element of the document tree, `node` its styled node.
+/// the `doc` element of the document tree, `node` its styled node. Of each
+/// live region and input, it keeps the rendering at `sample`, 0 for the
+/// defaults, where it has one, and else its rendering at the defaults
+/// (§10.6).
 /// Reports inline content that `hidden` or `answer-space` leaves out,
 /// as only blocks keep their space, and variant conditions that name no
 /// declared variant.
@@ -119,11 +122,13 @@ pub fn select(
     props: &Properties,
     root: &Element,
     node: &StyledNode,
+    sample: u32,
 ) -> Selection {
     let mut select = Select {
         db,
         manifest,
         variant,
+        sample,
         props,
         display: builtin_id!("display"),
         show_only: builtin_id!("show-only"),
@@ -272,6 +277,8 @@ struct Select<'a> {
     db: &'a dyn Db,
     manifest: &'a Manifest,
     variant: Option<&'a Name>,
+    /// The sample of live regions the build shows, 0 for the defaults.
+    sample: u32,
     props: &'a Properties,
     display: PropId,
     show_only: PropId,
@@ -761,6 +768,9 @@ impl Select<'_> {
     fn condition(&mut self, element: &Element) -> bool {
         if element.name.namespace.is_some() {
             return true;
+        }
+        if element.name.name.as_str() == crate::eval::RENDERING {
+            return crate::eval::rendering_shown(element, self.sample);
         }
         let inside = match element.name.name.as_str() {
             "in-variant" => true,

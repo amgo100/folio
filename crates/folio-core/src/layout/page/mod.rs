@@ -944,6 +944,8 @@ pub struct SlideLabel {
     pub slide: u32,
     /// The step, counted from 1, for a slide shown step by step.
     pub step: Option<u32>,
+    /// For a sample page, the sample, counted from 1 (SPEC §10.6): `4-s1`.
+    pub sample: Option<u32>,
 }
 
 /// The most steps a slide's pages are labelled with single letters
@@ -993,12 +995,19 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 })
         })
         .collect();
-    if slides
+    // The sample pages of each slide's live regions (SPEC §10.6).
+    let samples: Vec<Vec<crate::live::SamplePage>> = slides
         .slides
         .iter()
-        .zip(&flat)
-        .zip(&plain_slide)
-        .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
+        .map(|slide| crate::live::sample_pages(db, build, slide))
+        .collect();
+    if samples.iter().all(Vec::is_empty)
+        && slides
+            .slides
+            .iter()
+            .zip(&flat)
+            .zip(&plain_slide)
+            .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
     {
         return Some(plain.clone());
     }
@@ -1033,6 +1042,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         let label = |at: u32| SlideLabel {
             slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
             step: (!flat[s] && slide.steps > 1).then_some(at),
+            sample: None,
         };
         for (key, at) in states {
             if let std::collections::hash_map::Entry::Vacant(entry) = laid.entry(key) {
@@ -1094,6 +1104,34 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 hashes.push(hash);
                 out.push(page);
                 labels.push(label(at));
+            }
+        }
+        // Its sample pages, after its last step: each the slide from the
+        // build of its sample, at the step its region is last visible on.
+        for sample in &samples[s] {
+            let sampled = build.base(db).with_sample(db, sample.sample);
+            let stepped = match sample.step {
+                Some(step) => sampled.with_step(db, step),
+                None => sampled,
+            };
+            let pages = pages(db, stepped).as_ref()?;
+            let tree = step_styled(db, stepped)?;
+            let hidden = match sample.step {
+                Some(step) => crate::pipeline::steps::hidden(slide, step, &tree.root),
+                None => HashSet::new(),
+            };
+            for i in slide_ranges(pages, &slides)[s].clone() {
+                let mut page = pages.pages[i].clone();
+                if !hidden.is_empty() {
+                    page.fragment = hide(&page.fragment, &hidden, Location::DETACHED);
+                }
+                hashes.push(page_hash(content_hash(&page.fragment), &page.master));
+                out.push(page);
+                labels.push(SlideLabel {
+                    slide: u32::try_from(s + 1).unwrap_or(u32::MAX),
+                    step: None,
+                    sample: Some(sample.sample),
+                });
             }
         }
     }
