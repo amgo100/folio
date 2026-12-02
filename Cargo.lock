@@ -902,13 +902,17 @@ dependencies = [
  "folio",
  "folio-component",
  "folio-fonts",
+ "folio-ooxml",
  "folio-preview",
  "folio-render",
  "folio-syntax",
  "gungraun",
+ "quick-xml 0.42.0",
  "semver",
+ "sha2",
  "tempfile",
  "tokio-tungstenite",
+ "zip",
 ]
 
 [[package]]

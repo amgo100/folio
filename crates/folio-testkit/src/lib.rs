@@ -16,6 +16,9 @@
 //!   `cargo test` (`tests/fuzz.rs`).
 //! - [`fuzz_image`] holds the body of the `image` fuzz target (image files
 //!   read, written to PDF and rendered), which [`fuzz`] registers.
+//! - [`ooxml`] normalises DOCX and PPTX packages into golden text and
+//!   gathers the Office outputs of the corpus that `tests/office/check.py`
+//!   validates (SPEC §14.2).
 //! - [`refdoc`] generates the reference document of SPEC §14.1 and smaller
 //!   documents of the same make-up.
 //!
@@ -31,6 +34,7 @@ pub mod corpus;
 pub mod fuzz;
 pub mod fuzz_image;
 pub mod golden;
+pub mod ooxml;
 pub mod refdoc;
 
 use std::path::{Path, PathBuf};

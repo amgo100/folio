@@ -322,8 +322,9 @@ fn timestamps() {
     }
 }
 
-/// Opens both packages in LibreOffice, converting each to PDF, when
-/// `soffice` is installed: a package LibreOffice cannot read gives no PDF.
+/// Opens both packages in LibreOffice through its Office Open XML import
+/// filters, converting each to PDF, when `soffice` is installed: a package
+/// LibreOffice cannot read gives no PDF.
 /// Where Poppler's `pdftotext` is installed too, the PDF must hold the
 /// text of the package.
 #[test]
@@ -338,19 +339,23 @@ fn libreoffice_opens_packages() {
     }
     let dir = tempfile::tempdir().unwrap();
     let profile = dir.path().join("profile");
+    // Without an import filter LibreOffice reads any file it cannot place
+    // as plain text, and still writes a PDF.
     let cases = [
         (
             "docx",
             docx().write(&ZipOptions::default()).unwrap().bytes,
+            "MS Word 2007 XML",
             "Show your working.",
         ),
         (
             "pptx",
             pptx().write(&ZipOptions::default()).unwrap().bytes,
+            "Impress MS PowerPoint 2007 XML",
             "line two",
         ),
     ];
-    for (ext, bytes, last) in cases {
+    for (ext, bytes, filter, last) in cases {
         let out = dir.path().join(ext);
         std::fs::create_dir(&out).unwrap();
         let file = out.join(format!("minimal.{ext}"));
@@ -360,13 +365,9 @@ fn libreoffice_opens_packages() {
                 "-env:UserInstallation=file://{}",
                 profile.display()
             ))
-            .args([
-                "--headless",
-                "--norestore",
-                "--convert-to",
-                "pdf",
-                "--outdir",
-            ])
+            .args(["--headless", "--norestore"])
+            .arg(format!("--infilter={filter}"))
+            .args(["--convert-to", "pdf", "--outdir"])
             .arg(&out)
             .arg(&file)
             .output()
