@@ -252,8 +252,8 @@ fn export_class(office: OfficeClass) -> ExportClass {
 
 /// The output each instance of a component's element that its component
 /// maps to the build's target gives (SPEC §3.2; decision D-92-1): ordinary
-/// content the writers write, by [`Component::export`]
-/// (folio_component::Component::export). Instances whose component gives
+/// content the writers write, by
+/// [`Component::export`](folio_component::Component::export). Instances whose component gives
 /// none are not listed and are written as their fallback would write them.
 #[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
 pub struct ComponentExports {

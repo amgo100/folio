@@ -660,7 +660,7 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
 impl Deck {
     /// The layouts the deck writes: its own, or "Title and Content" with
     /// the default frames.
-    fn layouts(&self) -> Vec<Layout> {
+    fn written_layouts(&self) -> Vec<Layout> {
         if !self.layouts.is_empty() {
             return self.layouts.clone();
         }
@@ -706,7 +706,7 @@ impl Deck {
 
     /// Writes the presentation.
     pub fn write(&self, options: &ZipOptions) -> Result<Written, Error> {
-        let layouts = self.layouts();
+        let layouts = self.written_layouts();
         let mut pkg = Package::new();
         let presentation = pkg.add_part(
             "/ppt/presentation.xml",
