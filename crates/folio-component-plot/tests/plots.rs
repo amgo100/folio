@@ -121,7 +121,7 @@ fn problems_are_warnings_at_the_series() {
     assert!(
         messages
             .iter()
-            .any(|m| m.starts_with("a series needs `fn`")),
+            .any(|m| m.starts_with("this series draws nothing")),
         "{messages:?}"
     );
 }
@@ -139,4 +139,46 @@ fn a_data_edit_redraws_only_its_plot() {
         .unwrap();
     let after = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
     assert_eq!(after.changed(&before), [1]);
+}
+
+/// A series a variant hides is not drawn; a function that fails is
+/// reported where it is written; one that reads `variant` is drawn in each
+/// variant as that variant has it.
+#[test]
+fn hidden_failing_and_variant_series() {
+    let hidden = world("series.answer { display: hidden; }\n", PLOT);
+    let shown = world("", PLOT);
+    let (a, _) = drawn(&shown);
+    let (b, _) = drawn(&hidden);
+    assert_eq!(b.len(), a.len() - 1, "{} {}", a.len(), b.len());
+
+    let failing = world("", "#plot(x: (0, 4))[#series(fn: t => 4.9 * tt)]\n");
+    let messages: Vec<String> = diagnostics(&failing)
+        .into_iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("this function fails at some points") && m.contains("tt")),
+        "{messages:?}"
+    );
+
+    let manifest = format!(
+        "{MANIFEST}\n[variants.exam]\ntargets = [\"pdf\"]\n\n[variants.markscheme]\ntargets = [\"pdf\"]\n"
+    );
+    let mut w = world(
+        "",
+        "#plot(x: (0, 4), y: (0, 20))[#series(fn: t => if variant == \"markscheme\" { 4.9 * t } else { 1 })]\n",
+    );
+    w.set_manifest(&manifest).unwrap();
+    for variant in ["exam", "markscheme"] {
+        let name = folio::Name::new(variant).unwrap();
+        let compiled = folio::compile(&w, Target::Pdf, Some(&name)).unwrap();
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{variant}: {:?}",
+            compiled.diagnostics
+        );
+    }
 }

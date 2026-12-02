@@ -969,7 +969,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::Auto,
         Layout,
     );
-    prop("symbol-size", Length, pt(4.0), Layout);
+    prop("symbol-size", any_of([Auto, Length]), Value::Auto, Layout);
     // `head: stealth 5pt`: a kind and, optionally, its size. `auto` is a
     // stealth head on an arrow and none on any other line.
     let heads: Vec<&str> = folio_draw::HeadKind::NAMES.to_vec();

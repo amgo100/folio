@@ -678,7 +678,10 @@ fn symbols(
     let Some(kind) = look.symbol else {
         return;
     };
-    let color = line.map_or(rgba(look.color), |l| l.color);
+    let color = line
+        .map(|l| l.color)
+        .or(look.fill.map(rgba))
+        .unwrap_or(rgba(look.color));
     for (x, y) in points {
         let at = frame.point(x.get(), y.get());
         let path = folio_draw::symbol(kind, at, look.symbol_size.to_pt());

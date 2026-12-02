@@ -11,7 +11,7 @@
 //! children and wrappers as groups. Evaluation is memoised per item, so an
 //! edit to a data file one plot reads draws only that plot again.
 
-use ecow::EcoVec;
+use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{
     Abs, BODY, GraphicCx, GraphicItem, Instance, Name, Part, Primitive, QualifiedName, Size,
     Value as Plain,
@@ -20,7 +20,7 @@ use folio_syntax::Span;
 use folio_text::{Paragraph, Segment, SegmentKind};
 
 use super::content::{Content, Element, Node};
-use super::error::{EvalError, EvalResult};
+use super::error::{EvalError, EvalResult, Stop};
 use super::value::{Arg, Args, Func, Value};
 use super::vm::Vm;
 use crate::db::component_host;
@@ -56,15 +56,34 @@ impl Vm<'_> {
         let span = element.span;
         let children = children(&element, &namespace);
         let view = view(&element, &children);
-        let graphic = {
+        let (graphic, fatal, failed) = {
             let mut cx = Cx {
                 vm: self,
                 children: &children,
                 span,
                 samples: 0,
+                fatal: None,
+                failed: Vec::new(),
             };
-            component.generate(element.name.name.as_str(), &view, &mut cx)
+            let graphic = component.generate(element.name.name.as_str(), &view, &mut cx);
+            (graphic, cx.fatal, cx.failed)
         };
+        // What stops evaluation stops it here too: a function that reads
+        // `variant` while the item is evaluated for every variant, or one
+        // that runs past a limit (SPEC §2.1, §14.3).
+        if let Some(stop) = fatal {
+            return Err(stop);
+        }
+        // A function that fails is reported where it is given, once a child.
+        for (child, message) in failed {
+            let at = children.get(child).map_or(span, |c| c.span);
+            self.warn(EvalError::warning(
+                at,
+                eco_format!(
+                    "this function fails at some points, which its line leaves out: {message}"
+                ),
+            ));
+        }
         let Some(graphic) = graphic else {
             return Ok(element);
         };
@@ -337,6 +356,10 @@ struct Cx<'a, 'v> {
     children: &'a [Element],
     span: Span,
     samples: usize,
+    /// What stopped evaluation while sampling, which `generated` passes on.
+    fatal: Option<Stop>,
+    /// The first error of each child's function, by the child.
+    failed: Vec<(usize, EcoString)>,
 }
 
 impl GraphicCx for Cx<'_, '_> {
@@ -361,10 +384,33 @@ impl GraphicCx for Cx<'_, '_> {
             .into_iter()
             .collect(),
         );
+        if self.fatal.is_some() {
+            return None;
+        }
+        let fail = |this: &mut Self, message: EcoString| {
+            if !this.failed.iter().any(|(c, _)| *c == child) {
+                this.failed.push((child, message));
+            }
+        };
         match self.vm.call(func, args, self.span) {
             Ok(Value::Int(n)) => Some(n as f64),
             Ok(Value::Float(f)) => Some(f.get()).filter(|f| f.is_finite()),
-            _ => None,
+            Ok(other) => {
+                fail(
+                    self,
+                    eco_format!("it gives {} where a number is needed", other.type_name()),
+                );
+                None
+            }
+            Err(Stop::Error(error)) if !self.vm.exhausted() => {
+                fail(self, error.message.clone());
+                None
+            }
+            Err(Stop::Reported) => None,
+            Err(stop) => {
+                self.fatal = Some(stop);
+                None
+            }
         }
     }
 

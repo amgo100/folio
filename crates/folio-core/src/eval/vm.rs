@@ -1166,10 +1166,16 @@ impl<'a> Vm<'a> {
     /// start again at the file's depth. The variables that a failed `let` or
     /// import would have bound are poisoned, so their uses fail without
     /// errors of their own.
-    fn recover_from(&mut self, stop: Stop, expr: ast::Expr<'_>) -> EvalResult<Content> {
-        let exhausted = self.cost.steps > self.limits.steps
+    /// Whether evaluation has run past one of its limits (steps, memory or
+    /// call depth), after which nothing recovers from an error.
+    pub(super) fn exhausted(&self) -> bool {
+        self.cost.steps > self.limits.steps
             || self.cost.bytes > self.limits.memory
-            || self.calls.len() as u64 > self.call_limit();
+            || self.calls.len() as u64 > self.call_limit()
+    }
+
+    fn recover_from(&mut self, stop: Stop, expr: ast::Expr<'_>) -> EvalResult<Content> {
+        let exhausted = self.exhausted();
         if !self.recover || exhausted {
             return Err(stop);
         }

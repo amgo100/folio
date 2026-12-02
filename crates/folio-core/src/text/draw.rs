@@ -28,6 +28,18 @@ const GENERATED_WIDTH_CM: f64 = 8.0;
 /// The most ticks one axis has; more are left out with a warning.
 const MAX_TICKS: usize = 200;
 
+/// Where the primitives of a body take their palette colour from (SPEC
+/// §9.2).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Place {
+    /// Each its place among its siblings.
+    Sibling,
+    /// All the place of the element that holds them.
+    At(usize),
+    /// None: they take no colour of the palette.
+    Off,
+}
+
 /// A drawing, as layout reads it (SPEC §9.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct TextDrawing {
@@ -189,7 +201,12 @@ impl Collector<'_> {
         let mut items = Vec::new();
         if let Some(eval::Value::Content(body)) = element.field(BODY) {
             let mut kids = StyledChildren::new(node);
-            self.draw_children(body, &mut kids, &mut items, None);
+            let (place, within) = if self.is_generated(&element.name) {
+                (Place::Off, Some(element))
+            } else {
+                (Place::Sibling, None)
+            };
+            self.draw_children(body, &mut kids, &mut items, place, false, within);
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -295,29 +312,28 @@ impl Collector<'_> {
     }
 
     /// The primitives of a drawing's or group's body, in order, each with
-    /// its palette colour by its place among its siblings (`:nth`).
-    /// `place`, where given, is the palette place of every primitive of
-    /// the body: that of the component's element that holds it.
+    /// its palette colour by its place (`:nth`, [`Place`]); `hidden` when a
+    /// variant hides what holds them (SPEC §6.3, §6.4). In a drawing a
+    /// component made (`within`, the drawing's element), the component's
+    /// elements hold primitives as groups do: the children written in it,
+    /// such as series, each take the palette entry of its place among the
+    /// children of its name, counted whether or not a variant shows them,
+    /// and the wrappers its generator made, such as gridlines, none.
     fn draw_children<'a>(
         &mut self,
         body: &'a Content,
         kids: &mut StyledChildren<'a>,
         out: &mut Vec<DrawItem>,
-        place: Option<usize>,
+        place: Place,
+        hidden: bool,
+        within: Option<&Element>,
     ) {
         let mut nth = 0;
         // How many of each component element came before, for their places.
         let mut of_name: Vec<(QualifiedName, usize)> = Vec::new();
         for child in content_elements(body) {
-            let Some(node) = kids.element(child) else {
-                continue;
-            };
-            // A component's element in a drawing its generator made, such
-            // as a series or a gridline, holds primitives as a group does;
-            // they take the palette entry of its place among the elements
-            // of its name, as the first series takes the first colour.
-            if child.name.namespace.is_some() {
-                let seen = match of_name.iter_mut().find(|(n, _)| *n == child.name) {
+            let seen = child.name.namespace.as_ref().map(|_| {
+                match of_name.iter_mut().find(|(n, _)| *n == child.name) {
                     Some((_, count)) => {
                         *count += 1;
                         *count - 1
@@ -326,10 +342,23 @@ impl Collector<'_> {
                         of_name.push((child.name.clone(), 1));
                         0
                     }
+                }
+            });
+            let Some(node) = kids.element(child) else {
+                continue;
+            };
+            let hidden = hidden || self.left_out(node.location);
+            if let (Some(seen), Some(owner)) = (seen, within) {
+                // A wrapper the core made carries the span of the drawing's
+                // element (`eval::generate`).
+                let inner_place = if child.span == owner.span {
+                    Place::Off
+                } else {
+                    Place::At(seen)
                 };
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
-                    self.draw_children(inner, &mut inner_kids, out, Some(seen));
+                    self.draw_children(inner, &mut inner_kids, out, inner_place, hidden, None);
                 }
                 continue;
             }
@@ -346,15 +375,18 @@ impl Collector<'_> {
                 }
                 continue;
             }
-            let index = place.unwrap_or(nth);
+            let index = match place {
+                Place::Sibling => Some(nth),
+                Place::At(n) => Some(n),
+                // A generated drawing's own primitives, such as its axes,
+                // take no colour of its palette.
+                Place::Off => None,
+            };
             nth += 1;
-            // A primitive that a variant hides is not drawn (SPEC §6.4),
-            // but keeps its place (§6.3).
-            let hidden = self.left_out(node.location);
             if is_builtin(&child.name, "group") {
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
-                    self.draw_children(inner, &mut inner_kids, out, None);
+                    self.draw_children(inner, &mut inner_kids, out, Place::Sibling, hidden, None);
                 }
                 continue;
             }
@@ -369,7 +401,7 @@ impl Collector<'_> {
         &mut self,
         element: &Element,
         node: &StyledNode,
-        nth: usize,
+        nth: Option<usize>,
         hidden: bool,
     ) -> Option<DrawItem> {
         let points = |name: &str| -> EcoVec<DrawPoint> {
@@ -644,7 +676,7 @@ impl Collector<'_> {
 
     /// The look of a primitive from its computed style; `nth` is its place
     /// among its siblings, which picks its colour from a palette.
-    fn look(&mut self, element: &Element, style: &ComputedStyle, nth: usize) -> Look {
+    fn look(&mut self, element: &Element, style: &ComputedStyle, nth: Option<usize>) -> Look {
         // `stroke`: a width, a colour and a dash style, or `none`.
         let (mut width, mut color, mut dash_word, mut none) = (None, None, None, false);
         let shorthand = self.value(style, "stroke").cloned();
@@ -682,7 +714,7 @@ impl Collector<'_> {
             _ => Vec::new(),
         };
         let color = color
-            .or_else(|| palette.get(nth % palette.len().max(1)).copied())
+            .or_else(|| nth.and_then(|n| palette.get(n % palette.len().max(1)).copied()))
             .or_else(|| match self.value(style, "color") {
                 Some(Value::Color(c)) => Some(*c),
                 _ => None,
@@ -769,7 +801,9 @@ impl Collector<'_> {
                 }
             }
         };
-        let mut symbol_size = self.length(style, "symbol-size");
+        // A size in `symbol` gives way to `symbol-size` where it is set, as
+        // the parts of `stroke` give way to its longhands.
+        let mut symbol_size = Abs::pt(4.0);
         let symbol = match self.value(style, "symbol") {
             Some(Value::Keyword(k)) => SymbolKind::from_name(k.as_str()),
             Some(Value::Array(items)) => {
@@ -785,6 +819,9 @@ impl Collector<'_> {
             }
             _ => None,
         };
+        if let Some(Value::Length(l)) = self.value(style, "symbol-size") {
+            symbol_size = *l;
+        }
         let head_size = match self.value(style, "head-size") {
             Some(Value::Length(l)) => Some(*l),
             _ => None,
