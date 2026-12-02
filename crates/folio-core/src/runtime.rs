@@ -79,9 +79,9 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
 
     let mut out = Vec::new();
     // Triggers and references, in every field of every element, each
-    // shared list and dictionary looked at once.
-    let mut seen = Seen::new();
+    // list and dictionary an element's fields share looked at once.
     walk(root, &mut |element, _| {
+        let mut seen = Seen::new();
         for (key, value) in element.fields.iter() {
             if key.as_str() == BODY {
                 continue;
@@ -94,26 +94,20 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
     // Inputs and their scopes.
     let mut scopes: HashMap<usize, Vec<(EcoString, Span)>> = HashMap::new();
     let opens_scope = |element: &Element| is_scope(host, element).is_some();
-    scope_walk(
-        root,
-        None,
-        &mut 0,
-        &mut Seen::new(),
-        &opens_scope,
-        &mut |element, scope| {
-            let Some(component) = dynamic(element).or_else(|| is_scope(host, element)) else {
-                return;
-            };
-            let name = &element.name;
-            let input_scope = component.is_input_scope(name.name.as_str());
-            let input = component
-                .runtime_decl(name.name.as_str())
-                .is_some_and(|d| d.input);
-            if !input && !input_scope {
-                return;
-            }
-            let Some((id, _)) = scope else {
-                out.push(
+    scope_walk(root, None, &mut 0, &opens_scope, &mut |element, scope| {
+        let Some(component) = dynamic(element).or_else(|| is_scope(host, element)) else {
+            return;
+        };
+        let name = &element.name;
+        let input_scope = component.is_input_scope(name.name.as_str());
+        let input = component
+            .runtime_decl(name.name.as_str())
+            .is_some_and(|d| d.input);
+        if !input && !input_scope {
+            return;
+        }
+        let Some((id, _)) = scope else {
+            out.push(
                 Diagnostic::error(
                     element.span,
                     if input {
@@ -131,28 +125,27 @@ pub(crate) fn check(db: &dyn Db, build: Build<'_>, root: &Element) {
                 .with_code(CODE)
                 .with_hint("put it in a `#slide[..]`; slides that a `slide-break` rule makes hold no inputs"),
             );
-                return;
-            };
-            if input && let Some(Value::Str(input_name)) = element.field("name") {
-                let seen = scopes.entry(id).or_default();
-                if let Some((_, first)) = seen.iter().find(|(n, _)| n == input_name) {
-                    out.push(
-                        Diagnostic::error(
-                            element.span,
-                            eco_format!("two inputs in this scope are named `{input_name}`"),
-                        )
-                        .with_code(CODE)
-                        .with_related(*first, "the first is here")
-                        .with_hint(
-                            "give each input of a slide, or of an `#inputs[..]`, a name of its own",
-                        ),
-                    );
-                } else {
-                    seen.push((input_name.clone(), element.span));
-                }
+            return;
+        };
+        if input && let Some(Value::Str(input_name)) = element.field("name") {
+            let seen = scopes.entry(id).or_default();
+            if let Some((_, first)) = seen.iter().find(|(n, _)| n == input_name) {
+                out.push(
+                    Diagnostic::error(
+                        element.span,
+                        eco_format!("two inputs in this scope are named `{input_name}`"),
+                    )
+                    .with_code(CODE)
+                    .with_related(*first, "the first is here")
+                    .with_hint(
+                        "give each input of a slide, or of an `#inputs[..]`, a name of its own",
+                    ),
+                );
+            } else {
+                seen.push((input_name.clone(), element.span));
             }
-        },
-    );
+        }
+    });
     for diagnostic in out {
         diag::report(db, diagnostic);
     }
@@ -287,9 +280,11 @@ fn is_scope<'h>(host: &'h ComponentHost, element: &Element) -> Option<&'h Regist
         .filter(|c| c.is_input_scope(element.name.name.as_str()))
 }
 
-/// The lists and dictionaries a walk has looked at, by their storage: a
-/// value shares its parts, and `a = (a, a)` forty times is a list of 2^40
-/// items (#491), so each is looked at once.
+/// The lists and dictionaries a walk has looked at in one element's
+/// fields, by their storage: a value shares its parts, and `a = (a, a)`
+/// forty times is a list of 2^40 items (#491), so each is looked at once
+/// per element. Another element that holds the same list is walked again,
+/// so that what it holds is checked in its own place.
 type Seen = HashSet<(usize, usize)>;
 
 /// The triggers and references in a value, but in the lists and
@@ -331,21 +326,21 @@ fn walk<'e>(element: &'e Element, f: &mut impl FnMut(&'e Element, Option<&'e Ele
     fn inner<'e>(
         element: &'e Element,
         parent: Option<&'e Element>,
-        seen: &mut Seen,
         f: &mut impl FnMut(&'e Element, Option<&'e Element>),
     ) {
         f(element, parent);
+        let mut seen = Seen::new();
         for (_, value) in element.fields.iter() {
-            for child in contents(value, seen) {
+            for child in contents(value, &mut seen) {
                 for node in child.nodes() {
                     if let Node::Element(inner_element) = node {
-                        inner(inner_element, Some(element), seen, f);
+                        inner(inner_element, Some(element), f);
                     }
                 }
             }
         }
     }
-    inner(element, None, &mut Seen::new(), f);
+    inner(element, None, f);
 }
 
 /// The content a field's value holds, but in the lists of `seen`, which it
@@ -374,7 +369,6 @@ fn scope_walk<'e>(
     element: &'e Element,
     scope: Option<(usize, Span)>,
     next: &mut usize,
-    seen: &mut Seen,
     opens_scope: &impl Fn(&Element) -> bool,
     f: &mut impl FnMut(&'e Element, Option<(usize, Span)>),
 ) {
@@ -389,11 +383,12 @@ fn scope_walk<'e>(
     } else {
         scope
     };
+    let mut seen = Seen::new();
     for (_, value) in element.fields.iter() {
-        for content in contents(value, seen) {
+        for content in contents(value, &mut seen) {
             for node in content.nodes() {
                 if let Node::Element(child) = node {
-                    scope_walk(child, inner, next, seen, opens_scope, f);
+                    scope_walk(child, inner, next, opens_scope, f);
                 }
             }
         }

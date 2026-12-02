@@ -230,3 +230,21 @@ fn a_slider_is_measured_at_its_extremes() {
     );
     assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
 }
+
+#[test]
+fn content_shared_by_two_places_is_checked_in_each() {
+    // One list of controls given to a slide and to the text outside it:
+    // the copy outside is found, though the slide's was walked first.
+    let w = world(
+        "",
+        "#let row = ([#toggle(\"a\")],)\n\
+         #slide[#grid(rows: (row,))]\n\n#grid(rows: (row,))\n",
+    );
+    let found = errors(&w);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.message.contains("only an explicit `#slide` can hold")),
+        "{found:?}"
+    );
+}
