@@ -19,7 +19,7 @@ fn runs_are_joined_and_paragraphs_kept_apart() {
     let slide = r#"<p:sld xmlns:a="a" xmlns:p="p"><p:cSld><p:spTree>
         <p:sp><p:nvSpPr><p:cNvPr id="2" name="Picture" descr="A hidden answer"/></p:nvSpPr>
         <p:txBody><a:p><a:r><a:t>Ener</a:t></a:r><a:r><a:t>gy is &amp; conserved</a:t></a:r></a:p>
-        <a:p><a:r><a:t>Second</a:t></a:r><a:br/><a:r><a:t>line</a:t></a:r></a:p></p:txBody></p:sp>
+        <a:p><a:r><a:t>Second</a:t></a:r><a:br/><a:r><a:t>line</a:t></a:r><a:br><a:rPr/></a:br><a:r><a:t>third</a:t></a:r></a:p></p:txBody></p:sp>
         </p:spTree></p:cSld></p:sld>"#;
     let notes =
         r#"<p:notes xmlns:a="a" xmlns:p="p"><a:p><a:r><a:t>Say this.</a:t></a:r></a:p></p:notes>"#;
@@ -35,7 +35,7 @@ fn runs_are_joined_and_paragraphs_kept_apart() {
     let extracted = extract_text(&bytes).unwrap();
     assert_eq!(
         extracted.pages,
-        ["Energy is & conserved\nSecond line\n", "Say this.\n"]
+        ["Energy is & conserved\nSecond line third\n", "Say this.\n"]
     );
     assert_eq!(
         extracted.strings,

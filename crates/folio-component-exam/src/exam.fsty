@@ -43,6 +43,11 @@ markscheme-note { display: none; }
 }
 answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
 
+// On slides a question, a part and an answer are their own text, set as
+// the slide's paragraphs without the grids and box of their templates: the
+// component maps them to PowerPoint itself (SPEC §13.1).
+@target pptx { question, part, answer { template: none; } }
+
 // The mark scheme's table (`template: markscheme-table`): a row for each
 // question and part, ruled between rows, in four columns: number, answer,
 // notes for the marker and marks.
