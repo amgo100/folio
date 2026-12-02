@@ -74,8 +74,10 @@ published (SPEC §16.1).
   differs from the master, so the deck restyles from PowerPoint's slide
   master; lists become PowerPoint bullets and numbers, tables PowerPoint
   tables, and speaker notes the notes of each slide. Tables, pictures,
-  drawings and displayed formulas sit where they are on the PDF slides. The file is the
-  same bytes on every run.
+  drawings and displayed formulas sit where they are on the PDF slides.
+  A slide with steps becomes a slide per step that looks like one
+  animated slide: what a step hides keeps its space, and alerts take
+  their colour. The file is the same bytes on every run.
 - **Build slides up step by step**: `#pause`, `#only("2-4")[..]`,
   `#uncover("3-")[..]`, `#alert("4")[..]`, a `steps:` field on any
   element and `reveal: true` on lists, with Beamer's `+` and `.`, number

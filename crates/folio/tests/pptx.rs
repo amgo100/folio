@@ -330,3 +330,172 @@ fn grids_lettered_lists_and_text_boxes() {
     let slide = part(&parts, "ppt/slides/slide2.xml");
     assert!(slide.contains(r#"<a:buChar char="•"/>"#), "{slide}");
 }
+
+#[test]
+fn steps_split_into_slides() {
+    let styles = format!("{MASTER}\nalert {{ emphasis-effect: color(#c0392b); }}\n");
+    let world = world(
+        &styles,
+        "#slide[\n  == Waves\n\n  First. #pause\n  Second.\n\n  \
+         #only(\"2\")[Only on two.]\n\n  #alert(\"2\")[Alerted.]\n\n  \
+         #sidenote[Same notes on every step.]\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let texts = |n: usize| -> Vec<(String, bool)> {
+        let slide = part(&parts, &format!("ppt/slides/slide{n}.xml"));
+        slide
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .collect()
+    };
+    // Step 1: what follows the pause keeps its space, hidden; `#only("2")`
+    // is not there.
+    assert_eq!(
+        texts(1),
+        [
+            ("Waves".to_owned(), false),
+            ("First.".to_owned(), false),
+            ("Second.".to_owned(), true),
+            ("Alerted.".to_owned(), true),
+        ]
+    );
+    // Step 2: everything, the alert in its colour.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains("Only on two."), "{slide}");
+    assert!(
+        slide.contains(r#"<a:srgbClr val="C0392B"/></a:solidFill></a:rPr><a:t>Alerted.</a:t>"#),
+        "{slide}"
+    );
+    assert!(!slide.contains("<a:noFill/>"), "{slide}");
+    // Two slides, the same layout and notes on each.
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide3.xml"));
+    for n in [1, 2] {
+        let notes = part(&parts, &format!("ppt/notesSlides/notesSlide{n}.xml"));
+        assert!(notes.contains("Same notes on every step."), "{notes}");
+        let rels = part(&parts, &format!("ppt/slides/_rels/slide{n}.xml.rels"));
+        assert!(rels.contains("slideLayout1.xml"), "{rels}");
+    }
+}
+
+#[test]
+fn pauses_hide_the_rest_of_their_paragraph() {
+    let world = world(
+        MASTER,
+        "#let more = [Defined above.]\n\n#slide[\n  == Pauses\n\n  *First #pause second* third.\n\n  \
+         Intro #pause then #more\n\n  Next #pause#more\n\n  Last #pause$x^2$\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages
+            .iter()
+            .all(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .filter(|(t, _)| !t.is_empty())
+            .collect()
+    };
+    let hidden = |n: usize, text: &str| {
+        let runs = runs(n);
+        runs.iter().find(|(t, _)| t.contains(text)).map(|r| r.1)
+    };
+    // Step 1: a pause inside strong text hides the rest of its paragraph,
+    // and every block after it.
+    assert_eq!(hidden(1, "First"), Some(false), "{:?}", runs(1));
+    assert_eq!(hidden(1, "second"), Some(true), "{:?}", runs(1));
+    assert_eq!(hidden(1, "third"), Some(true), "{:?}", runs(1));
+    assert_eq!(hidden(1, "Intro"), Some(true), "{:?}", runs(1));
+    // Step 2: the second paragraph's own pause hides what follows it,
+    // content written elsewhere and placed there included.
+    assert_eq!(hidden(2, "third"), Some(false), "{:?}", runs(2));
+    assert_eq!(hidden(2, "Intro"), Some(false), "{:?}", runs(2));
+    assert_eq!(hidden(2, "Defined above."), Some(true), "{:?}", runs(2));
+    // Step 3: content written elsewhere right after a pause, and a formula
+    // after one, are hidden until the pause's step.
+    assert_eq!(hidden(3, "Next"), Some(false), "{:?}", runs(3));
+    assert!(
+        runs(3).contains(&("Defined above.".to_owned(), true)),
+        "{:?}",
+        runs(3)
+    );
+    assert_eq!(hidden(4, "Last"), Some(false), "{:?}", runs(4));
+    assert_eq!(hidden(4, "x^2"), Some(true), "{:?}", runs(4));
+    let slide = part(&parts, "ppt/slides/slide5.xml");
+    assert!(!slide.contains("<a:noFill/>"), "{slide}");
+}
+
+#[test]
+fn pauses_by_their_place() {
+    let world = world(
+        MASTER,
+        "#slide[\n  == Places\n\n  #let x = [bound here]\n  A #pause B #x\n\n  \
+         \"C #pause D\"\n\n  E#footnote[note #pause more] F\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let runs = |n: usize| -> Vec<(String, bool)> {
+        part(&parts, &format!("ppt/slides/slide{n}.xml"))
+            .split("<a:r>")
+            .skip(1)
+            .map(|r| {
+                let hidden = r.split("</a:rPr>").next().unwrap().contains("<a:noFill/>");
+                let text = r.split("<a:t>").nth(1).unwrap().split('<').next().unwrap();
+                (text.trim().to_owned(), hidden)
+            })
+            .filter(|(t, _)| !t.is_empty())
+            .collect()
+    };
+    // Whether every run holding `text` on step `n` is hidden, or shown.
+    let all = |n: usize, text: &str, hidden: bool| {
+        let runs = runs(n);
+        runs.iter().any(|(t, _)| t.contains(text))
+            && runs
+                .iter()
+                .filter(|(t, _)| t.contains(text))
+                .all(|(_, h)| *h == hidden)
+    };
+    // Step 1: a `#let` inside the slide placed after the pause is hidden
+    // with what follows it.
+    assert!(all(1, "A", false), "{:?}", runs(1));
+    assert!(all(1, "bound here", true), "{:?}", runs(1));
+    // Step 2: a pause in quotation marks hides the rest, the closing mark
+    // too.
+    assert!(all(2, "bound here", false), "{:?}", runs(2));
+    assert!(runs(2).contains(&("“C".to_owned(), false)), "{:?}", runs(2));
+    assert!(all(2, "D”", true), "{:?}", runs(2));
+    // Step 3: a pause in a footnote does not hide the text its note is
+    // anchored in.
+    assert!(all(3, "E", false), "{:?}", runs(3));
+    assert!(all(3, "F", false), "{:?}", runs(3));
+}
+
+#[test]
+fn a_pause_after_a_quotation_mark() {
+    let world = world(MASTER, "#slide[\n  == Quotes\n\n  \"C\"#pause D\n]\n");
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // The closing mark was written before the pause: shown on step 1.
+    assert!(
+        slide.contains("<a:rPr lang=\"en-GB\"/><a:t>“C”</a:t>"),
+        "{slide}"
+    );
+    assert!(
+        slide.contains("<a:noFill/></a:rPr><a:t> D</a:t>"),
+        "{slide}"
+    );
+}

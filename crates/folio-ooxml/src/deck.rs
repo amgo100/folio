@@ -62,6 +62,9 @@ pub struct TextStyle {
     pub bold: Option<bool>,
     /// Italic.
     pub italic: Option<bool>,
+    /// Hidden: the text keeps its space but shows nothing (`a:noFill`), as
+    /// a step that has not uncovered it yet (SPEC §10.4).
+    pub hidden: bool,
 }
 
 /// The slide master: its name, background and the text styles of its
@@ -193,6 +196,9 @@ pub struct Paragraph {
     pub bullet: Bullet,
     /// Its alignment, where it sets one.
     pub align: Option<Align>,
+    /// Whether its marker is hidden, its space kept, as its runs are when
+    /// a step has not uncovered it (SPEC §10.4).
+    pub hidden: bool,
 }
 
 impl Paragraph {
@@ -203,6 +209,7 @@ impl Paragraph {
             level: 0,
             bullet: Bullet::None,
             align: None,
+            hidden: false,
         }
     }
 }
@@ -492,12 +499,14 @@ fn write_run_props(w: &mut XmlWriter, name: &str, lang: Option<&str>, style: &Te
     if let Some(italic) = style.italic {
         attrs.push(("i", if italic { "1" } else { "0" }));
     }
-    if style.color.is_none() && style.font.is_none() {
+    if style.color.is_none() && style.font.is_none() && !style.hidden {
         w.empty(name, &attrs);
         return;
     }
     w.start(name, &attrs);
-    if let Some(color) = style.color {
+    if style.hidden {
+        w.empty("a:noFill", &[]);
+    } else if let Some(color) = style.color {
         write_fill(w, color);
     }
     if let Some(font) = &style.font {
@@ -594,11 +603,27 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         attrs.push(("marL", &margin));
         attrs.push(("indent", "-342900"));
     }
+    // A hidden marker keeps its place in a colour no one sees.
+    let hide = |w: &mut XmlWriter| {
+        if paragraph.hidden {
+            w.start("a:buClr", &[]);
+            w.start("a:srgbClr", &[("val", "000000")]);
+            w.empty("a:alpha", &[("val", "0")]);
+            w.end("a:srgbClr");
+            w.end("a:buClr");
+        }
+    };
     match paragraph.bullet {
         Bullet::Inherit if own => {
             w.start("a:pPr", &attrs);
+            hide(w);
             w.empty("a:buFont", &[("typeface", "Arial")]);
             w.empty("a:buChar", &[("char", "\u{2022}")]);
+            w.end("a:pPr");
+        }
+        Bullet::Inherit if paragraph.hidden => {
+            w.start("a:pPr", &attrs);
+            hide(w);
             w.end("a:pPr");
         }
         Bullet::Inherit => {
@@ -623,6 +648,7 @@ fn write_paragraph_props(w: &mut XmlWriter, paragraph: &Paragraph, own: bool) {
         Bullet::Number(start) => {
             let start = start.max(1).to_string();
             w.start("a:pPr", &attrs);
+            hide(w);
             let mut num = vec![("type", "arabicPeriod")];
             if start != "1" {
                 num.push(("startAt", &start));
@@ -690,6 +716,7 @@ fn base_style(style: &TextStyle, font: FontRef) -> TextStyle {
         color: Some(style.color.unwrap_or(Color::Scheme(ColorSlot::Dark1))),
         bold: style.bold,
         italic: style.italic,
+        hidden: style.hidden,
     }
 }
 
@@ -1464,7 +1491,22 @@ fn merge(base: &TextStyle, over: &TextStyle) -> TextStyle {
         color: over.color.or(base.color),
         bold: over.bold.or(base.bold),
         italic: over.italic.or(base.italic),
+        hidden: over.hidden || base.hidden,
     }
+}
+
+/// Whether two steps of a slide have the same layout in PowerPoint's sense
+/// (SPEC §10.4): every box present in both, by its key, has the same
+/// position and size. Boxes present in one step only may appear or leave
+/// as native effects; a box that moves or is resized cannot, so the steps
+/// split into slides. Pure, so that the writer of native effects (M7)
+/// decides with it.
+pub fn same_layout<K: Eq + std::hash::Hash>(
+    a: &std::collections::HashMap<K, Frame>,
+    b: &std::collections::HashMap<K, Frame>,
+) -> bool {
+    a.iter()
+        .all(|(key, frame)| b.get(key).is_none_or(|other| other == frame))
 }
 
 /// The largest frame of a picture's shape that fits in an area, centred.
@@ -1607,6 +1649,25 @@ fn table_styles_xml() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layouts_compare_by_shared_boxes() {
+        use std::collections::HashMap;
+        let at = |x| Frame {
+            x,
+            y: 0,
+            width: 10,
+            height: 10,
+        };
+        let one: HashMap<&str, Frame> = [("title", at(0)), ("figure", at(20))].into();
+        // A box that appears or leaves keeps the layout.
+        let two: HashMap<&str, Frame> = [("title", at(0))].into();
+        assert!(same_layout(&one, &two));
+        assert!(same_layout(&two, &one));
+        // A box that moves does not.
+        let three: HashMap<&str, Frame> = [("title", at(0)), ("figure", at(30))].into();
+        assert!(!same_layout(&one, &three));
+    }
 
     #[test]
     fn fits_pictures() {
