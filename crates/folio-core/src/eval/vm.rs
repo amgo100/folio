@@ -1382,6 +1382,20 @@ impl<'a> Vm<'a> {
                 match value? {
                     // A formula shows as an inline equation.
                     Value::Math(formula) => self.math_content(formula, false, span)?,
+                    // `#pause` takes no arguments: written bare, it is a
+                    // call (SPEC §10.1).
+                    Value::Func(Func::Element(name))
+                        if name.namespace.is_none() && name.name.as_str() == "pause" =>
+                    {
+                        match self.call(
+                            Func::Element(name),
+                            Args::new(span, EcoVec::new()),
+                            span,
+                        )? {
+                            Value::Content(content) => content,
+                            value => self.display(value, span)?,
+                        }
+                    }
                     // A function or element shown rather than called is
                     // likely a call written apart from its arguments (#599).
                     value @ Value::Func(_) => {

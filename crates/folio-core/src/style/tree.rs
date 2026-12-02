@@ -22,7 +22,7 @@ use folio_text::Lang;
 use super::computed::{Computed, ComputedStyle, Styler, Used};
 use super::grid::{parse_tracks, place};
 use super::overrides::{OVERRIDE_LITERAL, is_style_field, is_styled, literal_colours};
-use super::props::Properties;
+use super::props::{PropId, Properties};
 use super::rules::{Cascade, Compiler, Decl, DeclValue, Once, Origin, Rule, StepRule, cascade};
 use super::selector::{Attr, Needs, NodeName, NodeView, Position, Role, Subject};
 use super::template::{self, Expansion, Restyle, Template};
@@ -2676,6 +2676,46 @@ impl<'a> Restyler<'a> {
         let out = self.styler.adopt(style, &asked, &[id]);
         self.memo.insert(key, out.clone());
         out
+    }
+
+    /// `style` with `decls` applied over it, computed with `parent` as its
+    /// parent's style: a step's delta (SPEC §10.2).
+    pub(crate) fn apply<'d>(
+        &mut self,
+        style: &ComputedStyle,
+        parent: &ComputedStyle,
+        decls: impl IntoIterator<Item = &'d Decl>,
+    ) -> ComputedStyle {
+        let decls: Vec<&Decl> = decls.into_iter().collect();
+        let delta = self
+            .styler
+            .compute(Some(parent), decls.iter().map(|d| (d.prop, &d.value)));
+        let ids: Vec<PropId> = decls.iter().map(|d| d.prop).collect();
+        self.styler.adopt(style, &delta, &ids)
+    }
+
+    /// `style`, a child's, with the inherited values that its parent's
+    /// style changed from `before` to `after` and it inherited unchanged.
+    pub(crate) fn inherit(
+        &mut self,
+        props: &Properties,
+        style: &ComputedStyle,
+        before: &ComputedStyle,
+        after: &ComputedStyle,
+    ) -> ComputedStyle {
+        let ids: Vec<PropId> = props
+            .iter()
+            .filter(|(id, property)| {
+                property.inherited
+                    && before.get(props, *id) != after.get(props, *id)
+                    && style.get(props, *id) == before.get(props, *id)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        if ids.is_empty() {
+            return style.clone();
+        }
+        self.styler.adopt(style, after, &ids)
     }
 
     /// `style` with `placement: here`: a float set where it is written

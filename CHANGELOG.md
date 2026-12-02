@@ -68,6 +68,12 @@ published (SPEC §16.1).
   places the title and body; `slide-role` marks titles, pictures and
   speaker notes. The PDF has one page per slide. Steps and PowerPoint
   output come next.
+- **Build slides up step by step**: `#pause`, `#only("2-4")[..]`,
+  `#uncover("3-")[..]`, `#alert("4")[..]`, a `steps:` field on any
+  element and `reveal: true` on lists, with Beamer's `+` and `.`, number
+  the steps of each slide; `:step(..)` rules style each step, and
+  `entrance`, `exit`, `emphasis-effect` and `transition` say how changes
+  look. Folio checks and records them; PDF pages per step come next.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
   editor.

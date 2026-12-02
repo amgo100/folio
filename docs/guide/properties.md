@@ -215,12 +215,12 @@ Applies to elements on slides.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `entrance` | Not settled yet | `none` | no | warns |
-| `exit` | Not settled yet | `none` | no | warns |
-| `emphasis-effect` | Not settled yet | `none` | no | warns |
-| `state-effect` | Not settled yet | `none` | no | warns |
-| `transition` | Not settled yet | `none` | no | warns |
-| `duration` | `auto`, or a duration such as `0.5s` | `auto` | no | warns |
+| `entrance` | `none`, or `appear`, `fade`, `wipe`, `fly-in` or `zoom`, with arguments where it takes them and a duration: `fade 250ms`, `wipe(from-left) 400ms` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
+| `exit` | as `entrance` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
+| `emphasis-effect` | `none`, or `color(..)`, `bold`, `grow` or `pulse`, with a duration where given | `none` | no | stored for PowerPoint and live; PDF shows no effects |
+| `state-effect` | `none`, or an effect of `entrance` or `emphasis-effect` | `none` | no | stored for PowerPoint and live; PDF shows no effects |
+| `transition` | as `entrance`, on a slide | `none` | no | stored for PowerPoint and live; PDF shows no effects |
+| `duration` | `auto`, or a duration such as `0.5s` | `auto` | no | stored for PowerPoint and live; PDF shows no effects |
 
 ## Slides
 
@@ -228,7 +228,7 @@ Applies to slides, lists, dynamic elements and live regions.
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `reveal` | `true`, `false` | `false` | no | warns |
+| `reveal` | `true`, `false`: on a list, whether its items appear one per step, their space kept | `false` | no | yes |
 | `animation` | Not settled yet | `none` | no | warns |
 | `live-static` | Not settled yet | `auto` | no | warns |
 | `overflow` | Not settled yet | `auto` | no | warns |

@@ -1,0 +1,14 @@
+slide 1: 4 steps
+  pause 3:11 "pause" on 2-
+  paused 5:3 "uncover(\"+-\")[At the counter.]" on 2-
+  uncover 5:3 "uncover(\"+-\")[At the counter.]" on 2-
+  paused 7:3 "pause" on 2-
+  pause 7:3 "pause" on 4-
+  paused 9:2 "Last." on 4-
+  step 1: layout 0; hidden 5:3 "uncover(\"+-\")[At the counter.]", 5:3 "uncover(\"+-\")[At the counter.]", 7:3 "pause", 9:2 "Last."; text hidden after 3:11 "pause", 7:3 "pause"
+  step 2: layout 0; hidden 9:2 "Last."; text hidden after 7:3 "pause"
+  step 3: layout 0; hidden 9:2 "Last."; text hidden after 7:3 "pause"
+  step 4: layout 0
+slide 2: 1 step
+  uncover 13:3 "uncover(\"+-\")[A new slide start…" on 1-
+  step 1: layout 0

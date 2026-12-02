@@ -91,7 +91,7 @@ A rule is a selector and a block of declarations: `heading { font-size: 14pt; }`
 - An element of a component can be named with its namespace: `exam.question`. A plain `question` works too while no other component uses that name.
 - An unknown element name is a warning ("unknown element `questoin`; the rule matches nothing"), and the rule is ignored.
 - There is no `~` (general sibling) selector, and `:has` looks only at direct children.
-- `:step(..)` is accepted for slides, which Folio does not build at present.
+- `:step(..)` styles the steps of a slide (`arrow:step(3-) { color: $accent; }`): each step of a slide takes the rules of its steps. Folio records every step's style; PDF shows one page per slide at present, so step pages come later.
 
 The element names (`doc`, `title`, `heading`, `paragraph`, `list`, `list-item`, `enum`, `enum-item`, `terms`, `terms-item`, `term`, `figure`, `caption`, `grid`, `cell`, `strong`, `emph`, `raw`, `footnote`, `math`, `image` and more) are those of the [markup guide](markup.md).
 
