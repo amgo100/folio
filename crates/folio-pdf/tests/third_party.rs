@@ -4,8 +4,10 @@
 //! `tiny-skia-path`, `resvg` and `tiny-skia`, their text in colour fonts
 //! through `ttf-parser` (#531), and PDF figures converted to
 //! SVG through `hayro-interpret` and `hayro-syntax` (with `moxcms` for
-//! colour and `hayro-jpeg2000` for JPEG 2000 images), whose floating-point
-//! code called std's transcendental functions (`sin`, `atan2`, `powf`, …).
+//! colour and `hayro-jpeg2000` for JPEG 2000 images), and are written by
+//! `krilla`, patched for page transitions too (#911), all of whose
+//! floating-point code called std's transcendental functions (`sin`,
+//! `atan2`, `powf`, …).
 //! Those come from the platform's maths library, so the same drawing could
 //! give other PDF bytes on another machine. Folio builds patched copies that
 //! call the `libm` crate instead (`scripts/patch-third-party.sh`,

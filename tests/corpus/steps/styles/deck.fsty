@@ -5,7 +5,7 @@ slide-master "Lesson" {
   body  { font-size: 20pt; }
 }
 doc     { font: "Source Serif 4"; slide-break: heading[level=2], slide; }
-heading { slide-role: title; }
+heading { slide-role: title; transition: fade 300ms; }
 alert   { emphasis-effect: color(#d62728); }
 figure  { entrance: wipe(from-left) 400ms; }
 emph:step(4) { color: #1f77b4; }

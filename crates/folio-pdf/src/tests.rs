@@ -141,6 +141,7 @@ static NO_NAVIGATION: Navigation = Navigation {
     destinations: Vec::new(),
     links: Vec::new(),
     page_labels: Vec::new(),
+    transitions: Vec::new(),
 };
 
 fn document<'a>(pages: &'a [Fragment], structure: &'a Tag) -> Document<'a> {
@@ -1234,6 +1235,7 @@ fn navigation(links: Vec<Option<&str>>) -> Navigation {
             })
             .collect(),
         page_labels: Vec::new(),
+        transitions: Vec::new(),
     }
 }
 
@@ -1673,6 +1675,7 @@ fn links_in_footnotes_keep_their_destinations() {
             })
             .collect(),
         page_labels: Vec::new(),
+        transitions: Vec::new(),
     };
     let document = Document {
         navigation: &navigation,
@@ -1810,6 +1813,7 @@ fn two_links(texts: [&str; 2]) -> Navigation {
             })
             .collect(),
         page_labels: Vec::new(),
+        transitions: Vec::new(),
     }
 }
 
