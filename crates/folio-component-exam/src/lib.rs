@@ -16,6 +16,8 @@
 //! - **Templates** ([`templates`]): `markscheme-box` for answers, `badge`
 //!   for mark codes and `markscheme-table` for questions and parts, and the
 //!   default templates that set a question's trailer and a part's marks.
+//! - **Target mappings**: none of its own yet, so on DOCX and PPTX every
+//!   element falls back to the generic template export (SPEC §3.5).
 //! - **Page furniture** ([`furniture`]): `turn-over()` and
 //!   `continuation-note()`, which a page's header or footer calls.
 //! - **A default stylesheet** (`src/exam.fsty`): questions and parts
@@ -36,7 +38,8 @@ pub mod templates;
 use ecow::{EcoString, EcoVec};
 use folio_component::{
     AggregateDecl, Component, ComponentManifest, ComponentName, ComputedFieldDecl, Declarations,
-    FieldType, Instance, InstanceTree, LintDiagnostic, LintReads, Name, PageView, Target, Value,
+    FieldType, Instance, InstanceTree, LintDiagnostic, LintReads, MappingDecl, Name, PageView,
+    Target, Value,
 };
 
 /// The component's name, which is also its namespace.
@@ -96,6 +99,13 @@ impl Component for Exam {
         .reading([name(elements::MARKS)])]);
         declarations.lint_reads =
             LintReads::Fields(EcoVec::from([name(elements::MARKS), name(elements::LINES)]));
+        // No mapping of its own to Word or PowerPoint yet: every element
+        // exports as its template does, or as its text (SPEC §3.5, §13.1).
+        declarations.mappings = declarations
+            .elements
+            .iter()
+            .map(|element| MappingDecl::new(element.name.clone(), []))
+            .collect();
         declarations
     }
 

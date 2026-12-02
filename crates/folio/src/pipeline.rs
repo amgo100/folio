@@ -118,6 +118,8 @@ pub(crate) fn check_target(db: &dyn Db, build: Build<'_>) -> bool {
                          document but writes no file"
                     ),
                 );
+                // What each component's element becomes, warning of fallbacks.
+                folio_core::mapping::target_mappings(db, build);
             }
             false
         }
