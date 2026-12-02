@@ -515,7 +515,7 @@ fn draw_item(
                     let p = *a + d * t;
                     tick_path.move_to(p + normal * tick);
                     tick_path.line_to(p - normal * tick);
-                    if let Some(alone) = paragraph.and_then(|i| label(i)) {
+                    if let Some(alone) = paragraph.and_then(&mut *label) {
                         labels.push(Pending {
                             request: LabelRequest {
                                 anchor: folio_draw::Rect::from_points(p, p),
