@@ -125,8 +125,14 @@ fn lay_out(
     let mut marks: Vec<(Mark, folio_syntax::Span, bool)> = Vec::new();
     let mut labels: Vec<Pending> = Vec::new();
     let mut problems: Vec<Diagnostic> = Vec::new();
+    // The marks of hidden primitives: their place, not drawn (SPEC §6.3).
+    let mut hidden: Vec<Mark> = Vec::new();
     for item in &drawing.items {
+        let before = marks.len();
         draw_item(item, &frame, &mut marks, &mut labels, &mut problems, label);
+        if item.hidden {
+            hidden.extend(marks.drain(before..).map(|(mark, _, _)| mark));
+        }
     }
     // Labels avoid the drawing's lines (not its fills or hatching) and
     // each other (SPEC §9.3).
@@ -139,7 +145,7 @@ fn lay_out(
     let placed = folio_draw::place_labels(&requests, &obstacles);
     let mut bounds: Option<folio_draw::Rect> = None;
     let mut grow = |r: folio_draw::Rect| bounds = Some(bounds.map_or(r, |b| b.union(r)));
-    for (mark, _, _) in &marks {
+    for mark in marks.iter().map(|(mark, _, _)| mark).chain(&hidden) {
         if let Some(r) = mark.bounds() {
             grow(r);
         }
@@ -417,8 +423,8 @@ fn draw_item(
                     false,
                 );
             }
-            if closed && let Some((angle, spacing)) = look.hatch {
-                let (color, width) = look.stroke.unwrap_or((Color::BLACK, Abs::pt(0.4)));
+            if closed && let Some((angle, spacing, color)) = look.hatch {
+                let width = look.stroke.map_or(Abs::pt(0.4), |(_, w)| w);
                 match folio_draw::hatch(&outline, angle.get(), spacing.to_pt()) {
                     Some(lines) => push(
                         Mark {
@@ -801,6 +807,7 @@ mod tests {
             label: None,
             span: folio_syntax::Span::detached(),
             location: Location::DETACHED,
+            hidden: false,
         }
     }
 

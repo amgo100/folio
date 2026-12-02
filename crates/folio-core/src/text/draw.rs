@@ -52,6 +52,10 @@ pub struct DrawItem {
     pub span: Span,
     /// Its element instance.
     pub location: Location,
+    /// Whether a variant hides it (`hidden`, `answer-space`): it draws
+    /// nothing and has no label, but keeps its place in the drawing's size
+    /// (SPEC §6.3).
+    pub hidden: bool,
 }
 
 /// A point of a drawing, in its units.
@@ -136,8 +140,9 @@ pub struct Look {
     /// The fill of a closed outline.
     pub fill: Option<Color>,
     /// Hatching across a closed outline: the angle of its lines in
-    /// radians and the distance between them.
-    pub hatch: Option<(Scalar, Abs)>,
+    /// radians, the distance between them, and their colour, which is the
+    /// line's whether or not the outline is drawn.
+    pub hatch: Option<(Scalar, Abs, Color)>,
     /// The symbol at each point of a path.
     pub symbol: Option<SymbolKind>,
     /// How large symbols are.
@@ -190,6 +195,13 @@ impl Collector<'_> {
         let width = match self.value(style, "width") {
             Some(Value::Length(l)) if *l > Abs::zero() => Some(*l),
             Some(Value::Auto) | None => None,
+            Some(Value::Length(_)) => {
+                self.draw_warning(
+                    element.span,
+                    "a drawing's `width` must be above 0, so this one has no effect".into(),
+                );
+                None
+            }
             Some(_) => {
                 self.draw_warning(
                     element.span,
@@ -271,10 +283,9 @@ impl Collector<'_> {
             }
             let index = nth;
             nth += 1;
-            // A primitive that a variant hides is not drawn (SPEC §6.4).
-            if self.left_out(node.location) {
-                continue;
-            }
+            // A primitive that a variant hides is not drawn (SPEC §6.4),
+            // but keeps its place (§6.3).
+            let hidden = self.left_out(node.location);
             if is_builtin(&child.name, "group") {
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
@@ -282,14 +293,20 @@ impl Collector<'_> {
                 }
                 continue;
             }
-            if let Some(item) = self.draw_item(child, node, index) {
+            if let Some(item) = self.draw_item(child, node, index, hidden) {
                 out.push(item);
             }
         }
     }
 
     /// A primitive with its look and label.
-    fn draw_item(&mut self, element: &Element, node: &StyledNode, nth: usize) -> Option<DrawItem> {
+    fn draw_item(
+        &mut self,
+        element: &Element,
+        node: &StyledNode,
+        nth: usize,
+        hidden: bool,
+    ) -> Option<DrawItem> {
         let points = |name: &str| -> EcoVec<DrawPoint> {
             match element.field(name) {
                 Some(eval::Value::Array(points)) => points
@@ -380,7 +397,11 @@ impl Collector<'_> {
                 let ticks = values
                     .into_iter()
                     .map(|v| {
-                        let paragraph = self.tick_label(element, node, v);
+                        let paragraph = if hidden {
+                            None
+                        } else {
+                            self.tick_label(element, node, v)
+                        };
                         (Scalar::new(v), paragraph)
                     })
                     .collect();
@@ -394,8 +415,8 @@ impl Collector<'_> {
         };
         let look = self.look(element, &node.style, nth);
         let label = match label_content {
-            Some((field, content)) => self.draw_label(element, node, field, content),
-            None => None,
+            Some((field, content)) if !hidden => self.draw_label(element, node, field, content),
+            _ => None,
         };
         Some(DrawItem {
             kind,
@@ -403,6 +424,7 @@ impl Collector<'_> {
             label,
             span: element.span,
             location: node.location,
+            hidden,
         })
     }
 
@@ -529,13 +551,27 @@ impl Collector<'_> {
         collect(self);
         self.blocks.pop();
         self.markers = markers;
-        // A note anchored in a label has no flow to stand in.
-        if self.pending[before..].iter().any(|p| !p.notes.is_empty()) {
+        // A note anchored in a label has no flow to stand in, though it is
+        // numbered: an error, so that no number goes missing.
+        if self.pending[before..].iter().any(|p| !p.notes.is_empty())
+            && self
+                .reported
+                .insert(eco_format!("draw-note:{:?}", element.span))
+        {
+            diag::report(
+                self.db,
+                Diagnostic::error(
+                    element.span,
+                    "a drawing's label cannot hold a footnote: it stands in no text for \
+                     the note to follow",
+                )
+                .with_hint("put the footnote in the text around the drawing"),
+            );
+        }
+        if self.pending.len() > before + 1 {
             self.draw_warning(
                 element.span,
-                "a footnote in a drawing's label is not set; put it in the text around the \
-                 drawing"
-                    .into(),
+                "a drawing's label is one paragraph, so only its first is drawn".into(),
             );
         }
         (self.pending.len() > before).then_some(before)
@@ -663,6 +699,7 @@ impl Collector<'_> {
                     Some((
                         angle.unwrap_or(Scalar::new(std::f64::consts::FRAC_PI_4)),
                         spacing.unwrap_or(Abs::pt(3.0)),
+                        fade(color),
                     ))
                 }
             }

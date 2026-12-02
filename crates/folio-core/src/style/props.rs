@@ -270,9 +270,9 @@ impl Properties {
 /// markers with layout, and the others with pages and running elements
 /// (§7.1, §7.8), the baseline grid (§7.3), margin notes and floats (§7.6)
 /// and text wrap (§7.7), and `break-before: column` with multi-column
-/// layout. The properties of drawings, animation and slides (§9, §10,
-/// §11.3) are read by no target yet: they are reported too, once per build
-/// and property ([`by_group`]). Export properties are not: they change
+/// layout. The properties of animation and slides (§10, §11.3) are read
+/// by no target yet: they are reported too, once per build and property
+/// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
 /// only Office files, whose writers read them. Nor is `width`: images read
 /// it, and the text stage warns of it on the elements that do not
 /// ([`crate::text`]).
@@ -349,8 +349,9 @@ pub(super) enum Applies {
     /// are computed at.
     Anywhere,
     /// Not judged: a component's property, an export property, which only
-    /// Office writers read, and those of drawings, animation and slides,
-    /// which are reported as not implemented ([`by_group`]).
+    /// Office writers read, those of animation and slides, which are
+    /// reported as not implemented ([`by_group`]), and those of drawings,
+    /// which inherit into the drawings inside any element (SPEC §9.2).
     Unjudged,
 }
 

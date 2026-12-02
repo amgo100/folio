@@ -363,6 +363,24 @@ fn hidden_primitives_and_drawings() {
     let (shapes, runs) = drawn(&w);
     assert_eq!(shapes.len(), 1, "{shapes:#?}");
     assert!(runs.is_empty(), "{runs:?}");
+    // It keeps its place: the drawing is as large as where it is shown.
+    let size = |w: &World| {
+        let text = folio::text(w, Target::Pdf, None).unwrap().unwrap();
+        let lines = folio::lines(w, Target::Pdf, None).unwrap().unwrap();
+        let object = text.paragraphs[0].objects[0].clone();
+        lines.maths.object(&object).unwrap().0.width
+    };
+    let shown = world(
+        "",
+        "#draw[\n#shape(rect((0, 0), (1, 1)))\n\
+         #arrow((0, 0), (3, 1), class: \"answer\")\n]\n",
+    );
+    let hidden = world(
+        "arrow.answer { display: hidden; }\n",
+        "#draw[\n#shape(rect((0, 0), (1, 1)))\n\
+         #arrow((0, 0), (3, 1), class: \"answer\")\n]\n",
+    );
+    assert_eq!(size(&shown), size(&hidden));
     let w = world(
         "draw.answer { display: hidden; }\n",
         "Before.\n\n#draw(class: \"answer\", alt: \"The answer.\")[\n\
@@ -471,4 +489,20 @@ fn a_head_of_a_length() {
     let ((x0, x1), (y0, y1)) = span(&shapes[1].points);
     assert!((x1 - x0 - 10.0).abs() < 1e-6, "{}", x1 - x0);
     assert!((y1 - y0 - 8.0).abs() < 1e-6, "{}", y1 - y0);
+}
+
+/// A footnote in a label is an error: it has no text to follow.
+#[test]
+fn a_footnote_in_a_label() {
+    let w = world(
+        "",
+        "#draw[#shape(rect((0, 0), (1, 1)), label: [F#footnote[The net force.]])]\n",
+    );
+    let errors: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .map(|d| d.message.to_string())
+        .collect();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].starts_with("a drawing's label cannot hold a footnote"));
 }
