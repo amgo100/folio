@@ -471,6 +471,30 @@ fn every_element_has_a_mapping_on_every_target() {
         }
     }
     // A declaration narrows the targets of one element.
-    let decl = MappingDecl::new(name("question"), [Target::Pptx]).with_fallback(Fallback::Text);
-    assert_eq!(decl.targets.as_slice(), [Target::Pptx]);
+    struct Narrowed;
+    impl Component for Narrowed {
+        fn manifest(&self) -> ComponentManifest {
+            Marks.manifest()
+        }
+        fn declarations(&self) -> Declarations {
+            let mut declarations = Marks.declarations();
+            declarations.mappings =
+                EcoVec::from([MappingDecl::new(name("question"), [Target::Pptx])
+                    .with_fallback(Fallback::Text)]);
+            declarations
+        }
+    }
+    let mut registry = Registry::new();
+    registry.register(Narrowed).unwrap();
+    let registered = registry.get("exam").unwrap();
+    let (targets, fallback) = registered.mapping("question");
+    let facts = MappingFacts::new(Some(ExportClass::Block), true);
+    assert_eq!(
+        resolve_mapping(Target::Pptx, targets, fallback, facts),
+        Mapping::Component
+    );
+    assert_eq!(
+        resolve_mapping(Target::Docx, targets, fallback, facts),
+        Mapping::Text
+    );
 }

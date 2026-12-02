@@ -6,50 +6,63 @@
 //! SPEC §5.3, a picture or its text), else a placeholder.
 //!
 //! The Office writers read the result per instance ([`TargetMappings`]).
-//! A fallback is reported once per build and element, as a warning at its
-//! first instance, so a teacher sees which elements a document carries to
-//! Word or PowerPoint in a lesser form; a missing mapping never fails a
-//! build.
+//! A fallback is reported once per build, element and mapping, as a warning
+//! at the first instance that takes it, so a teacher sees which elements a
+//! document carries to Word or PowerPoint in a lesser form; a missing
+//! mapping never fails a build. The project's own elements (SPEC §4.3)
+//! have no mapping of their own either, and are exported by the same chain
+//! without a warning: they are the author's, and the generic export is all
+//! they ask for.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 
-use ecow::{EcoVec, eco_format};
+use ecow::eco_format;
 use folio_component::{
-    Body, ElementSchema, ExportClass, FieldType, MAPPED_TARGETS, Mapping, MappingFacts,
-    QualifiedName, Registered, Target, resolve_mapping,
+    ExportClass, MAPPED_TARGETS, Mapping, MappingFacts, QualifiedName, Registered, Target,
+    resolve_mapping,
 };
 
 use crate::component::ComponentHost;
 use crate::db::{Build, Db, component_host};
 use crate::diag::{self, Diagnostic};
+use crate::eval::{Content, Element, Node, PROJECT, Value};
 use crate::locate::Location;
-use crate::pipeline::step_styled;
+use crate::pipeline::{select, selected_root, step_styled};
 use crate::style::{NodeName, OfficeClass, StyledNode};
 
 /// What each instance of a component's element becomes in a build.
-#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Default, Eq, PartialEq)]
 pub struct TargetMappings {
     /// The instances of components' elements in document order, each with
-    /// its mapping. Built-in elements are the writer's own, and are not
+    /// its mapping. Built-in elements are the writer's own, and instances
+    /// whose content a variant shows as a space (`hidden`,
+    /// `answer-space`, SPEC §6.3) are written as that space: neither is
     /// listed.
-    pub instances: EcoVec<(Location, Mapping)>,
+    pub instances: Vec<(Location, Mapping)>,
+    /// Where each instance is in [`Self::instances`].
+    index: HashMap<Location, usize>,
+}
+
+impl Hash for TargetMappings {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // The index follows from the instances.
+        self.instances.hash(state);
+    }
 }
 
 impl TargetMappings {
-    /// The mapping of the instance at `location`, if it is one of a
-    /// component's elements.
+    /// The mapping of the instance at `location`, if it is a listed
+    /// instance of a component's element.
     pub fn get(&self, location: &Location) -> Option<Mapping> {
-        self.instances
-            .iter()
-            .find(|(l, _)| l == location)
-            .map(|&(_, mapping)| mapping)
+        self.index.get(location).map(|&i| self.instances[i].1)
     }
 }
 
 /// The target mappings of a build's components' elements, with a warning
-/// once per element that falls back. `None` for a target that the core
-/// lays out (PDF, live), where the layout of an element is its mapping,
-/// and for a build that cannot be styled.
+/// for each element and mapping that falls back. `None` for a target that
+/// the core lays out (PDF, live), where the layout of an element is its
+/// mapping, and for a build that cannot be styled.
 #[salsa::tracked(returns(ref))]
 pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> {
     let target = build.target(db);
@@ -58,9 +71,25 @@ pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> 
     }
     let styled = step_styled(db, build)?;
     let host = component_host(db, build.project(db)).as_ref()?;
+    let spaces = select(db, build.base(db))
+        .as_ref()
+        .map(|s| {
+            s.spaces
+                .iter()
+                .filter(|space| space.part.is_none())
+                .map(|space| space.location)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut content = HashMap::new();
+    if let Some(root) = selected_root(db, build) {
+        instance_content(root, &mut content);
+    }
     let mut cx = Walk {
         host,
         target,
+        spaces,
+        content,
         reported: HashSet::new(),
         out: TargetMappings::default(),
         diagnostics: Vec::new(),
@@ -76,8 +105,13 @@ pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> 
 struct Walk<'a> {
     host: &'a ComponentHost,
     target: Target,
-    /// The elements whose fallback has been reported.
-    reported: HashSet<QualifiedName>,
+    /// The elements whose content the variant shows as a space.
+    spaces: HashSet<Location>,
+    /// Whether each instance of a component's element holds content, in
+    /// the document tree the build shows.
+    content: HashMap<Location, bool>,
+    /// The elements and mappings whose fallback has been reported.
+    reported: HashSet<(QualifiedName, Mapping)>,
     out: TargetMappings,
     diagnostics: Vec<Diagnostic>,
 }
@@ -86,17 +120,27 @@ impl Walk<'_> {
     fn node(&mut self, node: &StyledNode) {
         if let NodeName::Element(name) = &node.name
             && let Some(component) = self.component(name)
+            && !self.spaces.contains(&node.location)
         {
-            let (targets, fallback) = component.mapping(name.name.as_str());
+            let element = name.name.as_str();
+            let project = component.name().as_str() == PROJECT;
+            let (targets, fallback) = match project {
+                // The project's elements have no mapping of their own.
+                true => (&[][..], component.mapping(element).1),
+                false => component.mapping(element),
+            };
+            // An aggregate's element shows its value as text (D-72-1).
+            let content = component.aggregate_decl(element).is_some()
+                || self.content.get(&node.location).copied().unwrap_or(false);
             let facts = MappingFacts::new(
                 node.template.as_ref().map(|t| export_class(t.office)),
-                component
-                    .element(name.name.as_str())
-                    .is_some_and(holds_content),
+                content,
             );
             let mapping = resolve_mapping(self.target, targets, fallback, facts);
-            self.out.instances.push((node.location.clone(), mapping));
-            if mapping.is_fallback() && self.reported.insert(name.clone()) {
+            let i = self.out.instances.len();
+            self.out.index.insert(node.location, i);
+            self.out.instances.push((node.location, mapping));
+            if mapping.is_fallback() && !project && self.reported.insert((name.clone(), mapping)) {
                 self.diagnostics.push(self.fallback(name, node, mapping));
             }
         }
@@ -133,17 +177,35 @@ impl Walk<'_> {
             "mapping-fallback"
         })
         .with_hint(eco_format!(
-            "its component maps it to no {format} output of its own; every instance of \
-             it is exported the same way"
+            "its component maps it to no {format} output of its own; this is said once for \
+             the instances of it exported this way"
         ))
     }
 }
 
-/// Whether an element holds content that its text can be flattened from:
-/// a body, slots or a content field. The styled tree has no text nodes, so
-/// this is read from the schema, for every instance alike.
-fn holds_content(element: &ElementSchema) -> bool {
-    element.body != Body::None || element.fields.iter().any(|f| f.ty == FieldType::Content)
+/// Records, for each instance of a component's element in `element` and
+/// the content inside it, whether it holds content: a content field or slot
+/// that is not empty, as the document the build shows has it (a
+/// placeholder's text included).
+fn instance_content(element: &Element, out: &mut HashMap<Location, bool>) {
+    let mut holds = false;
+    for (_, value) in element.fields.iter() {
+        if let Value::Content(content) = value {
+            holds |= !content.is_empty();
+            walk_content(content, out);
+        }
+    }
+    if element.name.namespace.is_some() {
+        out.insert(element.location, holds);
+    }
+}
+
+fn walk_content(content: &Content, out: &mut HashMap<Location, bool>) {
+    for node in content.nodes() {
+        if let Node::Element(element) = node {
+            instance_content(element, out);
+        }
+    }
 }
 
 /// The export class of a template's Office class.

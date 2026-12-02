@@ -122,8 +122,8 @@ pub struct MappingFacts {
     /// The export class of the template the instance is shown with, if it
     /// is shown with one.
     pub template: Option<ExportClass>,
-    /// Whether its element holds content that can be flattened to text: a
-    /// body, slots or a content field.
+    /// Whether it holds content that can be flattened to text: a body,
+    /// slot or content field that is not empty, or an aggregate's value.
     pub content: bool,
 }
 
@@ -143,10 +143,9 @@ impl MappingFacts {
 /// `fallback` its declared fallback ([`MappingDecl`]). The generic mapping
 /// is [`Mapping::Template`] for an instance shown with a template, under
 /// [`Fallback::Export`]; a picture where the element falls back to one;
-/// and its text otherwise, which needs content to flatten: an element
-/// shown without a template that has no body, slots or content field (a
-/// bodiless element whose fields only its own mapping reads) gets a
-/// placeholder.
+/// and its text otherwise, which needs content to flatten: an instance
+/// shown without a template that holds no content (a bodiless element
+/// whose fields only its own mapping reads) gets a placeholder.
 ///
 /// It is pure, so a writer may call it for each instance. On a target laid
 /// out by the core (not one of [`MAPPED_TARGETS`]), every element is

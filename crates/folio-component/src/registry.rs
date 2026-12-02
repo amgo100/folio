@@ -202,7 +202,7 @@ impl Registered {
 
     /// The target mapping of one of its elements (SPEC §3.2, §3.5): the
     /// targets the component maps it to and its fallback on others, as its
-    /// [`MappingDecl`] declares them, or else the manifest's targets and
+    /// [`MappingDecl`](crate::MappingDecl) declares them, or else the manifest's targets and
     /// [`Fallback::Export`].
     pub fn mapping(&self, element: &str) -> (&[Target], Fallback) {
         match self
@@ -353,7 +353,8 @@ fn check_furniture(cx: &mut Checker, decls: &Declarations) {
     }
 }
 
-/// Checks the target mappings: each of an element of the component,
+/// Checks the target mappings: each of an element of the component (one
+/// it declares or an aggregate's),
 /// declared once, listing each target once.
 fn check_mappings(cx: &mut Checker, decls: &Declarations) {
     let names: Vec<&Name> = decls.mappings.iter().map(|m| &m.element).collect();
@@ -361,7 +362,8 @@ fn check_mappings(cx: &mut Checker, decls: &Declarations) {
         eco_format!("the target mapping of `{name}` is declared twice")
     });
     for mapping in &decls.mappings {
-        if !decls.elements.iter().any(|e| e.name == mapping.element) {
+        let aggregate = decls.aggregates.iter().any(|a| a.name == mapping.element);
+        if !aggregate && !decls.elements.iter().any(|e| e.name == mapping.element) {
             cx.error(eco_format!(
                 "a target mapping is declared for `{}`, which is not an element of this \
                  component",

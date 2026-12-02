@@ -28,6 +28,8 @@ const MAIN: &str = "\
 
 #widgets.card[It falls back.]
 
+#widgets.card[]
+
 #widgets.boxed[Take $g = 9.81$.]
 
 #widgets.chart[The path of the ball.]
@@ -117,6 +119,8 @@ fn elements_without_a_pptx_mapping_fall_back_with_a_warning() {
         [
             "mapping-fallback: `widgets.card` has no PPTX mapping of its own: exported as its \
              text",
+            "mapping-placeholder: `widgets.card` has no PPTX mapping of its own: a placeholder \
+             stands in its place, as it holds nothing to show",
             "mapping-fallback: `widgets.boxed` has no PPTX mapping of its own: exported as its \
              render template exports",
             "mapping-fallback: `widgets.chart` has no PPTX mapping of its own: exported as a \
@@ -147,7 +151,9 @@ fn mapped_targets_and_laid_out_targets_do_not_fall_back() {
 }
 
 /// The exam component maps nothing to Office yet, and builds for PPTX with
-/// its elements exported as their templates or their text.
+/// its elements exported as their templates or their text: its aggregate
+/// as its value's text, and answers that the paper shows as answer space
+/// as that space, with no fallback.
 #[test]
 fn the_exam_component_falls_back_on_pptx() {
     let manifest = MANIFEST.replace("widgets = { version = \"0.0.0\" }", "");
@@ -155,14 +161,40 @@ fn the_exam_component_falls_back_on_pptx() {
     world
         .set_source(
             "main.fol",
-            "#question(marks: 2)[A ball falls.\n\n#answer(lines: 2)[$v = 4$]]\n",
+            "#question(marks: 2)[A ball falls.\n\n#answer(lines: 2)[$v = 4$]]\n\n\
+             Total: #exam.total-marks()\n",
         )
         .unwrap();
     let warnings = mapping_warnings(&world, Target::Pptx);
-    assert!(
+    let about = |element: &str| {
         warnings
             .iter()
-            .any(|w| w.starts_with("mapping-fallback: `exam.question` has no PPTX mapping")),
-        "{warnings:?}"
+            .filter(|w| w.contains(&format!("`exam.{element}`")))
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(about("question").len(), 1, "{warnings:?}");
+    assert_eq!(about("answer"), Vec::<String>::new());
+    assert_eq!(
+        about("total-marks"),
+        [
+            "mapping-fallback: `exam.total-marks` has no PPTX mapping of its own: exported as \
+             its text"
+        ]
     );
+}
+
+/// A project's own elements have no mapping of their own, and fall back
+/// without a warning.
+#[test]
+fn project_elements_fall_back_quietly() {
+    let manifest = MANIFEST.replace("widgets = { version = \"0.0.0\" }", "");
+    let mut world = World::new(&manifest).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#element callout() { kind: block }\n\n#callout[Mind the units.]\n",
+        )
+        .unwrap();
+    assert_eq!(mapping_warnings(&world, Target::Pptx), Vec::<String>::new());
 }
