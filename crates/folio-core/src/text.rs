@@ -792,6 +792,9 @@ struct Builder {
     anchors: Vec<TextAnchor>,
     /// Where each `#pause` stands in its text.
     pauses: Vec<(usize, Location)>,
+    /// The pauses, by index into `pauses`, written while a quotation mark
+    /// waited for its form: they move past it when it is written.
+    quoted_pauses: Vec<usize>,
     /// A quotation mark whose form waits for the character after it.
     quote: Option<Quote>,
     /// The innermost inline element instance that text appended now is
@@ -1839,6 +1842,13 @@ impl Collector<'_> {
                 source.range = source.range.start + base..source.range.end + base;
                 source
             }));
+        // The trailer's pieces cover its text in order, from `start`.
+        paragraph.pauses.extend(
+            builder
+                .pauses
+                .iter()
+                .map(|(at, pause)| (base + start + at, *pause)),
+        );
         // A paragraph that ends with two trailers sets the first flush,
         // and the second after it.
         paragraph.trailer = paragraph.trailer.or(flush.then_some(base + start));
@@ -2234,6 +2244,11 @@ impl Collector<'_> {
         // A pause shows nothing: it marks where its slide's next step
         // starts (SPEC §10.1), which the paragraph records.
         if is_builtin(&element.name, "pause") {
+            // A quotation mark written before the pause and still waiting
+            // for its form stands before it once it is written.
+            if out.quote.is_some() {
+                out.quoted_pauses.push(out.pauses.len());
+            }
             out.pauses.push((out.text.len(), node.location));
             return;
         }
@@ -2758,6 +2773,11 @@ impl Builder {
         let mark = quote.lang.quotes().mark(quote.double, before, after);
         let mut buf = [0; 4];
         self.push(mark.encode_utf8(&mut buf), &quote.style, quote.span);
+        for index in std::mem::take(&mut self.quoted_pauses) {
+            if let Some((at, _)) = self.pauses.get_mut(index) {
+                *at += mark.len_utf8();
+            }
+        }
     }
 }
 

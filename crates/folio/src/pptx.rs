@@ -744,9 +744,9 @@ struct StepView {
     hidden: HashSet<Location>,
     /// The elements it emphasises, with their `emphasis-effect`.
     alerted: HashMap<Location, Option<Effect>>,
-    /// The pauses it has not reached, each the pause's instance and node:
-    /// the text after it in its paragraph is hidden.
-    pauses: Vec<(Location, Span)>,
+    /// The pauses it has not reached: the text after each in its paragraph
+    /// is hidden.
+    pauses: Vec<Location>,
     /// The elements its `:step` rules restyle, with their style on it.
     restyled: HashMap<Location, ComputedStyle>,
 }
@@ -768,7 +768,7 @@ impl StepView {
             .controls
             .iter()
             .filter(|c| state.pauses.contains(&c.location))
-            .map(|c| (c.location, c.span))
+            .map(|c| c.location)
             .collect();
         Self {
             absent: state.absent.into_iter().collect(),
@@ -855,7 +855,7 @@ impl<'a> Cx<'a> {
         paragraph
             .pauses
             .iter()
-            .filter(|(_, pause)| step.pauses.iter().any(|(p, _)| p == pause))
+            .filter(|(_, pause)| step.pauses.contains(pause))
             .map(|(at, _)| *at)
             .min()
     }
@@ -1409,6 +1409,14 @@ impl<'a> Cx<'a> {
                                 cuts.push(at);
                             }
                         }
+                    }
+                    // And where the pauses hide from, which no source need
+                    // start at.
+                    if let Some(at) = paused_from
+                        && at > start
+                        && at < range.end
+                    {
+                        cuts.push(at);
                     }
                     cuts.sort_unstable();
                     cuts.dedup();

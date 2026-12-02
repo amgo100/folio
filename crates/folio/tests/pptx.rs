@@ -482,3 +482,20 @@ fn pauses_by_their_place() {
     assert!(all(3, "E", false), "{:?}", runs(3));
     assert!(all(3, "F", false), "{:?}", runs(3));
 }
+
+#[test]
+fn a_pause_after_a_quotation_mark() {
+    let world = world(MASTER, "#slide[\n  == Quotes\n\n  \"C\"#pause D\n]\n");
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // The closing mark was written before the pause: shown on step 1.
+    assert!(
+        slide.contains("<a:rPr lang=\"en-GB\"/><a:t>“C”</a:t>"),
+        "{slide}"
+    );
+    assert!(
+        slide.contains("<a:noFill/></a:rPr><a:t> D</a:t>"),
+        "{slide}"
+    );
+}
