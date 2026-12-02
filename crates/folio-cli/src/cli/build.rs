@@ -52,13 +52,20 @@ pub(crate) enum Strict {
 /// Runs `folio build`, in the formatting mode `strict` forces, if any
 /// (`--strict`, `--strict=report`; SPEC §5.5). A forced strict mode
 /// checks for leaks as the project's own does. With `ci` it is a CI build
-/// ([`BuildMode::Ci`], `--ci`).
-pub(crate) fn build(args: &ProjectArgs, strict: Option<Strict>, ci: bool) -> ExitCode {
+/// ([`BuildMode::Ci`], `--ci`). With `strict_a11y` every image and
+/// drawing needs alt text (`--strict-a11y`, SPEC §9.4, §11.1).
+pub(crate) fn build(
+    args: &ProjectArgs,
+    strict: Option<Strict>,
+    ci: bool,
+    strict_a11y: bool,
+) -> ExitCode {
     let mut report = Report::new(args);
     let checks = Checks {
         leaks: false,
         ci,
         strict,
+        strict_a11y,
     };
     let status = run(
         args,
@@ -78,24 +85,18 @@ pub(crate) fn build(args: &ProjectArgs, strict: Option<Strict>, ci: bool) -> Exi
 pub(super) type Then<'a> = &'a dyn Fn(&World, &[BuildKey], &mut Report) -> bool;
 
 /// Runs `folio build` or `folio check`, showing the layout diagnostics
-/// that `layout` shows, checking for leaks when `leaks` is set (where
-/// [`folio::checks_leaks_by_default`] holds, compiling and checking
-/// already do), as CI builds when `ci` is set, and running `then` after the
-/// builds when they were run.
+/// that `layout` shows, with what `checks` asks for besides the builds'
+/// own diagnostics (the leak check where [`folio::checks_leaks_by_default`]
+/// does not hold, CI mode, alt text required), and running `then` after
+/// the builds when they were run.
 pub(super) fn run_command_then(
     args: &ProjectArgs,
     mode: Mode,
     layout: LayoutDiagnostics,
-    leaks: bool,
-    ci: bool,
+    checks: Checks,
     then: Option<Then<'_>>,
 ) -> ExitCode {
     let mut report = Report::new(args);
-    let checks = Checks {
-        leaks,
-        ci,
-        strict: None,
-    };
     let status = run(args, mode, layout, checks, &mut report, then);
     report.finish();
     status
@@ -120,13 +121,15 @@ enum Done {
 
 /// What a command checks besides the builds' own diagnostics, and how.
 #[derive(Debug, Copy, Clone)]
-struct Checks {
+pub(super) struct Checks {
     /// Check every build for leaks (`folio check --leaks`).
-    leaks: bool,
+    pub(super) leaks: bool,
     /// Build as on a CI server (`--ci`, [`BuildMode::Ci`]).
-    ci: bool,
+    pub(super) ci: bool,
     /// The formatting mode `folio build --strict` forces, if any.
-    strict: Option<Strict>,
+    pub(super) strict: Option<Strict>,
+    /// Require alt text (`--strict-a11y`).
+    pub(super) strict_a11y: bool,
 }
 
 /// Builds or checks, reporting what it finds to `report`.
@@ -138,7 +141,12 @@ fn run(
     report: &mut Report,
     then: Option<Then<'_>>,
 ) -> ExitCode {
-    let Checks { leaks, ci, strict } = checks;
+    let Checks {
+        leaks,
+        ci,
+        strict,
+        strict_a11y,
+    } = checks;
     let mut fail = |message: String| {
         report.diagnostics(&TextFiles::new(), &[error(message)]);
         ExitCode::from(FAILURE)
@@ -199,6 +207,7 @@ fn run(
     if ci {
         world.set_mode(BuildMode::Ci);
     }
+    world.set_strict_a11y(strict_a11y);
     match strict {
         Some(Strict::Enforce) => world.set_formatting_mode(FormattingMode::Strict, false),
         Some(Strict::Report) => {
