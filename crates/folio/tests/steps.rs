@@ -343,7 +343,7 @@ fn a_step_rule_keeps_what_it_sets_over_the_sequence_stage() {
     assert_eq!(
         placement,
         vec![Some(folio_component::Value::Keyword(
-            folio::Name::new("top").unwrap()
+            Name::new("top").unwrap()
         ))]
     );
 }
