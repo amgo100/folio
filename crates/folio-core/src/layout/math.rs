@@ -22,6 +22,8 @@ use folio_math::layout::{
 use folio_math::tex::Locator;
 use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
+mod draw;
+
 use super::Cache;
 use super::cache::CachedMath;
 use super::paragraph::{ObjectBreak, ObjectMetrics};
@@ -47,6 +49,8 @@ pub struct Maths {
     pub formulas: EcoVec<Option<LaidMath>>,
     /// Each image of the build's paragraphs, sized.
     pub images: Images,
+    /// Each drawing of the build's paragraphs, laid out (SPEC §9).
+    pub drawings: Images,
 }
 
 /// The images of a build sized, by the location of their elements.
@@ -122,6 +126,10 @@ impl Maths {
             let laid = self.images.0.get(&object.location)?;
             return Some((laid.metrics, &laid.items));
         }
+        if object.drawing.is_some() {
+            let laid = self.drawings.0.get(&object.location)?;
+            return Some((laid.metrics, &laid.items));
+        }
         let chunk = object.math?;
         let Some(Some(LaidMath::Inline(math))) = self.formulas.get(chunk.formula) else {
             return None;
@@ -172,9 +180,12 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
     let fonts = fonts(db, build.project(db));
     let images = images(db, build, collected)?;
     if collected.maths.is_empty() {
+        let formulas = EcoVec::new();
+        let drawings = draw::drawings(db, build, collected, &formulas);
         return Some(Maths {
-            formulas: EcoVec::new(),
+            formulas,
             images,
+            drawings,
         });
     }
     // The faces of the `math-font` chains, each chosen and checked once.
@@ -244,12 +255,19 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
             Some(laid)
         })
         .collect();
-    Some(Maths { formulas, images })
+    // Drawings after formulas: their labels' inline maths read them.
+    let drawings = draw::drawings(db, build, collected, &formulas);
+    Some(Maths {
+        formulas,
+        images,
+        drawings,
+    })
 }
 
-/// Whether layout sizes an object: a chunk of a formula, or an image.
+/// Whether layout sizes an object: a chunk of a formula, an image or a
+/// drawing.
 pub(super) fn sized(object: &TextObject) -> bool {
-    object.math.is_some() || object.image.is_some()
+    object.math.is_some() || object.image.is_some() || object.drawing.is_some()
 }
 
 /// The images of a build's paragraphs sized in the lines of their

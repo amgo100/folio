@@ -716,6 +716,7 @@ dependencies = [
  "foldhash",
  "folio-component",
  "folio-component-exam",
+ "folio-draw",
  "folio-fonts",
  "folio-math",
  "folio-syntax",
@@ -739,6 +740,14 @@ dependencies = [
  "toml",
  "usvg",
  "zune-jpeg",
+]
+
+[[package]]
+name = "folio-draw"
+version = "0.0.0"
+dependencies = [
+ "kurbo",
+ "libm",
 ]
 
 [[package]]

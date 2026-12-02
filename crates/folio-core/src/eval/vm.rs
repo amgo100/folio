@@ -1754,6 +1754,10 @@ impl<'a> Vm<'a> {
         if let Some(func) = library::track_function(name) {
             return Ok(func);
         }
+        // The geometry functions of drawings, likewise (SPEC §9.1).
+        if let Some(func) = super::graphic::geometry_function(name) {
+            return Ok(func);
+        }
         Err(self.unknown_variable(name, ident.span()).into())
     }
 

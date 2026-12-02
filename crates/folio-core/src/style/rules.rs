@@ -1338,7 +1338,8 @@ impl<'a> Compiler<'a> {
             },
             Applies::Images => match &subject.name {
                 Some(NodeName::Element(element))
-                    if !(element.namespace.is_none() && element.name.as_str() == "image") =>
+                    if !(element.namespace.is_none()
+                        && matches!(element.name.as_str(), "image" | "draw")) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
                 }
