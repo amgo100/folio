@@ -221,7 +221,14 @@ impl Vm<'_> {
 
 /// Checks the points of a primitive's fields: each a pair of numbers,
 /// and as many as its geometry needs.
-pub(super) fn check(name: &QualifiedName, fields: &Dict, span: Span) -> EvalResult<()> {
+/// `unbounded` lifts the bound on coordinates for primitives a generator
+/// drew, in the units of its data.
+pub(super) fn check(
+    name: &QualifiedName,
+    fields: &Dict,
+    span: Span,
+    unbounded: bool,
+) -> EvalResult<()> {
     let points: &[Value] = match fields.get("points") {
         Some(Value::Array(points)) => points.as_slice(),
         _ => &[],
@@ -253,8 +260,9 @@ pub(super) fn check(name: &QualifiedName, fields: &Dict, span: Span) -> EvalResu
                     _ => Vec::new(),
                 }),
         );
+    let bound = if unbounded { f64::MAX } else { MAX_COORDINATE };
     for n in numbers {
-        if number(&n).is_some_and(|n| !n.is_finite() || n.abs() > MAX_COORDINATE) {
+        if number(&n).is_some_and(|n| !n.is_finite() || n.abs() > bound) {
             bail!(
                 span,
                 "a drawing's coordinates and sizes lie within ±1,000,000 of its units"
@@ -272,7 +280,9 @@ pub(super) fn check(name: &QualifiedName, fields: &Dict, span: Span) -> EvalResu
     }
     let n = points.len();
     let need: Option<(bool, EcoString)> = match name.name.as_str() {
-        "arrow" | "path" => Some((n >= 2, "two points or more".into())),
+        "arrow" => Some((n >= 2, "two points or more".into())),
+        // A path of one point shows its symbol.
+        "path" => Some((n >= 1, "one point or more".into())),
         "axis" => Some((n == 2, "two points, its ends".into())),
         "shape" => match fields.get("geometry") {
             Some(Value::Str(kind)) => match kind.as_str() {

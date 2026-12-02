@@ -2,9 +2,10 @@
 //! fallback for applications that cannot draw SVG.
 //!
 //! Office 2016 and later draw the SVG; older versions and other readers
-//! show the PNG. The fallback is the caller's to make (`folio-render`
-//! rasterises it); this module stores both, once per distinct image, and
-//! writes the `a:blip` that names them.
+//! show the PNG. The fallback is the caller's to make: `folio_render::export`
+//! makes both of a laid-out drawing, with its alt text (SPEC §9.4); this
+//! module stores both, once per distinct image, and writes the `a:blip`
+//! that names them.
 
 use crate::opc::{Error, Package, PartId, RelId, content_type, rel_type};
 use crate::xml::XmlWriter;
@@ -74,10 +75,7 @@ impl Media {
             Image::Svg { .. } => &["png", "svg"],
         };
         for ext in names {
-            let name = format!("{folder}/image{n}.{ext}");
-            if package.find(&name).is_some() {
-                return Err(Error::DuplicatePart(name));
-            }
+            package.check_new(&format!("{folder}/image{n}.{ext}"))?;
         }
         let parts = match image {
             Image::Png(data) => MediaParts {

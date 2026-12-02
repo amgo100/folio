@@ -13,6 +13,8 @@
 //! unchanged. [`render`] rasterises a list at a scale, [`rasterize_glyph`]
 //! one glyph at a size for clients that draw lists themselves, and [`svg`]
 //! writes a list as SVG; [`Image::png`] encodes a rendering as PNG.
+//! [`export`] makes of a fragment, such as a drawing, the SVG file and PNG
+//! fallback that Office files show (SPEC §9.4).
 //!
 //! The crate uses no threads, no async runtime and no file system, so it
 //! compiles to WebAssembly (SPEC §16.1). Fonts arrive as bytes, through
@@ -41,12 +43,14 @@
 
 #![forbid(unsafe_code)]
 
+mod export;
 mod image;
 mod list;
 mod raster;
 mod svg;
 pub mod wire;
 
+pub use self::export::{ExportError, ExportOptions, Exported, MAX_FALLBACK_PIXELS, export};
 pub use self::list::{
     Command, DisplayList, FRAME_THICKNESS, GlyphItem, GlyphSpan, Glyphs, Hit, ImageItem, Item,
     PathShape, Point, Rect, Segment, Span, SpanMap, SpanMismatch, Stroke, Unknown,

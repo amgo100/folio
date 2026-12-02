@@ -273,7 +273,8 @@ impl Properties {
 /// layout. The properties of animation and slides (§10, §11.3) are read
 /// by no target yet: they are reported too, once per build and property
 /// ([`by_group`]); drawings read those of graphics (§9.2). Export properties are not: they change
-/// only Office files, whose writers read them. Nor is `width`: images read
+/// only Office files, whose writers read them, but for `export-as:
+/// native`, which no writer does yet (§9.4). Nor is `width`: images read
 /// it, and the text stage warns of it on the elements that do not
 /// ([`crate::text`]).
 pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Option<&'static str> {
@@ -308,6 +309,8 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "wrap-shape" => "text that wraps around a figure's outline",
         "wrap-sides" => "text on both sides of a figure",
         "wrap-align" => "figures level with their anchor's line",
+        // SPEC §9.4: `native` is reserved; Office files get pictures.
+        "export-as" => "editable Office shapes in place of pictures",
         _ => return by_group(property),
     })
 }
@@ -967,13 +970,19 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Paint,
     );
     let symbols: Vec<&str> = folio_draw::SymbolKind::NAMES.to_vec();
+    // `symbol: cross 3pt`: a kind and, optionally, its size.
     prop(
         "symbol",
-        any_of([PropertyType::None, Auto, kw(&symbols)]),
+        any_of([
+            PropertyType::None,
+            Auto,
+            kw(&symbols),
+            list(any_of([kw(&symbols), Length])),
+        ]),
         Value::Auto,
         Layout,
     );
-    prop("symbol-size", Length, pt(4.0), Layout);
+    prop("symbol-size", any_of([Auto, Length]), Value::Auto, Layout);
     // `head: stealth 5pt`: a kind and, optionally, its size. `auto` is a
     // stealth head on an arrow and none on any other line.
     let heads: Vec<&str> = folio_draw::HeadKind::NAMES.to_vec();
@@ -1110,7 +1119,15 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Paint,
     );
-    prop("export-as", Any, Value::Auto, Paint);
+    // SPEC §9.4: drawings and templates of graphic primitives go to Office
+    // files as pictures; `native`, editable shapes, is reserved until a
+    // component's target mapping supplies them, and warns.
+    prop(
+        "export-as",
+        kw(&["image", "native"]),
+        Value::Keyword(n("image")),
+        Paint,
+    );
 
     // Math (SPEC §8.1): inherited, like text properties, so that a
     // section or the whole document can set them.

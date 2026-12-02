@@ -200,6 +200,17 @@ impl Registered {
         self.component.furniture(name, page)
     }
 
+    /// The drawing of an instance of one of the component's generator
+    /// elements ([`Component::generate`]); `None` if it draws none.
+    pub fn generate(
+        &self,
+        element: &str,
+        instance: &Instance,
+        cx: &mut dyn crate::graphic::GraphicCx,
+    ) -> Option<crate::graphic::Graphic> {
+        self.component.generate(element, instance, cx)
+    }
+
     /// The target mapping of one of its elements (SPEC §3.2, §3.5): the
     /// targets the component maps it to and its fallback on others, as its
     /// [`MappingDecl`](crate::MappingDecl) declares them, or else the manifest's targets and
