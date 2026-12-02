@@ -85,6 +85,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         warned: Default::default(),
         blocks: HashMap::new(),
         skip: Default::default(),
+        pictures: Default::default(),
         pending: None,
     };
     index_blocks(&collected.root, &mut cx.blocks);
@@ -158,6 +159,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
 
     let mut deck_slides = Vec::with_capacity(slides.slides.len());
     for slide in &slides.slides {
+        // A slide that holds nothing, such as the one before a document's
+        // first slide break when nothing stands there, is no slide, as it
+        // is no page of the PDF slides.
+        if slide.blocks.is_empty() && slide.title.is_none() && slide.pictures.is_empty() {
+            continue;
+        }
         let layout = slide
             .layout
             .as_ref()
@@ -171,6 +178,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         let mut free = Vec::new();
 
         cx.skip.clear();
+        cx.pictures.clear();
         // The title.
         if let Some(title) = slide.title
             && let Some(block) = cx.blocks.get(&title).copied()
@@ -203,6 +211,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // The body: every other block of the slide.
         let mut body = TextBody::default();
         cx.skip = slide.title.iter().chain(&slide.pictures).copied().collect();
+        cx.pictures = slide.pictures.iter().copied().collect();
         for location in &slide.blocks {
             if let Some(block) = cx.blocks.get(location).copied() {
                 cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
@@ -565,8 +574,11 @@ struct Cx<'a> {
     warned: std::collections::HashSet<&'static str>,
     blocks: HashMap<Location, &'a TextBlock>,
     /// The blocks the body leaves out: the slide's title and pictures,
-    /// which have places of their own.
+    /// which have places of their own. A picture's parts, such as its
+    /// caption, stay in the body.
     skip: std::collections::HashSet<Location>,
+    /// The slide's pictures, whose parts the body keeps.
+    pictures: std::collections::HashSet<Location>,
     /// The marker of a list item that waits for the item's first
     /// paragraph: the bullet, the item's level and the marker's text.
     pending: Option<(Bullet, u8, Option<EcoString>)>,
@@ -609,6 +621,15 @@ impl<'a> Cx<'a> {
             return;
         }
         if block.part.is_none() && self.skip.contains(&block.location) {
+            if self.pictures.contains(&block.location) {
+                for child in &block.children {
+                    if let TextFlow::Block(part) = child
+                        && part.part.is_some()
+                    {
+                        self.block(part, base, fonts, depth, body, free, lists);
+                    }
+                }
+            }
             return;
         }
         let element = block.element.name.as_str();

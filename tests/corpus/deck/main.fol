@@ -1,0 +1,34 @@
+#doc(title: [Waves], subject: "Year 12 physics")
+
+== Describing a wave
+
+A *progressive wave* transfers energy without transferring matter.#sidenote[Start with the slinky demonstration.]
+
+- The _amplitude_ is the greatest displacement from equilibrium.
+- The _wavelength_ is the distance between two adjacent crests.
+  - Both are measured in metres.
+
+== Measuring a wave
+
++ Set up the signal generator.
++ Measure the wavelength with a metre rule.
++ Read the frequency from the generator.
+
+#grid(column-tracks: (auto, 1fr, 1fr))[
+  | Quantity   | Symbol | Unit |
+  |------------|--------|------|
+  | Wavelength | λ      | m    |
+  | Frequency  | f      | Hz   |
+]
+
+== A displacement graph
+
+#figure(class: "photo")[#image("assets/wave.png", alt: "A sine wave over one and a half wavelengths")][Displacement against distance]
+
+The graph repeats every wavelength.#sidenote[Ask where the wave is moving fastest.]
+
+== A circuit
+
+#figure[#image("assets/circuit.svg", alt: "A cell, a resistor and a lamp in series", width: 60%)][A series circuit]
+
+The current is the same everywhere in a series circuit.
