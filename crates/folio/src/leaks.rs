@@ -65,6 +65,10 @@ pub const LEAK: &str = "leak";
 /// The code of hidden text found in an output.
 pub const LEAK_TEXT: &str = "leak-text";
 
+/// The code of the warning that an output's text was not searched for
+/// leaks, or not all of it: a file that could not be written or read.
+pub const LEAK_UNSEARCHED: &str = "leak-unsearched";
+
 /// How many words in a row of hidden text make a leak.
 pub const WORDS: usize = 6;
 
@@ -116,13 +120,16 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
         }
         // The build reports why it cannot be written; say that its text
         // was not searched.
-        None => found.diagnostics.push(Diagnostic::warning(
-            input.whole,
-            eco_format!(
-                "the PDF of {} was not searched for leaked text, as it could not be written",
-                found.variant
-            ),
-        )),
+        None => found.diagnostics.push(
+            Diagnostic::warning(
+                input.whole,
+                eco_format!(
+                    "the PDF of {} was not searched for leaked text, as it could not be written",
+                    found.variant
+                ),
+            )
+            .with_code(LEAK_UNSEARCHED),
+        ),
     }
     Some(found.diagnostics)
 }
@@ -151,31 +158,37 @@ fn pptx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
         .collect();
     found.files = Some((db, build.project(db)));
     let written = emit(db, build).as_ref();
-    if !check_deck(&hidden, made, written.map(|b| &b[..]), &allow, &mut found) {
+    let searched = check_deck(&hidden, made, written.map(|b| &b[..]), &allow, &mut found);
+    let why = match searched {
+        None => Some("not searched for leaked text, as it could not be written or read"),
+        Some(0) => None,
+        Some(_) => Some("not all searched for leaked text, as parts of it could not be read"),
+    };
+    if let Some(why) = why {
         let at = folio_core::pipeline::step_styled(db, build)
             .map_or(DiagSpan::from(Span::detached()), |s| s.root.span.into());
-        found.diagnostics.push(Diagnostic::warning(
-            at,
-            eco_format!(
-                "the PowerPoint file of {} was not searched for leaked text, as it could not \
-                 be written",
-                found.variant
-            ),
-        ));
+        found.diagnostics.push(
+            Diagnostic::warning(
+                at,
+                eco_format!("the PowerPoint file of {} was {why}", found.variant),
+            )
+            .with_code(LEAK_UNSEARCHED),
+        );
     }
     Some(found.diagnostics)
 }
 
 /// Checks a deck and the file written from it (`written`, `None` where it
 /// could not be written) for what `hidden` holds; `allow` as for
-/// [`search`]. Whether the file's text was searched.
+/// [`search`]. How many of the file's text parts could not be read, or
+/// `None` where its text was not searched at all.
 fn check_deck(
     hidden: &Hidden,
     made: &crate::pptx::Made,
     written: Option<&[u8]>,
     allow: &[String],
     found: &mut Found<'_>,
-) -> bool {
+) -> Option<usize> {
     let instance = |location: Location| -> Option<Span> {
         (location != Location::DETACHED && hidden.locations.contains(&location))
             .then(|| span(location.source))
@@ -209,11 +222,14 @@ fn check_deck(
         let shown = !source.is_detached()
             && !hidden.common.contains(&source)
             && match hidden.shown_texts.get(&source) {
+                // The bytes of one of the node's texts that the piece
+                // names; where it names the node as a whole, the text of a
+                // node with one text that holds it.
                 Some(texts) => {
                     let drawn = fold(&piece.text);
-                    texts.iter().any(|t| {
-                        let part = t.get(piece.within.clone()).unwrap_or(t);
-                        fold(part) == drawn || (part.len() == t.len() && fold(t).contains(&drawn))
+                    texts.iter().any(|t| match t.get(piece.within.clone()) {
+                        Some(part) => fold(part) == drawn,
+                        None => texts.len() == 1 && fold(t).contains(&drawn),
                     })
                 }
                 None => hidden.shown_sources.contains(&source),
@@ -245,11 +261,9 @@ fn check_deck(
         fragment(exported, &check, None, false, found);
         found.drawn.push(GAP);
     }
-    let Some(extracted) = written.and_then(folio_ooxml::extract::extract_text) else {
-        return false;
-    };
+    let extracted = written.and_then(folio_ooxml::extract::extract_text)?;
     search_in(hidden, &extracted.pages, &extracted.strings, allow, found);
-    true
+    Some(extracted.unread)
 }
 
 /// What a variant does not show: the element instances and text nodes,
@@ -2006,13 +2020,10 @@ mod tests {
             .write(&folio_ooxml::ZipOptions::default())
             .unwrap();
         let mut found = Found::of(Some("exam"), "PowerPoint file");
-        assert!(check_deck(
-            hidden,
-            made,
-            Some(&written.bytes),
-            &[],
-            &mut found
-        ));
+        assert_eq!(
+            check_deck(hidden, made, Some(&written.bytes), &[], &mut found),
+            Some(0)
+        );
         found
             .diagnostics
             .iter()

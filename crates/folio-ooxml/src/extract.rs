@@ -25,24 +25,40 @@ pub struct Extracted {
     /// alternate descriptions and titles of its shapes, in the package's
     /// order.
     pub strings: Vec<String>,
+    /// How many text parts could not be read, and so are not in the text.
+    pub unread: usize,
 }
 
-/// Extracts the text of an Office package, or `None` when it cannot be
-/// read: a part that is not a zip entry, not UTF-8 or not well-formed.
+/// Extracts the text of an Office package, or `None` when it is not a zip
+/// file. A part that cannot be read, or that is not UTF-8 or not
+/// well-formed, is left out, and counted in [`Extracted::unread`]: the
+/// rest is still read.
 pub fn extract_text(package: &[u8]) -> Option<Extracted> {
     let mut archive = zip::ZipArchive::new(Cursor::new(package)).ok()?;
     let mut extracted = Extracted::default();
     for i in 0..archive.len() {
-        let mut file = archive.by_index(i).ok()?;
-        let name = file.name().ok()?.into_owned();
+        let Ok(mut file) = archive.by_index(i) else {
+            extracted.unread += 1;
+            continue;
+        };
+        let Ok(name) = file.name().map(|n| n.into_owned()) else {
+            extracted.unread += 1;
+            continue;
+        };
         let page = is_page(&name);
         if !(name.ends_with(".xml") || name.ends_with(".svg")) {
             continue;
         }
         let mut data = Vec::new();
-        file.read_to_end(&mut data).ok()?;
-        let text = std::str::from_utf8(&data).ok()?;
-        let (body, attributes) = part_text(text, page)?;
+        let read = file
+            .read_to_end(&mut data)
+            .ok()
+            .and_then(|_| std::str::from_utf8(&data).ok())
+            .and_then(part_text);
+        let Some((body, attributes)) = read else {
+            extracted.unread += 1;
+            continue;
+        };
         if page {
             extracted.pages.push(body);
         } else if !body.trim().is_empty() {
@@ -70,10 +86,11 @@ fn is_page(name: &str) -> bool {
             && name.ends_with(".xml")
 }
 
-/// The text of a part, and its alternate descriptions and titles. On a
-/// page, the runs of a paragraph are joined and each paragraph ends a
-/// line; elsewhere each element's text is a line.
-fn part_text(text: &str, page: bool) -> Option<(String, Vec<String>)> {
+/// The text of a part, and its alternate descriptions and titles: the
+/// runs of a paragraph joined, each paragraph ending a line, and elsewhere
+/// each element's text a line. An entity the part does not define stays as
+/// it is written.
+fn part_text(text: &str) -> Option<(String, Vec<String>)> {
     let mut reader = quick_xml::Reader::from_str(text);
     reader.config_mut().check_end_names = true;
     // How many elements are open: none at the end of a well-formed part.
@@ -82,6 +99,8 @@ fn part_text(text: &str, page: bool) -> Option<(String, Vec<String>)> {
     let mut attributes = Vec::new();
     // Whether the text being read is that of a run (`a:t`, `w:t`).
     let mut in_run = false;
+    // Whether text outside a run was read since the last line ended.
+    let mut loose = false;
     loop {
         match reader.read_event().ok()? {
             Event::Start(start) => {
@@ -99,19 +118,20 @@ fn part_text(text: &str, page: bool) -> Option<(String, Vec<String>)> {
                 open = open.checked_sub(1)?;
                 in_run = false;
                 let name = end.name();
-                if page && name.local_name().as_ref() == "p" {
+                if loose || name.local_name().as_ref() == "p" {
                     body.push('\n');
+                    loose = false;
                 }
             }
             Event::Text(t) => {
                 let t = t.xml10_content();
-                if t.trim().is_empty() && !in_run {
+                // Spaces between elements are no text; between references
+                // in one, they are.
+                if t.trim().is_empty() && !in_run && !loose {
                     continue;
                 }
                 body.push_str(&t);
-                if !page && !in_run {
-                    body.push('\n');
-                }
+                loose |= !in_run;
             }
             Event::CData(t) => {
                 body.push_str(&t.into_inner());
@@ -119,9 +139,13 @@ fn part_text(text: &str, page: bool) -> Option<(String, Vec<String>)> {
             Event::GeneralRef(r) => {
                 let resolved = match r.resolve_char_ref().ok()? {
                     Some(c) => c.to_string(),
-                    None => quick_xml::escape::resolve_predefined_entity(&r)?.to_owned(),
+                    None => match quick_xml::escape::resolve_predefined_entity(&r) {
+                        Some(text) => text.to_owned(),
+                        None => format!("&{};", &*r),
+                    },
                 };
                 body.push_str(&resolved);
+                loose |= !in_run;
             }
             Event::Eof if open == 0 => break,
             Event::Eof => return None,

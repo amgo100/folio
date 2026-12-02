@@ -108,6 +108,26 @@ fn text_the_variant_also_shows_is_not_a_leak() {
 }
 
 #[test]
+fn notes_that_repeat_hidden_words_are_shown_text() {
+    // The exam's speaker notes say six words of the answer it hides: they
+    // are shown, so no leak.
+    let mut world = world(&format!(
+        "#doc(title: [Forces])\n\n#slide[\n= Question one\n\nA ball is dropped from rest.\n\n\
+         #figure(class: \"answer\")[{ANSWER}.]\n\n\
+         #sidenote[Expect: the speed is nineteen point six, roughly.]\n]\n"
+    ));
+    world
+        .set_source(
+            "paper.fsty",
+            &format!("{STYLE}sidenote {{ slide-role: notes; }}\n"),
+        )
+        .unwrap();
+    let name = Name::new("exam").unwrap();
+    let found = folio::check_leaks(&world, Target::Pptx, Some(&name), None).unwrap();
+    assert!(found.is_empty(), "{found:?}");
+}
+
+#[test]
 fn pdf_and_pptx_are_checked() {
     let world = world(&format!(
         "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n#figure(class: \"answer\")[{ANSWER}.]\n"

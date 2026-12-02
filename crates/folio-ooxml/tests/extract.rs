@@ -50,6 +50,28 @@ fn runs_are_joined_and_paragraphs_kept_apart() {
 #[test]
 fn a_package_that_cannot_be_read_has_no_text() {
     assert_eq!(extract_text(b"not a zip"), None);
-    let bytes = package(&[("ppt/slides/slide1.xml", "<p:sld><a:p>")]);
-    assert_eq!(extract_text(&bytes), None);
+    // A part that cannot be read is left out, and counted; the rest is
+    // read.
+    let bytes = package(&[
+        ("ppt/slides/slide1.xml", "<p:sld><a:p>"),
+        (
+            "ppt/slides/slide2.xml",
+            "<p:sld><a:p><a:t>Read</a:t></a:p></p:sld>",
+        ),
+    ]);
+    let extracted = extract_text(&bytes).unwrap();
+    assert_eq!(extracted.pages, ["Read\n"]);
+    assert_eq!(extracted.unread, 1);
+}
+
+#[test]
+fn references_join_the_text_around_them() {
+    let core = r#"<cp:coreProperties xmlns:cp="c" xmlns:dc="d"><dc:subject>the driver&apos;s speed, caf&#233; &nbsp;</dc:subject><dc:title>Next</dc:title></cp:coreProperties>"#;
+    let bytes = package(&[("docProps/core.xml", core)]);
+    let extracted = extract_text(&bytes).unwrap();
+    assert_eq!(
+        extracted.strings,
+        ["the driver's speed, caf\u{e9} &nbsp;\nNext\n"]
+    );
+    assert_eq!(extracted.unread, 0);
 }

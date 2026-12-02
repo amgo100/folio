@@ -1285,6 +1285,19 @@ impl<'a> Cx<'a> {
         ProvenanceId(self.provenance.len() as u32 - 1)
     }
 
+    /// Notes a piece of text a run holds that names `source` as a whole,
+    /// such as a formula's reading or a component's text
+    /// ([`Made::pieces`]); a detached source stands for text that names no
+    /// node, which the leak check counts as not shown.
+    fn piece(&mut self, source: Span, location: Location, text: &str) {
+        self.pieces.push(Piece {
+            source,
+            location,
+            within: 0..usize::MAX,
+            text: text.into(),
+        });
+    }
+
     /// What the step being written shows of the element at `location`:
     /// everything, without a step. Text after a pause in its paragraph is
     /// hidden by its place ([`Self::paused_from`]).
@@ -1345,6 +1358,8 @@ impl<'a> Cx<'a> {
                 plain_text(element, &mut text);
                 let text = text.trim();
                 if !text.is_empty() {
+                    self.piece(element.span, element.location, text);
+                    self.piece(Span::detached(), Location::DETACHED, "");
                     notes.paragraphs.push(Paragraph::new(vec![DeckRun {
                         text: text.to_owned(),
                         style: TextStyle::default(),
@@ -1460,8 +1475,11 @@ impl<'a> Cx<'a> {
             }
             Some(Mapping::Placeholder) if block.part.is_none() => {
                 let provenance = self.id(block.span, block.location);
+                let text = format!("[{}]", block.element);
+                self.piece(block.span, block.location, &text);
+                self.piece(Span::detached(), Location::DETACHED, "");
                 let paragraph = Paragraph::new(vec![DeckRun {
-                    text: format!("[{}]", block.element),
+                    text,
                     style: TextStyle::default(),
                     provenance,
                 }]);
@@ -1565,6 +1583,10 @@ impl<'a> Cx<'a> {
                     let mut runs = Vec::new();
                     let id = self.id(owner.span, owner.location);
                     export_runs(inlines, &TextStyle::default(), id, &mut runs);
+                    for run in &runs {
+                        self.piece(owner.span, owner.location, &run.text);
+                    }
+                    self.piece(Span::detached(), Location::DETACHED, "");
                     let (bullet, level) = match self.pending.take() {
                         Some((bullet, level, _)) => (bullet, level),
                         None => (Bullet::None, depth.saturating_sub(1)),
@@ -1866,10 +1888,12 @@ impl<'a> Cx<'a> {
                             let mut style = fonts.refer(&run_style(self.props, &style.style));
                             style.italic = Some(true);
                             shown.apply(&mut style);
+                            let reading = math.formula.reading(&math.settings.number);
+                            self.piece(math.span, math.location, &reading);
                             push_run(
                                 &mut runs,
                                 DeckRun {
-                                    text: math.formula.reading(&math.settings.number),
+                                    text: reading,
                                     style: diff(&style, base),
                                     provenance: id,
                                 },
@@ -1954,6 +1978,8 @@ impl<'a> Cx<'a> {
                                 within,
                                 text: piece.as_str().into(),
                             });
+                        } else {
+                            self.piece(Span::detached(), location, &piece);
                         }
                         let computed = self
                             .step
