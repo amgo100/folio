@@ -1090,9 +1090,7 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Value::None,
         Layout,
     );
-    for name in ["live-static"] {
-        prop(name, Any, Value::Auto, Layout);
-    }
+    prop("live-static", Any, Value::Auto, Layout);
     // SPEC §10.5, §10.6: what a rendering larger than its reserved box
     // is: `error`, or accepted by `clip` and `shrink`; `auto`, a warning.
     prop(
