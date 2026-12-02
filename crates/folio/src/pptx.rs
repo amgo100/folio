@@ -29,10 +29,13 @@
 use std::collections::{HashMap, HashSet};
 
 use ecow::{EcoString, eco_format};
-use folio_component::{Abs, Fragment, FragmentItem, ImageFormat, Location, Value};
+use folio_component::{
+    Abs, ExportBlock, ExportInline, Fragment, FragmentItem, ImageFormat, Location, Value,
+};
 use folio_core::db::{Build, Db};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node};
+use folio_core::mapping::ComponentExports;
 use folio_core::pipeline::slides::{Slide, SlideLayout, SlideMaster, Slides};
 use folio_core::pipeline::{resolution, selected_root, sequence, step_styled};
 use folio_core::resolve::Resolution;
@@ -87,6 +90,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         skip: Default::default(),
         pictures: Default::default(),
         pending: None,
+        exports: folio_core::mapping::component_exports(db, build).as_ref(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -606,6 +610,9 @@ struct Cx<'a> {
     /// The marker of a list item that waits for the item's first
     /// paragraph: the bullet, the item's level and the marker's text.
     pending: Option<(Bullet, u8, Option<EcoString>)>,
+    /// The output components give for the instances they map to PPTX
+    /// themselves (D-92-1).
+    exports: Option<&'a ComponentExports>,
 }
 
 /// Content of a slide that goes in no placeholder: placed after the text.
@@ -674,6 +681,14 @@ impl<'a> Cx<'a> {
             }
             return;
         }
+        // A component's own output for the instance, in place of its
+        // content (D-92-1).
+        if block.part.is_none()
+            && let Some(blocks) = self.exports.and_then(|e| e.get(&block.location))
+        {
+            self.export_blocks(blocks, block, base, fonts, depth, body, free, lists);
+            return;
+        }
         let element = block.element.name.as_str();
         let item = block.part.is_none()
             && lists
@@ -737,6 +752,140 @@ impl<'a> Cx<'a> {
                     provenance,
                 },
             });
+        }
+    }
+
+    /// A component's output for the instance whose block is `owner`: its
+    /// paragraphs and lists into the body, its tables and images placed
+    /// where the instance's box is, and its parts as the instance's own.
+    #[allow(clippy::too_many_arguments)]
+    fn export_blocks(
+        &mut self,
+        blocks: &[ExportBlock],
+        owner: &'a TextBlock,
+        base: &TextStyle,
+        fonts: &ThemeFonts,
+        depth: u8,
+        body: &mut TextBody,
+        free: &mut Vec<Free>,
+        lists: bool,
+    ) {
+        for block in blocks {
+            match block {
+                ExportBlock::Paragraph(inlines) => {
+                    let mut runs = Vec::new();
+                    let id = self.id(owner.span, owner.location);
+                    export_runs(inlines, &TextStyle::default(), id, &mut runs);
+                    let (bullet, level) = match self.pending.take() {
+                        Some((bullet, level, _)) => (bullet, level),
+                        None => (Bullet::None, 0),
+                    };
+                    body.paragraphs.push(Paragraph {
+                        runs,
+                        level,
+                        bullet,
+                        align: None,
+                    });
+                }
+                ExportBlock::List { numbered, items } => {
+                    for (i, item) in items.iter().enumerate() {
+                        let bullet = if *numbered {
+                            Bullet::Number(i as u32 + 1)
+                        } else {
+                            Bullet::Inherit
+                        };
+                        self.pending = Some((bullet, depth, None));
+                        self.export_blocks(item, owner, base, fonts, depth + 1, body, free, lists);
+                        self.pending = None;
+                    }
+                }
+                ExportBlock::Table { header_rows, rows } => {
+                    let columns = rows.iter().map(|r| r.len()).max().unwrap_or(0).max(1);
+                    let mut table_rows = Vec::with_capacity(rows.len());
+                    for row in rows {
+                        let mut cells = Vec::with_capacity(columns);
+                        for i in 0..columns {
+                            let mut cell = TextBody::default();
+                            if let Some(blocks) = row.get(i) {
+                                let mut inner = Vec::new();
+                                self.export_blocks(
+                                    blocks,
+                                    owner,
+                                    &TextStyle::default(),
+                                    fonts,
+                                    0,
+                                    &mut cell,
+                                    &mut inner,
+                                    lists,
+                                );
+                            }
+                            cells.push(TableCell::Cell {
+                                body: cell,
+                                colspan: 1,
+                                rowspan: 1,
+                            });
+                        }
+                        table_rows.push((370_840, cells));
+                    }
+                    free.push(Free {
+                        location: owner.location,
+                        kind: FreeKind::Table(
+                            Table {
+                                columns: vec![0; columns],
+                                rows: table_rows,
+                                header: *header_rows > 0,
+                            },
+                            Vec::new(),
+                        ),
+                    });
+                }
+                ExportBlock::Image { image, alt } => {
+                    // Read and checked as a document's own image is.
+                    let Ok(loaded) = folio_core::image::read_image(image.bytes().clone()) else {
+                        self.warn_once(
+                            "export-image",
+                            owner.span,
+                            "an image a component gives for PowerPoint cannot be read, so it is \
+                             left out"
+                                .into(),
+                        );
+                        continue;
+                    };
+                    let text_image = folio_core::text::TextImage {
+                        loaded,
+                        width: Value::Auto,
+                        alt: Some(alt.clone()),
+                    };
+                    if let Some(picture) = self.picture(owner.span, owner.location, &text_image) {
+                        free.push(Free {
+                            location: owner.location,
+                            kind: FreeKind::Picture(picture),
+                        });
+                    }
+                }
+                ExportBlock::Part(name) => {
+                    let own = name.as_str() == folio_component::BODY;
+                    for child in &owner.children {
+                        match child {
+                            TextFlow::Block(part)
+                                if part.part.as_ref() == Some(name)
+                                    || (own && part.part.is_none()) =>
+                            {
+                                self.block(part, base, fonts, depth, body, free, lists);
+                            }
+                            TextFlow::Paragraph(index) if own => {
+                                let paragraph = &self.collected.paragraphs[*index];
+                                let runs = self.runs(paragraph, base, fonts, None, free);
+                                if !runs.is_empty() {
+                                    body.paragraphs.push(Paragraph::new(runs));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1041,6 +1190,51 @@ impl<'a> Cx<'a> {
             },
             placed,
         )
+    }
+}
+
+/// The runs of a component's inline output, in `style`: strong text bold,
+/// emphasised text italic.
+fn export_runs(
+    inlines: &[ExportInline],
+    style: &TextStyle,
+    id: ProvenanceId,
+    out: &mut Vec<DeckRun>,
+) {
+    for inline in inlines {
+        match inline {
+            ExportInline::Text(text) => push_run(
+                out,
+                DeckRun {
+                    text: text.to_string(),
+                    style: style.clone(),
+                    provenance: id,
+                },
+            ),
+            ExportInline::Strong(inner) => {
+                let style = TextStyle {
+                    bold: Some(true),
+                    ..style.clone()
+                };
+                export_runs(inner, &style, id, out);
+            }
+            ExportInline::Emph(inner) => {
+                let style = TextStyle {
+                    italic: Some(true),
+                    ..style.clone()
+                };
+                export_runs(inner, &style, id, out);
+            }
+            ExportInline::LineBreak => push_run(
+                out,
+                DeckRun {
+                    text: "\n".to_owned(),
+                    style: style.clone(),
+                    provenance: id,
+                },
+            ),
+            _ => {}
+        }
     }
 }
 

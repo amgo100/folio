@@ -200,3 +200,106 @@ fn tables_and_formulas() {
     assert!(slide.contains("<a:t>A</a:t>"), "{slide}");
     assert!(slide.contains("<a:t>2</a:t>"), "{slide}");
 }
+
+/// A component that maps `card` to PPTX itself: a strong heading, the
+/// card's body as Folio writes it, and a numbered list (D-92-1).
+struct Cards;
+
+impl folio_component::Component for Cards {
+    fn manifest(&self) -> folio_component::ComponentManifest {
+        folio_component::ComponentManifest::new(
+            folio_component::ComponentName::new("cards").unwrap(),
+            semver::Version::new(0, 0, 0),
+            [Target::Pdf, Target::Pptx],
+        )
+    }
+
+    fn declarations(&self) -> folio_component::Declarations {
+        let mut card = folio_component::ElementSchema::new(
+            Name::new("card").unwrap(),
+            folio_component::ElementKind::Block,
+        );
+        card.body = folio_component::Body::Content(folio_component::ContentKind::Blocks);
+        card.fields = ecow::EcoVec::from([folio_component::FieldDecl::required(
+            Name::new("topic").unwrap(),
+            folio_component::FieldType::Str,
+        )]);
+        let mut declarations = folio_component::Declarations::new();
+        declarations.elements = ecow::EcoVec::from([card]);
+        declarations
+    }
+
+    fn export(
+        &self,
+        element: &str,
+        target: Target,
+        instance: &folio_component::Instance,
+    ) -> Option<ecow::EcoVec<folio_component::ExportBlock>> {
+        use folio_component::{ExportBlock, ExportInline};
+        assert_eq!((element, target), ("card", Target::Pptx));
+        let topic = instance.fields.iter().find_map(|(n, v)| match v {
+            folio_component::Value::Str(s) if n.as_str() == "topic" => Some(s.clone()),
+            _ => None,
+        })?;
+        Some(ecow::EcoVec::from([
+            ExportBlock::Paragraph(ecow::EcoVec::from([ExportInline::Strong(
+                ecow::EcoVec::from([ExportInline::text(format!("Card: {topic}"))]),
+            )])),
+            ExportBlock::Part(Name::new(folio_component::BODY).unwrap()),
+            ExportBlock::List {
+                numbered: true,
+                items: ecow::EcoVec::from([
+                    ecow::EcoVec::from([ExportBlock::paragraph("Recall")]),
+                    ecow::EcoVec::from([ExportBlock::paragraph("Apply")]),
+                ]),
+            },
+        ]))
+    }
+}
+
+#[test]
+fn components_give_their_own_output() {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n\n\
+                    [components]\ncards = { version = \"0.0.0\" }\n";
+    let mut registry = folio::Registry::new();
+    registry.register(Cards).unwrap();
+    let mut world = World::builder()
+        .components(registry)
+        .build(manifest, None)
+        .unwrap();
+    world.set_source("styles/main.fsty", MASTER).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "== Revision\n\n#cards.card(topic: \"Waves\")[A wave carries energy.]\n",
+        )
+        .unwrap();
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    let text: Vec<&str> = slide
+        .split("<a:t>")
+        .skip(1)
+        .map(|t| t.split('<').next().unwrap())
+        .collect();
+    assert_eq!(
+        text,
+        [
+            "Revision",
+            "Card: Waves",
+            "A wave carries energy.",
+            "Recall",
+            "Apply"
+        ]
+    );
+    assert!(
+        slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Card: Waves</a:t>"#),
+        "{slide}"
+    );
+    assert!(
+        slide.contains(r#"<a:buAutoNum type="arabicPeriod" startAt="2"/>"#),
+        "{slide}"
+    );
+}

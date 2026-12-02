@@ -13,14 +13,19 @@
 //! have no mapping of their own either, and are exported by the same chain
 //! without a warning: they are the author's, and the generic export is all
 //! they ask for.
+//!
+//! A component's own output for an instance it maps itself
+//! ([`component_exports`], decision D-92-1) is ordinary content, which the
+//! writers write as they write the document's own.
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
+use ecow::EcoVec;
 use ecow::eco_format;
 use folio_component::{
-    ExportClass, MAPPED_TARGETS, Mapping, MappingFacts, QualifiedName, Registered, Target,
-    resolve_mapping,
+    ExportBlock, ExportClass, Instance, MAPPED_TARGETS, Mapping, MappingFacts, Name, Part,
+    QualifiedName, Registered, Target, resolve_mapping,
 };
 
 use crate::component::ComponentHost;
@@ -243,4 +248,157 @@ fn export_class(office: OfficeClass) -> ExportClass {
         OfficeClass::Grid => ExportClass::Grid,
         OfficeClass::Graphic => ExportClass::Graphic,
     }
+}
+
+/// The output each instance of a component's element that its component
+/// maps to the build's target gives (SPEC §3.2; decision D-92-1): ordinary
+/// content the writers write, by [`Component::export`]
+/// (folio_component::Component::export). Instances whose component gives
+/// none are not listed and are written as their fallback would write them.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub struct ComponentExports {
+    /// The instances, in document order, with their output.
+    instances: Vec<(Location, EcoVec<ExportBlock>)>,
+}
+
+impl ComponentExports {
+    /// The output of the instance at `location`, if its component gave one.
+    pub fn get(&self, location: &Location) -> Option<&EcoVec<ExportBlock>> {
+        self.instances
+            .iter()
+            .find(|(l, _)| l == location)
+            .map(|(_, blocks)| blocks)
+    }
+
+    /// Whether no instance has output of its own.
+    pub fn is_empty(&self) -> bool {
+        self.instances.is_empty()
+    }
+}
+
+/// The output of every instance a build's components map to its target
+/// themselves ([`Mapping::Component`]), or `None` for a target the core
+/// lays out and a build that cannot be styled.
+#[salsa::tracked(returns(ref))]
+pub fn component_exports(db: &dyn Db, build: Build<'_>) -> Option<ComponentExports> {
+    let mappings = target_mappings(db, build).as_ref()?;
+    let host = component_host(db, build.project(db)).as_ref()?;
+    let root = selected_root(db, build)?;
+    let target = build.target(db);
+    let wanted: HashSet<Location> = mappings
+        .instances()
+        .iter()
+        .filter(|(_, m)| *m == Mapping::Component)
+        .map(|(l, _)| *l)
+        .collect();
+    let mut out = ComponentExports::default();
+    if wanted.is_empty() {
+        return Some(out);
+    }
+    let mut elements = Vec::new();
+    find_elements(root, &wanted, &mut elements);
+    for element in elements {
+        let Some(namespace) = element.name.namespace.as_ref() else {
+            continue;
+        };
+        let Some(component) = host
+            .components()
+            .find(|c| c.manifest.namespace() == *namespace)
+        else {
+            continue;
+        };
+        let instance = export_instance(element, component);
+        if let Some(blocks) = component.export(element.name.name.as_str(), target, &instance) {
+            out.instances.push((element.location, blocks));
+        }
+    }
+    Some(out)
+}
+
+/// The elements of `wanted` in a document tree, in document order.
+fn find_elements<'a>(element: &'a Element, wanted: &HashSet<Location>, out: &mut Vec<&'a Element>) {
+    if wanted.contains(&element.location) {
+        out.push(element);
+    }
+    for (_, value) in element.fields.iter() {
+        find_in_value(value, wanted, out);
+    }
+}
+
+fn find_in_value<'a>(value: &'a Value, wanted: &HashSet<Location>, out: &mut Vec<&'a Element>) {
+    match value {
+        Value::Content(content) => find_in_content(content, wanted, out),
+        Value::Array(items) => {
+            for item in items.as_slice() {
+                find_in_value(item, wanted, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn find_in_content<'a>(
+    content: &'a Content,
+    wanted: &HashSet<Location>,
+    out: &mut Vec<&'a Element>,
+) {
+    for node in content.nodes() {
+        match node {
+            Node::Element(element) => find_elements(element, wanted, out),
+            Node::Slot(slot) => find_in_content(&slot.body, wanted, out),
+            _ => {}
+        }
+    }
+}
+
+/// The view of an instance its component's export reads: its fields that
+/// are not content, as plain values, and a part, without children, for
+/// each content field, slot and body its schema declares.
+fn export_instance(element: &Element, component: &Registered) -> Instance {
+    let mut instance = Instance::new(element.name.clone(), element.location);
+    instance.label = element.label.clone();
+    let mut fields = EcoVec::new();
+    let mut parts: EcoVec<Part> = EcoVec::new();
+    for (key, value) in element.fields.iter() {
+        let Some(name) = Name::new(key) else {
+            continue;
+        };
+        match value {
+            Value::Content(content) => {
+                parts.push(Part::new(name, []).with_empty(content.is_empty()));
+            }
+            _ if crate::lint::holds_style_values(element, key) => {}
+            _ => {
+                if let Some(plain) = crate::lint::plain(value) {
+                    fields.push((name, plain));
+                }
+            }
+        }
+    }
+    // Every part the schema declares, empty when the call left it out.
+    if let Some(schema) = component.element(element.name.name.as_str()) {
+        let mut declared: Vec<Name> = Vec::new();
+        match &schema.body {
+            folio_component::Body::None => {}
+            folio_component::Body::Slots(slots) => {
+                declared.extend(slots.iter().map(|s| s.name.clone()));
+            }
+            folio_component::Body::Content(_) => declared.extend(Name::new(folio_component::BODY)),
+        }
+        declared.extend(
+            schema
+                .fields
+                .iter()
+                .filter(|f| f.ty == folio_component::FieldType::Content)
+                .map(|f| f.name.clone()),
+        );
+        for name in declared {
+            if !parts.iter().any(|p| p.name == name) {
+                parts.push(Part::new(name, []));
+            }
+        }
+    }
+    instance.fields = fields;
+    instance.parts = parts;
+    instance
 }

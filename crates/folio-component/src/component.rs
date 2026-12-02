@@ -5,6 +5,7 @@ use ecow::{EcoString, EcoVec};
 use crate::aggregate::{AggregateDecl, ComputedFieldDecl, LintReads};
 use crate::container::{ContainerDecl, LayoutContainer};
 use crate::element::{ElementSchema, LocaleString};
+use crate::export::ExportBlock;
 use crate::furniture::{FurnitureDecl, PageView};
 use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
@@ -67,6 +68,26 @@ pub trait Component: Send + Sync {
     /// without computed fields keeps the default.
     fn compute(&self, element: &str, field: &str, instance: &Instance) -> Option<Value> {
         let _ = (element, field, instance);
+        None
+    }
+
+    /// The component's own output for one instance of one of its elements
+    /// on a target it maps the element to itself (SPEC §3.2, §3.5;
+    /// decision D-92-1): ordinary content that the core's writers write,
+    /// where [`ExportBlock::Part`] places a part of the instance as the
+    /// core writes it. `instance` is the instance's view, with its fields
+    /// and parts. The core calls it only for the targets the element's
+    /// mapping names ([`crate::MAPPED_TARGETS`] among them), once per view,
+    /// and caches the result. `None`, the default, writes the instance as
+    /// its fallback would (SPEC §3.5); a missing mapping never fails a
+    /// build.
+    fn export(
+        &self,
+        element: &str,
+        target: Target,
+        instance: &Instance,
+    ) -> Option<EcoVec<ExportBlock>> {
+        let _ = (element, target, instance);
         None
     }
 
