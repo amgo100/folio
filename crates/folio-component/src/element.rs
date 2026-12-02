@@ -187,6 +187,7 @@ pub const UNIVERSAL_FIELDS: &[&str] = &[
     "column-tracks",
     "break-before",
     "keep-with-next",
+    "reserve",
 ];
 
 /// The layout hints among the [`UNIVERSAL_FIELDS`]: per-instance layout
@@ -199,6 +200,7 @@ pub const LAYOUT_HINTS: &[&str] = &[
     "column-tracks",
     "break-before",
     "keep-with-next",
+    "reserve",
 ];
 
 /// The content model of an element's body (SPEC §4.3).

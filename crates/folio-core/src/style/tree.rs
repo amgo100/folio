@@ -275,6 +275,11 @@ fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location
     if build.step(db).is_some() {
         return style_pass(db, build.base(db)).clone();
     }
+    // A sample page's build styles the document the defaults do, which
+    // holds every rendering of its live regions (SPEC §10.6).
+    if build.sample(db).is_some() {
+        return style_pass(db, build.without_sample(db)).clone();
+    }
     style_build(db, build, false, true).map(|(styled, _, fonts)| (styled, fonts))
 }
 

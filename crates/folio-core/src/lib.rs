@@ -22,6 +22,7 @@ pub(crate) mod hash;
 pub mod image;
 pub mod layout;
 pub mod lint;
+pub mod live;
 pub mod locale;
 pub mod locate;
 pub mod mapping;

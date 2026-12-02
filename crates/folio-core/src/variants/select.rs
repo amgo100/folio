@@ -77,6 +77,9 @@ pub enum SpaceKind {
     Hidden,
     /// `display: answer-space`: ruled lines or a box.
     Answer,
+    /// A rendering of a live region that the overflow check measures
+    /// (SPEC §10.6): measured, and taking no space.
+    Measure,
 }
 
 /// An element or part whose content `hidden` or `answer-space` replaced:
@@ -108,7 +111,10 @@ pub enum Measure {
 }
 
 /// Selects what a variant shows of a document (SPEC §6.2, §6.3): `root` is
-/// the `doc` element of the document tree, `node` its styled node.
+/// the `doc` element of the document tree, `node` its styled node. Of each
+/// live region and input, it keeps the rendering at `sample`, 0 for the
+/// defaults, where it has one, and else its rendering at the defaults
+/// (§10.6).
 /// Reports inline content that `hidden` or `answer-space` leaves out,
 /// as only blocks keep their space, and variant conditions that name no
 /// declared variant.
@@ -119,11 +125,14 @@ pub fn select(
     props: &Properties,
     root: &Element,
     node: &StyledNode,
+    sample: u32,
 ) -> Selection {
     let mut select = Select {
         db,
         manifest,
         variant,
+        sample,
+        grid: false,
         props,
         display: builtin_id!("display"),
         show_only: builtin_id!("show-only"),
@@ -272,6 +281,11 @@ struct Select<'a> {
     db: &'a dyn Db,
     manifest: &'a Manifest,
     variant: Option<&'a Name>,
+    /// The sample of live regions the build shows, 0 for the defaults.
+    sample: u32,
+    /// Whether the live region Select is in shows its small multiples
+    /// (`live-static: grid`).
+    grid: bool,
     props: &'a Properties,
     display: PropId,
     show_only: PropId,
@@ -343,7 +357,7 @@ impl Select<'_> {
     /// as it has no `rule-lines` and `answer-height: auto`.
     fn measures(&self, kind: SpaceKind, node: &StyledNode) -> bool {
         match kind {
-            SpaceKind::Hidden => true,
+            SpaceKind::Hidden | SpaceKind::Measure => true,
             SpaceKind::Answer => {
                 let value = |name: &str| node.style.value(self.props, self.props.builtin(name));
                 let lines = matches!(value("rule-lines"), Some(Style::Int(n)) if *n > 0);
@@ -356,6 +370,23 @@ impl Select<'_> {
     /// Selects an element that is shown, condensed if it has `show-only`
     /// or `only` condenses it.
     fn kept(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
+        // A live region shown as small multiples (SPEC §10.6), whether it
+        // is shown or measured for a space.
+        if element.name.namespace.is_none() && element.name.name.as_str() == "live" {
+            let grid = matches!(
+                node.style.value(self.props, self.props.builtin("live-static")),
+                Some(Style::Keyword(k)) if k.as_str() == "grid"
+            );
+            let outer = std::mem::replace(&mut self.grid, grid);
+            let out = self.kept_inner(element, node, only);
+            self.grid = outer;
+            return out;
+        }
+        self.kept_inner(element, node, only)
+    }
+
+    /// [`Self::kept`], the region's mode set.
+    fn kept_inner(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
         let own = self.show_only(node);
         let only = own.as_ref().or(only);
         let mut fields = None;
@@ -715,6 +746,16 @@ impl Select<'_> {
         {
             return Shown::Removed;
         }
+        // A rendering the overflow check measures, in the build it
+        // measures them in alone (SPEC §10.6).
+        if let Some(element) = element
+            && crate::eval::is_check(element)
+        {
+            return match self.sample {
+                crate::live::CHECKS => Shown::Space(SpaceKind::Measure),
+                _ => Shown::Removed,
+            };
+        }
         match node.style.value(self.props, self.display) {
             Some(Style::None) => Shown::Removed,
             Some(Style::Keyword(mode)) => match mode.as_str() {
@@ -749,6 +790,8 @@ impl Select<'_> {
                  this element, which is not a block, is left out and nothing takes its place",
                 "give the answer space to a block, such as the one around it",
             ),
+            // Evaluation makes every rendering it measures a block.
+            SpaceKind::Measure => return,
         };
         if self.warned.insert(mode) {
             diag::report(self.db, Diagnostic::warning(span, message).with_hint(hint));
@@ -761,6 +804,16 @@ impl Select<'_> {
     fn condition(&mut self, element: &Element) -> bool {
         if element.name.namespace.is_some() {
             return true;
+        }
+        if element.name.name.as_str() == crate::eval::RENDERING && !crate::eval::is_check(element) {
+            // Of a region whose `live-static` is `grid`, the build of the
+            // defaults shows its small multiples in place of its rendering
+            // at the defaults; of any other, it never shows them.
+            let multiples = crate::eval::is_grid(element);
+            if self.grid && self.sample == 0 {
+                return multiples;
+            }
+            return !multiples && crate::eval::rendering_shown(element, self.sample);
         }
         let inside = match element.name.name.as_str() {
             "in-variant" => true,
