@@ -37,11 +37,28 @@ markscheme-note { display: none; }
 
 // The mark scheme shows them.
 @variant markscheme {
-  answer { display: block; template: markscheme-box; }
+  // On slides, each answer appears on a step of its own, in order, the
+  // question and its parts shown from the first (SPEC §13.1, D-103-1):
+  // a step only a deck has, and only where answers are shown.
+  answer { display: block; template: markscheme-box; step: next; }
   mark { display: inline; template: badge; }
   markscheme-note { display: block; font-style: italic; }
 }
 answer > box { border: 0.5pt solid; padding: 0.4em 0.6em; }
+
+// On slides a question, a part and an answer are their own text, set as
+// the slide's paragraphs without the grids and box of their templates: the
+// component maps them to PowerPoint itself (SPEC §13.1). A question's
+// number and total are the slide's title, a part's marks stand after its
+// text, a mark code is bold text after the line it marks, and notes for
+// the marker are the speaker notes (D-103-2).
+@target pptx {
+  question { template: slide; }
+  question > stack > box { slide-role: title; }
+  part, answer { template: none; }
+  mark { template: code; }
+  markscheme-note { slide-role: notes; }
+}
 
 // The mark scheme's table (`template: markscheme-table`): a row for each
 // question and part, ruled between rows, in four columns: number, answer,

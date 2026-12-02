@@ -16,6 +16,7 @@ folio-component-timer.workspace = true
 folio-component-inputs.workspace = true
 folio-core.workspace = true
 folio-fonts.workspace = true
+folio-math.workspace = true
 folio-ooxml.workspace = true
 folio-pdf.workspace = true
 folio-render.workspace = true

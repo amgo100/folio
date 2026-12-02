@@ -613,6 +613,27 @@ impl Numbering<'_> {
             spec(kind, field, self);
         }
         spec(ControlKind::Steps, "steps", self);
+        // `step: next` from a stylesheet: the element appears from the
+        // step after the highest its slide has named so far, its space
+        // kept, and holds nothing after it back (SPEC §10.1, D-103-4): on
+        // a slide of questions, the first answer on step 2, the next on
+        // step 3.
+        // An element's own `steps:` field wins, and a step control's own
+        // steps.
+        let own_steps =
+            own_control.is_some() || element.is_some_and(|e| e.field("steps").is_some());
+        if !own_steps
+            && matches!(
+                self.styled.value(node, "step"),
+                Some(folio_component::Value::Keyword(k)) if k.as_str() == "next"
+            )
+        {
+            let next = self.counters[s].highest + 1;
+            match self.counters[s].resolve(&eco_format!("{next}-")) {
+                Ok(steps) => self.record(s, node, ControlKind::Steps, steps),
+                Err(message) => diag::report(self.db, Diagnostic::error(node.span, message)),
+            }
+        }
         if revealed && name.name.as_str().ends_with("-item") {
             match self.counters[s].resolve("+-") {
                 Ok(steps) => self.record(s, node, ControlKind::Reveal, steps),
