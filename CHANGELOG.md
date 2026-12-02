@@ -52,7 +52,9 @@ published (SPEC §16.1).
   `#series(data: csv("trolley.csv"), x: "t", y: "v")`, axes with round
   ticks and titles like `v / m s⁻¹`, and graph paper a rule can show or
   hide. Functions are sampled more densely where they bend, and editing a
-  data file redraws only the plot that reads it.
+  data file redraws only the plot that reads it. On slides, a series in
+  `#only`, `#uncover`, `#alert` or `#styled` appears on the steps that
+  show it, in the same colour on every step.
 - **Countdowns and controls on slides** with the timer and inputs
   components: `#countdown(5min, start: on-step(2))` and
   `#slider("angle", label: [Launch angle], min: 10, max: 80, value: 45,
