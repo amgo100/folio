@@ -25,7 +25,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
+use folio_component::{BODY, ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
 use folio_core::db::{Build, Bytes, Db, build_output, component_host, source_file};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
@@ -1234,7 +1234,8 @@ pub(crate) const STRICT_A11Y: &str = "strict-a11y";
 /// whatever the target: PDF/UA-1 requires a description of each, and an
 /// Office writer would export each without one. An element a component's
 /// generator draws, such as a plot, is a drawing. Only what the variant
-/// shows counts: the document tree after Select, with content in lists
+/// shows counts: the document tree after Select, less the elements it
+/// shows as a space or replaces with a placeholder, with content in lists
 /// and dictionaries of fields, and the `image(..)` items of the render
 /// templates and trailers of the styled tree after it, each reported at
 /// its primitive, with the first element it is shown for as a related
@@ -1249,6 +1250,9 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
         /// The components' elements that generators draw (SPEC §3.2), such
         /// as plots: each is a drawing.
         generated: Vec<QualifiedName>,
+        /// The elements whose content Select replaced with a space or a
+        /// placeholder (SPEC §6.3): they show no image or drawing.
+        replaced: HashSet<Location>,
         found: ContentFinder,
         /// The lists and dictionaries walked, by the address and length of
         /// their storage, which clones share: shared parts are walked once
@@ -1277,7 +1281,7 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
         /// PDF writer place it).
         fn report_template(&mut self, primitive: Span, element: Span) {
             self.out.shown.push(element.into());
-            if self.reported.insert(primitive) {
+            if self.reported.insert(primitive) || primitive.is_detached() {
                 self.out.errors.push(
                     Diagnostic::error(primitive, "this template image has no alt text")
                         .with_code(STRICT_A11Y)
@@ -1290,6 +1294,10 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
             }
         }
         fn element(&mut self, element: &Element) {
+            if self.replaced.contains(&element.location) || placeholder(element) {
+                self.replaced.insert(element.location);
+                return;
+            }
             let what = if element.name.namespace.is_none() {
                 match element.name.name.as_str() {
                     "image" => Some("image"),
@@ -1353,6 +1361,10 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
             }
         }
         fn styled(&mut self, node: &StyledNode) {
+            // What Select replaced shows no template's images either.
+            if self.replaced.contains(&node.location) {
+                return;
+            }
             // A drawing is one picture, which its own `alt` describes.
             if let NodeName::Element(name) = &node.name
                 && ((name.namespace.is_none() && name.name.as_str() == "draw")
@@ -1389,6 +1401,19 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
     fn described(text: &str) -> bool {
         !text.trim().is_empty()
     }
+    /// Whether Select replaced an element's content with a placeholder's
+    /// text, which stands for the whole element and records no node: its
+    /// body is that text alone, and an image has lost its path.
+    fn placeholder(element: &Element) -> bool {
+        let body = match element.fields.get(BODY) {
+            Some(Value::Content(body)) => body.nodes(),
+            _ => &[],
+        };
+        let text = matches!(body, [Node::Text { span, .. }] if span.is_detached());
+        text || (element.name.namespace.is_none()
+            && element.name.name.as_str() == "image"
+            && element.fields.get("path").is_none())
+    }
     let generated = component_host(db, build.project(db))
         .as_ref()
         .map(|host| {
@@ -1401,8 +1426,20 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
                 .collect()
         })
         .unwrap_or_default();
+    // Elements shown as a space keep their name but none of their content.
+    let replaced = folio_core::pipeline::select(db, build.base(db))
+        .as_ref()
+        .map(|s| {
+            s.spaces
+                .iter()
+                .filter(|space| space.part.is_none())
+                .map(|space| space.location)
+                .collect()
+        })
+        .unwrap_or_default();
     let mut walk = Walk {
         generated,
+        replaced,
         found: ContentFinder::default(),
         walked: HashSet::new(),
         reported: HashSet::new(),

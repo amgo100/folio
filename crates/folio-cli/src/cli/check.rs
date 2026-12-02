@@ -33,8 +33,9 @@ use super::ProjectArgs;
 use super::build::{Checks, Mode, OverrideEntry, Report, run_command_then};
 
 /// Runs `folio check`, with every layout diagnostic when `layout` is set,
-/// the leak check when `leaks` is, as a CI build when `ci` is, and the
-/// list of local overrides when `overrides` is.
+/// the leak check when `leaks` is, as a CI build when `ci` is, requiring
+/// alt text when `strict_a11y` is (`--strict-a11y`), and the list of
+/// local overrides when `overrides` is.
 pub(crate) fn check(
     args: &ProjectArgs,
     layout: bool,

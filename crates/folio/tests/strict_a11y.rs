@@ -204,3 +204,47 @@ fn plots_need_alt_text() {
     );
     assert_eq!(strict(&found), ["this drawing has no alt text"]);
 }
+
+/// Images and drawings a variant replaces with a placeholder or shows as
+/// a space show nothing that needs a description.
+#[test]
+fn replaced_images_and_drawings_need_none() {
+    let manifest = MANIFEST.replace(
+        "lang = \"en\"",
+        "lang = \"en\"\nstyles = [\"styles/main.fsty\"]",
+    );
+    let mut world = World::new(&manifest).unwrap();
+    world.set_file("ball.svg", SVG.as_bytes()).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "image.later { display: placeholder(\"[figure]\"); }\n\
+             draw.later { display: hidden; }\n\
+             draw.gone { display: placeholder(\"[drawing]\"); }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "See #image(\"ball.svg\", width: 1cm, class: \"later\").\n\n\
+             #draw(unit: 1cm, class: \"later\")[\n#path((0, 0), (1, 1))\n]\n\n\
+             #draw(unit: 1cm, class: \"gone\")[\n#path((0, 0), (1, 1))\n]\n",
+        )
+        .unwrap();
+    world.set_strict_a11y(true);
+    let found = diagnostics(&world, Target::Pdf);
+    assert!(
+        found.iter().all(|d| d.severity != Severity::Error),
+        "{found:?}"
+    );
+    // Shown, the same image is an error.
+    world.set_source("styles/main.fsty", "").unwrap();
+    assert_eq!(
+        strict(&diagnostics(&world, Target::Pdf)),
+        [
+            "this image has no alt text",
+            "this drawing has no alt text",
+            "this drawing has no alt text"
+        ]
+    );
+}
