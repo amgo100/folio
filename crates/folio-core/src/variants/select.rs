@@ -310,17 +310,6 @@ impl Select<'_> {
             Shown::Space(kind) => return self.space(element, node, only, kind),
             Shown::Kept => {}
         }
-        // A live region shown as small multiples (SPEC §10.6).
-        if element.name.namespace.is_none() && element.name.name.as_str() == "live" {
-            let grid = matches!(
-                node.style.value(self.props, self.props.builtin("live-static")),
-                Some(Style::Keyword(k)) if k.as_str() == "grid"
-            );
-            let outer = std::mem::replace(&mut self.grid, grid);
-            let out = self.kept(element, node, only);
-            self.grid = outer;
-            return out;
-        }
         self.kept(element, node, only)
     }
 
@@ -381,6 +370,23 @@ impl Select<'_> {
     /// Selects an element that is shown, condensed if it has `show-only`
     /// or `only` condenses it.
     fn kept(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
+        // A live region shown as small multiples (SPEC §10.6), whether it
+        // is shown or measured for a space.
+        if element.name.namespace.is_none() && element.name.name.as_str() == "live" {
+            let grid = matches!(
+                node.style.value(self.props, self.props.builtin("live-static")),
+                Some(Style::Keyword(k)) if k.as_str() == "grid"
+            );
+            let outer = std::mem::replace(&mut self.grid, grid);
+            let out = self.kept_inner(element, node, only);
+            self.grid = outer;
+            return out;
+        }
+        self.kept_inner(element, node, only)
+    }
+
+    /// [`Self::kept`], the region's mode set.
+    fn kept_inner(&mut self, element: &Element, node: &StyledNode, only: Option<&Only>) -> Out {
         let own = self.show_only(node);
         let only = own.as_ref().or(only);
         let mut fields = None;

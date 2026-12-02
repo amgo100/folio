@@ -350,6 +350,48 @@ fn a_grid_shows_the_defaults_and_samples_as_small_multiples() {
         "Range at 30 degrees. Angle: 30°",
         "Range at 60 degrees. Angle: 60°",
     ] {
-        assert!(shown[0].contains(phrase), "{phrase:?} not in {:?}", shown[0]);
+        assert!(
+            shown[0].contains(phrase),
+            "{phrase:?} not in {:?}",
+            shown[0]
+        );
+    }
+}
+
+#[test]
+fn every_multiple_names_every_input_the_samples_set() {
+    let w = world(
+        "live { live-static: grid; }\n",
+        "#slide[\n  #slider(\"a\", label: [A], min: 0, max: 9, value: 1)\n\n  \
+         #slider(\"b\", label: [B], min: 0, max: 9, value: 2)\n\n  \
+         #live(samples: ((a: 3,), (b: 4,)), (a, b) => [Sum #(a + b).])\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let shown = pages(&w).join(" ");
+    for phrase in [
+        "Sum 3. A: 1, B: 2",
+        "Sum 5. A: 3, B: 2",
+        "Sum 5. A: 1, B: 4",
+    ] {
+        assert!(shown.contains(phrase), "{phrase:?} not in {shown:?}");
+    }
+}
+
+#[test]
+fn small_multiples_are_no_leak() {
+    let manifest = format!(
+        "{MANIFEST}\n[variants.slides]\ntargets = [\"pdf\"]\n\n\
+         [variants.notes]\ntargets = [\"pdf\"]\n\n[numbering-groups.deck]\nvariants = [\"slides\", \"notes\"]\n"
+    );
+    let mut w = world("live { live-static: grid; }\n", SAMPLED);
+    w.set_manifest(&manifest).unwrap();
+    for variant in ["slides", "notes"] {
+        let name = folio::Name::new(variant).unwrap();
+        let compiled = folio::compile(&w, Target::Pdf, Some(&name)).unwrap();
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{:?}",
+            compiled.diagnostics
+        );
     }
 }

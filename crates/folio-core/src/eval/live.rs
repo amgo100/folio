@@ -501,10 +501,7 @@ impl Vm<'_> {
                 }
             }
             let content = self.render_at(&func, &values, span)?;
-            let named: Vec<usize> = (0..params.len())
-                .filter(|&i| inputs[i].is_some() && sample.get(&params[i].name).is_some())
-                .collect();
-            cells.push((content.clone(), values.clone(), named));
+            cells.push((content.clone(), values.clone(), set.clone()));
             body.extend(Content::node(Node::Element(rendering(
                 cx.next_sample,
                 &[],
@@ -514,8 +511,11 @@ impl Vm<'_> {
             ))));
             cx.next_sample += 1;
         }
-        let multiples = self.multiples(cells, &inputs, span)?;
-        body.extend(Content::node(Node::Element(multiples)));
+        // The small multiples are shown only where `live-static` is
+        // `grid`: what cannot be made of them fails no region.
+        if let Some(multiples) = self.multiples(cells, &inputs, span) {
+            body.extend(Content::node(Node::Element(multiples)));
+        }
         body.extend(checks);
         element.fields.insert(BODY.into(), Value::Content(body));
         Ok(())
@@ -665,13 +665,16 @@ impl Vm<'_> {
     /// The small multiples of a region (SPEC §10.6, decision D-101-1):
     /// each of `cells`, a rendering with the values it was made at and the
     /// parameters whose inputs its caption names, in a cell of a grid of
-    /// equal columns, at most three to a row, its caption below it.
+    /// equal columns, at most three to a row, its caption below it. A
+    /// caption follows the component's own fallback, whatever a
+    /// stylesheet's `fallback` says of the input. `None` where the grid
+    /// cannot be made.
     fn multiples(
         &mut self,
         cells: Vec<(Content, Vec<Value>, Vec<usize>)>,
         inputs: &[Option<Element>],
         span: Span,
-    ) -> EvalResult<Element> {
+    ) -> Option<Element> {
         let arg = |name: Option<&str>, value: Value| Arg {
             span,
             name: name.map(Into::into),
@@ -683,26 +686,39 @@ impl Vm<'_> {
         let mut grid_body = Content::new();
         for (content, values, named) in cells {
             let mut caption = Content::new();
-            for (k, &i) in named.iter().enumerate() {
+            for &i in &named {
                 let Some(input) = &inputs[i] else {
                     continue;
                 };
-                if k > 0 {
+                let Ok(one) = self.caption_of(input, &values[i], span) else {
+                    continue;
+                };
+                if one.is_empty() {
+                    continue;
+                }
+                if !caption.is_empty() {
                     caption.extend(Content::node(Node::Text {
                         text: ", ".into(),
                         span,
                     }));
                 }
-                caption.extend(self.caption_of(input, &values[i], span)?);
+                caption.extend(one);
             }
             let mut cell = content;
-            cell.extend(Content::node(Node::Parbreak(span)));
-            cell.extend(caption);
-            let made = self.instantiate(
-                &QualifiedName::unqualified(Name::new("cell").expect("a name")),
-                Args::new(span, [arg(None, Value::Content(cell))].into_iter().collect()),
-                span,
-            )?;
+            if !caption.is_empty() {
+                cell.extend(Content::node(Node::Parbreak(span)));
+                cell.extend(caption);
+            }
+            let made = self
+                .instantiate(
+                    &QualifiedName::unqualified(Name::new("cell").expect("a name")),
+                    Args::new(
+                        span,
+                        [arg(None, Value::Content(cell))].into_iter().collect(),
+                    ),
+                    span,
+                )
+                .ok()?;
             grid_body.extend(made);
         }
         let tracks: Value = Value::Array(
@@ -710,22 +726,24 @@ impl Vm<'_> {
                 .map(|_| Value::Fraction(super::value::Fraction(1.0.into())))
                 .collect(),
         );
-        let grid = self.instantiate(
-            &QualifiedName::unqualified(Name::new("grid").expect("a name")),
-            Args::new(
+        let grid = self
+            .instantiate(
+                &QualifiedName::unqualified(Name::new("grid").expect("a name")),
+                Args::new(
+                    span,
+                    [
+                        arg(Some("column-tracks"), tracks),
+                        arg(None, Value::Content(grid_body)),
+                    ]
+                    .into_iter()
+                    .collect(),
+                ),
                 span,
-                [
-                    arg(Some("column-tracks"), tracks),
-                    arg(None, Value::Content(grid_body)),
-                ]
-                .into_iter()
-                .collect(),
-            ),
-            span,
-        )?;
+            )
+            .ok()?;
         let mut element = rendering(0, &[], grid, true, span);
         element.fields.insert(GRID.into(), Value::Bool(true));
-        Ok(element)
+        Some(element)
     }
 
     /// An input's caption at a value: *Launch angle: 30°*.
