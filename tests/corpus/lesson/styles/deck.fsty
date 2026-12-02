@@ -1,0 +1,95 @@
+// The deck of the acceptance lesson: a master with two layouts, the
+// rules that split the lesson into slides, and how its steps look (SPEC
+// §10.1, §10.2, §11.3).
+$accent: #1f5fa8;
+$warm: #c0392b;
+
+slide-master "Lesson" {
+  slide-size: 16:9;
+  title {
+    font: "Source Sans 3";
+    font-size: 30pt;
+    color: $accent;
+  }
+  body {
+    font: "Source Serif 4";
+    font-size: 20pt;
+  }
+}
+
+slide-layout "Title and Content" {
+  title: area(5%, 5%, 90%, 15%);
+  body: area(5%, 22%, 90%, 70%);
+}
+
+slide-layout "Section Header" {
+  title: area(10%, 30%, 80%, 25%);
+  body: area(10%, 58%, 80%, 20%);
+}
+
+doc {
+  font: "Source Serif 4";
+  slide-break: heading[level=2], slide;
+}
+
+heading {
+  slide-role: title;
+  transition: fade 300ms;
+}
+
+heading[level=1] {
+  slide-layout: "Section Header";
+  font-size: 40pt;
+}
+
+footnote {
+  slide-role: notes;
+}
+
+// Steps: list items fade in, answers appear one after another, and alerts
+// turn warm.
+list-item {
+  entrance: fade 250ms;
+}
+
+figure.answer {
+  step: next;
+}
+
+alert {
+  emphasis-effect: color($warm);
+}
+
+// Drawings and plots.
+plot {
+  palette: $accent, $warm, #2e8b57;
+}
+
+plot gridline {
+  display: block;
+}
+
+series.measured {
+  stroke: none;
+  symbol: cross 4pt;
+}
+
+series.model {
+  dash: dashed;
+}
+
+arrow.force:step(2-) {
+  stroke-color: $warm;
+}
+
+arrow.component {
+  dash: dashed;
+}
+
+shape.ball {
+  fill: $warm;
+}
+
+path.trajectory {
+  stroke-color: $accent;
+}

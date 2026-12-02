@@ -131,6 +131,11 @@ published (SPEC §16.1).
   slide in its final state (`handout: "keep"` keeps `#only` content on
   it). Each slide's `transition` plays on its first page in viewers that
   show page transitions, in full-screen or presentation mode.
+- **A whole lesson to start from**: `tests/corpus/lesson` is a Year 12
+  lesson on projectile motion in twenty slides, built up step by step,
+  with a countdown, a graph that sliders redraw, drawings, plots and an
+  animation. It builds the slides as step pages and as a PowerPoint deck,
+  and a handout for students with space to write the worked answers.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
   editor.

@@ -1,0 +1,23 @@
+// The students' handout (SPEC §10.4, §10.6): one page per slide in its
+// final state, the live graph as small multiples, the worked answers as
+// space to write in and the teacher's notes left out.
+doc {
+  animation: flatten;
+}
+
+live {
+  live-static: grid;
+}
+
+figure.answer {
+  display: answer-space;
+  rule-lines: 2;
+}
+
+footnote {
+  display: none;
+}
+
+slider {
+  display: none;
+}
