@@ -180,3 +180,27 @@ fn template_images_and_loops() {
         "{found:?}"
     );
 }
+
+/// A plot, which the plot component's generator draws, is a drawing: one
+/// without alt text is an error, and one with it passes.
+#[test]
+fn plots_need_alt_text() {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "#plot(x: (0, 4), y: (0, 20))[\n#series(fn: t => 4.9 * t, domain: (0, 4))\n]\n\n\
+             #plot(x: (0, 4), y: (0, 20), alt: \"A straight line.\")[\n\
+             #series(fn: t => 4.9 * t, domain: (0, 4))\n]\n",
+        )
+        .unwrap();
+    world.set_strict_a11y(true);
+    let found = diagnostics(&world, Target::Pdf);
+    assert!(
+        found
+            .iter()
+            .all(|d| d.severity != Severity::Error || d.code.as_deref() == Some("strict-a11y")),
+        "{found:?}"
+    );
+    assert_eq!(strict(&found), ["this drawing has no alt text"]);
+}

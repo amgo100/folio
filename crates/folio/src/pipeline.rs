@@ -26,7 +26,7 @@ use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
-use folio_core::db::{Build, Bytes, Db, build_output, source_file};
+use folio_core::db::{Build, Bytes, Db, build_output, component_host, source_file};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::{Fonts, fonts};
@@ -1232,19 +1232,23 @@ pub(crate) const STRICT_A11Y: &str = "strict-a11y";
 /// The images and drawings a build shows without alt text, each an error
 /// at its element, as `--strict-a11y` reports them (SPEC §9.4, §11.1),
 /// whatever the target: PDF/UA-1 requires a description of each, and an
-/// Office writer would export each without one. Only what the variant
+/// Office writer would export each without one. An element a component's
+/// generator draws, such as a plot, is a drawing. Only what the variant
 /// shows counts: the document tree after Select, with content in lists
 /// and dictionaries of fields, and the `image(..)` items of the render
 /// templates and trailers of the styled tree after it, each reported at
 /// its primitive, with the first element it is shown for as a related
-/// span. A drawing is one picture, so the
-/// images in its labels need no description of their own. `alt` that is
-/// empty or only spaces describes nothing, and counts as none. One error
-/// stands for every instance made from one place, as a loop makes them.
-/// Empty when the document cannot be styled, as nothing is written then.
+/// span. A drawing is one picture, so the images in its labels need no
+/// description of their own. `alt` that is empty or only spaces describes
+/// nothing, and counts as none. One error stands for every instance made
+/// from one place, as a loop makes them. Empty when the document cannot
+/// be styled, as nothing is written then.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
     struct Walk {
+        /// The components' elements that generators draw (SPEC §3.2), such
+        /// as plots: each is a drawing.
+        generated: Vec<QualifiedName>,
         found: ContentFinder,
         /// The lists and dictionaries walked, by the address and length of
         /// their storage, which clones share: shared parts are walked once
@@ -1286,22 +1290,28 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
             }
         }
         fn element(&mut self, element: &Element) {
-            if element.name.namespace.is_none()
-                && let what @ ("image" | "draw") = element.name.name.as_str()
-            {
+            let what = if element.name.namespace.is_none() {
+                match element.name.name.as_str() {
+                    "image" => Some("image"),
+                    "draw" => Some("drawing"),
+                    _ => None,
+                }
+            } else if self.generated.contains(&element.name) {
+                Some("drawing")
+            } else {
+                None
+            };
+            if let Some(noun) = what {
                 let described = match element.fields.get("alt") {
                     Some(Value::Str(text)) => described(text),
                     _ => false,
                 };
                 if !described {
-                    self.report(
-                        element.span,
-                        if what == "image" { "image" } else { "drawing" },
-                    );
+                    self.report(element.span, noun);
                 }
                 // A drawing is one picture, which its own `alt` describes,
                 // images in its labels included.
-                if what == "draw" {
+                if noun == "drawing" {
                     return;
                 }
             }
@@ -1344,8 +1354,9 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
         }
         fn styled(&mut self, node: &StyledNode) {
             // A drawing is one picture, which its own `alt` describes.
-            if matches!(&node.name, NodeName::Element(name)
-                if name.namespace.is_none() && name.name.as_str() == "draw")
+            if let NodeName::Element(name) = &node.name
+                && ((name.namespace.is_none() && name.name.as_str() == "draw")
+                    || self.generated.contains(name))
             {
                 return;
             }
@@ -1378,7 +1389,20 @@ pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
     fn described(text: &str) -> bool {
         !text.trim().is_empty()
     }
+    let generated = component_host(db, build.project(db))
+        .as_ref()
+        .map(|host| {
+            host.components()
+                .flat_map(|c| {
+                    c.declarations.generators.iter().map(|g| {
+                        QualifiedName::qualified(c.manifest.namespace(), g.element.clone())
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     let mut walk = Walk {
+        generated,
         found: ContentFinder::default(),
         walked: HashSet::new(),
         reported: HashSet::new(),
