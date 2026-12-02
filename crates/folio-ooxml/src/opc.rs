@@ -104,6 +104,9 @@ pub enum Error {
     InvalidPartName(String),
     /// Two parts whose names compare equal without regard to ASCII case.
     DuplicatePart(String),
+    /// A part whose name, segment by segment, begins another part's name
+    /// or is begun by it (the new part's name, then the other's).
+    PrefixPart(String, String),
     /// The zip writer failed.
     Zip(String),
 }
@@ -113,12 +116,26 @@ impl fmt::Display for Error {
         match self {
             Self::InvalidPartName(name) => write!(f, "invalid part name `{name}`"),
             Self::DuplicatePart(name) => write!(f, "the package already has a part `{name}`"),
+            Self::PrefixPart(name, other) => {
+                write!(
+                    f,
+                    "the part `{name}` and the part `{other}` would share a folder name"
+                )
+            }
             Self::Zip(message) => write!(f, "cannot write the package: {message}"),
         }
     }
 }
 
 impl std::error::Error for Error {}
+
+/// Whether the part name `prefix` names a folder holding `name`, ignoring
+/// case: `/word` of `/word/document.xml`, not `/wo` of it.
+fn segment_prefix(prefix: &str, name: &str) -> bool {
+    name.len() > prefix.len()
+        && name.as_bytes()[prefix.len()] == b'/'
+        && name[..prefix.len()].eq_ignore_ascii_case(prefix)
+}
 
 /// The name of a part: an absolute path inside the package, such as
 /// `/word/document.xml`.
@@ -139,10 +156,12 @@ impl PartName {
                 return Err(invalid());
             }
         }
-        // `[Content_Types].xml` is not a part, nor is anything under `_rels`
-        // that names a relationships part this package writes itself.
+        // `[Content_Types].xml` is not a part, nor is anything in a `_rels`
+        // folder or ending in `.rels`: the package writes its relationships
+        // parts itself.
         if rest.eq_ignore_ascii_case("[Content_Types].xml")
             || rest.to_ascii_lowercase().ends_with(".rels")
+            || rest.split('/').any(|s| s.eq_ignore_ascii_case("_rels"))
         {
             return Err(invalid());
         }
@@ -284,14 +303,10 @@ impl Package {
         }
     }
 
-    /// Adds a part. Its content type is written as an override unless the
-    /// default for its extension is the same.
-    pub fn add_part(
-        &mut self,
-        name: &str,
-        content_type: &str,
-        data: Vec<u8>,
-    ) -> Result<PartId, Error> {
+    /// Checks that a part named `name` could be added: the name is valid
+    /// and no part has it or shares a folder name with it (see
+    /// [`Package::add_part`]).
+    pub(crate) fn check_new(&self, name: &str) -> Result<PartName, Error> {
         let name = PartName::new(name)?;
         if self
             .parts
@@ -300,6 +315,28 @@ impl Package {
         {
             return Err(Error::DuplicatePart(name.0));
         }
+        if let Some(other) = self
+            .parts
+            .iter()
+            .find(|p| segment_prefix(&p.name.0, &name.0) || segment_prefix(&name.0, &p.name.0))
+        {
+            return Err(Error::PrefixPart(name.0, other.name.0.clone()));
+        }
+        Ok(name)
+    }
+
+    /// Adds a part. Its content type is written as an override unless the
+    /// default for its extension is the same. A name equal to another
+    /// part's ignoring case is refused, and so is one whose segments begin
+    /// another part's segments, or the other way round (`/word` beside
+    /// `/word/document.xml`; ECMA-376 Part 2 §9.1.1).
+    pub fn add_part(
+        &mut self,
+        name: &str,
+        content_type: &str,
+        data: Vec<u8>,
+    ) -> Result<PartId, Error> {
+        let name = self.check_new(name)?;
         self.parts.push(Part {
             name,
             content_type: content_type.to_owned(),
@@ -469,6 +506,8 @@ mod tests {
             "/é",
             "/word/a[1].xml",
             "/x.RELS",
+            "/_rels/x.xml",
+            "/word/_RELS/document.xml",
         ] {
             assert!(PartName::new(bad).is_err(), "{bad}");
         }
@@ -511,5 +550,30 @@ mod tests {
         let types = String::from_utf8(pkg.content_types()).unwrap();
         // `/a.xml` is application/xml by default, so it has no override.
         assert!(!types.contains("Override"), "{types}");
+    }
+
+    #[test]
+    fn parts_sharing_a_folder_name() {
+        let mut pkg = Package::new();
+        pkg.add_part("/word/document.xml", content_type::XML, vec![])
+            .unwrap();
+        assert_eq!(
+            pkg.add_part("/WORD", content_type::XML, vec![]),
+            Err(Error::PrefixPart(
+                "/WORD".into(),
+                "/word/document.xml".into()
+            ))
+        );
+        assert_eq!(
+            pkg.add_part("/word/document.xml/x.xml", content_type::XML, vec![]),
+            Err(Error::PrefixPart(
+                "/word/document.xml/x.xml".into(),
+                "/word/document.xml".into()
+            ))
+        );
+        // A shared beginning that is not a whole segment is allowed.
+        pkg.add_part("/wor", content_type::XML, vec![]).unwrap();
+        pkg.add_part("/word/document.xml.bak", content_type::XML, vec![])
+            .unwrap();
     }
 }

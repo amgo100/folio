@@ -236,7 +236,7 @@ impl Docx {
             &[
                 ("w:asciiTheme", "minorHAnsi"),
                 ("w:hAnsiTheme", "minorHAnsi"),
-                ("w:eastAsiaTheme", "minorHAnsi"),
+                ("w:eastAsiaTheme", "minorEastAsia"),
                 ("w:cstheme", "minorBidi"),
             ],
         );

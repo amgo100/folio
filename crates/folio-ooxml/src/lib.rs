@@ -5,9 +5,8 @@
 //!
 //! - [`opc`]: parts, content types and relationships, written as a zip
 //!   file whose bytes depend only on what was added, in what order
-//!   ([`archive`]: a fixed timestamp, or one from `SOURCE_DATE_EPOCH`
-//!   that the caller reads, and the same system, permissions and
-//!   compression on every platform; SPEC §2.4);
+//!   ([`archive`]: one fixed timestamp, 1980-01-01, and the same system,
+//!   permissions and compression on every platform; SPEC §2.4);
 //! - [`theme`]: the theme part from twelve colour slots and two fonts;
 //! - [`media`]: images, stored once each, SVG drawings with a PNG
 //!   fallback;
@@ -33,7 +32,7 @@ pub mod report;
 pub mod theme;
 pub mod xml;
 
-pub use archive::{Timestamp, ZipOptions};
+pub use archive::ZipOptions;
 pub use opc::{Error, Package};
 
 /// A written file, with what the leak check and the export report need.
