@@ -1,0 +1,169 @@
+//! PPTX builds (SPEC §11.3): a build of the `pptx` target writes a
+//! presentation of its slides on a master made from the stylesheets'
+//! `slide-master`, with a layout for each `slide-layout`; titles, body
+//! text, pictures and notes go into placeholders and carry only what
+//! differs from the master, so the deck restyles from it.
+
+use std::io::{Cursor, Read};
+
+use folio::{Name, Target, World};
+
+const MASTER: &str = r#"
+slide-master "Lesson" {
+  slide-size: 4:3;
+  background: #f4f1ea;
+  title { font: "Source Sans 3"; font-size: 32pt; color: #1f5fa8; }
+  body  { font-size: 20pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+slide-layout "Title Only" { title: area(5%, 5%, 90%, 15%); }
+doc              { slide-break: heading[level=2], slide; }
+heading[level=2] { slide-role: title; }
+sidenote         { slide-role: notes; }
+"#;
+
+fn world(styles: &str, text: &str) -> World {
+    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                    [variants.slides]\ntargets = [\"pptx\"]\n";
+    let mut world = World::new(manifest).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; font-size: 11pt; }}\n{styles}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+/// The compiled file's parts, by name, and the build's diagnostics.
+fn compile(world: &World) -> (Vec<(String, String)>, Vec<String>) {
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(world, Target::Pptx, Some(&variant)).unwrap();
+    let messages = compiled
+        .diagnostics
+        .iter()
+        .map(|d| d.message.to_string())
+        .collect();
+    let bytes = compiled.output.expect("a PPTX build writes a file");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let parts = (0..archive.len())
+        .map(|i| {
+            let mut file = archive.by_index(i).unwrap();
+            let name = file.name().unwrap().into_owned();
+            let mut data = Vec::new();
+            file.read_to_end(&mut data).unwrap();
+            (name, String::from_utf8_lossy(&data).into_owned())
+        })
+        .collect();
+    (parts, messages)
+}
+
+fn part<'a>(parts: &'a [(String, String)], name: &str) -> &'a str {
+    &parts
+        .iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("no part {name}"))
+        .1
+}
+
+#[test]
+fn placeholders_restyle_from_the_master() {
+    let world = world(
+        MASTER,
+        "== Velocity\n\nVelocity is *the rate* of change.#sidenote[A vector.]\n\n\
+         - A magnitude.\n  - In metres per second.\n- A direction.\n\n\
+         == Steps\n\n+ Measure.\n+ Record.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+
+    let master = part(&parts, "ppt/slideMasters/slideMaster1.xml");
+    assert!(master.contains(r#"<p:cSld name="Lesson">"#), "{master}");
+    assert!(master.contains(r#"<a:srgbClr val="F4F1EA"/>"#), "{master}");
+    assert!(
+        master.contains(r#"<a:defRPr sz="3200"><a:solidFill><a:srgbClr val="1F5FA8"/></a:solidFill><a:latin typeface="+mj-lt"/>"#),
+        "{master}"
+    );
+    let theme = part(&parts, "ppt/theme/theme1.xml");
+    assert!(theme.contains(r#"<a:majorFont><a:latin typeface="Source Sans 3"/>"#), "{theme}");
+    assert!(theme.contains(r#"<a:minorFont><a:latin typeface="Source Serif 4"/>"#), "{theme}");
+    let presentation = part(&parts, "ppt/presentation.xml");
+    // 4:3, 7.5 inches high.
+    assert!(presentation.contains(r#"<p:sldSz cx="9144000" cy="6858000"/>"#), "{presentation}");
+
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    // The title's run carries no size, colour or font of its own: the
+    // master's title style gives them.
+    assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
+    assert!(slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>Velocity</a:t>"#), "{slide}");
+    // Body text in the body placeholder, emphasis as its own formatting.
+    assert!(slide.contains(r#"<p:ph idx="1"/>"#), "{slide}");
+    assert!(slide.contains(r#"<a:rPr lang="en-GB" b="1"/><a:t>the rate</a:t>"#), "{slide}");
+    assert!(!slide.contains("sz=\""), "{slide}");
+    // List items take PowerPoint's bullets, without Folio's markers.
+    assert!(slide.contains(r#"<a:p><a:r><a:rPr lang="en-GB"/><a:t>A magnitude.</a:t>"#), "{slide}");
+    assert!(slide.contains(r#"<a:pPr lvl="1"/><a:r><a:rPr lang="en-GB"/><a:t>In metres per second.</a:t>"#), "{slide}");
+    assert!(!slide.contains('\u{2022}'), "{slide}");
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("<a:t>A vector.</a:t>"), "{notes}");
+    // The sidenote's text is on no slide.
+    assert!(!slide.contains("A vector."), "{slide}");
+
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains(r#"<a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:rPr lang="en-GB"/><a:t>Measure.</a:t>"#), "{slide}");
+    assert!(slide.contains(r#"<a:buAutoNum type="arabicPeriod" startAt="2"/></a:pPr><a:r><a:rPr lang="en-GB"/><a:t>Record.</a:t>"#), "{slide}");
+}
+
+#[test]
+fn layouts_by_name() {
+    let styles = format!("{MASTER}\nheading[level=2].only {{ slide-layout: \"Title Only\"; }}\n");
+    let world = world(
+        &styles,
+        "== First\n\nIn the body.\n\n#heading(level: 2, class: \"only\")[Second]\n\nBeside the title.\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    let layout = part(&parts, "ppt/slideLayouts/slideLayout2.xml");
+    assert!(layout.contains(r#"<p:cSld name="Title Only">"#), "{layout}");
+    assert!(layout.contains(r#"type="titleOnly""#), "{layout}");
+    let rels = part(&parts, "ppt/slides/_rels/slide2.xml.rels");
+    assert!(rels.contains("slideLayout2.xml"), "{rels}");
+    // A layout with no body placeholder: the body is a text box.
+    let slide = part(&parts, "ppt/slides/slide2.xml");
+    assert!(slide.contains(r#"txBox="1""#), "{slide}");
+    assert!(slide.contains("Beside the title."), "{slide}");
+}
+
+#[test]
+fn a_document_without_slides_is_one_slide() {
+    let world = world("", "= Notes\n\nA paragraph.\n");
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages.iter().any(|m| m.contains("nothing in this document starts a slide")),
+        "{messages:?}"
+    );
+    assert!(parts.iter().any(|(n, _)| n == "ppt/slides/slide1.xml"));
+    assert!(!parts.iter().any(|(n, _)| n == "ppt/slides/slide2.xml"));
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains("A paragraph."), "{slide}");
+}
+
+#[test]
+fn tables_and_formulas() {
+    let world = world(
+        MASTER,
+        "== Results\n\nWe find $v = s / t$.\n\n#grid(column-tracks: (auto, 1fr))[\n  | A | B |\n  |---|---|\n  | 1 | 2 |\n]\n",
+    );
+    let (parts, messages) = compile(&world);
+    assert!(
+        messages.iter().any(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
+    let slide = part(&parts, "ppt/slides/slide1.xml");
+    assert!(slide.contains(r#"<a:tblPr firstRow="1" bandRow="1">"#), "{slide}");
+    assert!(slide.contains("<a:gridCol "), "{slide}");
+    assert!(slide.contains("<a:t>A</a:t>"), "{slide}");
+    assert!(slide.contains("<a:t>2</a:t>"), "{slide}");
+}

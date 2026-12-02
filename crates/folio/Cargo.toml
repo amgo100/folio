@@ -31,6 +31,8 @@ toml.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+# `tests/pptx.rs` reads the presentations PPTX builds write.
+zip.workspace = true
 
 [lints]
 workspace = true

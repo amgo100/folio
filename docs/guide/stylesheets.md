@@ -288,7 +288,7 @@ A block inside any stylesheet can apply to some variants or targets only:
 - Both take a comma-separated list: `@variant markscheme, teacher { .. }`.
 - Their rules rank as the variant or target overlay, above the project's plain rules.
 - A variant's stylesheets also rank as the variant overlay, so their tokens win over the project's.
-- `@target docx` and `@target pptx` blocks are checked but have no output yet: at present Folio writes PDF only.
+- `@target docx` blocks are checked but have no output yet: at present Folio writes PDF and PowerPoint files.
 
 [`examples/stylesheets/variants`](examples/stylesheets/variants/) builds a paper and a mark scheme from one source with both kinds of scoping.
 
