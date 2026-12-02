@@ -75,10 +75,7 @@ impl Media {
             Image::Svg { .. } => &["png", "svg"],
         };
         for ext in names {
-            let name = format!("{folder}/image{n}.{ext}");
-            if package.find(&name).is_some() {
-                return Err(Error::DuplicatePart(name));
-            }
+            package.check_new(&format!("{folder}/image{n}.{ext}"))?;
         }
         let parts = match image {
             Image::Png(data) => MediaParts {

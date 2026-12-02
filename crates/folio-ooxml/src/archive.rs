@@ -39,6 +39,11 @@ impl Timestamp {
 
     /// The time `seconds` after the Unix epoch, in UTC, clamped to the
     /// range a zip file can hold and rounded down to an even second.
+    ///
+    /// Folio's builds never call this: every Office file carries
+    /// [`Timestamp::DEFAULT`], whatever the environment says, and
+    /// `SOURCE_DATE_EPOCH` is not read for Office files (SPEC §2.4,
+    /// D-893-1). A document's own dates go in its metadata from `#doc`.
     pub fn from_unix(seconds: i64) -> Self {
         // 1980-01-01 and 2107-12-31 23:59:58.
         let seconds = seconds.clamp(315_532_800, 4_354_819_198);
@@ -53,19 +58,6 @@ impl Timestamp {
             minute: (time / 60 % 60) as u8,
             second: (time % 60 / 2 * 2) as u8,
         }
-    }
-
-    /// The time a `SOURCE_DATE_EPOCH` value names: decimal seconds after
-    /// the Unix epoch. `None` when the value is not such a number, as the
-    /// reproducible-builds specification asks a tool to treat a malformed
-    /// value as an error rather than to guess.
-    pub fn from_source_date_epoch(value: &str) -> Option<Self> {
-        let value = value.trim();
-        if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        // Digits too many for an `i64` name a time past 2107, which clamps.
-        Some(Self::from_unix(value.parse::<i64>().unwrap_or(i64::MAX)))
     }
 
     /// The date and time, as (year, month, day, hour, minute, second).
@@ -192,16 +184,5 @@ mod tests {
             Timestamp::from_unix(i64::MAX).parts(),
             (2107, 12, 31, 23, 59, 58)
         );
-        assert_eq!(
-            Timestamp::from_source_date_epoch(" 1767225600\n"),
-            Some(Timestamp::from_unix(1_767_225_600))
-        );
-        assert_eq!(
-            Timestamp::from_source_date_epoch("99999999999999999999").map(|t| t.parts()),
-            Some((2107, 12, 31, 23, 59, 58))
-        );
-        assert_eq!(Timestamp::from_source_date_epoch("-1"), None);
-        assert_eq!(Timestamp::from_source_date_epoch("1e9"), None);
-        assert_eq!(Timestamp::from_source_date_epoch(""), None);
     }
 }

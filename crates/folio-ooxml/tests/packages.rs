@@ -309,7 +309,7 @@ fn pptx_package() {
 #[test]
 fn timestamps() {
     let options = ZipOptions {
-        timestamp: Timestamp::from_source_date_epoch("1767225600").unwrap(),
+        timestamp: Timestamp::from_unix(1_767_225_600),
     };
     let bytes = docx().write(&options).unwrap().bytes;
     assert_ne!(bytes, docx().write(&ZipOptions::default()).unwrap().bytes);
