@@ -209,8 +209,13 @@ fn check_deck(
     // reference, a marker, a template's words), standing among the rest
     // (#570). A piece of a hidden node is a leak by provenance.
     for piece in &made.pieces {
-        if piece.text.is_empty() {
-            found.drawn.push(' ');
+        // A space or a mark holds no letter or digit of anything hidden,
+        // as [`shows`] has it for a glyph.
+        if !piece.text.chars().any(char::is_alphanumeric) {
+            let space = piece.text.is_empty() || piece.text.chars().all(char::is_whitespace);
+            if space {
+                found.drawn.push(' ');
+            }
             continue;
         }
         let source = source_ref(piece.source);
@@ -228,8 +233,9 @@ fn check_deck(
                 Some(texts) => {
                     let drawn = fold(&piece.text);
                     texts.iter().any(|t| match t.get(piece.within.clone()) {
-                        Some(part) => fold(part) == drawn,
-                        None => texts.len() == 1 && fold(t).contains(&drawn),
+                        Some(part) if piece.exact => fold(part) == drawn,
+                        Some(part) => fold(part).contains(&drawn),
+                        None => fold(t).contains(&drawn),
                     })
                 }
                 None => hidden.shown_sources.contains(&source),
@@ -238,6 +244,44 @@ fn check_deck(
             true => found.drawn.push_str(&piece.text),
             // What is not shown splits the shown text around it.
             false => found.drawn.push(GAP),
+        }
+    }
+    // The alternate descriptions of pictures, and the text that stands
+    // for a picture that could not be drawn, of what the variant shows.
+    let shown_id = |id: folio_ooxml::provenance::ProvenanceId| {
+        made.provenance
+            .get(id.0 as usize)
+            .is_some_and(|(at, location)| {
+                let source = source_ref(*at);
+                instance(*location).is_none()
+                    && !hidden.common.contains(&source)
+                    && hidden.shown_sources.contains(&source)
+            })
+    };
+    for slide in &made.deck.slides {
+        let pictures = slide
+            .pictures
+            .iter()
+            .map(|(p, _)| p)
+            .chain(slide.shapes.iter().filter_map(|shape| match shape {
+                folio_ooxml::deck::Shape::Picture { picture, .. } => Some(picture),
+                _ => None,
+            }));
+        for picture in pictures {
+            if shown_id(picture.provenance) {
+                found.drawn.push_str(&picture.alt);
+                found.drawn.push(GAP);
+            }
+        }
+        for shape in &slide.shapes {
+            if let folio_ooxml::deck::Shape::Text { body, .. } = shape {
+                for run in body.paragraphs.iter().flat_map(|p| &p.runs) {
+                    if shown_id(run.provenance) {
+                        found.drawn.push_str(&run.text);
+                        found.drawn.push(GAP);
+                    }
+                }
+            }
         }
     }
     // The boxes drawn as pictures, as a PDF's pages are checked.
@@ -998,6 +1042,15 @@ impl<'a> Found<'a> {
         if !self.reported.insert((at, LEAK, EcoString::new())) {
             return;
         }
+        // A PowerPoint file's boxes and text of a page are pictures on
+        // its slides.
+        let what: EcoString = match self.file {
+            "PDF" => what.into(),
+            _ => what
+                .replace("on a page", "in a picture on a slide")
+                .replace("of a page", "of a picture on a slide")
+                .into(),
+        };
         let message = eco_format!(
             "content that {} does not show reaches its {}, in {what}",
             self.variant,

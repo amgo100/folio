@@ -84,6 +84,10 @@ pub(crate) struct Piece {
     pub location: Location,
     /// The bytes of the node's text it is (`TextSource::within`).
     pub within: std::ops::Range<usize>,
+    /// Whether `within` are its bytes exactly, not the bytes of a whole
+    /// that the piece is a part of (a node with an escape or a smart
+    /// quote, or text that names a node as a whole).
+    pub exact: bool,
     /// The text.
     pub text: EcoString,
 }
@@ -1294,6 +1298,7 @@ impl<'a> Cx<'a> {
             source,
             location,
             within: 0..usize::MAX,
+            exact: false,
             text: text.into(),
         });
     }
@@ -1965,7 +1970,8 @@ impl<'a> Cx<'a> {
                         }
                         let id = self.id(paragraph.span, location);
                         if let Some(source) = source {
-                            let within = match source.within.len() == source.range.len() {
+                            let exact = source.within.len() == source.range.len();
+                            let within = match exact {
                                 true => {
                                     let at = source.within.start + (from - source.range.start);
                                     at..at + (to - from)
@@ -1976,6 +1982,7 @@ impl<'a> Cx<'a> {
                                 source: source.span,
                                 location,
                                 within,
+                                exact,
                                 text: piece.as_str().into(),
                             });
                         } else {
@@ -2004,6 +2011,7 @@ impl<'a> Cx<'a> {
             source: Span::detached(),
             location: Location::DETACHED,
             within: 0..0,
+            exact: false,
             text: EcoString::new(),
         });
         // A paragraph that only spaces are left of, as where the `#only`
@@ -2522,7 +2530,6 @@ impl<'a> Render<'a> {
 
     /// Exports a box, with its description.
     fn export(&mut self, fragment: &Fragment, alt: &str) -> Option<Image> {
-        self.exported.push(fragment.clone());
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
         let exported = folio_render::export(
@@ -2534,6 +2541,7 @@ impl<'a> Render<'a> {
         );
         self.outlines = outlines;
         let exported = exported.ok()?;
+        self.exported.push(fragment.clone());
         Some(Image::Svg {
             svg: exported.svg,
             fallback: exported.png,

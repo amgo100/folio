@@ -75,3 +75,11 @@ fn references_join_the_text_around_them() {
     );
     assert_eq!(extracted.unread, 0);
 }
+
+#[test]
+fn a_word_split_across_svg_spans_stays_whole() {
+    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><text>nine<tspan>teen</tspan> point six</text><text>Next</text></svg>"#;
+    let bytes = package(&[("ppt/media/image1.svg", svg)]);
+    let extracted = extract_text(&bytes).unwrap();
+    assert_eq!(extracted.strings, ["nineteen point six\nNext\n"]);
+}

@@ -54,7 +54,7 @@ pub fn extract_text(package: &[u8]) -> Option<Extracted> {
             .read_to_end(&mut data)
             .ok()
             .and_then(|_| std::str::from_utf8(&data).ok())
-            .and_then(part_text);
+            .and_then(|text| part_text(text, name.ends_with(".svg")));
         let Some((body, attributes)) = read else {
             extracted.unread += 1;
             continue;
@@ -90,7 +90,7 @@ fn is_page(name: &str) -> bool {
 /// runs of a paragraph joined, each paragraph ending a line, and elsewhere
 /// each element's text a line. An entity the part does not define stays as
 /// it is written.
-fn part_text(text: &str) -> Option<(String, Vec<String>)> {
+fn part_text(text: &str, svg: bool) -> Option<(String, Vec<String>)> {
     let mut reader = quick_xml::Reader::from_str(text);
     reader.config_mut().check_end_names = true;
     // How many elements are open: none at the end of a well-formed part.
@@ -118,7 +118,15 @@ fn part_text(text: &str) -> Option<(String, Vec<String>)> {
                 open = open.checked_sub(1)?;
                 in_run = false;
                 let name = end.name();
-                if loose || name.local_name().as_ref() == "p" {
+                let local = name.local_name();
+                let local = local.as_ref();
+                // In SVG a line of text is a `text`, whose `tspan`s
+                // and links may part a word.
+                let ends = match svg {
+                    true => matches!(local, "text" | "title" | "desc"),
+                    false => loose || local == "p",
+                };
+                if ends {
                     body.push('\n');
                     loose = false;
                 }
