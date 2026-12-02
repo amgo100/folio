@@ -286,6 +286,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                     for (location, picture) in pictures {
                         // A picture a step does not show is left off its slide.
                         if !matches!(cx.shown(location), Shown::Visible(_)) {
+                            placed.push(location);
                             continue;
                         }
                         if out.pictures.len() < placeholders {
@@ -322,6 +323,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             // What leaves the body, whose boxes are not its text's.
             let elsewhere = placed
                 .into_iter()
+                .chain(slide.title)
+                .chain(with_images.iter().copied())
                 .chain(free.iter().map(|f| f.location))
                 .collect();
             deck_slides.push(Draft {
@@ -699,9 +702,12 @@ fn split(
     let mut part_of: HashMap<Location, usize> = HashMap::new();
     let mut tops = vec![0];
     for (i, owner) in reference.iter().enumerate() {
-        let end = starts.get(i + 1).copied().unwrap_or(total);
-        let top = *tops.last().expect("never empty");
         let new_block = !part_of.contains_key(owner);
+        // Where the block's run of paragraphs ends.
+        let end = (i + 1..reference.len())
+            .find(|&j| reference[j] != *owner)
+            .map_or(total, |j| starts[j]);
+        let top = *tops.last().expect("never empty");
         if new_block && i > 0 && end - top > available && starts[i] > top {
             tops.push(starts[i]);
         }
