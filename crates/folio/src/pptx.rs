@@ -119,7 +119,21 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             one_slide(collected)
         }
     };
-    let size = (emu(slides.size.width), emu(slides.size.height));
+    // PowerPoint's slides are 1 to 56 inches a side; the deck is laid out
+    // on the size it writes.
+    let side = |abs: Abs| emu(abs).clamp(914_400, 51_206_400);
+    let size = (side(slides.size.width), side(slides.size.height));
+    if size != (emu(slides.size.width), emu(slides.size.height)) {
+        let span = sheet.master().map_or(styled.root.span, |m| m.span);
+        diag::report(
+            db,
+            Diagnostic::warning(
+                span,
+                "PowerPoint's slides are 1 to 56 inches a side, so the presentation's slides \
+                 are made that size",
+            ),
+        );
+    }
 
     // The master's text styles and the theme's fonts.
     let base = run_style(props, &styled.root.style);
@@ -183,7 +197,11 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         // A slide that holds nothing, such as the one before a document's
         // first slide break when nothing stands there, is no slide, as it
         // is no page of the PDF slides.
-        if slide.blocks.is_empty() && slide.title.is_none() && slide.pictures.is_empty() {
+        if slide.blocks.is_empty()
+            && slide.title.is_none()
+            && slide.pictures.is_empty()
+            && slide.notes.is_empty()
+        {
             continue;
         }
         let layout = slide
@@ -216,10 +234,16 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 .filter(|p| p.kind == PlaceholderKind::Picture)
                 .count()
         });
+        // A picture without an image (a drawing, a formula, a table) is
+        // written as the body writes it.
+        let mut with_images = Vec::new();
         for location in &slide.pictures {
             if let Some(block) = cx.blocks.get(location).copied() {
                 let mut pictures = Vec::new();
                 cx.images(block, &mut pictures);
+                if !pictures.is_empty() {
+                    with_images.push(*location);
+                }
                 for (location, picture) in pictures {
                     if out.pictures.len() < placeholders {
                         out.pictures.push((picture, body_frame));
@@ -234,8 +258,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         }
         // The body: every other block of the slide.
         let mut body = TextBody::default();
-        cx.skip = slide.title.iter().chain(&slide.pictures).copied().collect();
-        cx.pictures = slide.pictures.iter().copied().collect();
+        cx.skip = slide.title.iter().chain(&with_images).copied().collect();
+        cx.pictures = with_images.iter().copied().collect();
         for location in &slide.blocks {
             if let Some(block) = cx.blocks.get(location).copied() {
                 cx.block(block, &body_master, &fonts, 0, &mut body, &mut free, true);
@@ -331,8 +355,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     })
 }
 
-/// The base style with only its font: what a title inherits from the body
-/// beside its own placeholder's style.
+/// The base style with only its font and colour: what a title inherits
+/// from the document beside its own placeholder's style.
 fn body_master_plain(base: &TextStyle) -> TextStyle {
     TextStyle {
         font: base.font.clone(),
@@ -827,7 +851,7 @@ impl<'a> Cx<'a> {
                     export_runs(inlines, &TextStyle::default(), id, &mut runs);
                     let (bullet, level) = match self.pending.take() {
                         Some((bullet, level, _)) => (bullet, level),
-                        None => (Bullet::None, 0),
+                        None => (Bullet::None, depth.saturating_sub(1)),
                     };
                     body.paragraphs.push(Paragraph {
                         runs,
@@ -849,6 +873,8 @@ impl<'a> Cx<'a> {
                     }
                 }
                 ExportBlock::Table { header_rows, rows } => {
+                    // A list item's marker waits for a paragraph, not a cell.
+                    let pending = self.pending.take();
                     let columns = rows.iter().map(|r| r.len()).max().unwrap_or(0).max(1);
                     let mut table_rows = Vec::with_capacity(rows.len());
                     for row in rows {
@@ -888,6 +914,7 @@ impl<'a> Cx<'a> {
                             Vec::new(),
                         ),
                     });
+                    self.pending = pending;
                 }
                 ExportBlock::Image { image, alt } => {
                     // Read and checked as a document's own image is.
@@ -928,7 +955,7 @@ impl<'a> Cx<'a> {
                                 let runs = self.runs(paragraph, base, fonts, None, free);
                                 let (bullet, level) = match self.pending.take() {
                                     Some((bullet, level, _)) => (bullet, level),
-                                    None => (Bullet::None, 0),
+                                    None => (Bullet::None, depth.saturating_sub(1)),
                                 };
                                 if !runs.is_empty() || bullet != Bullet::None {
                                     body.paragraphs.push(Paragraph {
@@ -960,7 +987,12 @@ impl<'a> Cx<'a> {
                 if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
                     return None;
                 }
-                number.parse().ok().map(Bullet::Number)
+                // PowerPoint numbers from 1 to 32,767; others stay text.
+                number
+                    .parse()
+                    .ok()
+                    .filter(|n| (1..=32_767).contains(n))
+                    .map(Bullet::Number)
             })
             .unwrap_or(Bullet::None)
     }
@@ -1211,8 +1243,27 @@ impl<'a> Cx<'a> {
         let mut grid: Vec<Vec<Option<TableCell>>> = vec![vec![None; columns]; row_count];
         let mut placed = Vec::with_capacity(cells.len());
         let base = TextStyle::default();
+        // A list item's marker waits for a paragraph, not a cell.
+        let pending = self.pending.take();
         for (cell, place) in cells.iter().zip(&places) {
             let (row, col) = (place.row, place.column);
+            // A cell placed where another already is cannot be merged in
+            // PowerPoint's table: it is left out, with a warning.
+            let taken = grid
+                .iter()
+                .skip(row)
+                .take(place.rowspan)
+                .any(|r| r.iter().skip(col).take(place.colspan).any(Option::is_some));
+            if taken {
+                self.warn_once(
+                    "table-overlap",
+                    cell.span,
+                    "this cell is placed over another, which a PowerPoint table cannot hold, so \
+                     it is left out"
+                        .into(),
+                );
+                continue;
+            }
             let mut body = TextBody::default();
             let mut free = Vec::new();
             self.block(cell, &base, fonts, 0, &mut body, &mut free, true);
@@ -1242,6 +1293,7 @@ impl<'a> Cx<'a> {
             }
             placed.push((row, col, cell.location));
         }
+        self.pending = pending;
         let rows = grid
             .into_iter()
             .map(|cells| {

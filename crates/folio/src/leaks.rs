@@ -75,8 +75,27 @@ pub const CHARS: usize = 30;
 pub(crate) fn leaks(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
     match build.target(db) {
         Target::Pdf => pdf_leaks(db, build).unwrap_or_default(),
-        Target::Live | Target::Docx | Target::Pptx => EcoVec::new(),
+        // The PPTX writer exists, its check does not yet (#102): a build
+        // the check covers says so rather than passing in silence.
+        Target::Pptx => match Hidden::of(db, build) {
+            Some(hidden) if !hidden.is_empty() => EcoVec::from([Diagnostic::warning(
+                pptx_unchecked_span(db, build),
+                "PowerPoint files are not checked for leaks yet, so this presentation may show \
+                 what its variant hides",
+            )
+            .with_code("leak-unchecked")
+            .with_hint("check the PDF of the same variant, which is checked, until #102")]),
+            _ => EcoVec::new(),
+        },
+        Target::Live | Target::Docx => EcoVec::new(),
     }
+}
+
+/// Where the warning that a PPTX build is not checked for leaks stands: at
+/// the document's root.
+fn pptx_unchecked_span(db: &dyn Db, build: Build<'_>) -> DiagSpan {
+    folio_core::pipeline::step_styled(db, build)
+        .map_or(DiagSpan::from(Span::detached()), |s| s.root.span.into())
 }
 
 fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
