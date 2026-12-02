@@ -27,6 +27,7 @@ pub mod archive;
 pub mod content;
 pub mod deck;
 pub mod docx;
+pub mod extract;
 pub mod media;
 pub mod opc;
 pub mod pptx;

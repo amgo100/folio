@@ -725,7 +725,7 @@ pub(crate) fn doc_metadata(
 /// report the same.
 #[salsa::tracked(returns(ref))]
 fn pptx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
-    let made = crate::pptx::deck(db, build)?;
+    let made = pptx_made(db, build).as_ref()?;
     match made.deck.write(&folio_ooxml::ZipOptions::default()) {
         Ok(written) => Some(written.bytes.into()),
         Err(error) => {
@@ -738,6 +738,14 @@ fn pptx_written(db: &dyn Db, build: Build<'_>) -> Option<Bytes> {
             None
         }
     }
+}
+
+/// The deck of a build of the PPTX target, with the provenance of what it
+/// holds ([`crate::pptx::deck`]): a query, so that the writer and the leak
+/// check (SPEC §6.4) make it once.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn pptx_made(db: &dyn Db, build: Build<'_>) -> Option<crate::pptx::Made> {
+    crate::pptx::deck(db, build)
 }
 
 /// Where a problem of the whole document is reported: at its `#doc` call,
