@@ -748,8 +748,8 @@ pub(crate) fn at_step(
                         Diagnostic::warning(
                             control.span,
                             eco_format!(
-                                "this content shows on step {} of its slide only, so the \
-                                 handout, which shows the last, leaves it out",
+                                "this content shows on step {} of its slide only, and \
+                                 the slide is flattened to its last step, which leaves it out",
                                 control.steps
                             ),
                         )
@@ -794,11 +794,30 @@ fn handout_keep(element: &Element, out: &mut HashSet<Location>) {
         out.insert(element.location);
     }
     for (_, value) in element.fields.iter() {
-        if let crate::eval::Value::Content(content) = value {
+        keep_in(value, out);
+    }
+}
+
+/// [`handout_keep`] for the elements a field's value holds, in content,
+/// arrays and dictionaries, as the slides walk them.
+fn keep_in(value: &crate::eval::Value, out: &mut HashSet<Location>) {
+    match value {
+        crate::eval::Value::Content(content) => {
             for child in crate::style::content_elements(content) {
                 handout_keep(child, out);
             }
         }
+        crate::eval::Value::Array(items) => {
+            for item in items.iter() {
+                keep_in(item, out);
+            }
+        }
+        crate::eval::Value::Dict(dict) => {
+            for (_, item) in dict.iter() {
+                keep_in(item, out);
+            }
+        }
+        _ => {}
     }
 }
 

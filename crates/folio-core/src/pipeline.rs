@@ -356,7 +356,7 @@ pub fn step_style(db: &dyn Db, build: Build<'_>) -> Option<StepStyled> {
     let resolved = resolve(db, build).as_ref()?;
     // The steps are styled with the tree, so that a build reports what
     // styling them finds; the tree does not depend on them.
-    let _ = step_styles(db, build);
+    let _ = step_styles(db, build.base(db));
     // A step of a deck is its slides at that step (SPEC §10.4).
     if let Some(step) = build.step(db) {
         let base = build.base(db);

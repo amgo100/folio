@@ -10,4 +10,4 @@ slide 1: 4 steps, transition fade 0.3s
   step 1: layout 0; absent 6:5 "only(\"3\")[#figure[A parabola.]]"; hidden 5:4 "+ Vertical acceleration is $g$ …", 6:5 "only(\"3\")[#figure[A parabola.]]", 7:5 "uncover(\"3-\")[The path is a par…", 7:5 "uncover(\"3-\")[The path is a par…"; text hidden after 4:39 "pause", 5:36 "pause"
   step 2: layout 0; absent 6:5 "only(\"3\")[#figure[A parabola.]]"; hidden 6:5 "only(\"3\")[#figure[A parabola.]]", 7:5 "uncover(\"3-\")[The path is a par…", 7:5 "uncover(\"3-\")[The path is a par…"; text hidden after 5:36 "pause"
   step 3: layout 1
-  step 4: layout 0; absent 6:5 "only(\"3\")[#figure[A parabola.]]"; alerted 8:5 "alert(\"4\")[Air resistance is ne…"
+  step 4: layout 0; absent 6:5 "only(\"3\")[#figure[A parabola.]]"; alerted 8:5 "alert(\"4\")[Air resistance is ne…"; restyled 1

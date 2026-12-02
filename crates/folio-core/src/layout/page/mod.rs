@@ -975,11 +975,30 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     };
     let flat = slides.flattened(&sequenced.styled);
     report_animation(db, &sequenced.styled, &slides);
+    // A slide of one step with no step controls and no `:step` rule on it
+    // is its plain pages, flattened or not.
+    let styles = crate::pipeline::step_styles(db, build).clone();
+    let plain_slide: Vec<bool> = slides
+        .slides
+        .iter()
+        .enumerate()
+        .map(|(s, slide)| {
+            slide.steps == 1
+                && slide.controls.is_empty()
+                && styles.as_ref().is_none_or(|styles| {
+                    styles
+                        .slides
+                        .get(s)
+                        .is_none_or(|steps| steps.steps.iter().all(|step| step.restyled.is_empty()))
+                })
+        })
+        .collect();
     if slides
         .slides
         .iter()
         .zip(&flat)
-        .all(|(slide, &flat)| slide.steps == 1 && !flat)
+        .zip(&plain_slide)
+        .all(|((slide, &flat), &plain_slide)| plain_slide || (slide.steps == 1 && !flat))
     {
         return Some(plain.clone());
     }
@@ -1003,7 +1022,10 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_hint("split the slide in two, or reveal several items on one step"),
             );
         }
-        let states: Vec<(u32, u32)> = if flat[s] {
+        // Key 0 is the plain build.
+        let states: Vec<(u32, u32)> = if plain_slide[s] {
+            vec![(0, 1)]
+        } else if flat[s] {
             vec![(crate::db::HANDOUT, slide.steps)]
         } else {
             (1..=slide.steps).map(|k| (k, k)).collect()
@@ -1013,7 +1035,12 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
             step: (!flat[s] && slide.steps > 1).then_some(at),
         };
         for (key, at) in states {
-            if !laid.contains_key(&key) {
+            if key == 0 && !laid.contains_key(&key) {
+                laid.insert(
+                    key,
+                    (plain, slide_ranges(plain, &slides), &sequenced.styled),
+                );
+            } else if !laid.contains_key(&key) {
                 let stepped = build.base(db).with_step(db, key);
                 let pages = pages(db, stepped).as_ref()?;
                 let tree = step_styled(db, stepped)?;
@@ -1116,12 +1143,62 @@ fn report_animation(db: &dyn Db, styled: &Styled, slides: &Slides) {
 
 /// `fragment` without what `hidden` holds: the boxes of its elements and
 /// the glyphs of their text, the rest of a glyph run kept where it stands,
-/// and the shapes their nodes draw (underlines, backgrounds). `around` is
-/// the element the fragment is in.
+/// and the shapes their nodes draw (underlines, backgrounds). A shape names
+/// its source node, not its instance, so a shape is left out by its source
+/// only when no instance the page still shows shares that source: of the
+/// instances of one node (a loop's), a hidden one may keep its shapes, but
+/// a shown one never loses them. `around` is the element the fragment is
+/// in.
 fn hide(fragment: &Fragment, hidden: &HashSet<Location>, around: Location) -> Fragment {
-    let sources: HashSet<folio_component::SourceRef> =
-        hidden.iter().map(|location| location.source).collect();
+    let mut shown = HashSet::new();
+    shown_sources(fragment, hidden, around, &mut shown);
+    let sources: HashSet<folio_component::SourceRef> = hidden
+        .iter()
+        .map(|location| location.source)
+        .filter(|source| !shown.contains(source))
+        .collect();
     hide_in(fragment, hidden, &sources, around)
+}
+
+/// The source nodes of the instances `fragment` shows that `hidden` does
+/// not hold.
+fn shown_sources(
+    fragment: &Fragment,
+    hidden: &HashSet<Location>,
+    around: Location,
+    out: &mut HashSet<folio_component::SourceRef>,
+) {
+    let own = match fragment.location() {
+        Location::DETACHED => around,
+        location => location,
+    };
+    let note = |location: Location, out: &mut HashSet<folio_component::SourceRef>| {
+        if location != Location::DETACHED && !hidden.contains(&location) {
+            out.insert(location.source);
+        }
+    };
+    note(own, out);
+    for (_, item) in &fragment.items {
+        match item {
+            FragmentItem::Group(group) => {
+                if !hidden.contains(&group.location()) {
+                    shown_sources(group, hidden, own, out);
+                }
+            }
+            FragmentItem::Text(run) => {
+                for i in 0..run.glyphs.len() {
+                    let location = match run.instance(i) {
+                        Location::DETACHED => own,
+                        location => location,
+                    };
+                    note(location, out);
+                }
+            }
+            FragmentItem::Object(object) => note(object.location, out),
+            FragmentItem::Image(image) => note(image.location, out),
+            _ => {}
+        }
+    }
 }
 
 /// [`hide`], with the source nodes of `hidden`.
