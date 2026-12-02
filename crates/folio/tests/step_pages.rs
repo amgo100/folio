@@ -322,7 +322,7 @@ fn transitions_take_duration_and_skip_handouts() {
 /// Every element instance a deck's pages show is tagged on one page at
 /// least, outside a copy: `#only` content of earlier steps is tagged on
 /// the last page that shows it, so the structure holds all of the slide
-/// (SPEC §11.1, #913).
+/// (SPEC §11.1, #913), also where that step runs over several pages.
 #[test]
 fn every_element_is_tagged_on_some_page() {
     fn walk(
@@ -331,40 +331,45 @@ fn every_element_is_tagged_on_some_page() {
         all: &mut std::collections::HashSet<folio_component::Location>,
         tagged: &mut std::collections::HashSet<folio_component::Location>,
     ) {
-        let mut note = |location: folio_component::Location| {
+        let mut locations = vec![fragment.location()];
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, artifact || group.artifact, all, tagged),
+                FragmentItem::Text(run) => {
+                    locations.extend((0..run.glyphs.len()).map(|i| run.instance(i)));
+                }
+                FragmentItem::Object(object) => locations.push(object.location),
+                FragmentItem::Image(image) => locations.push(image.location),
+                _ => {}
+            }
+        }
+        for location in locations {
             if location != folio_component::Location::DETACHED {
                 all.insert(location);
                 if !artifact {
                     tagged.insert(location);
                 }
             }
-        };
-        note(fragment.location());
-        for (_, item) in &fragment.items {
-            match item {
-                FragmentItem::Group(group) => walk(group, artifact || group.artifact, all, tagged),
-                FragmentItem::Text(run) => {
-                    for i in 0..run.glyphs.len() {
-                        let location = run.instance(i);
-                        if location != folio_component::Location::DETACHED {
-                            all.insert(location);
-                            if !artifact {
-                                tagged.insert(location);
-                            }
-                        }
-                    }
-                }
-                _ => {}
-            }
         }
     }
     let world = world(
         EXAMPLE_SHEET,
-        &format!("{EXAMPLE}\n#slide[Shown #only(\"1\")[on one] then. #pause More.]\n"),
+        &format!(
+            "{EXAMPLE}\n#slide[Shown #only(\"1\")[on one] then. #pause More.]\n\n\
+             #slide[#only(\"1\")[{}]\n\n#pause\n\nMore.]\n",
+            "A sentence long enough to fill a slide's lines. ".repeat(120)
+        ),
     );
     let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
         .unwrap()
         .unwrap();
+    // The last slide's first step runs over two pages or more.
+    let first_steps = pages
+        .labels
+        .iter()
+        .filter(|label| label.slide == 4 && label.step == Some(1))
+        .count();
+    assert!(first_steps > 1, "the step overflows its slide");
     let mut all = std::collections::HashSet::new();
     let mut tagged = std::collections::HashSet::new();
     for page in pages.pages.iter() {

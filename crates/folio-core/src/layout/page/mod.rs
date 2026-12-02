@@ -1061,6 +1061,8 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         };
         let slide_start = out.len();
         let mut copies = Vec::new();
+        // The step of each of the slide's pages, from `slide_start`.
+        let mut steps_of: Vec<u32> = Vec::new();
         for (key, at) in states {
             if let std::collections::hash_map::Entry::Vacant(entry) = laid.entry(key) {
                 if key == 0 {
@@ -1099,6 +1101,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                     baselines: EcoVec::new(),
                 });
                 labels.push(label(at));
+                steps_of.push(at);
                 continue;
             }
             for i in ranges[s].clone() {
@@ -1109,6 +1112,7 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 if copy {
                     copies.push(out.len());
                 }
+                steps_of.push(at);
                 let hash = if hidden.is_empty() && !copy {
                     pages.hashes[i]
                 } else {
@@ -1123,22 +1127,40 @@ pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
         // slide shows it again; what it shows for the last time, such as
         // `#only` content of the earlier steps, stays tagged there, so the
         // structure holds every element of the slide (SPEC §11.1, #913).
-        let shown: Vec<HashSet<Location>> = out[slide_start..]
-            .iter()
-            .map(|page| {
-                let mut found = HashSet::new();
-                shown_locations(&page.fragment, Location::DETACHED, &mut found);
-                found
-            })
-            .collect();
-        for &i in &copies {
-            let mut keep = shown[i - slide_start].clone();
-            for later in &shown[i - slide_start + 1..] {
-                keep.retain(|location| !later.contains(location));
+        if !copies.is_empty() {
+            let shown: Vec<HashSet<Location>> = out[slide_start..]
+                .iter()
+                .map(|page| {
+                    let mut found = HashSet::new();
+                    shown_locations(&page.fragment, Location::DETACHED, &mut found);
+                    found
+                })
+                .collect();
+            // What the pages of each step's later steps show, gathered from
+            // the last step back.
+            let mut later: HashMap<u32, HashSet<Location>> = HashMap::new();
+            let mut seen: HashSet<Location> = HashSet::new();
+            let mut steps: Vec<u32> = steps_of.clone();
+            steps.dedup();
+            for &step in steps.iter().rev() {
+                later.insert(step, seen.clone());
+                for (j, _) in steps_of.iter().enumerate().filter(|(_, s)| **s == step) {
+                    seen.extend(shown[j].iter().copied());
+                }
             }
-            let page = &mut out.make_mut()[i];
-            page.fragment = mark_copy(&page.fragment, &keep, Location::DETACHED);
-            hashes.make_mut()[i] = page_hash(content_hash(&page.fragment), &page.master);
+            for &i in &copies {
+                let j = i - slide_start;
+                let after = &later[&steps_of[j]];
+                let keep: HashSet<Location> = shown[j]
+                    .iter()
+                    .filter(|location| !after.contains(location))
+                    .copied()
+                    .collect();
+                let page = &mut out.make_mut()[i];
+                page.fragment = mark_copy(&page.fragment, &keep, Location::DETACHED)
+                    .unwrap_or_else(|| artifact_copy(&page.fragment));
+                hashes.make_mut()[i] = page_hash(content_hash(&page.fragment), &page.master);
+            }
         }
         // Its sample pages, after its last step: each the slide from the
         // build of its sample, at the step its region is last visible on.
@@ -1268,10 +1290,10 @@ fn shown_locations(fragment: &Fragment, around: Location, out: &mut HashSet<Loca
                     }
                 }
             }
-            FragmentItem::Object(object) => {
+            FragmentItem::Object(object) if object.location != Location::DETACHED => {
                 out.insert(object.location);
             }
-            FragmentItem::Image(image) => {
+            FragmentItem::Image(image) if image.location != Location::DETACHED => {
                 out.insert(image.location);
             }
             _ => {}
@@ -1279,49 +1301,64 @@ fn shown_locations(fragment: &Fragment, around: Location, out: &mut HashSet<Loca
     }
 }
 
+/// A copy page of a slide's step, all of whose content a later step shows
+/// again: each of its boxes an artifact.
+fn artifact_copy(fragment: &Fragment) -> Fragment {
+    let mut out = fragment.clone();
+    for (_, item) in out.items.make_mut() {
+        if let FragmentItem::Group(group) = item {
+            group.artifact = true;
+        }
+    }
+    out
+}
+
 /// `fragment`, a copy page of a slide's step or part of one, with what
-/// `keep` does not hold made an artifact: each box of none of its
-/// instances, and the glyphs, objects and images of other instances,
-/// each wrapped in a box of their own. Shapes are artifacts already.
-/// `around` is the element the fragment is in.
-fn mark_copy(fragment: &Fragment, keep: &HashSet<Location>, around: Location) -> Fragment {
+/// `keep` does not hold made an artifact: each box that holds none of
+/// its instances, and the glyphs, objects and images of other instances,
+/// each wrapped in a box of their own (shapes are artifacts already); or
+/// `None` when it holds none, for the caller to make it an artifact
+/// whole. `around` is the element it is in. One pass over the tree.
+fn mark_copy(fragment: &Fragment, keep: &HashSet<Location>, around: Location) -> Option<Fragment> {
     let own = match fragment.location() {
         Location::DETACHED => around,
         location => location,
     };
-    let mut out = fragment.clone();
-    if keep.contains(&own) {
-        return out;
+    if own != Location::DETACHED && keep.contains(&own) {
+        return Some(fragment.clone());
     }
-    let artifact = |pos: Point, item: FragmentItem| {
+    let wrap = |pos: Point, item: FragmentItem| {
         let mut wrapper = Fragment::new(Size::zero());
         wrapper.push(Point::zero(), item);
         wrapper.artifact = true;
         (pos, FragmentItem::Group(wrapper))
     };
+    let kept_at = |location: Location| location != Location::DETACHED && keep.contains(&location);
+    let mut holds = false;
     let mut items = EcoVec::new();
     for (pos, item) in &fragment.items {
         match item {
-            FragmentItem::Group(group) => {
-                let mut found = HashSet::new();
-                shown_locations(group, own, &mut found);
-                if found.iter().any(|location| keep.contains(location)) {
-                    items.push((*pos, FragmentItem::Group(mark_copy(group, keep, own))));
-                } else {
+            FragmentItem::Group(group) => match mark_copy(group, keep, own) {
+                Some(marked) => {
+                    holds = true;
+                    items.push((*pos, FragmentItem::Group(marked)));
+                }
+                None => {
                     let mut group = group.clone();
                     group.artifact = true;
                     items.push((*pos, FragmentItem::Group(group)));
                 }
-            }
+            },
             FragmentItem::Text(run) => {
                 let kept = |i: usize| match run.instance(i) {
-                    Location::DETACHED => keep.contains(&own),
-                    location => keep.contains(&location),
+                    Location::DETACHED => false,
+                    location => kept_at(location),
                 };
                 if !(0..run.glyphs.len()).any(kept) {
-                    items.push(artifact(*pos, item.clone()));
+                    items.push(wrap(*pos, item.clone()));
                     continue;
                 }
+                holds = true;
                 // The stretches of the run, each where it stood, those kept
                 // tagged and the others artifacts.
                 let mut x = Abs::zero();
@@ -1337,23 +1374,36 @@ fn mark_copy(fragment: &Fragment, keep: &HashSet<Location>, around: Location) ->
                     if kept(start) {
                         items.push((at, part));
                     } else {
-                        items.push(artifact(at, part));
+                        items.push(wrap(at, part));
                     }
                     start = i;
                     start_x = x;
                 }
             }
-            FragmentItem::Object(object) if !keep.contains(&object.location) => {
-                items.push(artifact(*pos, item.clone()));
+            FragmentItem::Object(object) => {
+                if kept_at(object.location) {
+                    holds = true;
+                    items.push((*pos, item.clone()));
+                } else {
+                    items.push(wrap(*pos, item.clone()));
+                }
             }
-            FragmentItem::Image(image) if !keep.contains(&image.location) => {
-                items.push(artifact(*pos, item.clone()));
+            FragmentItem::Image(image) => {
+                if kept_at(image.location) {
+                    holds = true;
+                    items.push((*pos, item.clone()));
+                } else {
+                    items.push(wrap(*pos, item.clone()));
+                }
             }
             _ => items.push((*pos, item.clone())),
         }
     }
-    out.items = items;
-    out
+    holds.then(|| {
+        let mut out = fragment.clone();
+        out.items = items;
+        out
+    })
 }
 
 /// `fragment` without what `hidden` holds: the boxes of its elements and

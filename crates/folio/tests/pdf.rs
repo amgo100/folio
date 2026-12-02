@@ -2455,3 +2455,38 @@ fn a_hidden_table_reaches_no_pdf() {
     let (pdf, _) = build_variant(&world, Some(&markscheme));
     assert!(structure_tree(&pdf).contains("Table"));
 }
+
+/// A deck's step pages keep the structure of each slide whole and in
+/// document order: content that only earlier steps show is tagged on the
+/// last page that shows it, and the slide's title and list, drawn on its
+/// last step after that, keep their own nodes (SPEC §11.1, #913).
+#[test]
+fn step_pages_keep_each_slide_in_the_structure() {
+    let dir = corpus().join("steps");
+    let world = project(&dir);
+    let (pdf, _) = build_variant(&world, Some(&Name::new("slides").unwrap()));
+    let tree = structure_tree(&pdf);
+    // The figure that only step 3 shows is tagged on its page, a copy,
+    // before the title and list the last step draws: all keep their
+    // nodes, in document order.
+    let slide = "\
+  Sect
+    H1 \"Projectile motion\"
+    L
+      LI
+        Lbl
+        LBody
+          P
+      LI
+        Lbl
+        LBody
+          P
+            Formula alt=\"g\"
+    Div
+      Div
+        P
+    P
+    P
+";
+    assert!(tree.contains(slide), "{tree}");
+}
