@@ -65,7 +65,10 @@ pub use folio_core::layout::{Line, LineRef, Lines, Page, PageMaster, Pages, Para
 pub use folio_core::locate;
 pub use folio_core::model;
 pub use folio_core::pipeline::slides::{
-    Area, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides,
+    Area, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides, StepState,
+};
+pub use folio_core::pipeline::steps::{
+    ControlKind, Effect, Effects, SlideSteps, StepControl, StepSet, StepStyle, StepStyles,
 };
 pub use folio_core::project::{
     Date, FormattingMode, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath,
@@ -172,6 +175,7 @@ fn compile_now(world: &World, target: Target, variant: Option<&Name>) -> Compile
     );
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, true));
+    strict_a11y(world, build, &mut diagnostics);
     let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
     read.extend(leak_reads(world, build, true));
     read.extend(pairing_reads(world, variant));
@@ -310,6 +314,7 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
     );
     diagnostics.extend(pairing(world, variant));
     diagnostics.extend(default_leaks(world, build, false));
+    strict_a11y(world, build, &mut diagnostics);
     Checked {
         sources: checked.sources.clone(),
         files: files({
@@ -321,6 +326,37 @@ fn check_now(world: &World, target: Target, variant: Option<&Name>) -> Checked {
         writes: checked.writes,
         diagnostics,
     }
+}
+
+/// Adds to a build's diagnostics, where the world requires alt text
+/// ([`World::set_strict_a11y`]), an error at each image and drawing it
+/// shows without one (SPEC §9.4, §11.1), in place of the PDF writer's
+/// warning that such an image keeps the file from claiming PDF/UA-1.
+fn strict_a11y(
+    world: &World,
+    build: folio_core::db::Build<'_>,
+    diagnostics: &mut EcoVec<Diagnostic>,
+) {
+    if !world.strict_a11y() {
+        return;
+    }
+    let found = pipeline::missing_alt(world.db(), build);
+    if found.errors.is_empty() {
+        return;
+    }
+    // A template's image is warned of at each element it is shown for.
+    let spans: HashSet<_> = found
+        .errors
+        .iter()
+        .map(|e| e.span)
+        .chain(found.shown.iter().copied())
+        .collect();
+    diagnostics.retain(|d| {
+        !(d.severity == Severity::Warning
+            && d.message.ends_with("has no alt text")
+            && spans.contains(&d.span))
+    });
+    diagnostics.extend(found.errors.iter().cloned());
 }
 
 /// The diagnostics of a build without those that only the other variants
@@ -671,6 +707,25 @@ pub fn slides(
         folio_core::pipeline::sequence(db, build)
             .as_ref()
             .and_then(|sequenced| sequenced.slides.clone())
+    })
+}
+
+/// The style of each step of each slide of a variant of the world's
+/// document for a target (SPEC §2.1, §10.2): what the Step styling stage
+/// gives, for the slides of [`slides`] in their order; or `None` when the
+/// build is not split into slides, or the document could not be styled.
+///
+/// Fails when an edit to the world cancels it, or a query panics in a
+/// long-lived world ([`Failed`]).
+pub fn steps(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+) -> Result<Option<std::sync::Arc<StepStyles>>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        folio_core::pipeline::step_styles(db, build).clone()
     })
 }
 
@@ -1073,6 +1128,7 @@ pub fn compile_versioned(
         );
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, true));
+        strict_a11y(world, build, &mut diagnostics);
         let mut read = pipeline::compile_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, true));
         read.extend(version_pairing_reads(world, variant, version));
@@ -1119,6 +1175,7 @@ pub fn check_versioned(
         );
         diagnostics.extend(version_pairing(world, variant, version));
         diagnostics.extend(default_leaks(world, build, false));
+        strict_a11y(world, build, &mut diagnostics);
         let mut read = pipeline::check_build::accumulated::<Read>(db, build);
         read.extend(leak_reads(world, build, false));
         read.extend(version_pairing_reads(world, variant, version));

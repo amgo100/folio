@@ -8,7 +8,9 @@
 use std::sync::Arc;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{Abs, BODY, Color, LineCap, LineJoin, Location, Name, Scalar, Value};
+use folio_component::{
+    Abs, BODY, Color, LineCap, LineJoin, Location, Name, QualifiedName, Scalar, Value,
+};
 use folio_draw::{HeadKind, Side, SymbolKind};
 use folio_syntax::Span;
 
@@ -18,8 +20,60 @@ use crate::eval::{self, Content, Element};
 use crate::locate::StyledChildren;
 use crate::style::{Child, ComputedStyle, StyledNode, content_elements, styled_children};
 
+/// The width of a generated drawing, such as a plot, that `width` does not
+/// set, in centimetres; its height is two thirds of it unless `height` sets
+/// it.
+const GENERATED_WIDTH_CM: f64 = 8.0;
+
 /// The most ticks one axis has; more are left out with a warning.
 const MAX_TICKS: usize = 200;
+
+/// Where the primitives of a body take their palette colour from (SPEC
+/// §9.2).
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+enum Place {
+    /// Each its place among its siblings.
+    Sibling,
+    /// All the place of the element that holds them.
+    At(usize),
+    /// None: they take no colour of the palette.
+    Off,
+}
+
+/// The places a drawing's children have taken: primitives among their
+/// siblings, and a generated drawing's children by their element.
+#[derive(Debug, Default)]
+struct Counts {
+    /// The primitives so far.
+    nth: usize,
+    /// How many of each component element came before.
+    of_name: Vec<(QualifiedName, usize)>,
+}
+
+impl Counts {
+    /// The place of the next element named `name` among those so far.
+    fn of(&mut self, name: &QualifiedName) -> usize {
+        match self.of_name.iter_mut().find(|(n, _)| n == name) {
+            Some((_, count)) => {
+                *count += 1;
+                *count - 1
+            }
+            None => {
+                self.of_name.push((name.clone(), 1));
+                0
+            }
+        }
+    }
+}
+
+/// Whether `child` is an element of the component that made `owner`.
+fn is_own(owner: &Element, child: &Element) -> bool {
+    child.name.namespace.is_some() && child.name.namespace == owner.name.namespace
+}
+
+fn is_variant_block(element: &Element) -> bool {
+    is_builtin(&element.name, "in-variant") || is_builtin(&element.name, "except-variant")
+}
 
 /// A drawing, as layout reads it (SPEC §9.1).
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
@@ -131,6 +185,9 @@ pub enum LabelAt {
 pub struct Look {
     /// The colour and width of its line; `None` for no line.
     pub stroke: Option<(Color, Abs)>,
+    /// Its colour, faded by its opacity, whether or not it has a line:
+    /// what its symbols are drawn in where no fill is set.
+    pub color: Color,
     /// Dash and gap lengths; empty for a solid line.
     pub dash: EcoVec<Abs>,
     /// The shape of open ends.
@@ -179,7 +236,20 @@ impl Collector<'_> {
         let mut items = Vec::new();
         if let Some(eval::Value::Content(body)) = element.field(BODY) {
             let mut kids = StyledChildren::new(node);
-            self.draw_children(body, &mut kids, &mut items);
+            let (place, within) = if self.is_generated(&element.name) {
+                (Place::Off, Some(element))
+            } else {
+                (Place::Sibling, None)
+            };
+            self.draw_children(
+                body,
+                &mut kids,
+                &mut items,
+                place,
+                false,
+                within,
+                &mut Counts::default(),
+            );
         }
         let style = &node.style;
         let unit = match element.field("unit") {
@@ -211,7 +281,16 @@ impl Collector<'_> {
                 None
             }
         };
-        let height = size(self, "height");
+        let mut height = size(self, "height");
+        // A generated drawing, such as a plot, has a size of its own: its
+        // geometry is in the units of its data (SPEC §13.3).
+        let width = if self.is_generated(&element.name) {
+            let width = width.unwrap_or(Abs::cm(GENERATED_WIDTH_CM));
+            height = Some(height.unwrap_or(width * (2.0 / 3.0)));
+            Some(width)
+        } else {
+            width
+        };
         let aspect = match self.value(style, "aspect").and_then(number) {
             Some(a) if a > 0.0 && a.is_finite() => Scalar::new(a),
             Some(_) => {
@@ -244,6 +323,26 @@ impl Collector<'_> {
         self.finish(builder, style, element);
     }
 
+    /// Whether an element is one a component draws (SPEC §3.2): a drawing
+    /// whose primitives its generator made.
+    pub(super) fn is_generated(&self, name: &QualifiedName) -> bool {
+        let Some(namespace) = &name.namespace else {
+            return false;
+        };
+        crate::db::component_host(self.db, self.project)
+            .as_ref()
+            .and_then(|host| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+            })
+            .is_some_and(|c| {
+                c.declarations
+                    .generators
+                    .iter()
+                    .any(|g| g.element == name.name)
+            })
+    }
+
     /// A graphic primitive outside a drawing: drawn nowhere, with a warning.
     pub(super) fn stray_primitive(&mut self, element: &Element) {
         self.draw_warning(
@@ -256,18 +355,73 @@ impl Collector<'_> {
     }
 
     /// The primitives of a drawing's or group's body, in order, each with
-    /// its palette colour by its place among its siblings (`:nth`).
+    /// its palette colour by its place (`:nth`, [`Place`]); `hidden` when a
+    /// variant hides what holds them (SPEC §6.3, §6.4). In a drawing a
+    /// component made (`within`, the drawing's element), the component's
+    /// elements hold primitives as groups do: the children written in it,
+    /// such as series, each take the palette entry of its place among the
+    /// children of its name that the variant shows (whether or not
+    /// `hidden` or `answer-space` leaves them out where they stand, but
+    /// not where `display: none` or content for other variants does), and
+    /// the wrappers its generator made, such as gridlines, none.
+    #[allow(clippy::too_many_arguments)]
     fn draw_children<'a>(
         &mut self,
         body: &'a Content,
         kids: &mut StyledChildren<'a>,
         out: &mut Vec<DrawItem>,
+        place: Place,
+        hidden: bool,
+        within: Option<&Element>,
+        counts: &mut Counts,
     ) {
-        let mut nth = 0;
         for child in content_elements(body) {
+            // Content for some variants holds siblings of the elements
+            // around it, which take their places among them where the
+            // variant shows them.
+            if is_variant_block(child) {
+                let inner = match child.field(BODY) {
+                    Some(eval::Value::Content(inner)) => inner,
+                    _ => continue,
+                };
+                if let Some(node) = kids.element(child) {
+                    let hidden = hidden || self.left_out(node.location);
+                    let mut inner_kids = StyledChildren::new(node);
+                    self.draw_children(inner, &mut inner_kids, out, place, hidden, within, counts);
+                }
+                continue;
+            }
+            // The generator's own elements in a drawing it made: a series,
+            // a gridline.
             let Some(node) = kids.element(child) else {
                 continue;
             };
+            let seen = within
+                .filter(|owner| is_own(owner, child))
+                .map(|_| counts.of(&child.name));
+            let hidden = hidden || self.left_out(node.location);
+            if let (Some(seen), Some(owner)) = (seen, within) {
+                // A wrapper the core made carries the span of the drawing's
+                // element (`eval::generate`).
+                let inner_place = if child.span == owner.span {
+                    Place::Off
+                } else {
+                    Place::At(seen)
+                };
+                if let Some(eval::Value::Content(inner)) = child.field(BODY) {
+                    let mut inner_kids = StyledChildren::new(node);
+                    self.draw_children(
+                        inner,
+                        &mut inner_kids,
+                        out,
+                        inner_place,
+                        hidden,
+                        None,
+                        &mut Counts::default(),
+                    );
+                }
+                continue;
+            }
             if !eval::is_graphic_primitive(&child.name) {
                 // Blank paragraphs between calls are no content.
                 if !(is_builtin(&child.name, "paragraph") && blank(child)) {
@@ -281,15 +435,26 @@ impl Collector<'_> {
                 }
                 continue;
             }
-            let index = nth;
-            nth += 1;
-            // A primitive that a variant hides is not drawn (SPEC §6.4),
-            // but keeps its place (§6.3).
-            let hidden = self.left_out(node.location);
+            let index = match place {
+                Place::Sibling => Some(counts.nth),
+                Place::At(n) => Some(n),
+                // A generated drawing's own primitives, such as its axes,
+                // take no colour of its palette.
+                Place::Off => None,
+            };
+            counts.nth += 1;
             if is_builtin(&child.name, "group") {
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
-                    self.draw_children(inner, &mut inner_kids, out);
+                    self.draw_children(
+                        inner,
+                        &mut inner_kids,
+                        out,
+                        Place::Sibling,
+                        hidden,
+                        None,
+                        &mut Counts::default(),
+                    );
                 }
                 continue;
             }
@@ -304,7 +469,7 @@ impl Collector<'_> {
         &mut self,
         element: &Element,
         node: &StyledNode,
-        nth: usize,
+        nth: Option<usize>,
         hidden: bool,
     ) -> Option<DrawItem> {
         let points = |name: &str| -> EcoVec<DrawPoint> {
@@ -579,7 +744,7 @@ impl Collector<'_> {
 
     /// The look of a primitive from its computed style; `nth` is its place
     /// among its siblings, which picks its colour from a palette.
-    fn look(&mut self, element: &Element, style: &ComputedStyle, nth: usize) -> Look {
+    fn look(&mut self, element: &Element, style: &ComputedStyle, nth: Option<usize>) -> Look {
         // `stroke`: a width, a colour and a dash style, or `none`.
         let (mut width, mut color, mut dash_word, mut none) = (None, None, None, false);
         let shorthand = self.value(style, "stroke").cloned();
@@ -617,7 +782,7 @@ impl Collector<'_> {
             _ => Vec::new(),
         };
         let color = color
-            .or_else(|| palette.get(nth % palette.len().max(1)).copied())
+            .or_else(|| nth.and_then(|n| palette.get(n % palette.len().max(1)).copied()))
             .or_else(|| match self.value(style, "color") {
                 Some(Value::Color(c)) => Some(*c),
                 _ => None,
@@ -704,10 +869,27 @@ impl Collector<'_> {
                 }
             }
         };
+        // A size in `symbol` gives way to `symbol-size` where it is set, as
+        // the parts of `stroke` give way to its longhands.
+        let mut symbol_size = Abs::pt(4.0);
         let symbol = match self.value(style, "symbol") {
             Some(Value::Keyword(k)) => SymbolKind::from_name(k.as_str()),
+            Some(Value::Array(items)) => {
+                let mut kind = None;
+                for item in items {
+                    match item {
+                        Value::Keyword(k) => kind = SymbolKind::from_name(k.as_str()),
+                        Value::Length(l) => symbol_size = *l,
+                        _ => {}
+                    }
+                }
+                kind
+            }
             _ => None,
         };
+        if let Some(Value::Length(l)) = self.value(style, "symbol-size") {
+            symbol_size = *l;
+        }
         let head_size = match self.value(style, "head-size") {
             Some(Value::Length(l)) => Some(*l),
             _ => None,
@@ -716,13 +898,14 @@ impl Collector<'_> {
         let tail = head_spec(self.value(style, "tail"), head_size);
         Look {
             stroke,
+            color: fade(color),
             dash,
             cap,
             join,
             fill,
             hatch,
             symbol,
-            symbol_size: self.length(style, "symbol-size"),
+            symbol_size,
             head,
             tail,
         }

@@ -171,20 +171,9 @@ pub(crate) struct BuildArgs {
     #[arg(long)]
     pub(crate) ci: bool,
 
-    /// Require alt text (not yet supported)
+    /// Require alt text: an image or drawing without `alt` is an error
     #[arg(long)]
     pub(crate) strict_a11y: bool,
-}
-
-impl BuildArgs {
-    /// The first flag given that is not supported yet.
-    fn later(&self) -> Option<&'static str> {
-        if self.strict_a11y {
-            Some("--strict-a11y")
-        } else {
-            None
-        }
-    }
 }
 
 impl BuildArgs {
@@ -229,6 +218,10 @@ pub(crate) struct CheckArgs {
     /// `--diagnostics json` as the document's `overrides`
     #[arg(long, value_name = "WHAT", value_parser = ["overrides"])]
     pub(crate) report: Option<String>,
+
+    /// Require alt text: an image or drawing without `alt` is an error
+    #[arg(long)]
+    pub(crate) strict_a11y: bool,
 }
 
 /// The arguments of `folio fmt`.
@@ -321,21 +314,21 @@ pub(crate) fn run() -> ExitCode {
         return status;
     }
     let cli = Cli::parse_from(args);
-    let later = match &cli.command {
-        Command::Build(args) => args.later().map(|flag| format!("`folio build {flag}`")),
-        command => command.later().map(|name| format!("`folio {name}`")),
-    };
+    let later = cli.command.later().map(|name| format!("`folio {name}`"));
     if let Some(what) = later {
         errln!("error: {what} is not yet supported");
         return ExitCode::from(USAGE);
     }
     match cli.command {
-        Command::Build(args) => build::build(&args.project, args.strict_mode(), args.ci),
+        Command::Build(args) => {
+            build::build(&args.project, args.strict_mode(), args.ci, args.strict_a11y)
+        }
         Command::Check(args) => check::check(
             &args.project,
             args.layout,
             args.leaks,
             args.ci,
+            args.strict_a11y,
             args.report.is_some(),
         ),
         Command::Watch(args) => watch::watch(&args),
@@ -386,15 +379,14 @@ mod tests {
         assert_eq!(args.project.variants, ["exam", "markscheme"]);
         assert_eq!(args.project.targets, [Target::Pdf]);
         assert_eq!(args.project.today.unwrap().to_string(), "2026-11-24");
-        assert_eq!(args.later(), None);
+        assert!(!args.strict_a11y);
 
         assert!(parse(&["--target", "html"]).is_err());
         assert!(parse(&["--today", "2026-02-30"]).is_err());
         assert!(parse(&["--compiler", "1.2.0"]).is_err());
-        assert_eq!(parse(&["--compiler", "current"]).unwrap().later(), None);
+        assert!(parse(&["--compiler", "current"]).is_ok());
 
         assert!(parse(&["--ci"]).unwrap().ci);
-        assert_eq!(parse(&["--strict"]).unwrap().later(), None);
         assert_eq!(
             parse(&["--strict"]).unwrap().strict_mode(),
             Some(build::Strict::Enforce)
@@ -405,10 +397,7 @@ mod tests {
         );
         assert_eq!(parse(&[]).unwrap().strict_mode(), None);
         assert!(parse(&["--strict=lax"]).is_err());
-        assert_eq!(
-            parse(&["--strict-a11y"]).unwrap().later(),
-            Some("--strict-a11y")
-        );
+        assert!(parse(&["--strict-a11y"]).unwrap().strict_a11y);
     }
 
     #[test]
@@ -440,6 +429,8 @@ mod tests {
         assert!(parse(&["--report", "overrides"]).unwrap().report.is_some());
         assert!(parse(&["--report", "fonts"]).is_err());
         assert!(parse(&["--strict"]).is_err());
+        assert!(parse(&["--strict-a11y"]).unwrap().strict_a11y);
+        assert!(!parse(&[]).unwrap().strict_a11y);
     }
 
     #[test]

@@ -91,7 +91,7 @@ fn builds_the_corpus() {
         assert_eq!(actual, digest, "{built} of {project}");
         checked += 1;
     }
-    assert_eq!(checked, 37);
+    assert_eq!(checked, 38);
 }
 
 #[test]
@@ -457,15 +457,13 @@ fn promote_writes_both_files() {
 #[test]
 fn rejects_what_is_not_supported_yet() {
     let dir = project(&[("folio.toml", MANIFEST), ("main.fol", "Text.\n")]);
-    for args in [&["build", "--strict-a11y"][..], &["present"]] {
-        let output = folio(dir.path(), args);
-        assert_eq!(output.status.code(), Some(2), "{args:?}");
-        assert!(
-            stderr(&output).contains("is not yet supported"),
-            "{args:?}: {}",
-            stderr(&output)
-        );
-    }
+    let output = folio(dir.path(), &["present"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("is not yet supported"),
+        "{}",
+        stderr(&output)
+    );
     assert!(!dir.path().join("out").exists());
 
     let output = folio(dir.path(), &["--version"]);
@@ -1268,4 +1266,38 @@ fn folio_check_layout_shows_every_layout_diagnostic() {
     }
     assert_eq!(all.len(), plain.len() + folio::layout::DETAIL_CODES.len());
     assert_eq!(codes(&["build"]), plain);
+}
+
+/// `--strict-a11y` (SPEC §9.4, §11.1): `folio check` reports each image
+/// and drawing without `alt` as an error and fails, and passes once each
+/// is described; `folio build` writes no file while one is not.
+#[test]
+fn strict_a11y_requires_alt_text() {
+    let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"10\">\
+               <rect width=\"20\" height=\"10\"/></svg>";
+    let main = "#image(\"ball.svg\", width: 2cm)\n\n#draw(unit: 1cm)[\n#path((0, 0), (1, 1))\n]\n";
+    let dir = project(&[
+        ("folio.toml", MANIFEST),
+        ("main.fol", main),
+        ("ball.svg", svg),
+    ]);
+
+    // Without the flag, nothing is required.
+    assert!(folio(dir.path(), &["check"]).status.success());
+
+    let output = folio(dir.path(), &["check", "--strict-a11y"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    let text = stderr(&output);
+    assert!(text.contains("this image has no alt text"), "{text}");
+    assert!(text.contains("this drawing has no alt text"), "{text}");
+
+    let output = folio(dir.path(), &["build", "--strict-a11y"]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(!dir.path().join("out").exists());
+
+    let described = "#image(\"ball.svg\", width: 2cm, alt: \"A ball.\")\n\n\
+                     #draw(unit: 1cm, alt: \"A line.\")[\n#path((0, 0), (1, 1))\n]\n";
+    fs::write(dir.path().join("main.fol"), described).unwrap();
+    let output = folio(dir.path(), &["check", "--strict-a11y"]);
+    assert!(output.status.success(), "{}", stderr(&output));
 }

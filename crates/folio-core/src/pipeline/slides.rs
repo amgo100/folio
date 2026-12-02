@@ -33,6 +33,7 @@ use ecow::{EcoString, EcoVec, eco_format};
 use folio_component::{Abs, ElementKind, Location, Name, Point, QualifiedName, Rect, Scalar, Size};
 use folio_syntax::{Span, SyntaxNode};
 
+use super::steps::{ControlKind, Counter, Effect, Effects, StepControl};
 use crate::db::{Build, Db, Project};
 use crate::diag::{self, Diagnostic};
 use crate::eval::Element;
@@ -265,8 +266,14 @@ pub struct Slide {
     /// Its speaker notes: its elements whose `slide-role` is `notes`, which
     /// its pages leave out.
     pub notes: EcoVec<Location>,
-    /// How many steps it has (§10.1): 1 until steps are numbered (#90).
+    /// How many steps it has (§10.1): the highest step its controls name,
+    /// and at least 1.
     pub steps: u32,
+    /// Its step controls, in document order ([`super::steps`]).
+    pub controls: EcoVec<StepControl>,
+    /// How it is entered (SPEC §10.2): the computed `transition` of the
+    /// block that starts it.
+    pub transition: Option<Effect>,
 }
 
 /// The name of the page master of the pages of a slide of the layout of
@@ -326,6 +333,19 @@ pub(crate) fn split(
         shown: Vec::new(),
     };
     plan.visit(&styled.root);
+    let mut numbering = Numbering {
+        db,
+        styled,
+        slide_of: &plan.slide_of,
+        elements: HashMap::new(),
+        counters: plan.slides.iter().map(|_| Counter::new()).collect(),
+        slides: &mut plan.slides,
+    };
+    collect_elements(root, &mut numbering.elements);
+    numbering.visit(&styled.root, None, 1, false);
+    for (slide, counter) in numbering.slides.iter_mut().zip(&numbering.counters) {
+        slide.steps = counter.highest;
+    }
     let mut slides = plan.slides;
     let slide_of = plan.slide_of;
     let shown = plan.shown;
@@ -397,6 +417,210 @@ pub(crate) fn split(
             slides: slides.into_iter().collect(),
         },
     ))
+}
+
+impl Slide {
+    /// What step `step` of the slide leaves out, hides and emphasises
+    /// (SPEC §10.1): each with all it holds.
+    pub fn state(&self, step: u32) -> StepState {
+        let mut state = StepState::default();
+        for control in &self.controls {
+            let on = control.steps.contains(step);
+            match control.kind {
+                ControlKind::Only if !on => state.absent.push(control.location),
+                ControlKind::Paused
+                | ControlKind::Uncover
+                | ControlKind::Steps
+                | ControlKind::Reveal
+                    if !on =>
+                {
+                    state.hidden.push(control.location)
+                }
+                ControlKind::Alert if on => state.alerted.push(control.location),
+                ControlKind::Pause if !on => state.pauses.push(control.location),
+                _ => {}
+            }
+        }
+        state
+    }
+}
+
+/// What a step of a slide leaves out, hides and emphasises (SPEC §10.1).
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub struct StepState {
+    /// The elements present on other steps only, taking no space on this
+    /// one (`#only`).
+    pub absent: Vec<Location>,
+    /// The elements whose space this step keeps, but which it does not
+    /// show (`#uncover`, after a `#pause`, `steps:`, `reveal`).
+    pub hidden: Vec<Location>,
+    /// The elements this step emphasises (`#alert`).
+    pub alerted: Vec<Location>,
+    /// The pauses this step has not reached: the text after each in its
+    /// paragraph is hidden, its space kept, as the elements after it are
+    /// ([`Self::hidden`]).
+    pub pauses: Vec<Location>,
+}
+
+/// Every element of a document tree, by location.
+fn collect_elements<'a>(element: &'a Element, out: &mut HashMap<Location, &'a Element>) {
+    out.insert(element.location, element);
+    for (_, value) in element.fields.iter() {
+        collect_value(value, out);
+    }
+}
+
+/// The elements a field's value holds: content, or content in arrays and
+/// dictionaries.
+fn collect_value<'a>(value: &'a crate::eval::Value, out: &mut HashMap<Location, &'a Element>) {
+    match value {
+        crate::eval::Value::Content(content) => {
+            for child in crate::style::content_elements(content) {
+                collect_elements(child, out);
+            }
+        }
+        crate::eval::Value::Array(items) => {
+            for item in items.iter() {
+                collect_value(item, out);
+            }
+        }
+        crate::eval::Value::Dict(dict) => {
+            for (_, item) in dict.iter() {
+                collect_value(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Numbers the steps of a build's slides (SPEC §10.1): walks each slide in
+/// document order with its pause counter, recording its controls.
+struct Numbering<'a> {
+    db: &'a dyn Db,
+    styled: &'a Styled,
+    slide_of: &'a HashMap<Key, usize>,
+    elements: HashMap<Location, &'a Element>,
+    counters: Vec<Counter>,
+    slides: &'a mut Vec<Slide>,
+}
+
+impl Numbering<'_> {
+    /// Visits a node on slide `slide` (`None` off slides), whose parent on
+    /// the same slide is visible from step `from`; `revealed` where its
+    /// parent is a list whose items are revealed.
+    fn visit(&mut self, node: &StyledNode, slide: Option<usize>, from: u32, revealed: bool) {
+        let key = (node.location, node.name.clone());
+        let own = self.slide_of.get(&key).copied();
+        let (slide, mut from) = match (own, slide) {
+            (Some(own), Some(parent)) if own == parent => (Some(own), from),
+            (Some(own), _) => (Some(own), 1),
+            (None, parent) => (parent, from),
+        };
+        let Some(s) = slide else {
+            for child in &node.children {
+                self.visit(child, None, 1, false);
+            }
+            return;
+        };
+        if node.location == self.slides[s].start && self.slides[s].transition.is_none() {
+            self.slides[s].transition = self.styled.value(node, "transition").and_then(Effect::of);
+        }
+        let NodeName::Element(name) = &node.name else {
+            for child in &node.children {
+                self.visit(child, slide, from, false);
+            }
+            return;
+        };
+        // Speaker notes are not on the slide's pages.
+        if role(self.styled, node) == Some(SlideRole::Notes) {
+            return;
+        }
+        let builtin = name.namespace.is_none();
+        let element = self.elements.get(&node.location).copied();
+        if builtin && name.name.as_str() == "pause" {
+            let step = self.counters[s].pause();
+            self.record(s, node, ControlKind::Pause, steps_from(step));
+            return;
+        }
+        // What follows a pause on its slide, outermost first.
+        let paused = self.counters[s].paused;
+        if paused > from {
+            from = paused;
+            self.record(s, node, ControlKind::Paused, steps_from(paused));
+        }
+        let control = |kind| (kind, "on");
+        let own_control = match (builtin, name.name.as_str()) {
+            (true, "only") => Some(control(ControlKind::Only)),
+            (true, "uncover") => Some(control(ControlKind::Uncover)),
+            (true, "alert") => Some(control(ControlKind::Alert)),
+            _ => None,
+        };
+        let spec = |kind: ControlKind, field: &str, this: &mut Self| {
+            let text = match element.and_then(|e| e.field(field)) {
+                Some(crate::eval::Value::Str(text)) => text.clone(),
+                Some(crate::eval::Value::Int(n)) => eco_format!("{n}"),
+                _ => return,
+            };
+            match this.counters[s].resolve(&text) {
+                Ok(steps) => this.record(s, node, kind, steps),
+                Err(message) => diag::report(this.db, Diagnostic::error(node.span, message)),
+            }
+        };
+        if let Some((kind, field)) = own_control {
+            spec(kind, field, self);
+        }
+        spec(ControlKind::Steps, "steps", self);
+        if revealed && name.name.as_str().ends_with("-item") {
+            match self.counters[s].resolve("+-") {
+                Ok(steps) => self.record(s, node, ControlKind::Reveal, steps),
+                Err(message) => diag::report(self.db, Diagnostic::error(node.span, message)),
+            }
+        }
+        let reveals = builtin
+            && matches!(name.name.as_str(), "list" | "enum" | "terms")
+            && matches!(
+                self.styled.value(node, "reveal"),
+                Some(folio_component::Value::Bool(true))
+            );
+        for child in &node.children {
+            self.visit(child, slide, from, reveals);
+        }
+    }
+
+    /// Records a control on slide `slide`.
+    fn record(
+        &mut self,
+        slide: usize,
+        node: &StyledNode,
+        kind: ControlKind,
+        steps: super::steps::StepSet,
+    ) {
+        let effect = |name: &str| self.styled.value(node, name).and_then(Effect::of);
+        let effects = Effects {
+            entrance: effect("entrance"),
+            exit: effect("exit"),
+            emphasis: effect("emphasis-effect"),
+            state: effect("state-effect"),
+            duration: match self.styled.value(node, "duration") {
+                Some(folio_component::Value::Duration(d)) => Some(*d),
+                _ => None,
+            },
+        };
+        self.slides[slide].controls.push(StepControl {
+            kind,
+            location: node.location,
+            span: node.span,
+            steps,
+            effects,
+        });
+    }
+}
+
+/// The steps from `step` on.
+fn steps_from(step: u32) -> super::steps::StepSet {
+    super::steps::StepSet {
+        ranges: EcoVec::from([(step, None)]),
+    }
 }
 
 /// The selectors that the `doc` element's computed `slide-break` names,
@@ -608,6 +832,8 @@ impl Plan<'_> {
             pictures: EcoVec::new(),
             notes: EcoVec::new(),
             steps: 1,
+            controls: EcoVec::new(),
+            transition: None,
         });
         self.shown.push(false);
         self.filled = false;

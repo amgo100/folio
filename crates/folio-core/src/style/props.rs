@@ -322,17 +322,18 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
     if property.name.namespace.is_some() {
         return None;
     }
-    // The Sequence stage reads these (SPEC §11.3).
+    // The Sequence stage reads these (SPEC §10.1, §11.3).
     if property.group == GroupId::SLIDES
         && matches!(
             property.name.name.as_str(),
-            "slide-break" | "slide-role" | "slide-layout"
+            "slide-break" | "slide-role" | "slide-layout" | "reveal"
         )
     {
         return None;
     }
+    // Effects are stored with the steps they play on, for the targets that
+    // play them; PDF shows the states between them (SPEC §10.2, §10.4).
     Some(match property.group {
-        GroupId::ANIMATION => "animation effects",
         GroupId::SLIDES => "slides",
         _ => return None,
     })
@@ -969,13 +970,19 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Paint,
     );
     let symbols: Vec<&str> = folio_draw::SymbolKind::NAMES.to_vec();
+    // `symbol: cross 3pt`: a kind and, optionally, its size.
     prop(
         "symbol",
-        any_of([PropertyType::None, Auto, kw(&symbols)]),
+        any_of([
+            PropertyType::None,
+            Auto,
+            kw(&symbols),
+            list(any_of([kw(&symbols), Length])),
+        ]),
         Value::Auto,
         Layout,
     );
-    prop("symbol-size", Length, pt(4.0), Layout);
+    prop("symbol-size", any_of([Auto, Length]), Value::Auto, Layout);
     // `head: stealth 5pt`: a kind and, optionally, its size. `auto` is a
     // stealth head on an arrow and none on any other line.
     let heads: Vec<&str> = folio_draw::HeadKind::NAMES.to_vec();

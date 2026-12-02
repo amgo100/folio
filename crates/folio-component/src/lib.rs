@@ -28,6 +28,9 @@
 //! - **Aggregates**: [`AggregateDecl`]s, query functions over the
 //!   component's element instances that [`Component::aggregate`] computes
 //!   from an [`InstanceTree`], such as an exam's total marks.
+//! - **Graphic generators**: [`GeneratorDecl`]s, elements whose instances
+//!   [`Component::generate`] draws as graphic [`Primitive`]s, sampling
+//!   functions and measuring text through a [`GraphicCx`].
 //! - **Target mappings**: the targets a component maps its elements to
 //!   ([`ComponentManifest::targets`], [`MappingDecl`]) and the fallback each
 //!   element declares for the others; [`resolve_mapping`] works out the
@@ -54,6 +57,7 @@ mod export;
 mod fragment;
 mod furniture;
 mod geom;
+mod graphic;
 mod image;
 mod instance;
 mod lint;
@@ -84,6 +88,10 @@ pub use self::export::{ExportBlock, ExportInline};
 pub use self::fragment::{Fragment, FragmentItem, ImageBox, ObjectBox};
 pub use self::furniture::{FurnitureDecl, Mark, PageView, RESERVED_FURNITURE};
 pub use self::geom::{Abs, Em, Point, Ratio, Rect, Scalar, Size};
+pub use self::graphic::{
+    AxisTitle, GeneratorDecl, Graphic, GraphicCx, GraphicItem, GraphicPoint, GraphicProblem,
+    Primitive,
+};
 pub use self::image::{Image, ImageFormat, Orientation};
 pub use self::instance::{Instance, InstanceTree, Part};
 pub use self::lint::{LintDiagnostic, Related, Severity};

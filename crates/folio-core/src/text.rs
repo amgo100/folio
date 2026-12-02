@@ -913,7 +913,10 @@ impl Collector<'_> {
     /// Collects the paragraphs of an element and its descendants, in a
     /// block of the element's.
     fn element(&mut self, element: &Element, node: &StyledNode) {
-        if !is_builtin(&element.name, "image") && !is_builtin(&element.name, "draw") {
+        if !is_builtin(&element.name, "image")
+            && !is_builtin(&element.name, "draw")
+            && !self.is_generated(&element.name)
+        {
             self.check_width(element, &node.style);
         }
         let space = match self.measuring {
@@ -1508,7 +1511,7 @@ impl Collector<'_> {
     fn element_content(&mut self, element: &Element, node: &StyledNode) {
         // A drawing is one object, in a paragraph of its own (SPEC §9);
         // its primitives are drawn by it alone.
-        if is_builtin(&element.name, "draw") {
+        if is_builtin(&element.name, "draw") || self.is_generated(&element.name) {
             self.drawing(element, node);
             return;
         }
@@ -2219,6 +2222,11 @@ impl Collector<'_> {
         if is_builtin(&element.name, "image") {
             let image = self.image(element, node);
             out.object_with(style, element, node.location, None, image);
+            return;
+        }
+        // A pause shows nothing: it marks where its slide's next step
+        // starts (SPEC §10.1).
+        if is_builtin(&element.name, "pause") {
             return;
         }
         self.not_laid_out(element);

@@ -22,11 +22,12 @@
 //! would, without writing. `folio check`, the language server and the
 //! preview stop there; [`compile_build`] goes on to [`emit`].
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use ecow::{EcoString, EcoVec, eco_format};
-use folio_component::{ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
-use folio_core::db::{Build, Bytes, Db, build_output, source_file};
+use folio_component::{BODY, ElementKind, FontId, Location, QualifiedName, SourceRef, Target};
+use folio_core::db::{Build, Bytes, Db, build_output, component_host, source_file};
 use folio_core::diag::{self, Diagnostic};
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::{Fonts, fonts};
@@ -37,6 +38,7 @@ use folio_core::pipeline::{resolution, selected_root};
 use folio_core::project::ProjectPath;
 use folio_core::resolve::Resolution;
 use folio_core::span_map::{source_ref, span};
+use folio_core::style::{NodeName, Piece, StyledNode};
 use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, text};
 use folio_pdf::{
     Destination, Link, LinkTarget, ListKind, Navigation, Preflight, Provenance, Role, Span2, Tag,
@@ -1265,4 +1267,242 @@ impl folio_pdf::FontTable for FontTable<'_> {
     fn font(&self, id: FontId) -> Option<folio_fonts::Font> {
         self.0.faces().get(usize::try_from(id.0).ok()?)?.font()
     }
+}
+
+/// What [`missing_alt`] finds.
+#[derive(Debug, Clone, Default, Eq, PartialEq, Hash)]
+pub(crate) struct MissingAlt {
+    /// An error at each image and drawing without alt text.
+    pub(crate) errors: EcoVec<Diagnostic>,
+    /// Every element a template image without alt text is shown for, where
+    /// the PDF writer warns of it.
+    pub(crate) shown: EcoVec<DiagSpan>,
+}
+
+/// The code of the errors that `--strict-a11y` reports (SPEC §9.4, §11.1).
+pub(crate) const STRICT_A11Y: &str = "strict-a11y";
+
+/// The images and drawings a build shows without alt text, each an error
+/// at its element, as `--strict-a11y` reports them (SPEC §9.4, §11.1),
+/// whatever the target: PDF/UA-1 requires a description of each, and an
+/// Office writer would export each without one. An element a component's
+/// generator draws, such as a plot, is a drawing. Only what the variant
+/// shows counts: the document tree after Select, less the elements it
+/// shows as a space or replaces with a placeholder, with content in lists
+/// and dictionaries of fields, and the `image(..)` items of the render
+/// templates and trailers of the styled tree after it, each reported at
+/// its primitive, with the first element it is shown for as a related
+/// span. A drawing is one picture, so the images in its labels need no
+/// description of their own. `alt` that is empty or only spaces describes
+/// nothing, and counts as none. One error stands for every instance made
+/// from one place, as a loop makes them. Empty when the document cannot
+/// be styled, as nothing is written then.
+#[salsa::tracked(returns(ref))]
+pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> MissingAlt {
+    struct Walk {
+        /// The components' elements that generators draw (SPEC §3.2), such
+        /// as plots: each is a drawing.
+        generated: Vec<QualifiedName>,
+        /// The elements whose content Select replaced with a space or a
+        /// placeholder (SPEC §6.3): they show no image or drawing.
+        replaced: HashSet<Location>,
+        found: ContentFinder,
+        /// The lists and dictionaries walked, by the address and length of
+        /// their storage, which clones share: shared parts are walked once
+        /// (#491). The tree walked keeps the storage alive.
+        walked: HashSet<(usize, usize)>,
+        reported: HashSet<Span>,
+        out: MissingAlt,
+    }
+    impl Walk {
+        fn report(&mut self, span: Span, noun: &str) {
+            // A detached span names no place, so each such element counts.
+            if self.reported.insert(span) || span.is_detached() {
+                self.out.errors.push(
+                    Diagnostic::error(span, eco_format!("this {noun} has no alt text"))
+                        .with_code(STRICT_A11Y)
+                        .with_hint(
+                            "`--strict-a11y` requires a description of every image and drawing: \
+                             describe what it shows with `alt: \"..\"`",
+                        ),
+                );
+            }
+        }
+        /// A template's `image(..)` without alt text: reported at the
+        /// primitive, where its description belongs, once, with the
+        /// element it is shown for as a related span (where layout and the
+        /// PDF writer place it).
+        fn report_template(&mut self, primitive: Span, element: Span) {
+            self.out.shown.push(element.into());
+            if self.reported.insert(primitive) || primitive.is_detached() {
+                self.out.errors.push(
+                    Diagnostic::error(primitive, "this template image has no alt text")
+                        .with_code(STRICT_A11Y)
+                        .with_related(element, "shown here")
+                        .with_hint(
+                            "`--strict-a11y` requires a description of every image: describe \
+                             it in the template with `image(\"..\", alt: \"..\")`",
+                        ),
+                );
+            }
+        }
+        fn element(&mut self, element: &Element) {
+            if self.replaced.contains(&element.location) || placeholder(element) {
+                self.replaced.insert(element.location);
+                return;
+            }
+            let what = if element.name.namespace.is_none() {
+                match element.name.name.as_str() {
+                    "image" => Some("image"),
+                    "draw" => Some("drawing"),
+                    _ => None,
+                }
+            } else if self.generated.contains(&element.name) {
+                Some("drawing")
+            } else {
+                None
+            };
+            if let Some(noun) = what {
+                let described = match element.fields.get("alt") {
+                    Some(Value::Str(text)) => described(text),
+                    _ => false,
+                };
+                if !described {
+                    self.report(element.span, noun);
+                }
+                // A drawing is one picture, which its own `alt` describes,
+                // images in its labels included.
+                if noun == "drawing" {
+                    return;
+                }
+            }
+            for (key, value) in element.fields.iter() {
+                // Style values hold no content a document shows (D-735-1).
+                if !holds_style_values(element, key) {
+                    self.value(value);
+                }
+            }
+        }
+        fn value(&mut self, value: &Value) {
+            match value {
+                Value::Content(content) => {
+                    for node in content.nodes() {
+                        if let Node::Element(child) = node {
+                            self.element(child);
+                        }
+                    }
+                }
+                // A list or dictionary without content is not walked, as
+                // its shared parts could take exponential time (#491).
+                _ if !self.found.holds(value) => {}
+                Value::Array(items) | Value::Call(_, items) => {
+                    let slice = items.as_slice();
+                    if self.walked.insert((slice.as_ptr() as usize, slice.len())) {
+                        slice.iter().for_each(|item| self.value(item));
+                    }
+                }
+                Value::Dict(dict) => {
+                    let first = dict
+                        .iter()
+                        .next()
+                        .map(|(_, v)| std::ptr::from_ref(v) as usize);
+                    if self.walked.insert((first.unwrap_or(0), dict.len())) {
+                        dict.iter().for_each(|(_, item)| self.value(item));
+                    }
+                }
+                _ => {}
+            }
+        }
+        fn styled(&mut self, node: &StyledNode) {
+            // What Select replaced shows no template's images either.
+            if self.replaced.contains(&node.location) {
+                return;
+            }
+            // A drawing is one picture, which its own `alt` describes.
+            if let NodeName::Element(name) = &node.name
+                && ((name.namespace.is_none() && name.name.as_str() == "draw")
+                    || self.generated.contains(name))
+            {
+                return;
+            }
+            for expansion in [&node.template, &node.trailer].into_iter().flatten() {
+                if let Some(header) = &expansion.header {
+                    self.pieces(&header.items, node.span);
+                }
+                if let Some(body) = &expansion.body {
+                    self.pieces(body, node.span);
+                }
+            }
+            for child in &node.children {
+                self.styled(child);
+            }
+        }
+        fn pieces(&mut self, pieces: &[Piece], at: Span) {
+            for piece in pieces {
+                match piece {
+                    Piece::Image { alt, span, .. } => {
+                        if !alt.as_deref().is_some_and(described) {
+                            self.report_template(*span, at);
+                        }
+                    }
+                    Piece::Block(block) => self.pieces(&block.children, at),
+                    _ => {}
+                }
+            }
+        }
+    }
+    fn described(text: &str) -> bool {
+        !text.trim().is_empty()
+    }
+    /// Whether Select replaced an element's content with a placeholder's
+    /// text, which stands for the whole element and records no node: its
+    /// body is that text alone, and an image has lost its path.
+    fn placeholder(element: &Element) -> bool {
+        let body = match element.fields.get(BODY) {
+            Some(Value::Content(body)) => body.nodes(),
+            _ => &[],
+        };
+        let text = matches!(body, [Node::Text { span, .. }] if span.is_detached());
+        text || (element.name.namespace.is_none()
+            && element.name.name.as_str() == "image"
+            && element.fields.get("path").is_none())
+    }
+    let generated = component_host(db, build.project(db))
+        .as_ref()
+        .map(|host| {
+            host.components()
+                .flat_map(|c| {
+                    c.declarations.generators.iter().map(|g| {
+                        QualifiedName::qualified(c.manifest.namespace(), g.element.clone())
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    // Elements shown as a space keep their name but none of their content.
+    let replaced = folio_core::pipeline::select(db, build.base(db))
+        .as_ref()
+        .map(|s| {
+            s.spaces
+                .iter()
+                .filter(|space| space.part.is_none())
+                .map(|space| space.location)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut walk = Walk {
+        generated,
+        replaced,
+        found: ContentFinder::default(),
+        walked: HashSet::new(),
+        reported: HashSet::new(),
+        out: MissingAlt::default(),
+    };
+    if let Some(root) = selected_root(db, build) {
+        walk.element(root);
+    }
+    if let Some(styled) = step_styled(db, build) {
+        walk.styled(&styled.root);
+    }
+    walk.out
 }

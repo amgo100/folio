@@ -64,7 +64,9 @@ pub use self::template::{
     Template,
 };
 pub(crate) use self::tree::master_view;
-pub(crate) use self::tree::{Child, Restyler, content_elements, plain_view, styled_children};
+pub(crate) use self::tree::{
+    Child, Restyler, content_elements, plain_view, styled_children, styled_with_steps,
+};
 pub use self::tree::{
     MasterStyle, NOTE_PART, Styled, StyledNode, VECTOR_PART, cell_columns, font_declaration,
     font_declarations, slide_masters, styles,

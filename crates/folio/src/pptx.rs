@@ -591,6 +591,8 @@ fn one_slide(collected: &Collected) -> Slides {
             pictures: Default::default(),
             notes: Default::default(),
             steps: 1,
+            controls: Default::default(),
+            transition: None,
         }]
         .into_iter()
         .collect(),

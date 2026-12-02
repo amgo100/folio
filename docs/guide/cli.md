@@ -83,7 +83,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 | `--diagnostics <FORMAT>` | `human` (the default) or `json` |
 | `--strict[=report]` | Force strict mode for this build: formatting in content is an error. With `=report` the violations are warnings and the build goes on ([strict mode](stylesheets.md#strict-mode)) |
 | `--ci` | Build as on a CI server: a font taken from the computer rather than pinned is an error, and every build is checked for leaks ([the leak check](variants.md#the-leak-check)) |
-| `--strict-a11y` | Require alt text. Not yet supported: exit code 2 |
+| `--strict-a11y` | Require alt text: each image and drawing the build shows without `alt` is an error, in every target, and the build writes no file |
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
 - It never writes outside the project folder, and never over the manifest, the lockfile, a content file, a stylesheet, a hidden file or a font in `fonts/`.
@@ -102,6 +102,7 @@ Runs every build up to the point of writing and reports the same diagnostics as 
 | `--leaks` | Also check that content a variant hides reaches none of its outputs. On without it with `--ci`, in strict mode, with `[leaks] check = true` in `folio.toml`, and for variants in a numbering group unless it sets `check = false` |
 | `--ci` | Check as on a CI server, as `folio build --ci` does |
 | `--report overrides` | Also list the local overrides, one per line on standard output, or as the `overrides` field with `--diagnostics json` ([listing overrides](stylesheets.md#listing-overrides)) |
+| `--strict-a11y` | Require alt text, as `folio build --strict-a11y` does |
 
 `folio build` also leaves out the softer layout problems; only `folio check --layout` shows them.
 

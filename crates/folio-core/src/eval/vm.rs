@@ -106,6 +106,9 @@ pub(crate) struct Vm<'a> {
     /// and cleared inside code, so that an error in a function reaches the
     /// markup that called it, with its trace.
     pub(crate) recover: bool,
+    /// Whether the primitives being made are a generator's, in the units
+    /// of its data, which bound no coordinate (SPEC §3.2, §9.1).
+    pub(super) unbounded_geometry: bool,
     /// The errors that markup turned into markers, here and in the
     /// evaluations of the files and calls this one used, for whoever uses
     /// this evaluation to report ([`Memo::recovered`]).
@@ -244,6 +247,7 @@ impl<'a> Vm<'a> {
             ticks: 0,
             flow: None,
             recover: false,
+            unbounded_geometry: false,
             recovered: IndexSet::new(),
             poisoned: BTreeSet::new(),
             math_depth: 0,
@@ -1166,10 +1170,16 @@ impl<'a> Vm<'a> {
     /// start again at the file's depth. The variables that a failed `let` or
     /// import would have bound are poisoned, so their uses fail without
     /// errors of their own.
-    fn recover_from(&mut self, stop: Stop, expr: ast::Expr<'_>) -> EvalResult<Content> {
-        let exhausted = self.cost.steps > self.limits.steps
+    /// Whether evaluation has run past one of its limits (steps, memory or
+    /// call depth), after which nothing recovers from an error.
+    pub(super) fn exhausted(&self) -> bool {
+        self.cost.steps > self.limits.steps
             || self.cost.bytes > self.limits.memory
-            || self.calls.len() as u64 > self.call_limit();
+            || self.calls.len() as u64 > self.call_limit()
+    }
+
+    fn recover_from(&mut self, stop: Stop, expr: ast::Expr<'_>) -> EvalResult<Content> {
+        let exhausted = self.exhausted();
         if !self.recover || exhausted {
             return Err(stop);
         }
@@ -1372,6 +1382,20 @@ impl<'a> Vm<'a> {
                 match value? {
                     // A formula shows as an inline equation.
                     Value::Math(formula) => self.math_content(formula, false, span)?,
+                    // `#pause` takes no arguments: written bare, it is a
+                    // call (SPEC §10.1).
+                    Value::Func(Func::Element(name))
+                        if name.namespace.is_none() && name.name.as_str() == "pause" =>
+                    {
+                        match self.call(
+                            Func::Element(name),
+                            Args::new(span, EcoVec::new()),
+                            span,
+                        )? {
+                            Value::Content(content) => content,
+                            value => self.display(value, span)?,
+                        }
+                    }
                     // A function or element shown rather than called is
                     // likely a call written apart from its arguments (#599).
                     value @ Value::Func(_) => {
@@ -2412,6 +2436,16 @@ impl<'a> Vm<'a> {
     fn call_value(&mut self, callee: Value, args: Args, span: Span) -> EvalResult<Value> {
         match callee {
             Value::Func(func) => self.call(func, args, span),
+            // A component's namespace that has an element of its own name,
+            // such as `plot`, is called as that element: `#plot(..)` (SPEC
+            // §13.3), while `plot.series` still names its other elements.
+            Value::Module(ref module)
+                if let Some(Value::Func(func @ Func::Element(_))) =
+                    module.scope().get(module.name()) =>
+            {
+                let func = func.clone();
+                self.call(func, args, span)
+            }
             v => bail!(span, "{} is not a function", a_type(v.type_name())),
         }
     }

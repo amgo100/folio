@@ -200,12 +200,12 @@ impl Vm<'_> {
         }
 
         if super::graphic::is_primitive(name) || is_builtin(name, "draw") {
-            super::graphic::check(name, &fields, span)?;
+            super::graphic::check(name, &fields, span, self.unbounded_geometry)?;
         }
         let mut fields = canonical_fields(schema, fields);
         // Content for some variants that is inline drops the blank lines a
         // body written on lines of its own starts and ends with.
-        if (is_builtin(name, "in-variant") || is_builtin(name, "except-variant"))
+        if is_either(name)
             && let Some(Value::Content(body)) = fields.get(BODY)
             && !body_holds_blocks(body)
         {
@@ -220,7 +220,7 @@ impl Vm<'_> {
             STYLED if name.namespace.is_none() && holds_blocks(&fields) => ElementKind::Block,
             // Content for some variants is a block where it holds blocks,
             // and inline otherwise (SPEC §6.2).
-            "in-variant" | "except-variant"
+            "in-variant" | "except-variant" | "only" | "uncover" | "alert"
                 if name.namespace.is_none()
                     && matches!(fields.get(BODY), Some(Value::Content(body)) if body_holds_blocks(body)) =>
             {
@@ -228,7 +228,7 @@ impl Vm<'_> {
             }
             _ => schema.kind,
         };
-        Ok(Content::node(Node::Element(Element {
+        let element = Element {
             name: name.clone(),
             kind,
             fields,
@@ -236,7 +236,10 @@ impl Vm<'_> {
             span,
             location: Location::DETACHED,
             origin: self.origin,
-        })))
+        };
+        // An element a component draws gets its drawing (SPEC §3.2).
+        let element = self.generated(element)?;
+        Ok(Content::node(Node::Element(element)))
     }
 
     /// Makes a slot's sub-block: `#statement[..]` in `#example[..]`.
@@ -357,9 +360,7 @@ impl Vm<'_> {
                 check_slots(&content)?;
                 // `styled`, `#in-variant` and `#except-variant` hold blocks
                 // too.
-                let either = is_builtin(name, STYLED)
-                    || is_builtin(name, "in-variant")
-                    || is_builtin(name, "except-variant");
+                let either = is_builtin(name, STYLED) || is_either(name);
                 if *kind == ContentKind::Inline && !either {
                     check_inline(&content, || eco_format!("the body of `{name}`"), span)?;
                 }
@@ -644,6 +645,10 @@ fn coerce(ty: &FieldType, value: Value, span: Span) -> StrResult<Value> {
         (FieldType::Ref, Value::Str(text)) => {
             return Err(eco_format!("a reference is a label; write `<{text}>`"));
         }
+        // A function, which a graphic generator samples (SPEC §3.2).
+        (FieldType::Function, Value::Func(_)) => value,
+        // Any plain value, which the element's component checks.
+        (FieldType::Any, v) if super::generate::is_plain(v) => value,
         (FieldType::Array(item), Value::Array(items)) => {
             let mut out = Array::with_capacity(items.len());
             for (i, v) in items.iter().enumerate() {
@@ -680,6 +685,8 @@ fn describe(ty: &FieldType) -> EcoString {
         FieldType::Length => "a length".into(),
         FieldType::Color => "a colour".into(),
         FieldType::Element => "an element".into(),
+        FieldType::Function => "a function".into(),
+        FieldType::Any => "a value".into(),
     }
 }
 
@@ -696,6 +703,8 @@ fn plural(ty: &FieldType) -> EcoString {
         FieldType::Length => "lengths".into(),
         FieldType::Color => "colours".into(),
         FieldType::Element => "elements".into(),
+        FieldType::Function => "functions".into(),
+        FieldType::Any => "values".into(),
     }
 }
 
@@ -911,6 +920,17 @@ fn check_classes(names: &[Value], span: Span) -> EvalResult<()> {
         }
     }
     Ok(())
+}
+
+/// Whether an element is inline where its body is inline and a block where
+/// its body holds blocks: content for some variants (SPEC §6.2) and the
+/// step controls `only`, `uncover` and `alert` (§10.1).
+fn is_either(name: &QualifiedName) -> bool {
+    name.namespace.is_none()
+        && matches!(
+            name.name.as_str(),
+            "in-variant" | "except-variant" | "only" | "uncover" | "alert"
+        )
 }
 
 /// Checks a step specification (SPEC §10.1): comma-separated items, each a

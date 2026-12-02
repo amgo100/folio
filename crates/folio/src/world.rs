@@ -71,6 +71,9 @@ pub struct World {
     /// In a long-lived world, what the last compilation of each build that
     /// did not panic gave, shared by every handle.
     kept: Option<Arc<Kept>>,
+    /// Whether alt text is required, as `--strict-a11y` asks (SPEC §9.4,
+    /// §11.1); [`World::set_strict_a11y`].
+    strict_a11y: bool,
 }
 
 /// What a long-lived world keeps of each build ([`WorldBuilder::long_lived`]),
@@ -228,12 +231,15 @@ impl Default for WorldBuilder {
 impl WorldBuilder {
     /// The first-party components (SPEC §13), registered in the order
     /// their default stylesheets apply: those that exist so far, the exam
-    /// (`folio-component-exam`). A project uses each of them unless its
+    /// (`folio-component-exam`) and the plot (`folio-component-plot`). A project uses each of them unless its
     /// `[components]` disables it (SPEC §3.6).
     pub fn first_party() -> Registry {
         let mut registry = Registry::new();
         registry
             .register(folio_component_exam::Exam::new())
+            .expect("the first-party components register cleanly");
+        registry
+            .register(folio_component_plot::Plot::new())
             .expect("the first-party components register cleanly");
         registry
     }
@@ -354,6 +360,7 @@ impl WorldBuilder {
             lockfile_text: lockfile_text.map(|text| Lines::new(text.to_owned())),
             text_starts: Arc::default(),
             kept: self.long_lived.then(Arc::default),
+            strict_a11y: false,
         })
     }
 }
@@ -465,6 +472,22 @@ impl World {
         if let Some(kept) = &self.kept {
             kept.forget(&self.versioned_builds());
         }
+    }
+
+    /// Requires alt text, as `folio build --strict-a11y` does (SPEC §9.4,
+    /// §11.1): each image and drawing a build shows without `alt` is then
+    /// an error of the build in every target, which a compile or check
+    /// reports beside the build's own diagnostics. A compile still gives
+    /// its output; `folio build` writes no file for a build with errors.
+    /// The DOCX and PPTX writers, which do not exist yet (#92), are to
+    /// pass it on as `folio_render::ExportOptions::require_alt`.
+    pub fn set_strict_a11y(&mut self, strict: bool) {
+        self.strict_a11y = strict;
+    }
+
+    /// Whether alt text is required ([`World::set_strict_a11y`]).
+    pub fn strict_a11y(&self) -> bool {
+        self.strict_a11y
     }
 
     /// Sets the date scripts see as `today`, as `folio build --today` does,
