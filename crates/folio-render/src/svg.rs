@@ -40,7 +40,11 @@ pub(crate) fn write(
     outlines: &mut Outlines,
     style: &Style<'_>,
 ) -> String {
-    let href = if style.standalone { "xlink:href" } else { "href" };
+    let href = if style.standalone {
+        "xlink:href"
+    } else {
+        "href"
+    };
     let mut defs = String::new();
     let mut body = String::new();
     let mut defined: HashSet<(FontId, u16)> = HashSet::new();
@@ -83,10 +87,7 @@ pub(crate) fn write(
                         outline_data(&mut defs, outline);
                         defs.push_str("\"/>");
                     }
-                    let _ = write!(
-                        body,
-                        "<use href=\"#{id}\" transform=\"{transform}\"/>"
-                    );
+                    let _ = write!(body, "<use href=\"#{id}\" transform=\"{transform}\"/>");
                 }
                 body.push_str("</g>");
             }

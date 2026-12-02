@@ -310,9 +310,7 @@ pub(super) fn not_implemented(property: &Property, value: Option<&Value>) -> Opt
         "wrap-sides" => "text on both sides of a figure",
         "wrap-align" => "figures level with their anchor's line",
         // SPEC §9.4: `native` is reserved; Office files get pictures.
-        "export-as" => {
-            "editable Office shapes (drawings go to Office files as pictures meanwhile)"
-        }
+        "export-as" => "editable Office shapes (drawings go to Office files as pictures meanwhile)",
         _ => return by_group(property),
     })
 }

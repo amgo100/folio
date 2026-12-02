@@ -220,10 +220,8 @@ mod tests {
 
     #[test]
     fn a_large_fallback_fits() {
-        let list = DisplayList::from_fragment(&Fragment::new(Size::new(
-            Abs::pt(10_000.0),
-            Abs::pt(20.0),
-        )));
+        let list =
+            DisplayList::from_fragment(&Fragment::new(Size::new(Abs::pt(10_000.0), Abs::pt(20.0))));
         let scale = scale(&list, 300.0);
         assert!((list.width * scale).ceil() <= MAX_SIDE as f32);
         assert!(scale > 1.6);

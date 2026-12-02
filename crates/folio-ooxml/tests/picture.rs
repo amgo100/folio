@@ -53,9 +53,11 @@ fn diagram(world: &World) -> (Fragment, String) {
     let fragment = pages
         .pages
         .iter()
-        .find_map(|page| find(&page.fragment, &|group| {
+        .find_map(|page| {
+            find(&page.fragment, &|group| {
                 folio::span_map::locate_fragment(world, group).as_ref() == Some(&location)
-            }))
+            })
+        })
         .expect("the drawing is on a page")
         .clone();
     (fragment, alt)
@@ -270,7 +272,10 @@ fn libreoffice_shows_the_free_body_diagram() {
         match find_program("pdftoppm") {
             Some(pdftoppm) => {
                 let dark = dark_pixels(&pdftoppm, &pdf, &outdir.join("page"));
-                assert!(dark > 100, "{what}: the drawing is not drawn ({dark} dark pixels)");
+                assert!(
+                    dark > 100,
+                    "{what}: the drawing is not drawn ({dark} dark pixels)"
+                );
             }
             None => println!("note: pdftoppm is not on PATH; skipped rendering the pages"),
         }
@@ -294,7 +299,11 @@ fn libreoffice_shows_the_free_body_diagram() {
             .skip(2)
             .map(|line| {
                 let cols: Vec<&str> = line.split_whitespace().collect();
-                format!(" {} {} ", cols.get(3).unwrap_or(&""), cols.get(4).unwrap_or(&""))
+                format!(
+                    " {} {} ",
+                    cols.get(3).unwrap_or(&""),
+                    cols.get(4).unwrap_or(&"")
+                )
             })
             .collect();
         assert!(sizes.contains(&size), "{what}: no image of{size}in\n{list}");
