@@ -268,3 +268,54 @@ fn errors() {
          ]\n",
     );
 }
+
+/// A `:step` rule that changes a size reaches what the element holds
+/// through the cascade: a nested size in `em` follows it, and the step is a
+/// layout of its own (#899).
+#[test]
+fn relative_values_follow_a_step() {
+    check(
+        "relative",
+        "emph { font-size: 1.5em; }\n\
+         strong:step(2) { font-size: 20pt; }\n\
+         strong:step(3) { color: #d62728; }\n",
+        "#slide[\n\
+         Some *bold and _nested_ text*. #pause\n\n\
+         More. #pause\n\n\
+         Last.\n\
+         ]\n",
+    );
+}
+
+/// The nested `1.5em` size of a step whose rule sets its parent to 20pt
+/// is 30pt on that step.
+#[test]
+fn a_nested_em_size_is_recomputed_on_its_step() {
+    let world = world(
+        "emph { font-size: 1.5em; }\nstrong:step(2) { font-size: 20pt; }\n",
+        "#slide[\nSome *bold and _nested_ text*. #pause\n\nMore.\n]\n",
+    );
+    let styles = folio::steps(&world, Target::Pdf, slides().as_ref())
+        .unwrap()
+        .unwrap();
+    let styled = folio::styles(&world, Target::Pdf, slides().as_ref())
+        .unwrap()
+        .unwrap();
+    let props = &styled.properties;
+    let size = |style: &folio::style::ComputedStyle| {
+        style.value(props, props.builtin("font-size")).cloned()
+    };
+    let sizes: Vec<_> = styles.slides[0].steps[1]
+        .restyled
+        .iter()
+        .map(|(_, style)| size(style))
+        .collect();
+    assert_eq!(
+        sizes,
+        vec![
+            Some(folio_component::Value::Length(folio::Abs::pt(20.0))),
+            Some(folio_component::Value::Length(folio::Abs::pt(30.0))),
+        ]
+    );
+    assert!(styles.slides[0].steps[0].restyled.is_empty());
+}
