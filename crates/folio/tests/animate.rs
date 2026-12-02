@@ -1,0 +1,208 @@
+//! Continuous animation on static targets (SPEC §10.3): `#animate` shows
+//! its final state, its fields are checked, and the parts of its function
+//! that do not depend on the time are found.
+
+use std::io::{Cursor, Read};
+
+use folio::{Diagnostic, Name, Severity, Target, World};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+                        [variants.slides]\ntargets = [\"pdf\", \"pptx\"]\n";
+
+/// The §10.3 projectile, its trajectory and the ball's place at time `t`
+/// written in the document's script.
+const PROJECTILE: &str = "#let g = 9.81\n\
+#let position(u: 1, angle: 45, at: 0s) = {\n  \
+  let t = at / 1s\n  let a = angle * calc.pi / 180\n  \
+  (u * calc.cos(a) * t, u * calc.sin(a) * t - g * t * t / 2)\n}\n\
+#let trajectory(u: 1, angle: 45, until: 0s) = range(0, 25).map(k => position(u: u, angle: angle, at: until * k / 24))\n\
+#slide[\n  = The path of a ball\n\n  \
+  #animate(from: 0s, to: 2.4s, duration: 4s, start: on-step(2), t => [\n    \
+    #draw(unit: 1cm, alt: \"The path of a ball launched at 50 degrees, until \" + repr(t) + \".\")[\n      \
+      #path(..trajectory(u: 12, angle: 50, until: t), class: \"trajectory\")\n      \
+      #shape(circle(position(u: 12, angle: 50, at: t), 0.15), class: \"ball\")\n    \
+    ]\n\n    Time: #t\n  \
+  ])\n]\n";
+
+fn world(text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world.set_source("styles/main.fsty", "").unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+}
+
+fn slides() -> Name {
+    Name::new("slides").unwrap()
+}
+
+fn diagnostics(world: &World) -> Vec<Diagnostic> {
+    folio::compile(world, Target::Pdf, Some(&slides()))
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+fn errors(world: &World) -> Vec<Diagnostic> {
+    diagnostics(world)
+        .into_iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect()
+}
+
+#[test]
+fn the_projectile_shows_its_final_state_in_pdf() {
+    let w = world(PROJECTILE);
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let compiled = folio::compile(&w, Target::Pdf, Some(&slides())).unwrap();
+    let pdf = compiled.output.expect("a PDF");
+    let text = folio_pdf::extract_text(&pdf).unwrap().pages.join(" ");
+    // The time it ends at, 2.4 s.
+    assert!(text.contains("Time: 2.4s"), "{text}");
+}
+
+#[test]
+fn the_projectile_shows_its_final_state_in_pptx() {
+    let w = world(PROJECTILE);
+    let compiled = folio::compile(&w, Target::Pptx, Some(&slides())).unwrap();
+    let errors: Vec<_> = compiled
+        .diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let bytes = compiled.output.expect("a PPTX");
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes.to_vec())).unwrap();
+    let mut slide = String::new();
+    archive
+        .by_name("ppt/slides/slide1.xml")
+        .unwrap()
+        .read_to_string(&mut slide)
+        .unwrap();
+    let text: String = slide
+        .split("<a:t>")
+        .skip(1)
+        .filter_map(|t| t.split("</a:t>").next())
+        .collect();
+    assert!(text.contains("Time: 2.4s"), "{text}");
+    // The drawing, a picture of its final state.
+    assert!(slide.contains("<p:pic>"), "{slide}");
+}
+
+#[test]
+fn fields_are_checked() {
+    for (call, message) in [
+        (
+            "#animate(from: 2s, to: 1s, t => [x])",
+            "ends at 1s before it starts at 2s",
+        ),
+        (
+            "#animate(to: 1s, duration: 0s, t => [x])",
+            "must be more than 0s",
+        ),
+        (
+            "#animate(to: 1s, start: 2, t => [x])",
+            "starts on a start condition",
+        ),
+        (
+            "#animate(to: 1s, retrigger: \"again\", t => [x])",
+            "retrigger",
+        ),
+        ("#animate(to: 1s, (a, b) => [x])", "takes one parameter"),
+        ("#animate(to: 1s, t => [x])[body]", "takes no content"),
+        ("#animate(to: 1, t => [x])", "duration"),
+    ] {
+        let w = world(&format!("#slide[{call}]\n"));
+        assert!(
+            errors(&w).iter().any(|d| d.message.contains(message)),
+            "{call}: {:?}",
+            errors(&w)
+        );
+    }
+    // A start that names a button checks it as any trigger does (§10.5).
+    let w = world("#slide[#animate(to: 1s, start: on(<nothing>), t => [x])]\n");
+    assert!(
+        errors(&w)
+            .iter()
+            .any(|d| d.message.contains("no element is labelled `<nothing>`")),
+        "{:?}",
+        errors(&w)
+    );
+}
+
+#[test]
+fn a_published_value_is_read_in_a_live_region() {
+    let w = world(
+        "#slide[\n  #countdown(5min) <timer:task>\n  \
+         #animate(to: <timer:task>.remaining, t => [x])\n]\n",
+    );
+    let found = errors(&w);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.message.contains("which only a live region reads") && !d.span.is_detached()),
+        "{found:?}"
+    );
+    // Inside a live region, a bound value is a parameter like any other.
+    let w = world(
+        "#slide[\n  #slider(\"speed\", min: 1, max: 3, value: 2)\n  \
+         #live((speed) => [#animate(to: speed * 1s, t => [At #t.])])\n]\n",
+    );
+    assert!(errors(&w).is_empty(), "{:?}", errors(&w));
+}
+
+/// The `independent` field of the first `animate` in a document.
+fn independent(text: &str) -> Vec<i64> {
+    use folio::eval::{Node, Value};
+    fn find(content: &folio::eval::Content) -> Option<Vec<i64>> {
+        for node in content.nodes() {
+            let Node::Element(element) = node else {
+                continue;
+            };
+            if element.name.name.as_str() == "animate" {
+                return Some(match element.field("independent") {
+                    Some(Value::Array(items)) => items
+                        .iter()
+                        .filter_map(|v| match v {
+                            Value::Int(i) => Some(*i),
+                            _ => None,
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                });
+            }
+            for (_, value) in element.fields.iter() {
+                if let Value::Content(inner) = value
+                    && let Some(found) = find(inner)
+                {
+                    return Some(found);
+                }
+            }
+        }
+        None
+    }
+    let w = world(text);
+    let content = folio::evaluate(&w, Some(&slides())).unwrap().unwrap();
+    find(&content).expect("an animation")
+}
+
+#[test]
+fn the_parts_that_do_not_depend_on_the_time_are_found() {
+    // The first item uses no `t`; the second does.
+    assert_eq!(
+        independent("#slide[#animate(to: 1s, t => [#strong[Still] #emph[#t]])]\n"),
+        [0]
+    );
+    // A binding that depends on `t` makes every item after it depend.
+    assert_eq!(
+        independent(
+            "#slide[#animate(to: 1s, t => [\n  #strong[Before]\n  #let x = t\n  #strong[a]\n  #emph[#x]\n])]\n"
+        ),
+        [0]
+    );
+    // A function whose body is no markup, and does not use `t`.
+    assert_eq!(
+        independent("#slide[#animate(to: 1s, t => \"Still\")]\n"),
+        [0]
+    );
+}

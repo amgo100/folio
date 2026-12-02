@@ -243,6 +243,8 @@ impl Vm<'_> {
         // A live region is checked as it is called, and rendered when the
         // slide around it is made (SPEC §10.6).
         self.check_live(&element)?;
+        // An animation shows its final state (SPEC §10.3).
+        let element = self.animated(element)?;
         let element = self.live_regions(element)?;
         Ok(Content::node(Node::Element(element)))
     }
