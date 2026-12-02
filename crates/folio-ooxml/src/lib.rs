@@ -32,7 +32,7 @@ pub mod report;
 pub mod theme;
 pub mod xml;
 
-pub use archive::{Timestamp, ZipOptions};
+pub use archive::ZipOptions;
 pub use opc::{Error, Package};
 
 /// A written file, with what the leak check and the export report need.
