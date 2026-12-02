@@ -86,6 +86,10 @@ published (SPEC §16.1).
   same title. `slide-overflow: shrink`, `split` or `error` chooses one way
   for a slide or the whole deck, and `slide-fit-margin` keeps more room
   free.
+- **Pictures above text stay clear of it in PowerPoint**: where a slide
+  sets a picture, table or drawing above its text, the body placeholder
+  starts below it on that slide, so the two no longer overlap; the text
+  stays in the placeholder and still restyles from the slide master.
 - **Build slides up step by step**: `#pause`, `#only("2-4")[..]`,
   `#uncover("3-")[..]`, `#alert("4")[..]`, a `steps:` field on any
   element and `reveal: true` on lists, with Beamer's `+` and `.`, number
