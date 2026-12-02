@@ -59,6 +59,14 @@ impl ProvenanceLog {
         emitted: Emitted,
         provenance: ProvenanceId,
     ) {
+        // The writer leaves out what XML cannot hold; the log keeps the text
+        // as the file holds it, so the text search sees what a reader sees.
+        let emitted = match emitted {
+            Emitted::Run(text) => Emitted::Run(crate::xml::xml_chars(&text).into_owned()),
+            Emitted::Picture { alt } => Emitted::Picture {
+                alt: crate::xml::xml_chars(&alt).into_owned(),
+            },
+        };
         self.entries.push(Entry {
             part: part.to_owned(),
             paragraph,
@@ -72,8 +80,21 @@ impl ProvenanceLog {
         &self.entries
     }
 
+    /// The alternative texts of the pictures, as (part, alt text), in the
+    /// order of the file. The file holds them as strings of its own, so the
+    /// text search reads them beside [`ProvenanceLog::paragraphs`].
+    pub fn alt_texts(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.entries
+            .iter()
+            .filter_map(|entry| match &entry.emitted {
+                Emitted::Picture { alt } => Some((entry.part.as_str(), alt.as_str())),
+                Emitted::Run(_) => None,
+            })
+    }
+
     /// The text of each paragraph, its runs joined, as (part, paragraph,
-    /// text), in the order of the file.
+    /// text), in the order of the file. Alternative texts are not part of
+    /// it: see [`ProvenanceLog::alt_texts`].
     pub fn paragraphs(&self) -> Vec<(&str, u32, String)> {
         let mut out: Vec<(&str, u32, String)> = Vec::new();
         for entry in &self.entries {

@@ -112,8 +112,9 @@ pub fn is_xml_char(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..)
 }
 
-/// `text` without the characters XML 1.0 cannot hold.
-fn xml_chars(text: &str) -> std::borrow::Cow<'_, str> {
+/// `text` without the characters XML 1.0 cannot hold, as the writer
+/// writes it.
+pub(crate) fn xml_chars(text: &str) -> std::borrow::Cow<'_, str> {
     if text.chars().all(is_xml_char) {
         std::borrow::Cow::Borrowed(text)
     } else {

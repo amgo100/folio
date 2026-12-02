@@ -68,6 +68,7 @@ fn docx() -> Docx {
                 style: BuiltinStyle::Normal,
                 content: vec![
                     Inline::Run(Run::new(BODY, ProvenanceId(2))),
+                    Inline::Run(Run::new(" Use\u{1}", ProvenanceId(6))),
                     Inline::Run(Run {
                         bold: true,
                         ..Run::new(" Find\tthe range.\nShow your working.", ProvenanceId(3))
@@ -213,20 +214,20 @@ fn docx_package() {
     assert_eq!(document.matches(r#"r:embed="rId4""#).count(), 2);
 
     let log = &written.provenance;
-    assert_eq!(log.entries().len(), 6);
+    assert_eq!(log.entries().len(), 7);
     assert_eq!(
-        log.entries()[3].emitted,
+        log.entries()[4].emitted,
         Emitted::Picture {
             alt: "Figure 1".into()
         }
     );
-    assert_eq!(log.entries()[3].provenance, ProvenanceId(11));
+    assert_eq!(log.entries()[4].provenance, ProvenanceId(11));
     assert_eq!(
         log.paragraphs()[1],
         (
             "/word/document.xml",
             1,
-            format!("{BODY} Find\tthe range.\nShow your working.")
+            format!("{BODY} Use Find\tthe range.\nShow your working.")
         )
     );
     assert_eq!(
@@ -274,6 +275,18 @@ fn pptx_package() {
         "{rels}"
     );
     assert!(rels.contains(r#"Target="../media/image1.svg""#), "{rels}");
+    // The picture is a paragraph of its own, apart from the text after it.
+    let picture = &written.provenance.entries()[2];
+    let text = &written.provenance.entries()[3];
+    assert_eq!(
+        (picture.part.as_str(), text.part.as_str()),
+        ("/ppt/slides/slide2.xml", "/ppt/slides/slide2.xml")
+    );
+    assert_ne!(picture.paragraph, text.paragraph);
+    assert_eq!(
+        written.provenance.alt_texts().collect::<Vec<_>>(),
+        [("/ppt/slides/slide2.xml", "Trajectory")]
+    );
     let texts: Vec<_> = written
         .provenance
         .paragraphs()

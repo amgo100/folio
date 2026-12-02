@@ -64,7 +64,8 @@ impl Timestamp {
         if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        value.parse::<i64>().ok().map(Self::from_unix)
+        // Digits too many for an `i64` name a time past 2107, which clamps.
+        Some(Self::from_unix(value.parse::<i64>().unwrap_or(i64::MAX)))
     }
 
     /// The date and time, as (year, month, day, hour, minute, second).
@@ -194,6 +195,10 @@ mod tests {
         assert_eq!(
             Timestamp::from_source_date_epoch(" 1767225600\n"),
             Some(Timestamp::from_unix(1_767_225_600))
+        );
+        assert_eq!(
+            Timestamp::from_source_date_epoch("99999999999999999999").map(|t| t.parts()),
+            Some((2107, 12, 31, 23, 59, 58))
         );
         assert_eq!(Timestamp::from_source_date_epoch("-1"), None);
         assert_eq!(Timestamp::from_source_date_epoch("1e9"), None);

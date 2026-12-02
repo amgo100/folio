@@ -67,6 +67,18 @@ impl Media {
         }
         let n = self.stored.len() + 1;
         let folder = &self.folder;
+        // Check every name first, so that a failure adds no part.
+        let names: &[&str] = match image {
+            Image::Png(_) => &["png"],
+            Image::Jpeg(_) => &["jpeg"],
+            Image::Svg { .. } => &["png", "svg"],
+        };
+        for ext in names {
+            let name = format!("{folder}/image{n}.{ext}");
+            if package.find(&name).is_some() {
+                return Err(Error::DuplicatePart(name));
+            }
+        }
         let parts = match image {
             Image::Png(data) => MediaParts {
                 raster: package.add_part(

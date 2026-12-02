@@ -178,8 +178,8 @@ impl Pptx {
         w.empty(
             "p:sldSz",
             &[
-                ("cx", &self.size.0.to_string()),
-                ("cy", &self.size.1.to_string()),
+                ("cx", &slide_side(self.size.0)),
+                ("cy", &slide_side(self.size.1)),
             ],
         );
         w.empty("p:notesSz", &[("cx", "6858000"), ("cy", "9144000")]);
@@ -235,7 +235,8 @@ impl Pptx {
                     w.empty("a:noAutofit", &[]);
                     w.end("a:bodyPr");
                     w.empty("a:lstStyle", &[]);
-                    let size = text.size.to_string();
+                    // DrawingML allows sizes of 1pt to 4,000pt.
+                    let size = text.size.clamp(100, 400_000).to_string();
                     let paragraphs: &[Vec<Run>] = if text.paragraphs.is_empty() {
                         &[Vec::new()]
                     } else {
@@ -303,6 +304,9 @@ impl Pptx {
                         },
                         picture.provenance,
                     );
+                    // A picture counts as a paragraph of its own, so it is
+                    // never joined to the text of another shape.
+                    paragraph += 1;
                 }
             }
         }
@@ -348,6 +352,11 @@ impl Pptx {
             }
         }
     }
+}
+
+/// A side of the slide, clamped to the 1in to 56in PresentationML allows.
+fn slide_side(emu: i64) -> String {
+    emu.clamp(914_400, 51_206_400).to_string()
 }
 
 fn write_xfrm(w: &mut XmlWriter, frame: Frame) {

@@ -134,14 +134,16 @@ impl PartName {
         let invalid = || Error::InvalidPartName(name.to_owned());
         let rest = name.strip_prefix('/').ok_or_else(invalid)?;
         for segment in rest.split('/') {
-            let allowed = |c: char| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:@[]".contains(c);
+            let allowed = |c: char| c.is_ascii_alphanumeric() || "-._~!$&'()*+,;=:@".contains(c);
             if segment.is_empty() || segment.ends_with('.') || !segment.chars().all(allowed) {
                 return Err(invalid());
             }
         }
         // `[Content_Types].xml` is not a part, nor is anything under `_rels`
         // that names a relationships part this package writes itself.
-        if rest.eq_ignore_ascii_case("[Content_Types].xml") || rest.ends_with(".rels") {
+        if rest.eq_ignore_ascii_case("[Content_Types].xml")
+            || rest.to_ascii_lowercase().ends_with(".rels")
+        {
             return Err(invalid());
         }
         Ok(Self(name.to_owned()))
@@ -465,6 +467,8 @@ mod tests {
             "/[Content_Types].xml",
             "/_rels/.rels",
             "/é",
+            "/word/a[1].xml",
+            "/x.RELS",
         ] {
             assert!(PartName::new(bad).is_err(), "{bad}");
         }
