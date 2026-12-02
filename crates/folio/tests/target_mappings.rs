@@ -28,7 +28,7 @@ const MAIN: &str = "\
 
 #widgets.card[It falls back.]
 
-#widgets.card[]
+#widgets.card[#rule card { color: #d62728; }]
 
 #widgets.boxed[Take $g = 9.81$.]
 

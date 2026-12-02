@@ -353,9 +353,9 @@ fn check_furniture(cx: &mut Checker, decls: &Declarations) {
     }
 }
 
-/// Checks the target mappings: each of an element of the component (one
-/// it declares or an aggregate's),
-/// declared once, listing each target once.
+/// Checks the target mappings: each names an element of the component
+/// (one it declares, or an aggregate's), is declared once, and lists each
+/// target once.
 fn check_mappings(cx: &mut Checker, decls: &Declarations) {
     let names: Vec<&Name> = decls.mappings.iter().map(|m| &m.element).collect();
     check_unique(cx, &names, |name| {

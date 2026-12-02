@@ -83,7 +83,7 @@ pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> 
         .unwrap_or_default();
     let mut content = HashMap::new();
     if let Some(root) = selected_root(db, build) {
-        instance_content(root, &mut content);
+        let _ = instance_content(root, &mut content);
     }
     let mut cx = Walk {
         host,
@@ -184,28 +184,46 @@ impl Walk<'_> {
 }
 
 /// Records, for each instance of a component's element in `element` and
-/// the content inside it, whether it holds content: a content field or slot
-/// that is not empty, as the document the build shows has it (a
-/// placeholder's text included).
-fn instance_content(element: &Element, out: &mut HashMap<Location, bool>) {
+/// the content inside it, whether it holds content that shows something,
+/// as the document the build shows has it (a placeholder's text
+/// included), and returns whether `element` itself shows something.
+///
+/// A content field or slot counts when it holds text other than spaces, a
+/// quotation mark, a built-in element (a formula, an image), or an element
+/// that shows something; spaces, breaks and scoped rules alone do not.
+/// Fields stored with a scope (`override@markscheme`) are universal
+/// fields, never content, and are skipped.
+fn instance_content(element: &Element, out: &mut HashMap<Location, bool>) -> bool {
     let mut holds = false;
-    for (_, value) in element.fields.iter() {
-        if let Value::Content(content) = value {
-            holds |= !content.is_empty();
-            walk_content(content, out);
+    for (key, value) in element.fields.iter() {
+        if let Value::Content(content) = value
+            && !key.contains('@')
+        {
+            holds |= shows(content, out);
         }
     }
     if element.name.namespace.is_some() {
         out.insert(element.location, holds);
+        holds
+    } else {
+        // A built-in element shows something of its own, even bodiless.
+        true
     }
 }
 
-fn walk_content(content: &Content, out: &mut HashMap<Location, bool>) {
+/// Whether `content` shows something, recording its elements on the way.
+fn shows(content: &Content, out: &mut HashMap<Location, bool>) -> bool {
+    let mut shows = false;
     for node in content.nodes() {
-        if let Node::Element(element) = node {
-            instance_content(element, out);
-        }
+        shows |= match node {
+            Node::Text { text, .. } => !text.trim().is_empty(),
+            Node::Quote { .. } => true,
+            Node::Element(element) => instance_content(element, out),
+            Node::Slot(slot) => self::shows(&slot.body, out),
+            Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) | Node::Rule(_) => false,
+        };
     }
+    shows
 }
 
 /// The export class of a template's Office class.
