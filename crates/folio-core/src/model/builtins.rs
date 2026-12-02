@@ -336,6 +336,32 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .positional(["func"])
             .body(content(Blocks))
             .build(),
+        // Continuous animation (SPEC §10.3): `#animate(from: 0s, to: 2.4s,
+        // duration: 4s, start: on-step(2), t => [..])` is what its function
+        // makes of the time `t`. Evaluation fills its body with its final
+        // state, at `t = to`, which static targets show; `start` is a start
+        // condition (`none` starts it on a click) and `retrigger` what a
+        // repeated trigger does. It is a block where its content holds
+        // blocks.
+        element("animate", ElementKind::Inline, true)
+            .fields([
+                FieldDecl::required(name("func"), FieldType::Function),
+                // Durations, which evaluation checks after it rules out a
+                // value published at runtime (§10.6).
+                FieldDecl::with_default(name("from"), FieldType::Any, Value::Duration(0.0.into())),
+                FieldDecl::required(name("to"), FieldType::Any),
+                optional("duration", FieldType::Any),
+                optional("start", FieldType::Any),
+                FieldDecl::with_default(
+                    name("retrigger"),
+                    FieldType::Choice(EcoVec::from(["restart".into(), "ignore".into()])),
+                    Value::Str("restart".into()),
+                ),
+                optional("independent", FieldType::Any),
+            ])
+            .positional(["func"])
+            .body(content(Blocks))
+            .build(),
         // A rendering of a live region at a sample, or an input's caption
         // at one (SPEC §10.6): evaluation makes them, and Select keeps
         // those of the sample a build shows. `sample` is 0 for the

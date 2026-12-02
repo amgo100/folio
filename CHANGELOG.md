@@ -72,6 +72,10 @@ published (SPEC §16.1).
   renders the region at
   every value it can take and stops the build, naming the values, when
   one would not fit the height its `reserve` gives it.
+- **Animate a drawing over time** with `#animate(to: 2.4s, t => [..])`:
+  the function draws the scene at time `t`, and PDF and PowerPoint show
+  where it ends, at `t = to`. Folio checks the times and the start
+  condition (`start: on-step(2)`, `on-click`, `on(<label>)`, `manual`).
 - **Cite sources** from a BibTeX or CSL-JSON file, in a built-in citation
   style, with a bibliography.
 - **Write in English or Polish**, with the right quotation marks,
