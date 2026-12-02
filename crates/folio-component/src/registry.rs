@@ -16,7 +16,7 @@ use crate::element::{BODY, Body, ElementKind, ElementSchema, LocaleString, UNIVE
 use crate::furniture::{PageView, RESERVED_FURNITURE};
 use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
-use crate::mapping::Fallback;
+use crate::mapping::{Fallback, MAPPED_TARGETS};
 use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
 use crate::template::TemplateDecl;
@@ -355,7 +355,7 @@ fn check_furniture(cx: &mut Checker, decls: &Declarations) {
 
 /// Checks the target mappings: each names an element of the component
 /// (one it declares, or an aggregate's), is declared once, and lists each
-/// target once.
+/// target once, and only targets written from the styled tree.
 fn check_mappings(cx: &mut Checker, decls: &Declarations) {
     let names: Vec<&Name> = decls.mappings.iter().map(|m| &m.element).collect();
     check_unique(cx, &names, |name| {
@@ -369,6 +369,15 @@ fn check_mappings(cx: &mut Checker, decls: &Declarations) {
                  component",
                 mapping.element
             ));
+        }
+        for target in &mapping.targets {
+            if !MAPPED_TARGETS.contains(target) {
+                cx.error(eco_format!(
+                    "the target mapping of `{}` lists `{target}`, which the core lays out: \
+                     only DOCX and PPTX take a target mapping",
+                    mapping.element
+                ));
+            }
         }
         let targets: Vec<_> = mapping.targets.iter().map(|t| t.as_str()).collect();
         check_unique(cx, &targets, |t| {
@@ -1053,7 +1062,7 @@ mod tests {
             MappingDecl::new(element.clone(), [Target::Docx, Target::Docx])
                 .with_fallback(Fallback::Picture),
             MappingDecl::new(element.clone(), [Target::Pptx]),
-            MappingDecl::new(name("nowhere"), []),
+            MappingDecl::new(name("nowhere"), [Target::Pdf]),
         ]);
         let mut registry = Registry::new();
         let errors = messages(registry.register(Test(manifest("blocks"), declarations.clone())));
@@ -1064,6 +1073,9 @@ mod tests {
                 format!("the target mapping of `{element}` lists target `docx` more than once"),
                 "a target mapping is declared for `nowhere`, which is not an element of this \
                  component"
+                    .into(),
+                "the target mapping of `nowhere` lists `pdf`, which the core lays out: only DOCX \
+                 and PPTX take a target mapping"
                     .into(),
             ]
         );

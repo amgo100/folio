@@ -46,7 +46,8 @@ pub struct MappingDecl {
     /// The element, by its name in the component's namespace.
     pub element: Name,
     /// The targets of [`MAPPED_TARGETS`] the component maps the element to
-    /// itself. Others are ignored: the core lays the element out there.
+    /// itself. Another target is an error when the component is
+    /// registered: the core lays the element out there.
     pub targets: EcoVec<Target>,
     /// What the element becomes on the other targets.
     pub fallback: Fallback,

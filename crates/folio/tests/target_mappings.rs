@@ -30,6 +30,8 @@ const MAIN: &str = "\
 
 #widgets.card[#rule card { color: #d62728; }]
 
+#widgets.card[#widgets.chart[]]
+
 #widgets.boxed[Take $g = 9.81$.]
 
 #widgets.chart[The path of the ball.]
@@ -121,10 +123,10 @@ fn elements_without_a_pptx_mapping_fall_back_with_a_warning() {
              text",
             "mapping-placeholder: `widgets.card` has no PPTX mapping of its own: a placeholder \
              stands in its place, as it holds nothing to show",
-            "mapping-fallback: `widgets.boxed` has no PPTX mapping of its own: exported as its \
-             render template exports",
             "mapping-fallback: `widgets.chart` has no PPTX mapping of its own: exported as a \
              picture",
+            "mapping-fallback: `widgets.boxed` has no PPTX mapping of its own: exported as its \
+             render template exports",
             "mapping-placeholder: `widgets.stamp` has no PPTX mapping of its own: a placeholder \
              stands in its place, as it holds nothing to show",
             "mapping-fallback: `widgets.tag` has no PPTX mapping of its own: exported as its text",

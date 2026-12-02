@@ -34,13 +34,9 @@ use crate::style::{NodeName, OfficeClass, StyledNode};
 /// What each instance of a component's element becomes in a build.
 #[derive(Debug, Clone, Default, Eq, PartialEq)]
 pub struct TargetMappings {
-    /// The instances of components' elements in document order, each with
-    /// its mapping. Built-in elements are the writer's own, and instances
-    /// whose content a variant shows as a space (`hidden`,
-    /// `answer-space`, SPEC §6.3) are written as that space: neither is
-    /// listed.
-    pub instances: Vec<(Location, Mapping)>,
-    /// Where each instance is in [`Self::instances`].
+    /// The instances, as [`TargetMappings::instances`] gives them.
+    instances: Vec<(Location, Mapping)>,
+    /// Where each instance is in `instances`.
     index: HashMap<Location, usize>,
 }
 
@@ -52,6 +48,14 @@ impl Hash for TargetMappings {
 }
 
 impl TargetMappings {
+    /// The instances of components' elements in document order, each with
+    /// its mapping. Built-in elements are the writer's own, and instances
+    /// whose content a variant shows as a space are written as that space:
+    /// neither is listed.
+    pub fn instances(&self) -> &[(Location, Mapping)] {
+        &self.instances
+    }
+
     /// The mapping of the instance at `location`, if it is a listed
     /// instance of a component's element.
     pub fn get(&self, location: &Location) -> Option<Mapping> {
@@ -71,19 +75,23 @@ pub fn target_mappings(db: &dyn Db, build: Build<'_>) -> Option<TargetMappings> 
     }
     let styled = step_styled(db, build)?;
     let host = component_host(db, build.project(db)).as_ref()?;
-    let spaces = select(db, build.base(db))
-        .as_ref()
-        .map(|s| {
-            s.spaces
-                .iter()
-                .filter(|space| space.part.is_none())
-                .map(|space| space.location)
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut spaces = HashSet::new();
     let mut content = HashMap::new();
     if let Some(root) = selected_root(db, build) {
-        let _ = instance_content(root, &mut content);
+        instance_content(root, &mut content);
+    }
+    if let Some(selected) = select(db, build.base(db)) {
+        for space in &selected.spaces {
+            match space.part {
+                None => {
+                    spaces.insert(space.location);
+                }
+                // A part shown as a space shows that space.
+                Some(_) => {
+                    content.insert(space.location, true);
+                }
+            }
+        }
     }
     let mut cx = Walk {
         host,
@@ -186,14 +194,14 @@ impl Walk<'_> {
 /// Records, for each instance of a component's element in `element` and
 /// the content inside it, whether it holds content that shows something,
 /// as the document the build shows has it (a placeholder's text
-/// included), and returns whether `element` itself shows something.
+/// included).
 ///
 /// A content field or slot counts when it holds text other than spaces, a
-/// quotation mark, a built-in element (a formula, an image), or an element
-/// that shows something; spaces, breaks and scoped rules alone do not.
+/// quotation mark or an element (each is mapped in its own right); spaces,
+/// breaks and scoped rules alone do not.
 /// Fields stored with a scope (`override@markscheme`) are universal
 /// fields, never content, and are skipped.
-fn instance_content(element: &Element, out: &mut HashMap<Location, bool>) -> bool {
+fn instance_content(element: &Element, out: &mut HashMap<Location, bool>) {
     let mut holds = false;
     for (key, value) in element.fields.iter() {
         if let Value::Content(content) = value
@@ -204,10 +212,6 @@ fn instance_content(element: &Element, out: &mut HashMap<Location, bool>) -> boo
     }
     if element.name.namespace.is_some() {
         out.insert(element.location, holds);
-        holds
-    } else {
-        // A built-in element shows something of its own, even bodiless.
-        true
     }
 }
 
@@ -218,7 +222,12 @@ fn shows(content: &Content, out: &mut HashMap<Location, bool>) -> bool {
         shows |= match node {
             Node::Text { text, .. } => !text.trim().is_empty(),
             Node::Quote { .. } => true,
-            Node::Element(element) => instance_content(element, out),
+            // A nested element is mapped in its own right, so it shows
+            // something: its text, template, picture or placeholder.
+            Node::Element(element) => {
+                instance_content(element, out);
+                true
+            }
             Node::Slot(slot) => self::shows(&slot.body, out),
             Node::Space(_) | Node::Linebreak(_) | Node::Parbreak(_) | Node::Rule(_) => false,
         };
