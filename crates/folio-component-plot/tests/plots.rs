@@ -212,6 +212,30 @@ fn hidden_failing_and_variant_series() {
         (shapes, runs)
     };
     assert_eq!(shapes(&with), shapes(&without));
+    // Cut off in the mark scheme, it is a warning that says how to show it.
+    let compiled = folio::compile(&with, Target::Pdf, Some(&exam)).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("runs past the plot's ranges")),
+        "{:?}",
+        compiled.diagnostics
+    );
+    // Every series for some variants: the axes would tell, a warning.
+    let mut all = world(
+        "",
+        "#plot[#in-variant(\"markscheme\")[#series(fn: t => 9.8 * t, domain: (0, 5))]]\n",
+    );
+    all.set_manifest(&manifest).unwrap();
+    let compiled = folio::compile(&all, Target::Pdf, Some(&exam)).unwrap();
+    assert!(
+        compiled.diagnostics.iter().any(|d| d
+            .message
+            .starts_with("every series of this plot is for some variants")),
+        "{:?}",
+        compiled.diagnostics
+    );
     let mut w = world(
         "",
         "#plot(x: (0, 4), y: (0, 20))[#series(fn: t => if variant == \"markscheme\" { 4.9 * t } else { 1 })]\n",

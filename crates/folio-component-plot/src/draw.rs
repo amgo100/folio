@@ -80,13 +80,27 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     // shows, so that a series only the mark scheme shows, its answer,
     // gives the paper's axes no hint of it (SPEC §6.4); all of them where
     // every series is for some variants.
+    let some: Vec<usize> = found
+        .iter()
+        .map(|(i, _)| *i)
+        .filter(|&i| cx.in_some_variants(i))
+        .collect();
     let shapes: Vec<usize> = {
         let every: Vec<usize> = found
             .iter()
             .map(|(i, _)| *i)
-            .filter(|&i| !cx.in_some_variants(i))
+            .filter(|i| !some.contains(i))
             .collect();
         if every.is_empty() {
+            let automatic = [x.min, x.max, y.min, y.max].iter().any(Option::is_none);
+            if !some.is_empty() && automatic {
+                out.problem(
+                    None,
+                    "every series of this plot is for some variants, so its automatic \
+                     ranges come from them in every variant; give the plot `x` and `y` \
+                     ranges so that its axes show nothing of a series a variant hides",
+                );
+            }
             found.iter().map(|(i, _)| *i).collect()
         } else {
             every
@@ -201,6 +215,30 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
         ticks: y_ticks.into_iter().collect(),
         title: y.title.clone(),
     }));
+
+    // A series for some variants that leaves the ranges the others set
+    // is cut off there: a warning, so that its variant shows it whole.
+    let outside = |p: &GraphicPoint| !within(p, (x0, x1), (y0, y1));
+    for (i, points) in &found {
+        if shaping(i) {
+            continue;
+        }
+        let leaves = match points {
+            Points::Data(points) => points.iter().any(outside),
+            Points::Function(_) => sampled
+                .iter()
+                .filter(|(j, _)| j == i)
+                .any(|(_, s)| s.iter().flatten().any(outside)),
+        };
+        if leaves {
+            out.problem(
+                Some(*i),
+                "this series, for some variants, runs past the plot's ranges, which the \
+                 series every variant shows set, so it is cut off there; give the plot `x` \
+                 and `y` ranges that hold it",
+            );
+        }
+    }
 
     // The series, each a line inside its element.
     for (i, points) in found {
@@ -806,12 +844,14 @@ mod tests {
         // The part within the plot is refined, not a handful of segments.
         assert!(points.len() > 12, "{}", points.len());
 
+        // A kink a thousandth of the plot's height deep: refined at its
+        // own spread it would take every halving; at the plot's height,
+        // none.
         let flat = plot(vec![], vec![instance("series", vec![])]);
-        let mut cx = Funcs(vec![|t| 100.0 + 0.001 * t * t], 0);
+        let mut cx = Funcs(vec![|t| 100.0 + 0.01 * libm_free_sqrt((t - 0.5).abs())], 0);
         let _ = draw(&flat, &mut cx);
-        // A gentle curve on a plot 100 high needs no more than its first
-        // samples and a few more.
-        assert!(cx.1 < 4 * (FIRST_SAMPLES + 1), "{}", cx.1);
+        // The first samples, and the middle of each interval to test it.
+        assert_eq!(cx.1, 2 * FIRST_SAMPLES + 1);
     }
 
     fn libm_free_sqrt(x: f64) -> f64 {

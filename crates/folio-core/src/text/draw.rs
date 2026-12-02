@@ -387,14 +387,6 @@ impl Collector<'_> {
                 if let Some(node) = kids.element(child) {
                     let hidden = hidden || self.left_out(node.location);
                     let mut inner_kids = StyledChildren::new(node);
-                    // In a drawing written by hand, the primitives in it
-                    // are counted from its start, as `:nth` counts them.
-                    let mut own = Counts::default();
-                    let counts = if within.is_some() {
-                        &mut *counts
-                    } else {
-                        &mut own
-                    };
                     self.draw_children(inner, &mut inner_kids, out, place, hidden, within, counts);
                 }
                 continue;
