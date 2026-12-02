@@ -388,10 +388,15 @@ fn pauses_hide_the_rest_of_their_paragraph() {
     let world = world(
         MASTER,
         "#let more = [Defined above.]\n\n#slide[\n  == Pauses\n\n  *First #pause second* third.\n\n  \
-         Intro #pause then #more\n]\n",
+         Intro #pause then #more\n\n  Next #pause#more\n\n  Last #pause$x^2$\n]\n",
     );
     let (parts, messages) = compile(&world);
-    assert!(messages.is_empty(), "{messages:?}");
+    assert!(
+        messages
+            .iter()
+            .all(|m| m.contains("inline formulas as their reading")),
+        "{messages:?}"
+    );
     let runs = |n: usize| -> Vec<(String, bool)> {
         part(&parts, &format!("ppt/slides/slide{n}.xml"))
             .split("<a:r>")
@@ -419,6 +424,16 @@ fn pauses_hide_the_rest_of_their_paragraph() {
     assert_eq!(hidden(2, "third"), Some(false), "{:?}", runs(2));
     assert_eq!(hidden(2, "Intro"), Some(false), "{:?}", runs(2));
     assert_eq!(hidden(2, "Defined above."), Some(true), "{:?}", runs(2));
-    let slide = part(&parts, "ppt/slides/slide3.xml");
+    // Step 3: content written elsewhere right after a pause, and a formula
+    // after one, are hidden until the pause's step.
+    assert_eq!(hidden(3, "Next"), Some(false), "{:?}", runs(3));
+    assert!(
+        runs(3).contains(&("Defined above.".to_owned(), true)),
+        "{:?}",
+        runs(3)
+    );
+    assert_eq!(hidden(4, "Last"), Some(false), "{:?}", runs(4));
+    assert_eq!(hidden(4, "x^2"), Some(true), "{:?}", runs(4));
+    let slide = part(&parts, "ppt/slides/slide5.xml");
     assert!(!slide.contains("<a:noFill/>"), "{slide}");
 }

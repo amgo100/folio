@@ -98,6 +98,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         step: None,
         parents: HashMap::new(),
         hiding: 0,
+        paragraph_owners: collected.paragraphs.iter().map(|p| p.location).collect(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -320,12 +321,12 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // Notes after the last slide go with it: with each slide its steps
     // split into.
     if !carried.is_empty() {
-        let more = cx.notes(&note_elements, &carried);
         for (out, _, _) in &mut deck_slides[last_slide..] {
+            let more = cx.notes(&note_elements, &carried);
             out.notes
                 .get_or_insert_with(TextBody::default)
                 .paragraphs
-                .extend(more.paragraphs.iter().cloned());
+                .extend(more.paragraphs);
         }
     }
 
@@ -704,6 +705,8 @@ struct Cx<'a> {
     parents: HashMap<Location, Location>,
     /// How deep the blocks being written lie inside a block a step hides.
     hiding: u32,
+    /// The elements whose content paragraphs are.
+    paragraph_owners: HashSet<Location>,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -749,6 +752,9 @@ struct StepView {
     pauses: Vec<(Location, Span)>,
     /// The elements its `:step` rules restyle, with their style on it.
     restyled: HashMap<Location, ComputedStyle>,
+    /// The node that starts the slide: text written on the slide has a
+    /// span after it, text written elsewhere (a `#let` above) does not.
+    start: Span,
 }
 
 impl StepView {
@@ -778,6 +784,7 @@ impl StepView {
             restyled: styles
                 .map(|s| s.restyled.iter().cloned().collect())
                 .unwrap_or_default(),
+            start: slide.span,
         }
     }
 }
@@ -832,7 +839,6 @@ impl<'a> Cx<'a> {
         let mut hidden = self.hiding > 0;
         // Up the tree: an element is not there, or hidden, with what holds
         // it; the nearest alert emphasises it.
-        let mut guard = 0;
         while let Some(here) = at {
             if step.absent.contains(&here) {
                 return Shown::Absent;
@@ -843,11 +849,8 @@ impl<'a> Cx<'a> {
             {
                 alert = Some(effect.clone());
             }
+            // A tree: the walk ends at the root.
             at = self.parents.get(&here).copied();
-            guard += 1;
-            if guard > 10_000 {
-                break;
-            }
         }
         if hidden {
             Shown::Hidden
@@ -857,40 +860,50 @@ impl<'a> Cx<'a> {
     }
 
     /// Where in a paragraph's text the step being written starts hiding
-    /// what follows a pause it has not reached: the first piece written
-    /// after a pause that stands in the paragraph's element, by the order of
-    /// the source (a pause shows nothing, so it has no place of its own).
+    /// what follows a pause it has not reached (SPEC §10.1). A pause shows
+    /// nothing, so its place is just after the last piece of the paragraph
+    /// written on the slide before it: text and objects whose nodes lie
+    /// between the slide's start and the pause. Content written elsewhere
+    /// (a `#let` above the slide) has no such node, so it counts as after
+    /// the pause wherever it stands after that piece. Only pauses whose
+    /// nearest paragraph is this one count: a pause in a footnote hides the
+    /// rest of the note, not of the text it is anchored in.
     fn paused_from(&self, paragraph: &CollectedParagraph) -> Option<usize> {
         let step = self.step.as_ref()?;
         step.pauses
             .iter()
-            .filter(|(pause, _)| self.inside(*pause, paragraph.location))
-            .filter_map(|(_, span)| {
-                paragraph
+            .filter(|(pause, _)| self.paragraph_of(*pause) == Some(paragraph.location))
+            .map(|(_, pause)| {
+                let before = |span: Span| after(span, step.start) && after(*pause, span);
+                let text = paragraph
                     .sources
                     .iter()
-                    .filter(|s| after(s.span, *span))
-                    .map(|s| s.range.start)
-                    .min()
+                    .filter(|s| before(s.span))
+                    .map(|s| s.range.end);
+                let objects = paragraph
+                    .objects
+                    .iter()
+                    .filter(|o| before(o.span))
+                    .map(|o| o.at + folio_text::OBJECT.len_utf8());
+                text.chain(objects).max().unwrap_or(0)
             })
             .min()
     }
 
-    /// Whether the element `inner` is inside the element `outer`.
-    fn inside(&self, inner: Location, outer: Location) -> bool {
+    /// The nearest element above `inner` that holds paragraphs of its own:
+    /// the paragraph a pause stands in.
+    fn paragraph_of(&self, inner: Location) -> Option<Location> {
         let mut at = self.parents.get(&inner).copied();
-        let mut guard = 0;
-        while let Some(here) = at {
-            if here == outer {
-                return true;
+        // A tree: the walk ends at the root, in at most as many steps as it
+        // has elements.
+        for _ in 0..=self.parents.len() {
+            let here = at?;
+            if self.paragraph_owners.contains(&here) {
+                return Some(here);
             }
             at = self.parents.get(&here).copied();
-            guard += 1;
-            if guard > 10_000 {
-                break;
-            }
         }
-        false
+        None
     }
 
     /// The speaker notes of note elements, a paragraph each, as plain text.
