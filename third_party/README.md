@@ -4,7 +4,7 @@ This directory holds what Folio takes from other projects.
 
 - `typst/`: the licence and notice of Typst, from which `folio-syntax` and
   `folio-math` derive (see `NOTICE` at the repository root).
-- `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `krilla-svg/`, `kurbo/`,
+- `hayro-interpret/`, `hayro-jpeg2000/`, `hayro-syntax/`, `krilla/`, `krilla-svg/`, `kurbo/`,
   `moxcms/`, `resvg/`, `svgtypes/`, `tiny-skia/`, `tiny-skia-path/`,
   `ttf-parser/`, `usvg/`: patched copies of crates.io
   releases, which the workspace uses in place of the releases through
@@ -50,6 +50,13 @@ were painted by krilla and `skrifa`, with the platform's trigonometry and
 none of the limits above. Its copy draws text that is not embedded (Folio
 never embeds it) as the paths usvg flattens it to, as `folio-render` does
 for the preview (#745). It needs no `libm`.
+
+The PDF writer itself is `krilla`, whose 0.8.2 release cannot write page
+transitions, which slides need on the first page of each slide (SPEC
+§10.4, §11.1). As SPEC §16.2 provides, its copy adds them
+(`PageSettings::with_transition`, written with `pdf-writer`'s transition
+writer) until a release has them (#911). The copy also takes the angle of
+a PostScript shading's axis from `libm::atan2f`, as the other copies do.
 
 cargo-deny matches RustSec advisories only against registry releases, so
 it does not check the copies: when a crate here gets an advisory, check by

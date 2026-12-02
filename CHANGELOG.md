@@ -92,7 +92,8 @@ published (SPEC §16.1).
   look. The PDF shows one page per step, labelled 4a, 4b …, and
   `doc { animation: flatten; }` in a handout variant gives one page per
   slide in its final state (`handout: "keep"` keeps `#only` content on
-  it). Page transitions are not written yet.
+  it). Each slide's `transition` plays on its first page in viewers that
+  show page transitions, in full-screen or presentation mode.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
   editor.
