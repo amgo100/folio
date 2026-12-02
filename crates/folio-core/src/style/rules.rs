@@ -2349,7 +2349,7 @@ impl Inapplicable {
                         effect(&names)
                     ),
                 )
-                .with_hint("only images are sized by `width` so far")
+                .with_hint("only images and drawings are sized by `width` so far")
             }
         }
     }

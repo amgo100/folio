@@ -2374,7 +2374,7 @@ impl Collector<'_> {
                     element.span,
                     eco_format!("`width` is not implemented yet for `{name}`, so it has no effect"),
                 )
-                .with_hint("only images are sized by `width` so far"),
+                .with_hint("only images and drawings are sized by `width` so far"),
             );
         }
     }

@@ -460,3 +460,15 @@ fn long_labels_are_not_overfull_lines() {
         .collect();
     assert_eq!(found.len(), 1, "{found:?}");
 }
+
+/// A length alone in `head` sizes the arrow's own stealth head.
+#[test]
+fn a_head_of_a_length() {
+    let w = world("arrow { head: 10pt; }\n", "#draw[#arrow((0, 0), (3, 0))]\n");
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, _) = drawn(&w);
+    assert_eq!(shapes.len(), 2, "{shapes:#?}");
+    let ((x0, x1), (y0, y1)) = span(&shapes[1].points);
+    assert!((x1 - x0 - 10.0).abs() < 1e-6, "{}", x1 - x0);
+    assert!((y1 - y0 - 8.0).abs() < 1e-6, "{}", y1 - y0);
+}

@@ -183,7 +183,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
     let images = images(db, build, collected)?;
     if collected.maths.is_empty() {
         let formulas = EcoVec::new();
-        let drawings = draw::drawings(db, build, collected, &formulas);
+        let drawings = draw::drawings(db, build, collected, &formulas, &images);
         return Some(Maths {
             formulas,
             images,
@@ -258,7 +258,7 @@ pub(super) fn maths(db: &dyn Db, build: Build<'_>) -> Option<Maths> {
         })
         .collect();
     // Drawings after formulas: their labels' inline maths read them.
-    let drawings = draw::drawings(db, build, collected, &formulas);
+    let drawings = draw::drawings(db, build, collected, &formulas, &images);
     Some(Maths {
         formulas,
         images,

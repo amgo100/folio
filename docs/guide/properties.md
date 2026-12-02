@@ -199,14 +199,14 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 | `hatch` | `none`, or an angle and a distance: lines across a closed shape, `45deg 3pt` | `none` | yes | yes |
 | `symbol` | `auto` (none), `none`, `circle`, `square`, `diamond`, `triangle`, `cross`, `plus`: a mark at each point of a path or arrow | `auto` | yes | yes |
 | `symbol-size` | A length: how large symbols are | `4pt` | yes | yes |
-| `head` | `auto` (a stealth head on an arrow, none elsewhere), `none`, or a kind (`stealth`, `triangle`, `open`, `bar`, `dot`) and optionally its length: `stealth 5pt` | `auto` | yes | yes |
+| `head` | `auto` (a stealth head on an arrow, none elsewhere), `none`, or a kind (`stealth`, `triangle`, `open`, `bar`, `dot`) and optionally its length: `stealth 5pt`; a length alone sizes the line's own head | `auto` | yes | yes |
 | `tail` | As `head`, at a line's start | `none` | yes | yes |
 | `head-size` | `auto` (4pt and one and a half times the line's width), or a length: a head's length where `head` gives none | `auto` | yes | yes |
 | `label-position` | `auto`, `start`, `middle`, `end`, or a ratio of the line's length: where along it a label stands. `auto` is the end of a line and a shape's middle | `auto` | yes | yes |
 | `label-side` | `auto`, `center`, `above`, `below`, `left`, `right`, `above-left`, `above-right`, `below-left`, `below-right`: the side of its anchor a label prefers | `auto` | yes | yes |
 | `label-gap` | A length: the space between a label and its anchor | `3pt` | yes | yes |
-| `height` | `auto`, or a length: the height a drawing's geometry spans, by scaling its unit | `auto` | yes | yes |
-| `aspect` | `auto` (1), or a number: the ratio of a drawing's `y` unit to its `x` unit | `auto` | yes | yes |
+| `height` | `auto`, or a length: the height a drawing's geometry spans, by scaling its unit | `auto` | no | yes |
+| `aspect` | `auto` (1), or a number: the ratio of a drawing's `y` unit to its `x` unit | `auto` | no | yes |
 | `palette` | `auto`, `none`, a colour or a list of colours (a token may hold the list): a primitive without a line colour of its own takes the entry for its place among its siblings | `auto` | yes | yes |
 
 ## Animation

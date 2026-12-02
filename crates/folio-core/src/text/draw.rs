@@ -529,6 +529,15 @@ impl Collector<'_> {
         collect(self);
         self.blocks.pop();
         self.markers = markers;
+        // A note anchored in a label has no flow to stand in.
+        if self.pending[before..].iter().any(|p| !p.notes.is_empty()) {
+            self.draw_warning(
+                element.span,
+                "a footnote in a drawing's label is not set; put it in the text around the \
+                 drawing"
+                    .into(),
+            );
+        }
         (self.pending.len() > before).then_some(before)
     }
 
@@ -746,7 +755,8 @@ fn head_spec(value: Option<&Value>, size: Option<Abs>) -> HeadSpec {
     }
     match kind {
         Some(kind) => HeadSpec::Kind(kind, length),
-        None => HeadSpec::None,
+        // A length alone sizes the kind's own head.
+        None => HeadSpec::Auto(length),
     }
 }
 

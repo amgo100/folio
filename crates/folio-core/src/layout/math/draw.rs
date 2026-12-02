@@ -30,13 +30,14 @@ use crate::text::{
 };
 
 /// The drawings of a build's paragraphs laid out, by the location of their
-/// elements; `formulas` are the build's formulas laid out, which the
-/// labels' inline maths read.
+/// elements; `formulas` and `images` are the build's formulas and images
+/// laid out, which the labels' inline maths and images read.
 pub(super) fn drawings(
     db: &dyn Db,
     build: Build<'_>,
     collected: &Collected,
     formulas: &EcoVec<Option<LaidMath>>,
+    images: &Images,
 ) -> Images {
     let mut out = HashMap::new();
     let wanted: Vec<(Location, &TextDrawing)> = collected
@@ -59,7 +60,7 @@ pub(super) fn drawings(
     let mut metrics = FaceMetrics::new(fonts);
     let maths = Maths {
         formulas: formulas.clone(),
-        images: Images::default(),
+        images: images.clone(),
         drawings: Images::default(),
     };
     let cache = db.layout_cache();
@@ -225,29 +226,90 @@ fn frame(drawing: &TextDrawing) -> Frame {
         unit_x: unit,
         unit_y: unit * aspect,
     };
-    let (ex, ey) = extent(drawing);
-    let width = drawing.width.map(|w| w.to_pt()).filter(|_| ex > 1e-9);
-    let height = drawing.height.map(|h| h.to_pt()).filter(|_| ey > 1e-9);
-    match (width, height) {
-        (Some(w), Some(h)) => {
-            frame.unit_x = w / ex;
-            frame.unit_y = h / ey;
+    let width = drawing.width.map(|w| w.to_pt());
+    let height = drawing.height.map(|h| h.to_pt());
+    let (ex, _) = extent(drawing, 1.0 / aspect);
+    if let Some(w) = width.filter(|_| ex > 1e-9) {
+        frame.unit_x = w / ex;
+        frame.unit_y = frame.unit_x * aspect;
+    }
+    if let Some(h) = height {
+        match width {
+            // Both: the `y` unit that makes the geometry `h` tall. A
+            // circle is round on the page, so its height follows the `x`
+            // unit; the height grows with the `y` unit, so halving finds it.
+            Some(_) => {
+                let tall = |uy: f64| page_height(drawing, frame.unit_x, uy);
+                let mut hi = frame.unit_y.max(1e-6);
+                while tall(hi) < h && hi < 1e12 {
+                    hi *= 2.0;
+                }
+                if tall(0.0) < h && tall(hi) >= h {
+                    let mut lo = 0.0;
+                    for _ in 0..80 {
+                        let mid = (lo + hi) / 2.0;
+                        if tall(mid) < h {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    frame.unit_y = hi;
+                }
+            }
+            // `height` alone scales both units, keeping `aspect`.
+            None => {
+                let (_, ey) = extent(drawing, 1.0 / aspect);
+                if ey > 1e-9 {
+                    frame.unit_y = h / ey;
+                    frame.unit_x = frame.unit_y / aspect;
+                }
+            }
         }
-        (Some(w), None) => {
-            frame.unit_x = w / ex;
-            frame.unit_y = frame.unit_x * aspect;
-        }
-        (None, Some(h)) => {
-            frame.unit_y = h / ey;
-            frame.unit_x = frame.unit_y / aspect;
-        }
-        (None, None) => {}
     }
     frame
 }
 
-/// How far the drawing's geometry reaches along `x` and `y`, in its units.
-fn extent(drawing: &TextDrawing) -> (f64, f64) {
+/// How tall the drawing's geometry is on the page with units `ux` and
+/// `uy`, circles round.
+fn page_height(drawing: &TextDrawing, ux: f64, uy: f64) -> f64 {
+    let (mut top, mut bottom) = (f64::NEG_INFINITY, f64::INFINITY);
+    let mut see = |y: f64, reach: f64| {
+        top = top.max(y * uy + reach);
+        bottom = bottom.min(y * uy - reach);
+    };
+    for item in &drawing.items {
+        match &item.kind {
+            DrawKind::Shape {
+                geometry,
+                points,
+                radii,
+            } => {
+                let reach = if geometry.as_str() == "circle" {
+                    radii.0.get() * ux
+                } else {
+                    radii.1.get() * uy
+                };
+                for (_, y) in points {
+                    see(y.get(), reach);
+                }
+            }
+            DrawKind::Path { points, .. }
+            | DrawKind::Arrow { points }
+            | DrawKind::Axis { points, .. } => {
+                for (_, y) in points {
+                    see(y.get(), 0.0);
+                }
+            }
+            DrawKind::Label { at } => see(at.1.get(), 0.0),
+        }
+    }
+    if top < bottom { 0.0 } else { top - bottom }
+}
+
+/// How far the drawing's geometry reaches along `x` and `y`, in its units,
+/// where a unit of `x` is `ratio` units of `y`.
+fn extent(drawing: &TextDrawing, ratio: f64) -> (f64, f64) {
     let (mut x0, mut y0, mut x1, mut y1) = (
         f64::INFINITY,
         f64::INFINITY,
@@ -268,10 +330,10 @@ fn extent(drawing: &TextDrawing) -> (f64, f64) {
                 radii,
             } => {
                 // A circle is round on the page: its radius is in units of
-                // `x`, so `aspect` times fewer units of `y`.
+                // `x`.
                 let rx = radii.0.get();
                 let ry = if geometry.as_str() == "circle" {
-                    rx / drawing.aspect.get()
+                    rx * ratio
                 } else {
                     radii.1.get()
                 };
@@ -701,7 +763,8 @@ fn lower(mark: &Mark, dx: f64, dy: f64) -> Option<Shape> {
     Some(Shape {
         path,
         fill: mark.fill.map(|c| Paint::Solid(color(c))),
-        fill_rule: FillRule::NonZero,
+        // As hatching fills: by the even-odd rule.
+        fill_rule: FillRule::EvenOdd,
         stroke,
     })
 }
@@ -767,6 +830,40 @@ mod tests {
         assert!((laid.metrics.ascent.to_pt() - 30.5).abs() < 1e-6);
         // The rectangle's line, the arrow's line and its head.
         assert_eq!(laid.items.len(), 3);
+    }
+
+    #[test]
+    fn height_with_a_circle() {
+        let drawing = |path_y: f64| TextDrawing {
+            unit: Abs::cm(1.0),
+            width: Some(Abs::pt(100.0)),
+            height: Some(Abs::pt(100.0)),
+            aspect: Scalar::new(1.0),
+            items: EcoVec::from([
+                item(DrawKind::Shape {
+                    geometry: "circle".into(),
+                    points: EcoVec::from([p(0.0, 0.0)]),
+                    radii: p(1.0, 1.0),
+                }),
+                item(DrawKind::Path {
+                    points: EcoVec::from([p(0.0, 0.0), p(3.0, path_y)]),
+                    closed: false,
+                    smooth: false,
+                }),
+            ]),
+            alt: None,
+        };
+        // 4 units across, 25pt each; the circle reaches 25pt above and
+        // below its centre, so the path's 2 units take the other 75pt.
+        let two = drawing(2.0);
+        let frame2 = frame(&two);
+        assert!((frame2.unit_x - 25.0).abs() < 1e-9);
+        assert!((frame2.unit_y - 37.5).abs() < 1e-6, "{}", frame2.unit_y);
+        assert!((page_height(&two, frame2.unit_x, frame2.unit_y) - 100.0).abs() < 1e-6);
+        // A flat path: only the circle is tall, and no `y` unit makes it
+        // 100pt, so the unit keeps its aspect.
+        let flat = frame(&drawing(0.0));
+        assert!((flat.unit_y - 25.0).abs() < 1e-9, "{}", flat.unit_y);
     }
 
     #[test]

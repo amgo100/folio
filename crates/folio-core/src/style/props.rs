@@ -992,10 +992,6 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         Layout,
     );
     prop("label-gap", Length, pt(3.0), Layout);
-    // Size (SPEC §9.2): a drawing's extent, by scaling its unit, and the
-    // ratio of its `y` unit to its `x` unit.
-    prop("height", any_of([Auto, Length]), Value::Auto, Layout);
-    prop("aspect", any_of([Auto, Number]), Value::Auto, Layout);
     // A list of colours that the primitives taking a colour from it get
     // in order (`:nth`, SPEC §9.2).
     prop(
@@ -1008,6 +1004,26 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         ]),
         Value::Auto,
         Paint,
+    );
+
+    // Size (SPEC §9.2): a drawing's extent, by scaling its unit, and the
+    // ratio of its `y` unit to its `x` unit. Like `width`, they are the
+    // drawing's own and do not inherit.
+    add(
+        "height",
+        any_of([Auto, Length]),
+        Value::Auto,
+        Layout,
+        group,
+        false,
+    );
+    add(
+        "aspect",
+        any_of([Auto, Number]),
+        Value::Auto,
+        Layout,
+        group,
+        false,
     );
 
     // Effects are render transforms, so paint (SPEC §10.2).
