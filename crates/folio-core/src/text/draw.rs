@@ -362,6 +362,7 @@ impl Collector<'_> {
     /// such as series, each take the palette entry of its place among the
     /// children of its name, counted whether or not a variant shows them,
     /// and the wrappers its generator made, such as gridlines, none.
+    #[allow(clippy::too_many_arguments)]
     fn draw_children<'a>(
         &mut self,
         body: &'a Content,
