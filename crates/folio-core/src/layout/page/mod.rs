@@ -703,6 +703,7 @@ pub fn pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
                 .with_hint("shorten the note, or widen the margin column"),
             );
         }
+        report_slide_overflow(db, build, &pages);
         for span in &placements.stuck {
             diag::report(
                 db,
@@ -877,6 +878,50 @@ pub struct FirstPages {
     pub pages: Pages,
     /// Whether they are all the build's pages.
     pub complete: bool,
+}
+
+/// Warns at each slide of a build that takes more than one page (SPEC
+/// §11.3): its content is taller than its layout's body, so the page
+/// builder set the rest on more pages of its master.
+fn report_slide_overflow(db: &dyn Db, build: Build<'_>, pages: &Pages) {
+    let Some(slides) = crate::pipeline::sequence(db, build)
+        .as_ref()
+        .and_then(|s| s.slides.clone())
+    else {
+        return;
+    };
+    // Where each slide starts: the page of the first of its blocks that
+    // has a box.
+    let firsts: Vec<Option<usize>> = slides
+        .slides
+        .iter()
+        .map(|slide| pages.pages_of(&slide.blocks).into_iter().flatten().min())
+        .collect();
+    for (i, slide) in slides.slides.iter().enumerate() {
+        let Some(first) = firsts[i] else {
+            continue;
+        };
+        let next = firsts[i + 1..]
+            .iter()
+            .flatten()
+            .next()
+            .copied()
+            .unwrap_or(pages.pages.len());
+        let taken = next.saturating_sub(first);
+        if taken > 1 {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    slide.span,
+                    eco_format!("this slide does not fit on one page, and takes {taken}"),
+                )
+                .with_code(codes::PAGE_OVERFLOW)
+                .with_hint(
+                    "shorten the slide, split it in two, or give its layout a larger body area",
+                ),
+            );
+        }
+    }
 }
 
 /// The pages of a build through the page with index `last`, or all of

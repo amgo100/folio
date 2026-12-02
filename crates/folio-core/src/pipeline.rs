@@ -33,6 +33,10 @@
 //! them read the tree from the stage before, and an edit that leaves the
 //! styled tree equal stops at Style (early cutoff, SPEC §2.3).
 
+pub mod slides;
+
+use std::sync::Arc;
+
 use ecow::{EcoVec, eco_format};
 
 use crate::db::{Build, Db};
@@ -44,6 +48,8 @@ use crate::resolve::page_refs::{self, EXTRA_PASSES};
 use crate::resolve::{PageNumbers, Resolution, resolve_tree};
 use crate::style::{Styled, styles};
 use crate::variants::select::Space;
+
+use self::slides::Slides;
 
 /// The styled tree after Select (SPEC §2.1, §6.2, §6.3): the nodes the
 /// variant does not show removed, and placeholders substituted
@@ -62,13 +68,17 @@ pub struct Selected {
     pub spaces: EcoVec<Space>,
 }
 
-/// The selected tree after Sequence (SPEC §2.1, §10.1): split into slides,
-/// with the steps of each slide numbered. Until slides (M4) a document is
-/// one flow of pages with no steps.
+/// The selected tree after Sequence (SPEC §2.1, §10.1, §11.3): split into
+/// slides ([`slides`]). The steps of each slide are numbered with steps
+/// (#90); until then every slide has one.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Sequenced {
-    /// The tree.
+    /// The tree. In a build of slides each block is on the page master of
+    /// its slide ([`slides::master_name`]), and speaker notes are left out.
     pub styled: Styled,
+    /// The slides, in document order, or `None` for a build whose
+    /// `slide-break` matches nothing: a document of pages.
+    pub slides: Option<Arc<Slides>>,
 }
 
 /// The sequenced tree after Resolve (SPEC §2.1, §4.5): counters,
@@ -141,14 +151,23 @@ pub fn selected_root<'db>(db: &'db dyn Db, build: Build<'db>) -> Option<&'db Ele
     }
 }
 
-/// Sequences the selected content of a build into slides and steps (stage
-/// 5), or `None` when the document could not be styled. Until slides (M4)
-/// it passes the tree on.
+/// Sequences the selected content of a build into slides (stage 5), or
+/// `None` when the document could not be styled. Content Select left out
+/// is on no slide. A build in which nothing starts a slide passes its tree
+/// on ([`slides`]).
 #[salsa::tracked(returns(ref))]
 pub fn sequence(db: &dyn Db, build: Build<'_>) -> Option<Sequenced> {
     let selected = select(db, build).as_ref()?;
-    Some(Sequenced {
-        styled: selected.styled.clone(),
+    let root = selected_root(db, build)?;
+    Some(match slides::split(db, build, &selected.styled, root) {
+        Some((styled, slides)) => Sequenced {
+            styled,
+            slides: Some(Arc::new(slides)),
+        },
+        None => Sequenced {
+            styled: selected.styled.clone(),
+            slides: None,
+        },
     })
 }
 

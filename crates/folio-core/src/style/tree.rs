@@ -32,6 +32,7 @@ use crate::diag::{self, Diagnostic};
 use crate::eval::{Content, Element, Node, Value};
 use crate::locate::StyledChildren;
 use crate::model::document;
+use crate::pipeline::slides::{DEFAULT_INSET, DEFAULT_SLIDE_SIZE, SlideSheet, master_name};
 use crate::project::ProjectPath;
 use crate::text::{CellSpec, MAX_TRACKS};
 
@@ -58,6 +59,9 @@ pub struct Styled {
     /// scoped rule warned that it has no effect, which the text stage does
     /// not warn of again (SPEC §5.2).
     pub width_reported: BTreeSet<QualifiedName>,
+    /// What the stylesheets say of slides (SPEC §11.3), which the Sequence
+    /// stage reads ([`crate::pipeline::slides`]).
+    pub slides: Arc<SlideSheet>,
 }
 
 /// The style of a page master where it stands (SPEC §7.1): the style of
@@ -458,6 +462,7 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
+        slides: cascade.slides.clone(),
     };
     let columns = walker
         .columns_in_order
@@ -854,6 +859,15 @@ impl<'a> Walker<'a> {
             local.truncate(before_own);
             local.extend(own.iter().cloned());
             (style, font) = self.compute_with_font(parent, &matched, &local);
+        }
+        // The title of a slide takes the style of its slide master's
+        // `title` placeholder, where the master stands in the cascade
+        // (SPEC §11.3).
+        if !self.cascade.slide_title.is_empty() && is_slide_title(&style, self.props()) {
+            let mut with: EcoVec<u32> = matched.iter().copied().collect();
+            with.extend(self.cascade.slide_title.iter().copied());
+            with.make_mut().sort_unstable();
+            (style, font) = self.compute_with_font(parent, &with, &local);
         }
         if let (Child::Element(_), Some(font)) = (child, font) {
             self.font_declarations.push((location, font));
@@ -2369,6 +2383,14 @@ fn subject(child: Child<'_>, name: NodeName, fields: &BTreeSet<EcoString>) -> Su
     }
 }
 
+/// Whether a style's `slide-role` is `title` (SPEC §11.3).
+fn is_slide_title(style: &ComputedStyle, props: &Properties) -> bool {
+    matches!(
+        style.value(props, builtin_id!("slide-role")),
+        Some(folio_component::Value::Keyword(k)) if k.as_str() == "title"
+    )
+}
+
 /// Whether an element is the built-in one of a name.
 fn is_builtin(element: &Element, name: &str) -> bool {
     element.name.namespace.is_none() && element.name.name.as_str() == name
@@ -2474,6 +2496,224 @@ fn written(call: ast::FuncCall<'_>) -> EcoVec<Written> {
         });
     }
     out
+}
+
+/// The styles of the page masters of a build's slides (SPEC §7.1,
+/// §11.3): for each layout of [`SlideSheet::layouts`], and for slides
+/// without one, the masters [`master_name`] names, each on the first page
+/// or another, on the left and the right. A slide's page is its slide
+/// master's `slide-size`, and its body the smallest rectangle that holds
+/// the layout's areas ([`SlideLayout::content`]); without a layout, the
+/// slide less 5% of its width and height at each edge, or the margins the
+/// master's declarations set. The master's page properties apply, over
+/// the rules of the default master's pages; headers and footers are the
+/// default master's.
+///
+/// [`SlideLayout::content`]: crate::pipeline::slides::SlideLayout::content
+#[salsa::tracked(returns(ref))]
+pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
+    let Some(styled) = styles(db, build).as_ref() else {
+        return EcoVec::new();
+    };
+    let project = build.project(db);
+    let cascade = cascade(db, build);
+    let tokens = cascade.tokens();
+    let compiler = Compiler::for_cascade(db, project, cascade, &tokens);
+    let mut walker = Walker::new(db, build, cascade, &compiler, false, false);
+    let sheet = &cascade.slides;
+    let master = sheet.master();
+    let size = master.map_or(DEFAULT_SLIDE_SIZE, |m| m.size);
+    let span = master.map_or(Span::detached(), |m| m.span);
+    let decl = |name: &str, value: Declared| Decl {
+        prop: super::builtin_id_of(name),
+        value: DeclValue::Value(value),
+        span,
+    };
+    let length =
+        |abs: folio_component::Abs| Declared::Value(Value::Length(crate::eval::Length::abs(abs)));
+    let margins = |body: folio_component::Rect| {
+        [
+            ("margin-top", body.origin.y),
+            (
+                "margin-bottom",
+                size.height - body.origin.y - body.size.height,
+            ),
+            ("margin-inner", body.origin.x),
+            ("margin-outer", size.width - body.origin.x - body.size.width),
+        ]
+        .into_iter()
+        .map(|(name, abs)| decl(name, length(abs.max(folio_component::Abs::zero()))))
+        .collect::<Vec<_>>()
+    };
+    let inset = folio_component::Rect::new(
+        folio_component::Point::new(size.width * DEFAULT_INSET, size.height * DEFAULT_INSET),
+        folio_component::Size::new(
+            size.width * (1.0 - 2.0 * DEFAULT_INSET),
+            size.height * (1.0 - 2.0 * DEFAULT_INSET),
+        ),
+    );
+    let layouts = std::iter::once(None).chain(sheet.layouts.iter().enumerate().map(Some));
+    let mut out = EcoVec::new();
+    for layout in layouts {
+        // The default inset, the master's own declarations, then the
+        // layout's areas: a later declaration wins.
+        let mut decls: EcoVec<Decl> = EcoVec::new();
+        decls.push(decl(
+            "page-size",
+            Declared::List(EcoVec::from([length(size.width), length(size.height)])),
+        ));
+        decls.extend(margins(inset));
+        decls.extend(
+            master
+                .into_iter()
+                .flat_map(|m| m.declarations.iter().cloned()),
+        );
+        decls.push(decl(
+            "page-size",
+            Declared::List(EcoVec::from([length(size.width), length(size.height)])),
+        ));
+        if let Some(body) = layout.and_then(|(_, l)| l.content(size)) {
+            decls.extend(margins(body));
+        }
+        for odd in [false, true] {
+            let name = master_name(layout.map(|(i, _)| i), odd);
+            for first in [false, true] {
+                for left in [false, true] {
+                    let view = master_view(None, first, left);
+                    let key = MatchKey::new(db, build, view, None);
+                    let matched = match_node(db, key).clone();
+                    let page = walker.compute(None, &matched, &decls);
+                    let default = styled.master(None, first, left);
+                    out.push(MasterStyle {
+                        name: Some(name.clone()),
+                        first,
+                        left,
+                        page,
+                        header: default.header.clone(),
+                        footer: default.footer.clone(),
+                    });
+                }
+            }
+        }
+    }
+    walker.styler.finish();
+    out
+}
+
+/// Changes the styles of nodes of a styled tree after the style stage, for
+/// the Sequence stage (SPEC §2.1, §11.3).
+pub(crate) struct Restyler<'a> {
+    styler: Styler<'a>,
+    /// The styles made, by the style changed and the master its blocks ask
+    /// for.
+    memo: HashMap<(ComputedStyle, EcoString), ComputedStyle>,
+}
+
+impl<'a> Restyler<'a> {
+    /// A restyler of the styles of a styled tree.
+    pub(crate) fn new(db: &'a dyn Db, styled: &'a Styled) -> Self {
+        Self {
+            styler: Styler::new_shared(&styled.properties, db.style_interner()),
+            memo: HashMap::new(),
+        }
+    }
+
+    /// `style` with `break-before: page(master)`: a block whose pages are
+    /// pages of that master (SPEC §7.1).
+    pub(crate) fn on_master(&mut self, style: &ComputedStyle, master: &EcoString) -> ComputedStyle {
+        let key = (style.clone(), master.clone());
+        if let Some(found) = self.memo.get(&key) {
+            return found.clone();
+        }
+        let id = builtin_id!("break-before");
+        let page = Name::new("page").expect("an identifier");
+        let master_name = Name::new(master).expect("master names are identifiers");
+        let value = DeclValue::Value(Declared::Call(
+            page,
+            EcoVec::from([Declared::Keyword(master_name)]),
+        ));
+        let asked = self.styler.compute(None, [(id, &value)]);
+        let out = self.styler.adopt(style, &asked, &[id]);
+        self.memo.insert(key, out.clone());
+        out
+    }
+
+    /// Gives the style interner the styles made.
+    pub(crate) fn finish(self) {
+        self.styler.finish();
+    }
+}
+
+/// What selectors see of child `i` of `siblings`, as the style walk sees
+/// it but for the columns of a grid's blocks: for matching selectors
+/// outside the walk, those of `slide-break` (SPEC §11.3).
+pub(crate) fn plain_view(siblings: &[Child<'_>], i: usize, role: Role, needs: &Needs) -> NodeView {
+    let name = name_of(siblings[i]);
+    let own = needs.of(&name);
+    let need = own.need(role);
+    let body = body_range(siblings);
+    let (full, prev) = if body.contains(&i) {
+        let kind = kind_of(siblings[i]);
+        let counted = |j: &usize| kind_of(siblings[*j]) == kind;
+        let rank = (body.start..=i)
+            .filter(|j| counted(j) && matches!(siblings[*j], Child::Element(_)))
+            .count();
+        let full = Position {
+            first: need.first && !(body.start..i).any(|j| counted(&j)),
+            last: need.last && !(i + 1..body.end).any(|j| counted(&j)),
+            index: if need.index {
+                u32::try_from(rank).unwrap_or(u32::MAX)
+            } else {
+                0
+            },
+            ..Position::default()
+        };
+        let prev = (body.start..i)
+            .rev()
+            .filter(counted)
+            .take(need.prev)
+            .map(|j| {
+                let name = name_of(siblings[j]);
+                let fields = &needs.of(&name).fields;
+                NodeView {
+                    pos: Position::default(),
+                    prev: EcoVec::new(),
+                    children: EcoVec::new(),
+                    subject: subject(siblings[j], name, fields),
+                }
+            })
+            .collect();
+        (full, prev)
+    } else {
+        (Position::default(), EcoVec::new())
+    };
+    let children = if need.children {
+        siblings[i]
+            .children()
+            .iter()
+            .filter(|&&c| !is_transparent(c))
+            .map(|&c| {
+                let name = name_of(c);
+                let fields = &needs.of(&name).fields;
+                subject(c, name, fields)
+            })
+            .collect()
+    } else {
+        EcoVec::new()
+    };
+    NodeView {
+        pos: need.position(full),
+        prev,
+        children,
+        subject: subject(siblings[i], name, &own.fields),
+    }
+}
+
+impl<'a> Child<'a> {
+    /// The children of this child, for walks outside the style stage.
+    pub(crate) fn nodes(self) -> Vec<Child<'a>> {
+        self.children()
+    }
 }
 
 /// A call that names fields, and where it wrote them ([`calls_in`]).

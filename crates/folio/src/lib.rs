@@ -63,6 +63,9 @@ pub use folio_core::layout;
 pub use folio_core::layout::{Line, LineRef, Lines, Page, PageMaster, Pages, ParagraphLayout};
 pub use folio_core::locate;
 pub use folio_core::model;
+pub use folio_core::pipeline::slides::{
+    Area, Placeholder, Slide, SlideLayout, SlideMaster, SlideSheet, Slides,
+};
 pub use folio_core::project::{
     Date, FormattingMode, Lockfile, Manifest, OutputPattern, ProjectError, ProjectPath,
 };
@@ -644,6 +647,29 @@ pub fn select(
         let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
         folio_core::pipeline::selected_root(db, build)
             .map(|root| model::Document { root: root.clone() })
+    })
+}
+
+/// The slides of a variant of the world's document for a target (SPEC
+/// §2.1, §10.1, §11.3): what the Sequence stage split its selected tree
+/// into, in document order, each with its blocks, layout, title, pictures
+/// and speaker notes; or `None` when nothing in it starts a slide, or the
+/// document could not be styled.
+///
+/// The problems found are diagnostics that [`compile`] reports for the
+/// build. Fails when an edit to the world cancels it, or a query panics in
+/// a long-lived world ([`Failed`]).
+pub fn slides(
+    world: &World,
+    target: Target,
+    variant: Option<&Name>,
+) -> Result<Option<std::sync::Arc<Slides>>, Failed> {
+    stage(world, || {
+        let db = world.db();
+        let build = folio_core::db::Build::new(db, world.project(), target, variant.cloned());
+        folio_core::pipeline::sequence(db, build)
+            .as_ref()
+            .and_then(|sequenced| sequenced.slides.clone())
     })
 }
 
