@@ -27,7 +27,7 @@ use crate::diag::{self, Diagnostic};
 use crate::eval;
 use crate::model::{builtin, builtins};
 use crate::pipeline::slides::{
-    Area, DEFAULT_SLIDE_SIZE, Placeholder, SlideLayout, SlideMaster, SlideSheet, slide_size,
+    Area, DEFAULT_SLIDE_SIZE, Placeholder, SlideLayout, SlideMaster, SlideSheet, checked_slide_size,
 };
 use crate::project::{Manifest, ProjectPath};
 
@@ -159,6 +159,10 @@ pub struct Cascade {
     /// and the style walk applies them to the elements whose `slide-role`
     /// is `title`, where they rank as the master does among the rules.
     pub(super) slide_title: EcoVec<u32>,
+    /// The rules that the `body` placeholder of the build's slide master
+    /// makes, as [`Self::slide_title`]: the walk applies them to the `doc`
+    /// element where its `slide-break` is not `none`.
+    pub(super) slide_body: EcoVec<u32>,
 }
 
 /// What a subject compound requires most selectively.
@@ -385,21 +389,17 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     // The placeholders of the build's slide master style the slides' text
     // where the master stands in the cascade (SPEC §11.3): `body` as a
     // rule on the `doc` element, `title` on the elements whose
-    // `slide-role` is `title`.
-    let mut title_rules = Vec::new();
+    // `slide-role` is `title`, both in a build whose `slide-break` is not
+    // `none`. Their rules match nothing; the walk applies them.
+    let mut placeholder_rules = Vec::new();
     if let Some((master, origin, order)) = slides.masters.last() {
         for placeholder in &master.placeholders {
             let title = placeholder.name.as_str() == "title";
             if !title && placeholder.name.as_str() != "body" {
                 continue;
             }
-            let name = if title {
-                NodeName::Part(Name::new(SLIDE_TITLE).expect("an identifier"))
-            } else {
-                NodeName::Element(QualifiedName::unqualified(
-                    Name::new("doc").expect("an identifier"),
-                ))
-            };
+            let subject = if title { SLIDE_TITLE } else { SLIDE_BODY };
+            let name = NodeName::Part(Name::new(subject).expect("an identifier"));
             let selector = Selector {
                 steps: EcoVec::from([(
                     None,
@@ -414,9 +414,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
                 specificity: selector.specificity(),
                 order: *order,
             };
-            if title {
-                title_rules.push(priority);
-            }
+            placeholder_rules.push((priority, title));
             let span = placeholder.rule.span();
             rules.push(Rule {
                 selector,
@@ -484,16 +482,21 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
     let mut needs = Needs::default();
     let mut index: BTreeMap<IndexKey, Vec<u32>> = BTreeMap::new();
     let mut slide_title = EcoVec::new();
+    let mut slide_body = EcoVec::new();
     for (i, rule) in rules.iter().enumerate() {
-        // The title placeholder's rules match nothing: the walk applies
-        // them by the computed `slide-role`.
-        if title_rules.contains(&rule.priority)
-            && rule.selector.subject().name
-                == Some(NodeName::Part(
-                    Name::new(SLIDE_TITLE).expect("an identifier"),
-                ))
-        {
+        // The placeholders' rules match nothing: the walk applies them.
+        let placeholder = |title: bool| {
+            let subject = if title { SLIDE_TITLE } else { SLIDE_BODY };
+            placeholder_rules.contains(&(rule.priority, title))
+                && rule.selector.subject().name
+                    == Some(NodeName::Part(Name::new(subject).expect("an identifier")))
+        };
+        if placeholder(true) {
             slide_title.push(i as u32);
+            continue;
+        }
+        if placeholder(false) {
+            slide_body.push(i as u32);
             continue;
         }
         needs.add(&rule.selector);
@@ -518,12 +521,17 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         width_reported,
         slides: Arc::new(slides),
         slide_title,
+        slide_body,
     }
 }
 
 /// The name that the rules of a slide master's `title` placeholder have as
 /// their subject: the name of no node, so that no selector matches them.
 const SLIDE_TITLE: &str = "slide-title-placeholder";
+
+/// The name that the rules of a slide master's `body` placeholder have as
+/// their subject, as [`SLIDE_TITLE`] for `title`.
+const SLIDE_BODY: &str = "slide-body-placeholder";
 
 /// What the cascade gathers of slides before it is compiled.
 #[derive(Default)]
@@ -1728,7 +1736,9 @@ impl<'a> Compiler<'a> {
             let Some(declared) = values.declaration(decl) else {
                 continue;
             };
-            match compute(&declared, folio_component::Abs::pt(12.0)).and_then(|v| slide_size(&v)) {
+            match compute(&declared, folio_component::Abs::pt(12.0))
+                .and_then(|v| checked_slide_size(&v))
+            {
                 Ok(found) => size = found,
                 Err(message) => {
                     self.error(span, eco_format!("wrong value for `slide-size`: {message}"));

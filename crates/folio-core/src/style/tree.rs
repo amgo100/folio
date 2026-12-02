@@ -462,7 +462,18 @@ fn style_build(db: &dyn Db, build: Build<'_>, columns: bool, fonts: bool) -> Opt
         root,
         step_rules: walker.step_rules,
         width_reported: compiler.width_reported.take(),
-        slides: cascade.slides.clone(),
+        slides: {
+            // The selectors of `slide-break` that scoped rules and an
+            // element's own declarations in content name too.
+            let breaks = compiler.slide_breaks.take();
+            if breaks.is_empty() {
+                cascade.slides.clone()
+            } else {
+                let mut slides = SlideSheet::clone(&cascade.slides);
+                slides.breaks.extend(breaks);
+                Arc::new(slides)
+            }
+        },
     };
     let columns = walker
         .columns_in_order
@@ -860,12 +871,25 @@ impl<'a> Walker<'a> {
             local.extend(own.iter().cloned());
             (style, font) = self.compute_with_font(parent, &matched, &local);
         }
-        // The title of a slide takes the style of its slide master's
-        // `title` placeholder, where the master stands in the cascade
-        // (SPEC §11.3).
-        if !self.cascade.slide_title.is_empty() && is_slide_title(&style, self.props()) {
+        // In a build of slides, the `doc` element takes the style of the
+        // slide master's `body` placeholder, and a slide's title that of its
+        // `title` placeholder, where the master stands in the cascade (SPEC
+        // §11.3).
+        let placeholder = if context.is_none() && breaks_slides(&style, self.props()) {
+            &self.cascade.slide_body
+        } else if self
+            .root_style
+            .as_ref()
+            .is_some_and(|root| breaks_slides(root, self.props()))
+            && is_slide_title(&style, self.props())
+        {
+            &self.cascade.slide_title
+        } else {
+            &EcoVec::new()
+        };
+        if !placeholder.is_empty() {
             let mut with: EcoVec<u32> = matched.iter().copied().collect();
-            with.extend(self.cascade.slide_title.iter().copied());
+            with.extend(placeholder.iter().copied());
             with.make_mut().sort_unstable();
             (style, font) = self.compute_with_font(parent, &with, &local);
         }
@@ -2383,6 +2407,15 @@ fn subject(child: Child<'_>, name: NodeName, fields: &BTreeSet<EcoString>) -> Su
     }
 }
 
+/// Whether a style's `slide-break` is other than `none`: that of the `doc`
+/// element of a build that may be split into slides (SPEC §11.3).
+fn breaks_slides(style: &ComputedStyle, props: &Properties) -> bool {
+    !matches!(
+        style.value(props, builtin_id!("slide-break")),
+        Some(folio_component::Value::None) | None
+    )
+}
+
 /// Whether a style's `slide-role` is `title` (SPEC §11.3).
 fn is_slide_title(style: &ComputedStyle, props: &Properties) -> bool {
     matches!(
@@ -2575,6 +2608,11 @@ pub fn slide_masters(db: &dyn Db, build: Build<'_>) -> EcoVec<MasterStyle> {
         if let Some(body) = layout.and_then(|(_, l)| l.content(size)) {
             decls.extend(margins(body));
         }
+        // A slide's layout is the same on every slide: decks are one-sided.
+        decls.push(decl(
+            "sides",
+            Declared::Keyword(Name::new("one").expect("an identifier")),
+        ));
         for odd in [false, true] {
             let name = master_name(layout.map(|(i, _)| i), odd);
             for first in [false, true] {

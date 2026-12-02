@@ -347,3 +347,112 @@ fn slide_break_takes_selectors() {
         messages(&world, "slides")
     );
 }
+
+#[test]
+fn floats_do_not_start_slides() {
+    let world = world(
+        "",
+        "doc { slide-break: heading, figure; }\n",
+        "== One\n\nText #figure[A figure.] more text.\n\n== Two\n\nB.\n",
+    );
+    assert_eq!(slides(&world, "slides").unwrap().slides.len(), 2);
+}
+
+#[test]
+fn a_section_that_is_split_gives_its_layout_to_its_own_slide() {
+    let sheet = "slide-layout \"First\" { body: area(5%, 5%, 90%, 90%); }\n\
+                 slide-layout \"Section\" { body: area(10%, 10%, 80%, 80%); }\n\
+                 doc { slide-break: heading; }\n\
+                 section[level=2] { slide-layout: \"Section\"; }\n";
+    let text = "Opening.\n\n== Part\n\nIntro.\n\n=== A\n\nAlpha.\n";
+    let world = world("", sheet, text);
+    let found = slides(&world, "slides").unwrap();
+    assert_eq!(found.slides.len(), 3, "{found:#?}");
+    assert_eq!(found.slides[0].layout, None);
+    assert_eq!(found.slides[1].layout.as_deref(), Some("Section"));
+    assert_eq!(found.slides[2].layout, None);
+}
+
+#[test]
+fn a_slide_of_speaker_notes_alone_does_not_join_its_neighbours() {
+    let sheet = "doc { slide-break: slide; }\nfootnote { slide-role: notes; }\n";
+    // An empty slide has no page; one whose notes are left out keeps a
+    // blank one. Neither joins the slides around it.
+    for (text, expected) in [
+        (
+            "#slide[One.]\n\n#slide[Two.]\n\n#slide[]\n\n#slide[Three.]\n",
+            vec!["One.", "Two.", "Three."],
+        ),
+        (
+            "#slide[One.]\n\n#slide[Two.]\n\n#slide[#footnote[A note.]]\n\n#slide[Three.]\n",
+            vec!["One.", "Two.", "", "Three."],
+        ),
+    ] {
+        let world = world("", sheet, text);
+        assert_eq!(slides(&world, "slides").unwrap().slides.len(), 4);
+        assert_eq!(texts(&pages(&world, "slides")), expected);
+    }
+    // A slide of a note alone shows nothing: the slides around it still
+    // start pages of their own.
+    let sheet = "doc { slide-break: heading; }\nheading[level=3] { slide-role: notes; }\n";
+    let world = world("", sheet, "== One\n\nA.\n\n=== Note\n\n== Two\n\nB.\n");
+    let texts = texts(&pages(&world, "slides"));
+    assert_eq!(texts, vec!["One A.", "Two B."]);
+}
+
+#[test]
+fn slide_decks_are_one_sided() {
+    let sheet = "slide-layout \"L\" { body: area(30%, 10%, 65%, 80%); }\n";
+    let world = world(
+        "page { sides: two; }\n",
+        sheet,
+        "#slide[One.]\n\n#slide[Two.]\n",
+    );
+    let pages = pages(&world, "slides");
+    assert_eq!(pages.pages.len(), 2);
+    assert_eq!(pages.pages[0].master.body, pages.pages[1].master.body);
+}
+
+#[test]
+fn placeholders_style_only_builds_that_may_be_slides() {
+    let base = "slide-master \"M\" { title { font-size: 30pt; } body { font-size: 18pt; } }\n\
+                heading { slide-role: title; }\n\
+                @variant notes { doc { slide-break: none; } }\n";
+    let world = world(
+        base,
+        "",
+        "== Title\n\nBody words.\n\n#slide[Slide words.]\n",
+    );
+    let notes = pages(&world, "notes");
+    assert_eq!(size_of(&notes, "Body"), Abs::pt(11.0));
+    assert!(size_of(&notes, "Title") < Abs::pt(30.0));
+    let slides = pages(&world, "slides");
+    assert_eq!(size_of(&slides, "Body"), Abs::pt(18.0));
+    assert_eq!(size_of(&slides, "Title"), Abs::pt(30.0));
+}
+
+#[test]
+fn slide_break_from_content_is_read() {
+    // A scoped rule in content on the document.
+    let text = "#rule doc { slide-break: heading; }\n\n== One\n\nA.\n\n== Two\n\nB.\n";
+    let world = world("", "", text);
+    let messages = messages(&world, "slides");
+    let found = slides(&world, "slides");
+    assert_eq!(found.map(|f| f.slides.len()), Some(2), "{messages:?}");
+}
+
+#[test]
+fn a_slide_size_outside_pdf_limits_is_an_error() {
+    let world = world(
+        "",
+        "slide-master \"M\" { slide-size: 1000:1; }\n",
+        "#slide[One.]\n",
+    );
+    assert!(
+        messages(&world, "slides")
+            .iter()
+            .any(|m| m.contains("outside PDF's limits")),
+        "{:?}",
+        messages(&world, "slides")
+    );
+}

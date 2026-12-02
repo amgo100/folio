@@ -211,6 +211,24 @@ pub fn slide_size(value: &folio_component::Value) -> Result<Size, EcoString> {
     Err("`slide-size` takes a ratio, such as `16:9` or `4:3`, or a width and a height".into())
 }
 
+/// The size of a slide that `slide-size` gives ([`slide_size`]), checked
+/// against PDF's limits on a page's sides, 3pt to 14,400pt, as
+/// `page-size` is (SPEC §7.1).
+pub fn checked_slide_size(value: &folio_component::Value) -> Result<Size, EcoString> {
+    let size = slide_size(value)?;
+    let (min, max) = (Abs::pt(3.0), Abs::pt(14_400.0));
+    let fits = |side: Abs| side >= min && side <= max;
+    if fits(size.width) && fits(size.height) {
+        Ok(size)
+    } else {
+        Err(eco_format!(
+            "a slide of {:.0}pt by {:.0}pt is outside PDF's limits of 3pt to 14,400pt a side",
+            size.width.to_pt(),
+            size.height.to_pt()
+        ))
+    }
+}
+
 /// The slides of a build (SPEC §10.1, §11.3), in document order.
 #[derive(Debug, Clone, Eq, PartialEq, Hash)]
 pub struct Slides {
@@ -237,8 +255,8 @@ pub struct Slide {
     /// every block is on this slide, in document order. A block on several
     /// slides is not one of them; its blocks are.
     pub blocks: EcoVec<Location>,
-    /// The layout its blocks ask for (`slide-layout`, on the block that
-    /// starts it or, for a `#slide` element, its first block), if any.
+    /// The layout it asks for: the first `slide-layout` of its elements, in
+    /// document order, if any.
     pub layout: Option<EcoString>,
     /// Its title: the first of its elements whose `slide-role` is `title`.
     pub title: Option<Location>,
@@ -310,13 +328,18 @@ pub(crate) fn split(
         filled: false,
         pending: false,
         slide_of: HashMap::new(),
+        shown: Vec::new(),
     };
     plan.visit(&styled.root);
     let mut slides = plan.slides;
     let slide_of = plan.slide_of;
+    let shown = plan.shown;
 
-    // Each slide's master, by its layout (SPEC §11.3).
+    // Each slide's master, by its layout (SPEC §11.3). The names alternate
+    // between the slides that show something, so that one that shows
+    // nothing does not join the slides around it on one page.
     let mut masters = Vec::with_capacity(slides.len());
+    let mut odd = false;
     for (i, slide) in slides.iter_mut().enumerate() {
         let layout = match &slide.layout {
             Some(name) => {
@@ -339,7 +362,10 @@ pub(crate) fn split(
             }
             None => (!sheet.layouts.is_empty()).then_some(0),
         };
-        masters.push(master_name(layout, i % 2 == 1));
+        masters.push(master_name(layout, odd));
+        if shown[i] {
+            odd = !odd;
+        }
     }
 
     let mut restyler = Restyler::new(db, styled);
@@ -352,7 +378,7 @@ pub(crate) fn split(
     // first slide's master, which the slides of its layout share.
     let page = made
         .iter()
-        .find(|m| m.name.as_ref() == Some(&masters[0]) && !m.first && !m.left)
+        .find(|m| m.name.as_ref() == Some(&masters[0]) && m.first && !m.left)
         .map_or_else(|| styled.page.clone(), |m| m.page.clone());
     let master = sheet.master();
     Some((
@@ -438,7 +464,8 @@ impl Find<'_> {
                 let kind = crate::model::schema(self.db, self.project, &element.name)
                     .map(|schema| schema.kind);
                 let key = (element.location, name);
-                if named && !above.is_empty() && kind.is_some_and(crate::model::is_block) {
+                let block = matches!(kind, Some(ElementKind::Block | ElementKind::Slide));
+                if named && !above.is_empty() && block {
                     let view = plain_view(siblings, i, Role::Subject, self.needs);
                     if self.selectors.iter().any(|s| s.matches(&[&view])) {
                         self.holds.extend(above.iter().cloned());
@@ -492,6 +519,8 @@ struct Plan<'a> {
     /// node that holds a block that starts one, the slide of its first
     /// block.
     slide_of: HashMap<Key, usize>,
+    /// Whether each slide shows anything on its pages.
+    shown: Vec<bool>,
 }
 
 impl Plan<'_> {
@@ -503,9 +532,6 @@ impl Plan<'_> {
             self.open(node);
         }
         if self.holds.contains(&key) && !self.whole.contains(&key) {
-            if !self.slides.is_empty() {
-                self.roles(node, self.slides.len() - 1, false);
-            }
             let mut first = None;
             for child in &node.children {
                 let slide = self.visit(child);
@@ -515,6 +541,9 @@ impl Plan<'_> {
                 Some(slide) => slide,
                 None => self.current(node),
             };
+            // The node comes before its blocks in document order: its
+            // layout and role are its first slide's, before theirs.
+            self.own_roles(node, slide);
             self.slide_of.insert(key, slide);
             return slide;
         }
@@ -522,6 +551,12 @@ impl Plan<'_> {
         self.roles(node, slide, true);
         if element {
             self.slides[slide].blocks.push(node.location);
+        }
+        // What a slide's pages show: a block that is no speaker note, and no
+        // empty `#slide`.
+        let empty = self.whole.contains(&key) && node.children.is_empty();
+        if !empty && role(self.styled, node) != Some(SlideRole::Notes) {
+            self.shown[slide] = true;
         }
         self.slide_of.insert(key.clone(), slide);
         self.filled = true;
@@ -544,6 +579,7 @@ impl Plan<'_> {
             notes: EcoVec::new(),
             steps: 1,
         });
+        self.shown.push(false);
         self.filled = false;
         self.pending = false;
     }
@@ -555,6 +591,26 @@ impl Plan<'_> {
             self.open(node);
         }
         self.slides.len() - 1
+    }
+
+    /// Records the slide role and layout of `node`, which holds blocks that
+    /// start slides, on `slide`, the slide of its first block: they come
+    /// before those of its blocks.
+    fn own_roles(&mut self, node: &StyledNode, slide: usize) {
+        if !matches!(node.name, NodeName::Element(_)) {
+            return;
+        }
+        let styled = self.styled;
+        let slide = &mut self.slides[slide];
+        if let Some(folio_component::Value::Str(name)) = styled.value(node, "slide-layout") {
+            slide.layout = Some(name.clone());
+        }
+        match role(styled, node) {
+            Some(SlideRole::Title) => slide.title = Some(node.location),
+            Some(SlideRole::Picture) => slide.pictures.insert(0, node.location),
+            Some(SlideRole::Notes) => slide.notes.insert(0, node.location),
+            None => {}
+        }
     }
 
     /// Records the slide roles and layouts of `node`, and with `deep` of
