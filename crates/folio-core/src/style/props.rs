@@ -331,6 +331,7 @@ pub(super) fn by_group(property: &Property) -> Option<&'static str> {
                 | "slide-role"
                 | "slide-layout"
                 | "reveal"
+                | "animation"
                 | "slide-overflow"
                 | "slide-fit-margin"
         )
@@ -1077,7 +1078,14 @@ static BUILTINS: LazyLock<Vec<Property>> = LazyLock::new(|| {
         |name: &str, ty, initial, effect| add(name, ty, initial, effect, group, inherited);
     // SPEC §10.1: `reveal: true` shows a list's items one per step.
     prop("reveal", Bool, Value::Bool(false), Layout);
-    prop("animation", Any, Value::None, Layout);
+    // SPEC §10.4: `flatten` shows a slide once, at its last step, as a
+    // handout does.
+    prop(
+        "animation",
+        any_of([PropertyType::None, kw(&["flatten"])]),
+        Value::None,
+        Layout,
+    );
     for name in ["live-static", "overflow", "reserve", "fallback"] {
         prop(name, Any, Value::Auto, Layout);
     }

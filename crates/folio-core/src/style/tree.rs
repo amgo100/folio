@@ -271,6 +271,10 @@ pub fn styles(db: &dyn Db, build: Build<'_>) -> Option<Styled> {
 /// that read styles.
 #[salsa::tracked(returns(ref))]
 fn style_pass(db: &dyn Db, build: Build<'_>) -> Option<(Styled, EcoVec<(Location, Span)>)> {
+    // A step of a deck is styled as the build is, then step by step.
+    if build.step(db).is_some() {
+        return style_pass(db, build.base(db)).clone();
+    }
     style_build(db, build, false, true).map(|(styled, _, fonts)| (styled, fonts))
 }
 

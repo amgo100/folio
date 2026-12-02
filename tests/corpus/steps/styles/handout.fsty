@@ -1,0 +1,2 @@
+// A handout: one page per slide, in its final state (SPEC §10.4).
+doc { animation: flatten; }

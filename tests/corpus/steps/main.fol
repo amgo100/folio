@@ -1,0 +1,18 @@
+#doc(title: [Projectile motion], subject: "Year 12 physics")
+
+== Projectile motion
+
++ Horizontal velocity is _constant_ #pause
++ Vertical acceleration is $g$ #pause
+
+#only("3")[#figure[The path, drawn on step three.]]
+
+#uncover("3-")[The path is a parabola.]
+
+#alert("4")[Air resistance is neglected.]
+
+#only("1-2", handout: "keep")[Keep this on the handout.]
+
+== Summary
+
+The motion splits into two independent parts.

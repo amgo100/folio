@@ -112,7 +112,8 @@ use self::math::maths;
 pub use self::math::{Display, LaidMath, Maths, Number};
 pub use self::page::{
     FILL, FirstPages, LineRef, MAX_ANSWER_SCALE, Page, PageCache, PageStats, Pages, Regions,
-    SizeBlock, SizeObject, SpaceHeight, pages, pages_through, paginate,
+    SINGLE_LETTER_STEPS, SizeBlock, SizeObject, SlideLabel, SpaceHeight, deck_pages, pages,
+    pages_through, paginate,
 };
 pub use self::paragraph::{
     Align, Line, LineSlot, Measures, ObjectBreak, ObjectMetrics, ParagraphInput, ParagraphLayout,

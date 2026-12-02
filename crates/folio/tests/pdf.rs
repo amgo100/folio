@@ -819,7 +819,19 @@ fn check_pdf(
         "{name} is deterministic"
     );
     if let Some(out) = out {
-        write_out(out, &name, &pdf, world, variant);
+        // A deck shows each slide per step, or once at its last step, with
+        // what the step leaves out gone: the build's text is not what its
+        // pages show, so only its PDF goes out, and the step-page tests
+        // check its text (`tests/step_pages.rs`, SPEC §10.4).
+        let steps = folio::deck_pages(world, Target::Pdf, variant)
+            .unwrap()
+            .is_some_and(|pages| !pages.labels.is_empty());
+        if steps {
+            fs::create_dir_all(out).unwrap();
+            fs::write(out.join(format!("{name}.pdf")), &pdf).unwrap();
+        } else {
+            write_out(out, &name, &pdf, world, variant);
+        }
     }
 }
 

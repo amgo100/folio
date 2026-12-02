@@ -1,0 +1,43 @@
+# Folio layout golden file (lengths in points): scripts/bless.sh rewrites it.
+master 960.00 × 540.00, 3 page(s)
+page 1 960.00 × 540.00, 1 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 39.65..39.65
+    box (0.00, 0.00) 864.00 × 50.37 main.fol:1:2 baselines 39.65..39.65
+      box (0.00, 0.00) 864.00 × 50.37 main.fol:1:2 baselines 39.65..39.65 keep penalty 10000
+        text (0.00, 39.65) SourceSerif4-Bold 32.00 w 256.38 17 glyph(s) "Projectile motion"
+page 2 960.00 × 540.00, 6 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.08..365.95
+    box (0.00, 0.00) 864.00 × 372.65 main.fol:1:2 baselines 31.08..365.95
+      box (0.00, 0.00) 864.00 × 372.65 main.fol:3:1 baselines 31.08..365.95
+        box (0.00, 0.00) 864.00 × 47.63 main.fol:3:1 baselines 31.08..31.08 keep penalty 10000
+          text (0.00, 31.08) SourceSerif4-Bold 30.00 w 240.36 17 glyph(s) "Projectile motion"
+        box (0.00, 62.63) 864.00 × 84.84 main.fol:5:1 baselines 27.22..71.64
+          box (30.00, 0.00) 834.00 × 40.42 main.fol:5:1 baselines 27.22..27.22
+            box (0.00, 0.00) 834.00 × 40.42 main.fol:5:3 baselines 27.22..27.22
+              text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "1.\u{a0}"
+              text (20.66, 27.22) SourceSerif4-Regular 20.00 w 193.24 23 glyph(s) "Horizontal velocity is "
+              text (213.90, 27.22) SourceSerif4-It 20.00 w 70.72 8 glyph(s) "constant"
+          box (30.00, 44.42) 834.00 × 40.42 main.fol:6:1 baselines 27.22..27.22
+            box (0.00, 0.00) 834.00 × 40.42 main.fol:6:3 baselines 27.22..27.22
+              text (0.00, 27.22) SourceSerif4-Regular 20.00 w 20.66 3 glyph(s) "2.\u{a0}"
+              text (20.66, 27.22) SourceSerif4-Regular 20.00 w 207.92 25 glyph(s) "Vertical acceleration is "
+              box (228.58, 18.38) 10.04 × 12.94 main.fol:6:28
+                text (0.00, 8.84) NewCMMath-Regular 20.00 w 10.04 1 glyph(s) "𝑔"
+        box (0.00, 167.47) 864.00 × 60.42 main.fol:8:2 baselines 27.22..27.22
+          box (0.00, 0.00) 864.00 × 40.42 main.fol:8:13 baselines 27.22..27.22
+            box (0.00, 0.00) 864.00 × 40.42 main.fol:8:20 baselines 27.22..27.22
+              text (295.28, 27.22) SourceSerif4-Regular 20.00 w 273.44 30 glyph(s) "The path, drawn on step three."
+        box (0.00, 237.89) 864.00 × 40.42 main.fol:10:2 baselines 27.22..27.22
+          text (0.00, 27.22) SourceSerif4-Regular 20.00 w 202.54 23 glyph(s) "The path is a parabola."
+        box (0.00, 288.31) 864.00 × 40.42 main.fol:12:2 baselines 27.22..27.22
+          text (0.00, 27.22) SourceSerif4-Regular 20.00 w 239.20 28 glyph(s) "Air resistance is neglected."
+        box (0.00, 338.73) 864.00 × 33.92 main.fol:14:2 baselines 27.22..27.22
+          text (0.00, 27.22) SourceSerif4-Regular 20.00 w 228.92 25 glyph(s) "Keep this on the handout."
+page 3 960.00 × 540.00, 2 line(s)
+  box (48.00, 27.00) 864.00 × 486.00 main.fol:1:2 baselines 31.08..89.85
+    box (0.00, 0.00) 864.00 × 96.55 main.fol:1:2 baselines 31.08..89.85
+      box (0.00, 0.00) 864.00 × 96.55 main.fol:16:1 baselines 31.08..89.85
+        box (0.00, 0.00) 864.00 × 47.63 main.fol:16:1 baselines 31.08..31.08 keep penalty 10000
+          text (0.00, 31.08) SourceSerif4-Bold 30.00 w 134.76 7 glyph(s) "Summary"
+        box (0.00, 62.63) 864.00 × 33.92 main.fol:18:1 baselines 27.22..27.22
+          text (0.00, 27.22) SourceSerif4-Regular 20.00 w 406.50 45 glyph(s) "The motion splits into two independent parts."

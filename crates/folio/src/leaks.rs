@@ -44,7 +44,6 @@ use folio_core::db::{Build, Db, Project};
 use folio_core::diag::Diagnostic;
 use folio_core::eval::{Content, Element, Node, Value};
 use folio_core::fonts::fonts;
-use folio_core::layout::pages;
 use folio_core::lint::{ContentFinder, holds_style_values};
 use folio_core::model::document;
 use folio_core::pipeline::selected_root;
@@ -111,7 +110,8 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
     }
     let variant = build.variant(db).clone();
     let mut found = Found::new(variant.as_ref().map(|v| v.as_str()));
-    let pages = pages(db, build).as_ref()?;
+    // The pages the PDF writes: a deck's step pages too (SPEC §10.4).
+    let pages = folio_core::layout::deck_pages(db, build).as_ref()?;
     let input = pdf_input(db, build).as_ref()?;
     let fonts = FontTable(fonts(db, build.project(db)));
     let document = input.document(pages, &fonts);
@@ -1755,6 +1755,7 @@ pub(crate) fn normalise(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use folio_component::Name;
+    use folio_core::layout::pages;
     use folio_pdf::Role;
 
     use super::*;
