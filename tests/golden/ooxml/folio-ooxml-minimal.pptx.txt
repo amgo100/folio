@@ -1,4 +1,4 @@
-== [Content_Types].xml (Deflated)
+== [Content_Types].xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default ContentType="image/jpeg" Extension="jpeg"/>
@@ -13,12 +13,12 @@
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide1.xml"/>
   <Override ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml" PartName="/ppt/slides/slide2.xml"/>
 </Types>
-== _rels/.rels (Deflated)
+== _rels/.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="ppt/presentation.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>
 </Relationships>
-== ppt/presentation.xml (Deflated)
+== ppt/presentation.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" saveSubsetFonts="1">
   <p:sldMasterIdLst>
@@ -31,7 +31,7 @@
   <p:sldSz cx="12192000" cy="6858000"/>
   <p:notesSz cx="6858000" cy="9144000"/>
 </p:presentation>
-== ppt/_rels/presentation.xml.rels (Deflated)
+== ppt/_rels/presentation.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
@@ -39,7 +39,7 @@
   <Relationship Id="rId3" Target="slides/slide2.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide"/>
   <Relationship Id="rId4" Target="theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
 </Relationships>
-== ppt/slideMasters/slideMaster1.xml (Deflated)
+== ppt/slideMasters/slideMaster1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldMaster xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <p:cSld>
@@ -69,13 +69,13 @@
     <p:sldLayoutId id="2147483649" r:id="rId1"/>
   </p:sldLayoutIdLst>
 </p:sldMaster>
-== ppt/slideMasters/_rels/slideMaster1.xml.rels (Deflated)
+== ppt/slideMasters/_rels/slideMaster1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
   <Relationship Id="rId2" Target="../theme/theme1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme"/>
 </Relationships>
-== ppt/slideLayouts/slideLayout1.xml (Deflated)
+== ppt/slideLayouts/slideLayout1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sldLayout xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" preserve="1" type="blank">
   <p:cSld name="Blank">
@@ -99,12 +99,12 @@
     <a:masterClrMapping/>
   </p:clrMapOvr>
 </p:sldLayout>
-== ppt/slideLayouts/_rels/slideLayout1.xml.rels (Deflated)
+== ppt/slideLayouts/_rels/slideLayout1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideMasters/slideMaster1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster"/>
 </Relationships>
-== ppt/theme/theme1.xml (Deflated)
+== ppt/theme/theme1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Folio test">
   <a:themeElements>
@@ -212,7 +212,7 @@
     </a:fmtScheme>
   </a:themeElements>
 </a:theme>
-== ppt/slides/slide1.xml (Deflated)
+== ppt/slides/slide1.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <p:cSld>
@@ -296,12 +296,12 @@
     <a:masterClrMapping/>
   </p:clrMapOvr>
 </p:sld>
-== ppt/slides/_rels/slide1.xml.rels (Deflated)
+== ppt/slides/_rels/slide1.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
 </Relationships>
-== ppt/slides/slide2.xml (Deflated)
+== ppt/slides/slide2.xml (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <p:cSld>
@@ -392,14 +392,14 @@
     <a:masterClrMapping/>
   </p:clrMapOvr>
 </p:sld>
-== ppt/slides/_rels/slide2.xml.rels (Deflated)
+== ppt/slides/_rels/slide2.xml.rels (Deflated, 1980-01-01 00:00:00, Unix 100644)
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Target="../slideLayouts/slideLayout1.xml" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout"/>
   <Relationship Id="rId2" Target="../media/image1.png" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
   <Relationship Id="rId3" Target="../media/image1.svg" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"/>
 </Relationships>
-== ppt/media/image1.png (Stored)
+== ppt/media/image1.png (Stored, 1980-01-01 00:00:00, Unix 100644)
 73 bytes, sha256 69a3d06afdb87726b49d6100babe8e45001ea58590db7231ebe3cfcf08369bfe
-== ppt/media/image1.svg (Deflated)
+== ppt/media/image1.svg (Deflated, 1980-01-01 00:00:00, Unix 100644)
 116 bytes, sha256 a138b471af825bcb9ab7199119292a51c0162e117ef386451cd25974cf49fa91

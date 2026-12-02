@@ -3,7 +3,7 @@
 //!
 //! A DOCX or PPTX file is a zip package of XML parts and media. Its golden
 //! file is its normalised text ([`normalise`]): every entry in package
-//! order with its compression, each XML part pretty-printed with one
+//! order with its compression, time stamp, system and mode, each XML part pretty-printed with one
 //! element a line and attributes in a stable order, and each other part by
 //! its size and SHA-256 digest. A diff of two of them reads as "this run
 //! lost its bold" or "this image changed", and the same package always
@@ -231,7 +231,8 @@ fn sample_pptx() -> Pptx {
 }
 
 /// The normalised text of a package: a line for each entry, in package
-/// order, with its name and compression, then for an XML part (`.xml` and
+/// order, with its name, compression, time stamp, "made by" system and
+/// Unix mode (what SPEC §2.4 fixes), then for an XML part (`.xml` and
 /// `.rels`) its elements one a line, indented two spaces a level, and for
 /// any other part its size and SHA-256 digest.
 ///
@@ -258,10 +259,17 @@ pub fn normalise(bytes: &[u8]) -> Result<String, String> {
             .map_err(|e| format!("entry {i}: {e}"))?
             .into_owned();
         let method = file.compression();
+        let time = file
+            .last_modified()
+            .map_or_else(|| "no time".to_owned(), |t| t.to_string());
+        let system = format!("{:?}", file.system());
+        let mode = file
+            .unix_mode()
+            .map_or_else(|| "no mode".to_owned(), |m| format!("{m:o}"));
         let mut data = Vec::new();
         file.read_to_end(&mut data)
             .map_err(|e| format!("{name}: {e}"))?;
-        let _ = writeln!(out, "== {name} ({method})");
+        let _ = writeln!(out, "== {name} ({method}, {time}, {system} {mode})");
         if name.ends_with(".xml") || name.ends_with(".rels") {
             pretty(&data, &mut out).map_err(|e| format!("{name}: {e}"))?;
         } else {
@@ -462,7 +470,9 @@ mod tests {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, data) in entries {
             let options = zip::write::SimpleFileOptions::default()
-                .compression_method(zip::CompressionMethod::Stored);
+                .compression_method(zip::CompressionMethod::Stored)
+                .last_modified_time(zip::DateTime::default())
+                .unix_permissions(0o644);
             zip.start_file(*name, options).unwrap();
             zip.write_all(data).unwrap();
         }
@@ -479,7 +489,7 @@ mod tests {
         let text = normalise(&bytes).unwrap();
         assert_eq!(
             text,
-            "== word/document.xml (Stored)\n\
+            "== word/document.xml (Stored, 1980-01-01 00:00:00, Unix 100644)\n\
              <?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n\
              <w:document xmlns:w=\"urn:w\" a=\"x&amp;&#10;y\" z=\"1\">\n\
              \x20 <w:body>\n\
@@ -498,7 +508,7 @@ mod tests {
              \x20   </w:p>\n\
              \x20 </w:body>\n\
              </w:document>\n\
-             == word/media/a.png (Stored)\n\
+             == word/media/a.png (Stored, 1980-01-01 00:00:00, Unix 100644)\n\
              3 bytes, sha256 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n"
         );
     }

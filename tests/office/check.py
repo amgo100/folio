@@ -10,7 +10,8 @@ The script writes the packages with `cargo test -p folio-testkit --test
 golden ooxml`, which also compares them with their golden files: every
 Office output of every corpus build (the builds whose manifests declare a
 `docx` or `pptx` target, once Folio writes them) and the minimal packages of
-`folio-ooxml`'s writers. They go into DIR (default: a temporary directory),
+`folio-ooxml`'s writers. They go into DIR (default: a temporary directory;
+DIR must hold no Office files yet),
 where the Windows probe `probe-outputs.ps1` can open them in Word and
 PowerPoint. `--fixtures` adds the hand-written files of `tests/office/docx`
 and `tests/office/pptx`.
@@ -183,6 +184,10 @@ def main():
 
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.abspath(args.out or os.path.join(tmp, "out"))
+        if os.path.isdir(out) and any(f.endswith(EXTENSIONS)
+                                      for f in os.listdir(out)):
+            sys.exit(f"{out} already holds Office files: give --out an empty "
+                     "or new directory, so that only this build's are checked")
         build(out)
         paths = sorted(os.path.join(out, f) for f in os.listdir(out)
                        if f.endswith(EXTENSIONS))

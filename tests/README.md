@@ -109,7 +109,8 @@ D-88-1), so the Office checks run in three places:
   corpus build, and the minimal packages of `folio-ooxml`'s writers, with
   `folio_testkit::ooxml::normalise` and compares the text with
   `tests/golden/ooxml/<name>.<ext>.txt`. The text lists every zip entry in
-  package order with its compression; an XML part follows pretty-printed,
+  package order with its compression, time stamp, "made by" system and Unix
+  mode; an XML part follows pretty-printed,
   one element a line, attributes sorted with namespace declarations first,
   white space between elements left out and tabs and line breaks in text
   written as references; any other part is its size and SHA-256 digest. A
