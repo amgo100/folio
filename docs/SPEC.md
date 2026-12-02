@@ -665,6 +665,8 @@ example.short { template: compact; }
 
 Where a property has no Office equivalent, the writer uses the nearest one and reports it; content is never dropped.
 
+A template that uses graphic primitives, or nests layouts that the table's other rows cannot express (a grid in a box beside a stack, say), is exported as a picture: Folio lays the element's block out as it would for PDF and exports that fragment as a drawing is exported (§9.4), an SVG file with a PNG fallback at the block's size, with the element's `alt` as its description. Its text is then part of the picture, not of the document's text, which the export report says.
+
 ### 5.4 Local overrides
 
 Local overrides change the look of one object or passage without editing a stylesheet. They use the stylesheet's properties and validation, and they rank above every stylesheet origin, weakest first:
@@ -1058,8 +1060,9 @@ A colour-blind-safe or greyscale palette is one token change, and a greyscale va
 
 - Graphics become vector scenes in fragments: native paths in PDF, display lists in live views. Nothing is rasterised. A drawing's lines and fills are shapes, its labels glyph runs; in PDF its structure element is a `Figure` whose alternative description is its `alt`, as an image's is (§11.1).
 - Each graphic is memoised as a unit, and data files are tracked inputs. A drawing is laid out with the build's objects, its labels' lines through the line-break cache; a memo of each drawing across edits is #888.
-- DOCX and PPTX receive graphics as SVG with a PNG fallback (`export-as: image`, the default). Native, editable Office shapes and charts (`export-as: native`) are planned; the target-mapping extension point already allows a component to supply them.
-- Alt text is required under `--strict-a11y`; generators can supply a text description.
+- DOCX and PPTX receive graphics as SVG with a PNG fallback (`export-as: image`, the default). Native, editable Office shapes and charts (`export-as: native`) are planned; the target-mapping extension point already allows a component to supply them. Until then `native` is accepted, with a warning at the declaration, and exports the picture.
+- **The export.** A drawing's laid-out fragment is exported by one pure function of the fragment, the fonts' bytes and the options (`folio_render::export`), which a writer memoises per drawing: an SVG file, one unit per point, with every glyph of its labels as an outline, so that it draws the same without the document's fonts, in the SVG 1.1 that Office reads, its alt text as its `<title>`; and a PNG fallback rendered by `folio-render` at 300 dpi by default, on a transparent background, at most 16,384 pixels a side. Both are the same bytes on every platform (§2.4). The writers place it as a picture of the fragment's size: an `a:blip` whose `r:embed` names the PNG part and whose `asvg:svgBlip` extension names the SVG part, each stored once per package (`folio_ooxml::media`), with the alt text as the drawing's description (`descr`). Office 2016 and later and LibreOffice draw the SVG; readers that do not know the extension show the PNG.
+- Alt text is required under `--strict-a11y`: a drawing without it is then an error rather than exported without a description (`ExportOptions::require_alt`). Generators can supply a text description.
 
 ### 9.5 Formatting modes
 

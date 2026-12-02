@@ -247,7 +247,7 @@ Applies to any element, for Office files.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
-| `export-as` | Not settled yet | `auto` | no | ignored |
+| `export-as` | `image` (a picture: SVG with a PNG fallback), `native` (reserved: warns, and exports a picture) | `image` | no | ignored |
 | `docx-*`, `pptx-*` | Any value: any name that starts with `docx-` or `pptx-` is a property | `none` | no | ignored |
 
 ## Math

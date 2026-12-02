@@ -275,3 +275,35 @@ fn properties_no_target_reads_warn_once_per_build() {
         assert_eq!(got, expected, "{target:?}");
     }
 }
+
+/// `export-as: native` is reserved (SPEC §9.4): it is accepted, and warns
+/// that Office files get drawings as pictures; `image`, the initial value,
+/// does not warn, and another value is an error.
+#[test]
+fn export_as_native_falls_back_to_image() {
+    let style = "draw { export-as: native; }\n\
+                 draw.plot { export-as: image; }\n";
+    let good = world(style, "#draw(alt: \"A line.\")[#path((0, 0), (1, 1))]\n");
+    let compiled = compile(&good, Target::Pdf);
+    let got = located(&good, &compiled);
+    assert_eq!(
+        got,
+        [warning(
+            "`export-as` is not implemented yet, so this declaration has no effect",
+            "export-as: native;"
+        )]
+    );
+    let hint = compiled.diagnostics[0].hints.join(" ");
+    assert!(hint.contains("as pictures"), "{hint}");
+
+    let bad = world("draw { export-as: shapes; }\n", "Text.\n");
+    let compiled = compile(&bad, Target::Pdf);
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error),
+        "{:?}",
+        compiled.diagnostics
+    );
+}

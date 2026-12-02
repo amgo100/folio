@@ -803,6 +803,9 @@ name = "folio-ooxml"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "folio",
+ "folio-render",
+ "folio-testkit",
  "png",
  "quick-xml 0.42.0",
  "tempfile",

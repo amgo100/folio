@@ -80,7 +80,11 @@ published (SPEC §16.1).
   designed but not written yet: a build that asks for them reports that
   they are not supported. The package layer their writers will share is
   in place: it writes minimal Word and PowerPoint files, byte-identical on
-  every run, that LibreOffice opens.
+  every run, that LibreOffice opens. Drawings are ready for them: each
+  exports as an SVG picture, with its labels as outlines and its `alt`
+  text as its description, and a PNG for readers without SVG, the same
+  bytes on every platform. `export-as: native` (editable Office shapes) is
+  accepted but warns, and exports the picture.
 - **macOS output is not yet verified byte-identical** with Linux and
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS

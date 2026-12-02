@@ -19,6 +19,28 @@ use crate::raster::{Fonts, Outlines};
 /// [`Fonts::svg_fonts`] gives, so that a browser draws it as
 /// [`crate::render`] does and not in the machine's fonts.
 pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> String {
+    write(list, fonts, outlines, &Style::default())
+}
+
+/// How [`write`] writes a list.
+#[derive(Debug, Default)]
+pub(crate) struct Style<'a> {
+    /// Each glyph as a path of its own, not a `<use>` of one defined
+    /// once, and links as SVG 1.1's `xlink:href`: for applications whose
+    /// SVG reader is older than browsers', such as Office's (SPEC §9.4).
+    pub standalone: bool,
+    /// A `<title>`, the drawing's description.
+    pub title: Option<&'a str>,
+}
+
+/// A display list as an SVG document, in a style.
+pub(crate) fn write(
+    list: &DisplayList,
+    fonts: &dyn Fonts,
+    outlines: &mut Outlines,
+    style: &Style<'_>,
+) -> String {
+    let href = if style.standalone { "xlink:href" } else { "href" };
     let mut defs = String::new();
     let mut body = String::new();
     let mut defined: HashSet<(FontId, u16)> = HashSet::new();
@@ -42,6 +64,19 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
                     let Some(outline) = outlines.outline(fonts, run.font, glyph.id) else {
                         continue;
                     };
+                    let transform = format!(
+                        "matrix({} 0 0 {} {} {})",
+                        num(k),
+                        num(-k),
+                        num(at.x),
+                        num(at.y)
+                    );
+                    if style.standalone {
+                        let _ = write!(body, "<path transform=\"{transform}\" d=\"");
+                        outline_data(&mut body, outline);
+                        body.push_str("\"/>");
+                        continue;
+                    }
                     let id = format!("g{}-{}", run.font.0, glyph.id);
                     if defined.insert((run.font, glyph.id)) {
                         let _ = write!(defs, "<path id=\"{id}\" d=\"");
@@ -50,11 +85,7 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
                     }
                     let _ = write!(
                         body,
-                        "<use href=\"#{id}\" transform=\"matrix({} 0 0 {} {} {})\"/>",
-                        num(k),
-                        num(-k),
-                        num(at.x),
-                        num(at.y)
+                        "<use href=\"#{id}\" transform=\"{transform}\"/>"
                     );
                 }
                 body.push_str("</g>");
@@ -80,7 +111,7 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
                     let _ = write!(
                         body,
                         "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" \
-                         preserveAspectRatio=\"none\" href=\"{uri}\"/>",
+                         preserveAspectRatio=\"none\" {href}=\"{uri}\"/>",
                         num(r.x),
                         num(r.y),
                         num(r.width),
@@ -91,12 +122,19 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
             Command::Box(_) | Command::Unknown(_) => {}
         }
     }
-    let mut out = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}pt\" height=\"{h}pt\" \
-         viewBox=\"0 0 {w} {h}\">",
+    let mut out = String::from("<svg xmlns=\"http://www.w3.org/2000/svg\"");
+    if style.standalone {
+        out.push_str(" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\"");
+    }
+    let _ = write!(
+        out,
+        " width=\"{w}pt\" height=\"{h}pt\" viewBox=\"0 0 {w} {h}\">",
         w = num(list.width),
         h = num(list.height)
     );
+    if let Some(title) = style.title {
+        let _ = write!(out, "<title>{}</title>", escape(title));
+    }
     if !defs.is_empty() {
         let _ = write!(out, "<defs>{defs}</defs>");
     }
@@ -115,6 +153,23 @@ fn num(value: f32) -> String {
     } else {
         text.into()
     }
+}
+
+/// Text with the characters XML gives a meaning escaped, and those it
+/// cannot hold left out.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\t' | '\n' | '\r' => out.push(c),
+            c if c < ' ' || c == '\u{fffe}' || c == '\u{ffff}' => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn hex(color: Color) -> String {
