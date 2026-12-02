@@ -31,8 +31,12 @@
 //! same in every variant (D-339-1), so of two instances made from one
 //! span, one hidden and one shown, only the hidden one counts.
 //!
-//! Only PDF is checked: the Office targets and live clients have no writer
-//! yet, and their checks come with them (SPEC §15).
+//! PDF and PPTX are checked. In PPTX, every run, picture and shape names
+//! its source node and instance (the deck's provenance), the boxes drawn as
+//! pictures are checked as a PDF's pages are, and the text searched is the
+//! written file's, from the OOXML text model with runs joined
+//! ([`folio_ooxml::extract::extract_text`]). DOCX and live clients have no
+//! writer yet, and their checks come with them (SPEC §15).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -61,10 +65,6 @@ pub const LEAK: &str = "leak";
 /// The code of hidden text found in an output.
 pub const LEAK_TEXT: &str = "leak-text";
 
-/// The code of the warning that a build's output is written but not
-/// checked: PPTX until its check (#102).
-pub const LEAK_UNCHECKED: &str = "leak-unchecked";
-
 /// How many words in a row of hidden text make a leak.
 pub const WORDS: usize = 6;
 
@@ -72,35 +72,16 @@ pub const WORDS: usize = 6;
 pub const CHARS: usize = 30;
 
 /// Checks a build for leaks (SPEC §6.4): its diagnostics, each an error
-/// with the code [`LEAK`] or [`LEAK_TEXT`] at the hidden node, or for a
-/// PPTX build that has hidden content, the warning [`LEAK_UNCHECKED`] that
-/// its file is not checked yet (#102). A build that could not be styled or
-/// written has nothing to check.
+/// with the code [`LEAK`] or [`LEAK_TEXT`] at the hidden node: PDF and
+/// PPTX builds. A build that could not be styled or written has nothing
+/// to check.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn leaks(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
     match build.target(db) {
         Target::Pdf => pdf_leaks(db, build).unwrap_or_default(),
-        // The PPTX writer exists, its check does not yet (#102): a build
-        // the check covers says so rather than passing in silence.
-        Target::Pptx => match Hidden::of(db, build) {
-            Some(hidden) if !hidden.is_empty() => EcoVec::from([Diagnostic::warning(
-                pptx_unchecked_span(db, build),
-                "PowerPoint files are not checked for leaks yet, so this presentation may show \
-                 what its variant hides",
-            )
-            .with_code(LEAK_UNCHECKED)
-            .with_hint("check the PDF of the same variant, which is checked, until #102")]),
-            _ => EcoVec::new(),
-        },
+        Target::Pptx => pptx_leaks(db, build).unwrap_or_default(),
         Target::Live | Target::Docx => EcoVec::new(),
     }
-}
-
-/// Where the warning that a PPTX build is not checked for leaks stands: at
-/// the document's root.
-fn pptx_unchecked_span(db: &dyn Db, build: Build<'_>) -> DiagSpan {
-    folio_core::pipeline::step_styled(db, build)
-        .map_or(DiagSpan::from(Span::detached()), |s| s.root.span.into())
 }
 
 fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
@@ -144,6 +125,131 @@ fn pdf_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
         )),
     }
     Some(found.diagnostics)
+}
+
+/// The leak check of a PPTX build (#102): the provenance of every run,
+/// picture and shape of its deck and of the boxes it draws as pictures,
+/// and the text of the written file, read from the OOXML text model with
+/// runs joined ([`folio_ooxml::extract::extract_text`]): its slides and
+/// notes pages, its other parts, its SVG pictures and its alternate
+/// descriptions.
+fn pptx_leaks(db: &dyn Db, build: Build<'_>) -> Option<EcoVec<Diagnostic>> {
+    let hidden = Hidden::of(db, build)?;
+    if hidden.is_empty() {
+        return Some(EcoVec::new());
+    }
+    let variant = build.variant(db).clone();
+    let mut found = Found::of(variant.as_ref().map(|v| v.as_str()), "PowerPoint file");
+    let made = crate::pipeline::pptx_made(db, build).as_ref()?;
+    let allow: Vec<String> = build
+        .project(db)
+        .manifest(db)
+        .leaks
+        .allow
+        .iter()
+        .map(|phrase| normalise(&phrase.v))
+        .collect();
+    found.files = Some((db, build.project(db)));
+    let written = emit(db, build).as_ref();
+    if !check_deck(&hidden, made, written.map(|b| &b[..]), &allow, &mut found) {
+        let at = folio_core::pipeline::step_styled(db, build)
+            .map_or(DiagSpan::from(Span::detached()), |s| s.root.span.into());
+        found.diagnostics.push(Diagnostic::warning(
+            at,
+            eco_format!(
+                "the PowerPoint file of {} was not searched for leaked text, as it could not \
+                 be written",
+                found.variant
+            ),
+        ));
+    }
+    Some(found.diagnostics)
+}
+
+/// Checks a deck and the file written from it (`written`, `None` where it
+/// could not be written) for what `hidden` holds; `allow` as for
+/// [`search`]. Whether the file's text was searched.
+fn check_deck(
+    hidden: &Hidden,
+    made: &crate::pptx::Made,
+    written: Option<&[u8]>,
+    allow: &[String],
+    found: &mut Found<'_>,
+) -> bool {
+    let instance = |location: Location| -> Option<Span> {
+        (location != Location::DETACHED && hidden.locations.contains(&location))
+            .then(|| span(location.source))
+    };
+    let node = |source: SourceRef| -> Option<Span> {
+        (!source.is_detached() && hidden.sources.contains(&source)).then(|| span(source))
+    };
+    // What each run, picture and shape names: its paragraph's or its own
+    // node and the innermost instance it is in.
+    for (at, location) in &made.provenance {
+        if let Some(leak) = instance(*location).or_else(|| node(source_ref(*at))) {
+            found.provenance(leak, "the text, a picture or a shape of a slide");
+        }
+    }
+    // The text the variant shows, piece by piece as the runs hold it: a
+    // piece of a text node it shows, where it is that node's text, and a
+    // piece of another node it shows, which is text it generates (a
+    // reference, a marker, a template's words), standing among the rest
+    // (#570). A piece of a hidden node is a leak by provenance.
+    for piece in &made.pieces {
+        if piece.text.is_empty() {
+            found.drawn.push(' ');
+            continue;
+        }
+        let source = source_ref(piece.source);
+        if let Some(leak) = instance(piece.location).or_else(|| node(source)) {
+            found.provenance(leak, "the text of a slide");
+            found.drawn.push(GAP);
+            continue;
+        }
+        let shown = !source.is_detached()
+            && !hidden.common.contains(&source)
+            && match hidden.shown_texts.get(&source) {
+                Some(texts) => {
+                    let drawn = fold(&piece.text);
+                    texts.iter().any(|t| {
+                        let part = t.get(piece.within.clone()).unwrap_or(t);
+                        fold(part) == drawn || (part.len() == t.len() && fold(t).contains(&drawn))
+                    })
+                }
+                None => hidden.shown_sources.contains(&source),
+            };
+        match shown {
+            true => found.drawn.push_str(&piece.text),
+            // What is not shown splits the shown text around it.
+            false => found.drawn.push(GAP),
+        }
+    }
+    // The boxes drawn as pictures, as a PDF's pages are checked.
+    let shown = |source: SourceRef| hidden.shown_sources.contains(&source);
+    let emptied = |location: Location| -> Option<Span> {
+        (location != Location::DETACHED && hidden.emptied.contains(&location))
+            .then(|| span(location.source))
+    };
+    let follow = RefCell::new(Follow::default());
+    let shows = |glyph: &folio_component::Glyph, text: &str| {
+        shows(hidden, &mut follow.borrow_mut(), glyph, text)
+    };
+    let check = Check {
+        shown: &shown,
+        shows: &shows,
+        instance: &instance,
+        node: &node,
+        emptied: &emptied,
+    };
+    for exported in &made.exported {
+        fragment(exported, &check, None, false, found);
+        found.drawn.push(GAP);
+    }
+    let Some(extracted) = written.and_then(folio_ooxml::extract::extract_text) else {
+        return false;
+    };
+    search_in(hidden, &extracted.pages, &extracted.strings, allow, found);
+    true
 }
 
 /// What a variant does not show: the element instances and text nodes,
@@ -840,6 +946,8 @@ fn shown_field(value: Option<&Value>, text: &mut String) {
 /// The leaks found, as diagnostics, one for each hidden node.
 struct Found<'a> {
     variant: EcoString,
+    /// What the output is called in a message: `PDF`, `PowerPoint file`.
+    file: &'static str,
     reported: HashSet<(Span, &'static str, EcoString)>,
     diagnostics: EcoVec<Diagnostic>,
     /// The text of the pages that provenance traces to what the variant
@@ -853,7 +961,13 @@ struct Found<'a> {
 
 impl<'a> Found<'a> {
     fn new(variant: Option<&str>) -> Self {
+        Self::of(variant, "PDF")
+    }
+
+    /// What is found in an output called `file` in messages.
+    fn of(variant: Option<&str>, file: &'static str) -> Self {
         Self {
+            file,
             variant: match variant {
                 Some(name) => eco_format!("variant `{name}`"),
                 None => "the document".into(),
@@ -871,8 +985,9 @@ impl<'a> Found<'a> {
             return;
         }
         let message = eco_format!(
-            "content that {} does not show reaches its PDF, in {what}",
-            self.variant
+            "content that {} does not show reaches its {}, in {what}",
+            self.variant,
+            self.file
         );
         self.diagnostics.push(
             Diagnostic::error(at, message)
@@ -894,8 +1009,9 @@ impl<'a> Found<'a> {
         }
         let at = self.narrow(passage, mark, quote);
         let message = eco_format!(
-            "text that {} does not show is in its PDF: \u{201c}{words}\u{201d}",
-            self.variant
+            "text that {} does not show is in its {}: \u{201c}{words}\u{201d}",
+            self.variant,
+            self.file
         );
         let mut diagnostic = Diagnostic::error(at, message)
             .with_code(LEAK_TEXT)
@@ -1335,6 +1451,18 @@ fn fold(text: &str) -> String {
 /// Searches the text of a PDF for the text the variant does not show.
 /// `allow` holds text that may appear, normalised ([`normalise`]).
 fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut Found<'_>) {
+    search_in(hidden, &extracted.pages, &extracted.strings, allow, found);
+}
+
+/// Searches the text of an output, its pages and its strings, for the
+/// text the variant does not show; `allow` as for [`search`].
+fn search_in(
+    hidden: &Hidden,
+    pages: &[String],
+    strings: &[String],
+    allow: &[String],
+    found: &mut Found<'_>,
+) {
     // Each hidden passage: its words as written, and as compared (words
     // with no letter or digit left out), its compared characters, and
     // where each word starts in them.
@@ -1390,7 +1518,7 @@ fn search(hidden: &Hidden, extracted: &Extracted, allow: &[String], found: &mut 
     // The output's parts as compared, with where their words start and
     // end, in which a match is looked for as whole words (D-549-1).
     let mut compared: Vec<OutputPart> = Vec::new();
-    for part in extracted.pages.iter().chain(&extracted.strings) {
+    for part in pages.iter().chain(strings) {
         let words = words(part);
         let mut text = String::new();
         let mut bounds = vec![0];
@@ -1824,6 +1952,164 @@ mod tests {
     }
 
     type PdfInputCopy = crate::pipeline::PdfInput;
+
+    /// Runs `test` on the exam build of [`world`] as a PowerPoint file: its
+    /// hidden content, the location of the hidden answer, its deck, and a
+    /// shown text node's provenance as an id of the deck.
+    fn deck_exam(
+        test: impl FnOnce(&Hidden, Location, crate::pptx::Made, folio_ooxml::provenance::ProvenanceId),
+    ) {
+        let mut world = world();
+        world
+            .set_manifest(&MANIFEST.replace("[\"pdf\"]", "[\"pptx\"]"))
+            .unwrap();
+        world
+            .set_source(
+                "main.fol",
+                &format!(
+                    "#doc(title: [Forces])\n\n#slide[\n= Question one\n\n\
+                     A ball is dropped from rest. #pause Find its speed after two seconds.\n\n\
+                     #figure(class: \"answer\")[{ANSWER}.]\n\n#sidenote[Ask about air.]\n]\n"
+                ),
+            )
+            .unwrap();
+        world
+            .set_source(
+                "paper.fsty",
+                "figure.answer { display: none; }\n\
+                 @variant markscheme { figure.answer { display: block; } }\n\
+                 sidenote { slide-role: notes; }\n",
+            )
+            .unwrap();
+        let db = world.db();
+        let variant = Name::new("exam").unwrap();
+        let build = Build::new(db, world.project(), Target::Pptx, Some(variant));
+        let hidden = Hidden::of(db, build).unwrap();
+        let doc = document(db, build.project(db), build.variant(db).clone(), None)
+            .as_ref()
+            .unwrap();
+        let answer = figure(&doc.root).unwrap();
+        assert!(hidden.locations.contains(&answer));
+        let made = crate::pipeline::pptx_made(db, build).clone().unwrap();
+        // The first run's provenance, which the exam shows.
+        let shown = made.deck.slides[0].body.as_ref().unwrap().paragraphs[0].runs[0].provenance;
+        test(&hidden, answer, made, shown);
+    }
+
+    /// The leaks the PPTX check finds in a deck, written as it stands.
+    fn deck_leaks(
+        hidden: &Hidden,
+        made: &crate::pptx::Made,
+    ) -> Vec<(EcoString, Option<EcoString>)> {
+        let written = made
+            .deck
+            .write(&folio_ooxml::ZipOptions::default())
+            .unwrap();
+        let mut found = Found::of(Some("exam"), "PowerPoint file");
+        assert!(check_deck(
+            hidden,
+            made,
+            Some(&written.bytes),
+            &[],
+            &mut found
+        ));
+        found
+            .diagnostics
+            .iter()
+            .map(|d| (d.message.clone(), d.code.clone()))
+            .collect()
+    }
+
+    /// A run of `text` with the provenance `id`.
+    fn run(text: &str, id: folio_ooxml::provenance::ProvenanceId) -> folio_ooxml::deck::Paragraph {
+        folio_ooxml::deck::Paragraph::new(vec![folio_ooxml::deck::DeckRun {
+            text: text.into(),
+            style: Default::default(),
+            provenance: id,
+        }])
+    }
+
+    #[test]
+    fn a_deck_that_hides_its_answer_does_not_leak() {
+        deck_exam(|hidden, _, made, _| {
+            // Two steps, so two slides, and speaker notes.
+            assert_eq!(made.deck.slides.len(), 2);
+            assert!(made.deck.slides[0].notes.is_some());
+            assert_eq!(deck_leaks(hidden, &made), vec![]);
+        });
+    }
+
+    #[test]
+    fn a_hidden_answer_in_speaker_notes_is_caught() {
+        deck_exam(|hidden, answer, mut made, shown| {
+            // Text that names a node the exam shows: the text search.
+            let notes = made.deck.slides[0].notes.as_mut().unwrap();
+            notes.paragraphs.push(run(ANSWER, shown));
+            let found = deck_leaks(hidden, &made);
+            assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+            assert!(found[0].0.contains("in its PowerPoint file"), "{found:?}");
+            // Text that names the hidden answer: provenance too.
+            made.provenance.push((span(answer.source), answer));
+            let id = folio_ooxml::provenance::ProvenanceId(made.provenance.len() as u32 - 1);
+            let notes = made.deck.slides[0].notes.as_mut().unwrap();
+            notes.paragraphs.pop();
+            notes.paragraphs.push(run("Nothing like it", id));
+            let found = deck_leaks(hidden, &made);
+            assert_eq!(codes(&found), [LEAK], "{found:?}");
+        });
+    }
+
+    #[test]
+    fn a_hidden_answer_on_a_step_of_a_split_slide_is_caught() {
+        deck_exam(|hidden, _, mut made, shown| {
+            // The second step's slide only, its text hidden from view as
+            // a step hides text: still in the file.
+            let body = made.deck.slides[1].body.as_mut().unwrap();
+            let mut paragraph = run(ANSWER, shown);
+            paragraph.hidden = true;
+            body.paragraphs.push(paragraph);
+            let found = deck_leaks(hidden, &made);
+            assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+        });
+    }
+
+    #[test]
+    fn a_hidden_answer_in_an_svg_picture_is_caught() {
+        deck_exam(|hidden, answer, mut made, shown| {
+            let svg = format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\">\
+                 <text y=\"5\">{ANSWER}</text></svg>"
+            );
+            let picture = folio_ooxml::deck::DeckPicture {
+                image: folio_ooxml::media::Image::Svg {
+                    svg: svg.into_bytes(),
+                    fallback: Vec::new(),
+                },
+                width: 12_700,
+                height: 12_700,
+                alt: "A diagram".into(),
+                provenance: shown,
+            };
+            let frame = folio_ooxml::deck::Frame {
+                x: 0,
+                y: 0,
+                width: 12_700,
+                height: 12_700,
+            };
+            made.deck.slides[0]
+                .shapes
+                .push(folio_ooxml::deck::Shape::Picture { frame, picture });
+            let found = deck_leaks(hidden, &made);
+            assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+            // A box of the hidden answer drawn as a picture: provenance.
+            made.deck.slides[0].shapes.pop();
+            made.exported.push(
+                folio_component::Fragment::new(folio_component::Size::zero()).with_location(answer),
+            );
+            let found = deck_leaks(hidden, &made);
+            assert_eq!(codes(&found), [LEAK], "{found:?}");
+        });
+    }
 
     /// The leaks that provenance and the text search find in a build
     /// whose writer's input `input` is.

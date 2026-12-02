@@ -108,7 +108,7 @@ fn text_the_variant_also_shows_is_not_a_leak() {
 }
 
 #[test]
-fn only_pdf_is_checked_for_now() {
+fn pdf_and_pptx_are_checked() {
     let world = world(&format!(
         "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n#figure(class: \"answer\")[{ANSWER}.]\n"
     ));
@@ -117,13 +117,32 @@ fn only_pdf_is_checked_for_now() {
         let found = folio::check_leaks(&world, target, Some(&variant), None).unwrap();
         assert!(found.is_empty(), "{target:?}");
     }
-    // PPTX is written but not checked yet (#102): a warning says so, and
-    // no leak is reported.
+    // The subject is in the presentation's document properties (#102).
     let found = folio::check_leaks(&world, Target::Pptx, Some(&variant), None).unwrap();
-    let codes: Vec<_> = found.iter().map(|d| d.code.as_deref()).collect();
-    assert_eq!(codes, [Some("leak-unchecked")]);
-    assert_eq!(found[0].severity, folio::Severity::Warning);
+    assert_eq!(codes(&found), [LEAK_TEXT], "{found:?}");
+    assert!(found[0].message.contains("PowerPoint file"), "{found:?}");
     let _ = LEAK;
+}
+
+#[test]
+fn a_deck_that_hides_its_answers_does_not_leak() {
+    // Slides with steps and speaker notes, of a paper and its mark scheme.
+    let mut world = world(&format!(
+        "#doc(title: [Forces])\n\n#slide[\n= Question one\n\n\
+         A ball is dropped from rest. #pause Find its speed after two seconds.\n\n\
+         #figure(class: \"answer\")[{ANSWER}.]\n\n#sidenote[Remind them of air resistance.]\n]\n"
+    ));
+    world
+        .set_source(
+            "paper.fsty",
+            &format!("{STYLE}sidenote {{ slide-role: notes; }}\n"),
+        )
+        .unwrap();
+    for variant in ["exam", "markscheme"] {
+        let name = Name::new(variant).unwrap();
+        let found = folio::check_leaks(&world, Target::Pptx, Some(&name), None).unwrap();
+        assert!(found.is_empty(), "{variant}: {found:?}");
+    }
 }
 
 /// A world of a paper whose subject repeats the hidden answer, in strict

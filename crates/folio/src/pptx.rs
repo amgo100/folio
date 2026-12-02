@@ -64,6 +64,28 @@ pub(crate) struct Made {
     pub deck: Deck,
     /// Each [`ProvenanceId`]'s source node and element instance.
     pub provenance: Vec<(Span, Location)>,
+    /// The boxes of Folio's layout drawn as pictures on the slides, in
+    /// order: drawings, formulas and fallbacks (D-92-2), which the leak
+    /// check reads as it reads a PDF's pages (SPEC §6.4).
+    pub exported: Vec<Fragment>,
+    /// The text of the deck's runs, piece by piece as the text stage gives
+    /// it, each with its text node, in the order made: what the leak check
+    /// counts as shown where it is a shown node's text (SPEC §6.4), as it
+    /// does a PDF's glyphs. A piece with no text ends a paragraph.
+    pub pieces: Vec<Piece>,
+}
+
+/// A piece of a run's text and where it comes from ([`Made::pieces`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) struct Piece {
+    /// Its text node, or the expression or element that gave it.
+    pub source: Span,
+    /// The innermost element instance it is in.
+    pub location: Location,
+    /// The bytes of the node's text it is (`TextSource::within`).
+    pub within: std::ops::Range<usize>,
+    /// The text.
+    pub text: EcoString,
 }
 
 fn emu(abs: Abs) -> i64 {
@@ -100,6 +122,7 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         hiding: 0,
         owners: None,
         away: Vec::new(),
+        pieces: Vec::new(),
     };
     index_blocks(&collected.root, &mut cx.blocks);
 
@@ -445,6 +468,8 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             },
         },
         provenance: cx.provenance,
+        exported: cx.render.exported,
+        pieces: cx.pieces,
     })
 }
 
@@ -1148,6 +1173,8 @@ struct Cx<'a> {
     /// While the slide's body is written, the blocks a step leaves out or
     /// hides without a place in the body: their boxes are not its text's.
     away: Vec<Location>,
+    /// The text of the runs made, piece by piece ([`Made::pieces`]).
+    pieces: Vec<Piece>,
 }
 
 /// What a step shows of an element or a piece of text (SPEC §10.1).
@@ -1913,6 +1940,21 @@ impl<'a> Cx<'a> {
                             shown = Shown::Hidden;
                         }
                         let id = self.id(paragraph.span, location);
+                        if let Some(source) = source {
+                            let within = match source.within.len() == source.range.len() {
+                                true => {
+                                    let at = source.within.start + (from - source.range.start);
+                                    at..at + (to - from)
+                                }
+                                false => source.within.clone(),
+                            };
+                            self.pieces.push(Piece {
+                                source: source.span,
+                                location,
+                                within,
+                                text: piece.as_str().into(),
+                            });
+                        }
                         let computed = self
                             .step
                             .as_ref()
@@ -1932,6 +1974,12 @@ impl<'a> Cx<'a> {
                 }
             }
         }
+        self.pieces.push(Piece {
+            source: Span::detached(),
+            location: Location::DETACHED,
+            within: 0..0,
+            text: EcoString::new(),
+        });
         // A paragraph that only spaces are left of, as where the `#only`
         // it held is not there, is no paragraph.
         if runs.iter().all(|r| r.text.trim().is_empty()) {
@@ -2428,6 +2476,8 @@ struct Render<'a> {
     faces: Vec<OnceCell<Option<folio_fonts::Font>>>,
     svg: OnceCell<Option<std::sync::Arc<folio_render::fontdb::Database>>>,
     outlines: folio_render::Outlines,
+    /// The boxes exported as pictures ([`Made::exported`]).
+    exported: Vec<Fragment>,
 }
 
 impl<'a> Render<'a> {
@@ -2440,11 +2490,13 @@ impl<'a> Render<'a> {
             faces: (0..fonts.faces().len()).map(|_| OnceCell::new()).collect(),
             svg: OnceCell::new(),
             outlines: folio_render::Outlines::default(),
+            exported: Vec::new(),
         }
     }
 
     /// Exports a box, with its description.
     fn export(&mut self, fragment: &Fragment, alt: &str) -> Option<Image> {
+        self.exported.push(fragment.clone());
         // The outlines cache leaves `self` while the fonts are borrowed.
         let mut outlines = std::mem::take(&mut self.outlines);
         let exported = folio_render::export(
