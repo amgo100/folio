@@ -465,6 +465,20 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
     // A slide of each sample of its live regions after its steps (SPEC
     // §10.6).
     let deck_slides = samples::insert(db, build, &slides, fitted, &mut groups, &mut cx.provenance);
+    // The overflow check of live regions (SPEC §10.6), on the layout pass
+    // that measures the build, which reports nothing of its own.
+    if build.sample(db).is_none() && folio_core::live::has_regions(db, build) {
+        let settled = folio_core::pipeline::settle(db, build).clone();
+        let pass = Build::with_pass(
+            db,
+            build.project(db),
+            build.target(db),
+            build.variant(db).clone(),
+            build.version(db).clone(),
+            Some(settled),
+        );
+        folio_core::live::check_overflow(db, pass);
+    }
 
     let language = lang(db, build, styled, props);
     Some(Made {

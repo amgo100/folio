@@ -817,3 +817,24 @@ fn live_samples_are_slides_of_their_own() {
     assert!(!text(2).contains("Range at 45"), "{}", text(2));
     assert!(text(3).contains("Next."), "{}", text(3));
 }
+
+/// A live region that outgrows its box fails a PPTX build too (SPEC
+/// §10.6).
+#[test]
+fn an_overflowing_live_region_fails_the_build() {
+    let world = world(
+        "",
+        "#slide[\n  #stepper(\"n\", min: 1, max: 9, value: 1)\n\n  \
+         #live(reserve: (10cm, 1cm), (n) => [#for i in range(n) [Line #i.\\\n]])\n]\n",
+    );
+    let variant = Name::new("slides").unwrap();
+    let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("does not fit its reserved box")),
+        "{:?}",
+        compiled.diagnostics
+    );
+}

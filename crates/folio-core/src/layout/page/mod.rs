@@ -969,6 +969,11 @@ pub const SINGLE_LETTER_STEPS: u32 = 26;
 #[salsa::tracked(returns(ref))]
 pub fn deck_pages(db: &dyn Db, build: Build<'_>) -> Option<Pages> {
     let plain = pages(db, build).as_ref()?;
+    // The overflow check of live regions (SPEC §10.6), on the build of
+    // the defaults.
+    if !build.is_pass(db) {
+        crate::live::check_overflow(db, build);
+    }
     let Some(sequenced) = crate::pipeline::sequence(db, build).as_ref() else {
         return Some(plain.clone());
     };

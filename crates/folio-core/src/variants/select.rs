@@ -77,6 +77,9 @@ pub enum SpaceKind {
     Hidden,
     /// `display: answer-space`: ruled lines or a box.
     Answer,
+    /// A rendering of a live region that the overflow check measures
+    /// (SPEC §10.6): measured, and taking no space.
+    Measure,
 }
 
 /// An element or part whose content `hidden` or `answer-space` replaced:
@@ -350,7 +353,7 @@ impl Select<'_> {
     /// as it has no `rule-lines` and `answer-height: auto`.
     fn measures(&self, kind: SpaceKind, node: &StyledNode) -> bool {
         match kind {
-            SpaceKind::Hidden => true,
+            SpaceKind::Hidden | SpaceKind::Measure => true,
             SpaceKind::Answer => {
                 let value = |name: &str| node.style.value(self.props, self.props.builtin(name));
                 let lines = matches!(value("rule-lines"), Some(Style::Int(n)) if *n > 0);
@@ -722,6 +725,16 @@ impl Select<'_> {
         {
             return Shown::Removed;
         }
+        // A rendering the overflow check measures, in the build of the
+        // defaults only (SPEC §10.6).
+        if let Some(element) = element
+            && crate::eval::is_check(element)
+        {
+            return match self.sample {
+                0 => Shown::Space(SpaceKind::Measure),
+                _ => Shown::Removed,
+            };
+        }
         match node.style.value(self.props, self.display) {
             Some(Style::None) => Shown::Removed,
             Some(Style::Keyword(mode)) => match mode.as_str() {
@@ -756,6 +769,8 @@ impl Select<'_> {
                  this element, which is not a block, is left out and nothing takes its place",
                 "give the answer space to a block, such as the one around it",
             ),
+            // Evaluation makes every rendering it measures a block.
+            SpaceKind::Measure => return,
         };
         if self.warned.insert(mode) {
             diag::report(self.db, Diagnostic::warning(span, message).with_hint(hint));
@@ -769,7 +784,7 @@ impl Select<'_> {
         if element.name.namespace.is_some() {
             return true;
         }
-        if element.name.name.as_str() == crate::eval::RENDERING {
+        if element.name.name.as_str() == crate::eval::RENDERING && !crate::eval::is_check(element) {
             return crate::eval::rendering_shown(element, self.sample);
         }
         let inside = match element.name.name.as_str() {

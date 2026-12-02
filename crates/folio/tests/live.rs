@@ -192,3 +192,72 @@ fn a_sample_page_shows_the_last_step_its_region_is_on() {
     assert!(shown[3].contains("Then."), "{shown:?}");
     assert!(!shown[3].contains("Last."), "{shown:?}");
 }
+
+#[test]
+fn a_regions_reserve_is_a_sizing_hint() {
+    // Allowed in strict mode, as layout data of the region.
+    let manifest = format!("{MANIFEST}\n[formatting]\nmode = \"strict\"\n");
+    let mut w = world(
+        "",
+        "#slide[\n  #toggle(\"t\")\n  #live(reserve: (6cm, 2cm), (t) => [x])\n]\n",
+    );
+    w.set_manifest(&manifest).unwrap();
+    let found = diagnostics(&w);
+    assert!(
+        found.iter().all(|d| d.severity != Severity::Error),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_region_that_outgrows_its_box_fails_the_build() {
+    // A paragraph per unit of `n`: one line at the default, nine at the
+    // greatest value.
+    let text = |reserve: &str, extra: &str| {
+        format!(
+            "#slide[\n  #stepper(\"n\", label: [Lines], min: 1, max: 9, value: 1)\n\n  \
+             #live(reserve: {reserve}{extra}, (n) => [#for i in range(n) [Line #i.\\\n]])\n]\n"
+        )
+    };
+    let w = world("", &text("(10cm, 1.2cm)", ""));
+    let found = errors(&w);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(
+        found[0]
+            .message
+            .contains("this live region does not fit its reserved box: with `n` = 9,"),
+        "{found:?}"
+    );
+    assert!(
+        found[0].message.contains("but `reserve` gives it 1.2cm"),
+        "{found:?}"
+    );
+    assert!(!found[0].span.is_detached());
+    // A box that holds the tallest rendering.
+    let w = world("", &text("(10cm, 10cm)", ""));
+    assert!(errors(&w).is_empty(), "{:?}", errors(&w));
+    // Accepted.
+    let w = world("live { overflow: clip; }\n", &text("(10cm, 1.2cm)", ""));
+    assert!(errors(&w).is_empty(), "{:?}", errors(&w));
+    // The renderings measured take no space and are not shown.
+    let w = world("", &text("(10cm, 10cm)", ""));
+    let shown = pages(&w).join(" ");
+    assert!(!shown.contains("Line 8."), "{shown}");
+}
+
+#[test]
+fn a_region_of_many_combinations_is_checked_in_part() {
+    let w = world(
+        "",
+        "#slide[\n  #slider(\"a\", min: 0, max: 1)\n  #slider(\"b\", min: 0, max: 1)\n  \
+         #slider(\"c\", min: 0, max: 1)\n  #slider(\"d\", min: 0, max: 1)\n  \
+         #live((a, b, c, d) => [#a #b #c #d])\n]\n",
+    );
+    let found = diagnostics(&w);
+    assert!(
+        found
+            .iter()
+            .any(|d| d.severity == Severity::Warning && d.message.contains("is partial")),
+        "{found:?}"
+    );
+}

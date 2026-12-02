@@ -47,6 +47,12 @@ pub(crate) const SAMPLE: &str = "sample";
 /// The field of a rendering at the defaults that holds the samples at
 /// which another rendering takes its place.
 pub(crate) const EXCEPT: &str = "except";
+/// The field of a rendering the overflow check measures that holds the
+/// values it was made at, by parameter.
+pub(crate) const CHECK: &str = "check";
+/// The field of a live region whose overflow check renders only some
+/// combinations of its values.
+pub(crate) const PARTIAL: &str = "partial";
 
 /// Whether a build that shows sample `sample` (0 for the defaults) shows
 /// the rendering `element`: the rendering at that sample, or the one at
@@ -79,6 +85,8 @@ struct Input {
     name: EcoString,
     /// The value it publishes before anything happens.
     default: Value,
+    /// The values the overflow check renders it at.
+    values: Vec<Value>,
 }
 
 /// A parameter of a region's function, with where it is written.
@@ -224,13 +232,13 @@ impl Vm<'_> {
         let signature = component
             .runtime(element.name.name.as_str())?
             .signature(&super::instance_view(element));
-        let default = signature
-            .get("value")
-            .or_else(|| signature.presses())
-            .map_or(Value::None, |v| from_plain(&v.default));
+        let published = signature.get("value").or_else(|| signature.presses());
+        let default = published.map_or(Value::None, |v| from_plain(&v.default));
+        let values = published.map_or_else(Vec::new, |v| checked_values(v, element));
         Some(Input {
             name: name.clone(),
             default,
+            values,
         })
     }
 
@@ -340,6 +348,7 @@ impl Vm<'_> {
         // The default of each parameter: an input's in scope, the
         // innermost first, else a bound value's.
         let mut defaults: Vec<Value> = Vec::with_capacity(params.len());
+        let mut checked: Vec<Vec<Value>> = Vec::with_capacity(params.len());
         let mut sources: Vec<Option<EcoString>> = Vec::with_capacity(params.len());
         for param in &params {
             if let Some(input) = scopes
@@ -348,9 +357,12 @@ impl Vm<'_> {
                 .find_map(|scope| scope.iter().find(|i| i.name == param.name))
             {
                 defaults.push(input.default.clone());
+                checked.push(input.values.clone());
                 sources.push(Some(input.name.clone()));
             } else if let Some(Value::Dict(reference)) = bind.get(&param.name) {
-                defaults.push(self.bound_default(reference, &cx.labelled, span)?);
+                let (default, values) = self.bound_default(reference, &cx.labelled, span)?;
+                defaults.push(default);
+                checked.push(values);
                 sources.push(None);
             } else {
                 let mut names: Vec<String> = scopes
@@ -389,8 +401,38 @@ impl Vm<'_> {
                 .collect(),
             _ => Vec::new(),
         };
+        // The overflow check's renderings: of every combination of the
+        // values each parameter is checked at, with the samples' values.
+        let mut exact: Vec<Vec<Value>> = Vec::new();
+        for sample in &samples {
+            let mut values = defaults.clone();
+            for (key, value) in sample.iter() {
+                if let Some(i) = params.iter().position(|p| p.name == *key) {
+                    values[i] = value.clone();
+                    if !checked[i].contains(value) {
+                        checked[i].push(value.clone());
+                    }
+                }
+            }
+            exact.push(values);
+        }
+        let (combinations, partial) = combinations(&defaults, &checked, &exact);
+        let mut checks = Content::new();
+        for values in &combinations {
+            let content = self.render_at(&func, values, span)?;
+            let mut named = Dict::new();
+            for (param, value) in params.iter().zip(values) {
+                named.insert(param.name.clone(), value.clone());
+            }
+            checks.extend(Content::node(Node::Element(check(content, named, span))));
+        }
+        if partial {
+            element.fields.insert(PARTIAL.into(), Value::Bool(true));
+        }
         if samples.is_empty() {
-            element.fields.insert(BODY.into(), Value::Content(default));
+            let mut body = default;
+            body.extend(checks);
+            element.fields.insert(BODY.into(), Value::Content(body));
             return Ok(());
         }
         let block = holds_blocks(&default);
@@ -431,6 +473,7 @@ impl Vm<'_> {
             ))));
             cx.next_sample += 1;
         }
+        body.extend(checks);
         element.fields.insert(BODY.into(), Value::Content(body));
         Ok(())
     }
@@ -460,16 +503,17 @@ impl Vm<'_> {
         Ok(content)
     }
 
-    /// The default of a value bound with `bind:`: the default its element,
-    /// a dynamic element of the slide, publishes.
+    /// The default of a value bound with `bind:`, the default its element,
+    /// a dynamic element of the slide, publishes, and the values the
+    /// overflow check renders it at.
     fn bound_default(
         &self,
         reference: &Dict,
         labelled: &HashMap<EcoString, Element>,
         span: Span,
-    ) -> EvalResult<Value> {
+    ) -> EvalResult<(Value, Vec<Value>)> {
         let Some((label, value)) = super::runtime::published_parts(reference) else {
-            return Ok(Value::None);
+            return Ok((Value::None, Vec::new()));
         };
         let Some(element) = labelled.get(&label) else {
             return Err(EvalError::new(
@@ -483,13 +527,15 @@ impl Vm<'_> {
             .into());
         };
         let Some(signature) = self.signature(element) else {
-            return Ok(Value::None);
+            return Ok((Value::None, Vec::new()));
         };
         // A name the signature does not publish is reported by the checks
         // of the build (`crate::runtime`).
         Ok(signature
             .get(&value)
-            .map_or(Value::None, |v| from_plain(&v.default)))
+            .map_or((Value::None, Vec::new()), |v| {
+                (from_plain(&v.default), checked_values(v, element))
+            }))
     }
 
     fn signature(&self, element: &Element) -> Option<folio_component::RuntimeSignature> {
@@ -629,6 +675,174 @@ fn rendering(sample: u32, except: &[u32], content: Content, block: bool, span: S
         location: Location::DETACHED,
         origin: Default::default(),
     }
+}
+
+/// Whether an element is a rendering of a live region that the overflow
+/// check measures.
+pub(crate) fn is_check(element: &Element) -> bool {
+    is(element, RENDERING) && matches!(element.field(CHECK), Some(Value::Dict(_)))
+}
+
+/// A rendering the overflow check measures, at the values `named`: a
+/// block, which layout measures and gives no space.
+fn check(content: Content, named: Dict, span: Span) -> Element {
+    let mut element = rendering(0, &[], content, true, span);
+    element.fields.insert(CHECK.into(), Value::Dict(named));
+    element
+}
+
+/// The most renderings the overflow check makes of a region before it
+/// checks only some combinations of its values (SPEC §10.6).
+pub(crate) const MAX_CHECKS: usize = 4096;
+
+/// The combinations of values a region is rendered at for the overflow
+/// check (SPEC §10.6), and whether they are only some: every combination
+/// of the values each parameter is checked at, where they are at most
+/// [`MAX_CHECKS`]; otherwise each value of each parameter with the others
+/// at their least values, their defaults and their greatest values, and
+/// the samples exactly. The defaults first, each combination once.
+fn combinations(
+    defaults: &[Value],
+    checked: &[Vec<Value>],
+    exact: &[Vec<Value>],
+) -> (Vec<Vec<Value>>, bool) {
+    let mut out: Vec<Vec<Value>> = vec![defaults.to_vec()];
+    let push = |values: Vec<Value>, out: &mut Vec<Vec<Value>>| {
+        if !out.contains(&values) {
+            out.push(values);
+        }
+    };
+    let lists: Vec<Vec<Value>> = checked
+        .iter()
+        .zip(defaults)
+        .map(|(values, default)| {
+            if values.is_empty() {
+                vec![default.clone()]
+            } else {
+                values.clone()
+            }
+        })
+        .collect();
+    let product = lists
+        .iter()
+        .try_fold(1usize, |n, l| n.checked_mul(l.len()))
+        .filter(|&n| n <= MAX_CHECKS);
+    if product.is_some() {
+        let mut all: Vec<Vec<Value>> = vec![Vec::new()];
+        for list in &lists {
+            all = all
+                .into_iter()
+                .flat_map(|prefix| {
+                    list.iter().map(move |value| {
+                        let mut next = prefix.clone();
+                        next.push(value.clone());
+                        next
+                    })
+                })
+                .collect();
+        }
+        for values in all {
+            push(values, &mut out);
+        }
+        return (out, false);
+    }
+    let least: Vec<Value> = lists.iter().map(|l| extreme(l, false)).collect();
+    let greatest: Vec<Value> = lists.iter().map(|l| extreme(l, true)).collect();
+    for (i, list) in lists.iter().enumerate() {
+        for value in list {
+            for others in [&least, defaults, &greatest] {
+                let mut values = others.to_vec();
+                values[i] = value.clone();
+                push(values, &mut out);
+            }
+        }
+    }
+    for values in exact {
+        push(values.clone(), &mut out);
+    }
+    (out, true)
+}
+
+/// The least or greatest number of a list of values, or its first value
+/// where it holds no number.
+fn extreme(values: &[Value], greatest: bool) -> Value {
+    let number = |v: &Value| match v {
+        Value::Int(i) => Some(*i as f64),
+        Value::Float(f) => Some(f.get()),
+        Value::Duration(d) => Some(d.seconds()),
+        _ => None,
+    };
+    values
+        .iter()
+        .filter_map(|v| number(v).map(|n| (n, v)))
+        .reduce(|a, b| if (b.0 > a.0) == greatest { b } else { a })
+        .map_or_else(|| values[0].clone(), |(_, v)| v.clone())
+}
+
+/// The values the overflow check renders a published value at (SPEC
+/// §10.6): a continuous number or duration at its least value, its
+/// default, its greatest value and nine evenly spaced between; a discrete
+/// one (a stepper's, of at most nine steps; a toggle's; a choice's) at
+/// every value; a press count at 0 to 8.
+fn checked_values(value: &folio_component::PublishedValue, element: &Element) -> Vec<Value> {
+    use folio_component::ValueKind;
+    let default = from_plain(&value.default);
+    let mut out = vec![default];
+    let mut add = |v: Value| {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    };
+    match (&value.kind, value.range) {
+        (ValueKind::Number | ValueKind::Duration, Some((lo, hi))) => {
+            let duration = matches!(value.kind, ValueKind::Duration);
+            let make = |x: f64| {
+                if duration {
+                    Value::Duration(super::value::Duration(x.into()))
+                } else if x.fract() == 0.0 && x.abs() < 1e15 {
+                    Value::Int(x as i64)
+                } else {
+                    Value::Float(x.into())
+                }
+            };
+            let step = match element.field("step") {
+                Some(Value::Int(n)) if *n > 0 => Some(*n as f64),
+                Some(Value::Float(f)) if f.get() > 0.0 => Some(f.get()),
+                _ => None,
+            };
+            let steps = step.map(|step| ((hi - lo) / step).floor() + 1.0);
+            match (step, steps) {
+                (Some(step), Some(n)) if n <= 9.0 => {
+                    for k in 0..n as usize {
+                        add(make(lo + step * k as f64));
+                    }
+                }
+                _ => {
+                    add(make(lo));
+                    add(make(hi));
+                    for k in 0..9 {
+                        add(make(lo + (hi - lo) * f64::from(k) / 8.0));
+                    }
+                }
+            }
+        }
+        (ValueKind::Bool, _) => {
+            add(Value::Bool(false));
+            add(Value::Bool(true));
+        }
+        (ValueKind::Choice(options), _) => {
+            for option in options {
+                add(Value::Str(option.clone()));
+            }
+        }
+        (ValueKind::Presses, _) => {
+            for n in 0..=8 {
+                add(Value::Int(n));
+            }
+        }
+        _ => {}
+    }
+    out
 }
 
 /// The parameters of a region's function: names, one per input or bound
@@ -777,6 +991,11 @@ fn from_plain(value: &folio_component::Value) -> Value {
     use folio_component::Value as Plain;
     match value {
         Plain::Int(i) => Value::Int(*i),
+        // A whole number is an integer, as a script writes it: a
+        // stepper's count reaches `range(n)`.
+        Plain::Number(n) if n.get().fract() == 0.0 && n.get().abs() < 1e15 => {
+            Value::Int(n.get() as i64)
+        }
         Plain::Number(n) => Value::Float(n.get().into()),
         Plain::Bool(b) => Value::Bool(*b),
         Plain::Str(s) => Value::Str(s.clone()),

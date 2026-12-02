@@ -203,3 +203,200 @@ fn contents(value: &Value) -> Vec<&crate::eval::Content> {
         _ => Vec::new(),
     }
 }
+
+/// Whether the document of a build holds a live region.
+pub fn has_regions(db: &dyn Db, build: Build<'_>) -> bool {
+    let Some(doc) = document(
+        db,
+        build.project(db),
+        build.variant(db).clone(),
+        build.version(db).clone(),
+    )
+    .as_ref() else {
+        return false;
+    };
+    let mut regions = Vec::new();
+    find_regions(&doc.root, &mut regions);
+    !regions.is_empty()
+}
+
+/// The code of the overflow check's diagnostics.
+pub const OVERFLOW: &str = "live-overflow";
+
+/// Checks that every rendering of a live region the overflow check made
+/// fits the height `reserve` gives the region (SPEC §10.6), from the
+/// heights layout measured them at in `layout`, a build of the defaults
+/// laid out: an error at the region with the values of its tallest
+/// rendering, unless its `overflow` is `clip` or `shrink`, which accept
+/// it; and a warning where the check covered only some combinations of
+/// its values.
+pub fn check_overflow(db: &dyn Db, layout: Build<'_>) {
+    use crate::diag::{self, Diagnostic};
+    use ecow::eco_format;
+    let project = layout.project(db);
+    let Some(doc) = document(
+        db,
+        project,
+        layout.variant(db).clone(),
+        layout.version(db).clone(),
+    )
+    .as_ref() else {
+        return;
+    };
+    let mut regions: Vec<Region<'_>> = Vec::new();
+    find_regions(&doc.root, &mut regions);
+    if regions.is_empty() {
+        return;
+    }
+    let Some(pages) = crate::layout::pages(db, layout).as_ref() else {
+        return;
+    };
+    let heights: HashMap<Location, folio_component::Abs> = pages
+        .spaces
+        .iter()
+        .filter(|s| s.kind == crate::variants::select::SpaceKind::Measure)
+        .map(|s| (s.location, s.height))
+        .collect();
+    let Some(styled) = crate::style::styles(db, layout.base(db)).as_ref() else {
+        return;
+    };
+    let props = &styled.properties;
+    let wanted: HashSet<Location> = regions.iter().map(|r| r.element.location).collect();
+    let mut nodes = HashMap::new();
+    styled_at(&styled.root, &wanted, &mut nodes);
+    for region in regions {
+        let element = region.element;
+        let Some(node) = nodes.get(&element.location) else {
+            continue;
+        };
+        if element.field(crate::eval::PARTIAL).is_some() {
+            diag::report(
+                db,
+                Diagnostic::warning(
+                    element.span,
+                    eco_format!(
+                        "the overflow check of this live region is partial: its combinations \
+                         of values are more than {}, so each value was checked with the other \
+                         inputs at their extremes and defaults",
+                        crate::eval::MAX_CHECKS
+                    ),
+                )
+                .with_code(OVERFLOW),
+            );
+        }
+        let reserve = node
+            .style
+            .value(props, crate::style::builtin(props, "reserve"));
+        let Some(Style::Array(sizes)) = reserve else {
+            continue;
+        };
+        let [_, Style::Length(reserved)] = sizes.as_slice() else {
+            continue;
+        };
+        let accepted = matches!(
+            node.style.value(props, crate::style::builtin(props, "overflow")),
+            Some(Style::Keyword(k)) if matches!(k.as_str(), "clip" | "shrink")
+        );
+        if accepted {
+            continue;
+        }
+        // The tallest rendering, the first of them on a tie.
+        let tallest = region
+            .checks
+            .iter()
+            .filter_map(|(location, values)| heights.get(location).map(|h| (*h, values)))
+            .fold(
+                None,
+                |best: Option<(folio_component::Abs, &&crate::eval::Dict)>, next| match best {
+                    Some(best) if best.0 >= next.0 => Some(best),
+                    _ => Some(next),
+                },
+            );
+        let Some((height, values)) = tallest else {
+            continue;
+        };
+        if height <= *reserved + folio_component::Abs::pt(0.01) {
+            continue;
+        }
+        let with: Vec<String> = values
+            .iter()
+            .map(|(name, value)| format!("`{name}` = {}", crate::eval::ops::short_repr(value)))
+            .collect();
+        let at = if with.is_empty() {
+            String::new()
+        } else {
+            format!("with {}, ", with.join(", "))
+        };
+        diag::report(
+            db,
+            Diagnostic::error(
+                element.span,
+                eco_format!(
+                    "this live region does not fit its reserved box: {at}it is {} tall, but \
+                     `reserve` gives it {}",
+                    centimetres(height),
+                    centimetres(*reserved),
+                ),
+            )
+            .with_hint(
+                "raise `reserve`, narrow the inputs' ranges, or accept it with `overflow: \
+                 clip` or `shrink`",
+            )
+            .with_code(OVERFLOW),
+        );
+    }
+}
+
+/// A live region and the renderings its overflow check measures, each
+/// with the values it was made at.
+struct Region<'e> {
+    element: &'e Element,
+    checks: Vec<(Location, &'e crate::eval::Dict)>,
+}
+
+fn find_regions<'e>(element: &'e Element, out: &mut Vec<Region<'e>>) {
+    for (_, value) in element.fields.iter() {
+        for content in contents(value) {
+            for node in content.nodes() {
+                let Node::Element(child) = node else {
+                    continue;
+                };
+                if child.name.namespace.is_none() && child.name.name.as_str() == "live" {
+                    let mut checks = Vec::new();
+                    checks_in(child, &mut checks);
+                    out.push(Region {
+                        element: child,
+                        checks,
+                    });
+                } else {
+                    find_regions(child, out);
+                }
+            }
+        }
+    }
+}
+
+fn checks_in<'e>(element: &'e Element, out: &mut Vec<(Location, &'e crate::eval::Dict)>) {
+    for (_, value) in element.fields.iter() {
+        for content in contents(value) {
+            for node in content.nodes() {
+                let Node::Element(child) = node else {
+                    continue;
+                };
+                if let Some(Value::Dict(values)) = child.field(crate::eval::CHECK)
+                    && crate::eval::is_check(child)
+                {
+                    out.push((child.location, values));
+                } else {
+                    checks_in(child, out);
+                }
+            }
+        }
+    }
+}
+
+/// A length in centimetres, to a tenth: `7.5cm`.
+fn centimetres(length: folio_component::Abs) -> String {
+    let tenths = libm::round(length.to_pt() / 72.0 * 2.54 * 10.0) / 10.0;
+    format!("{tenths}cm")
+}

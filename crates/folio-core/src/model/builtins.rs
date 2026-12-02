@@ -331,6 +331,7 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
                 optional("samples", FieldType::Any),
                 optional("bind", FieldType::Any),
                 optional("seed", FieldType::Any),
+                optional("partial", FieldType::Bool),
             ])
             .positional(["func"])
             .body(content(Blocks))
@@ -343,6 +344,7 @@ static BUILTINS: LazyLock<Vec<Builtin>> = LazyLock::new(|| {
             .fields([
                 FieldDecl::required(name("sample"), FieldType::Int),
                 optional("except", FieldType::Any),
+                optional("check", FieldType::Any),
             ])
             .body(content(Blocks))
             .build(),
