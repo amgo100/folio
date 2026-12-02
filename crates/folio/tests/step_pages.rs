@@ -295,7 +295,11 @@ fn transitions_take_duration_and_skip_handouts() {
         String::from_utf8_lossy(&compiled.output.expect("a PDF")).into_owned()
     };
     let slides = pdf("slides");
-    assert_eq!(slides.matches("/Type/Trans/S/Fade/D 0.3>>").count(), 2, "{slides:.0}");
+    assert_eq!(
+        slides.matches("/Type/Trans/S/Fade/D 0.3>>").count(),
+        2,
+        "{slides:.0}"
+    );
     assert!(!slides.contains("/S/Box"), "the empty slide's zoom");
     assert!(!pdf("handout").contains("/Type/Trans"));
 }
