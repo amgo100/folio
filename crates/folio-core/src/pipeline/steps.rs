@@ -540,7 +540,7 @@ pub(crate) fn style(
         } else {
             // The slides the step's rules reach, with what holds them.
             let mut targets = HashSet::new();
-            for (location, _) in decls.iter() {
+            for location in decls.keys() {
                 if let Some(&s) = on_slide.get(location) {
                     targets.extend(slides.slides[s].blocks.iter().copied());
                 }
