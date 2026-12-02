@@ -87,7 +87,7 @@ Builds the outputs and writes them where `[output] path` says (by default `out/`
 
 - It prints `wrote <path>` for each file it writes. A build with errors writes nothing and says `did not write <path>`.
 - It never writes outside the project folder, and never over the manifest, the lockfile, a content file, a stylesheet, a hidden file or a font in `fonts/`.
-- At present only PDF is written. A `docx` or `pptx` target checks the document and warns that it writes no file. A `live` target lays the document out and warns that it presents nothing.
+- At present PDF and PowerPoint files are written. A `docx` target checks the document and warns that it writes no file. A `live` target lays the document out and warns that it presents nothing.
 
 ## `folio check`
 
@@ -303,7 +303,7 @@ Paths are relative to the folder of `folio.toml`, use `/`, and stay inside the p
 
 | Key | Meaning | When left out |
 | --- | --- | --- |
-| `targets` | One or more of `"pdf"`, `"docx"`, `"pptx"`, `"live"`. At present only PDF writes a file | Required |
+| `targets` | One or more of `"pdf"`, `"docx"`, `"pptx"`, `"live"`. At present PDF and PPTX write a file | Required |
 | `styles` | Stylesheets only this variant reads, after `project.styles` | None |
 
 Without any variant, the document is built once, for PDF. See [the variants guide](variants.md).

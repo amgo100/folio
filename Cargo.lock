@@ -667,7 +667,9 @@ dependencies = [
  "folio-component-plot",
  "folio-core",
  "folio-fonts",
+ "folio-ooxml",
  "folio-pdf",
+ "folio-render",
  "folio-syntax",
  "folio-text",
  "rayon",
@@ -678,6 +680,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "toml",
+ "zip",
 ]
 
 [[package]]

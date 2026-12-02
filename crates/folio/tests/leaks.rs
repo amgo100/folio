@@ -113,10 +113,16 @@ fn only_pdf_is_checked_for_now() {
         "#doc(title: [Forces], subject: \"{ANSWER}\")\n\n#figure(class: \"answer\")[{ANSWER}.]\n"
     ));
     let variant = Name::new("exam").unwrap();
-    for target in [Target::Docx, Target::Pptx, Target::Live] {
+    for target in [Target::Docx, Target::Live] {
         let found = folio::check_leaks(&world, target, Some(&variant), None).unwrap();
         assert!(found.is_empty(), "{target:?}");
     }
+    // PPTX is written but not checked yet (#102): a warning says so, and
+    // no leak is reported.
+    let found = folio::check_leaks(&world, Target::Pptx, Some(&variant), None).unwrap();
+    let codes: Vec<_> = found.iter().map(|d| d.code.as_deref()).collect();
+    assert_eq!(codes, [Some("leak-unchecked")]);
+    assert_eq!(found[0].severity, folio::Severity::Warning);
     let _ = LEAK;
 }
 

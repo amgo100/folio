@@ -13,6 +13,7 @@ use crate::component::{
 };
 use crate::container::LayoutContainer;
 use crate::element::{BODY, Body, ElementKind, ElementSchema, LocaleString, UNIVERSAL_FIELDS};
+use crate::export::ExportBlock;
 use crate::furniture::{PageView, RESERVED_FURNITURE};
 use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
@@ -177,6 +178,17 @@ impl Registered {
     /// for one instance ([`Component::compute`]); `None` if it gives none.
     pub fn compute(&self, element: &str, field: &str, instance: &Instance) -> Option<Value> {
         self.component.compute(element, field, instance)
+    }
+
+    /// The component's own output for one instance of one of its elements
+    /// on a target ([`Component::export`]); `None` if it gives none.
+    pub fn export(
+        &self,
+        element: &str,
+        target: Target,
+        instance: &Instance,
+    ) -> Option<EcoVec<ExportBlock>> {
+        self.component.export(element, target, instance)
     }
 
     /// The declaration of a computed field of one of the component's

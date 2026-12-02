@@ -16,13 +16,16 @@
 //!
 //! [`docx`] and [`pptx`] are minimal writers on that layer: paragraphs or
 //! slides of runs and pictures, enough to show that the packages open in
-//! Word, PowerPoint and LibreOffice. Folio's writers of §11.2 and §11.3
-//! grow from them.
+//! Word, PowerPoint and LibreOffice. [`deck`] is the PPTX writer of §11.3:
+//! a slide master with typed placeholders in named layouts, slides that
+//! fill them, speaker notes, pictures and tables. Folio's DOCX writer of
+//! §11.2 grows from [`docx`].
 
 #![forbid(unsafe_code)]
 
 pub mod archive;
 pub mod content;
+pub mod deck;
 pub mod docx;
 pub mod media;
 pub mod opc;

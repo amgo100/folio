@@ -623,7 +623,7 @@ fn content_parts(schema: &ElementSchema) -> Vec<Name> {
 /// units and a dictionary whose keys are not names: the view leaves such
 /// fields out, as it leaves out fields that are not given and default to
 /// `none`. A label becomes a string.
-fn plain(value: &Value) -> Option<Plain> {
+pub(crate) fn plain(value: &Value) -> Option<Plain> {
     Some(match value {
         Value::None => Plain::None,
         Value::Auto => Plain::Auto,
