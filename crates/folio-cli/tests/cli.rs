@@ -457,15 +457,13 @@ fn promote_writes_both_files() {
 #[test]
 fn rejects_what_is_not_supported_yet() {
     let dir = project(&[("folio.toml", MANIFEST), ("main.fol", "Text.\n")]);
-    for args in [&["present"][..]] {
-        let output = folio(dir.path(), args);
-        assert_eq!(output.status.code(), Some(2), "{args:?}");
-        assert!(
-            stderr(&output).contains("is not yet supported"),
-            "{args:?}: {}",
-            stderr(&output)
-        );
-    }
+    let output = folio(dir.path(), &["present"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("is not yet supported"),
+        "{}",
+        stderr(&output)
+    );
     assert!(!dir.path().join("out").exists());
 
     let output = folio(dir.path(), &["--version"]);

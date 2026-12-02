@@ -30,7 +30,7 @@ use folio::{BuildKey, Failed, LayoutDiagnostics, Override, OverrideForm, World};
 use folio_syntax::DiagSpan;
 
 use super::ProjectArgs;
-use super::build::{Mode, OverrideEntry, Report, run_command_then};
+use super::build::{Checks, Mode, OverrideEntry, Report, run_command_then};
 
 /// Runs `folio check`, with every layout diagnostic when `layout` is set,
 /// the leak check when `leaks` is, as a CI build when `ci` is, and the
@@ -53,7 +53,12 @@ pub(crate) fn check(
         args,
         Mode::Check,
         layout,
-        (leaks, ci, strict_a11y),
+        Checks {
+            leaks,
+            ci,
+            strict: None,
+            strict_a11y,
+        },
         overrides.then_some(report),
     )
 }

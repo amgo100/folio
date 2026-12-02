@@ -36,6 +36,7 @@ use folio_core::pipeline::{resolution, selected_root};
 use folio_core::project::ProjectPath;
 use folio_core::resolve::Resolution;
 use folio_core::span_map::{source_ref, span};
+use folio_core::style::{Piece, StyledNode};
 use folio_core::text::{TableRole, Text, TextBlock, TextFlow, TextMath, text};
 use folio_pdf::{
     Destination, Link, LinkTarget, ListKind, Navigation, Preflight, Provenance, Role, Span2, Tag,
@@ -1221,47 +1222,110 @@ pub(crate) const STRICT_A11Y: &str = "strict-a11y";
 /// at its element, as `--strict-a11y` reports them (SPEC §9.4, §11.1),
 /// whatever the target: PDF/UA-1 requires a description of each, and an
 /// Office writer would export each without one. Only what the variant
-/// shows counts: the document tree after Select. `alt` that is empty or
-/// only spaces describes nothing, and counts as none. Empty when the
-/// document cannot be styled, as nothing is written then.
+/// shows counts: the document tree after Select, with content in lists
+/// and dictionaries of fields, and the `image(..)` items of the render
+/// templates and trailers of the styled tree after it. `alt` that is
+/// empty or only spaces describes nothing, and counts as none. One error
+/// stands for every instance made from one place, as a loop makes them.
+/// Empty when the document cannot be styled, as nothing is written then.
 #[salsa::tracked(returns(ref))]
 pub(crate) fn missing_alt(db: &dyn Db, build: Build<'_>) -> EcoVec<Diagnostic> {
-    fn element(element: &Element, out: &mut EcoVec<Diagnostic>) {
-        if element.name.namespace.is_none()
-            && let what @ ("image" | "draw") = element.name.name.as_str()
-        {
-            let described = match element.fields.get("alt") {
-                Some(Value::Str(text)) => !text.trim().is_empty(),
-                _ => false,
-            };
-            if !described {
-                let noun = if what == "image" { "image" } else { "drawing" };
-                out.push(
-                    Diagnostic::error(element.span, eco_format!("this {noun} has no alt text"))
-                        .with_code(STRICT_A11Y)
-                        .with_hint(
-                            "`--strict-a11y` requires a description of every image and drawing: \
-                             describe what it shows with `alt: \"..\"`",
-                        ),
-                );
+    struct Walk {
+        found: ContentFinder,
+        out: EcoVec<Diagnostic>,
+    }
+    impl Walk {
+        fn report(&mut self, span: Span, noun: &str) {
+            if self.out.iter().any(|d| d.span == span.into()) {
+                return;
+            }
+            self.out.push(
+                Diagnostic::error(span, eco_format!("this {noun} has no alt text"))
+                    .with_code(STRICT_A11Y)
+                    .with_hint(
+                        "`--strict-a11y` requires a description of every image and drawing: \
+                         describe what it shows with `alt: \"..\"`",
+                    ),
+            );
+        }
+        fn element(&mut self, element: &Element) {
+            if element.name.namespace.is_none()
+                && let what @ ("image" | "draw") = element.name.name.as_str()
+            {
+                let described = match element.fields.get("alt") {
+                    Some(Value::Str(text)) => described(text),
+                    _ => false,
+                };
+                if !described {
+                    self.report(
+                        element.span,
+                        if what == "image" { "image" } else { "drawing" },
+                    );
+                }
+            }
+            for (key, value) in element.fields.iter() {
+                // Style values hold no content a document shows (D-735-1).
+                if !holds_style_values(element, key) {
+                    self.value(value);
+                }
             }
         }
-        for (_, value) in element.fields.iter() {
-            if let Value::Content(content) = value {
-                walk(content, out);
+        fn value(&mut self, value: &Value) {
+            match value {
+                Value::Content(content) => {
+                    for node in content.nodes() {
+                        if let Node::Element(child) = node {
+                            self.element(child);
+                        }
+                    }
+                }
+                // A list or dictionary without content is not walked, as
+                // its shared parts could take exponential time (#491).
+                _ if !self.found.holds(value) => {}
+                Value::Array(items) => items.iter().for_each(|item| self.value(item)),
+                Value::Dict(dict) => dict.iter().for_each(|(_, item)| self.value(item)),
+                _ => {}
+            }
+        }
+        fn styled(&mut self, node: &StyledNode) {
+            for expansion in [&node.template, &node.trailer].into_iter().flatten() {
+                if let Some(header) = &expansion.header {
+                    self.pieces(&header.items);
+                }
+                if let Some(body) = &expansion.body {
+                    self.pieces(body);
+                }
+            }
+            for child in &node.children {
+                self.styled(child);
+            }
+        }
+        fn pieces(&mut self, pieces: &[Piece]) {
+            for piece in pieces {
+                match piece {
+                    Piece::Image { alt, span, .. } => {
+                        if !alt.as_deref().is_some_and(described) {
+                            self.report(*span, "image");
+                        }
+                    }
+                    Piece::Block(block) => self.pieces(&block.children),
+                    _ => {}
+                }
             }
         }
     }
-    fn walk(content: &Content, out: &mut EcoVec<Diagnostic>) {
-        for node in content.nodes() {
-            if let Node::Element(child) = node {
-                element(child, out);
-            }
-        }
+    fn described(text: &str) -> bool {
+        !text.trim().is_empty()
     }
-    let mut out = EcoVec::new();
+    let mut walk = Walk {
+        found: ContentFinder::default(),
+        out: EcoVec::new(),
+    };
     if let Some(root) = selected_root(db, build) {
-        element(root, &mut out);
+        walk.element(root);
     }
-    out
+    if let Some(styled) = step_styled(db, build) {
+        walk.styled(&styled.root);
+    }
+    walk.out
 }

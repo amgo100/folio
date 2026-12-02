@@ -86,10 +86,10 @@ fn described_images_and_drawings_pass() {
         assert_eq!(strict(&diagnostics(&world, target)), Vec::<String>::new());
     }
     // Alt text of only spaces describes nothing.
-    let mut world = world(", alt: \"  \"", ", alt: \"A line.\"");
-    world.set_strict_a11y(true);
+    let mut blank = self::world(", alt: \"  \"", ", alt: \"A line.\"");
+    blank.set_strict_a11y(true);
     assert_eq!(
-        strict(&diagnostics(&world, Target::Pdf)),
+        strict(&diagnostics(&blank, Target::Pdf)),
         ["this image has no alt text"]
     );
 }
@@ -125,5 +125,34 @@ fn hidden_images_need_none() {
     assert_eq!(
         strict(&diagnostics(&world, Target::Pdf)),
         Vec::<String>::new()
+    );
+}
+
+/// Images a render template places count, and one error stands for the
+/// instances a loop makes from one place.
+#[test]
+fn template_images_and_loops() {
+    let manifest = MANIFEST.replace(
+        "lang = \"en\"",
+        "lang = \"en\"\nstyles = [\"styles/main.fsty\"]",
+    );
+    let mut world = World::new(&manifest).unwrap();
+    world.set_file("ball.svg", SVG.as_bytes()).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            "render heading { header: image(\"ball.svg\"); }\n",
+        )
+        .unwrap();
+    world
+        .set_source(
+            "main.fol",
+            "= Motion\n\n#for i in range(3) [#image(\"ball.svg\", width: 1cm)]\n",
+        )
+        .unwrap();
+    world.set_strict_a11y(true);
+    assert_eq!(
+        strict(&diagnostics(&world, Target::Pdf)),
+        ["this image has no alt text", "this image has no alt text"]
     );
 }
