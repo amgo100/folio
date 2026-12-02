@@ -25,8 +25,9 @@ fn timestamp() -> DateTime {
 }
 
 /// How a package's zip file is written.
-/// Nothing is chosen yet: every package carries the same fixed time, and
-/// the same system, permissions and compression.
+///
+/// Reserved for later choices; none exists yet. Every package carries the
+/// same fixed time, system, permissions and compression.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[non_exhaustive]
 pub struct ZipOptions {}
