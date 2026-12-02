@@ -1,0 +1,25 @@
+#doc(title: [Graphs of Motion], subject: "A-level Physics, plots in a lesson")
+
+= A trolley on a ramp
+
+A trolley released from rest on a ramp speeds up steadily. Its measured speeds lie close to the line $v = 4.9 t$, whose gradient is its acceleration, as @fig:vt shows.
+
+#figure(caption: [Speed against time for the trolley.])[
+#plot(x: (0, 4, "t", "s"), y: (0, 20, "v", "m s^-1"), alt: "Measured speeds of the trolley, rising from 0 to 17 metres per second in 3.5 seconds, close to the line v = 4.9 t.")[
+  #series(data: csv("assets/trolley.csv"), x: "t", y: "v", class: "measured")
+  #series(fn: t => 4.9 * t, domain: (0, 4), class: "model")
+]
+] <fig:vt>
+
+= Falling with air resistance
+
+A ball falling through air reaches a terminal speed. Its speed rises quickly at first and then levels off, and the curve bends most where it leaves the straight line of free fall.
+
+#figure(caption: [Speed of a falling ball, with and without air resistance.])[
+#plot(x: (0, 5, "t", "s"), y: (0, 25, "v", "m s^-1"), alt: "Two curves: a straight line for free fall, and a curve that rises and levels off at 20 metres per second.")[
+  #series(fn: t => 9.8 * t, class: "free")
+  #series(fn: t => 20 * (1 - calc.exp(-0.49 * t)), class: "drag")
+]
+]
+
+The ratio of the speeds tells how much the air slows the ball at each time.

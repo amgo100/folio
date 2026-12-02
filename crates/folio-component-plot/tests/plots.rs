@@ -1,0 +1,142 @@
+//! Plots built with `folio` (SPEC §13.3): function and data series drawn
+//! through the graphic-generator extension point, styled by rules on their
+//! elements, and an edit to a data file drawing only its plot again.
+
+use folio::{Diagnostic, Fragment, FragmentItem, Point, Severity, Target, World};
+
+const MANIFEST: &str = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\n\
+                        compiler = \"0.0.0\"\nlang = \"en\"\nstyles = [\"styles/main.fsty\"]\n";
+
+const DATA: &str = "t,v\n0,0.1\n1,4.8\n2,9.9\n3,14.6\n";
+
+fn world(style: &str, text: &str) -> World {
+    let mut world = World::new(MANIFEST).unwrap();
+    world
+        .set_source(
+            "styles/main.fsty",
+            &format!("doc {{ font: \"Source Serif 4\"; }}\n{style}"),
+        )
+        .unwrap();
+    world.set_source("main.fol", text).unwrap();
+    world
+        .set_file("data/a.csv", DATA.as_bytes().to_vec())
+        .unwrap();
+    world
+        .set_file("data/b.csv", DATA.as_bytes().to_vec())
+        .unwrap();
+    world
+}
+
+fn diagnostics(world: &World) -> Vec<Diagnostic> {
+    folio::compile(world, Target::Pdf, None)
+        .unwrap()
+        .diagnostics
+        .to_vec()
+}
+
+/// The shapes on the first page, as their debug forms, and the number of
+/// text runs.
+fn drawn(world: &World) -> (Vec<String>, usize) {
+    fn walk(fragment: &Fragment, shapes: &mut Vec<String>, runs: &mut usize) {
+        for (_, item) in &fragment.items {
+            match item {
+                FragmentItem::Group(group) => walk(group, shapes, runs),
+                FragmentItem::Text(_) => *runs += 1,
+                FragmentItem::Shape { shape, .. } => shapes.push(format!("{shape:?}")),
+                _ => {}
+            }
+        }
+    }
+    let pages = folio::pages(world, Target::Pdf, None).unwrap().unwrap();
+    let (mut shapes, mut runs) = (Vec::new(), 0);
+    walk(&pages.pages[0].fragment, &mut shapes, &mut runs);
+    let _ = Point::zero();
+    (shapes, runs)
+}
+
+const PLOT: &str = "#plot(x: (0, 4, \"t\", \"s\"), y: (0, 20, \"v\", \"m s^-1\"), alt: \"A plot.\")[\n\
+  #series(data: csv(\"data/a.csv\"), x: \"t\", y: \"v\", class: \"measured\")\n\
+  #series(fn: t => 4.9 * t, domain: (0, 4), class: \"answer\")\n\
+]\n";
+
+/// A function and a data series on one plot: two axes with their ticks
+/// and titles, the data's points and the function's line.
+#[test]
+fn a_function_and_data_plot() {
+    let w = world(
+        "series.measured { stroke: none; symbol: cross 3pt; }\n",
+        PLOT,
+    );
+    let found = diagnostics(&w);
+    assert!(found.is_empty(), "{found:?}");
+    let (shapes, runs) = drawn(&w);
+    // The axes and their ticks, four crosses and the function's line; the
+    // gridlines are hidden by default.
+    let crosses = shapes
+        .iter()
+        .filter(|s| s.contains("r: 31, g: 95, b: 168"))
+        .count();
+    assert_eq!(crosses, 4, "{shapes:#?}");
+    let line = shapes
+        .iter()
+        .filter(|s| s.contains("r: 192, g: 57, b: 43"))
+        .count();
+    assert_eq!(line, 1, "{shapes:#?}");
+    // Nine ticks across, eleven up, and the two titles.
+    assert!(runs >= 9 + 11 + 2, "{runs}");
+}
+
+/// Rules address a plot's parts by name: gridlines shown, an answer
+/// series hidden.
+#[test]
+fn rules_address_the_parts() {
+    let plain = world("", PLOT);
+    let paper = world(
+        "plot gridline { display: block; }\nseries.answer { display: none; }\n",
+        PLOT,
+    );
+    let (a, _) = drawn(&plain);
+    let (b, _) = drawn(&paper);
+    // Twenty gridlines more, one line fewer.
+    assert_eq!(b.len(), a.len() + 9 + 11 - 1, "{} {}", a.len(), b.len());
+    assert!(diagnostics(&paper).is_empty(), "{:?}", diagnostics(&paper));
+}
+
+/// A series needs a function or data, and the data's columns must exist.
+#[test]
+fn problems_are_warnings_at_the_series() {
+    let w = world(
+        "",
+        "#plot[\n#series(data: csv(\"data/a.csv\"), x: \"time\")\n#series()\n]\n",
+    );
+    let messages: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .inspect(|d| assert_eq!(d.severity, Severity::Warning))
+        .map(|d| d.message.to_string())
+        .collect();
+    assert!(
+        messages.iter().any(|m| m.contains("no column `time`")),
+        "{messages:?}"
+    );
+    assert!(
+        messages
+            .iter()
+            .any(|m| m.starts_with("a series needs `fn`")),
+        "{messages:?}"
+    );
+}
+
+/// Editing a data file draws only the plot that reads it again: the other
+/// plot's page keeps its content.
+#[test]
+fn a_data_edit_redraws_only_its_plot() {
+    let text = "= First\n\n#plot[#series(data: csv(\"data/a.csv\"), x: \"t\", y: \"v\")]\n\n\
+                = Second\n\n#plot[#series(data: csv(\"data/b.csv\"), x: \"t\", y: \"v\")]\n";
+    let mut w = world("heading { break-before: page; }\n", text);
+    let before = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(before.pages.len(), 2);
+    w.set_file("data/b.csv", "t,v\n0,1\n1,2\n2,8\n".as_bytes().to_vec())
+        .unwrap();
+    let after = folio::pages(&w, Target::Pdf, None).unwrap().unwrap();
+    assert_eq!(after.changed(&before), [1]);
+}
