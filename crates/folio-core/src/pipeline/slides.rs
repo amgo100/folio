@@ -604,10 +604,14 @@ impl Numbering<'_> {
         // kept, and holds nothing after it back (SPEC §10.1, D-103-4): on
         // a slide of questions, the first answer on step 2, the next on
         // step 3.
-        if matches!(
-            self.styled.value(node, "step"),
-            Some(folio_component::Value::Keyword(k)) if k.as_str() == "next"
-        ) {
+        // An element's own `steps:` field wins.
+        let own_steps = element.is_some_and(|e| e.field("steps").is_some());
+        if !own_steps
+            && matches!(
+                self.styled.value(node, "step"),
+                Some(folio_component::Value::Keyword(k)) if k.as_str() == "next"
+            )
+        {
             let next = self.counters[s].highest + 1;
             match self.counters[s].resolve(&eco_format!("{next}-")) {
                 Ok(steps) => self.record(s, node, ControlKind::Steps, steps),

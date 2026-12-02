@@ -293,12 +293,13 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
             cx.title_part = None;
             let title_block = match slide.title {
                 Some(title) => cx.blocks.get(&title).copied(),
+                // Only the block that starts the slide gives one, so a
+                // second question on a slide keeps its own heading.
                 None => {
-                    let part = slide
+                    let part = cx
                         .blocks
-                        .iter()
-                        .filter_map(|l| cx.blocks.get(l).copied())
-                        .find_map(|b| title_part(b, props));
+                        .get(&slide.start)
+                        .and_then(|b| title_part(b, props));
                     cx.title_part = part;
                     part
                 }
@@ -308,6 +309,19 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
                 // The title part itself, which the body leaves out.
                 let part = cx.title_part.take();
                 cx.block(block, &title_master, &fonts, 0, &mut body, &mut free, false);
+                // A template's part takes the font, size and colour of the
+                // text around it; as a title it takes the master's title
+                // look, keeping only its own emphasis.
+                if part.is_some() {
+                    for run in body.paragraphs.iter_mut().flat_map(|p| &mut p.runs) {
+                        run.style = TextStyle {
+                            bold: run.style.bold,
+                            italic: run.style.italic,
+                            hidden: run.style.hidden,
+                            ..TextStyle::default()
+                        };
+                    }
+                }
                 cx.title_part = part;
                 out.title = Some(body);
             }
@@ -1261,31 +1275,31 @@ fn index_blocks<'a>(block: &'a TextBlock, index: &mut HashMap<Location, &'a Text
 /// The text of an element's content fields, with spaces and line breaks,
 /// for speaker notes. Values that are not content, such as lists, hold no
 /// text a note shows.
-fn plain_text(element: &Element, out: &mut String) {
+fn plain_text(element: &Element, number: &folio_math::NumberFormat, out: &mut String) {
     // A formula is its reading, as an inline formula on a slide is.
     if element.name.namespace.is_none()
         && element.name.name.as_str() == "math"
         && let Some(folio_core::eval::Value::Math(formula)) = element.field("tree")
     {
-        out.push_str(&formula.reading(&folio_math::NumberFormat::default()));
+        out.push_str(&formula.reading(number));
         return;
     }
     for (_, value) in element.fields.iter() {
         if let folio_core::eval::Value::Content(content) = value {
-            plain_content(content, out);
+            plain_content(content, number, out);
         }
     }
 }
 
-fn plain_content(content: &Content, out: &mut String) {
+fn plain_content(content: &Content, number: &folio_math::NumberFormat, out: &mut String) {
     for node in content.nodes() {
         match node {
             Node::Text { text, .. } => out.push_str(text),
             Node::Space(_) => out.push(' '),
             Node::Linebreak(_) | Node::Parbreak(_) => out.push('\n'),
             Node::Quote { double, .. } => out.push(if *double { '"' } else { '\'' }),
-            Node::Element(element) => plain_text(element, out),
-            Node::Slot(slot) => plain_content(&slot.body, out),
+            Node::Element(element) => plain_text(element, number, out),
+            Node::Slot(slot) => plain_content(&slot.body, number, out),
             _ => {}
         }
     }
@@ -1521,7 +1535,14 @@ impl<'a> Cx<'a> {
             if let Some(element) = elements.get(location).copied() {
                 let id = self.id(element.span, element.location);
                 let mut text = String::new();
-                plain_text(element, &mut text);
+                // The document's number format, as its formulas give it.
+                let number = self
+                    .collected
+                    .maths
+                    .first()
+                    .map(|m| m.settings.number)
+                    .unwrap_or_default();
+                plain_text(element, &number, &mut text);
                 let text = text.trim();
                 if !text.is_empty() {
                     self.piece(element.span, element.location, text);

@@ -793,11 +793,13 @@ const EXAM: &str = "#question(marks: 3)[\n  A ball is dropped from rest.\n  \
     #part(marks: 1)[\n    State its direction.\n    #answer[Downwards. #mark(\"B1\")]\n    \
     #markscheme-note[Accept vertically down.]\n  ]\n]\n";
 
-fn exam_deck() -> (Vec<(String, String)>, Vec<String>) {
-    let manifest = "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
-                    lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
-                    [variants.markscheme]\ntargets = [\"pptx\"]\n";
-    let mut world = World::new(manifest).unwrap();
+fn exam_deck(variant: &str) -> (Vec<(String, String)>, Vec<String>) {
+    let manifest = format!(
+        "[project]\nentry = \"main.fol\"\nedition = \"2027\"\ncompiler = \"0.0.0\"\n\
+         lang = \"en-GB\"\nstyles = [\"styles/main.fsty\"]\n\n\
+         [variants.{variant}]\ntargets = [\"pptx\"]\n"
+    );
+    let mut world = World::new(&manifest).unwrap();
     world
         .set_source(
             "styles/main.fsty",
@@ -805,7 +807,7 @@ fn exam_deck() -> (Vec<(String, String)>, Vec<String>) {
         )
         .unwrap();
     world.set_source("main.fol", EXAM).unwrap();
-    let variant = Name::new("markscheme").unwrap();
+    let variant = Name::new(variant).unwrap();
     let compiled = folio::compile(&world, Target::Pptx, Some(&variant)).unwrap();
     let messages: Vec<String> = compiled
         .diagnostics
@@ -847,7 +849,7 @@ fn paragraphs(slide: &str) -> Vec<(String, bool)> {
 
 #[test]
 fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
-    let (parts, messages) = exam_deck();
+    let (parts, messages) = exam_deck("markscheme");
     assert!(messages.is_empty(), "{messages:?}");
     // The question shows from step 1; each answer comes on a step of its
     // own, in order (D-103-1): three slides for three steps.
@@ -856,7 +858,11 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
     for n in 1..=3 {
         let slide = step(n);
         // Its number and total as the title (D-103-2).
-        assert!(slide.contains("<a:t>Question 1 (3 marks)</a:t>"), "{slide}");
+        // At the master's title size: the title's run sets none.
+        assert!(
+            slide.contains(r#"<a:rPr lang="en-GB"/><a:t>Question 1 (3 marks)</a:t>"#),
+            "{slide}"
+        );
         assert!(slide.contains(r#"<p:ph type="title"/>"#), "{slide}");
     }
     let hidden = |n: usize| -> Vec<bool> { paragraphs(&step(n)).iter().map(|p| p.1).collect() };
@@ -882,4 +888,12 @@ fn an_exam_question_is_a_slide_with_its_answers_as_steps() {
         assert!(notes.contains("Accept vertically down."), "{notes}");
     }
     assert!(!slide.contains("Accept vertically down."));
+}
+
+#[test]
+fn a_question_paper_on_slides_has_no_steps_for_its_answer_space() {
+    // The paper shows answers as space: no step reveals anything.
+    let (parts, messages) = exam_deck("exam");
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
 }
