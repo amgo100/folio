@@ -97,16 +97,18 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
             sampled.push((*i, first));
         }
     }
+    // The y range from what stands within the x range only.
+    let in_x = |p: &&GraphicPoint| p.0 >= x0 && p.0 <= x1;
     let data_y: Vec<f64> = found
         .iter()
         .flat_map(|(_, p)| match p {
-            Points::Data(points) => points.iter().map(|p| p.1).collect::<Vec<_>>(),
+            Points::Data(points) => points.iter().filter(in_x).map(|p| p.1).collect::<Vec<_>>(),
             Points::Function(_) => Vec::new(),
         })
         .chain(
             sampled
                 .iter()
-                .flat_map(|(_, s)| s.iter().flatten().map(|p| p.1)),
+                .flat_map(|(_, s)| s.iter().flatten().filter(in_x).map(|p| p.1)),
         )
         .collect();
     let (y0, y1) = range(&y, data_y);
@@ -150,12 +152,18 @@ pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let tolerance = (y1 - y0).abs() * TOLERANCE;
     for (i, points) in found {
         let pieces = match points {
+            // Measured points: those outside the plot are left out, and the
+            // line breaks there rather than joining the points around them.
             Points::Data(points) => {
-                let inside: Vec<GraphicPoint> = points
-                    .into_iter()
-                    .filter(|p| within(p, (x0, x1), (y0, y1)))
-                    .collect();
-                vec![inside]
+                let mut pieces: Vec<Vec<GraphicPoint>> = vec![Vec::new()];
+                for p in points {
+                    if within(&p, (x0, x1), (y0, y1)) {
+                        pieces.last_mut().expect("one piece").push(p);
+                    } else if !pieces.last().expect("one piece").is_empty() {
+                        pieces.push(Vec::new());
+                    }
+                }
+                pieces
             }
             Points::Function(domain) => {
                 let _ = domain;
@@ -241,6 +249,37 @@ fn data_points(series: &Instance, data: &Value, at: usize, out: &mut Graphic) ->
             _ => None,
         }
     };
+    // Rows of dictionaries, as `json(..)` and `yaml(..)` read objects: `x`
+    // and `y` name their keys.
+    if rows.first().is_some_and(|r| matches!(r, Value::Dict(_))) {
+        let key = |field: &str, fallback: &str| match series.field(field) {
+            Some(Value::Str(name)) => name.clone(),
+            _ => fallback.into(),
+        };
+        let (kx, ky) = (key("x", "x"), key("y", "y"));
+        let mut points = Vec::new();
+        let mut bad = 0;
+        for row in rows.iter().take(MAX_ROWS) {
+            let get = |k: &str| match row {
+                Value::Dict(pairs) => pairs
+                    .iter()
+                    .find(|(n, _)| n.as_str() == k)
+                    .and_then(|(_, v)| number(v)),
+                _ => None,
+            };
+            match get(&kx).zip(get(&ky)) {
+                Some(p) => points.push(p),
+                None => bad += 1,
+            }
+        }
+        if bad > 0 {
+            out.problem(
+                Some(at),
+                format!("{bad} of the data's rows have no numbers at `{kx}` and `{ky}`, so they are left out"),
+            );
+        }
+        return points;
+    }
     // The first row is a header where `x` or `y` name columns, or where a
     // cell it has in the first two columns is text that is no number.
     let names = matches!(series.field("x"), Some(Value::Str(_)))
@@ -440,6 +479,8 @@ fn refine(
         }
         let x = (p.0 + q.0) / 2.0;
         let Some(y) = cx.sample(at, "fn", x).filter(|y| y.is_finite()) else {
+            // Undefined between two samples: the line breaks here.
+            out.push(None);
             return;
         };
         let m = (x, y);
@@ -476,6 +517,12 @@ fn pieces(
         let (Some(p), Some(q)) = (pair[0], pair[1]) else {
             continue;
         };
+        // From beyond one edge to beyond the other in one step: a pole or
+        // a jump, not a line across the plot.
+        let (lo, hi) = (ys.0.min(ys.1), ys.0.max(ys.1));
+        if (p.1 < lo && q.1 > hi) || (p.1 > hi && q.1 < lo) {
+            continue;
+        }
         let Some((a, b)) = clip(p, q, xs, ys) else {
             continue;
         };
@@ -756,6 +803,8 @@ mod more {
         assert_eq!(pieces.len(), 2, "{pieces:?}");
         assert_eq!(pieces[0], [(0.0, 0.0), (0.5, 10.0)]);
         assert_eq!(pieces[1][0], (1.0 + 10.0 / 15.0, 10.0));
+        // A jump from below the plot to above it is no line.
+        assert!(super::pieces(&[Some((0.0, -5.0)), Some((1.0, 50.0))], xs, ys).is_empty());
     }
 
     #[test]

@@ -182,3 +182,44 @@ fn hidden_failing_and_variant_series() {
         );
     }
 }
+
+/// Data far from the drawing units' bounds, one point, rows of
+/// dictionaries and a bad unit in a title: each drawn, or a warning.
+#[test]
+fn awkward_data() {
+    let large = world(
+        "",
+        "#plot(x: (0, 1e15))[#series(data: ((1e14, 2e14), (5e14, 9e14)))]\n",
+    );
+    // Drawn, though its long tick numbers may crowd each other (warnings).
+    assert!(
+        diagnostics(&large)
+            .iter()
+            .all(|d| d.severity == Severity::Warning),
+        "{:?}",
+        diagnostics(&large)
+    );
+    assert!(!drawn(&large).0.is_empty());
+    let one = world("", "#plot[#series(data: ((1, 2),))]\n");
+    assert!(diagnostics(&one).is_empty(), "{:?}", diagnostics(&one));
+    let dicts = world(
+        "",
+        "#plot[#series(data: ((t: 0, v: 1), (t: 1, v: 3)), x: \"t\", y: \"v\")]\n",
+    );
+    assert!(diagnostics(&dicts).is_empty(), "{:?}", diagnostics(&dicts));
+    let unit = world(
+        "",
+        "#plot(y: (0, 1, \"v\", \"m^\"))[#series(data: ((0, 1),))]\n",
+    );
+    let found = diagnostics(&unit);
+    assert!(
+        found.iter().all(|d| d.severity == Severity::Warning),
+        "{found:?}"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|d| d.message.starts_with("the axis title's unit is left out")),
+        "{found:?}"
+    );
+}

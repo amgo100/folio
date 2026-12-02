@@ -29,8 +29,8 @@ use crate::db::component_host;
 /// measurement sets text in.
 const INITIAL_FAMILY: &str = "New Computer Modern";
 
-/// The most samples a generator takes of the functions of one instance,
-/// so that a generator cannot make a drawing of millions of points.
+/// The most samples a generator takes of the function of one child, so
+/// that a generator cannot make a drawing of millions of points.
 const MAX_SAMPLES: usize = 20_000;
 
 impl Vm<'_> {
@@ -61,7 +61,7 @@ impl Vm<'_> {
                 vm: self,
                 children: &children,
                 span,
-                samples: 0,
+                samples: vec![0; children.len()],
                 fatal: None,
                 failed: Vec::new(),
             };
@@ -212,7 +212,12 @@ impl Vm<'_> {
         if let Some(class) = &item.class {
             fields.push(("class", Value::Str(class.clone())));
         }
-        let content = self.builtin(name, fields, span)?;
+        // A generator draws in the units of its data, which the frame of
+        // its drawing scales to its size, however large they are.
+        let unbounded = std::mem::replace(&mut self.unbounded_geometry, true);
+        let content = self.builtin(name, fields, span);
+        self.unbounded_geometry = unbounded;
+        let content = content?;
         let Some(wrapper) = &item.element else {
             return Ok(content);
         };
@@ -269,8 +274,15 @@ impl Vm<'_> {
                 .into_iter()
                 .collect(),
             );
-            if let Value::Content(unit) = super::library::unit_value(self, &mut args)? {
-                content.extend(unit);
+            match super::library::unit_value(self, &mut args) {
+                Ok(Value::Content(unit)) => content.extend(unit),
+                Ok(_) => {}
+                // A unit the title cannot set is left out, with a warning.
+                Err(Stop::Error(error)) => self.warn(EvalError::warning(
+                    span,
+                    eco_format!("the axis title's unit is left out: {}", error.message),
+                )),
+                Err(stop) => return Err(stop),
             }
         }
         Ok(content)
@@ -355,7 +367,8 @@ struct Cx<'a, 'v> {
     vm: &'a mut Vm<'v>,
     children: &'a [Element],
     span: Span,
-    samples: usize,
+    /// The samples taken of each child's function.
+    samples: Vec<usize>,
     /// What stopped evaluation while sampling, which `generated` passes on.
     fatal: Option<Stop>,
     /// The first error of each child's function, by the child.
@@ -367,10 +380,11 @@ impl GraphicCx for Cx<'_, '_> {
         let Some(Value::Func(func)) = self.children.get(child)?.field(field) else {
             return None;
         };
-        if self.samples >= MAX_SAMPLES || !x.is_finite() {
+        let taken = self.samples.get_mut(child)?;
+        if *taken >= MAX_SAMPLES || !x.is_finite() {
             return None;
         }
-        self.samples += 1;
+        *taken += 1;
         let func: Func = func.clone();
         let args = Args::new(
             self.span,

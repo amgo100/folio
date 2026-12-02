@@ -106,6 +106,9 @@ pub(crate) struct Vm<'a> {
     /// and cleared inside code, so that an error in a function reaches the
     /// markup that called it, with its trace.
     pub(crate) recover: bool,
+    /// Whether the primitives being made are a generator's, in the units
+    /// of its data, which bound no coordinate (SPEC §3.2, §9.1).
+    pub(super) unbounded_geometry: bool,
     /// The errors that markup turned into markers, here and in the
     /// evaluations of the files and calls this one used, for whoever uses
     /// this evaluation to report ([`Memo::recovered`]).
@@ -244,6 +247,7 @@ impl<'a> Vm<'a> {
             ticks: 0,
             flow: None,
             recover: false,
+            unbounded_geometry: false,
             recovered: IndexSet::new(),
             poisoned: BTreeSet::new(),
             math_depth: 0,

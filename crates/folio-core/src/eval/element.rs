@@ -200,7 +200,7 @@ impl Vm<'_> {
         }
 
         if super::graphic::is_primitive(name) || is_builtin(name, "draw") {
-            super::graphic::check(name, &fields, span)?;
+            super::graphic::check(name, &fields, span, self.unbounded_geometry)?;
         }
         let mut fields = canonical_fields(schema, fields);
         // Content for some variants that is inline drops the blank lines a
