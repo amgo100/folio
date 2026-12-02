@@ -838,3 +838,15 @@ fn an_overflowing_live_region_fails_the_build() {
         compiled.diagnostics
     );
 }
+
+#[test]
+fn notes_with_no_slide_to_go_with_are_kept() {
+    // A slide that holds only speaker notes is no slide, and there is no
+    // other: the notes go on a blank slide of their own (#921).
+    let world = world(MASTER, "#slide[#sidenote[Only a note for the speaker.]]\n");
+    let (parts, messages) = compile(&world);
+    assert!(messages.is_empty(), "{messages:?}");
+    assert_eq!(slide_count(&parts), 1);
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("Only a note for the speaker."), "{notes}");
+}

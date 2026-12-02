@@ -381,7 +381,25 @@ pub(crate) fn deck(db: &dyn Db, build: Build<'_>) -> Option<Made> {
         cx.step = None;
     }
     // Notes after the last slide go with it: with each slide its steps
-    // split into.
+    // split into. Where no slide holds anything, they go on a slide of
+    // their own, blank but for them, rather than nowhere (#921).
+    if !carried.is_empty() && deck_slides.is_empty() {
+        let layout = 0;
+        deck_slides.push(Draft {
+            out: DeckSlide::new(layout),
+            elsewhere: Vec::new(),
+            free: Vec::new(),
+            body_frame: layouts
+                .get(layout)
+                .and_then(|l| l.frame(&PlaceholderKind::Body))
+                .unwrap_or_else(|| default_body(size)),
+            owners: Vec::new(),
+            fitting: Fitting::of(props, &styled.root.style, None),
+            span: styled.root.span,
+            group: slides.slides.len(),
+        });
+        last_slide = 0;
+    }
     if !carried.is_empty() {
         for made in &mut deck_slides[last_slide..] {
             let more = cx.notes(&note_elements, &carried);
