@@ -1374,33 +1374,58 @@ struct HideCx<'a> {
 }
 
 /// Where [`hide_in`] is in a paragraph that a pause cuts: its text after
-/// the pause, and the occurrence of each node it has reached, with the
-/// last byte of the node's text seen, in reading order.
+/// the pause, the glyph run it is in, and the occurrence of each node it
+/// has reached, with where the node's last glyph was.
 struct Paused<'a> {
     text: &'a PausedText,
-    seen: HashMap<folio_component::SourceRef, (usize, u32)>,
+    /// The glyph runs reached, counted from 1.
+    run: usize,
+    seen: HashMap<folio_component::SourceRef, Seen>,
+}
+
+/// The last glyph of a node that [`Paused`] reached.
+struct Seen {
+    occurrence: usize,
+    /// The bytes of the node's text it starts at.
+    start: u32,
+    /// Its run, and the bytes of the run's text it starts at: the glyphs
+    /// of one cluster (a letter and its marks) share them.
+    run: usize,
+    at: u32,
 }
 
 impl Paused<'_> {
     /// Whether the glyph of node `node` that shows bytes from `start` of
-    /// its text is left out, the glyphs taken in reading order: a glyph
-    /// that starts before the last one of its node starts the node's next
-    /// occurrence, and the glyphs of one cluster (a letter and its marks)
-    /// start where it does.
-    fn hides(&mut self, node: folio_component::SourceRef, start: u32) -> bool {
+    /// its text, and from `at` of its run's, is left out, the glyphs taken
+    /// in reading order: a glyph that starts before the last one of its
+    /// node, or where it does but in another cluster, starts the node's
+    /// next occurrence.
+    fn hides(&mut self, node: folio_component::SourceRef, start: u32, at: u32) -> bool {
         if !self.text.skip.contains_key(&node) {
             return false;
         }
+        let run = self.run;
         let occurrence = match self.seen.get_mut(&node) {
-            Some((occurrence, last)) => {
-                if start < *last {
-                    *occurrence += 1;
+            Some(seen) => {
+                let cluster = seen.run == run && seen.at == at;
+                if start < seen.start || (start == seen.start && !cluster) {
+                    seen.occurrence += 1;
                 }
-                *last = start;
-                *occurrence
+                seen.start = start;
+                seen.run = run;
+                seen.at = at;
+                seen.occurrence
             }
             None => {
-                self.seen.insert(node, (0, start));
+                self.seen.insert(
+                    node,
+                    Seen {
+                        occurrence: 0,
+                        start,
+                        run,
+                        at,
+                    },
+                );
                 0
             }
         };
@@ -1468,6 +1493,7 @@ fn hide_in<'a>(
         Location::DETACHED => None,
         location => cx.after_pause.get(&location).map(|text| Paused {
             text,
+            run: 0,
             seen: HashMap::new(),
         }),
     };
@@ -1495,6 +1521,7 @@ fn hide_in<'a>(
                 // are in visual order, backwards.
                 let mut after = vec![false; run.glyphs.len()];
                 if let Some(paused) = paused.as_deref_mut() {
+                    paused.run += 1;
                     let backwards = run
                         .glyphs
                         .first()
@@ -1507,7 +1534,8 @@ fn hide_in<'a>(
                     };
                     for i in order {
                         let glyph = &run.glyphs[i];
-                        after[i] = paused.hides(glyph.source.0, glyph.source.1.start);
+                        after[i] =
+                            paused.hides(glyph.source.0, glyph.source.1.start, glyph.range.start);
                     }
                 }
                 let shown = |i: usize| {

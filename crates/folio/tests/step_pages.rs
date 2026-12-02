@@ -308,8 +308,9 @@ fn transitions_take_duration_and_skip_handouts() {
 /// the pause, on its line and on later lines, with the text before it
 /// kept (#910): in a paragraph that runs over several lines, in a loop
 /// whose text repeats one node, with a variable shown before and after the
-/// pause, in a list item, and with a variable whose text has a combining
-/// mark or runs from right to left.
+/// pause, in a list item, with a variable whose text has a combining mark
+/// or runs from right to left, and with one of a single glyph shown twice
+/// in a row.
 #[test]
 fn text_after_a_pause_in_its_paragraph_waits_for_its_step() {
     let long = "And a long sentence that runs on past the end of its line. ".repeat(6);
@@ -324,7 +325,9 @@ fn text_after_a_pause_in_its_paragraph_waits_for_its_step() {
              #let e = [Cafe\u{301}]\n\n\
              #slide[#e #pause #e]\n\n\
              #let h = [שלום עולם]\n\n\
-             #slide(class: \"he\")[#h #pause #h]\n"
+             #slide(class: \"he\")[#h #pause #h]\n\n\
+             #let a = [a]\n\n\
+             #slide[#a#a #pause #a]\n"
         ),
     );
     let pages = folio::deck_pages(&world, Target::Pdf, variant("slides").as_ref())
