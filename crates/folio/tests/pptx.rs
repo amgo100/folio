@@ -709,13 +709,20 @@ fn the_body_starts_below_a_picture_above_its_text() {
     // The picture is above all the text: the body placeholder starts below
     // it, on this slide only, and keeps its text.
     let slide = part(&parts, "ppt/slides/slide1.xml");
-    let body = &slide[slide.find(r#"<p:ph idx="1"/>"#).expect("a body placeholder")..];
-    let y: i64 = body
+    let body = &slide[slide
+        .find(r#"<p:ph idx="1"/>"#)
+        .expect("a body placeholder")..];
+    let own = body
+        .split("</p:spPr>")
+        .next()
+        .filter(|p| p.contains("<a:xfrm>"))
+        .unwrap_or_else(|| panic!("no frame of its own: {body}"));
+    let y: i64 = own
         .split(r#"<a:off x=""#)
         .nth(1)
         .and_then(|r| r.split(r#"y=""#).nth(1))
         .and_then(|r| r.split('"').next())
-        .unwrap_or_else(|| panic!("no frame of its own: {body}"))
+        .unwrap()
         .parse()
         .unwrap();
     let picture = &slide[slide.find("<p:pic>").expect("a picture")..];
@@ -728,10 +735,19 @@ fn the_body_starts_below_a_picture_above_its_text() {
             .unwrap()
     };
     let (top, height) = (off(picture, "y"), off(picture, "cy"));
-    assert!(y >= top + height, "body at {y}, picture to {}", top + height);
+    assert!(
+        y >= top + height,
+        "body at {y}, picture to {}",
+        top + height
+    );
     assert!(body.contains("The text below it."), "{body}");
     // Text above the picture: the body stays where the layout puts it.
     let slide = part(&parts, "ppt/slides/slide2.xml");
-    let body = &slide[slide.find(r#"<p:ph idx="1"/>"#).expect("a body placeholder")..];
-    assert!(body.starts_with(r#"<p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>"#), "{body}");
+    let body = &slide[slide
+        .find(r#"<p:ph idx="1"/>"#)
+        .expect("a body placeholder")..];
+    assert!(
+        body.starts_with(r#"<p:ph idx="1"/></p:nvPr></p:nvSpPr><p:spPr/>"#),
+        "{body}"
+    );
 }
