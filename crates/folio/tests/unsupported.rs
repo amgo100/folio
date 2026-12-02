@@ -250,8 +250,8 @@ fn scoped_rules_warn_only_when_they_apply() {
 /// where it would, with a warning (#346).
 #[test]
 fn properties_no_target_reads_warn_once_per_build() {
-    let style = "paragraph { stroke: red; fill: #ff0000; reveal: true; entrance: fade; }\n\
-                 heading { stroke: blue; reveal: false; }\n\
+    let style = "paragraph { stroke: #ff0000; fill: #ff0000; reveal: true; entrance: fade; }\n\
+                 heading { stroke: #0000ff; reveal: false; }\n\
                  figure { break-before: column; }\n\
                  list { break-before: page; }\n";
     // Nor is a drawing property in content.

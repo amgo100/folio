@@ -164,6 +164,13 @@ impl Collector<'_> {
     /// Collects a `draw` element: a paragraph of the element whose one
     /// object is the drawing.
     pub(super) fn drawing(&mut self, element: &Element, node: &StyledNode) {
+        // A drawing that `hidden` or `answer-space` leaves out draws
+        // nothing where it stands, not even its description: its space is
+        // measured from the drawing as the variant would show it (SPEC
+        // §6.3, §6.4).
+        if self.left_out(element.location) {
+            return;
+        }
         let mut items = Vec::new();
         if let Some(eval::Value::Content(body)) = element.field(BODY) {
             let mut kids = StyledChildren::new(node);
@@ -264,6 +271,10 @@ impl Collector<'_> {
             }
             let index = nth;
             nth += 1;
+            // A primitive that a variant hides is not drawn (SPEC §6.4).
+            if self.left_out(node.location) {
+                continue;
+            }
             if is_builtin(&child.name, "group") {
                 if let Some(eval::Value::Content(inner)) = child.field(BODY) {
                     let mut inner_kids = StyledChildren::new(node);
@@ -399,7 +410,12 @@ impl Collector<'_> {
     /// across its range.
     fn tick_values(&mut self, element: &Element, range: DrawPoint) -> Vec<f64> {
         if let Some(eval::Value::Array(ticks)) = element.field("ticks") {
-            return ticks.as_slice().iter().filter_map(eval_number).collect();
+            let mut values: Vec<f64> = ticks.as_slice().iter().filter_map(eval_number).collect();
+            if values.len() > MAX_TICKS {
+                values.truncate(MAX_TICKS);
+                self.too_many_ticks(element.span);
+            }
+            return values;
         }
         let Some(step) = element.field("step").and_then(eval_number) else {
             return Vec::new();
@@ -414,19 +430,24 @@ impl Collector<'_> {
         let mut k = first;
         while k * step <= hi + step * 1e-9 {
             if out.len() == MAX_TICKS {
-                self.draw_warning(
-                    element.span,
-                    eco_format!(
-                        "this axis would have more than {MAX_TICKS} ticks, so the rest are \
-                         left out; make `step` larger"
-                    ),
-                );
+                self.too_many_ticks(element.span);
                 break;
             }
             out.push(k * step);
             k += 1.0;
         }
         out
+    }
+
+    /// Reports an axis with more ticks than [`MAX_TICKS`].
+    fn too_many_ticks(&mut self, span: Span) {
+        self.draw_warning(
+            span,
+            eco_format!(
+                "this axis would have more than {MAX_TICKS} ticks, so the rest are left \
+                 out; make `step` larger or list fewer `ticks`"
+            ),
+        );
     }
 
     /// The paragraph of a tick's number, in the axis's style.
@@ -531,13 +552,13 @@ impl Collector<'_> {
                 _ => {}
             }
         }
+        // The longhands win over the parts of `stroke`, but `stroke: none`
+        // draws no line whatever they say (SPEC §9.2).
         if let Some(Value::Length(l)) = self.value(style, "stroke-width") {
             width = Some(*l);
-            none = false;
         }
         if let Some(Value::Color(c)) = self.value(style, "stroke-color") {
             color = Some(*c);
-            none = false;
         }
         let palette: Vec<Color> = match self.value(style, "palette") {
             Some(Value::Color(c)) => vec![*c],
@@ -659,6 +680,12 @@ impl Collector<'_> {
             head,
             tail,
         }
+    }
+
+    /// Whether `hidden` or `answer-space` leaves out the element instance
+    /// at `location` here, where it is not the content a space measures.
+    fn left_out(&self, location: Location) -> bool {
+        self.measuring != Some(location) && self.spaces.contains_key(&(location, None))
     }
 
     /// The computed value of a built-in property.

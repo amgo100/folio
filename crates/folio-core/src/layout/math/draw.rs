@@ -3,9 +3,9 @@
 //! placed around their anchors, and the whole sized as one object of its
 //! paragraph, drawn above its baseline like an image.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use ecow::EcoVec;
+use ecow::{EcoVec, eco_format};
 use folio_component::{
     Abs, Color, Dash, FillRule, FragmentItem, LineCap, LineJoin, Location, Paint, Path, Point,
     Ratio, Shape, Stroke,
@@ -25,7 +25,8 @@ use crate::layout::paragraph::ObjectMetrics;
 use crate::pipeline::step_styled;
 use crate::span_map::source_ref;
 use crate::text::{
-    Collected, DrawItem, DrawKind, DrawLabel, HeadSpec, LabelAt, Look, TextDrawing, TextParagraph,
+    Collected, DrawItem, DrawKind, DrawLabel, HeadSpec, LabelAt, Look, Text, TextDrawing,
+    TextParagraph,
 };
 
 /// The drawings of a build's paragraphs laid out, by the location of their
@@ -68,21 +69,35 @@ pub(super) fn drawings(
             let paragraph: &TextParagraph = text.paragraphs.get(index)?;
             set_alone(paragraph, props, &mut metrics, &maths, cache)
         };
-        let (laid, unplaced) = lay_out(drawing, &mut label);
-        for span in unplaced {
-            diag::report(
-                db,
-                Diagnostic::warning(
-                    span,
-                    "this label overlaps the drawing or another label: no position around \
-                     its anchor is free",
-                )
-                .with_hint("move it with `label-side` or `label-position`, or make room for it"),
-            );
+        let (laid, problems) = lay_out(drawing, &mut label);
+        for problem in problems {
+            diag::report(db, problem);
         }
         out.insert(location, laid);
     }
     Images(out)
+}
+
+/// The paragraphs of the labels of a build's drawings, by index: they are
+/// set on lines of their own, so the lines the `lines` query breaks them
+/// into at the body's width are not reported.
+pub(in crate::layout) fn label_paragraphs(text: &Text) -> HashSet<usize> {
+    let mut out = HashSet::new();
+    for paragraph in &text.paragraphs {
+        for drawing in paragraph
+            .objects
+            .iter()
+            .filter_map(|o| o.drawing.as_deref())
+        {
+            for item in &drawing.items {
+                out.extend(item.label.as_ref().map(|l| l.paragraph));
+                if let DrawKind::Axis { ticks, .. } = &item.kind {
+                    out.extend(ticks.iter().filter_map(|(_, p)| *p));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// A label set, waiting for its place.
@@ -92,18 +107,25 @@ struct Pending {
     span: folio_syntax::Span,
 }
 
+/// The largest side of a drawing, in points: a drawing larger than this
+/// is drawn as nothing, with a warning, so that no geometry far off the
+/// page reaches the writers.
+const MAX_SIDE: f64 = 14_400.0;
+
 /// Lays a drawing out: what it draws from the start of its baseline, which
-/// is its bottom edge, and the primitives whose labels no position left
-/// free. `label` sets a paragraph of the build on its own lines.
+/// is its bottom edge, and the warnings about it, such as a label no
+/// position left free. `label` sets a paragraph of the build on its own
+/// lines.
 fn lay_out(
     drawing: &TextDrawing,
     label: &mut dyn FnMut(usize) -> Option<Alone>,
-) -> (LaidImage, Vec<folio_syntax::Span>) {
+) -> (LaidImage, Vec<Diagnostic>) {
     let frame = frame(drawing);
     let mut marks: Vec<(Mark, folio_syntax::Span, bool)> = Vec::new();
     let mut labels: Vec<Pending> = Vec::new();
+    let mut problems: Vec<Diagnostic> = Vec::new();
     for item in &drawing.items {
-        draw_item(item, &frame, &mut marks, &mut labels, label);
+        draw_item(item, &frame, &mut marks, &mut labels, &mut problems, label);
     }
     // Labels avoid the drawing's lines (not its fills or hatching) and
     // each other (SPEC §9.3).
@@ -114,7 +136,6 @@ fn lay_out(
         .collect();
     let requests: Vec<LabelRequest> = labels.iter().map(|l| l.request.clone()).collect();
     let placed = folio_draw::place_labels(&requests, &obstacles);
-    let mut unplaced = Vec::new();
     let mut bounds: Option<folio_draw::Rect> = None;
     let mut grow = |r: folio_draw::Rect| bounds = Some(bounds.map_or(r, |b| b.union(r)));
     for (mark, _, _) in &marks {
@@ -125,10 +146,49 @@ fn lay_out(
     for (pending, place) in labels.iter().zip(&placed) {
         grow(place.rect);
         if !place.free {
-            unplaced.push(pending.span);
+            problems.push(
+                Diagnostic::warning(
+                    pending.span,
+                    "this label overlaps the drawing or another label: no position around \
+                     its anchor is free",
+                )
+                .with_hint("move it with `label-side` or `label-position`, or make room for it"),
+            );
         }
     }
     let bounds = bounds.unwrap_or(folio_draw::Rect::ZERO);
+    let finite = [bounds.x0, bounds.y0, bounds.x1, bounds.y1]
+        .iter()
+        .all(|v| v.is_finite());
+    if !finite || bounds.width() > MAX_SIDE || bounds.height() > MAX_SIDE {
+        let span = drawing
+            .items
+            .first()
+            .map_or(folio_syntax::Span::detached(), |i| i.span);
+        problems.push(Diagnostic::warning(
+            span,
+            eco_format!(
+                "this drawing would be more than {}pt across, so it is left out; make its \
+                 `unit` smaller",
+                MAX_SIDE
+            ),
+        ));
+        let metrics = ObjectMetrics {
+            width: Abs::zero(),
+            ascent: Abs::zero(),
+            descent: Abs::zero(),
+            shift: Abs::zero(),
+            binds: false,
+            after: None,
+        };
+        return (
+            LaidImage {
+                metrics,
+                items: EcoVec::new(),
+            },
+            problems,
+        );
+    }
     let (dx, dy) = (-bounds.x0, -bounds.y1);
     let mut items: EcoVec<(Point, FragmentItem)> = EcoVec::new();
     for (mark, span, _) in &marks {
@@ -152,7 +212,7 @@ fn lay_out(
         binds: false,
         after: None,
     };
-    (LaidImage { metrics, items }, unplaced)
+    (LaidImage { metrics, items }, problems)
 }
 
 /// How the drawing's units map to the page: `unit` along `x` and `unit`
@@ -202,8 +262,19 @@ fn extent(drawing: &TextDrawing) -> (f64, f64) {
     };
     for item in &drawing.items {
         match &item.kind {
-            DrawKind::Shape { points, radii, .. } => {
-                let (rx, ry) = (radii.0.get(), radii.1.get());
+            DrawKind::Shape {
+                geometry,
+                points,
+                radii,
+            } => {
+                // A circle is round on the page: its radius is in units of
+                // `x`, so `aspect` times fewer units of `y`.
+                let rx = radii.0.get();
+                let ry = if geometry.as_str() == "circle" {
+                    rx / drawing.aspect.get()
+                } else {
+                    radii.1.get()
+                };
                 for (x, y) in points {
                     see(x.get() - rx, y.get() - ry);
                     see(x.get() + rx, y.get() + ry);
@@ -231,6 +302,7 @@ fn draw_item(
     frame: &Frame,
     marks: &mut Vec<(Mark, folio_syntax::Span, bool)>,
     labels: &mut Vec<Pending>,
+    problems: &mut Vec<Diagnostic>,
     label: &mut dyn FnMut(usize) -> Option<Alone>,
 ) {
     let look = &item.look;
@@ -285,15 +357,24 @@ fn draw_item(
             }
             if closed && let Some((angle, spacing)) = look.hatch {
                 let (color, width) = look.stroke.unwrap_or((Color::BLACK, Abs::pt(0.4)));
-                let lines = folio_draw::hatch(&outline, angle.get(), spacing.to_pt());
-                push(
-                    Mark {
-                        path: lines,
-                        fill: None,
-                        line: Some(Line::solid(rgba(color), width.to_pt().min(0.5))),
-                    },
-                    false,
-                );
+                match folio_draw::hatch(&outline, angle.get(), spacing.to_pt()) {
+                    Some(lines) => push(
+                        Mark {
+                            path: lines,
+                            fill: None,
+                            line: Some(Line::solid(rgba(color), width.to_pt().min(0.5))),
+                        },
+                        false,
+                    ),
+                    None => problems.push(Diagnostic::warning(
+                        item.span,
+                        eco_format!(
+                            "this hatching would take more than {} lines, so it is left out; \
+                             make its distance larger",
+                            folio_draw::MAX_HATCH_LINES
+                        ),
+                    )),
+                }
             }
             stroke_with_heads(&outline, line.as_ref(), look, false, &mut push);
             (outline, None, -1.0)
@@ -679,8 +760,8 @@ mod tests {
             ]),
             alt: None,
         };
-        let (laid, unplaced) = lay_out(&drawing, &mut |_| None);
-        assert!(unplaced.is_empty());
+        let (laid, problems) = lay_out(&drawing, &mut |_| None);
+        assert!(problems.is_empty());
         // 30pt wide and 30pt tall, with half the line's width around.
         assert_eq!(laid.metrics.width, Abs::pt(31.0));
         assert!((laid.metrics.ascent.to_pt() - 30.5).abs() < 1e-6);

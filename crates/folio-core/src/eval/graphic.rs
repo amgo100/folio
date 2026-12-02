@@ -33,6 +33,9 @@ pub(super) fn geometry_function(name: &str) -> Option<Value> {
     })
 }
 
+/// The largest coordinate, radius or value a drawing takes, in its units.
+const MAX_COORDINATE: f64 = 1.0e6;
+
 /// Whether an element is a built-in graphic primitive.
 pub(crate) fn is_primitive(name: &QualifiedName) -> bool {
     name.namespace.is_none() && crate::model::GRAPHIC_PRIMITIVES.contains(&name.name.as_str())
@@ -226,6 +229,45 @@ pub(super) fn check(name: &QualifiedName, fields: &Dict, span: Span) -> EvalResu
     for p in points {
         if let Err(message) = point(p.clone()) {
             bail!(span, "{message}");
+        }
+    }
+    // Coordinates within the range lengths have (SPEC §5.1), so that a
+    // drawing's geometry stays finite on the page.
+    let numbers = points
+        .iter()
+        .chain(fields.get("at"))
+        .flat_map(|p| match p {
+            Value::Array(xy) => xy.as_slice().to_vec(),
+            _ => Vec::new(),
+        })
+        .chain(
+            ["radius", "step"]
+                .iter()
+                .filter_map(|k| fields.get(k).cloned()),
+        )
+        .chain(
+            ["radii", "range", "ticks"]
+                .iter()
+                .flat_map(|k| match fields.get(k) {
+                    Some(Value::Array(items)) => items.as_slice().to_vec(),
+                    _ => Vec::new(),
+                }),
+        );
+    for n in numbers {
+        if number(&n).is_some_and(|n| !n.is_finite() || n.abs() > MAX_COORDINATE) {
+            bail!(
+                span,
+                "a drawing's coordinates and sizes lie within ±1,000,000 of its units"
+            );
+        }
+    }
+    if let Some(Value::Length(unit)) = fields.get("unit") {
+        let (abs, em) = (unit.abs.to_pt(), unit.em.get());
+        if abs < 0.0 || em < 0.0 || (abs == 0.0 && em == 0.0) || abs > 1000.0 || em > 100.0 {
+            bail!(
+                span,
+                "a drawing's `unit` is a positive length of at most 1000pt, such as `1cm`"
+            );
         }
     }
     let n = points.len();

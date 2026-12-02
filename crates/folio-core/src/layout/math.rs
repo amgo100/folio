@@ -24,6 +24,8 @@ use folio_syntax::{DiagSpan, Span, SubRange, SyntaxKind};
 
 mod draw;
 
+pub(super) use self::draw::label_paragraphs;
+
 use super::Cache;
 use super::cache::CachedMath;
 use super::paragraph::{ObjectBreak, ObjectMetrics};

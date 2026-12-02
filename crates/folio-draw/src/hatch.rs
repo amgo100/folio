@@ -12,11 +12,12 @@ pub const MAX_LINES: usize = 2000;
 /// the right, as on the page) across the inside of `outline`, by the
 /// even-odd rule. The lines lie on multiples of `spacing` from the
 /// page's origin along their normal, so neighbouring shapes hatch in
-/// step. Empty for a spacing that is not positive.
-pub fn hatch(outline: &BezPath, angle: f64, spacing: f64) -> BezPath {
+/// step. Empty for a spacing that is not positive, and `None` where the
+/// outline would take more than [`MAX_LINES`] lines.
+pub fn hatch(outline: &BezPath, angle: f64, spacing: f64) -> Option<BezPath> {
     let mut out = BezPath::new();
     if spacing.is_nan() || spacing <= 0.0 || !spacing.is_finite() {
-        return out;
+        return Some(out);
     }
     // Page `y` grows downwards, so an angle anticlockwise on the page is
     // a negative one in its coordinates.
@@ -25,7 +26,7 @@ pub fn hatch(outline: &BezPath, angle: f64, spacing: f64) -> BezPath {
     let normal = Vec2::new(-sin, cos);
     let edges = segments(outline);
     if edges.is_empty() {
-        return out;
+        return Some(out);
     }
     // In the rotated frame, `u` runs along the lines and `v` across them.
     let to_uv = |p: Point| (p.to_vec2().dot(dir), p.to_vec2().dot(normal));
@@ -40,12 +41,19 @@ pub fn hatch(outline: &BezPath, angle: f64, spacing: f64) -> BezPath {
     }
     let first = libm::ceil(lo / spacing);
     let last = libm::floor(hi / spacing);
-    if !(first.is_finite() && last.is_finite()) || last - first > MAX_LINES as f64 {
-        return out;
+    if !(first.is_finite() && last.is_finite()) {
+        return Some(out);
     }
-    let mut k = first;
-    while k <= last {
-        let v = k * spacing;
+    if last < first {
+        return Some(out);
+    }
+    // Far from the origin, `first + i` would no longer step by one.
+    if last - first + 1.0 > MAX_LINES as f64 || first.abs().max(last.abs()) > 9.0e15 {
+        return None;
+    }
+    let count = (last - first) as usize + 1;
+    for i in 0..count {
+        let v = (first + i as f64) * spacing;
         let mut us: Vec<f64> = edges
             .iter()
             .filter_map(|((ua, va), (ub, vb))| {
@@ -61,9 +69,8 @@ pub fn hatch(outline: &BezPath, angle: f64, spacing: f64) -> BezPath {
                 out.line_to((dir * pair[1] + normal * v).to_point());
             }
         }
-        k += 1.0;
     }
-    out
+    Some(out)
 }
 
 #[cfg(test)]
@@ -77,7 +84,7 @@ mod tests {
 
     #[test]
     fn horizontal_hatch_of_a_square() {
-        let lines = hatch(&square(), 0.0, 2.0);
+        let lines = hatch(&square(), 0.0, 2.0).unwrap();
         // Lines at v = 0, 2, 4, 6, 8 (10 is the closing edge, half-open).
         let count = lines.segments().count();
         assert_eq!(count, 5);
@@ -89,7 +96,7 @@ mod tests {
 
     #[test]
     fn diagonal_hatch_stays_inside() {
-        let lines = hatch(&square(), std::f64::consts::FRAC_PI_4, 1.5);
+        let lines = hatch(&square(), std::f64::consts::FRAC_PI_4, 1.5).unwrap();
         assert!(lines.segments().count() > 5);
         for seg in lines.segments() {
             for p in [seg.start(), seg.end()] {
@@ -100,7 +107,16 @@ mod tests {
 
     #[test]
     fn no_spacing_no_lines() {
-        assert!(hatch(&square(), 0.0, 0.0).elements().is_empty());
-        assert!(hatch(&square(), 0.0, 1e-9).elements().is_empty());
+        assert!(hatch(&square(), 0.0, 0.0).unwrap().elements().is_empty());
+        // Too many lines, and far from the origin.
+        assert!(hatch(&square(), 0.0, 1e-9).is_none());
+        let far = kurbo::Shape::to_path(&kurbo::Rect::new(0.0, 1e17, 10.0, 1e17 + 40.0), 0.1);
+        assert!(hatch(&far, 0.0, 3.0).is_none());
+        // Exactly the most lines there may be.
+        let tall = kurbo::Shape::to_path(&kurbo::Rect::new(0.0, 0.0, 1.0, 1999.5), 0.1);
+        assert_eq!(
+            hatch(&tall, 0.0, 1.0).unwrap().segments().count(),
+            MAX_LINES
+        );
     }
 }

@@ -348,3 +348,115 @@ fn overrides_on_primitives() {
         .collect();
     assert_eq!(violations.len(), 1, "{violations:?}");
 }
+
+/// What a variant hides is not drawn (SPEC §6.4): a hidden primitive is
+/// left out of its drawing, and a hidden drawing draws nothing where its
+/// space stands.
+#[test]
+fn hidden_primitives_and_drawings() {
+    let w = world(
+        "arrow.answer { display: hidden; }\n",
+        "#draw[\n#shape(rect((0, 0), (1, 1)))\n\
+         #arrow((0, 0), (1, 1), class: \"answer\", label: [Answer])\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, runs) = drawn(&w);
+    assert_eq!(shapes.len(), 1, "{shapes:#?}");
+    assert!(runs.is_empty(), "{runs:?}");
+    let w = world(
+        "draw.answer { display: hidden; }\n",
+        "Before.\n\n#draw(class: \"answer\", alt: \"The answer.\")[\n\
+         #arrow((0, 0), (1, 1), label: [Answer])\n]\n\nAfter.\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, runs) = drawn(&w);
+    assert!(shapes.is_empty(), "{shapes:#?}");
+    // The two paragraphs, with the drawing's space between them.
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!(runs[1].1 - runs[0].1 > 28.0, "{runs:?}");
+}
+
+/// `stroke: none` draws no line, whatever an inherited longhand says; the
+/// longhands win over the parts of `stroke`.
+#[test]
+fn stroke_none_and_the_longhands() {
+    let w = world(
+        "draw { stroke-width: 2pt; stroke-color: #00ff00; }\n\
+         path.points { stroke: none; symbol: square; }\n\
+         path.line { stroke: 1pt #ff0000; }\n",
+        "#draw[\n#path((0, 0), (1, 1), class: \"points\")\n\
+         #path((0, 1), (1, 0), class: \"line\")\n]\n",
+    );
+    assert!(diagnostics(&w).is_empty(), "{:?}", diagnostics(&w));
+    let (shapes, _) = drawn(&w);
+    // Two symbols, filled, then the second path's line.
+    assert_eq!(shapes.len(), 3, "{shapes:#?}");
+    assert!(
+        shapes[..2].iter().all(|s| s.stroke == "None"),
+        "{shapes:#?}"
+    );
+    let line = &shapes[2];
+    assert!(line.stroke.contains("r: 0, g: 255, b: 0"), "{line:?}");
+    assert!(line.stroke.contains("thickness: 2.0pt"), "{line:?}");
+}
+
+/// Limits: coordinates, the unit, hatching and ticks.
+#[test]
+fn limits() {
+    let errors = |text: &str| -> Vec<String> {
+        let w = world("", text);
+        diagnostics(&w)
+            .into_iter()
+            .filter(|d| d.severity == Severity::Error)
+            .map(|d| d.message.to_string())
+            .collect()
+    };
+    assert_eq!(
+        errors("#draw[#path((0, 0), (1e7, 1))]\n"),
+        ["a drawing's coordinates and sizes lie within ±1,000,000 of its units"]
+    );
+    assert_eq!(
+        errors("#draw(unit: -1cm)[#path((0, 0), (1, 1))]\n"),
+        ["a drawing's `unit` is a positive length of at most 1000pt, such as `1cm`"]
+    );
+    let warnings = |style: &str, text: &str| -> Vec<String> {
+        let w = world(style, text);
+        diagnostics(&w)
+            .into_iter()
+            .map(|d| d.message.to_string())
+            .collect()
+    };
+    let found = warnings(
+        "shape { hatch: 0deg 0.01pt; }\n",
+        "#draw[#shape(rect((0, 0), (2, 2)))]\n",
+    );
+    assert!(
+        found[0].starts_with("this hatching would take more than 2000 lines"),
+        "{found:?}"
+    );
+    let found = warnings("", "#draw[#axis((0, 0), (5, 0), ticks: range(0, 300))]\n");
+    assert!(
+        found[0].starts_with("this axis would have more than 200 ticks"),
+        "{found:?}"
+    );
+    let found = warnings("", "#draw(unit: 1000pt)[#path((0, 0), (100, 0))]\n");
+    assert!(
+        found[0].starts_with("this drawing would be more than 14400pt across"),
+        "{found:?}"
+    );
+}
+
+/// A label wider than the body is set on one line, and none of the lines
+/// the body's width would break it into is reported: only the drawing,
+/// which is wider than its line, is overfull.
+#[test]
+fn long_labels_are_not_overfull_lines() {
+    let long = "a long label ".repeat(30);
+    let w = world("", &format!("#draw[#label((0, 0))[{long}]]\n"));
+    let found: Vec<String> = diagnostics(&w)
+        .into_iter()
+        .map(|d| d.message.to_string())
+        .filter(|m| m.contains("overfull"))
+        .collect();
+    assert_eq!(found.len(), 1, "{found:?}");
+}

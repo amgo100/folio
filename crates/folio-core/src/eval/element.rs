@@ -199,7 +199,7 @@ impl Vm<'_> {
             }
         }
 
-        if super::graphic::is_primitive(name) {
+        if super::graphic::is_primitive(name) || is_builtin(name, "draw") {
             super::graphic::check(name, &fields, span)?;
         }
         let mut fields = canonical_fields(schema, fields);

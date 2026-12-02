@@ -188,9 +188,9 @@ Applies to drawings (`#draw`) and their graphic primitives (`shape`, `path`, `ar
 
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
-| `stroke` | `none`, or a width, a colour and a dash style (`solid`, `dashed`, `dotted`) in any order: `1.2pt $ink` | `auto` (a 0.6pt line) | yes | yes |
-| `stroke-color` | `auto`, or a colour: the line's colour, before `stroke`'s and the palette's | `auto` | yes | yes |
-| `stroke-width` | `auto`, or a length: the line's width, before `stroke`'s | `auto` | yes | yes |
+| `stroke` | `none` (no line, whatever `stroke-width` and `stroke-color` say), or a width, a colour and a dash style (`solid`, `dashed`, `dotted`) in any order: `1.2pt $ink` | `auto` (a 0.6pt line) | yes | yes |
+| `stroke-color` | `auto`, or a colour: the line's colour, before `stroke`'s and the palette's, wherever it is set | `auto` | yes | yes |
+| `stroke-width` | `auto`, or a length: the line's width, before `stroke`'s, wherever it is set | `auto` | yes | yes |
 | `dash` | `auto` (the style of `stroke`), `none`, `solid`, `dashed`, `dotted`, or dash and gap lengths such as `4pt 2pt` | `auto` | yes | yes |
 | `line-cap` | `butt`, `round`, `square` | `butt` | yes | yes |
 | `line-join` | `miter`, `round`, `bevel` | `miter` | yes | yes |
