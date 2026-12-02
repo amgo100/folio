@@ -32,6 +32,12 @@ doc {
   slide-break: heading[level=2], slide;
 }
 
+// The level-1 heading makes the title slide, so the document's title
+// is not set above it again.
+doc > title {
+  display: none;
+}
+
 heading {
   slide-role: title;
   transition: fade 300ms;
