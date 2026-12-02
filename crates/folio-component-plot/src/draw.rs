@@ -45,7 +45,7 @@ enum Points {
 }
 
 /// Draws a plot: gridlines, then its axes, then a line through each
-/// series, in a frame of [`FRAME`] units that its axes' ranges span.
+/// series, in a frame of 150 by 100 units that its axes' ranges span.
 pub fn draw(plot: &Instance, cx: &mut dyn GraphicCx) -> Graphic {
     let mut out = Graphic::new();
     let x = axis_spec(plot.field("x"), "x", &mut out);
