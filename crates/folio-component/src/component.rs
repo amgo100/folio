@@ -9,6 +9,7 @@ use crate::furniture::{FurnitureDecl, PageView};
 use crate::graphic::{GeneratorDecl, Graphic, GraphicCx};
 use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
+use crate::mapping::MappingDecl;
 use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
 use crate::template::TemplateDecl;
@@ -120,9 +121,12 @@ pub struct ComponentManifest {
     pub version: semver::Version,
     /// The interface version the component targets: [`INTERFACE_VERSION`].
     pub interface: u32,
-    /// The targets the component maps its elements to. On any other target
-    /// the core falls back to a generic mapping, then a placeholder with a
-    /// warning; a missing mapping never fails a build (SPEC §3.5).
+    /// The targets the component maps its elements to, unless an element's
+    /// [`MappingDecl`] names others. On any other target the core falls
+    /// back to a generic mapping, then a placeholder with a warning; a
+    /// missing mapping never fails a build (SPEC §3.5). PDF and live are
+    /// laid out by the core whatever the list holds
+    /// ([`crate::MAPPED_TARGETS`]).
     pub targets: EcoVec<Target>,
 }
 
@@ -188,6 +192,11 @@ pub struct Declarations {
     /// The component's graphic generators (SPEC §3.2): the elements whose
     /// instances it draws.
     pub generators: EcoVec<GeneratorDecl>,
+    /// The target mappings of its elements (SPEC §3.2, §3.5): the targets
+    /// the component maps each to and its fallback elsewhere. An element
+    /// without one is mapped to the manifest's targets and falls back to
+    /// the generic template export.
+    pub mappings: EcoVec<MappingDecl>,
 }
 
 impl Declarations {

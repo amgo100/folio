@@ -26,6 +26,9 @@ use crate::db::{Build, Db, Project, component_host, source_file};
 use crate::diag::{self, Diagnostic};
 use crate::eval;
 use crate::model::{builtin, builtins};
+use crate::pipeline::slides::{
+    Area, DEFAULT_SLIDE_SIZE, Placeholder, SlideLayout, SlideMaster, SlideSheet, checked_slide_size,
+};
 use crate::project::{Manifest, ProjectPath};
 
 /// Where a rule comes from. Later origins win over earlier ones, whatever
@@ -148,6 +151,18 @@ pub struct Cascade {
     /// warned that it has no effect: the text stage does not warn of them
     /// again.
     pub(super) width_reported: BTreeSet<QualifiedName>,
+    /// What the stylesheets say of slides (SPEC §11.3): the selectors of
+    /// `slide-break`, and the slide masters and layouts.
+    pub slides: Arc<SlideSheet>,
+    /// The rules that the `title` placeholder of the build's slide master
+    /// makes, by their index in [`Self::rules`]: no selector matches them,
+    /// and the style walk applies them to the elements whose `slide-role`
+    /// is `title`, where they rank as the master does among the rules.
+    pub(super) slide_title: EcoVec<u32>,
+    /// The rules that the `body` placeholder of the build's slide master
+    /// makes, as [`Self::slide_title`]: the walk applies them to the `doc`
+    /// element where its `slide-break` is not `none`.
+    pub(super) slide_body: EcoVec<u32>,
 }
 
 /// What a subject compound requires most selectively.
@@ -269,6 +284,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         seen: HashSet::new(),
         rules: Vec::new(),
         renders: Vec::new(),
+        slides: Vec::new(),
         tokens: Vec::new(),
         office: BTreeSet::new(),
         order: 0,
@@ -304,6 +320,7 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        slide_breaks: RefCell::new(BTreeMap::new()),
     };
 
     // The base stylesheet's rules, compiled ahead of time.
@@ -348,6 +365,71 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
             step_rules.extend(compiled.steps);
         }
     }
+
+    // Slide masters and layouts (SPEC §11.3). Those of other variants and
+    // targets are compiled too, so that their errors are reported.
+    let mut slides = PendingSlides::default();
+    for pending in &gather.slides {
+        let values = Values::new(cx.values, pending.file.clone()).applying(pending.applies);
+        cx.applies.set(pending.applies);
+        if let Some(master) = pending.node.cast::<ast::SlideMaster<'_>>() {
+            if let Some(master) = cx.slide_master(&values, master)
+                && pending.applies
+            {
+                slides.masters.push((master, pending.origin, pending.order));
+            }
+        } else if let Some(layout) = pending.node.cast::<ast::SlideLayout<'_>>()
+            && let Some(layout) = cx.slide_layout(&values, layout)
+            && pending.applies
+        {
+            slides.layouts.push(layout);
+        }
+    }
+    cx.applies.set(true);
+    // The placeholders of the build's slide master style the slides' text
+    // where the master stands in the cascade (SPEC §11.3): `body` as a
+    // rule on the `doc` element, `title` on the elements whose
+    // `slide-role` is `title`, both in a build whose `slide-break` is not
+    // `none`. Their rules match nothing; the walk applies them.
+    let mut placeholder_rules = Vec::new();
+    if let Some((master, origin, order)) = slides.masters.last() {
+        for placeholder in &master.placeholders {
+            let title = placeholder.name.as_str() == "title";
+            if !title && placeholder.name.as_str() != "body" {
+                continue;
+            }
+            let subject = if title { SLIDE_TITLE } else { SLIDE_BODY };
+            let name = NodeName::Part(Name::new(subject).expect("an identifier"));
+            let selector = Selector {
+                steps: EcoVec::from([(
+                    None,
+                    Compound {
+                        name: Some(name),
+                        ..Compound::default()
+                    },
+                )]),
+            };
+            let priority = Priority {
+                origin: *origin,
+                specificity: selector.specificity(),
+                order: *order,
+            };
+            placeholder_rules.push((priority, title));
+            let span = placeholder.rule.span();
+            rules.push(Rule {
+                selector,
+                priority,
+                declarations: placeholder.declarations.clone(),
+                span,
+                selector_span: span,
+            });
+        }
+    }
+    let slides = SlideSheet {
+        breaks: cx.slide_breaks.take(),
+        masters: slides.masters.into_iter().map(|(m, ..)| m).collect(),
+        layouts: slides.layouts,
+    };
     rules.sort_by_key(|r| r.priority);
 
     let mut templates = EcoVec::new();
@@ -399,7 +481,24 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
 
     let mut needs = Needs::default();
     let mut index: BTreeMap<IndexKey, Vec<u32>> = BTreeMap::new();
+    let mut slide_title = EcoVec::new();
+    let mut slide_body = EcoVec::new();
     for (i, rule) in rules.iter().enumerate() {
+        // The placeholders' rules match nothing: the walk applies them.
+        let placeholder = |title: bool| {
+            let subject = if title { SLIDE_TITLE } else { SLIDE_BODY };
+            placeholder_rules.contains(&(rule.priority, title))
+                && rule.selector.subject().name
+                    == Some(NodeName::Part(Name::new(subject).expect("an identifier")))
+        };
+        if placeholder(true) {
+            slide_title.push(i as u32);
+            continue;
+        }
+        if placeholder(false) {
+            slide_body.push(i as u32);
+            continue;
+        }
         needs.add(&rule.selector);
         index
             .entry(IndexKey::of(rule.selector.subject()))
@@ -420,7 +519,27 @@ pub fn cascade(db: &dyn Db, build: Build<'_>) -> Cascade {
         templates,
         reported,
         width_reported,
+        slides: Arc::new(slides),
+        slide_title,
+        slide_body,
     }
+}
+
+/// The name that the rules of a slide master's `title` placeholder have as
+/// their subject: the name of no node, so that no selector matches them.
+const SLIDE_TITLE: &str = "slide-title-placeholder";
+
+/// The name that the rules of a slide master's `body` placeholder have as
+/// their subject, as [`SLIDE_TITLE`] for `title`.
+const SLIDE_BODY: &str = "slide-body-placeholder";
+
+/// What the cascade gathers of slides before it is compiled.
+#[derive(Default)]
+struct PendingSlides {
+    /// The slide masters that apply, each with its origin and order.
+    masters: Vec<(SlideMaster, Origin, u32)>,
+    /// The slide layouts that apply.
+    layouts: EcoVec<SlideLayout>,
 }
 
 /// The base stylesheet's rules as compiling `base.fsty` gives them, with
@@ -450,6 +569,7 @@ pub fn base_from_source(db: &dyn Db, project: Project) -> EcoVec<Rule> {
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        slide_breaks: RefCell::new(BTreeMap::new()),
     };
     let path = ProjectPath::new(BASE_PATH).expect("a valid project path");
     let values = Values::new(cx.values, path);
@@ -543,6 +663,7 @@ pub fn component_sheets_from_source(db: &dyn Db, project: Project) -> EcoVec<She
         width_reported: RefCell::new(BTreeSet::new()),
         overrides_reported: RefCell::new(BTreeSet::new()),
         held: RefCell::new(None),
+        slide_breaks: RefCell::new(BTreeMap::new()),
     };
     let mut out = EcoVec::new();
     for (component, sheet) in host.into_iter().flat_map(|h| h.stylesheets()) {
@@ -702,6 +823,8 @@ struct Gather<'a> {
     rules: Vec<Pending>,
     /// The `render` blocks, as rules are gathered.
     renders: Vec<Pending>,
+    /// The slide masters and layouts, as rules are gathered.
+    slides: Vec<Pending>,
     tokens: Vec<(EcoString, TokenDef)>,
     office: BTreeSet<Name>,
     order: u32,
@@ -879,8 +1002,23 @@ impl Gather<'_> {
                         component: self.component.clone(),
                     });
                 }
-                // Read by the stages they belong to: Office export
-                // (SPEC §11.2) and slide masters (§11.3).
+                // Slide masters and layouts (SPEC §11.3), compiled with the
+                // cascade. A component's default sheet has none.
+                StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_)
+                    if self.component.is_none() =>
+                {
+                    self.order += 1;
+                    self.slides.push(Pending {
+                        node: item.to_untyped().clone(),
+                        file: path.clone(),
+                        origin,
+                        order: self.order,
+                        applies,
+                        component: None,
+                    });
+                }
+                // Read by the stage it belongs to: Office export (SPEC
+                // §11.2).
                 StyleItem::Export(_) | StyleItem::SlideMaster(_) | StyleItem::SlideLayout(_) => {}
             }
         }
@@ -1050,6 +1188,9 @@ pub(super) struct Compiler<'a> {
     /// of their own, each with its own compiler, and reports the first of
     /// each across the document.
     pub(super) held: RefCell<Option<Vec<(Once, Diagnostic)>>>,
+    /// The selectors the values of `slide-break` hold, compiled, by their
+    /// text ([`SlideSheet::breaks`]).
+    pub(super) slide_breaks: RefCell<BTreeMap<EcoString, Selector>>,
 }
 
 /// What a diagnostic given once per build is given once for.
@@ -1091,6 +1232,7 @@ impl<'a> Compiler<'a> {
             width_reported: RefCell::new(cascade.width_reported.clone()),
             overrides_reported: RefCell::new(BTreeSet::new()),
             held: RefCell::new(None),
+            slide_breaks: RefCell::new(BTreeMap::new()),
         }
     }
 
@@ -1405,7 +1547,14 @@ impl<'a> Compiler<'a> {
             let value = if property.ty == PropertyType::Template && !is_keyword_value(decl) {
                 DeclValue::Template(decl.to_untyped().clone())
             } else {
-                let Some(value) = values.declaration(decl) else {
+                let value = if property.name.namespace.is_none()
+                    && property.name.name.as_str() == "slide-break"
+                {
+                    self.slide_break(values, decl)
+                } else {
+                    values.declaration(decl)
+                };
+                let Some(value) = value else {
                     continue;
                 };
                 match check_property(&value, property, false) {
@@ -1459,6 +1608,262 @@ impl<'a> Compiler<'a> {
             out.push(Decl { prop, value, span });
         }
         out
+    }
+
+    /// The value of a `slide-break` declaration (SPEC §11.3): `none`, or
+    /// selectors separated by commas, each an element's name or a compound
+    /// selector (`heading[level=2]`, `heading.part`). Each selector is
+    /// compiled into [`Self::slide_breaks`] by its text, which the computed
+    /// value holds as a string.
+    fn slide_break(&self, values: &Values<'_>, decl: ast::Declaration<'_>) -> Option<Declared> {
+        let groups = decl.groups();
+        let is_selector = |expr: &ast::Expr<'_>| {
+            matches!(
+                expr,
+                ast::Expr::Ident(_) | ast::Expr::CompoundSelector(_) | ast::Expr::FieldAccess(_)
+            )
+        };
+        let hint = "`slide-break` takes selectors separated by commas, such as \
+                    `heading[level=2], slide`, or `none`";
+        // `none`, or a token that gives `none` or what `slide-break` holds.
+        if let [group] = groups.as_slice()
+            && let [expr] = group.as_slice()
+            && !is_selector(expr)
+        {
+            let value = values.declaration(decl)?;
+            let valid = |v: &Declared| {
+                match v {
+                Declared::Value(eval::Value::None) => true,
+                Declared::List(items) => items
+                    .iter()
+                    .all(|i| matches!(i, Declared::Value(eval::Value::Str(text)) if self.slide_breaks.borrow().contains_key(text))),
+                _ => false,
+            }
+            };
+            if !valid(&value) {
+                self.report(
+                    Diagnostic::error(expr.span(), "wrong value for `slide-break`").with_hint(hint),
+                );
+                return None;
+            }
+            return Some(value);
+        }
+        let mut items = EcoVec::new();
+        for group in &groups {
+            let [expr] = group.as_slice() else {
+                let span = group.first().map_or(decl.to_untyped().span(), |e| e.span());
+                self.error(span, "each selector of `slide-break` names one element");
+                return None;
+            };
+            let compound = match *expr {
+                ast::Expr::Ident(ident) => Compound {
+                    name: Some(self.name(ident, None)?),
+                    ..Compound::default()
+                },
+                ast::Expr::CompoundSelector(compound) => {
+                    let (compound, steps) = self.compound(values, compound, true)?;
+                    if steps.is_some() {
+                        self.error(expr.span(), "a slide starts on every step");
+                        return None;
+                    }
+                    compound
+                }
+                // `heading.part`, or `exam.question` for an element of a
+                // component in use.
+                ast::Expr::FieldAccess(access) => {
+                    let ast::Expr::Ident(ident) = access.target() else {
+                        self.report(
+                            Diagnostic::error(expr.span(), "this is not a selector")
+                                .with_hint(hint),
+                        );
+                        return None;
+                    };
+                    let field = access.field();
+                    if self.is_namespace(ident.get()) {
+                        let qualified = QualifiedName {
+                            namespace: Name::new(ident.get()),
+                            name: Name::new(field.get())?,
+                        };
+                        Compound {
+                            name: Some(self.name(ident, Some(qualified))?),
+                            ..Compound::default()
+                        }
+                    } else {
+                        Compound {
+                            name: Some(self.name(ident, None)?),
+                            classes: EcoVec::from([field.get().clone()]),
+                            ..Compound::default()
+                        }
+                    }
+                }
+                _ => {
+                    self.report(
+                        Diagnostic::error(expr.span(), "this is not a selector").with_hint(hint),
+                    );
+                    return None;
+                }
+            };
+            let text = expr.to_untyped().full_text();
+            self.slide_breaks.borrow_mut().insert(
+                text.clone(),
+                Selector {
+                    steps: EcoVec::from([(None, compound)]),
+                },
+            );
+            items.push(Declared::Value(eval::Value::Str(text)));
+        }
+        Some(Declared::List(items))
+    }
+
+    /// Compiles a slide master (SPEC §11.3): its `slide-size`, its own
+    /// declarations, and the declarations of its `title` and `body`
+    /// placeholders, which style the slides' text.
+    pub(super) fn slide_master(
+        &self,
+        values: &Values<'_>,
+        master: ast::SlideMaster<'_>,
+    ) -> Option<SlideMaster> {
+        let mut size = DEFAULT_SLIDE_SIZE;
+        let mut own = Vec::new();
+        for decl in master.declarations() {
+            if decl.namespace().is_some() || decl.property().get() != "slide-size" {
+                own.push(decl);
+                continue;
+            }
+            let span = decl.to_untyped().span();
+            if decl.to_untyped().diagnosis().errors {
+                continue;
+            }
+            let Some(declared) = values.declaration(decl) else {
+                continue;
+            };
+            match compute(&declared, folio_component::Abs::pt(12.0))
+                .and_then(|v| checked_slide_size(&v))
+            {
+                Ok(found) => size = found,
+                Err(message) => {
+                    self.error(span, eco_format!("wrong value for `slide-size`: {message}"));
+                }
+            }
+        }
+        let declarations = self.declarations(values, own.into_iter());
+        // The pages of the slides take its page properties; the rest is
+        // the Office writer's (SPEC §11.3).
+        for decl in &declarations {
+            let property = self.properties.get(decl.prop);
+            if property.group != GroupId::PAGE && property.name.namespace.is_none() {
+                self.warn_not_yet(
+                    decl.span,
+                    eco_format!(
+                        "`{}` of a slide master is not shown on PDF slides yet, so this \
+                         declaration has no effect there",
+                        property.name
+                    ),
+                );
+            }
+        }
+        let placeholders = master
+            .placeholders()
+            .filter_map(|rule| {
+                let name = Name::new(rule.name().get())?;
+                let text = matches!(name.as_str(), "title" | "body");
+                let declarations = if text {
+                    self.declarations(values, rule.declarations())
+                } else {
+                    self.warn_not_yet(
+                        rule.name().span(),
+                        eco_format!(
+                            "the `{name}` placeholder of a slide master is not shown on PDF \
+                             slides yet"
+                        ),
+                    );
+                    EcoVec::new()
+                };
+                Some(Placeholder {
+                    name,
+                    rule: rule.to_untyped().clone(),
+                    declarations,
+                })
+            })
+            .collect();
+        Some(SlideMaster {
+            name: master.name().get(),
+            span: master.span(),
+            size,
+            declarations,
+            placeholders,
+        })
+    }
+
+    /// Compiles a slide layout (SPEC §11.3): an area for each placeholder,
+    /// `title: area(5%, 5%, 90%, 15%)`, its left and top edges, width and
+    /// height as percentages of the slide's width and height.
+    pub(super) fn slide_layout(
+        &self,
+        values: &Values<'_>,
+        layout: ast::SlideLayout<'_>,
+    ) -> Option<SlideLayout> {
+        let mut areas = EcoVec::new();
+        for decl in layout.declarations() {
+            if decl.to_untyped().diagnosis().errors {
+                continue;
+            }
+            let span = decl.to_untyped().span();
+            let Some(name) = Name::new(decl.property().get()) else {
+                continue;
+            };
+            let Some(declared) = values.declaration(decl) else {
+                continue;
+            };
+            let fraction = |v: &folio_component::Value| match v {
+                folio_component::Value::Ratio(r) => Some(r.get()),
+                _ => None,
+            };
+            let parts = match compute(&declared, folio_component::Abs::pt(12.0)) {
+                Ok(folio_component::Value::Call(f, args)) if f.as_str() == "area" => args
+                    .iter()
+                    .map(fraction)
+                    .collect::<Option<Vec<f64>>>()
+                    .filter(|parts| parts.len() == 4),
+                _ => None,
+            };
+            let fits = |p: &[f64]| {
+                const SLACK: f64 = 1e-9;
+                p.iter().all(|v| v.is_finite())
+                    && p[0] >= 0.0
+                    && p[1] >= 0.0
+                    && p[2] > 0.0
+                    && p[3] > 0.0
+                    && p[0] + p[2] <= 1.0 + SLACK
+                    && p[1] + p[3] <= 1.0 + SLACK
+            };
+            match parts {
+                Some(p) if fits(&p) => areas.push(Area {
+                    name,
+                    span,
+                    x: folio_component::Scalar::new(p[0]),
+                    y: folio_component::Scalar::new(p[1]),
+                    width: folio_component::Scalar::new(p[2]),
+                    height: folio_component::Scalar::new(p[3]),
+                }),
+                Some(_) => self.error(
+                    span,
+                    "an area lies on its slide: its edges are at 0% to 100%",
+                ),
+                None => self.report(
+                    Diagnostic::error(span, eco_format!("wrong value for the area `{name}`"))
+                        .with_hint(
+                            "an area is written `area(x, y, width, height)`, each a percentage \
+                             of the slide's width or height, such as `area(5%, 5%, 90%, 15%)`",
+                        ),
+                ),
+            }
+        }
+        Some(SlideLayout {
+            name: layout.name().get(),
+            span: layout.span(),
+            areas,
+        })
     }
 
     /// Warns that a declaration sets a property no stage reads yet, so it

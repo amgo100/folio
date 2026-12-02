@@ -1,0 +1,14 @@
+// The example of SPEC §11.3: a slide master, two layouts, and the rules
+// that split the lecture into slides.
+slide-master "Akademeia" {
+  slide-size: 16:9;
+  title { font-size: 32pt; }
+  body  { font-size: 20pt; }
+}
+slide-layout "Title and Content" { title: area(5%, 5%, 90%, 15%); body: area(5%, 22%, 90%, 70%); }
+slide-layout "Section Header" { title: area(10%, 20%, 80%, 60%); }
+
+doc              { slide-break: heading[level=2], slide; }
+heading[level=1] { slide-layout: "Section Header"; font-size: 36pt; }
+heading[level=2] { slide-role: title; }
+footnote         { slide-role: notes; }

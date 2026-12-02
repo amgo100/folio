@@ -60,6 +60,14 @@ published (SPEC §16.1).
   avoided, footnotes at the foot of the page, page references, bookmarks
   and links. The PDF is tagged for accessibility, and meets PDF/UA-1 when
   the document has a title.
+- **Make slides from the same source**: `#slide[..]` holds a slide, and a
+  `slide-break` rule in a variant's stylesheet starts a slide at each
+  heading you choose (`doc { slide-break: heading[level=2], slide; }`).
+  A `slide-master` gives the slides their size (`slide-size: 16:9`) and
+  the text of their titles and bodies its style, and a `slide-layout`
+  places the title and body; `slide-role` marks titles, pictures and
+  speaker notes. The PDF has one page per slide. Steps and PowerPoint
+  output come next.
 - **See every edit at once**: `folio watch` rebuilds as you save and shows
   the pages in your browser; clicking a page jumps to its source in your
   editor.
@@ -87,6 +95,15 @@ published (SPEC §16.1).
   they are not supported. The package layer their writers will share is
   in place: it writes minimal Word and PowerPoint files, byte-identical on
   every run, that LibreOffice opens.
+  A DOCX or PPTX build already says, once per element and way of export,
+  which components' elements have no Word or PowerPoint mapping of their
+  own and how they will be exported instead (by their template, as a
+  picture, as their text, or as a placeholder); such an element never
+  fails the build. Drawings are ready for those writers: each
+  exports as an SVG picture, with its labels as outlines and its `alt`
+  text as its description, and a PNG for readers without SVG, the same
+  bytes on every platform. `export-as: native` (editable Office shapes) is
+  accepted but warns, and exports the picture.
 - **macOS output is not yet verified byte-identical** with Linux and
   Windows output. The same sources should give the same PDF on every
   platform; that is checked on Linux and on 64-bit ARM, not yet on macOS

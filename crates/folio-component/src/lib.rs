@@ -31,6 +31,11 @@
 //! - **Graphic generators**: [`GeneratorDecl`]s, elements whose instances
 //!   [`Component::generate`] draws as graphic [`Primitive`]s, sampling
 //!   functions and measuring text through a [`GraphicCx`].
+//! - **Target mappings**: the targets a component maps its elements to
+//!   ([`ComponentManifest::targets`], [`MappingDecl`]) and the fallback each
+//!   element declares for the others; [`resolve_mapping`] works out the
+//!   fallback chain of SPEC §3.5 (the component's mapping, the generic
+//!   mapping, a placeholder), so a missing mapping never fails a build.
 //!
 //! Layout containers (SPEC §3.3) are not part of this version: the regions
 //! a container fills are published once the page builder defines them
@@ -55,6 +60,7 @@ mod graphic;
 mod image;
 mod instance;
 mod lint;
+mod mapping;
 mod names;
 mod property;
 mod registry;
@@ -87,6 +93,9 @@ pub use self::graphic::{
 pub use self::image::{Image, ImageFormat, Orientation};
 pub use self::instance::{Instance, InstanceTree, Part};
 pub use self::lint::{LintDiagnostic, Related, Severity};
+pub use self::mapping::{
+    ExportClass, Fallback, MAPPED_TARGETS, Mapping, MappingDecl, MappingFacts, resolve_mapping,
+};
 pub use self::names::{ComponentName, Name, QualifiedName, Target, is_ident};
 pub use self::property::{Effect, PropertyDecl};
 pub use self::registry::{Registered, Registry, RegistryError};

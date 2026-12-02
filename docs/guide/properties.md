@@ -234,10 +234,11 @@ Applies to slides, lists, dynamic elements and live regions.
 | `overflow` | Not settled yet | `auto` | no | warns |
 | `reserve` | Not settled yet | `auto` | no | warns |
 | `fallback` | Not settled yet | `auto` | no | warns |
-| `slide-role` | Not settled yet | `auto` | no | warns |
-| `slide-layout` | Not settled yet | `auto` | no | warns |
+| `slide-role` | `auto`, `title` (the slide's title, styled by its master's `title` placeholder), `picture`, or `notes` (speaker notes, left out of the slides' pages) | `auto` | no | yes |
+| `slide-layout` | `auto`, or the name of a `slide-layout`: the layout of the slide the element is on | `auto` | no | yes |
 | `slide-overflow` | Not settled yet | `auto` | no | warns |
-| `slide-break` | Not settled yet | `none` | no | warns |
+| `slide-break` | On `doc`: `none`, or selectors separated by commas (`heading[level=2], slide`); each block one matches starts a slide | `slide` | no | yes |
+| `bullet-levels` | `auto`, or a number: the levels of bullets of a slide master's `body` placeholder | `auto` | no | warns |
 | `slide-fit-margin` | `auto`, or a length | `auto` | no | warns |
 
 ## Export
@@ -247,7 +248,7 @@ Applies to any element, for Office files.
 | Property | Values | Initial | Inherited | At present |
 | --- | --- | --- | --- | --- |
 | `export-name` | `none`, or the name of a Word or PowerPoint style | `none` | no | ignored |
-| `export-as` | Not settled yet | `auto` | no | ignored |
+| `export-as` | `image` (a picture: SVG with a PNG fallback), `native` (reserved: warns, and exports a picture) | `image` | no | `native` warns |
 | `docx-*`, `pptx-*` | Any value: any name that starts with `docx-` or `pptx-` is a property | `none` | no | ignored |
 
 ## Math

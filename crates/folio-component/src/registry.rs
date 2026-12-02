@@ -16,7 +16,8 @@ use crate::element::{BODY, Body, ElementKind, ElementSchema, LocaleString, UNIVE
 use crate::furniture::{PageView, RESERVED_FURNITURE};
 use crate::instance::{Instance, InstanceTree};
 use crate::lint::LintDiagnostic;
-use crate::names::{ComponentName, Name};
+use crate::mapping::{Fallback, MAPPED_TARGETS};
+use crate::names::{ComponentName, Name, Target};
 use crate::property::PropertyDecl;
 use crate::template::TemplateDecl;
 use crate::value::{FieldType, PropertyType, Value};
@@ -111,6 +112,7 @@ impl Registry {
         check_computed_fields(&mut cx, decls);
         check_containers(&mut cx, decls);
         check_furniture(&mut cx, decls);
+        check_mappings(&mut cx, decls);
         cx.errors
     }
 }
@@ -207,6 +209,22 @@ impl Registered {
         cx: &mut dyn crate::graphic::GraphicCx,
     ) -> Option<crate::graphic::Graphic> {
         self.component.generate(element, instance, cx)
+    }
+
+    /// The target mapping of one of its elements (SPEC §3.2, §3.5): the
+    /// targets the component maps it to and its fallback on others, as its
+    /// [`MappingDecl`](crate::MappingDecl) declares them, or else the manifest's targets and
+    /// [`Fallback::Export`].
+    pub fn mapping(&self, element: &str) -> (&[Target], Fallback) {
+        match self
+            .declarations
+            .mappings
+            .iter()
+            .find(|m| m.element.as_str() == element)
+        {
+            Some(decl) => (&decl.targets, decl.fallback),
+            None => (&self.manifest.targets, Fallback::Export),
+        }
     }
 
     /// The aggregate with a name, within the component's namespace.
@@ -343,6 +361,42 @@ fn check_furniture(cx: &mut Checker, decls: &Declarations) {
                 decl.name
             ));
         }
+    }
+}
+
+/// Checks the target mappings: each names an element of the component
+/// (one it declares, or an aggregate's), is declared once, and lists each
+/// target once, and only targets written from the styled tree.
+fn check_mappings(cx: &mut Checker, decls: &Declarations) {
+    let names: Vec<&Name> = decls.mappings.iter().map(|m| &m.element).collect();
+    check_unique(cx, &names, |name| {
+        eco_format!("the target mapping of `{name}` is declared twice")
+    });
+    for mapping in &decls.mappings {
+        let aggregate = decls.aggregates.iter().any(|a| a.name == mapping.element);
+        if !aggregate && !decls.elements.iter().any(|e| e.name == mapping.element) {
+            cx.error(eco_format!(
+                "a target mapping is declared for `{}`, which is not an element of this \
+                 component",
+                mapping.element
+            ));
+        }
+        for target in &mapping.targets {
+            if !MAPPED_TARGETS.contains(target) {
+                cx.error(eco_format!(
+                    "the target mapping of `{}` lists `{target}`, which the core lays out: \
+                     only DOCX and PPTX take a target mapping",
+                    mapping.element
+                ));
+            }
+        }
+        let targets: Vec<_> = mapping.targets.iter().map(|t| t.as_str()).collect();
+        check_unique(cx, &targets, |t| {
+            eco_format!(
+                "the target mapping of `{}` lists target `{t}` more than once",
+                mapping.element
+            )
+        });
     }
 }
 
@@ -1007,6 +1061,51 @@ mod tests {
                 "page-furniture function `turn-over` is declared twice",
                 "page-furniture function `page-number` has the name of a core `content` function",
             ]
+        );
+    }
+
+    #[test]
+    fn checks_target_mappings() {
+        use crate::mapping::MappingDecl;
+        let mut declarations = example();
+        let element = declarations.elements[0].name.clone();
+        declarations.mappings = EcoVec::from([
+            MappingDecl::new(element.clone(), [Target::Docx, Target::Docx])
+                .with_fallback(Fallback::Picture),
+            MappingDecl::new(element.clone(), [Target::Pptx]),
+            MappingDecl::new(name("nowhere"), [Target::Pdf]),
+        ]);
+        let mut registry = Registry::new();
+        let errors = messages(registry.register(Test(manifest("blocks"), declarations.clone())));
+        assert_eq!(
+            errors,
+            [
+                format!("the target mapping of `{element}` is declared twice"),
+                format!("the target mapping of `{element}` lists target `docx` more than once"),
+                "a target mapping is declared for `nowhere`, which is not an element of this \
+                 component"
+                    .into(),
+                "the target mapping of `nowhere` lists `pdf`, which the core lays out: only DOCX \
+                 and PPTX take a target mapping"
+                    .into(),
+            ]
+        );
+
+        declarations.mappings = EcoVec::from([
+            MappingDecl::new(element.clone(), [Target::Docx]).with_fallback(Fallback::Picture)
+        ]);
+        let mut registry = Registry::new();
+        registry
+            .register(Test(manifest("blocks"), declarations))
+            .unwrap();
+        let registered = registry.get("blocks").unwrap();
+        assert_eq!(
+            registered.mapping(element.as_str()),
+            (&[Target::Docx][..], Fallback::Picture)
+        );
+        assert_eq!(
+            registered.mapping("elsewhere"),
+            (&registered.manifest.targets[..], Fallback::Export)
         );
     }
 }

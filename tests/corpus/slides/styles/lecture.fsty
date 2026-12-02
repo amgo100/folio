@@ -1,0 +1,3 @@
+// The look the notes and the slides share.
+doc { font: "Source Serif 4"; font-size: 11pt; }
+heading { space-after: 6pt; }

@@ -6,8 +6,9 @@ use std::fmt::Write as _;
 use folio_component::{Color, FillRule, FontId, LineCap, LineJoin};
 use tiny_skia::PathSegment;
 
+use crate::export::MAX_FALLBACK_PIXELS;
 use crate::list::{Command, DisplayList, FRAME_THICKNESS, PathShape, Segment};
-use crate::raster::{Fonts, Outlines};
+use crate::raster::{Fonts, MAX_SIDE, Outlines};
 
 /// A display list as an SVG document, one unit per point.
 ///
@@ -19,6 +20,50 @@ use crate::raster::{Fonts, Outlines};
 /// [`Fonts::svg_fonts`] gives, so that a browser draws it as
 /// [`crate::render`] does and not in the machine's fonts.
 pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> String {
+    write(list, fonts, outlines, &Style::default())
+}
+
+/// How [`write`] writes a list.
+#[derive(Debug, Default)]
+pub(crate) struct Style<'a> {
+    /// Each glyph as a path of its own, not a `<use>` of one defined
+    /// once, and links as SVG 1.1's `xlink:href`: for applications whose
+    /// SVG reader is older than browsers', such as Office's (SPEC §9.4).
+    pub standalone: bool,
+    /// A `<title>`, the drawing's description.
+    pub title: Option<&'a str>,
+    /// With `standalone`, the pixels per point that an image other than a
+    /// PNG or an upright JPEG is rendered at, as a PNG.
+    pub raster_scale: f32,
+}
+
+/// The size in pixels of a box at a scale, at least one pixel, at most
+/// [`MAX_SIDE`] a side and about [`MAX_FALLBACK_PIXELS`] in all, as the
+/// fallback of a drawing is.
+fn pixels(width: f32, height: f32, scale: f32) -> (u32, u32) {
+    let (width, height) = (width.max(0.0), height.max(0.0));
+    let mut scale = scale;
+    let area = width * height;
+    if area > 0.0 && area * scale * scale > MAX_FALLBACK_PIXELS {
+        // `sqrt` is correctly rounded on every platform (IEEE 754).
+        scale = (MAX_FALLBACK_PIXELS / area).sqrt();
+    }
+    let side = |v: f32| (v * scale).ceil().clamp(1.0, MAX_SIDE as f32) as u32;
+    (side(width), side(height))
+}
+
+/// A display list as an SVG document, in a style.
+pub(crate) fn write(
+    list: &DisplayList,
+    fonts: &dyn Fonts,
+    outlines: &mut Outlines,
+    style: &Style<'_>,
+) -> String {
+    let href = if style.standalone {
+        "xlink:href"
+    } else {
+        "href"
+    };
     let mut defs = String::new();
     let mut body = String::new();
     let mut defined: HashSet<(FontId, u16)> = HashSet::new();
@@ -42,20 +87,26 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
                     let Some(outline) = outlines.outline(fonts, run.font, glyph.id) else {
                         continue;
                     };
+                    let transform = format!(
+                        "matrix({} 0 0 {} {} {})",
+                        fine(k),
+                        fine(-k),
+                        num(at.x),
+                        num(at.y)
+                    );
+                    if style.standalone {
+                        let _ = write!(body, "<path transform=\"{transform}\" d=\"");
+                        outline_data(&mut body, outline);
+                        body.push_str("\"/>");
+                        continue;
+                    }
                     let id = format!("g{}-{}", run.font.0, glyph.id);
                     if defined.insert((run.font, glyph.id)) {
                         let _ = write!(defs, "<path id=\"{id}\" d=\"");
                         outline_data(&mut defs, outline);
                         defs.push_str("\"/>");
                     }
-                    let _ = write!(
-                        body,
-                        "<use href=\"#{id}\" transform=\"matrix({} 0 0 {} {} {})\"/>",
-                        num(k),
-                        num(-k),
-                        num(at.x),
-                        num(at.y)
-                    );
+                    let _ = write!(body, "<use href=\"#{id}\" transform=\"{transform}\"/>");
                 }
                 body.push_str("</g>");
             }
@@ -75,12 +126,18 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
                 );
             }
             Command::Image(item) => {
-                if let Some(uri) = crate::image::data_uri(&item.image, fonts.svg_fonts()) {
-                    let r = item.rect;
+                let r = item.rect;
+                let uri = if style.standalone {
+                    let size = pixels(r.width, r.height, style.raster_scale);
+                    crate::image::raster_data_uri(&item.image, fonts.svg_fonts(), size)
+                } else {
+                    crate::image::data_uri(&item.image, fonts.svg_fonts())
+                };
+                if let Some(uri) = uri {
                     let _ = write!(
                         body,
                         "<image x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" \
-                         preserveAspectRatio=\"none\" href=\"{uri}\"/>",
+                         preserveAspectRatio=\"none\" {href}=\"{uri}\"/>",
                         num(r.x),
                         num(r.y),
                         num(r.width),
@@ -91,12 +148,19 @@ pub fn svg(list: &DisplayList, fonts: &dyn Fonts, outlines: &mut Outlines) -> St
             Command::Box(_) | Command::Unknown(_) => {}
         }
     }
-    let mut out = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}pt\" height=\"{h}pt\" \
-         viewBox=\"0 0 {w} {h}\">",
+    let mut out = String::from("<svg xmlns=\"http://www.w3.org/2000/svg\"");
+    if style.standalone {
+        out.push_str(" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"1.1\"");
+    }
+    let _ = write!(
+        out,
+        " width=\"{w}pt\" height=\"{h}pt\" viewBox=\"0 0 {w} {h}\">",
         w = num(list.width),
         h = num(list.height)
     );
+    if let Some(title) = style.title {
+        let _ = write!(out, "<title>{}</title>", escape(title));
+    }
     if !defs.is_empty() {
         let _ = write!(out, "<defs>{defs}</defs>");
     }
@@ -115,6 +179,35 @@ fn num(value: f32) -> String {
     } else {
         text.into()
     }
+}
+
+/// A scale, such as a font size over its units per em, with seven
+/// decimals, so that a glyph keeps its size to a millionth of an em.
+fn fine(value: f32) -> String {
+    let text = format!("{value:.7}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        "0".into()
+    } else {
+        text.into()
+    }
+}
+
+/// Text with the characters XML gives a meaning escaped, and those it
+/// cannot hold left out.
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\t' | '\n' | '\r' => out.push(c),
+            c if c < ' ' || c == '\u{fffe}' || c == '\u{ffff}' => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 fn hex(color: Color) -> String {
