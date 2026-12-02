@@ -103,9 +103,10 @@ imagesize = "0.14.0"
 zune-jpeg = "0.5.5"
 image-webp = "0.2.1"
 gif = "0.14.2"
-# The OOXML package writer (SPEC §11.2, §11.3): XML written with escaping,
-# never read, so the reader's advisories of 0.38 (deny.toml) do not reach
-# it; 0.41 and later fix them all the same.
+# The OOXML package writer (SPEC §11.2, §11.3): XML written with escaping.
+# Its reader parses only Folio's own OOXML output, in folio-testkit's tests
+# (the golden files); 0.41 and later fix the reader's advisories of 0.38
+# (deny.toml).
 quick-xml = "0.42.0"
 # OOXML packages are zip files. No default features: Deflate through
 # flate2's pure-Rust miniz_oxide only, and no `time`, `chrono` or `jiff`,
