@@ -1583,10 +1583,13 @@ impl<'a> Compiler<'a> {
                 }
                 _ => None,
             },
+            // `width` sizes images and drawings: `#draw`, and the drawings
+            // a component generates, such as a plot (SPEC §9.2, §13.3).
             Applies::Images => match &subject.name {
                 Some(NodeName::Element(element))
                     if !(element.namespace.is_none()
-                        && matches!(element.name.as_str(), "image" | "draw")) =>
+                        && matches!(element.name.as_str(), "image" | "draw"))
+                        && !self.generates_drawing(element) =>
                 {
                     Some(Inapplicable::Width(vec![element.clone()]))
                 }
@@ -1594,6 +1597,26 @@ impl<'a> Compiler<'a> {
             },
             Applies::Elements | Applies::Anywhere | Applies::Unjudged => None,
         }
+    }
+
+    /// Whether a component generates a drawing for an element, as the plot
+    /// component does for `plot`: the text stage sizes it by `width` and
+    /// `height` (SPEC §9.2, §13.3).
+    fn generates_drawing(&self, element: &QualifiedName) -> bool {
+        let Some(namespace) = &element.namespace else {
+            return false;
+        };
+        self.host
+            .and_then(|host| {
+                host.components()
+                    .find(|c| &c.manifest.namespace() == namespace)
+            })
+            .is_some_and(|c| {
+                c.declarations
+                    .generators
+                    .iter()
+                    .any(|g| g.element == element.name)
+            })
     }
 
     /// Whether every instance of an element is inline, by its schema:

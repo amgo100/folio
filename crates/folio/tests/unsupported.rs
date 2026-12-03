@@ -309,3 +309,25 @@ fn export_as_native_falls_back_to_image() {
         compiled.diagnostics
     );
 }
+
+/// `width` sizes a component's generated drawing, as it does `#draw`, so a
+/// rule that sizes a plot is no warning (#936); `width` on an element that
+/// nothing sizes by it still is.
+#[test]
+fn a_plot_is_sized_by_width_without_a_warning() {
+    let world = world(
+        "plot { width: 4cm; height: 2cm; }\nparagraph { width: 50%; }\n",
+        "Text.\n\n#plot(x: (0, 4), y: (0, 20))[\n  #series(fn: t => 4.9 * t)\n]\n",
+    );
+    let compiled = compile(&world, Target::Pdf);
+    let found = located(&world, &compiled);
+    let width: Vec<_> = found.iter().filter(|(_, m, _)| m.contains("`width`")).collect();
+    assert_eq!(
+        width,
+        [&warning(
+            "`width` is not implemented yet for `paragraph`, so this declaration has no effect",
+            "width: 50%;",
+        )],
+        "{found:?}"
+    );
+}
