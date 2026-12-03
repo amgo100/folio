@@ -404,6 +404,17 @@ fn quantities_are_text() {
     assert!(slide.contains("<a:t>1\u{202f}kg</a:t>"), "{slide}");
     assert!(!slide.contains(r#" i="1""#), "{slide}");
 
+    // In speaker notes too, a quantity is its text and a formula its
+    // reading.
+    let noted = world(
+        MASTER,
+        "== Falling\n\nIt falls.#sidenote[Quote #qty(9.81, \"m s^-2\") and $v = g t$.]\n",
+    );
+    let (parts, _) = compile(&noted);
+    let notes = part(&parts, "ppt/notesSlides/notesSlide1.xml");
+    assert!(notes.contains("9.81\u{202f}m\u{202f}s⁻²"), "{notes}");
+    assert!(notes.contains("v = g t"), "{notes}");
+
     // A formula that holds more than a quantity keeps its reading.
     let formula = world(MASTER, "== Speed\n\nWe find $v = qty(3, \"m s^-1\")$.\n");
     let (_, messages) = compile(&formula);
