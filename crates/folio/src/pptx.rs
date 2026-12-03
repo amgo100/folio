@@ -2085,7 +2085,12 @@ impl<'a> Cx<'a> {
         {
             match lone_quantity(formula) {
                 Some(quantity) => {
-                    let pieces = self.quantity_pieces(quantity, &self.number, Some(font));
+                    let pieces = self.quantity_pieces(
+                        quantity,
+                        &self.number,
+                        Some(font),
+                        &TextStyle::default(),
+                    );
                     for (text, raised) in pieces {
                         out.push(&text, raised);
                     }
@@ -2117,28 +2122,34 @@ impl<'a> Cx<'a> {
 
     /// A quantity's text as runs set it, in pieces, each raised or not
     /// (D-969-1, #975): its powers raised in ordinary digits, and its
-    /// narrow no-break spaces ordinary no-break spaces unless the faces of
-    /// `family` are known to have them, so that every character is the
-    /// run's font's own.
+    /// narrow no-break spaces ordinary no-break spaces unless the face of
+    /// `family` in `style` is known to have them, so that every character
+    /// is the run's font's own.
     fn quantity_pieces(
         &self,
         quantity: &folio_math::Quantity,
         number: &folio_math::NumberFormat,
         family: Option<&str>,
+        style: &TextStyle,
     ) -> Vec<(String, bool)> {
         const NARROW: &str = "\u{202F}";
-        // Every face of the family, whatever weight and style the run
-        // asks for: a family Folio does not have is PowerPoint's to
-        // choose, and has the ordinary no-break space.
+        // The face PowerPoint sets the run in: it knows bold and italic
+        // alone, so it picks among the regular, bold, italic and bold
+        // italic faces, which `select` finds, pinned faces first.
         let narrow = family.is_some_and(|family| {
-            let mut faces = self
-                .faces
-                .faces()
-                .iter()
-                .filter(|face| face.family.eq_ignore_ascii_case(family))
-                .peekable();
-            faces.peek().is_some()
-                && faces.all(|face| face.font().is_some_and(|font| font.has_char('\u{202F}')))
+            let variant = folio_fonts::FontVariant {
+                weight: if style.bold == Some(true) { 700 } else { 400 },
+                style: if style.italic == Some(true) {
+                    folio_fonts::FontStyle::Italic
+                } else {
+                    folio_fonts::FontStyle::Normal
+                },
+                ..folio_fonts::FontVariant::NORMAL
+            };
+            self.faces
+                .select(family, variant)
+                .and_then(|i| self.faces.faces()[i].font())
+                .is_some_and(|font| font.has_char('\u{202F}'))
         });
         quantity
             .plain_pieces(number)
@@ -2874,6 +2885,7 @@ impl<'a> Cx<'a> {
                                     quantity,
                                     &math.settings.number,
                                     family(&own).as_deref(),
+                                    &own,
                                 );
                                 let mut style = fonts.refer(&own);
                                 shown.apply(&mut style);
